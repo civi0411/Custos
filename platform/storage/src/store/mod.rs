@@ -2,7 +2,7 @@ use crate::connection::DbConnection;
 use crate::repositories::{
     BrowserRepository, CommandLedgerRepository, ContinuationRepository, DecisionRepository,
     ExperimentAttemptRepository, FleetAutomationRepository, McpServerRepository, MemoryRepository,
-    OutboxRepository, PackageRepository, PersonaRepository, ProviderRepository, ReplanRepository,
+    MobilePairingRepository, OutboxRepository, PackageRepository, PersonaRepository, ProviderRepository, ReplanRepository,
     RunRepository, SessionRepository, SharedCapabilitiesRepository, SpanRepository, TaskRepository,
     WorkflowRevisionRepository, WorkspaceRepository,
 };
@@ -52,6 +52,7 @@ pub struct SqliteTaskStore {
     pub(super) memory_repo: MemoryRepository,
     pub(super) mcp_server_repo: McpServerRepository,
     pub(super) persona_repo: PersonaRepository,
+    pub(super) mobile_pairing_repo: MobilePairingRepository,
 }
 
 impl SqliteTaskStore {
@@ -76,6 +77,7 @@ impl SqliteTaskStore {
         let memory_repo = MemoryRepository::new(db.clone());
         let mcp_server_repo = McpServerRepository::new(db.clone());
         let persona_repo = PersonaRepository::new(db.clone());
+        let mobile_pairing_repo = MobilePairingRepository::new(db.clone());
         Self {
             db,
             task_repo,
@@ -98,6 +100,7 @@ impl SqliteTaskStore {
             memory_repo,
             mcp_server_repo,
             persona_repo,
+            mobile_pairing_repo,
         }
     }
 
@@ -314,6 +317,10 @@ impl SqliteTaskStore {
     /// Lists all tasks ordered by creation time descending.
     pub fn list_tasks(&self) -> Result<Vec<Task>, DomainError> {
         self.task_repo.list_tasks()
+    }
+
+    pub fn mobile_pairing(&self) -> &MobilePairingRepository {
+        &self.mobile_pairing_repo
     }
 }
 

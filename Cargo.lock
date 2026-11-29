@@ -1365,6 +1365,7 @@ name = "custos-cloud"
 version = "0.1.0"
 dependencies = [
  "async-trait",
+ "base64 0.21.7",
  "custos-protocol",
  "serde",
  "serde_json",
