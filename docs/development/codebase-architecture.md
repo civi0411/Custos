@@ -146,7 +146,9 @@ Sovereign vertical domains adhering to the symmetrical 5-part structure:
 - **`apps/cli` (`custos-app-cli`):** Pure Rust headless CLI (`custos`) consuming `custos-sdk` over Local API RPC.
 - **`apps/desktop`:**
  - `apps/desktop/native`: Thin Tauri v2 native desktop application wrapper.
- - `apps/desktop/ui`: High-performance React 19 UI styled with Graphite JetBlack design tokens, organized around the 3-Tier Hierarchy (Project -> Workspace -> Worktree).
+ - `apps/desktop/ui`: High-performance React 19 UI styled with Graphite JetBlack design tokens, organized around the 3-Tier Hierarchy (Project -> Workspace -> Worktree), including `MobilePairingPane.tsx` for QR pairing and device revocation.
+- **`apps/cloud` (`custos-cloud`):** Zero-knowledge relay (`GET /ws/host`, `GET /ws/mobile`), Zero-PII push gateway (`POST /v1/push`, `POST /v1/push/register`), and webhook wake router.
+- **`apps/mobile` (`custos-mobile`):** Universal Expo companion app structured in 4 OOP layers (`src/domain/`, `src/application/di/MobileContainer.ts`, `src/infrastructure/`, `src/transport/custos/`).
 - **`sdk/protocol` (`custos-protocol`):** Serde wire envelopes, request/response DTOs, and RPC method schemas.
 - **`sdk/client-rust` (`custos-sdk`):** Strongly typed async client (`LocalApiClient`) for daemon communication.
 
