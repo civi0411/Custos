@@ -543,6 +543,23 @@ export class DaemonClient {
   getPacksJob = (jobId: string) => this.remote.getPacksJob(jobId);
   listPacksRoles = (packId?: string) => this.remote.listPacksRoles(packId);
   runPacksJob = (params: Parameters<RemoteClient['runPacksJob']>[0]) => this.remote.runPacksJob(params);
+
+  // Mobile QR Pairing & Device Registry
+  createMobilePairingOffer = (lanEndpoint?: string, relayUrl?: string) =>
+    this.request<{ host_id: string; authority_epoch: number; ticket: string; uri: string }>(
+      'v1.pairing.offer.create',
+      { lan_endpoint: lanEndpoint, relay_url: relayUrl }
+    );
+  listMobilePairingDevices = () =>
+    this.request<{
+      host_id: string;
+      authority_epoch: number;
+      devices: Array<{ device_id: string; device_name: string; authority_epoch: number; revoked: boolean }>;
+    }>('v1.pairing.devices.list');
+  revokeMobilePairingDevice = (deviceId: string) =>
+    this.request<{ revoked: boolean; authority_epoch: number }>('v1.pairing.devices.revoke', {
+      device_id: deviceId,
+    });
 }
 
 export type { PackageInventoryItem };

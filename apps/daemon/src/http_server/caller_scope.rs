@@ -41,6 +41,7 @@ impl CallerScopePolicy {
             CallerScope::Mobile => {
                 const ALLOWED_PREFIXES: &[&str] = &[
                     "v1.ping",
+                    "v1.health",
                     "v1.capabilities.",
                     "v1.tasks.",
                     "v1.workflow.",
@@ -51,6 +52,24 @@ impl CallerScopePolicy {
                     "v1.hooks.permission.",
                     "v1.terminal.",
                     "v1.personas.",
+                    "v1.automation.jobs.",
+                    "v1.mcp.servers.list",
+                    "v1.mcp.tools.list",
+                    "v1.workspace.files.read",
+                    "v1.workspace.files.tree",
+                    "v1.workspace.diff",
+                    "v1.workspace.file_diff",
+                    "v1.workspace.git.repository",
+                    "v1.workspaces.",
+                    "v1.sessions.",
+                    "v1.settings.get",
+                    "v1.quant.strategies.list",
+                    "v1.quant.positions.list",
+                    "v1.research.",
+                    "v1.assistant.drafts.",
+                    "v1.pairing.exchange",
+                    "v1.pairing.devices.list",
+                    "v1.mobile.bundle.",
                 ];
                 ALLOWED_PREFIXES
                     .iter()

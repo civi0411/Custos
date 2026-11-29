@@ -3,6 +3,7 @@
 //! 1-binary, 4-role OOP architecture (`relay`, `push`, `webhook`, `policy`)
 //! serving NAT traversal, Zero-PII push notifications, and webhook wake fanout.
 
+pub mod http_ws;
 pub mod policy;
 pub mod push;
 pub mod relay;

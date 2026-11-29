@@ -1,0 +1,45 @@
+import type { ImageSourcePropType } from 'react-native'
+import type { TuiAgent } from '@custos-shared/agent-launch/catalog/tui-agent'
+
+// Bundle desktop-shared favicons for offline/regional access (#8451), via Metro’s src/shared watch.
+// Keep literal require paths: Metro cannot resolve dynamic agent-id asset paths.
+export const MOBILE_AGENT_ICON_ASSETS: Partial<Record<TuiAgent, ImageSourcePropType>> = {
+  openclaude: require('@custos-shared/agent-icons/openclaude.png'),
+  grok: require('@custos-shared/agent-icons/grok.png'),
+  copilot: require('@custos-shared/agent-icons/copilot.png'),
+  opencode: require('@custos-shared/agent-icons/opencode.png'),
+  opencode2: require('@custos-shared/agent-icons/opencode.png'),
+  'mimo-code': require('@custos-shared/agent-icons/mimo-code.png'),
+  ante: require('@custos-shared/agent-icons/ante.png'),
+  trae: require('@custos-shared/agent-icons/trae.png'),
+  'prime-agent': require('@custos-shared/agent-icons/prime-agent.png'),
+  codebuddy: require('@custos-shared/agent-icons/codebuddy.png'),
+  qoder: require('@custos-shared/agent-icons/qoder.png'),
+  'qoder-cn': require('@custos-shared/agent-icons/qoder-cn.png'),
+  antigravity: require('@custos-shared/agent-icons/antigravity.png'),
+  goose: require('@custos-shared/agent-icons/goose.png'),
+  amp: require('@custos-shared/agent-icons/amp.png'),
+  kilo: require('@custos-shared/agent-icons/kilo.png'),
+  kiro: require('@custos-shared/agent-icons/kiro.png'),
+  crush: require('@custos-shared/agent-icons/crush.png'),
+  aug: require('@custos-shared/agent-icons/aug.png'),
+  autohand: require('@custos-shared/agent-icons/autohand.png'),
+  cline: require('@custos-shared/agent-icons/cline.png'),
+  codebuff: require('@custos-shared/agent-icons/codebuff.png'),
+  freebuff: require('@custos-shared/agent-icons/freebuff.png'),
+  'command-code': require('@custos-shared/agent-icons/command-code.png'),
+  continue: require('@custos-shared/agent-icons/continue.png'),
+  cursor: require('@custos-shared/agent-icons/cursor.png'),
+  droid: require('@custos-shared/agent-icons/droid.png'),
+  kimi: require('@custos-shared/agent-icons/kimi.png'),
+  'mistral-vibe': require('@custos-shared/agent-icons/mistral-vibe.png'),
+  'qwen-code': require('@custos-shared/agent-icons/qwen-code.png'),
+  rovo: require('@custos-shared/agent-icons/rovo.png'),
+  hermes: require('@custos-shared/agent-icons/hermes.png'),
+  devin: require('@custos-shared/agent-icons/devin.png'),
+  muse: require('@custos-shared/agent-icons/muse.png'),
+  dsh: require('@custos-shared/agent-icons/dsh.png'),
+  zcode: require('@custos-shared/agent-icons/zcode.png'),
+  openclaw: require('@custos-shared/agent-icons/openclaw.png'),
+  jcode: require('@custos-shared/agent-icons/jcode.png')
+}

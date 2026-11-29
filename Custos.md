@@ -3883,6 +3883,18 @@ Supervised training runs, held-out model evaluations, and local reasoning infere
      * *Scenario 6:* Optional consumer placement & cooperative CPU fallback.
      * *Scenario 7:* Data privacy / cloud egress guardrail & cooperative priority preemption.
 
+### Mobile Companion & Zero-Knowledge Cloud Relay (`apps/mobile`, `apps/cloud`)
+
+1. **Thin-Client Daemon Anchor & `CallerScope::Mobile`:**
+   - `apps/mobile` runs no local AI or SQLite state; all execution, persona triage, rooms, terminal PTYs, and workbench controls anchor directly to `custos-daemon` via `CallerScope::Mobile` (`apps/daemon/src/http_server/caller_scope.rs`).
+   - Mutating RPCs enforce `command_id` idempotency (`RetryIdempotencyPolicy`), and paired device tokens are persisted with SHA-256 hashes and monotonic `authority_epoch` revocation in `platform/storage/migrations/0051_mobile_pairing.sql`.
+2. **Dual-Path Transport (`CustosHttpSseRpcClient` + `CustosRelayWsClient`):**
+   - `MicrotaskCandidateRacer` prefers direct LAN / Tailscale HTTP+SSE (`POST /api/rpc`, `GET /api/events/global`) and falls back to `custos-cloud` (`/ws/mobile?session_id=...` spliced to daemon's outbound `relay_client.rs` on `/ws/host`).
+   - Relay transport enforces fail-closed E2EE (`AsyncAeadCipher` / `NativeE2eeCodec`) and Zero-PII push alerts (`device_id`, `category`, `badge_count` only).
+3. **4-Layer Mobile OOP Core (`apps/mobile/src/`):**
+   - `domain/` (zero-I/O models, policies, ports) <- `application/` (`MobileContainer` composition root) <- `infrastructure/` (vault, HTTP/WS/E2EE, JetBlack tokens) <- `presentation/` (Universal Expo UI).
+
+
 
 
 

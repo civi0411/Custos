@@ -1,13 +1,18 @@
 {
+  "extends": "expo/tsconfig.base.json",
   "compilerOptions": {
-    "target": "ES2022",
-    "module": "ESNext",
-    "moduleResolution": "Bundler",
     "strict": true,
-    "noEmit": true,
-    "skipLibCheck": true,
-    "types": []
+    "paths": {
+      "@/*": ["./src/*"],
+      "@custos-shared/*": ["./src/shared-contracts/*"],
+      "@noble/hashes/*": ["./node_modules/@noble/hashes/*"],
+      "smol-toml": ["./node_modules/smol-toml"],
+      "tweetnacl": ["./node_modules/tweetnacl"],
+      "ws": ["./node_modules/@types/ws"],
+      "zod": ["./node_modules/zod"],
+      "@custos/test-mobile/*": ["./src/*"]
+    }
   },
-  "include": ["src/**/*.ts"]
+  "include": ["**/*.ts", "**/*.tsx"],
+  "exclude": ["**/*.test.ts", "**/*.test.tsx", "**/*.test-fixture.ts"]
 }
-

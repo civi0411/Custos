@@ -1,0 +1,9 @@
+{
+  "ios": {
+    "NSCameraUsageDescription": "Allow Custos to use the camera for QR code scanning.",
+    "NSLocalNetworkUsageDescription": "Custos connects to the desktop app on your LAN.",
+    "NSMicrophoneUsageDescription": "Allow Custos to use your microphone for voice dictation, transcribed on this phone or on your paired computer.",
+    "NSPhotoLibraryAddUsageDescription": "Allow Custos to save images from your sessions to Photos.",
+    "NSPhotoLibraryUsageDescription": "Allow Custos to attach photos from your library to a terminal session on your paired desktop."
+  }
+}
