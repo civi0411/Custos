@@ -44,6 +44,7 @@ pub(crate) struct KernelServices {
     pub(crate) event_bus: GlobalEventBus,
     pub(crate) push_gateway: Option<Arc<custos_protocol::relay::ZeroPiiPushGateway>>,
     pub(crate) scheduler: Arc<custos_engine::orchestration::WorkflowScheduler>,
+    pub(crate) pairing: Arc<crate::application::pairing::PairingRegistry>,
 }
 
 pub(crate) struct EnvironmentServices {

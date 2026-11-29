@@ -198,6 +198,7 @@ impl LocalApiDispatcher {
                 event_bus,
                 push_gateway: None,
                 scheduler: Arc::new(custos_engine::orchestration::WorkflowScheduler::new()),
+                pairing: Arc::new(crate::application::pairing::PairingRegistry::new()),
             },
             env: contexts::EnvironmentServices {
                 workspace: None,
@@ -370,6 +371,15 @@ impl LocalApiDispatcher {
             }
         }
         Ok(())
+    }
+
+    pub fn validate_mobile_device_token(&self, raw_token: &str) -> bool {
+        if let Some(store) = self.kernel.sqlite_store.as_ref() {
+            if let Ok(valid) = store.mobile_pairing().validate_device_token(raw_token) {
+                return valid;
+            }
+        }
+        self.kernel.pairing.is_valid_paired_token(raw_token)
     }
 
     pub async fn dispatch_raw(&self, raw: &str) -> String {

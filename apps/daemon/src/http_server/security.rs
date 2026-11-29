@@ -26,6 +26,27 @@ pub fn is_allowed_origin(origin: &str) -> bool {
         .iter()
         .find_map(|prefix| authority.strip_prefix(prefix))
         .is_some_and(|port| !port.is_empty() && port.bytes().all(|byte| byte.is_ascii_digit()))
+        || is_allowed_lan_origin(authority)
+}
+
+fn is_allowed_lan_origin(authority: &str) -> bool {
+    let lan_enabled = std::env::var("CUSTOS_ALLOW_LAN_ORIGINS")
+        .ok()
+        .is_some_and(|v| matches!(v.trim(), "1" | "true" | "TRUE"))
+        || std::env::var("CUSTOS_IPC_TOKEN")
+            .ok()
+            .is_some_and(|v| !v.trim().is_empty());
+    if !lan_enabled {
+        return false;
+    }
+    let host = authority
+        .rsplit_once(':')
+        .and_then(|(h, p)| (!p.is_empty() && p.bytes().all(|b| b.is_ascii_digit())).then_some(h))
+        .unwrap_or(authority);
+    let Ok(ip) = host.parse::<std::net::IpAddr>() else {
+        return false;
+    };
+    super::caller_scope::is_allowed_remote_ip(ip, false)
 }
 
 pub fn is_authorized_ipc_client(

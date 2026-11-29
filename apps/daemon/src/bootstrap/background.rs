@@ -200,3 +200,22 @@ pub fn spawn_workflow_scheduler_ticker(
         }
     });
 }
+
+/// Spawns the outbound `custos-cloud` WebSocket tunnel when `CUSTOS_CLOUD_WS_URL` is configured.
+pub fn spawn_relay_tunnel_if_configured(api: Arc<crate::api::LocalApiDispatcher>) {
+    let Ok(ws_url) = std::env::var("CUSTOS_CLOUD_WS_URL") else {
+        return;
+    };
+    let trimmed = ws_url.trim().to_string();
+    if trimmed.is_empty() {
+        return;
+    }
+    tokio::spawn(async move {
+        loop {
+            if let Err(err) = crate::relay_client::connect_and_serve_relay(&trimmed, api.clone()).await {
+                tracing::warn!(error = %err, "Cloud relay tunnel disconnected; retrying in 5s");
+            }
+            tokio::time::sleep(std::time::Duration::from_secs(5)).await;
+        }
+    });
+}

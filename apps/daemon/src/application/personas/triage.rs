@@ -51,6 +51,17 @@ impl LocalApiDispatcher {
                         if let Err(e) = store.memory().resolve_proposal(&src.source_id, accept) {
                             return ApiResponse::error(req.id, e.to_string());
                         }
+                    } else if src.source_kind == "hook_permission" {
+                        let allow = params.decision == "accept";
+                        if let Err(e) = self.kernel.hook_channel.resolve(&src.source_id, allow, None) {
+                            return ApiResponse::error(req.id, e.to_string());
+                        }
+                        let _ = self.kernel.event_bus.send(
+                            DaemonBroadcastEvent::HookPermissionResolved {
+                                request_id: src.source_id.clone(),
+                                allow,
+                            },
+                        );
                     }
                 }
 

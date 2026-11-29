@@ -69,6 +69,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
     };
     profile.write_http_port(http_port)?;
+    custos_daemon::bootstrap::background::spawn_relay_tunnel_if_configured(local_api.clone());
 
     eprintln!(
         "Custos daemon ready; profile={}; database={}; tcp=127.0.0.1:{local_port}; http=http://127.0.0.1:{http_port}; transport=tcp+http+stdio-jsonl",

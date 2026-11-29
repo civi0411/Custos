@@ -1,3 +1,4 @@
+use custos_cloud::http_ws::{handle_http_or_ws, RelaySpliceHub};
 use custos_cloud::policy::{CloudConfig, CloudRole};
 use custos_cloud::webhook::WebhookWakeSignal;
 use custos_cloud::{CloudRuntime, NoopPushAdapter};
@@ -48,11 +49,24 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         },
         Arc::new(NoopPushAdapter),
     ));
+    let hub = Arc::new(RelaySpliceHub::default());
     println!("custos-cloud ({role:?}) listening on {bind_addr}");
 
     while let Ok((socket, _peer)) = listener.accept().await {
         let rt = runtime.clone();
+        let hub = hub.clone();
         tokio::spawn(async move {
+            let mut peek_buf = [0u8; 4];
+            if let Ok(n) = socket.peek(&mut peek_buf).await {
+                if n >= 3
+                    && (peek_buf.starts_with(b"GET")
+                        || peek_buf.starts_with(b"POS")
+                        || peek_buf.starts_with(b"OPT"))
+                {
+                    let _ = handle_http_or_ws(socket, rt, hub).await;
+                    return;
+                }
+            }
             let (reader, mut writer) = socket.into_split();
             let mut lines = BufReader::new(reader).lines();
             while let Ok(Some(line)) = lines.next_line().await {

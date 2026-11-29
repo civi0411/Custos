@@ -7,8 +7,10 @@ mod environment;
 mod execution;
 mod integrations;
 pub mod mcp_registry;
+pub mod mobile_bundle;
 mod oi;
 mod packs;
+pub mod pairing;
 mod personas;
 mod pipeline;
 mod providers;
@@ -131,6 +133,10 @@ impl LocalApiDispatcher {
             "hooks" => self.handle_hooks(req).await,
             // Group: Sovereign Personas ("Digital Colleagues")
             "personas" => self.handle_personas(req).await,
+            // Group: Mobile QR Pairing & Device Registry
+            "pairing" => self.handle_pairing(req).await,
+            // Group: Host-Served Mobile Web Bundle
+            "mobile" => self.handle_mobile_bundle(req).await,
             _ => ApiResponse::error(req.id.clone(), format!("Unknown method: {}", req.method)),
         }
     }

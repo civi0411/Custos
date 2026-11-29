@@ -116,7 +116,7 @@ Connection: close\r\n\r\n{}",
         let resp = format!(
             "HTTP/1.1 204 No Content\r\n\
 {}Access-Control-Allow-Methods: GET, POST, OPTIONS\r\n\
-Access-Control-Allow-Headers: Content-Type, Authorization, X-Custos-Token, Last-Event-ID\r\n\
+Access-Control-Allow-Headers: Content-Type, Authorization, X-Custos-Token, X-Custos-Caller-Scope, Last-Event-ID\r\n\
 Access-Control-Max-Age: 86400\r\n\
 Content-Length: 0\r\n\
 Connection: close\r\n\r\n",
@@ -134,13 +134,26 @@ Connection: close\r\n\r\n",
             .map(|(_, v)| v)
     });
 
-    // IPC Token gate: verify token if mandated by CUSTOS_IPC_TOKEN
-    if !is_authorized_ipc_client(
-        req_origin.as_deref(),
-        auth_header.as_deref(),
-        token_header.as_deref(),
-        query_token,
-    ) {
+    // IPC Token gate: verify token if mandated by CUSTOS_IPC_TOKEN, or paired mobile token
+    let provided_token = auth_header
+        .as_deref()
+        .and_then(|h| h.strip_prefix("Bearer ").or_else(|| h.strip_prefix("bearer ")))
+        .map(str::trim)
+        .or_else(|| token_header.as_deref().map(str::trim))
+        .or_else(|| query_token.map(str::trim));
+
+    let paired_mobile_valid = provided_token.is_some_and(|tok| {
+        api.validate_mobile_device_token(tok)
+    });
+
+    if !paired_mobile_valid
+        && !is_authorized_ipc_client(
+            req_origin.as_deref(),
+            auth_header.as_deref(),
+            token_header.as_deref(),
+            query_token,
+        )
+    {
         let unauth = r#"{"error":"Unauthorized: valid IPC token required"}"#;
         let resp = format!(
             "HTTP/1.1 401 Unauthorized\r\n\
@@ -156,7 +169,7 @@ Content-Length: {}\r\n\
         return Ok(());
     }
 
-    if method == "GET" && path == "/api/events/global" {
+    if method == "GET" && (path == "/api/events/global" || path.starts_with("/api/events/global?")) {
         return handle_global_events(&mut stream, &api, &cors_origin_header).await;
     }
 

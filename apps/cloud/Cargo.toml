@@ -8,6 +8,7 @@ description = "Custos Zero-Knowledge Cloud: E2EE Relay, Zero-PII Push & Webhook 
 
 [dependencies]
 async-trait = { workspace = true }
+base64 = { workspace = true }
 custos-protocol = { workspace = true }
 serde = { workspace = true, features = ["derive"] }
 serde_json = { workspace = true }
