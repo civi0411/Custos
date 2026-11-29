@@ -61,29 +61,30 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     } catch { }
   }, []);
 
-  const [installedWorkbenches, setInstalledWorkbenches] = useState<string[]>([
-    'assistant',
-    'copilot',
-  ]);
-  const [workbenchStates, setWorkbenchStates] = useState<Record<string, WorkbenchPackageState>>({
-    assistant: 'builtin',
-    coding: 'not_installed',
-    research: 'not_installed',
-    quant: 'not_installed',
-  });
+  const [installedWorkbenches, setInstalledWorkbenches] = useState<string[]>(
+    import.meta.env.DEV
+      ? ['assistant', 'copilot', 'coding', 'engineering', 'research', 'quant']
+      : ['assistant', 'copilot']
+  );
+  const [workbenchStates, setWorkbenchStates] = useState<Record<string, WorkbenchPackageState>>(
+    import.meta.env.DEV
+      ? { assistant: 'builtin', coding: 'active', research: 'active', quant: 'active' }
+      : { assistant: 'builtin', coding: 'not_installed', research: 'not_installed', quant: 'not_installed' }
+  );
   const [isWorkbenchLibraryOpen, setIsWorkbenchLibraryOpen] = useState<boolean>(false);
 
   const refreshInstalledWorkbenches = useCallback(async () => {
     try {
       const inv = await daemonClient.listPackageInventory();
       if (inv && Array.isArray(inv.items)) {
-        const nextStates: Record<string, WorkbenchPackageState> = {
-          assistant: 'builtin',
-          coding: 'not_installed',
-          research: 'not_installed',
-          quant: 'not_installed',
-        };
-        const allAliases = new Set<string>(['assistant', 'copilot']);
+        const nextStates: Record<string, WorkbenchPackageState> = import.meta.env.DEV
+          ? { assistant: 'builtin', coding: 'active', research: 'active', quant: 'active' }
+          : { assistant: 'builtin', coding: 'not_installed', research: 'not_installed', quant: 'not_installed' };
+        const allAliases = new Set<string>(
+          import.meta.env.DEV
+            ? ['assistant', 'copilot', 'coding', 'engineering', 'research', 'quant']
+            : ['assistant', 'copilot']
+        );
 
         for (const item of inv.items) {
           const id =

@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { RefreshCw } from 'lucide-react';
 import { daemonClient } from '@/api/daemon_client';
+import { MobilePairingPane } from './MobilePairingPane';
 
 export const DaemonPane: React.FC = () => {
   const [online, setOnline] = useState<boolean | null>(null);
@@ -25,5 +26,6 @@ export const DaemonPane: React.FC = () => {
       </button>
     </div>
     <p className="text-xs leading-5 text-fg-muted">Endpoint and authentication are managed by the desktop transport. This screen does not change the active connection.</p>
+    <MobilePairingPane />
   </div>;
 };
