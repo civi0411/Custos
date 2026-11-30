@@ -132,7 +132,7 @@ export const AppStatusBar: React.FC = () => {
 
   return (
     <footer
-      className="h-6 w-full shrink-0 flex items-center justify-between px-3 bg-[#141518] border-t border-white/6 text-white/60 text-[11px] font-mono select-none z-40"
+      className="h-6 w-full shrink-0 flex items-center justify-between px-3 bg-[#111214] text-white/55 text-[11px] font-mono select-none z-40"
       aria-label="Application Status Bar"
     >
       {/* ── LEFT: Daemon Connection + Workspace/Branch + Lens ── */}

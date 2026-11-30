@@ -235,7 +235,7 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({
     <aside
       id="custos-context-inspector"
       style={{ width }}
-      className="relative flex h-full shrink-0 flex-col overflow-hidden border-l border-white/8 bg-[#101114] text-white/80"
+      className="relative flex h-full shrink-0 flex-col overflow-hidden border-l border-white/[0.06] bg-[#1a1c20] text-white/80 shadow-xl"
       aria-label="Context Inspector"
     >
       <div

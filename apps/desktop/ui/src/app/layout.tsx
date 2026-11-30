@@ -47,7 +47,7 @@ export const RootLayout: React.FC = () => {
   const managementOpen = isSettingsOpen || isAiSetupOpen;
 
   return (
-    <div className={`bg-[#18181b] text-editor-fg font-sans antialiased app-viewport overflow-hidden flex flex-col h-screen w-screen ${isResizingColumn ? 'select-none cursor-col-resize' : 'select-none'}`}>
+    <div className={`bg-[#111214] text-editor-fg font-sans antialiased app-viewport overflow-hidden flex flex-col h-screen w-screen ${isResizingColumn ? 'select-none cursor-col-resize' : 'select-none'}`}>
       {/* ── 1. Sovereign Fixed Top Bar Across Top ── */}
       <AppTopBar />
 
@@ -59,13 +59,13 @@ export const RootLayout: React.FC = () => {
         />
       )}
 
-      {/* ── 2. Body: Left Activity Rail + Main Workspace with curved inner corners ── */}
-      <div className="flex-1 flex flex-row overflow-hidden min-h-0 w-full relative bg-[#18181b]">
+      {/* ── 2. Body: Left Activity Rail + Main Paper Sheet ── */}
+      <div className="flex-1 flex flex-row overflow-hidden min-h-0 w-full relative bg-[#111214] pr-1.5 pb-1">
         {/* Seamless Left Activity Rail */}
         <ActivityRail />
 
-        {/* Inner Workspace Container: curved only at the junction of the left bar with top and bottom bars */}
-        <main className="flex-1 flex flex-col overflow-hidden min-w-0 min-h-0 relative bg-canvas rounded-tl-2xl rounded-bl-2xl border-t border-l border-b border-white/10 shadow-2xl">
+        {/* Primary Paper Sheet: elevated surface with soft shadow instead of heavy stacked borders */}
+        <main className="flex-1 flex flex-col overflow-hidden min-w-0 min-h-0 relative bg-canvas rounded-2xl border border-white/[0.06] shadow-[0_14px_40px_rgba(0,0,0,0.48)]">
           {/* Dynamic Route Content */}
           <div hidden={managementOpen} style={{ display: managementOpen ? 'none' : undefined }} className="flex-1 flex flex-col overflow-hidden min-w-0 min-h-0 relative bg-transparent">
             <Outlet />

@@ -288,9 +288,9 @@ export const WorkspaceSidebar: React.FC<WorkspaceSidebarProps> = ({
   if (isSidebarCollapsed) return null;
 
   return (
-    <aside className="w-64 flex flex-col h-full bg-[#141518] border-r border-white/6 select-none shrink-0 overflow-hidden text-xs font-sans relative">
+    <aside className="w-64 flex flex-col h-full bg-[#131417] border-r border-white/[0.04] select-none shrink-0 overflow-hidden text-xs font-sans relative">
       {/* ── 1. HEADER: ADAPTIVE TO ACTIVE WORKBENCH ── */}
-      <div className="p-2.5 pb-2 border-b border-white/6 shrink-0 space-y-2">
+      <div className="p-2.5 pb-2 border-b border-white/[0.04] shrink-0 space-y-2">
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-1.5 text-white/90 font-semibold text-[12px] tracking-wide min-w-0">
             <workbenchConfig.icon className={`size-4 ${workbenchConfig.iconColor} shrink-0`} />

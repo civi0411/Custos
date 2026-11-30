@@ -233,13 +233,13 @@ export const AppTopBar: React.FC = () => {
 
   return (
     <header
-      className="relative flex h-10 w-full shrink-0 items-center justify-between bg-[#18181b] text-white/70 select-none z-50 border-b border-white/6"
+      className="relative flex h-10 w-full shrink-0 items-center justify-between bg-[#111214] text-white/70 select-none z-50"
       aria-label="Custos Titlebar"
     >
       {/* ── LEFT COLUMN: Window spacer (Traffic lights/Brand) + Sidebar Toggle + Workbench Modes ── */}
       <div
         data-tauri-drag-region
-        className={`flex items-center gap-1.5 shrink-0 h-full z-30 pl-2.5 pr-2 border-r border-white/6 ${!isSidebarCollapsed ? 'min-w-[280px]' : ''
+        className={`flex items-center gap-1.5 shrink-0 h-full z-30 pl-2.5 pr-2 ${!isSidebarCollapsed ? 'min-w-[280px]' : ''
           }`}
       >
         {/* macOS Traffic Lights Reserved Space or Windows Brand Name */}
