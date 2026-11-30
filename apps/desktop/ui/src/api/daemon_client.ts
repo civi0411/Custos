@@ -1,4 +1,5 @@
 import { invoke } from '@tauri-apps/api/core';
+import { createPersonasApi } from './personas_client';
 import {
   Task,
   Session,
@@ -560,6 +561,9 @@ export class DaemonClient {
     this.request<{ revoked: boolean; authority_epoch: number }>('v1.pairing.devices.revoke', {
       device_id: deviceId,
     });
+
+  // Super-Bots / Sovereign Personas
+  personas = createPersonasApi((method, params) => this.request(method, params));
 }
 
 export type { PackageInventoryItem };

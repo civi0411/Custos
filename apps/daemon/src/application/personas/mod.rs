@@ -1,6 +1,9 @@
 //! Sovereign Personas RPC handlers (`v1.personas.*`).
 
+mod look_around;
+mod observer;
 mod rooms;
+mod tidy_up;
 mod triage;
 
 use crate::api::contexts::DaemonBroadcastEvent;
@@ -79,13 +82,49 @@ impl LocalApiDispatcher {
                 }
             }
             METHOD_PERSONAS_ASK => self.handle_persona_ask(req, store).await,
+            METHOD_PERSONAS_DELETE => {
+                let Some(id) = req.params.get("persona_id").and_then(|v| v.as_str()) else {
+                    return ApiResponse::error(req.id, "Missing 'persona_id'");
+                };
+                match personas.delete_persona_sync(id) {
+                    Ok(deleted) => ApiResponse::success(req.id, serde_json::json!({ "deleted": deleted })),
+                    Err(e) => ApiResponse::error(req.id, e.to_string()),
+                }
+            }
+            METHOD_PERSONAS_SET_ENABLED => {
+                let Some(id) = req.params.get("persona_id").and_then(|v| v.as_str()) else {
+                    return ApiResponse::error(req.id, "Missing 'persona_id'");
+                };
+                let Some(enabled) = req.params.get("enabled").and_then(|v| v.as_bool()) else {
+                    return ApiResponse::error(req.id, "Missing 'enabled' boolean");
+                };
+                match personas.set_persona_enabled(id, enabled).await {
+                    Ok(()) => ApiResponse::success(req.id, serde_json::json!({ "persona_id": id, "enabled": enabled })),
+                    Err(e) => ApiResponse::error(req.id, e.to_string()),
+                }
+            }
+            METHOD_PERSONAS_TEMPLATES_LIST => {
+                let templates = custos_contracts::oi::builtin_superbot_templates();
+                ApiResponse::success(req.id, serde_json::json!({ "templates": templates }))
+            }
+            METHOD_PERSONAS_TEMPLATES_GET => {
+                let Some(id) = req.params.get("template_id").and_then(|v| v.as_str()) else {
+                    return ApiResponse::error(req.id, "Missing 'template_id'");
+                };
+                match custos_contracts::oi::builtin_superbot_templates().into_iter().find(|t| t.id == id) {
+                    Some(t) => ApiResponse::success(req.id, serde_json::json!({ "template": t })),
+                    None => ApiResponse::error(req.id, format!("Template '{id}' not found")),
+                }
+            }
             METHOD_PERSONAS_ITEMS_LIST | METHOD_PERSONAS_ITEMS_RESOLVE => {
                 self.handle_persona_triage(req, store).await
             }
             METHOD_PERSONAS_ROOMS_CREATE
             | METHOD_PERSONAS_ROOMS_LIST
             | METHOD_PERSONAS_ROOMS_POST_MESSAGE
-            | METHOD_PERSONAS_ROOMS_HISTORY => self.handle_persona_rooms(req, store).await,
+            | METHOD_PERSONAS_ROOMS_HISTORY
+            | METHOD_PERSONAS_ROOMS_DELETE
+            | METHOD_PERSONAS_ROOMS_STOP => self.handle_persona_rooms(req, store).await,
             unknown => ApiResponse::error(req.id, format!("Unknown persona method: {unknown}")),
         }
     }
@@ -132,6 +171,15 @@ impl LocalApiDispatcher {
             )
             .await
             .unwrap_or_default();
+
+        let memory_lines: Vec<String> = recalled.iter().map(|m| m.content.clone()).collect();
+        let assembled = custos_engine::orchestration::oi::PersonaContextAssembler::assemble(
+            &profile,
+            &memory_lines,
+            &[],
+            &params.prompt,
+            false,
+        );
 
         let task = match self
             .kernel
@@ -205,6 +253,15 @@ impl LocalApiDispatcher {
                 resolved_at: None,
             };
             let _ = store.personas().upsert_item(&item).await;
+            let _ = store.personas().store_pending_payload_sync(
+                &custos_contracts::oi::PendingDispatchPayload {
+                    item_id: item.id.clone(),
+                    revision_id: revision.revision_id.clone(),
+                    prompt_snapshot: assembled.prompt.clone(),
+                    persona_id: profile.id.clone(),
+                    created_at: item.created_at.clone(),
+                },
+            );
             let _ = self.kernel.event_bus.send(DaemonBroadcastEvent::PersonaItemUpdated {
                 persona_id: profile.id.clone(),
                 item_id: item.id.clone(),
@@ -235,7 +292,7 @@ impl LocalApiDispatcher {
         let mut execution_mode = "single_run";
         if let Some(ref workflow) = self.kernel.workflow {
             let mut cmd = StartRunCommand::new(task.id.clone(), format!("persona:{}", profile.id))
-                .with_prompt(params.prompt.clone())
+                .with_prompt(assembled.prompt.clone())
                 .with_workflow_revision(revision.revision_id.clone());
             cmd.persona_id = Some(profile.id.clone());
             if let Some(ws_id) = params.workspace_id {

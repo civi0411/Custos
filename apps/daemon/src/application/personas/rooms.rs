@@ -144,6 +144,27 @@ impl LocalApiDispatcher {
                     Err(e) => ApiResponse::error(req.id, e.to_string()),
                 }
             }
+            METHOD_PERSONAS_ROOMS_DELETE => {
+                let Some(room_id) = req.params.get("room_id").and_then(|v| v.as_str()) else {
+                    return ApiResponse::error(req.id, "Missing 'room_id'");
+                };
+                match store.personas().delete_room_sync(room_id) {
+                    Ok(deleted) => ApiResponse::success(req.id, serde_json::json!({ "deleted": deleted })),
+                    Err(e) => ApiResponse::error(req.id, e.to_string()),
+                }
+            }
+            METHOD_PERSONAS_ROOMS_STOP => {
+                let Some(room_id) = req.params.get("room_id").and_then(|v| v.as_str()) else {
+                    return ApiResponse::error(req.id, "Missing 'room_id'");
+                };
+                match store.personas().atomic_stop_sequence_sync(room_id) {
+                    Ok(stopped_through_seq) => ApiResponse::success(
+                        req.id,
+                        serde_json::json!({ "room_id": room_id, "stopped_through_seq": stopped_through_seq }),
+                    ),
+                    Err(e) => ApiResponse::error(req.id, e.to_string()),
+                }
+            }
             unknown => ApiResponse::error(req.id, format!("Unknown room method: {unknown}")),
         }
     }

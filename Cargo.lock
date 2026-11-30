@@ -1402,6 +1402,7 @@ dependencies = [
  "base64 0.21.7",
  "blake3",
  "chrono",
+ "custos-cloud",
  "custos-contracts",
  "custos-engine",
  "custos-integrations",

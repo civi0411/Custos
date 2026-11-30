@@ -3,6 +3,7 @@ pub mod handler;
 pub mod security;
 pub mod server;
 pub mod sse;
+pub mod webhooks;
 
 pub use caller_scope::{is_allowed_remote_ip, CallerScope, CallerScopePolicy};
 

@@ -28,6 +28,7 @@ export const engineeringContribution: WorkbenchContribution = {
     { id: 'terminal', title: 'Terminal', position: 'bottom', defaultWidth: 'full' },
     { id: 'worktrees', title: 'Worktree Manager', position: 'main', defaultWidth: 'full' },
     { id: 'agents', title: 'Agents & Harnesses', position: 'main', defaultWidth: 'full' },
+    { id: 'bots', title: 'Super-Bots', position: 'main', defaultWidth: 'full' },
     { id: 'dag', title: 'Workflow DAG', position: 'main', defaultWidth: 'full' },
     { id: 'evidence', title: 'Evidence & Reviews', position: 'main', defaultWidth: 'full' },
   ],

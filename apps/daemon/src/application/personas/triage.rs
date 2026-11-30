@@ -67,7 +67,28 @@ impl LocalApiDispatcher {
 
                 // If starting an UpNext finding, dispatch a governed task + background run
                 let mut started_task_id: Option<String> = None;
-                if params.decision == "start" && item.kind == PersonaItemKind::LookAroundFinding {
+                if params.decision == "accept" && item.kind == PersonaItemKind::PermitApproval {
+                    if let Ok(Some(payload)) = store.personas().load_pending_payload_sync(&params.item_id) {
+                        if let Ok(task) = self
+                            .kernel
+                            .task_service
+                            .create_task(format!("[{}] Resumed {}", item.persona_id, item.title))
+                            .await
+                        {
+                            started_task_id = Some(task.id.clone());
+                            if let Some(ref workflow) = self.kernel.workflow {
+                                let mut cmd = StartRunCommand::new(
+                                    task.id.clone(),
+                                    format!("persona:{}", payload.persona_id),
+                                )
+                                .with_prompt(payload.prompt_snapshot)
+                                .with_workflow_revision(payload.revision_id);
+                                cmd.persona_id = Some(payload.persona_id);
+                                let _ = workflow.start_run_background(cmd).await;
+                            }
+                        }
+                    }
+                } else if params.decision == "start" && item.kind == PersonaItemKind::LookAroundFinding {
                     let ask_prompt = item
                         .payload_json
                         .get("ask")

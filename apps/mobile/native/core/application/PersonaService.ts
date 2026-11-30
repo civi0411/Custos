@@ -34,7 +34,7 @@ export class PersonaService {
 
   async listRoomMessages(roomId: string): Promise<PersonaMessage[]> {
     const res = await this.transport.call<{ messages?: Array<Record<string, unknown>> } | Array<Record<string, unknown>>>(
-      'v1.personas.rooms.messages',
+      'v1.personas.rooms.history',
       { room_id: roomId }
     );
     const arr = Array.isArray(res) ? res : Array.isArray(res?.messages) ? res.messages : [];
@@ -48,7 +48,7 @@ export class PersonaService {
   }
 
   async postRoomMessage(roomId: string, body: string): Promise<void> {
-    await this.transport.call('v1.personas.rooms.post', { room_id: roomId, body });
+    await this.transport.call('v1.personas.rooms.post_message', { room_id: roomId, content: body });
   }
 }
 
