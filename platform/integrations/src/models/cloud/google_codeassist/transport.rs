@@ -42,7 +42,7 @@ pub(crate) async fn cloud_call_with_fallback(
                 if service == "gemini" || method == "loadCodeAssist" {
                     "google-api-nodejs-client/9.15.1"
                 } else {
-                    "antigravity/1.18.3 windows/amd64"
+                    "antigravity/1.22.0 darwin/arm64"
                 },
             )
             .header(

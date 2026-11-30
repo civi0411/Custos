@@ -21,7 +21,10 @@ pub async fn probe_codeassist_models(
     token: &str,
 ) -> Result<Vec<custos_contracts::ProbedModel>, DomainError> {
     let body = if service == "antigravity" {
-        serde_json::json!({})
+        match discover_project(service, base, token).await {
+            Ok(project) if !project.is_empty() => serde_json::json!({ "project": project }),
+            _ => serde_json::json!({}),
+        }
     } else {
         serde_json::json!({"project":discover_project(service, base, token).await?})
     };
