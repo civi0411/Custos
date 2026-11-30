@@ -113,3 +113,81 @@ pub struct PersonaRoomMessage {
     pub created_at: String,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TicketChannelKind {
+    Direct,
+    Room,
+    Cron,
+    Webhook,
+    GitCommit,
+    LookAround,
+}
+
+impl TicketChannelKind {
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            Self::Direct => "direct",
+            Self::Room => "room",
+            Self::Cron => "cron",
+            Self::Webhook => "webhook",
+            Self::GitCommit => "git_commit",
+            Self::LookAround => "look_around",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TicketBindingStatus {
+    PendingApproval,
+    Running,
+    Waiting,
+    Completed,
+    Failed,
+    Stopped,
+}
+
+impl TicketBindingStatus {
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            Self::PendingApproval => "pending_approval",
+            Self::Running => "running",
+            Self::Waiting => "waiting",
+            Self::Completed => "completed",
+            Self::Failed => "failed",
+            Self::Stopped => "stopped",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct PersonaTicketBinding {
+    pub id: String,
+    pub persona_id: String,
+    pub channel_kind: TicketChannelKind,
+    pub thread_key: String,
+    pub root_request_id: String,
+    pub task_id: String,
+    #[serde(default)]
+    pub revision_id: Option<String>,
+    #[serde(default)]
+    pub active_run_id: Option<String>,
+    pub depth: u8,
+    pub status: TicketBindingStatus,
+    pub send_key: String,
+    pub created_at: String,
+    pub updated_at: String,
+}
+
+/// Frozen dispatch payload stored alongside a `PermitApproval` item so
+/// `v1.personas.items.resolve(Accept)` can resume the exact compiled plan (fix G3).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct PendingDispatchPayload {
+    pub item_id: String,
+    pub revision_id: String,
+    pub prompt_snapshot: String,
+    pub persona_id: String,
+    pub created_at: String,
+}
+
