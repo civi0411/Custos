@@ -12,6 +12,7 @@
   --font-mono: "SFMono-Regular", "SF Mono", "Cascadia Code", "Roboto Mono", "Menlo", "Consolas", monospace;
 
   --font-size-2xs: 0.6875rem;
+  --text-2xs: 0.6875rem;
   /* 11px */
   --font-size-xs: 0.75rem;
   /* 12px */
@@ -29,7 +30,9 @@
   --color-canvas-inset: var(--bg-canvas-inset);
 
   --color-surface-0: var(--surface-0);
+  --color-surface-base: var(--surface-0);
   --color-surface-1: var(--surface-1);
+  --color-bg-surface: var(--surface-1);
   --color-surface-2: var(--surface-2);
   --color-surface-3: var(--surface-3);
   --color-surface-overlay: var(--surface-overlay);
@@ -40,9 +43,12 @@
   --color-border-emphasis: var(--border-emphasis);
 
   --color-editor-fg: var(--fg-editor);
+  --color-fg-editor: var(--fg-editor);
+  --color-fg-default: var(--fg-editor);
   --color-fg-muted: var(--fg-muted);
   --color-fg-subtle: var(--fg-subtle);
   --color-fg-on-emphasis: var(--fg-on-emphasis);
+  --color-workbench-accent: var(--workbench-accent);
 
   /* ── SADE Domain accent colors ────────────────────────────*/
   --color-copilot: #c98970;

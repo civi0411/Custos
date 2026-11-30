@@ -67,7 +67,6 @@ button[disabled],
 *:focus-visible {
   outline: 2px solid var(--color-border-emphasis);
   outline-offset: 2px;
-  border-radius: 2px;
 }
 
 .workbench-composer textarea:focus,
