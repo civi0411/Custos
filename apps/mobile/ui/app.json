@@ -99,7 +99,7 @@
       ],
       "package": "dev.custos.app",
       "versionCode": 35,
-      "googleServicesFile": "./google-services.json"
+      "googleServicesFile": "../native/google-services.json"
     },
     "plugins": [
       "expo-router",
@@ -112,22 +112,22 @@
         }
       ],
       [
-        "./plugins/android-locale-config.js",
+        "../native/plugins/android-locale-config.js",
         {
           "locales": ["en", "zh-Hans", "zh-Hant", "ja", "ko", "es", "fr", "pt-BR", "ru", "tr", "de"]
         }
       ],
       "expo-notifications",
-      "./plugins/android-respect-rotation-lock.js",
-      "./plugins/android-optional-hardware-features.js",
-      "./plugins/android-window-density.js",
-      "./plugins/android-release-signing.js",
-      "./plugins/android-navigation-bar-theme.js",
-      "./plugins/android-device-transfer-rules.js",
-      "./plugins/android-retired-app-name.js",
-      "./plugins/ios-pod-deployment-target-floor.js",
-      "./plugins/ios-scene-lifecycle.js",
-      "./plugins/ios-bundle-phase-quoted-script-path.js",
+      "../native/plugins/android-respect-rotation-lock.js",
+      "../native/plugins/android-optional-hardware-features.js",
+      "../native/plugins/android-window-density.js",
+      "../native/plugins/android-release-signing.js",
+      "../native/plugins/android-navigation-bar-theme.js",
+      "../native/plugins/android-device-transfer-rules.js",
+      "../native/plugins/android-retired-app-name.js",
+      "../native/plugins/ios-pod-deployment-target-floor.js",
+      "../native/plugins/ios-scene-lifecycle.js",
+      "../native/plugins/ios-bundle-phase-quoted-script-path.js",
       [
         "expo-splash-screen",
         {
