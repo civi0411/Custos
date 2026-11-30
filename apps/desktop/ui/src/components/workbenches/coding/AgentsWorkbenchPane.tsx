@@ -60,6 +60,11 @@ export function AgentsWorkbenchPane({ sessionId, runId, tabId = 'agents', initia
   const harness = harnesses.find(item => item.id === harnessId);
   const terminal = useTerminalSession(tabId, workspaceId, harness?.launch_cmd || harness?.binary_path);
   const terminalRunning = terminal.session?.status.type === 'active';
+  useEffect(() => {
+    if (mode === 'terminal' && isActive && workspaceId && harness?.is_available && !loading && !terminal.session && !terminal.busy && !terminal.error) {
+      void terminal.start();
+    }
+  }, [mode, isActive, workspaceId, harness?.is_available, loading, terminal.session, terminal.busy, terminal.error, terminal.start]);
   const runSessionId = run?.sessionId || sessionId;
   const currentRunId = run?.handle.run_id || runId;
   const runActive = starting || (!!currentRunId && (!snapshot || !terminalRunStatuses.has(snapshot.status)));
