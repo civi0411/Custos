@@ -331,6 +331,51 @@ Content-Length: {}\r\n\
         return Ok(());
     }
 
+    // Handle POST /v1/webhooks/:job_id (HMAC-SHA256 verified via custos-cloud)
+    if method == "POST" && path.starts_with("/v1/webhooks/") {
+        let body_bytes = match read_request_body(
+            &mut stream,
+            &buf[header_end_pos..total_read],
+            content_length,
+            &cors_origin_header,
+        )
+        .await
+        {
+            Ok(Some(bytes)) => bytes,
+            Ok(None) => return Ok(()),
+            Err(e) => return Err(e),
+        };
+        let sig_header = header_str
+            .lines()
+            .find_map(|line| {
+                let (k, v) = line.split_once(':')?;
+                k.trim().eq_ignore_ascii_case("x-hub-signature-256").then(|| v.trim().to_string())
+            })
+            .unwrap_or_default();
+        let secret = std::env::var("CUSTOS_WEBHOOK_SECRET").unwrap_or_default();
+        let (status, payload) = match crate::http_server::webhooks::WebhookIngressVerifier::verify_github_and_parse(
+            secret.as_bytes(),
+            &body_bytes,
+            &sig_header,
+        ) {
+            Ok(_) => (
+                "202 Accepted",
+                serde_json::json!({ "accepted": true, "job_id": path.trim_start_matches("/v1/webhooks/") }).to_string(),
+            ),
+            Err(_) => (
+                "401 Unauthorized",
+                serde_json::json!({ "error": "Invalid webhook signature or payload" }).to_string(),
+            ),
+        };
+        let resp = format!(
+            "HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{payload}",
+            payload.len()
+        );
+        stream.write_all(resp.as_bytes()).await?;
+        stream.flush().await?;
+        return Ok(());
+    }
+
     // Handle POST /v1/otlp/traces and POST /v1/otlp/logs (Loopback + IPC token protected)
     if method == "POST" && (path == "/v1/otlp/traces" || path == "/v1/otlp/logs") {
         let body_bytes = match read_request_body(

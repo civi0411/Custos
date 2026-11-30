@@ -21,6 +21,7 @@ export type OrcaTabId =
   | 'terminal'
   | 'worktrees'
   | 'agents'
+  | 'bots'
   | 'browser'
   | 'emulator'
   | 'fleet'
@@ -196,6 +197,14 @@ export const DEFAULT_RESOURCES: ResourceDefinition[] = [
     id: 'agents',
     title: 'Coding Agents',
     description: 'Start a native coding harness in a selected execution workspace.',
+    icon: Bot,
+    group: 'Engineering',
+    status: 'available',
+  },
+  {
+    id: 'bots',
+    title: 'Super-Bots',
+    description: 'Sovereign personas, group rooms, triage inbox, and 10 starter templates.',
     icon: Bot,
     group: 'Engineering',
     status: 'available',

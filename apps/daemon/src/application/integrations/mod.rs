@@ -39,7 +39,10 @@ impl LocalApiDispatcher {
 
             METHOD_AUTOMATION_JOBS_LIST
             | METHOD_AUTOMATION_JOBS_CREATE
-            | METHOD_AUTOMATION_JOBS_RUN => self.handle_integrations_automation(req).await,
+            | METHOD_AUTOMATION_JOBS_RUN
+            | custos_protocol::local_api::METHOD_AUTOMATION_JOBS_TOGGLE => {
+                self.handle_integrations_automation(req).await
+            }
 
             unknown => ApiResponse::error(req.id, format!("Unknown method: {unknown}")),
         }

@@ -129,6 +129,43 @@ impl PersonaRepository {
         }
         Ok(out)
     }
+
+    pub fn delete_room_sync(&self, room_id: &str) -> Result<bool, DomainError> {
+        let conn = self.db.lock()?;
+        let rows = conn
+            .execute("DELETE FROM persona_rooms WHERE id = ?1", params![room_id])
+            .map_err(|e| DomainError::Validation(format!("Failed to delete persona room: {e}")))?;
+        Ok(rows > 0)
+    }
+
+    /// Atomically advances `stopped_through_seq` to `last_seq` for a room so queued
+    /// handoffs with `seq <= stopped_through_seq` are cancelled.
+    pub fn atomic_stop_sequence_sync(&self, room_id: &str) -> Result<i64, DomainError> {
+        let mut conn = self.db.lock()?;
+        let tx = conn
+            .transaction()
+            .map_err(|e| DomainError::Validation(e.to_string()))?;
+        let now = chrono::Utc::now().to_rfc3339();
+        tx.execute(
+            "INSERT INTO persona_room_guards (room_id, stopped_through_seq, last_seq, updated_at)
+             VALUES (?1, 0, 0, ?2)
+             ON CONFLICT(room_id) DO UPDATE SET
+               stopped_through_seq = persona_room_guards.last_seq,
+               updated_at = excluded.updated_at",
+            params![room_id, &now],
+        )
+        .map_err(|e| DomainError::Validation(format!("Failed to stop room sequence: {e}")))?;
+        let stopped_seq: i64 = tx
+            .query_row(
+                "SELECT stopped_through_seq FROM persona_room_guards WHERE room_id = ?1",
+                params![room_id],
+                |row| row.get(0),
+            )
+            .map_err(|e| DomainError::Validation(e.to_string()))?;
+        tx.commit()
+            .map_err(|e| DomainError::Validation(e.to_string()))?;
+        Ok(stopped_seq)
+    }
 }
 
 fn decode_room_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<Result<PersonaRoom, DomainError>> {

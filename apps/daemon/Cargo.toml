@@ -51,6 +51,7 @@ custos-workbench-research = { workspace = true, optional = true }
 custos-workbench-coding = { workspace = true, optional = true }
 custos-workbench-assistant = { workspace = true, optional = true }
 custos-protocol = { workspace = true }
+custos-cloud = { path = "../cloud" }
 
 async-trait = { workspace = true }
 tokio = { workspace = true }

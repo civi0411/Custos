@@ -13,6 +13,9 @@ const TerminalWorkbenchPane = React.lazy(() =>
 const AgentsWorkbenchPane = React.lazy(() =>
   import('./AgentsWorkbenchPane').then((module) => ({ default: module.AgentsWorkbenchPane }))
 );
+const BotsWorkbenchPane = React.lazy(() =>
+  import('../bots/BotsWorkbenchPane').then((module) => ({ default: module.BotsWorkbenchPane }))
+);
 const WorkflowDagWorkbenchPane = React.lazy(() =>
   import('./WorkflowDagWorkbenchPane').then((module) => ({ default: module.WorkflowDagWorkbenchPane }))
 );
@@ -121,6 +124,10 @@ export function renderCodingPane(ctx: DomainPaneContext): React.ReactNode | null
         }}
       />
     );
+  }
+
+  if (tabType === 'bots') {
+    return frameTabResource(<BotsWorkbenchPane key={tab.id} />);
   }
 
   if (tabType === 'agents') {

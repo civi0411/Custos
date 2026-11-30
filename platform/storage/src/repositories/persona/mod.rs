@@ -1,5 +1,6 @@
 mod registry;
 mod rooms;
+mod ticket_bindings;
 mod triage;
 
 use crate::connection::DbConnection;

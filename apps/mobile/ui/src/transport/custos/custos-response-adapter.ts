@@ -108,7 +108,7 @@ export function adaptCustosResult(originalMethod: string, result: unknown): unkn
     return {
       totalAgentsSpawned: Number(raw.tasks_count ?? 0),
       totalPRsCreated: Number(raw.pending_hooks ?? 0),
-      totalAgentTimeMs: Number(raw.automations_count ?? 0) * 60000,
+      totalAgentTimeMs: Number(raw.total_agent_time_ms ?? 0),
     }
   }
 

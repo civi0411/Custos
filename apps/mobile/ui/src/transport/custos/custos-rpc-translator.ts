@@ -87,9 +87,6 @@ export function translateToCustosRpc(method: string, params?: unknown): CustosRp
   if (method.startsWith('github.')) {
     return { method: `v1.github.${method.slice(7)}`, params: safeParams }
   }
-  if (method.startsWith('bots.')) {
-    return { method: 'v1.personas.list', params: safeParams }
-  }
   return { method, params: safeParams }
 }
 
