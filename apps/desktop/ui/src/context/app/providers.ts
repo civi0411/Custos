@@ -286,7 +286,17 @@ export function useProvidersSlice({
       })
     );
 
-    const liveAccounts = accounts.filter((account): account is ConnectedAccount => account !== null);
+    const rawLiveAccounts = accounts.filter((account): account is ConnectedAccount => account !== null);
+    // Deduplicate identical accounts (e.g. legacy recovered record + UUID record for same OAuth identity)
+    const dedupMap = new Map<string, ConnectedAccount>();
+    for (const acc of rawLiveAccounts) {
+      const dedupKey = `${acc.providerId}:${acc.authType}:${(acc.oauthEmail || acc.accountName || acc.id).toLowerCase()}`;
+      const prev = dedupMap.get(dedupKey);
+      if (!prev || (acc.status === 'active' && prev.status !== 'active') || acc.supportedModels.length > prev.supportedModels.length) {
+        dedupMap.set(dedupKey, acc);
+      }
+    }
+    const liveAccounts = Array.from(dedupMap.values());
     const hasSavedLocalAccount = providerRecords.some(
       (provider) => normalizeProviderServiceId(provider.service_type || provider.id) === 'local'
     );
