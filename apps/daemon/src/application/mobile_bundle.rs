@@ -13,7 +13,7 @@ fn resolve_bundle_root() -> PathBuf {
         }
     }
     let candidates = [
-        PathBuf::from("apps/mobile/dist"),
+        PathBuf::from("apps/mobile/ui/dist"),
         PathBuf::from("../mobile/dist"),
         PathBuf::from("apps/desktop/ui/dist-mobile-web"),
     ];

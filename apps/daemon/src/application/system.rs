@@ -185,6 +185,31 @@ impl LocalApiDispatcher {
                     Err(error) => ApiResponse::error(req.id, error.to_string()),
                 }
             }
+            "v1.stats.summary" => {
+                let tasks_count = self
+                    .kernel
+                    .task_service
+                    .list_tasks()
+                    .await
+                    .map(|t| t.len())
+                    .unwrap_or(0);
+                let pending_hooks = self.kernel.hook_channel.list_pending().len();
+                let automations_count = self
+                    .workbenches
+                    .fleet_automation
+                    .as_ref()
+                    .and_then(|f| f.list_headless_jobs().ok())
+                    .map(|j| j.len())
+                    .unwrap_or(0);
+                ApiResponse::success(
+                    req.id,
+                    serde_json::json!({
+                        "tasks_count": tasks_count,
+                        "pending_hooks": pending_hooks,
+                        "automations_count": automations_count
+                    }),
+                )
+            }
             unknown => ApiResponse::error(req.id, format!("Unknown method: {unknown}")),
         }
     }

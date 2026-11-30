@@ -139,6 +139,52 @@ impl LocalApiDispatcher {
                     }),
                 )
             }
+            "v1.automation.jobs.toggle" => {
+                let fleet = match self.workbenches.fleet_automation.as_ref() {
+                    Some(f) => f,
+                    None => {
+                        return ApiResponse::error(
+                            req.id,
+                            "FleetAutomationRepository not configured",
+                        )
+                    }
+                };
+                let Some(job_id) = req
+                    .params
+                    .get("job_id")
+                    .or_else(|| req.params.get("id"))
+                    .and_then(|v| v.as_str())
+                else {
+                    return ApiResponse::error(req.id, "Missing required 'job_id' parameter");
+                };
+                let enabled = req
+                    .params
+                    .get("enabled")
+                    .and_then(|v| v.as_bool())
+                    .unwrap_or(true);
+                let mut job = match fleet.get_headless_job(job_id) {
+                    Ok(Some(j)) => j,
+                    Ok(None) => {
+                        return ApiResponse::error(
+                            req.id,
+                            format!("Automation job '{job_id}' not found"),
+                        )
+                    }
+                    Err(e) => return ApiResponse::error(req.id, e.to_string()),
+                };
+                job.status = if enabled {
+                    HeadlessJobStatus::Pending
+                } else {
+                    HeadlessJobStatus::Cancelled
+                };
+                match fleet.save_headless_job(&job) {
+                    Ok(()) => match serde_json::to_value(&job) {
+                        Ok(val) => ApiResponse::success(req.id, val),
+                        Err(e) => ApiResponse::error(req.id, e.to_string()),
+                    },
+                    Err(e) => ApiResponse::error(req.id, e.to_string()),
+                }
+            }
             unknown => ApiResponse::error(req.id, format!("Unknown method: {unknown}")),
         }
     }
