@@ -106,8 +106,9 @@ export const OAuthProvidersSection: React.FC<OAuthProvidersSectionProps> = ({
 
   useEffect(() => {
     return () => {
+      // Only stop polling timer on unmount; do not cancel daemon OAuth listener
+      // so React StrictMode double-mounts or tab switches do not abort active Google/Antigravity logins.
       stopPolling();
-      void daemonClient.cancelOAuth().catch(() => {});
     };
   }, [stopPolling]);
 
