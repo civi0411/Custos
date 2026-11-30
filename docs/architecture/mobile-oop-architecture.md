@@ -1,25 +1,23 @@
-# Custos Mobile OOP Architecture & Dual-Path Transport
+# Custos Mobile OOP Architecture & Physical Core/UI Separation
 
-## 1. Overview
+> **Status:** Active (`apps/mobile/{core,ui,app}`) — mirrors `apps/desktop/{native,ui}`.
 
-`Custos/apps/mobile` is a Universal Expo thin-client anchored to `custos-daemon`. All workspace state, persona orchestration, terminal sessions, and workbench approvals remain on the host daemon (`CallerScope::Mobile`).
+## 1. Physical Layer Separation
 
-## 2. 4-Layer OOP System Design
+`Custos/apps/mobile` enforces a strict physical boundary between pure TypeScript OOP business logic and thin Universal Expo UI:
 
-```mermaid
-flowchart TB
-    P["Presentation (app/ & src/home, src/presentation)"] --> A["Application (src/application/di/MobileContainer.ts)"]
-    A --> D["Domain — Zero I/O (src/domain/{models,policies,ports})"]
-    I["Infrastructure (src/infrastructure/{storage,theme}, src/transport/custos)"] -.->|"implements Ports"| D
-    I -->|"LAN Direct HTTP/SSE"| DAEMON["custos-daemon (POST /api/rpc, SSE /api/events/global)"]
-    I -->|"E2EE Relay WS"| CLOUD["custos-cloud (/ws/mobile <-> /ws/host, /v1/push)"]
-    CLOUD <-->|"Outbound Tunnel (relay_client.rs)"| DAEMON
-```
+- **`apps/mobile/core/` (Zero-UI, Zero-React, Zero-Expo):**
+  - `domain/`: Topic-bounded entities, policies, and ports (`pairing/`, `workbenches/`, `personas/`, `workspace/`, `transport/`).
+  - `application/`: `MobileCoreContainer` (single composition root) + 6 topic services (`PairingService`, `GuardService`, `PersonaService`, `WorkspaceService`, `AutomationService`, `TelemetryService`).
+  - `infrastructure/`: `CustosDirectRpcTransport` (HTTP `POST /api/rpc` + SSE `/api/events/global` + `CommandIdPolicy`), `WebVaultAdapter`.
+- **`apps/mobile/ui/` (Thin Universal Expo Presentation):**
+  - `design-system/`: `CustosTokens.ts` (Midnight Obsidian / JetBlack tokens).
+  - `providers/`: `MobileCoreProvider.tsx` (React Context + TanStack Query SSE invalidation).
+  - `features/`: `feed/`, `guard/`, `personas/`, `workspaces/`, `automations/`, `pairing/`, `settings/`.
+- **`apps/mobile/app/`:** Thin Expo Router entry routes (`_layout.tsx`, `_layout.web.tsx`, `index.tsx`).
 
-## 3. Core Invariants
+## 2. End-to-End Daemon Closure
 
-1. **Zero-I/O Domain**: `src/domain/` (`CustosModels.ts`, `CustosPolicies.ts`, `CustosPorts.ts`) has zero React, Expo, network, or storage imports.
-2. **Per-Device Pairing & Epoch Revocation**: `v1.pairing.*` issues single-use QR tickets (`custos://pair?...`) persisted in `mobile_pairing_state` and `mobile_paired_devices`. Revoking a device increments `authority_epoch` and invalidates its Bearer token immediately.
-3. **Fail-Closed E2EE Relay**: `CustosRelayWsClient` refuses cleartext transmission when `requireE2ee` is enabled without an active `AsyncAeadCipher`.
-4. **4-Workbench Coverage**: `MobileHomeGuardTab` surfaces Quant Kill-Switch (`v1.quant.kill_switch`), Coding Held Hooks (`v1.hooks.permission.*`), Assistant Outbox & Memory Proposals, and Research Experiment observation (`v1.experiment.observe`) while handling `pack_disabled` gracefully.
-
+1. **Pairing Pre-Auth:** `v1.pairing.exchange` bypasses pre-auth IPC token checks using single-use `offer_id` + `exchange_secret`.
+2. **4-Workbench Guard:** Coding (`v1.hooks.permission.*`), Quant (`v1.quant.kill_switch` with 2-step confirmation), Assistant Outbox (`approve` -> `dispatch`), Memory Proposals (`{ proposals }` + `{ accept }`), Research (`v1.experiment.list`).
+3. **Real Host & Automation Controls:** `v1.automation.jobs.toggle`, `v1.stats.summary`, and working Reconnect / Disconnect / Forget Host on both Web and Native.
