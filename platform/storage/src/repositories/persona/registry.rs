@@ -109,6 +109,14 @@ impl PersonaRepository {
         }
         Ok(())
     }
+
+    pub fn delete_persona_sync(&self, persona_id: &str) -> Result<bool, DomainError> {
+        let conn = self.db.lock()?;
+        let rows = conn
+            .execute("DELETE FROM personas WHERE id = ?1", params![persona_id])
+            .map_err(|e| DomainError::Validation(format!("Failed to delete persona: {e}")))?;
+        Ok(rows > 0)
+    }
 }
 
 fn decode_persona_row(

@@ -1,7 +1,8 @@
 use super::PersonaRepository;
 use chrono::Utc;
 use custos_contracts::oi::{
-    PersonaAskQuestion, PersonaItem, PersonaItemBucket, PersonaItemKind, PersonaItemSource,
+    PendingDispatchPayload, PersonaAskQuestion, PersonaItem, PersonaItemBucket, PersonaItemKind,
+    PersonaItemSource,
 };
 use custos_contracts::DomainError;
 use rusqlite::{params, OptionalExtension};
@@ -120,6 +121,53 @@ impl PersonaRepository {
             });
         }
         Ok(())
+    }
+
+    pub fn store_pending_payload_sync(
+        &self,
+        payload: &PendingDispatchPayload,
+    ) -> Result<(), DomainError> {
+        let conn = self.db.lock()?;
+        conn.execute(
+            "INSERT INTO persona_pending_payloads
+             (item_id, revision_id, prompt_snapshot, persona_id, created_at)
+             VALUES (?1, ?2, ?3, ?4, ?5)
+             ON CONFLICT(item_id) DO UPDATE SET
+               revision_id = excluded.revision_id,
+               prompt_snapshot = excluded.prompt_snapshot",
+            params![
+                &payload.item_id,
+                &payload.revision_id,
+                &payload.prompt_snapshot,
+                &payload.persona_id,
+                &payload.created_at,
+            ],
+        )
+        .map_err(|e| DomainError::Validation(format!("Failed to store pending payload: {e}")))?;
+        Ok(())
+    }
+
+    pub fn load_pending_payload_sync(
+        &self,
+        item_id: &str,
+    ) -> Result<Option<PendingDispatchPayload>, DomainError> {
+        let conn = self.db.reader()?;
+        conn.query_row(
+            "SELECT item_id, revision_id, prompt_snapshot, persona_id, created_at
+             FROM persona_pending_payloads WHERE item_id = ?1",
+            params![item_id],
+            |row| {
+                Ok(PendingDispatchPayload {
+                    item_id: row.get(0)?,
+                    revision_id: row.get(1)?,
+                    prompt_snapshot: row.get(2)?,
+                    persona_id: row.get(3)?,
+                    created_at: row.get(4)?,
+                })
+            },
+        )
+        .optional()
+        .map_err(|e| DomainError::Validation(format!("Failed to load pending payload: {e}")))
     }
 }
 

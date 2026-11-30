@@ -184,5 +184,8 @@ pub fn run_migrations(conn: &Connection) -> Result<()> {
         conn.execute_batch("ALTER TABLE memory_fact_proposals ADD COLUMN persona_scope TEXT;")?;
     }
     conn.execute_batch(include_str!("../../migrations/0051_mobile_pairing.sql"))?;
+    conn.execute_batch(include_str!(
+        "../../migrations/0052_persona_superbot_runtime.sql"
+    ))?;
     Ok(())
 }
