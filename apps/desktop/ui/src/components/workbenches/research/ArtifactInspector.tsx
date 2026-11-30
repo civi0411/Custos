@@ -402,11 +402,12 @@ export const ArtifactInspector: React.FC<ArtifactInspectorProps> = ({
         {/* TAB 3: MESSAGES */}
         {activeTab === 'Messages' && (
           <div className="space-y-3 max-w-3xl mx-auto">
-            {(data.messages ?? [
-              'Agent generated initial analysis script based on literature findings.',
-              'User requested optimization of hyperparameter scan rate.',
-              'Agent refined code and recorded provenance v2 with lockfile.',
-            ]).map((msg, i) => {
+            {(data.messages ?? []).length === 0 ? (
+              <div className="p-4 rounded-xl border border-[var(--color-border-muted)] bg-[var(--color-surface-0)] text-xs text-[var(--color-fg-muted)]">
+                No conversation messages recorded for this artifact.
+              </div>
+            ) : (
+              (data.messages ?? []).map((msg, i) => {
               const isUser = msg.startsWith('User:');
               const text = msg.replace(/^(User|Assistant):\s*/, '');
               
@@ -432,7 +433,7 @@ export const ArtifactInspector: React.FC<ArtifactInspectorProps> = ({
                   </div>
                 </div>
               );
-            })}
+            }))}
           </div>
         )}
 

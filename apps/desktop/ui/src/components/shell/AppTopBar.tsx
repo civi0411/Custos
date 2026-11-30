@@ -216,11 +216,8 @@ export const AppTopBar: React.FC = () => {
       {/* ── LEFT COLUMN: Window spacer (Traffic lights/Brand) + Sidebar Toggle + Workbench Modes ── */}
       <div
         data-tauri-drag-region
-        className={`flex items-center gap-1.5 shrink-0 h-full z-30 transition-[width] duration-200 ease-out pl-2.5 pr-2 ${!isSidebarCollapsed ? 'border-r border-white/6' : ''
+        className={`flex items-center gap-1.5 shrink-0 h-full z-30 pl-2.5 pr-2 border-r border-white/6 ${!isSidebarCollapsed ? 'min-w-[280px]' : ''
           }`}
-        style={{
-          width: isSidebarCollapsed ? (isMac ? 176 : 148) : 304,
-        }}
       >
         {/* macOS Traffic Lights Reserved Space or Windows Brand Name */}
         {isMac ? (

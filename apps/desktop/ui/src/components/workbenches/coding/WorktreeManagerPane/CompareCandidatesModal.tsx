@@ -1,4 +1,5 @@
 import React from 'react';
+import { createPortal } from 'react-dom';
 import { GitCompare, X, Loader2, CheckCircle2 } from 'lucide-react';
 import type { CandidateComparison } from './types';
 
@@ -21,8 +22,8 @@ export const CompareCandidatesModal: React.FC<CompareCandidatesModalProps> = ({
 }) => {
   if (!isOpen) return null;
 
-  return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4">
+  return createPortal(
+    <div className="fixed inset-0 z-[80] flex items-center justify-center bg-black/60 backdrop-blur-xs p-4">
       <div className="flex h-[80vh] w-[90vw] max-w-5xl flex-col rounded-2xl border border-[var(--color-border-default)] bg-[var(--color-canvas)] shadow-2xl">
         {/* Modal Header */}
         <div className="flex items-center justify-between border-b border-[var(--color-border-subtle)] px-4 py-3 bg-[var(--color-surface-1)]">
@@ -128,6 +129,7 @@ export const CompareCandidatesModal: React.FC<CompareCandidatesModalProps> = ({
           )}
         </div>
       </div>
-    </div>
+    </div>,
+    document.body
   );
 };

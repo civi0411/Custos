@@ -129,7 +129,9 @@ export const ProposalsSidebar: React.FC<ProposalsSidebarProps> = ({
       {/* Ledger Footer Metric */}
       <div className="p-2.5 border-t border-[var(--color-border-muted)] bg-[var(--color-surface-1)] text-[10px] text-[var(--color-fg-subtle)] flex items-center justify-between">
         <span>Total Proposals: {proposals.length}</span>
-        <span className="font-mono text-[9px] text-white/60">Daemon Registry Online</span>
+        <span className="font-mono text-[9px] text-white/60">
+          Showing {filteredProposals.length}
+        </span>
       </div>
     </aside>
   );

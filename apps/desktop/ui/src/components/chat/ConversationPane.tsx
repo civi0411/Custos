@@ -531,12 +531,9 @@ export function ConversationPane({
         )}
       </div>
 
-      {/* Scroll blur cues */}
+      {/* Scroll blur cue (top only — bottom has docked composer) */}
       {hasMessages && (
-        <>
-          <div aria-hidden="true" className={`conversation-scroll-blur conversation-scroll-blur-top ${scrollEdges.top ? 'is-visible' : ''}`} />
-          <div aria-hidden="true" className={`conversation-scroll-blur conversation-scroll-blur-bottom ${scrollEdges.bottom ? 'is-visible' : ''}`} />
-        </>
+        <div aria-hidden="true" className={`conversation-scroll-blur conversation-scroll-blur-top ${scrollEdges.top ? 'is-visible' : ''}`} />
       )}
 
       {/* DOCKED BOTTOM COMPOSER - When hasMessages */}

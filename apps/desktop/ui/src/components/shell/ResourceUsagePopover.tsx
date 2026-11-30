@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   RotateCw,
   Server,
@@ -120,7 +121,7 @@ export const ResourceUsagePopover: React.FC<ResourceUsagePopoverProps> = ({
 
   const totalCpu = processGroups.reduce((acc, p) => acc + (p.cpu_percent || 0), 0);
 
-  return (
+  return createPortal(
     <>
       {/* Backdrop */}
       <div
@@ -371,6 +372,7 @@ export const ResourceUsagePopover: React.FC<ResourceUsagePopoverProps> = ({
           Scoped to Custos process tree (PID & child processes). Excludes unrelated apps.
         </p>
       </div>
-    </>
+    </>,
+    document.body
   );
 };

@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { createPortal } from 'react-dom';
 import { ShieldCheck, Trash2 } from 'lucide-react';
 import { NativeSelect } from '@/components/common/NativeSelect';
 import type {
@@ -98,8 +99,8 @@ export const RecordReviewModal: React.FC<RecordReviewModalProps> = ({
     await onSubmit(params);
   };
 
-  return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4">
+  return createPortal(
+    <div className="fixed inset-0 z-[80] flex items-center justify-center bg-black/60 backdrop-blur-xs p-4">
       <div className="w-full max-w-2xl bg-bg-surface border border-border-default rounded-xl shadow-2xl flex flex-col max-h-[90vh] overflow-hidden">
         {/* Modal Header */}
         <div className="flex items-center justify-between px-6 py-4 border-b border-border-subtle bg-bg-surface/80">
@@ -351,6 +352,7 @@ export const RecordReviewModal: React.FC<RecordReviewModalProps> = ({
           </div>
         </form>
       </div>
-    </div>
+    </div>,
+    document.body
   );
 };

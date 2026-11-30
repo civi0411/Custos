@@ -4,10 +4,7 @@ import {
   CircleHelp,
   X,
   Keyboard,
-  BookOpen,
   Activity,
-  GitBranch,
-  ExternalLink,
   ShieldCheck,
 } from 'lucide-react';
 import { formatKeyCombo } from '@/lib/utils';
@@ -99,13 +96,6 @@ export const HelpModal: React.FC<HelpModalProps> = ({ isOpen, onClose }) => {
                 </div>
                 <div className="rounded-xl border border-border-default/40 bg-surface-1/60 p-4 space-y-2">
                   <div className="flex items-center justify-between text-xs">
-                    <span className="text-fg-muted">Custos Daemon IPC</span>
-                    <span className="flex items-center gap-1.5 font-mono text-emerald-400">
-                      <span className="size-2 rounded-full bg-emerald-400 animate-pulse" />
-                      127.0.0.1:58653 (Connected)
-                    </span>
-                  </div>
-                  <div className="flex items-center justify-between text-xs">
                     <span className="text-fg-muted">Architecture Standard</span>
                     <span className="text-white font-mono">Hexagonal · Zero-I/O Domain</span>
                   </div>
@@ -116,31 +106,6 @@ export const HelpModal: React.FC<HelpModalProps> = ({ isOpen, onClose }) => {
                       Sovereign Sandbox Active
                     </span>
                   </div>
-                </div>
-              </div>
-
-              {/* Documentation & Links */}
-              <div className="space-y-3">
-                <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-fg-muted">
-                  <BookOpen className="size-3.5" />
-                  <span>Resources & External Links</span>
-                </div>
-                <div className="space-y-2">
-                  <a
-                    href="https://github.com/stablyai/orca"
-                    target="_blank"
-                    rel="noreferrer"
-                    className="flex items-center justify-between rounded-xl border border-border-default/40 bg-surface-1/60 px-4 py-3 text-xs text-white/80 transition hover:border-border-default hover:bg-surface-1 hover:text-white"
-                  >
-                    <div className="flex items-center gap-2.5">
-                      <GitBranch className="size-4 text-white/60" />
-                      <div>
-                        <div className="font-semibold text-white">Orca Reference Repository</div>
-                        <div className="text-[11px] text-fg-muted">Inspect reference desktop and agent architecture</div>
-                      </div>
-                    </div>
-                    <ExternalLink className="size-3.5 text-fg-muted" />
-                  </a>
                 </div>
               </div>
             </div>

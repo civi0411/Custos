@@ -447,7 +447,7 @@ export const OrcaTabbedContainer = React.memo(function OrcaTabbedContainer(props
           const leaf = leaves.find(({ group }) => group.activeTabId === tab.id);
           return <div key={`${scope}:${tab.id}`} id={`resource-${tab.id}`} role="tabpanel" aria-labelledby={`tab-${tab.id}`}
             className="workbench-resource absolute overflow-hidden" hidden={!leaf}
-            style={leaf ? { left: `${leaf.rect.x}%`, top: `calc(${leaf.rect.y}% + 34px)`, width: `${leaf.rect.w}%`, height: `calc(${leaf.rect.h}% - 34px)` } : { display: 'none' }}
+            style={leaf ? { left: `${leaf.rect.x}%`, top: `calc(${leaf.rect.y}% + 36px)`, width: `${leaf.rect.w}%`, height: `calc(${leaf.rect.h}% - 36px)` } : { display: 'none' }}
             onPointerDown={() => { if (leaf) focus(leaf.group); }}
             onDragOver={event => { if (leaf && event.dataTransfer.types.includes('application/custos-tab-id')) { event.preventDefault(); setDragTarget(leaf.group.id); } }}
             onDrop={event => {

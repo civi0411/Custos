@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { createPortal } from 'react-dom';
 import { RotateCw, ChevronRight, AlertTriangle, Clock, Coins } from 'lucide-react';
 import { OpenAIIcon, AntigravityIcon, ClaudeIcon, GeminiIcon } from '@/components/common/AgentIcons';
 import { useAppContext } from '@/context/AppContext';
@@ -186,7 +187,7 @@ export const UsagePopover: React.FC<UsagePopoverProps> = ({
         ? 'fixed bottom-8 right-6'
         : 'fixed bottom-8 left-12';
 
-  return (
+  return createPortal(
     <>
       {/* Backdrop */}
       <div
@@ -487,6 +488,7 @@ export const UsagePopover: React.FC<UsagePopoverProps> = ({
           </button>
         </div>
       </div>
-    </>
+    </>,
+    document.body
   );
 };

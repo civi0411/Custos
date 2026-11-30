@@ -59,7 +59,7 @@ export function useCanvasLayoutSlice({
     try {
       const saved = localStorage.getItem('custos.inspector-open');
       if (saved !== null) return saved === 'true';
-      return typeof window !== 'undefined' && window.innerWidth >= 1024;
+      return typeof window !== 'undefined' && window.innerWidth >= 1440;
     } catch {
       return true;
     }

@@ -117,7 +117,7 @@ export const RecentActivityFlyout: React.FC<RecentActivityFlyoutProps> = ({
   };
 
   return (
-    <div className="absolute inset-x-0 top-[41px] bottom-9 z-40 bg-[#141518]/98 backdrop-blur-md flex flex-col border-b border-white/8 shadow-2xl animate-in fade-in duration-150">
+    <div className="absolute inset-x-0 top-0 bottom-9 z-40 bg-[#141518]/98 backdrop-blur-md flex flex-col border-b border-white/8 shadow-2xl animate-in fade-in duration-150">
       {/* Header of Recent Activity */}
       <div className="p-2.5 pb-2 border-b border-white/6 flex items-center justify-between">
         <div className="flex items-center gap-1.5">

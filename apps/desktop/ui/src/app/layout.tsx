@@ -4,7 +4,6 @@ import { useAppContext } from '@/context/AppContext';
 import { Toast, ActivityRail, AppTopBar, AppStatusBar } from '@/components/shell';
 import {
   SettingsModal,
-  AiSetupModal,
   NewSessionModal,
   OpenProjectModal,
   PluginsModal,
@@ -24,8 +23,6 @@ export const RootLayout: React.FC = () => {
     setIsSettingsOpen,
     settingsTab,
     isAiSetupOpen,
-    setIsAiSetupOpen,
-    aiSetupTab,
     isNewSessionOpen,
     setIsNewSessionOpen,
     isOpenProjectOpen,
@@ -73,7 +70,6 @@ export const RootLayout: React.FC = () => {
           <div hidden={managementOpen} style={{ display: managementOpen ? 'none' : undefined }} className="flex-1 flex flex-col overflow-hidden min-w-0 min-h-0 relative bg-transparent">
             <Outlet />
           </div>
-          {isAiSetupOpen && <AiSetupModal embedded isOpen initialTab={aiSetupTab} onClose={() => setIsAiSetupOpen(false)} onShowToast={showToast} />}
           {isSettingsOpen && <SettingsModal embedded isOpen initialTab={settingsTab} onClose={() => setIsSettingsOpen(false)} onShowToast={showToast} />}
         </main>
       </div>

@@ -1,4 +1,5 @@
 import React, { useEffect, useRef } from 'react';
+import { createPortal } from 'react-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Settings, Cpu, CircleHelp, LogOut, ChevronRight, Download } from 'lucide-react';
 import { useAppContext } from '@/context/AppContext';
@@ -66,7 +67,7 @@ export const UserProfileMenu: React.FC<UserProfileMenuProps> = ({
     handleGitHubLogout();
   };
 
-  return (
+  return createPortal(
     <AnimatePresence>
       {isOpen && (
         <motion.div
@@ -75,7 +76,7 @@ export const UserProfileMenu: React.FC<UserProfileMenuProps> = ({
           animate={{ opacity: 1, scale: 1, y: 0, x: 0 }}
           exit={{ opacity: 0, scale: 0.95, y: 6, x: -4 }}
           transition={{ duration: 0.15, ease: 'easeOut' }}
-          className="fixed left-[48px] bottom-3 z-[100] w-64 rounded-2xl border border-border-muted bg-surface-1 p-1.5 text-editor-fg shadow-2xl backdrop-blur-xl select-none"
+          className="fixed left-[48px] bottom-8 z-[100] w-64 rounded-2xl border border-border-muted bg-surface-1 p-1.5 text-editor-fg shadow-2xl backdrop-blur-xl select-none"
           role="menu"
           aria-label="User profile options"
         >
@@ -231,6 +232,7 @@ export const UserProfileMenu: React.FC<UserProfileMenuProps> = ({
           )}
         </motion.div>
       )}
-    </AnimatePresence>
+    </AnimatePresence>,
+    document.body
   );
 };

@@ -11,16 +11,16 @@ export function BotTriageInbox({ items, onResolve }: BotTriageInboxProps) {
   const handled = items.filter((i) => i.bucket === 'handled').slice(0, 8);
 
   return (
-    <aside className="w-80 shrink-0 border-l border-zinc-800 bg-zinc-950 flex flex-col h-full overflow-y-auto p-3 space-y-5">
+    <aside className="w-72 shrink-0 border-l border-border-subtle flex flex-col h-full overflow-y-auto p-3 space-y-4">
       <section>
         <h3 className="text-[11px] font-semibold uppercase tracking-wider text-amber-400 mb-2">
           Needs You ({needsYou.length})
         </h3>
         <div className="space-y-2">
           {needsYou.map((item) => (
-            <div key={item.id} className="p-2.5 rounded border border-amber-900/50 bg-zinc-900/70 text-xs">
-              <div className="font-medium text-zinc-100">{item.title}</div>
-              <div className="text-[11px] text-zinc-400 mt-1 line-clamp-3">{item.summary}</div>
+            <div key={item.id} className="p-2.5 rounded border border-amber-500/30 bg-white/[0.03] text-xs">
+              <div className="font-medium text-neutral-100">{item.title}</div>
+              <div className="text-[11px] text-fg-muted mt-1 line-clamp-3">{item.summary}</div>
               <div className="flex gap-1.5 mt-2">
                 <button
                   type="button"
@@ -33,7 +33,7 @@ export function BotTriageInbox({ items, onResolve }: BotTriageInboxProps) {
                 <button
                   type="button"
                   onClick={() => onResolve(item.id, 'reject')}
-                  className="flex-1 flex items-center justify-center gap-1 py-1 rounded border border-zinc-700 hover:bg-zinc-800 text-zinc-300 text-[11px]"
+                  className="flex-1 flex items-center justify-center gap-1 py-1 rounded border border-border-subtle hover:bg-white/5 text-neutral-300 text-[11px]"
                 >
                   <X className="w-3 h-3" />
                   Reject
@@ -41,7 +41,7 @@ export function BotTriageInbox({ items, onResolve }: BotTriageInboxProps) {
               </div>
             </div>
           ))}
-          {needsYou.length === 0 && <p className="text-xs text-zinc-600">All clear.</p>}
+          {needsYou.length === 0 && <p className="text-xs text-fg-muted">All clear.</p>}
         </div>
       </section>
 
@@ -51,9 +51,9 @@ export function BotTriageInbox({ items, onResolve }: BotTriageInboxProps) {
         </h3>
         <div className="space-y-2">
           {upNext.map((item) => (
-            <div key={item.id} className="p-2.5 rounded border border-zinc-800 bg-zinc-900/50 text-xs">
-              <div className="font-medium text-zinc-100">{item.title}</div>
-              <div className="text-[11px] text-zinc-400 mt-1 line-clamp-2">{item.summary}</div>
+            <div key={item.id} className="p-2.5 rounded border border-border-subtle bg-white/[0.02] text-xs">
+              <div className="font-medium text-neutral-100">{item.title}</div>
+              <div className="text-[11px] text-fg-muted mt-1 line-clamp-2">{item.summary}</div>
               <div className="flex gap-1.5 mt-2">
                 <button
                   type="button"
@@ -66,30 +66,32 @@ export function BotTriageInbox({ items, onResolve }: BotTriageInboxProps) {
                 <button
                   type="button"
                   onClick={() => onResolve(item.id, 'dismiss')}
-                  className="px-2 py-1 rounded border border-zinc-700 hover:bg-zinc-800 text-zinc-400 text-[11px]"
+                  className="px-2 py-1 rounded border border-border-subtle hover:bg-white/5 text-neutral-400 text-[11px]"
                 >
                   Dismiss
                 </button>
               </div>
             </div>
           ))}
-          {upNext.length === 0 && <p className="text-xs text-zinc-600">No findings queued.</p>}
+          {upNext.length === 0 && <p className="text-xs text-fg-muted">No findings queued.</p>}
         </div>
       </section>
 
-      <section>
-        <h3 className="text-[11px] font-semibold uppercase tracking-wider text-zinc-500 mb-2">
-          Handled ({handled.length})
-        </h3>
-        <div className="space-y-1.5">
-          {handled.map((item) => (
-            <div key={item.id} className="p-2 rounded border border-zinc-800/70 bg-zinc-900/30 text-xs">
-              <div className="text-zinc-300 truncate">{item.title}</div>
-              <div className="text-[10px] text-zinc-500 truncate">{item.kind}</div>
-            </div>
-          ))}
-        </div>
-      </section>
+      {handled.length > 0 && (
+        <section>
+          <h3 className="text-[11px] font-semibold uppercase tracking-wider text-fg-muted mb-2">
+            Handled ({handled.length})
+          </h3>
+          <div className="space-y-1.5">
+            {handled.map((item) => (
+              <div key={item.id} className="p-2 rounded border border-border-subtle bg-white/[0.01] text-xs">
+                <div className="text-neutral-300 truncate">{item.title}</div>
+                <div className="text-[10px] text-fg-muted truncate">{item.kind}</div>
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
     </aside>
   );
 }

@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { createPortal } from 'react-dom';
 import { CreateTaskParams, Criterion, ExecutionWorkspace } from '@/types/domain';
 import { X, Plus, Trash2, ListChecks, FolderGit2, Sparkles } from 'lucide-react';
 
@@ -107,8 +108,8 @@ export const CreateTaskModal: React.FC<CreateTaskModalProps> = ({
     }
   };
 
-  return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4">
+  return createPortal(
+    <div className="fixed inset-0 z-[80] flex items-center justify-center bg-black/60 backdrop-blur-xs p-4">
       <div className="relative w-full max-w-xl rounded-2xl border border-border-default bg-surface-1 shadow-2xl flex flex-col max-h-[90vh]">
         {/* Modal Header */}
         <div className="flex items-center justify-between border-b border-border-default px-6 py-4">
@@ -308,6 +309,7 @@ export const CreateTaskModal: React.FC<CreateTaskModalProps> = ({
           </div>
         </form>
       </div>
-    </div>
+    </div>,
+    document.body
   );
 };
