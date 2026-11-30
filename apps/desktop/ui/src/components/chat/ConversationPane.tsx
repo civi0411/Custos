@@ -259,7 +259,7 @@ export function ConversationPane({
             }
           }}
           onOpenSplitCanvas={onOpenSplitCanvas}
-          onPromoteToTask={onPromoteToTask || (() => {})}
+          onPromoteToTask={onPromoteToTask}
         />
 
         {/* Empty State / Welcome Starters */}

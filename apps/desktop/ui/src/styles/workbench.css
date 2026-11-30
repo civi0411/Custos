@@ -41,6 +41,14 @@
   --workbench-accent-glow: var(--wb-copilot-glow);
 }
 
+.custos-workspace[data-workbench="quant"],
+[data-workbench="quant"] {
+  --workbench-accent: #f59e0b;
+  --workbench-accent-soft: rgba(245, 158, 11, 0.10);
+  --workbench-accent-border: rgba(245, 158, 11, 0.30);
+  --workbench-accent-glow: rgba(245, 158, 11, 0.18);
+}
+
 .workbench-accent {
   color: var(--workbench-accent);
 }

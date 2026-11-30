@@ -18,7 +18,7 @@ export interface TaskAnchorBannerProps {
   hasMessages: boolean;
   onViewTask: () => void;
   onOpenSplitCanvas?: () => void;
-  onPromoteToTask: () => void;
+  onPromoteToTask?: () => void;
   onDetachTask?: () => void;
 }
 
@@ -131,7 +131,7 @@ export const TaskAnchorBanner: React.FC<TaskAnchorBannerProps> = ({
       </div>
 
       <div className="flex items-center gap-1.5 shrink-0">
-        {hasMessages && (
+        {hasMessages && onPromoteToTask && (
           <button
             type="button"
             onClick={onPromoteToTask}

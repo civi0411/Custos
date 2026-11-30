@@ -13,6 +13,7 @@ import {
   Plus,
 } from 'lucide-react';
 import { isMacOS, formatKeyCombo } from '@/lib/utils';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { useAppContext } from '@/context/AppContext';
 import { useScreenContext } from '@/context/ScreenContext';
 import { ActionIcon } from '@/components/common/ActionIcon';
@@ -47,7 +48,24 @@ export const AppTopBar: React.FC = () => {
     setIsWorkbenchLibraryOpen,
     currentProject: _currentProject,
     setIsOpenProjectOpen: _setIsOpenProjectOpen,
+    setIsSettingsOpen,
+    setIsAiSetupOpen,
   } = useAppContext();
+
+  const location = useLocation();
+  const navigate = useNavigate();
+  const isStudioRoute = location.pathname === '/' || location.pathname.startsWith('/studio');
+
+  // Titlebar controls drive Studio state; from Dashboard/History/Settings they must return to Studio first.
+  const ensureStudio = useCallback((): boolean => {
+    setIsSettingsOpen(false);
+    setIsAiSetupOpen(false);
+    if (!isStudioRoute) {
+      navigate('/studio');
+      return false;
+    }
+    return true;
+  }, [isStudioRoute, navigate, setIsSettingsOpen, setIsAiSetupOpen]);
 
   const {
     screens,
@@ -202,7 +220,12 @@ export const AppTopBar: React.FC = () => {
   };
 
   const handleOpenGlobalSearch = () => {
-    window.dispatchEvent(new CustomEvent('custos:open-command-palette'));
+    // Command palette listener lives in the Studio shell; mount it first when called elsewhere.
+    if (ensureStudio()) {
+      window.dispatchEvent(new CustomEvent('custos:open-command-palette'));
+    } else {
+      window.setTimeout(() => window.dispatchEvent(new CustomEvent('custos:open-command-palette')), 250);
+    }
   };
 
   const activeRuns = metrics?.active_runs ?? 0;
@@ -288,6 +311,7 @@ export const AppTopBar: React.FC = () => {
                 type="button"
                 onClick={(e) => {
                   e.stopPropagation();
+                  ensureStudio();
                   setActiveWorkbench(m.id as any);
                   const targetScreen = screensForWorkbench(screens, m.id as any)
                     .sort((a, b) => (b.lastUsedAt || 0) - (a.lastUsedAt || 0))[0];
@@ -330,6 +354,7 @@ export const AppTopBar: React.FC = () => {
       {/* ── CENTER: Screen Tabs Bar (Strictly aligned with central workpane axis between the 2 side panels) ── */}
       <div
         data-tauri-drag-region
+        onClickCapture={() => { ensureStudio(); }}
         className="flex-1 min-w-0 h-full flex items-center justify-start px-2 z-20 cursor-default"
       >
         <ScreenSwitcherBar

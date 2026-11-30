@@ -75,6 +75,18 @@
   transform: translateX(-50%) translateY(0) !important;
 }
 
+/* Start/end aligned tooltips anchor to an edge and must not be shifted by the centered transform. */
+.tooltip-label.tooltip-bottom:is(.tooltip-align-start, .tooltip-align-end) { transform: translateY(-4px); }
+.tooltip-label.tooltip-top:is(.tooltip-align-start, .tooltip-align-end) { transform: translateY(4px); }
+.has-tooltip:hover .tooltip-label:is(.tooltip-top, .tooltip-bottom):is(.tooltip-align-start, .tooltip-align-end) {
+  transform: translateY(0) !important;
+}
+.tooltip-label.tooltip-right:is(.tooltip-align-start, .tooltip-align-end) { transform: translateX(-4px); }
+.tooltip-label.tooltip-left:is(.tooltip-align-start, .tooltip-align-end) { transform: translateX(4px); }
+.has-tooltip:hover .tooltip-label:is(.tooltip-left, .tooltip-right):is(.tooltip-align-start, .tooltip-align-end) {
+  transform: translateX(0) !important;
+}
+
 
 /* ============================================================
    DIFF LINES — used in DiffSection / engineering workbench

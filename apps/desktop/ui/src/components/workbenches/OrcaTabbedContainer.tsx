@@ -313,14 +313,14 @@ export const OrcaTabbedContainer = React.memo(function OrcaTabbedContainer(props
               <div className="flex items-center gap-0.5 shrink-0 pl-1 border-l border-white/5">
                 <ActionIcon
                   icon={Columns2}
-                  tooltip="Chia ô sang phải (⌘\)"
+                  tooltip="Split right (⌘\)"
                   size="xs"
                   onClick={() => split(group, 'horizontal')}
                   ariaLabel="Split group right"
                 />
                 <ActionIcon
                   icon={state.zoomedGroupId ? Minimize2 : Maximize2}
-                  tooltip={state.zoomedGroupId ? "Thu nhỏ về kích thước cũ (⇧⌘⏎)" : "Phóng to khung này (⇧⌘⏎)"}
+                  tooltip={state.zoomedGroupId ? "Restore pane size" : "Maximize this pane"}
                   size="xs"
                   active={Boolean(state.zoomedGroupId)}
                   onClick={() => dispatch({ type: 'zoom', groupId: group.id })}
@@ -329,7 +329,7 @@ export const OrcaTabbedContainer = React.memo(function OrcaTabbedContainer(props
                 {groups.length > 1 && (
                   <ActionIcon
                     icon={X}
-                    tooltip="Đóng ô chia này (Close pane)"
+                    tooltip="Close pane"
                     size="xs"
                     onClick={() => dispatch({ type: 'removeGroup', groupId: group.id })}
                     ariaLabel="Close pane"
@@ -362,7 +362,7 @@ export const OrcaTabbedContainer = React.memo(function OrcaTabbedContainer(props
                         event.currentTarget.closest('details')?.removeAttribute('open');
                       }}
                     >
-                      Chia ô xuống dưới (Split Down)
+                      Split down
                     </button>
                     {props.onToggleExpand && (
                       <button
@@ -372,7 +372,7 @@ export const OrcaTabbedContainer = React.memo(function OrcaTabbedContainer(props
                           event.currentTarget.closest('details')?.removeAttribute('open');
                         }}
                       >
-                        {props.isExpanded ? 'Hiện hội thoại' : 'Mở rộng không gian'}
+                        {props.isExpanded ? 'Show conversation' : 'Expand workspace'}
                       </button>
                     )}
                     {groups.length > 1 && (
@@ -398,7 +398,7 @@ export const OrcaTabbedContainer = React.memo(function OrcaTabbedContainer(props
                             event.currentTarget.closest('details')?.removeAttribute('open');
                           }}
                         >
-                          Gộp tất cả về 1 khung (Merge)
+                          Merge all into one pane
                         </button>
                         <button
                           type="button"
@@ -408,7 +408,7 @@ export const OrcaTabbedContainer = React.memo(function OrcaTabbedContainer(props
                             event.currentTarget.closest('details')?.removeAttribute('open');
                           }}
                         >
-                          Đóng ô chia này (Close Pane)
+                          Close pane
                         </button>
                       </>
                     )}

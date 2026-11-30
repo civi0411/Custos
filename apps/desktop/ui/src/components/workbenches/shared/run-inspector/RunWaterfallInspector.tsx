@@ -293,9 +293,9 @@ export const RunWaterfallInspector: React.FC<RunWaterfallInspectorProps> = ({
             No waterfall data found for run {runId}.
           </div>
         ) : (
-          <div className="grid h-full min-h-0 grid-cols-1 gap-3 lg:grid-cols-3">
+          <div className="grid h-full min-h-0 grid-cols-1 gap-3 @3xl:grid-cols-3">
             {/* Left 2 Cols: Main Active View */}
-            <div className={`h-full min-h-0 ${selectedSpan ? 'lg:col-span-2' : 'lg:col-span-3'}`}>
+            <div className={`h-full min-h-0 ${selectedSpan ? '@3xl:col-span-2' : '@3xl:col-span-3'}`}>
               {activeTab === 'timeline' && (
                 <RunWaterfallTimeline
                   spans={detail.spans}

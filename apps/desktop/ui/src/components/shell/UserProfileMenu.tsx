@@ -23,7 +23,10 @@ export const UserProfileMenu: React.FC<UserProfileMenuProps> = ({
     if (!isOpen) return;
 
     const handleClickOutside = (e: MouseEvent) => {
-      if (menuRef.current && !menuRef.current.contains(e.target as Node)) {
+      const target = e.target as HTMLElement;
+      // Let the Account trigger button own its toggle; otherwise mousedown-close + click-reopen loops.
+      if (target.closest?.('button[aria-label="Account"]')) return;
+      if (menuRef.current && !menuRef.current.contains(target as Node)) {
         onClose();
       }
     };
