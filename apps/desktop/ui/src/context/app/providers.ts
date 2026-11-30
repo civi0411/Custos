@@ -149,7 +149,7 @@ export function useProvidersSlice({
     let providerRecords = fetchedProviders as ProviderConfigRecord[];
     let repairedOAuthProvider = false;
 
-    const recoverableOAuthProviders: ProviderServiceId[] = ['openai', 'anthropic', 'gemini', 'deepseek'];
+    const recoverableOAuthProviders: ProviderServiceId[] = ['antigravity', 'copilot', 'openai', 'anthropic', 'gemini', 'deepseek'];
     for (const providerId of recoverableOAuthProviders) {
       const hasProvider = providerRecords.some((provider) =>
         provider.id === providerId ||
@@ -200,7 +200,10 @@ export function useProvidersSlice({
         let credentialError: string | undefined;
 
         if (serviceId === 'copilot' || provider.api_key_masked === 'oauth') {
-          tokenMeta = await daemonClient.getOAuthToken(serviceId).catch(() => null);
+          tokenMeta = await daemonClient.getOAuthToken(provider.id).catch(() => null);
+          if (!tokenMeta?.connected && provider.id !== serviceId) {
+            tokenMeta = await daemonClient.getOAuthToken(serviceId).catch(() => null);
+          }
           if (tokenMeta && !tokenMeta.connected) {
             credentialError = 'OAuth token expired or revoked. Reconnect in Settings.';
           }
