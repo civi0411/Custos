@@ -154,6 +154,38 @@ Connection: close\r\n\r\n",
             query_token,
         )
     {
+        // Permit unauthenticated single-use QR ticket exchange (`v1.pairing.exchange`)
+        // so unpaired mobile clients can bootstrap even when `CUSTOS_IPC_TOKEN` is enforced.
+        if method == "POST" && (path == "/api/request" || path == "/api/rpc" || path == "/rpc") {
+            let body_opt = read_request_body(
+                &mut stream,
+                &buf[header_end_pos..total_read],
+                content_length,
+                &cors_origin_header,
+            )
+            .await
+            .ok()
+            .flatten();
+            if let Some(body_bytes) = body_opt {
+                let body_str = String::from_utf8_lossy(&body_bytes);
+                if let Ok(req) = serde_json::from_str::<ApiRequest>(&body_str) {
+                    if req.method == "v1.pairing.exchange" {
+                        let api_response = api.handle_request(req).await;
+                        let resp_json = serde_json::to_string(&api_response)
+                            .unwrap_or_else(|e| format!("{{\"error\":\"{e}\"}}"));
+                        let resp = format!(
+                            "HTTP/1.1 200 OK\r\nContent-Type: application/json; charset=utf-8\r\nContent-Length: {}\r\n{}Connection: close\r\n\r\n{}",
+                            resp_json.len(),
+                            cors_origin_header,
+                            resp_json
+                        );
+                        stream.write_all(resp.as_bytes()).await?;
+                        stream.flush().await?;
+                        return Ok(());
+                    }
+                }
+            }
+        }
         let unauth = r#"{"error":"Unauthorized: valid IPC token required"}"#;
         let resp = format!(
             "HTTP/1.1 401 Unauthorized\r\n\
