@@ -32,6 +32,11 @@ export function TerminalWorkbenchPane({ tabId = 'terminal', initialWorkspaceId, 
     catch (reason) { setListError(String(reason)); }
   }, [workspaceId]);
   useEffect(() => { if (isActive) void refreshSessions(); }, [refreshSessions, isActive, terminal.session?.id]);
+  useEffect(() => {
+    if (isActive && workspaceId && !terminal.session && !terminal.busy && !terminal.error) {
+      void terminal.start();
+    }
+  }, [isActive, workspaceId, terminal.session, terminal.busy, terminal.error, terminal.start]);
   const running = terminal.session?.status.type === 'active';
   const start = async () => { await terminal.start(); await refreshSessions(); };
   const stop = async () => { await terminal.stop(); await refreshSessions(); };
