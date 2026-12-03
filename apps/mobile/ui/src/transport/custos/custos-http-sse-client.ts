@@ -1,5 +1,5 @@
 import { CalmConnectionState } from '../../custos/rpc/StableLogicalRpcClient'
-import { CommandIdPolicy as RetryIdempotencyPolicy } from '@mobile-core/transport/TransportPorts'
+import { CommandIdPolicy as RetryIdempotencyPolicy } from '@mobile-core/domain/transport/TransportPorts'
 import type { ConnectionState, ForegroundNudgeReason } from '../connection/connection-state'
 import type { RpcClient } from '../rpc/rpc-client-contract'
 import type { RpcStreamSubscribeOptions } from '../rpc/rpc-client-stream-request'
@@ -113,6 +113,13 @@ export class CustosHttpSseRpcClient implements RpcClient {
       es.close()
       if (this.sseAbort === abort) {
         this.sseAbort = null
+      }
+      if (!this.closed) {
+        setTimeout(() => {
+          if (!this.closed && this.sseAbort === null) {
+            this.startGlobalSse()
+          }
+        }, 3000)
       }
     }
   }

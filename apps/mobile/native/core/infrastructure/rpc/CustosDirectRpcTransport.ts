@@ -84,12 +84,20 @@ export class CustosDirectRpcTransport implements DaemonTransportPort {
       url.searchParams.set('token', this.deviceToken);
     }
     const es = new EventSource(url.toString());
-    es.onmessage = (ev) => {
+    const handleEvent = (ev: MessageEvent) => {
       try {
-        const parsed = JSON.parse(ev.data) as DaemonEvent;
-        listener(parsed);
+        const parsed = JSON.parse(ev.data) as Record<string, unknown>;
+        const eventType = typeof parsed.type === 'string' ? parsed.type : ev.type || 'daemon';
+        listener({ type: eventType, payload: parsed });
       } catch {
         // Ignore malformed SSE heartbeats
+      }
+    };
+    es.addEventListener('daemon', handleEvent as EventListener);
+    es.onmessage = handleEvent;
+    es.onerror = () => {
+      if (this.state === 'connected') {
+        this.setState('connecting');
       }
     };
     return () => es.close();

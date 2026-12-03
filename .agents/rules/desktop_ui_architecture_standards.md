@@ -14,14 +14,13 @@
    - When data is not yet present, always render an honest, clean, and actionable **Empty State** (e.g. *"No projects open" accompanied by an "Open Project Folder" button*).
 
 2. **Single Source of Truth (SSOT):**
-   - **`AppContext`**: Authoritative owner of global `workspaces`, `activeWorkspaceId`, `tasks`, `currentSessions`, `activeDetection`, and daemon connectivity status.
-   - **`ScreenContext`**: Authoritative owner of worktree-anchored working screens (`worktree screens`), multi-screen tab layout, split ratios, and view zoom.
-   - Never introduce unmanaged local `useState` copies of workspaces or worktrees that cause state drift.
+   - **Custos Daemon SQLite & OS Vault**: Authoritative owner of workspaces, providers/accounts, credentials, sessions, tasks, and quotas.
+   - **`AppContext`** (`context/app/canvas_layout.ts`): Authoritative owner of global UI state, workbench lens, multi-pane tab layout, split ratios, and view zoom.
+   - Never introduce unmanaged local `useState` or `localStorage` copies of daemon domain data that cause state drift.
 
 3. **Worktree-Anchored Execution Invariant:**
-   - Every conversation session, agent task, terminal instance, file viewer, and diff inspector **must be explicitly anchored to a physical worktree path and `workspace_id`**.
-   - No commands or file edits may run in an abstract floating environment without a concrete checkout directory.
-   - Switching worktrees must atomically update `activeWorkspaceId` and invoke `revealWorktreeScreen`.
+   - Every coding conversation session, agent task, terminal instance, file viewer, and diff inspector **must be explicitly anchored to a physical worktree path and `workspace_id`**.
+   - Switching worktrees must atomically update `activeWorkspaceId`.
 
 ---
 
@@ -84,9 +83,9 @@ Every directory exploration and navigation flow across the desktop app must stri
 
 1. **Directory Boundaries**:
    - `src/components/shell/`: Core application framing (`AppWorkspaceShell`, `WorkspaceSidebar`, `ActivityRail`, `AppTopBar`, `AppStatusBar`, `CommandPalette`).
-   - `src/components/workbenches/`: Domain-specific workbenches (`OrcaTabbedContainer`, `engineering/`, `research/`, `copilot/`).
+   - `src/components/workbenches/`: Domain-specific workbenches (`OrcaTabbedContainer`, `coding/`, `research/`, `assistant/`, `quant/`, `bots/`, `shared/`).
    - `src/components/chat/`: Conversation and agent dispatch interfaces (`ConversationPane`, `ComposerPlusMenu`, `ModelSelector`).
-   - `src/components/modals/`: Global dialog overlays (`SettingsModal`, `AiSetupModal`, `CreateTaskModal`, `GitHubAuthModal`).
+   - `src/components/modals/`: Global dialog overlays (`SettingsModal`, `CreateTaskModal`, `GitHubAuthModal`).
    - `src/components/viewer/`: Dedicated content viewers (`MarkdownViewer`, `PdfViewer`, `CompanionFileViewer`).
 
 2. **File Size Limit**:

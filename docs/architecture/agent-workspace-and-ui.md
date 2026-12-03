@@ -17,7 +17,7 @@ Custos provides a **Supervised Agent Development Environment (SADE)** with a loc
 3. **Decoupled Presentation & Authority:** Navigating between workbench screens or UI lenses is a read-only projection that never dispatches side-effects or grants execution permits.
 4. **Single Source of Truth (SSOT):**
  - **`AppContext`**: Authoritative owner of global `workspaces`, `activeWorkspaceId`, `tasks`, and daemon connectivity status.
- - **`ScreenContext`**: Authoritative owner of worktree screens, multi-screen tab layouts, split ratios, and view zoom.
+ - **`CanvasLayout` (`canvas_layout.ts`)**: Authoritative owner of per-workbench tab layouts, split ratios, and inspector toggles.
 
 ---
 
@@ -60,6 +60,30 @@ The application chrome strictly enforces a 3-tier organizational model:
 2. **Tier 2 — Repository:** Physical Git repository with active branch tracking and worktree count badges.
 3. **Tier 3 — Worktree:** The physical execution and checkout directory where agents run, compile, and edit files. Displays status chips (`primary`), dirty counts (`*12 files`), and live agent activity indicators.
 
+### Context menus and Screen commands
+
+Context menus are projections of commands for the object and scope that opened them. The shared host filters unavailable actions before rendering, enters keyboard focus, supports Arrow/Home/End and Escape, returns focus to a still-mounted trigger, and reports rejected commands through the application toast. A tab split command carries the clicked tab ID; it must not infer a different tab from the active tab. Menus close when their owning canvas scope or Screen changes. Screen tabs expose open, rename, pin/unpin and close through both pointer and keyboard context-menu entry points, while direct controls call the same `ScreenContext` operations. Menus do not grant authority: effectful commands still use their existing daemon and approval paths.
+
+Coding file actions preserve workspace identity through split navigation. Canvas changed-file rows expose keyboard selection and a contextual Open/Open in Split/Copy Relative Path menu; backend mutations emit one workspace refresh event only after success. Task, Research source/claim/artifact, Bot roster/room and Quant position rows expose menus for the existing selection and safe copy actions. Editable surfaces keep their own native/browser context menu. The full cross-workbench interaction proposal and remaining native acceptance gates are tracked in [the Orca desktop interaction plan](../development/orca-desktop-interaction-plan.md).
+
+The inspector may pin the active resource tab by ID on the current `Screen`. Its workspace, session, and task bindings resolve against current daemon projections after restoration. A missing tab or missing required scope is an explicit unavailable state with an unpin action; it must never fall through to the newly active resource.
+
+The right dock exposes one workspace Files explorer in each of the four workbenches when a workspace is bound. File navigation and open/split actions retain that workspace ID. Research Sources owns source records and citations; its list does not embed a second, truncated study-file tree. Dock reads discard late responses from an older tab or scope. Opening or restoring a Terminal view does not spawn a process; Start is an explicit user action, while a saved terminal binding may reconnect only to a session in the same workspace.
+
+The desktop shell owns dock selection, focus and geometry. `RightSidebarDockPanels` composes domain views and their daemon-backed refresh lifecycle; Code panels, shared Files and domain-specific Research/Assistant/Quant/Bot views live in `shell/right-sidebar/`. Shared dock primitives own refresh affordances and keyboard/context-menu helpers. A domain panel receives scoped projections and commands as props; it does not resolve global selection, open a second data store, or call workspace filesystem I/O directly.
+
+The shared Notes workbench keeps session scope, persistence, draft recovery and save lifecycle in `NotesWorkbenchPane`. `NotesEditorSurface` is a controlled presentation child for title, tags, Markdown editing and preview; it receives values and callbacks and does not call the daemon or hold a second copy of note records.
+
+Addressed resource tabs preserve the target object identity in the URL and the tab's session/task/workspace bindings. Reopening the same target in the same scope focuses its existing tab; another note, draft, claim, or Outbox action remains independently addressable. Notes and Drafts use the tab-bound session, not whichever conversation becomes globally active later. An Outbox action deep link selects the exact record within its task scope and never approves or dispatches it as a navigation side effect.
+
+Quant selection is shared only inside its Task scope (falling back to workspace/session when no Task is bound). Backtests and order commands require real Task and strategy IDs; session IDs and fabricated placeholders are not valid substitutes. Persisted positions carry Task ownership and use a Task/strategy/symbol/direction key; legacy rows with unknown Task ownership remain unassigned. Strategy-linked tabs retain the selected strategy, and order/position projections use the same Task and strategy scope. Missing risk evidence blocks effectful actions.
+
+Paper order approval consumes a server-issued permit scoped to its Task and exact action payload. Live/non-paper approval remains fail-closed until a governed human-approval path is available. The Quant kill-switch only cancels local draft/awaiting-permit tickets; it reports approved/routed tickets left unchanged and does not claim broker cancellation.
+
+Screen pointer actions use the persisted Screen array as their order source. Dragging reorders only Screens visible in the current workbench; duplicate clones the Screen's scoped layout/resource bindings into a fresh Screen ID and initializes a separate `(project, screenId)` tab state. Closing a Screen never dispatches run cancellation. The close path confirms only when persisted tab metadata marks unsaved content, and states that active runs continue. The Screen tab, right-click, and visible More button share the same action menu.
+
+The Right Sidebar stays in the workspace flex row at every viewport width. It occupies a dedicated column after the canvas, so opening it reduces the canvas width instead of covering it. Its width is capped to the viewport while retaining a usable minimum; it never becomes an overlay drawer or modal. Escape closes it while focus is inside the panel; normal keyboard focus can move between the sidebar and canvas.
+
 ---
 
 ## 4. Visual Design Tokens: Graphite JetBlack Aesthetic
@@ -85,9 +109,9 @@ The desktop UI adopts a dark luxury visual language:
 
 The central workspace canvas renders 4 specialized lenses over shared resources:
 
-1. **Assistant Workbench (`workbenches/assistant`):**
- - Personal productivity, email drafts, calendar synchronization, and contacts.
- - Outbox mediation view with two-phase human confirmation for external messages.
+1. **Assistant / Copilot Workbench (`workbenches/assistant`):**
+   - Personal productivity, email/message drafts, scheduled automations, MCP connectors, unified Action Inbox (held hooks, bots, outbox, memory proposals), personal memory facts, and revocable authority grants.
+   - Outbox mediation view with two-phase human confirmation and `mcp://` / `a2a://` / `sandbox://` / `http(s)://` dispatch.
 2. **Coding Workbench (`workbenches/coding`):**
  - Three-way file diffs, Git branch management, AST code navigators, and PTY terminal instances.
  - Isolated Git worktrees for candidate patch exploration.
@@ -113,7 +137,7 @@ apps/desktop/ui/src/
  shell/ # App framing (ActivityRail, AppWorkspaceShell, TopBar)
  viewer/ # Dedicated viewers (Markdown, PDF, Diff, Companion)
  workbenches/ # Vertical lenses (assistant, coding, quant, research)
- context/ # AppContext, ScreenContext, ThemeContext
+ context/ # AppContext, ThemeContext, canvas_layout
  lib/ # Shared utility functions, formatters, tokens
 ```
 
@@ -136,3 +160,5 @@ Every frontend modification must pass two automated quality gates prior to commi
  node tests/desktop/canvas-smoke.mjs
  ```
  *Requirement:* 100% of tests must pass (pass 43+, fail 0). Never break tab tree operations, split-pane mechanics, draft persistence, or workspace recovery.
+
+Supervision Console is the single cross-workbench owner for run lifecycle, triage, results, history and execution inspection. Do not add a second global Agent Activity list to the Studio shell from the narrower JobRegistry projection. `shell/NotificationInbox.tsx` owns a bounded titlebar projection of terminal daemon runs and canonical Persona Triage items (`NeedsYou` and `TaskResult`): it prefers a canonical item when a run is linked, deduplicates that run, and deep-links to the exact Supervision run. Persona item listing accepts an optional bounded limit; existing callers without a limit retain current behavior. Inbox clicks never resolve or mutate a Persona item. Read markers are local to this desktop installation; a successful run is not evidence that its Task passed the Completion Gate. `shell/AppTopBar.tsx` owns only placement and overlay coordination. The status bar remains the owner of provider usage and host resource telemetry.

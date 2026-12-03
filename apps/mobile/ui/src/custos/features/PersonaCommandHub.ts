@@ -73,7 +73,7 @@ export class PersonaCommandHub {
 
   resolveItem(
     itemId: string,
-    decision: 'accept' | 'dismiss' | 'start',
+    decision: 'accept' | 'dismiss' | 'start' | 'answer',
     selectedOptions: string[] = []
   ) {
     return this.rpc.request('v1.personas.items.resolve', {
