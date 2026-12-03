@@ -1,3 +1,4 @@
+pub mod authority;
 pub mod browser;
 pub mod command_ledger;
 pub mod continuation;
@@ -20,6 +21,7 @@ pub mod task;
 pub mod workflow_revision;
 pub mod workspace;
 
+pub use authority::*;
 pub use browser::*;
 pub use command_ledger::*;
 pub use continuation::*;

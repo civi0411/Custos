@@ -31,6 +31,9 @@ pub struct ListPersonaItemsParams {
     pub persona_id: Option<String>,
     #[serde(default)]
     pub bucket: Option<PersonaItemBucket>,
+    /// Optional cap for bounded UI projections; omitted preserves full-list behavior.
+    #[serde(default)]
+    pub limit: Option<usize>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

@@ -24,6 +24,7 @@ pub enum HeadlessJobStatus {
 pub enum HeadlessTrigger {
     Manual,
     Cron { schedule: String },
+    Interval { interval_secs: u64 },
     Webhook { endpoint: String },
     OnCommit { branch: String },
     PipelineStep { parent_task_id: String },

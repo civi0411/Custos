@@ -82,6 +82,50 @@ impl TaskRuntime {
                 .get("output")
                 .and_then(|v| v.as_str())
                 .unwrap_or("Action approved and completed successfully");
+            let actor = run
+                .metadata
+                .get("actor")
+                .and_then(|v| v.as_str())
+                .unwrap_or("system")
+                .to_string();
+            let now_ms = chrono::Utc::now().timestamp_millis();
+            self.supervision.notify_run_state(
+                run_id,
+                None,
+                &actor,
+                false,
+                run.started_at.timestamp_millis(),
+                Some(now_ms),
+            );
+            if let Some(ref hook) = self.completion_hook {
+                let persona_id = run
+                    .metadata
+                    .get("persona_id")
+                    .and_then(|v| v.as_str())
+                    .map(str::to_string);
+                let room_id = run
+                    .metadata
+                    .get("room_id")
+                    .and_then(|v| v.as_str())
+                    .map(str::to_string);
+                let root_request_id = run
+                    .metadata
+                    .get("root_request_id")
+                    .and_then(|v| v.as_str())
+                    .map(str::to_string);
+                hook.on_run_finished(custos_contracts::RunCompletionOutcome {
+                    run_id: run_id.to_string(),
+                    task_id: task_id.to_string(),
+                    actor,
+                    status: RunStatus::Completed,
+                    succeeded: true,
+                    summary: out_text.to_string(),
+                    persona_id,
+                    room_id,
+                    root_request_id,
+                })
+                .await;
+            }
             self.live.emit(
                 run_id,
                 "result",

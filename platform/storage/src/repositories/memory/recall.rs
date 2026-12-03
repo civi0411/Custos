@@ -161,6 +161,7 @@ impl MemoryRepository {
                 "SELECT subject, predicate, object, confidence, valid_from, valid_to
                  FROM memory_facts
                  WHERE subject = ?1 AND predicate = ?2
+                   AND persona_scope IS NULL
                    AND valid_from <= ?3
                    AND (valid_to IS NULL OR valid_to > ?3)
                  ORDER BY valid_from DESC, confidence DESC

@@ -188,6 +188,8 @@ pub struct PendingDispatchPayload {
     pub revision_id: String,
     pub prompt_snapshot: String,
     pub persona_id: String,
+    #[serde(default)]
+    pub workspace_id: Option<String>,
     pub created_at: String,
 }
 

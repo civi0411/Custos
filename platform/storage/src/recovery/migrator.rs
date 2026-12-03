@@ -187,5 +187,15 @@ pub fn run_migrations(conn: &Connection) -> Result<()> {
     conn.execute_batch(include_str!(
         "../../migrations/0052_persona_superbot_runtime.sql"
     ))?;
+    let grant_columns = conn
+        .prepare("PRAGMA table_info(grants)")?
+        .query_map([], |row| row.get::<_, String>(1))?
+        .collect::<Result<Vec<_>, _>>()?;
+    if !grant_columns.iter().any(|column| column == "grantee") {
+        conn.execute_batch(
+            "ALTER TABLE grants ADD COLUMN grantee TEXT NOT NULL DEFAULT '*';
+             ALTER TABLE grants ADD COLUMN constraints_json TEXT NOT NULL DEFAULT '{}';",
+        )?;
+    }
     Ok(())
 }

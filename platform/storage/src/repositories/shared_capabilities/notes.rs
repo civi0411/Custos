@@ -138,6 +138,16 @@ impl SharedCapabilitiesRepository {
         Ok(res)
     }
 
+    pub fn delete_note(&self, id: &str) -> Result<bool, DomainError> {
+        let conn = self.lock_conn()?;
+        conn.execute("DELETE FROM note_versions WHERE note_id = ?1", params![id])
+            .map_err(|e| DomainError::Validation(e.to_string()))?;
+        let deleted = conn
+            .execute("DELETE FROM notes WHERE id = ?1", params![id])
+            .map_err(|e| DomainError::Validation(e.to_string()))?;
+        Ok(deleted > 0)
+    }
+
     fn map_note_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<NoteRecord> {
         let v: i64 = row.get(3)?;
         let tags_raw: String = row.get(7)?;

@@ -182,6 +182,27 @@ impl WorkflowScheduler {
         id
     }
 
+    /// Inserts or replaces a scheduled job under a stable deterministic ID (e.g. headless job ID).
+    pub async fn upsert_job(
+        &self,
+        id: ScheduledJobId,
+        name: impl Into<String>,
+        recurrence: JobRecurrence,
+        first_run_at: DateTime<Utc>,
+        payload: Value,
+    ) {
+        let job = ScheduledJob {
+            id: id.clone(),
+            name: name.into(),
+            recurrence,
+            next_run_at: first_run_at,
+            last_run_at: None,
+            status: JobStatus::Scheduled,
+            contract_payload: payload,
+        };
+        self.jobs.write().await.insert(id, job);
+    }
+
     /// Retrieve a job by its scheduled job ID
     pub async fn get_job(&self, id: &ScheduledJobId) -> Option<ScheduledJob> {
         let lock = self.jobs.read().await;
@@ -232,23 +253,17 @@ impl WorkflowScheduler {
                     };
                 }
                 JobRecurrence::Interval { seconds } => {
-                    if success {
-                        job.status = JobStatus::Scheduled;
-                        job.next_run_at = Utc::now() + Duration::seconds(*seconds as i64);
-                    } else {
-                        job.status = JobStatus::Failed {
-                            reason: error_message.unwrap_or_else(|| "Recurrence error".into()),
-                        };
+                    job.status = JobStatus::Scheduled;
+                    job.next_run_at = Utc::now() + Duration::seconds(*seconds as i64);
+                    if !success {
+                        tracing::warn!(job_id = %job.id, error = ?error_message, "Interval job step failed; rescheduled");
                     }
                 }
                 JobRecurrence::Cron { expression } => {
-                    if success {
-                        job.status = JobStatus::Scheduled;
-                        job.next_run_at = next_cron_run(expression, Utc::now());
-                    } else {
-                        job.status = JobStatus::Failed {
-                            reason: error_message.unwrap_or_else(|| "Cron step failed".into()),
-                        };
+                    job.status = JobStatus::Scheduled;
+                    job.next_run_at = next_cron_run(expression, Utc::now());
+                    if !success {
+                        tracing::warn!(job_id = %job.id, error = ?error_message, "Cron job step failed; rescheduled");
                     }
                 }
             }
@@ -273,6 +288,10 @@ impl WorkflowScheduler {
                 id: id.to_string(),
             })
         }
+    }
+
+    pub async fn remove_job(&self, id: &ScheduledJobId) {
+        self.jobs.write().await.remove(id);
     }
 }
 
@@ -330,15 +349,31 @@ pub fn next_cron_run(expr: &str, after: DateTime<Utc>) -> DateTime<Utc> {
         .and_then(|d| d.with_nanosecond(0))
         .unwrap_or(candidate);
 
-    // Bound scan to 7 days of minutes (10,080 iterations) for deterministic O(1) runtime.
-    for _ in 0..10_080 {
-        let m_ok = cron_field_matches(fields[0], candidate.minute(), 0, 59);
-        let h_ok = cron_field_matches(fields[1], candidate.hour(), 0, 23);
-        let dom_ok = cron_field_matches(fields[2], candidate.day(), 1, 31);
+    // Jump day-by-day on date mismatch so monthly/annual crons resolve over 366 days cleanly.
+    let max_limit = after + Duration::days(366);
+    while candidate <= max_limit {
         let mon_ok = cron_field_matches(fields[3], candidate.month(), 1, 12);
+        let dom_ok = cron_field_matches(fields[2], candidate.day(), 1, 31);
         let dow = candidate.weekday().num_days_from_sunday();
         let dow_ok = cron_field_matches(fields[4], dow, 0, 6);
-        if m_ok && h_ok && dom_ok && mon_ok && dow_ok {
+        if !mon_ok || !dom_ok || !dow_ok {
+            let next_day = (candidate + Duration::days(1))
+                .with_hour(0)
+                .and_then(|d| d.with_minute(0))
+                .and_then(|d| d.with_second(0))
+                .and_then(|d| d.with_nanosecond(0))
+                .unwrap_or_else(|| candidate + Duration::hours(24));
+            candidate = next_day;
+            continue;
+        }
+        let h_ok = cron_field_matches(fields[1], candidate.hour(), 0, 23);
+        if !h_ok {
+            candidate = (candidate + Duration::hours(1))
+                .with_minute(0)
+                .unwrap_or_else(|| candidate + Duration::minutes(60));
+            continue;
+        }
+        if cron_field_matches(fields[0], candidate.minute(), 0, 59) {
             return candidate;
         }
         candidate += Duration::minutes(1);

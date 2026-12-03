@@ -59,6 +59,16 @@ impl AuthorityEngine {
         }
     }
 
+    pub fn with_grants(policy: Arc<dyn PolicyEvaluator>, grants: GrantStore) -> Self {
+        Self {
+            grants,
+            approvals: ApprovalManager::new(),
+            permits: PermitIssuer::new(),
+            audit: AuditLog::new(),
+            policy,
+        }
+    }
+
     /// Authorizes an action: evaluates policy, checks grants, and issues an ExecutionPermit
     pub async fn authorize_action(
         &self,

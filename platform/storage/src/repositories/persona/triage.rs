@@ -8,6 +8,31 @@ use custos_contracts::DomainError;
 use rusqlite::{params, OptionalExtension};
 
 impl PersonaRepository {
+    pub fn list_recent_items_sync(
+        &self,
+        persona_id: Option<&str>,
+        bucket: Option<PersonaItemBucket>,
+        limit: usize,
+    ) -> Result<Vec<PersonaItem>, DomainError> {
+        let conn = self.db.reader()?;
+        let bucket_str = bucket.map(bucket_to_str);
+        let mut stmt = conn
+            .prepare(
+                "SELECT id, persona_id, bucket, kind, title, summary, ask_questions_json,
+                        source_kind, source_id, task_id, run_id, priority, payload_json,
+                        created_at, updated_at, resolved_at
+                 FROM persona_items
+                 WHERE (?1 IS NULL OR persona_id = ?1) AND (?2 IS NULL OR bucket = ?2)
+                 ORDER BY updated_at DESC LIMIT ?3",
+            )
+            .map_err(|e| DomainError::Validation(format!("Failed to prepare persona_items: {e}")))?;
+        let rows = stmt
+            .query_map(params![persona_id, bucket_str, limit as i64], decode_item_row)
+            .map_err(|e| DomainError::Validation(format!("Failed to list persona_items: {e}")))?;
+        rows.map(|row| row.map_err(|e| DomainError::Validation(e.to_string()))?)
+            .collect()
+    }
+
     pub fn get_item_sync(&self, item_id: &str) -> Result<Option<PersonaItem>, DomainError> {
         let conn = self.db.reader()?;
         let row = conn
@@ -123,6 +148,92 @@ impl PersonaRepository {
         Ok(())
     }
 
+    pub fn resolve_item_with_answer_sync(
+        &self,
+        item_id: &str,
+        resolved_at: &str,
+        selected_options: &[String],
+    ) -> Result<(), DomainError> {
+        let conn = self.db.lock()?;
+        let now = Utc::now().to_rfc3339();
+        let existing_payload: Option<String> = conn
+            .query_row(
+                "SELECT payload_json FROM persona_items WHERE id = ?1",
+                params![item_id],
+                |r| r.get(0),
+            )
+            .ok();
+        let mut payload: serde_json::Value = existing_payload
+            .as_deref()
+            .and_then(|raw| serde_json::from_str(raw).ok())
+            .unwrap_or_else(|| serde_json::json!({}));
+        if let Some(obj) = payload.as_object_mut() {
+            obj.insert(
+                "selected_options".into(),
+                serde_json::to_value(selected_options).unwrap_or_else(|_| serde_json::json!([])),
+            );
+        }
+        let payload_str = payload.to_string();
+        let updated = conn
+            .execute(
+                "UPDATE persona_items SET bucket = 'handled', resolved_at = ?1, updated_at = ?2, payload_json = ?3 WHERE id = ?4",
+                params![resolved_at, &now, payload_str, item_id],
+            )
+            .map_err(|e| DomainError::Validation(format!("Failed to resolve persona item: {e}")))?;
+        if updated == 0 {
+            return Err(DomainError::NotFound {
+                kind: "persona_item".into(),
+                id: item_id.to_string(),
+            });
+        }
+        Ok(())
+    }
+
+    pub fn resolve_linked_items_by_source_sync(
+        &self,
+        source_kind: &str,
+        source_id: &str,
+        resolved_at: &str,
+    ) -> Result<Vec<(String, String)>, DomainError> {
+        let conn = self.db.lock()?;
+        let mut stmt = conn
+            .prepare(
+                "SELECT id, persona_id, source_ref_json FROM persona_items
+                 WHERE bucket != 'handled' AND source_ref_json IS NOT NULL",
+            )
+            .map_err(|e| DomainError::Validation(e.to_string()))?;
+        let matches: Vec<(String, String)> = stmt
+            .query_map([], |row| {
+                Ok((
+                    row.get::<_, String>(0)?,
+                    row.get::<_, String>(1)?,
+                    row.get::<_, Option<String>>(2)?,
+                ))
+            })
+            .map_err(|e| DomainError::Validation(e.to_string()))?
+            .flatten()
+            .filter_map(|(id, pid, raw_src)| {
+                let src = raw_src.and_then(|s| serde_json::from_str::<serde_json::Value>(&s).ok())?;
+                if src.get("source_kind").and_then(|v| v.as_str()) == Some(source_kind)
+                    && src.get("source_id").and_then(|v| v.as_str()) == Some(source_id)
+                {
+                    Some((id, pid))
+                } else {
+                    None
+                }
+            })
+            .collect();
+        drop(stmt);
+        let now = Utc::now().to_rfc3339();
+        for (id, _) in &matches {
+            let _ = conn.execute(
+                "UPDATE persona_items SET bucket = 'handled', resolved_at = ?1, updated_at = ?2 WHERE id = ?3",
+                params![resolved_at, &now, id],
+            );
+        }
+        Ok(matches)
+    }
+
     pub fn store_pending_payload_sync(
         &self,
         payload: &PendingDispatchPayload,
@@ -162,12 +273,23 @@ impl PersonaRepository {
                     revision_id: row.get(1)?,
                     prompt_snapshot: row.get(2)?,
                     persona_id: row.get(3)?,
+                    workspace_id: None,
                     created_at: row.get(4)?,
                 })
             },
         )
         .optional()
         .map_err(|e| DomainError::Validation(format!("Failed to load pending payload: {e}")))
+    }
+
+    pub fn delete_pending_payload_sync(&self, item_id: &str) -> Result<(), DomainError> {
+        let conn = self.db.lock()?;
+        conn.execute(
+            "DELETE FROM persona_pending_payloads WHERE item_id = ?1",
+            params![item_id],
+        )
+        .map_err(|e| DomainError::Validation(format!("Failed to delete pending payload: {e}")))?;
+        Ok(())
     }
 }
 

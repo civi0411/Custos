@@ -1,9 +1,10 @@
 use crate::connection::DbConnection;
 use crate::repositories::{
-    BrowserRepository, CommandLedgerRepository, ContinuationRepository, DecisionRepository,
-    ExperimentAttemptRepository, FleetAutomationRepository, McpServerRepository, MemoryRepository,
-    MobilePairingRepository, OutboxRepository, PackageRepository, PersonaRepository, ProviderRepository, ReplanRepository,
-    RunRepository, SessionRepository, SharedCapabilitiesRepository, SpanRepository, TaskRepository,
+    AuthorityRepository, BrowserRepository, CommandLedgerRepository, ContinuationRepository,
+    DecisionRepository, ExperimentAttemptRepository, FleetAutomationRepository,
+    McpServerRepository, MemoryRepository, MobilePairingRepository, OutboxRepository,
+    PackageRepository, PersonaRepository, ProviderRepository, ReplanRepository, RunRepository,
+    SessionRepository, SharedCapabilitiesRepository, SpanRepository, TaskRepository,
     WorkflowRevisionRepository, WorkspaceRepository,
 };
 pub use custos_contracts::contracts::storage::{
@@ -53,6 +54,7 @@ pub struct SqliteTaskStore {
     pub(super) mcp_server_repo: McpServerRepository,
     pub(super) persona_repo: PersonaRepository,
     pub(super) mobile_pairing_repo: MobilePairingRepository,
+    pub(super) authority_repo: AuthorityRepository,
 }
 
 impl SqliteTaskStore {
@@ -78,6 +80,7 @@ impl SqliteTaskStore {
         let mcp_server_repo = McpServerRepository::new(db.clone());
         let persona_repo = PersonaRepository::new(db.clone());
         let mobile_pairing_repo = MobilePairingRepository::new(db.clone());
+        let authority_repo = AuthorityRepository::new(db.clone());
         Self {
             db,
             task_repo,
@@ -101,6 +104,7 @@ impl SqliteTaskStore {
             mcp_server_repo,
             persona_repo,
             mobile_pairing_repo,
+            authority_repo,
         }
     }
 
@@ -321,6 +325,10 @@ impl SqliteTaskStore {
 
     pub fn mobile_pairing(&self) -> &MobilePairingRepository {
         &self.mobile_pairing_repo
+    }
+
+    pub fn authority(&self) -> &AuthorityRepository {
+        &self.authority_repo
     }
 }
 

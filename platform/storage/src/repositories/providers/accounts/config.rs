@@ -139,7 +139,7 @@ impl ProviderRepository {
             .transaction()
             .map_err(|_| DomainError::Validation("Provider deletion failed".into()))?;
         tx.execute(
-            "DELETE FROM provider_model_catalog WHERE provider_id = ?1",
+            "DELETE FROM provider_model_catalog WHERE provider_id = ?1 OR provider_id LIKE ('verified-probe:' || ?1 || ':%')",
             params![id],
         )
         .map_err(|_| DomainError::Validation("Provider deletion failed".into()))?;

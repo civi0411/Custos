@@ -14,6 +14,19 @@ use rusqlite::params;
 
 pub use proposals::MemoryProposalRecord;
 
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+pub struct StoredMemoryFact {
+    pub id: String,
+    pub tier: String,
+    pub subject: String,
+    pub predicate: String,
+    pub object: String,
+    pub content: String,
+    pub confidence: f32,
+    pub recorded_at: String,
+    pub persona_scope: Option<String>,
+}
+
 const AUTO_ACCEPT_CONFIDENCE: f32 = 0.85;
 
 #[derive(Clone)]
@@ -63,6 +76,7 @@ impl MemoryRepository {
                     params![&now, id],
                 )
                 .map_err(|e| DomainError::Validation(e.to_string()))?;
+            let _ = tx.execute("DELETE FROM memory_facts_fts WHERE id = ?1", params![id]);
         }
         for fact in &draft.new_facts {
             let refs = serde_json::to_string(&fact.evidence_refs).unwrap_or_else(|_| "[]".into());
@@ -86,6 +100,78 @@ impl MemoryRepository {
             accepted_facts: draft.new_facts.len(),
             archived_facts: archived,
         })
+    }
+
+    pub fn list_active_facts(
+        &self,
+        limit: usize,
+        persona_scope: Option<&str>,
+    ) -> Result<Vec<StoredMemoryFact>, DomainError> {
+        let conn = self.db.lock()?;
+        let limit_i64 = i64::try_from(limit.clamp(1, 200)).unwrap_or(50);
+        let sql = match persona_scope {
+            Some("*") => {
+                "SELECT id, tier, subject, predicate, object, content, confidence, recorded_at, persona_scope
+                 FROM memory_facts WHERE valid_to IS NULL
+                 ORDER BY recorded_at DESC LIMIT ?1"
+            }
+            Some(_) => {
+                "SELECT id, tier, subject, predicate, object, content, confidence, recorded_at, persona_scope
+                 FROM memory_facts WHERE valid_to IS NULL AND persona_scope = ?2
+                 ORDER BY recorded_at DESC LIMIT ?1"
+            }
+            None => {
+                "SELECT id, tier, subject, predicate, object, content, confidence, recorded_at, persona_scope
+                 FROM memory_facts WHERE valid_to IS NULL AND persona_scope IS NULL
+                 ORDER BY recorded_at DESC LIMIT ?1"
+            }
+        };
+        let mut stmt = conn
+            .prepare(sql)
+            .map_err(|e| DomainError::Validation(e.to_string()))?;
+        let map_row = |row: &rusqlite::Row<'_>| -> rusqlite::Result<StoredMemoryFact> {
+            Ok(StoredMemoryFact {
+                id: row.get(0)?,
+                tier: row.get(1)?,
+                subject: row.get(2)?,
+                predicate: row.get(3)?,
+                object: row.get(4)?,
+                content: row.get(5)?,
+                confidence: row.get(6)?,
+                recorded_at: row.get(7)?,
+                persona_scope: row.get(8)?,
+            })
+        };
+        let mut out = Vec::new();
+        if let Some(scope) = persona_scope.filter(|s| *s != "*") {
+            let rows = stmt
+                .query_map(params![limit_i64, scope], map_row)
+                .map_err(|e| DomainError::Validation(e.to_string()))?;
+            for row in rows {
+                out.push(row.map_err(|e| DomainError::Validation(e.to_string()))?);
+            }
+        } else {
+            let rows = stmt
+                .query_map(params![limit_i64], map_row)
+                .map_err(|e| DomainError::Validation(e.to_string()))?;
+            for row in rows {
+                out.push(row.map_err(|e| DomainError::Validation(e.to_string()))?);
+            }
+        }
+        Ok(out)
+    }
+
+    pub fn archive_fact(&self, id: &str) -> Result<bool, DomainError> {
+        let conn = self.db.lock()?;
+        let now = Utc::now().to_rfc3339();
+        let changed = conn
+            .execute(
+                "UPDATE memory_facts SET valid_to = ?1 WHERE id = ?2 AND valid_to IS NULL",
+                params![&now, id],
+            )
+            .map_err(|e| DomainError::Validation(e.to_string()))?;
+        let _ = conn.execute("DELETE FROM memory_facts_fts WHERE id = ?1", params![id]);
+        Ok(changed > 0)
     }
 }
 

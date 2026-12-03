@@ -31,6 +31,7 @@ pub struct TaskRuntime {
     workspace_coordinator: Option<Arc<crate::workspace::WorkspaceCoordinator>>,
     admission_coordinator: Option<Arc<crate::compute::WorkloadAdmissionCoordinator>>,
     supervision: Arc<dyn SupervisionTraceSink>,
+    completion_hook: Option<Arc<dyn custos_contracts::RunCompletionHook>>,
     active_runs: Arc<RwLock<HashMap<String, Run>>>,
     active_workers: Arc<RwLock<HashMap<String, WorkerRun>>>,
 }
@@ -55,6 +56,7 @@ impl TaskRuntime {
             workspace_coordinator: None,
             admission_coordinator: None,
             supervision: Arc::new(NoopSupervisionSink),
+            completion_hook: None,
             active_runs: Arc::new(RwLock::new(HashMap::new())),
             active_workers: Arc::new(RwLock::new(HashMap::new())),
         }
@@ -79,6 +81,7 @@ impl TaskRuntime {
             workspace_coordinator: None,
             admission_coordinator: None,
             supervision: Arc::new(NoopSupervisionSink),
+            completion_hook: None,
             active_runs: Arc::new(RwLock::new(HashMap::new())),
             active_workers: Arc::new(RwLock::new(HashMap::new())),
         }
@@ -210,6 +213,14 @@ impl TaskRuntime {
 
     pub fn with_supervision(mut self, sink: Arc<dyn SupervisionTraceSink>) -> Self {
         self.supervision = sink;
+        self
+    }
+
+    pub fn with_completion_hook(
+        mut self,
+        hook: Arc<dyn custos_contracts::RunCompletionHook>,
+    ) -> Self {
+        self.completion_hook = Some(hook);
         self
     }
 

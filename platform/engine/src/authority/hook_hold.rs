@@ -50,6 +50,10 @@ pub enum HookBehavior {
 pub struct PendingHookApproval {
     pub request_id: String,
     pub tool_name: String,
+    #[serde(default)]
+    pub tool_input: serde_json::Value,
+    #[serde(default)]
+    pub cwd: Option<String>,
     pub session_id: Option<String>,
     pub created_at: i64,
 }
@@ -87,6 +91,8 @@ impl HeldPermissionHookChannel {
         let meta = PendingHookApproval {
             request_id: request_id.clone(),
             tool_name: req.tool_name,
+            tool_input: req.tool_input,
+            cwd: req.cwd,
             session_id: req.session_id,
             created_at: chrono::Utc::now().timestamp(),
         };
