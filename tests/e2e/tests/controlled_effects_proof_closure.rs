@@ -43,23 +43,31 @@ fn resolve_daemon_binary() -> PathBuf {
             dir = d.parent();
         }
     }
-    for candidate_str in &[
-        "target/debug/custos-daemon",
-        "../../target/debug/custos-daemon",
-        "../../../target/debug/custos-daemon",
+    let workspace_root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
+    for candidate_str in [
+        workspace_root.join("target/debug/custos-daemon"),
+        PathBuf::from("target/debug/custos-daemon"),
+        PathBuf::from("../../target/debug/custos-daemon"),
     ] {
-        let p = PathBuf::from(candidate_str);
-        if p.is_file() {
-            return p;
+        if candidate_str.is_file() {
+            return candidate_str;
         }
     }
-    let fallback = PathBuf::from("target/debug/custos-daemon");
-    if !fallback.is_file() {
-        let _ = std::process::Command::new("cargo")
-            .args(["build", "-p", "custos-daemon"])
-            .status();
+    let status = std::process::Command::new("cargo")
+        .current_dir(&workspace_root)
+        .args(["build", "-p", "custos-daemon"])
+        .status()
+        .expect("spawn cargo build -p custos-daemon");
+    assert!(status.success(), "cargo build -p custos-daemon failed with {status}");
+    workspace_root.join("target/debug/custos-daemon")
+}
+
+struct TempDirGuard(PathBuf);
+
+impl Drop for TempDirGuard {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
     }
-    fallback
 }
 
 fn setup_test_workspace(dir: &Path) -> (PathBuf, PathBuf) {
@@ -190,8 +198,9 @@ mod security_containment_and_rejection {
     async fn test_sandbox_containment_and_authorization_rejection() {
         let temp_dir =
             std::env::temp_dir().join(format!("custos_eff_sec_{}", uuid::Uuid::new_v4()));
+        let _cleanup = TempDirGuard(temp_dir.clone());
         let (repo_dir, _) = setup_test_workspace(&temp_dir);
-        let gate = DeterministicGate::with_workspace(&repo_dir);
+        let gate = physical_gate(&repo_dir);
 
         // 1. Sandbox containment traversal outside workspace
         let trav_act = Action::new(
@@ -201,16 +210,25 @@ mod security_containment_and_rejection {
             serde_json::json!({"path": "../../etc/shadow"}),
             RiskLevel::Low,
         );
-        let trav_err = gate
-            .dispatch_for_task("t1", &trav_act, "agent")
-            .await
-            .unwrap_err();
-        match trav_err {
-            DomainError::Unauthorized(msg) => assert!(
-                msg.contains("Sandbox containment violation"),
+        let trav_res = gate.dispatch_for_task("t1", &trav_act, "agent").await;
+        match trav_res {
+            Err(DomainError::Unauthorized(msg)) => assert!(
+                msg.contains("Sandbox containment violation") || msg.contains("Path traversal"),
                 "unexpected: {msg}"
             ),
-            other => panic!("Expected Unauthorized sandbox error, got: {other:?}"),
+            Ok(res) if !res.success => {
+                let err_msg = res
+                    .receipt
+                    .as_ref()
+                    .and_then(|r| r.error_message.as_deref())
+                    .unwrap_or("");
+                assert!(
+                    err_msg.contains("Sandbox containment violation")
+                        || err_msg.contains("Path traversal"),
+                    "unexpected failure receipt: {err_msg}"
+                );
+            }
+            other => panic!("Expected containment denial, got: {other:?}"),
         }
 
         // 2. High risk action without approval

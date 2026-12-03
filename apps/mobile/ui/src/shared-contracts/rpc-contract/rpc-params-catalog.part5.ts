@@ -15,7 +15,6 @@ import { JiraQuickFilterStateParam } from './jira/jira-quick-filter-params'
 import { JiraSavedFilterMutationParam } from './jira/jira-saved-filter-params'
 import { ProjectHostSetupClone, ProjectHostSetupCreate, ProjectHostSetupDelete, ProjectHostSetupExistingFolder, ProjectHostSetupUpdate, ProjectUpdate } from './projects/project-runtime-params'
 import { ProjectGroupCreate, ProjectGroupHooksCheck, ProjectGroupImportNested, ProjectGroupMoveProject, ProjectGroupScanNested, ProjectGroupSelector, ProjectGroupUpdate, ProjectGroupUpdateMany, RepoClone, RepoCreate, RepoHooksCheck, RepoHooksRead, RepoIssueCommandWrite, RepoList, RepoPath, RepoReorder, RepoSearchRefs, RepoSetBaseRef, RepoSetHidden, RepoSparsePresetRemove, RepoSparsePresetSave, RepoUpdate } from './projects/repo-params'
-import { ReferenceFind, ReferenceList } from './references/reference-params'
 import { SessionTabsUnsubscribeAllParams } from './session-tabs/session-tabs-params'
 import { BotLinkActivateTab, CloseLifecycleTab, CloseTab, CreateTerminalTab, MovePaneToNewTab, MoveTab, SessionTabsUnsubscribe, SetTabProps, UpdatePaneLayout, WorktreeTabSelector } from './session-tabs/session-tabs-schemas-params'
 import { SessionReadTerminalScrollbackParams } from './session-tabs/session-terminal-scrollback-params'
@@ -69,8 +68,8 @@ export const RPC_PARAMS_PART_5 = {
   'projectHostSetup.list': null,
   'projectHostSetup.setupExistingFolder': ProjectHostSetupExistingFolder,
   'projectHostSetup.update': ProjectHostSetupUpdate,
-  'reference.find': ReferenceFind,
-  'reference.list': ReferenceList,
+  'reference.find': null,
+  'reference.list': null,
   'repo.add': RepoPath,
   'repo.addRemote': RepoAddRemote,
   'repo.baseRefDefault': RepoSelector,

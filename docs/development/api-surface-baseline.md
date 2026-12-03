@@ -342,5 +342,5 @@ Manages interactive session journals, browser automation, fleet orchestration, a
 | `v1.automation.jobs.run` | `apps/daemon/src/application/integrations/automation.rs` | Triggers immediate execution of automation job |
 | `v1.ping` | `apps/daemon/src/application/system.rs` | Fast round-trip daemon liveness probe (< 1ms) |
 | `v1.health` | `apps/daemon/src/application/system.rs` | Comprehensive system health check and readiness |
-| `v1.system.metrics` | `apps/daemon/src/application/system.rs` | Gathers system resource utilization and memory |
+| `v1.system.metrics` | `apps/daemon/src/application/system.rs` | Returns versioned `resources` envelope: Custos process-tree CPU/RSS with explicit statuses, sample timestamp, and per-device GPU telemetry with source and attribution limits; unknown values are null, ports are observed only |
 | `v1.system.telemetry` | `apps/daemon/src/application/system.rs` | Dumps OpenTelemetry span traces and events |

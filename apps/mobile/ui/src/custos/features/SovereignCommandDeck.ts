@@ -20,8 +20,24 @@ export class SovereignCommandDeck {
   approveOutboxWithBiometric(outboxId: string, signature: BiometricDigestSignature) {
     return this.rpc.request('v1.assistant.outbox.approve', {
       id: outboxId,
+      expected_digest: signature.argumentsDigestSha256,
       arguments_digest: signature.argumentsDigestSha256,
       biometric_signature: signature.biometricSignature,
+    });
+  }
+
+  rejectOutbox(outboxId: string, reason = 'Rejected from Mobile') {
+    return this.rpc.request('v1.assistant.outbox.reject', {
+      id: outboxId,
+      reason,
+    });
+  }
+
+  resolveHookPermission(requestId: string, allow: boolean, reason?: string) {
+    return this.rpc.request('v1.hooks.permission.resolve', {
+      request_id: requestId,
+      allow,
+      reason,
     });
   }
 
@@ -36,7 +52,7 @@ export class SovereignCommandDeck {
   resolveMemoryProposal(proposalId: string, decision: 'approve' | 'reject') {
     return this.rpc.request('v1.memory.proposals.resolve', {
       proposal_id: proposalId,
-      decision,
+      accept: decision === 'approve',
     });
   }
 }

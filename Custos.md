@@ -282,6 +282,8 @@ Mỗi Screen là một bố cục đã lưu với `homeWorkbench`, Project/scope
 
 `Open in another workbench` giữ cùng session journal và Task; `Continue as linked chat` tạo session mới có lineage và ContextPack đã chọn; `Fork child Task` chỉ khi goal/acceptance tách. Toàn bộ history có thể xem theo liên kết nhưng không nhất thiết gửi toàn bộ sang model. Native hidden state, secrets và permit không chuyển qua thao tác UI. Resource đóng chỉ detach view; stop/cancel workload là command riêng có scope và trạng thái kết quả.
 
+Dock Files là explorer dùng chung cho Coding, Research, Assistant và Quant khi có workspace được liên kết hoặc chọn tường minh; nó giữ `workspace_id` qua cây, mở file và split. Sources của Research chỉ sở hữu nguồn/trích dẫn, không lặp cây study files. Mở hoặc khôi phục tab Terminal chỉ attach binding hợp lệ hoặc hiển thị trạng thái chưa có PTY; chỉ thao tác Start tường minh mới yêu cầu daemon tạo shell.
+
 **Ngôn ngữ thị giác:** typography hệ thống dễ đọc, surface graphite/paper theo light/dark/system, đường viền và spacing tiết chế, một token system chung. Workbench được nhận dạng bằng icon, tên trong tooltip/header và nội dung nghiệp vụ, không bằng gradient/card trang trí hoặc dữ liệu mẫu. Empty/loading/error/unsupported/stale/uncertain là thiết kế bắt buộc như success. Settings dùng cùng capability inventory và trạng thái persisted từ backend; lựa chọn chưa được lưu không được hiển thị như đã áp dụng.
 
 ```
@@ -325,6 +327,12 @@ Mỗi Screen là một bố cục đã lưu với `homeWorkbench`, Project/scope
 Một shell dùng chung **Activity Rail → contextual sidebar → central canvas → optional Inspector**. Rail chỉ chuyển giữa vùng sản phẩm cấp cao và tiện ích; sidebar là một bộ điều hướng theo ngữ cảnh, không lặp các nút Chats/Tasks đã có trong danh sách. Header/rail giữ icon của các workbench được bật và bộ Screen riêng của workbench đang chọn. Thứ bậc người dùng nhìn thấy là **Project → scope của workbench → Screen → resource panes**; Task, Conversation/Session, Run và Outcome là các đối tượng có liên kết riêng, không phải tầng điều hướng giả.
 
 **Canvas trung tâm là nơi làm việc chính**: chat, file/diff, notebook, nguồn nghiên cứu, claims, tasks, draft, outbox và các workflow đầy đủ đều mở thành resource tab/pane ở đây. Files là một resource duy nhất có cây thư mục phân cấp, mở mặc định bên trái nội dung file; Changes là resource trung tâm riêng. Inspector bên phải chỉ hỗ trợ resource đang focus bằng scope, provenance, trạng thái có nguồn thật và usage đã ghi nhận; không có bản sao cây Files/danh sách Changes, không thay editor và không cấp quyền/dispatch effect. Coding scope là repo/worktree; Research scope có thể là corpus, folder, dataset hoặc experiment, có Git hoặc không; Copilot scope có thể là cá nhân, Task hoặc connector và không bắt buộc có repo. Mỗi lens dùng cùng typography, surface và interaction tokens; dấu hiệu ngữ nghĩa nhỏ giúp nhận biết lens mà không tô lại toàn bộ ứng dụng.
+
+Menu ngữ cảnh của desktop nhận một đối tượng có ID ổn định và scope hiện tại; các mục không khả dụng bị loại trước khi render. Menu hỗ trợ bàn phím, trả focus về trigger còn tồn tại khi Escape, đóng khi scope/lens/Screen đổi, và hiển thị lỗi command qua thông báo UI hiện có. Split từ menu tab chuyển đúng tab đã gọi menu. Screen switcher cung cấp cùng các lệnh mở, đổi tên, ghim và đóng qua chuột phải hoặc phím menu; các nút trực tiếp hiện có vẫn dùng cùng callback `ScreenContext`.
+
+Inspector có thể ghim một tab bằng ID của tab trong Screen hiện tại. Khi ghim, scope workspace/session/task được resolve lại từ danh sách dữ liệu thật theo binding của tab; khi ID hoặc scope không còn, Inspector báo resource bị mất liên kết và cho bỏ ghim, không tự chuyển sang resource đang focus.
+
+Inspector dùng dock khi vùng làm việc sau sidebar trái đủ tối thiểu 600 px cho canvas cộng với 260 px cho panel. Khi không đủ, panel nổi thành drawer phủ trên workspace, có backdrop, semantics dialog, focus trap, Escape/close và trả focus về nút mở; resize dùng `ResizeObserver` trên vùng làm việc và sidebar trái, không chỉ breakpoint toàn cửa sổ.
 
 Screen là **bố cục làm việc đã lưu**, được scope theo Project và workbench; nó có thể chứa nhiều resource pane, nhưng không tạo Task, Session hay workspace mới. Nhiều Screen cùng lens được phép; Screen khác lens chỉ xuất hiện qua switcher toàn cục/search, không trộn thành một dải gây quá tải. Khi lens chưa có Screen, UI tạo/đề xuất Screen mặc định của lens đó, không hiển thị Screen của lens khác làm fallback. Chọn Project/lens/scope phải khôi phục đúng view và resource IDs; thay layout không tự khởi chạy agent/kernel, đổi execution target hay cấp quyền. Approval, pending/uncertain effects và egress luôn có lối Attention rõ; thiếu dữ liệu phải hiện unknown/empty chứ không suy diễn.
 
@@ -1667,6 +1675,8 @@ Mỗi execution path phải công bố riêng: `loop_owner`, `workspace_owner`, 
 
 **Desktop interaction and settings truth:** ba nút đổi Copilot/Coding/Research dùng biểu tượng với nhãn truy cập và tooltip, không lặp chữ trên thanh hẹp. Bộ chọn resource là overlay tạm thời; mở nó không thay tab đang xem, chỉ chọn resource mới mở tab. Settings tách `Models & accounts` (provider/model và account routing), `Agent runtimes` (native executable discovery) và `Usage & limits` (attempt/remote quota quan sát được). Usage không xuất hiện lần hai trong Providers; routing preset chưa được daemon thi hành không được trình bày như policy đang chạy. Dashboard/Chains không hiển thị số liệu hoặc failover pipeline giả.
 
+Kế hoạch tương tác desktop lấy Orca làm đối chiếu, các sửa chữa hiện có, quality gates và native acceptance còn mở được ghi tại [orca-desktop-interaction-plan.md](docs/development/orca-desktop-interaction-plan.md); không xem build pass là bằng chứng thay cho kiểm thử trực quan/native.
+
 Settings modal là cấu trúc điều hướng duy nhất; sidebar settings cũ không được mount cần loại bỏ để không còn hai taxonomy cạnh tranh. Route cũ mở modal hiện có, không tạo một policy engine UI riêng.
 
 Routing Combos hiện chỉ lưu local design preset và chưa ảnh hưởng model dispatch, nên không là mục Settings vận hành. Giữ code/format làm tài liệu thử nghiệm nếu cần, nhưng không hiện như một cấu hình đang hoạt động; account priority/round-robin đã được daemon hỗ trợ vẫn nằm trong `Models & accounts`.
@@ -2400,6 +2410,7 @@ Khi người dùng đã nhìn thấy bản xem trước (Preview) và nhấn nú
 Custos đặt ra các ranh giới khắt khe nhằm tránh biến trợ lý thành một công cụ gây phiền toái:
 - **Chặn Notification Spam:** Không gửi thông báo cho từng bước chạy nhỏ lẻ của worker khi người dùng vắng mặt. Chỉ thông báo khi: Task hoàn thành, Task bị Blocked do cần cấp quyền, hoặc phát hiện rủi ro bảo mật khẩn cấp.
 - **Tôn Trọng Giờ Nghỉ (Quiet Hours):** Tuyệt đối không phát âm thanh hoặc gửi thông báo đẩy trong khung giờ nghỉ ngơi do người dùng thiết lập, trừ trường hợp phát hiện máy chủ bị xâm nhập hoặc mất kết nối hạ tầng nghiêm trọng.
+- **Desktop Inbox:** Chuông chỉ chiếu các kết quả run có ý nghĩa và dẫn tới run tương ứng trong Supervision; không nhân bản waterfall, log hay tiến trình từng bước. Copy phải phân biệt `Run completed` với Task đã được xác minh/được chấp nhận. Dấu đã đọc hiện thuộc cài đặt desktop cục bộ, không được mô tả như trạng thái đồng bộ đa thiết bị hay notification service bền vững.
 
 
 ## 12.6 Luồng Xử Lý Cụ Thể: Email Flow
@@ -2701,6 +2712,8 @@ Mức độ ưu tiên của hệ thống thông báo:
 - Medium: Task blocked (In-app, External)
 - High: Approval needed / Effect uncertain (In-app, External)
 - Critical: Security alert (In-app, Configured Channel)
+
+Desktop hiện chỉ chiếu terminal run records từ daemon, giới hạn lần đọc 50 bản ghi và hiển thị tối đa 20 kết quả gần nhất; chọn một kết quả mở chính xác run trong Supervision. `Run completed` không khẳng định Task đã qua Completion Gate. Read/unread được lưu cục bộ trên desktop; external push và inbox read-state đồng bộ chưa được triển khai.
 
 ## 14.13 Research Foundation
 
@@ -3217,6 +3230,12 @@ Không đảm bảo luôn có Kaggle/Colab/GPU thuê trống đúng lúc hoặc 
 
 Chi tiết protocol/compatibility matrix theo [compute relay](docs/architecture/compute-relay-and-heterogeneous-failover.md) và [remote notebook](docs/architecture/remote-compute-colab-kaggle.md); đây là triển khai cùng hợp đồng, không một compute backend thứ hai.
 
+### Host Resource Telemetry Contract
+
+`v1.system.metrics.resources` trả về resource envelope có `schema_version`, `collected_at_unix_ms`, `scope`, CPU/RAM cùng trạng thái đo, danh sách process và GPU telemetry. `scope: custos_process_tree` áp dụng cho CPU/RAM; CPU là tổng phần trăm do hệ điều hành báo cho các process được nhận diện là Custos nên có thể vượt 100% khi dùng nhiều core. RAM là resident memory; phần trăm RAM chỉ là tỷ lệ so với tổng RAM host khi tổng đó được đo.
+
+GPU telemetry phân biệt `available`, `unsupported`, `unavailable` và `error`. Utilization/bộ nhớ GPU của NVIDIA lấy từ `nvidia-smi`; Apple Silicon dùng best-effort `IORegistry` cho tải và shared memory toàn thiết bị. Hai loại số liệu này bao gồm mọi ứng dụng trên máy; bộ nhớ GPU gán riêng cho Custos chỉ có khi provider xác nhận process. Trên macOS, process-level GPU time có thể lấy bằng `powermetrics --show-process-gpu` trên phần cứng hỗ trợ, nhưng lệnh cần quyền superuser; do đó hiện mặc định là `null` và UI nói rõ giới hạn, không gán tải hệ thống cho Custos. CPU là tổng `ps %cpu` của process tree Custos (trung bình suy giảm trên tối đa một phút, có thể vượt 100%); RAM là tổng resident set size các process được tìm thấy, phần trăm so với RAM host chỉ mang tính gần đúng do shared pages. Session token chỉ truy vấn khi có session ID; chi phí là ước tính theo model pricing đã biết, và là `null` nếu thiếu token hoặc bảng giá. Không dùng một đơn giá chung cho mọi model. Số không biết trả về `null`, không thay bằng 0. Chỉ liệt kê cổng mạng mà collector quan sát được; không dựng cổng mặc định.
+
 # PHẦN 18 — EVALUATION VÀ ACCEPTANCE GATES
 
 
@@ -3591,6 +3610,14 @@ NotebookWorkbenchPane exposes the existing code/markdown cell types and reuses M
 
 Workbench frames are explicit presentation presets over the existing canvas: Coding Files/Agents/Terminal, Research Sources/Lab/Artifacts, and Copilot Drafts/Notes/Calendar. One shared workbenchResourceIds registry controls picker visibility and preset membership. Applying a desk reuses scoped tabs and retains other open resources; canvas arrange validates membership/uniqueness and never dispatches domain execution. Presets require a selected session and registered workspace.
 
+The shared Notes workbench keeps note persistence, draft recovery, and session binding in `NotesWorkbenchPane`; its editor/preview surface is a presentational child receiving controlled values and callbacks. The child does not own note data or daemon access.
+
+An addressed resource tab preserves its object identity in the tab URL and binding. Reopening the same object in the same scope focuses its tab; a different note, draft, claim, or Outbox action may have a separate tab. Notes and Drafts resolve against the tab's exact session binding, and Outbox can resolve an action ID plus its task scope. Addressed Outbox navigation is read-only selection; approval or dispatch still requires the explicit governed action in the Outbox view.
+
+Quant selection is scoped to its bound Task, with workspace/session used only when no Task binding exists. Backtests and order operations must use a real Task ID and strategy ID; a conversation session is not a Task, and UI-generated placeholder IDs must never be persisted. Persisted positions carry Task ownership and are keyed by Task, strategy, symbol and direction. Legacy positions whose Task cannot be proven remain unassigned and are excluded from Task-scoped views. Tabs opened for a selected strategy retain that strategy ID and the Task binding. Order and position lists are filtered to the same scope. When required identity or risk evidence is missing, effectful controls fail closed and show the missing requirement rather than submitting an assumed value.
+
+Quant paper approvals may mint and consume a server-side permit because their effect is limited to local simulation. Non-paper/live approval requires a separately governed human approval path and fails closed while that path is unavailable. Supplied permits are verified and consumed against the exact Task and action payload; a caller-provided string is never evidence of authority. Quant kill-switch cancels draft and awaiting-permit local tickets only; approved/routed tickets remain unchanged until OutboxPort supports cancellation, and its response states that broker cancellation was not dispatched.
+
 ConversationPane owns one ephemeral composer draft per Session, shared across its main and resource renderers through useSyncExternalStore. Drafts are never written to localStorage or sent by navigation. Resource Ask appends to the tab-bound Session draft before the shell navigates to that conversation, preventing cross-session insertion or lost events during mounting. File attachments are cleared on Session changes.
 
 The shared workspace shell exposes a persistent workbench workflow strip from the canonical resource membership/capability descriptors. It names the current conversation/workspace and provides direct resource navigation with unavailable reasons. Application-level workbench switching remains in AppTopBar; the strip controls resources rather than introducing another workbench selector.
@@ -3902,3 +3929,7 @@ Supervised training runs, held-out model evaluations, and local reasoning infere
 
 
 
+
+### Desktop Notification Inbox Contract
+
+The titlebar notification inbox is a bounded, local read-state projection of authoritative daemon data. It may show canonical `PersonaItem` entries from `needs_you` and `handled` only for actionable items and `TaskResult`, plus terminal run records as a fallback. When a persona item has a `run_id`, it replaces the generic run notification for that run. Clicking a notification navigates to its source and never approves, resolves, or completes work. `v1.personas.items.list` accepts an optional `limit` for bounded projections; omitted limits preserve existing full-list behavior. Local read markers are desktop-local preferences, not task resolution or cross-device read state.

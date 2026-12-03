@@ -11,12 +11,20 @@ export class CommandIdPolicy {
     const isMutation =
       method.includes('.resolve') ||
       method.includes('.approve') ||
+      method.includes('.reject') ||
       method.includes('.dispatch') ||
       method.includes('.kill_switch') ||
       method.includes('.toggle') ||
       method.includes('.create') ||
       method.includes('.run') ||
-      method.includes('.commit');
+      method.includes('.commit') ||
+      method.includes('.delete') ||
+      method.includes('.upsert') ||
+      method.includes('.set') ||
+      method.includes('.answer') ||
+      method.includes('.stop') ||
+      method.includes('.ask') ||
+      method.includes('.save');
     if (!isMutation) {
       return params;
     }

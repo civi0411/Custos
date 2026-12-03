@@ -38,12 +38,24 @@ export class GuardService {
 
     const codingHooks: CodingHook[] =
       hooksRes.status === 'fulfilled' && Array.isArray(hooksRes.value)
-        ? hooksRes.value.map((h) => ({
-            requestId: String(h.request_id ?? h.id ?? ''),
-            toolName: String(h.tool_name ?? 'tool'),
-            commandPreview: String(h.command_preview ?? h.input_summary ?? ''),
-            workspaceId: h.workspace_id ? String(h.workspace_id) : undefined,
-          }))
+        ? hooksRes.value.map((h) => {
+            const rawInput =
+              h.command_preview ??
+              h.input_summary ??
+              (typeof h.tool_input === 'string'
+                ? h.tool_input
+                : h.tool_input != null
+                  ? JSON.stringify(h.tool_input)
+                  : '');
+            return {
+              requestId: String(h.request_id ?? h.id ?? ''),
+              toolName: String(h.tool_name ?? 'tool'),
+              commandPreview: [h.cwd ? String(h.cwd) : '', String(rawInput)]
+                .filter(Boolean)
+                .join(' · '),
+              workspaceId: h.workspace_id ? String(h.workspace_id) : undefined,
+            };
+          })
         : [];
 
     const assistantEnabled =
@@ -54,13 +66,18 @@ export class GuardService {
 
     const outboxItems: OutboxItem[] =
       outboxRes.status === 'fulfilled' && Array.isArray(outboxRes.value)
-        ? outboxRes.value.map((o) => ({
-            id: String(o.id ?? ''),
-            title: String(o.title ?? o.subject ?? o.id ?? 'Outbox Item'),
-            recipient: String(o.recipient ?? 'external'),
-            payloadSummary: String(o.payload_summary ?? o.body ?? ''),
-            status: String(o.status ?? 'pending'),
-          }))
+        ? outboxRes.value
+            .filter((o) => {
+              const s = String(o.status ?? 'pending_approval').toLowerCase();
+              return s === 'pending' || s === 'pending_approval';
+            })
+            .map((o) => ({
+              id: String(o.id ?? ''),
+              title: String(o.title ?? o.subject ?? o.id ?? 'Outbox Item'),
+              recipient: String(o.recipient ?? 'external'),
+              payloadSummary: String(o.payload_summary ?? o.body ?? ''),
+              status: String(o.status ?? 'pending_approval'),
+            }))
         : [];
 
     const rawProposals =
@@ -140,6 +157,10 @@ export class GuardService {
   async approveAndDispatchOutbox(id: string): Promise<void> {
     await this.transport.call('v1.assistant.outbox.approve', { id });
     await this.transport.call('v1.assistant.outbox.dispatch', { id });
+  }
+
+  async rejectOutbox(id: string, reason = 'Rejected from Custos Mobile'): Promise<void> {
+    await this.transport.call('v1.assistant.outbox.reject', { id, reason });
   }
 
   async resolveMemoryProposal(proposalId: string, accept: boolean): Promise<void> {
