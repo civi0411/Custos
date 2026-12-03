@@ -43,14 +43,12 @@ pub fn get_descriptor() -> QuantPackDescriptor {
 
 pub struct QuantPack {
     port: Option<Arc<dyn QuantPort>>,
-    outbox: Option<Arc<dyn custos_engine::contracts::storage::OutboxPort>>,
 }
 
 impl QuantPack {
     pub fn new() -> Self {
         Self {
             port: None,
-            outbox: None,
         }
     }
 
@@ -58,18 +56,6 @@ impl QuantPack {
     pub fn with_port(port: Arc<dyn QuantPort>) -> Self {
         Self {
             port: Some(port),
-            outbox: None,
-        }
-    }
-
-    /// Construct a live QuantPack bound to both `QuantPort` and `OutboxPort`.
-    pub fn with_ports(
-        port: Arc<dyn QuantPort>,
-        outbox: Option<Arc<dyn custos_engine::contracts::storage::OutboxPort>>,
-    ) -> Self {
-        Self {
-            port: Some(port),
-            outbox,
         }
     }
 
@@ -181,6 +167,7 @@ impl DomainPack for QuantPack {
                 "quant_bars_read",
                 "Read closed historical OHLCV bars from the local Quant SQLite store",
                 json!({
+                    "task_id": { "type": "string" },
                     "symbol": { "type": "string" },
                     "timeframe": { "type": "string", "default": "1d" },
                     "limit": { "type": "integer", "default": 200 }
@@ -231,7 +218,7 @@ impl DomainPack for QuantPack {
                     "required_metrics": { "type": "array" },
                     "observations": { "type": "array" }
                 }),
-                &["symbol", "observations"],
+                &["task_id", "symbol", "observations"],
             ),
             tool_schema(
                 "quant_factors_discover",
@@ -257,18 +244,19 @@ impl DomainPack for QuantPack {
             ),
             tool_schema(
                 "quant_positions_read",
-                "List active persisted positions and historical fills for a strategy",
-                json!({ "strategy_id": { "type": "string" } }),
-                &[],
+                "List active persisted positions and historical fills for a Task and strategy",
+                json!({ "task_id": { "type": "string" }, "strategy_id": { "type": "string" } }),
+                &["task_id"],
             ),
             tool_schema(
                 "quant_review_analyze",
                 "Compute post-trade FIFO net PnL, holding cohorts, and exit reason diagnostics from real persisted fills",
                 json!({
                     "strategy_id": { "type": "string" },
+                    "task_id": { "type": "string" },
                     "symbol": { "type": "string", "default": "ALL" }
                 }),
-                &["strategy_id"],
+                &["strategy_id", "task_id"],
             ),
             tool_schema(
                 "quant_order_propose",
@@ -371,12 +359,7 @@ impl DomainPack for QuantPack {
             }
             "run_backtest" => {
                 let port = self.require_port()?;
-                let mut req_val = params.clone();
-                if let Some(obj) = req_val.as_object_mut() {
-                    obj.entry("task_id".to_string())
-                        .or_insert_with(|| json!("agent_backtest_task"));
-                }
-                let req: SubmitBacktestRequest = serde_json::from_value(req_val).map_err(|e| {
+                let req: SubmitBacktestRequest = serde_json::from_value(params.clone()).map_err(|e| {
                     DomainError::Validation(format!("Invalid backtest params: {e}"))
                 })?;
                 if req.bars.is_none() && req.symbol.is_none() {
@@ -402,9 +385,14 @@ impl DomainPack for QuantPack {
                     .get("strategy_id")
                     .and_then(|v| v.as_str())
                     .map(str::to_string);
+                let task_id = params.get("task_id").and_then(|v| v.as_str()).map(str::to_string);
+                if task_id.as_deref().is_none_or(str::is_empty) {
+                    return Err(DomainError::Validation("Missing or empty 'task_id' parameter".into()));
+                }
                 let positions = MarketService::list_positions(
                     ListPositionsRequest {
                         strategy_id: strategy_id.clone(),
+                        task_id: task_id.clone(),
                     },
                     port,
                 )
@@ -412,6 +400,7 @@ impl DomainPack for QuantPack {
                 let fills = MarketService::list_fills(
                     ListFillsRequest {
                         strategy_id,
+                        task_id,
                         symbol: None,
                         limit: 100,
                     },
@@ -447,12 +436,12 @@ impl DomainPack for QuantPack {
                 let strategy_id = params
                     .get("strategy_id")
                     .and_then(|v| v.as_str())
-                    .unwrap_or("agent_strategy")
+                    .ok_or_else(|| DomainError::Validation("Missing or empty 'strategy_id' parameter".into()))?
                     .to_string();
                 let task_id = params
                     .get("task_id")
                     .and_then(|v| v.as_str())
-                    .unwrap_or("agent_order_task")
+                    .ok_or_else(|| DomainError::Validation("Missing or empty 'task_id' parameter".into()))?
                     .to_string();
                 let target_weight = params
                     .get("target_weight")
@@ -472,27 +461,18 @@ impl DomainPack for QuantPack {
                             ))
                         })?,
                 };
-                let latest_dd = port
-                    .get_latest_tearsheet(&strategy_id)
-                    .await
-                    .ok()
-                    .flatten()
-                    .map(|t| t.max_drawdown)
-                    .unwrap_or(0.0);
                 let gate = MarketService::evaluate_gate_with_store(
                     EvaluateGateRequest {
+                        task_id: task_id.clone(),
+                        strategy_id: strategy_id.clone(),
                         symbol: symbol.clone(),
                         direction: direction.clone(),
                         quantity,
                         estimated_price: ref_price,
-                        current_drawdown: latest_dd,
-                        consecutive_losses: 0,
-                        daily_executed_notional: 0.0,
+                        current_drawdown: None,
+                        consecutive_losses: None,
+                        daily_executed_notional: None,
                         is_risk_reducing: false,
-                        max_order_notional: 50_000.0,
-                        max_daily_notional: 250_000.0,
-                        max_drawdown_limit: 0.20,
-                        max_consecutive_losses: 5,
                     },
                     port,
                 )
@@ -531,7 +511,7 @@ impl DomainPack for QuantPack {
                     serde_json::from_value(params.clone()).unwrap_or(KillSwitchRequest {
                         reason: "Agent emergency kill-switch".into(),
                     });
-                OrderExecutionService::kill_switch(req, port, self.outbox.as_deref()).await
+                OrderExecutionService::kill_switch(req, port).await
             }
             _ => Err(DomainError::Validation(format!(
                 "Unsupported quant tool: '{tool_name}'"

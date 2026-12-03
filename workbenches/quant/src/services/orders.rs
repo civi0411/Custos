@@ -2,6 +2,7 @@
 //! deterministic paper fill settlement, position closing (Exit Immunity), and emergency stops.
 
 use super::dto::*;
+use super::MarketService;
 use crate::{
     CloseReason, DecisionContext, OrderBookSnapshot, OrderDirection, OrderTicket,
     OrderTicketStatus, OrderType, PreTradeDecisionGate, QuantPort, QuantPositionRecord,
@@ -24,8 +25,7 @@ async fn settle_paper_fill(
         _ => {
             let bars = quant_port
                 .get_market_bars(&ticket.symbol, "1d", 1)
-                .await
-                .unwrap_or_default();
+                .await?;
             bars.last()
                 .map(|b| b.close)
                 .filter(|&p| p > 0.0)
@@ -63,7 +63,7 @@ async fn settle_paper_fill(
         .await?;
 
     // Reconcile persisted position state in SQLite
-    let existing_positions = quant_port.list_positions(Some(&ticket.strategy_id)).await?;
+    let existing_positions = quant_port.list_positions(Some(&ticket.strategy_id), Some(task_id)).await?;
     let (pos_dir, is_closing) = match ticket.direction {
         OrderDirection::Buy => ("long", false),
         OrderDirection::Sell => ("long", true),
@@ -92,7 +92,7 @@ async fn settle_paper_fill(
             pos.updated_at = now;
             if pos.quantity <= 1e-9 {
                 quant_port
-                    .delete_position(&ticket.strategy_id, &ticket.symbol, pos_dir)
+                    .delete_position(task_id, &ticket.strategy_id, &ticket.symbol, pos_dir)
                     .await?;
             } else {
                 quant_port.upsert_position(&pos).await?;
@@ -101,6 +101,7 @@ async fn settle_paper_fill(
                 let flip_dir = if pos_dir == "long" { "short" } else { "long" };
                 let flipped = QuantPositionRecord {
                     id: new_id("pos"),
+                    task_id: task_id.to_string(),
                     strategy_id: ticket.strategy_id.clone(),
                     symbol: ticket.symbol.clone(),
                     market: strat_market,
@@ -123,6 +124,7 @@ async fn settle_paper_fill(
     } else if !is_closing {
         let pos = QuantPositionRecord {
             id: new_id("pos"),
+            task_id: task_id.to_string(),
             strategy_id: ticket.strategy_id.clone(),
             symbol: ticket.symbol.clone(),
             market: strat_market,
@@ -137,6 +139,7 @@ async fn settle_paper_fill(
         let open_dir = if pos_dir == "long" { "short" } else { "long" };
         let pos = QuantPositionRecord {
             id: new_id("pos"),
+            task_id: task_id.to_string(),
             strategy_id: ticket.strategy_id.clone(),
             symbol: ticket.symbol.clone(),
             market: strat_market,
@@ -213,11 +216,55 @@ impl OrderExecutionService {
             .await
     }
 
+    pub async fn preflight_order_approval(
+        order_id: &str,
+        task_id: &str,
+        execution_price: Option<f64>,
+        quant_port: &dyn QuantPort,
+    ) -> Result<(), DomainError> {
+        if task_id.trim().is_empty() {
+            return Err(DomainError::Validation("Missing or empty 'task_id' parameter".into()));
+        }
+        let task_orders = quant_port.list_order_tickets(None, Some(task_id)).await?;
+        if !task_orders.iter().any(|order| order.id == order_id) {
+            return Err(DomainError::NotFound { kind: "Order for Task".into(), id: order_id.into() });
+        }
+        let ticket = quant_port
+            .get_order_ticket(order_id)
+            .await?
+            .ok_or_else(|| DomainError::NotFound { kind: "Order".into(), id: order_id.into() })?;
+        let estimated_price = execution_price
+            .or(ticket.limit_price)
+            .filter(|price| price.is_finite() && *price > 0.0)
+            .ok_or_else(|| DomainError::Validation("A real positive execution price is required for risk evaluation".into()))?;
+        let gate = MarketService::evaluate_gate_with_store(
+            EvaluateGateRequest {
+                task_id: task_id.into(),
+                strategy_id: ticket.strategy_id,
+                symbol: ticket.symbol,
+                direction: ticket.direction.to_string(),
+                quantity: ticket.quantity,
+                estimated_price,
+                current_drawdown: None,
+                consecutive_losses: None,
+                daily_executed_notional: None,
+                is_risk_reducing: false,
+            },
+            quant_port,
+        )
+        .await?;
+        if !gate.get("is_allowed").and_then(serde_json::Value::as_bool).unwrap_or(false) {
+            return Err(DomainError::Validation(format!("Pre-trade risk gate rejected order approval: {}", gate["outcome"])));
+        }
+        Ok(())
+    }
+
     pub async fn approve_order(
         req: ApproveOrderRequest,
         quant_port: &dyn QuantPort,
         outbox_port: Option<&dyn OutboxPort>,
     ) -> Result<serde_json::Value, DomainError> {
+        Self::preflight_order_approval(&req.order_id, &req.task_id, req.execution_price, quant_port).await?;
         if req.permit_id.trim().is_empty() {
             return Err(DomainError::Validation(
                 "Missing or empty 'permit_id' parameter for order approval".into(),
@@ -312,11 +359,48 @@ impl OrderExecutionService {
     }
 
     /// Creates a real risk-reducing close-position order with Exit Immunity verified.
+    pub async fn preflight_close_position(
+        req: &ClosePositionRequest,
+        quant_port: &dyn QuantPort,
+    ) -> Result<QuantPositionRecord, DomainError> {
+        if req.task_id.trim().is_empty() || req.strategy_id.trim().is_empty() {
+            return Err(DomainError::Validation("A real Task ID and strategy ID are required to close a position".into()));
+        }
+        if !req.mark_price.is_finite() || req.mark_price <= 0.0 || !req.quantity.is_finite() || req.quantity <= 0.0 {
+            return Err(DomainError::Validation("Close quantity and mark price must be positive finite values".into()));
+        }
+        let expected_direction = match req.direction.trim().to_ascii_lowercase().as_str() {
+            "long" => "long",
+            "short" => "short",
+            other => {
+                return Err(DomainError::Validation(format!(
+                    "Invalid position direction '{other}': expected long or short"
+                )))
+            }
+        };
+        let positions = quant_port
+            .list_positions(Some(&req.strategy_id), Some(&req.task_id))
+            .await?;
+        let held_position = positions
+            .into_iter()
+            .find(|position| position.symbol == req.symbol && position.direction.eq_ignore_ascii_case(expected_direction))
+            .ok_or_else(|| DomainError::Validation("No matching position exists in this Task and strategy".into()))?;
+        if req.quantity > held_position.quantity {
+            return Err(DomainError::Validation(format!(
+                "Close quantity {} exceeds the Task position quantity {}",
+                req.quantity, held_position.quantity
+            )));
+        }
+        Ok(held_position)
+    }
+
     pub async fn close_position(
         req: ClosePositionRequest,
         quant_port: &dyn QuantPort,
         outbox_port: Option<&dyn OutboxPort>,
     ) -> Result<serde_json::Value, DomainError> {
+        Self::preflight_close_position(&req, quant_port).await?;
+
         let close_dir = if req.direction.eq_ignore_ascii_case("short") {
             OrderDirection::BuyToCover
         } else {
@@ -390,57 +474,33 @@ impl OrderExecutionService {
     pub async fn kill_switch(
         req: KillSwitchRequest,
         quant_port: &dyn QuantPort,
-        outbox_port: Option<&dyn OutboxPort>,
     ) -> Result<serde_json::Value, DomainError> {
         let all_orders = quant_port.list_order_tickets(None, None).await?;
 
         let mut cancelled_count = 0usize;
+        let mut dispatchable_orders_unchanged = 0usize;
         for mut ticket in all_orders {
-            if matches!(
-                ticket.status,
-                OrderTicketStatus::Draft
-                    | OrderTicketStatus::AwaitingPermit
-                    | OrderTicketStatus::Approved
-                    | OrderTicketStatus::Routed
-            ) {
-                ticket.cancel()?;
-                quant_port.update_order_ticket(&ticket).await?;
-                cancelled_count += 1;
+            match ticket.status {
+                OrderTicketStatus::Draft | OrderTicketStatus::AwaitingPermit => {
+                    ticket.cancel()?;
+                    quant_port.update_order_ticket(&ticket).await?;
+                    cancelled_count += 1;
+                }
+                OrderTicketStatus::Approved | OrderTicketStatus::Routed => {
+                    // These tickets may already have an actionable outbox record.
+                    // The current OutboxPort has no cancellation transition.
+                    dispatchable_orders_unchanged += 1;
+                }
+                _ => {}
             }
         }
 
-        if let Some(outbox) = outbox_port {
-            let now = chrono::Utc::now();
-            let id = new_id("kill_switch");
-            let entry = OutboxEntry {
-                id: id.clone(),
-                task_id: "emergency_stop".into(),
-                action_id: "quant_emergency_stop".into(),
-                permit_id: "emergency_operator_override".into(),
-                argument_digest: digest(req.reason.as_bytes()),
-                idempotency_key: Some(format!("quant:kill_switch:{id}")),
-                // Honest status: locally cancelled pending tickets; broker cancellation requires external receipt
-                status: OutboxStatus::Approved,
-                created_at: now,
-                receipt: None,
-                recipient: Some("broker_execution_gateway".into()),
-                payload_json: Some(
-                    serde_json::json!({
-                        "reason": req.reason,
-                        "cancelled_orders": cancelled_count,
-                        "scope": "local_pending_and_routed_tickets"
-                    })
-                    .to_string(),
-                ),
-                error_message: None,
-            };
-            outbox.enqueue(entry).await?;
-        }
-
         Ok(serde_json::json!({
-            "status": "emergency_stop_executed",
+            "status": if dispatchable_orders_unchanged == 0 { "local_pending_orders_cancelled" } else { "partial_local_cancellation" },
             "reason": req.reason,
             "cancelled_orders_count": cancelled_count,
+            "dispatchable_orders_unchanged": dispatchable_orders_unchanged,
+            "broker_cancellation": "not_dispatched",
             "timestamp": chrono::Utc::now().to_rfc3339(),
         }))
     }

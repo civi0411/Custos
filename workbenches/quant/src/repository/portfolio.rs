@@ -180,20 +180,31 @@ impl QuantRepository {
     pub(super) fn list_fills_sync(
         &self,
         strategy_id: Option<&str>,
+        task_id: Option<&str>,
         symbol: Option<&str>,
         limit: usize,
     ) -> Result<Vec<TradeFillRecord>, DomainError> {
         // Never mix historical backtest fills into the same FIFO queue as paper/live fills.
-        let live_or_paper = self.query_fills_by_mode(strategy_id, symbol, limit, true)?;
+        let live_or_paper = self.query_fills_by_mode(strategy_id, task_id, symbol, limit, true)?;
         if !live_or_paper.is_empty() {
             return Ok(live_or_paper);
         }
-        self.query_fills_by_mode(strategy_id, symbol, limit, false)
+        self.query_fills_by_mode(strategy_id, task_id, symbol, limit, false)
+    }
+
+    pub(super) fn list_execution_fills_sync(
+        &self,
+        strategy_id: &str,
+        task_id: &str,
+        limit: usize,
+    ) -> Result<Vec<TradeFillRecord>, DomainError> {
+        self.query_fills_by_mode(Some(strategy_id), Some(task_id), None, limit, true)
     }
 
     fn query_fills_by_mode(
         &self,
         strategy_id: Option<&str>,
+        task_id: Option<&str>,
         symbol: Option<&str>,
         limit: usize,
         real_execution_only: bool,
@@ -211,6 +222,10 @@ impl QuantRepository {
         if let Some(s) = strategy_id {
             sql.push_str(" AND strategy_id = ?");
             params_vec.push(rusqlite::types::Value::Text(s.to_string()));
+        }
+        if let Some(task) = task_id {
+            sql.push_str(" AND task_id = ?");
+            params_vec.push(rusqlite::types::Value::Text(task.to_string()));
         }
         if let Some(sym) = symbol {
             sql.push_str(" AND symbol = ?");
@@ -251,15 +266,16 @@ impl QuantRepository {
     ) -> Result<(), DomainError> {
         let conn = self.lock_db()?;
         conn.execute(
-            "INSERT INTO quant_positions (id, strategy_id, symbol, market, direction, quantity, avg_entry_price, realized_pnl, updated_at)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)
-             ON CONFLICT(strategy_id, symbol, direction) DO UPDATE SET
+            "INSERT INTO quant_positions (id, task_id, strategy_id, symbol, market, direction, quantity, avg_entry_price, realized_pnl, updated_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)
+             ON CONFLICT(task_id, strategy_id, symbol, direction) DO UPDATE SET
                 quantity = excluded.quantity,
                 avg_entry_price = excluded.avg_entry_price,
                 realized_pnl = excluded.realized_pnl,
                 updated_at = excluded.updated_at",
             params![
                 pos.id,
+                pos.task_id,
                 pos.strategy_id,
                 pos.symbol,
                 pos.market,
@@ -277,13 +293,18 @@ impl QuantRepository {
     pub(super) fn list_positions_sync(
         &self,
         strategy_id: Option<&str>,
+        task_id: Option<&str>,
     ) -> Result<Vec<QuantPositionRecord>, DomainError> {
         let conn = self.lock_db()?;
-        let mut sql = "SELECT id, strategy_id, symbol, market, direction, quantity, avg_entry_price, realized_pnl, updated_at FROM quant_positions WHERE quantity > 0".to_string();
+        let mut sql = "SELECT id, task_id, strategy_id, symbol, market, direction, quantity, avg_entry_price, realized_pnl, updated_at FROM quant_positions WHERE quantity > 0 AND task_id <> ''".to_string();
         let mut params_vec: Vec<rusqlite::types::Value> = Vec::new();
         if let Some(s) = strategy_id {
             sql.push_str(" AND strategy_id = ?");
             params_vec.push(rusqlite::types::Value::Text(s.to_string()));
+        }
+        if let Some(task) = task_id {
+            sql.push_str(" AND task_id = ?");
+            params_vec.push(rusqlite::types::Value::Text(task.to_string()));
         }
         sql.push_str(" ORDER BY updated_at DESC");
 
@@ -294,14 +315,15 @@ impl QuantRepository {
             .query_map(rusqlite::params_from_iter(params_vec.iter()), |row| {
                 Ok(QuantPositionRecord {
                     id: row.get(0)?,
-                    strategy_id: row.get(1)?,
-                    symbol: row.get(2)?,
-                    market: row.get(3)?,
-                    direction: row.get(4)?,
-                    quantity: row.get(5)?,
-                    avg_entry_price: row.get(6)?,
-                    realized_pnl: row.get(7)?,
-                    updated_at: row.get(8)?,
+                    task_id: row.get(1)?,
+                    strategy_id: row.get(2)?,
+                    symbol: row.get(3)?,
+                    market: row.get(4)?,
+                    direction: row.get(5)?,
+                    quantity: row.get(6)?,
+                    avg_entry_price: row.get(7)?,
+                    realized_pnl: row.get(8)?,
+                    updated_at: row.get(9)?,
                 })
             })
             .map_err(|e| DomainError::Validation(e.to_string()))?;
@@ -314,14 +336,15 @@ impl QuantRepository {
 
     pub(super) fn delete_position_sync(
         &self,
+        task_id: &str,
         strategy_id: &str,
         symbol: &str,
         direction: &str,
     ) -> Result<(), DomainError> {
         let conn = self.lock_db()?;
         conn.execute(
-            "DELETE FROM quant_positions WHERE strategy_id = ?1 AND symbol = ?2 AND direction = ?3",
-            params![strategy_id, symbol, direction],
+            "DELETE FROM quant_positions WHERE task_id = ?1 AND strategy_id = ?2 AND symbol = ?3 AND direction = ?4",
+            params![task_id, strategy_id, symbol, direction],
         )
         .map_err(|e| DomainError::Validation(e.to_string()))?;
         Ok(())

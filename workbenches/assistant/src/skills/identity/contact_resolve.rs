@@ -54,29 +54,19 @@ impl Skill for ContactResolveSkill {
 
         let (canonical_email, display_name, confidence, resolved) = if email_re.is_match(query) {
             (Some(query.to_string()), query.to_string(), 1.0, true)
-        } else {
-            // Known workspace contacts; never synthesize fake email domains for unknowns
-            match lower.as_str() {
-                "alice" | "alice smith" => (
-                    Some("alice.smith@custos.org".to_string()),
-                    "Alice Smith".to_string(),
-                    0.95,
-                    true,
-                ),
-                "bob" | "bob jones" => (
-                    Some("bob.jones@custos.org".to_string()),
-                    "Bob Jones".to_string(),
-                    0.95,
-                    true,
-                ),
-                "security" | "security team" => (
-                    Some("security@custos.org".to_string()),
-                    "Custos Security Team".to_string(),
-                    0.99,
-                    true,
-                ),
-                _ => (None, query.to_string(), 0.0, false),
+        } else if let Some(contacts) = ctx.args.get("contacts").and_then(|v| v.as_object()) {
+            // Resolve only against caller-supplied real workspace contacts; never synthesize addresses.
+            if let Some((name, email_val)) = contacts.iter().find(|(k, _)| k.eq_ignore_ascii_case(query)) {
+                if let Some(email) = email_val.as_str().filter(|e| email_re.is_match(e)) {
+                    (Some(email.to_string()), name.clone(), 0.95, true)
+                } else {
+                    (None, query.to_string(), 0.0, false)
+                }
+            } else {
+                (None, query.to_string(), 0.0, false)
             }
+        } else {
+            (None, query.to_string(), 0.0, false)
         };
 
         Ok(SkillOutput {
@@ -107,7 +97,10 @@ mod tests {
     async fn test_contact_resolve_known_contact() {
         let skill = ContactResolveSkill;
         let ctx = SkillContext {
-            args: json!({ "query": "alice" }),
+            args: json!({
+                "query": "alice",
+                "contacts": { "alice": "alice.smith@example.org" }
+            }),
             task_id: "t1".into(),
             worker_run_id: "r1".into(),
             provider_id: "test".into(),
@@ -116,7 +109,7 @@ mod tests {
         };
 
         let output = skill.run(&ctx).await.unwrap();
-        assert_eq!(output.result["email"], "alice.smith@custos.org");
+        assert_eq!(output.result["email"], "alice.smith@example.org");
     }
 
     #[tokio::test]

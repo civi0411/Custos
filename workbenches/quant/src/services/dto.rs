@@ -66,6 +66,7 @@ pub struct SubmitBacktestRequest {
 #[derive(Debug, Clone, Deserialize)]
 pub struct GetTearsheetRequest {
     pub strategy_id: String,
+    pub task_id: String,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -138,7 +139,6 @@ pub struct ListOrdersRequest {
 pub struct ApproveOrderRequest {
     pub order_id: String,
     pub permit_id: String,
-    #[serde(default = "default_task_id")]
     pub task_id: String,
     #[serde(default)]
     pub execute_paper: bool,
@@ -177,11 +177,13 @@ pub struct SaveStrategyRequest {
 #[derive(Debug, Clone, Deserialize)]
 pub struct ListPositionsRequest {
     pub strategy_id: Option<String>,
+    pub task_id: Option<String>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
 pub struct ListFillsRequest {
     pub strategy_id: Option<String>,
+    pub task_id: Option<String>,
     pub symbol: Option<String>,
     #[serde(default = "default_bars_limit")]
     pub limit: usize,
@@ -189,7 +191,6 @@ pub struct ListFillsRequest {
 
 #[derive(Debug, Clone, Deserialize)]
 pub struct AssessEvidenceRequest {
-    #[serde(default = "default_task_id")]
     pub task_id: String,
     pub symbol: String,
     #[serde(default = "default_market")]
@@ -249,6 +250,8 @@ pub struct GetMarketBarsRequest {
 
 #[derive(Debug, Clone, Deserialize)]
 pub struct EvaluateGateRequest {
+    pub task_id: String,
+    pub strategy_id: String,
     pub symbol: String,
     #[serde(default = "default_order_direction")]
     pub direction: String,
@@ -257,27 +260,20 @@ pub struct EvaluateGateRequest {
     #[serde(default)]
     pub estimated_price: f64,
     #[serde(default)]
-    pub current_drawdown: f64,
+    pub current_drawdown: Option<f64>,
     #[serde(default)]
-    pub consecutive_losses: usize,
+    pub consecutive_losses: Option<usize>,
     #[serde(default)]
-    pub daily_executed_notional: f64,
+    pub daily_executed_notional: Option<f64>,
     #[serde(default)]
     pub is_risk_reducing: bool,
-    #[serde(default = "default_max_order_notional")]
-    pub max_order_notional: f64,
-    #[serde(default = "default_max_daily_notional")]
-    pub max_daily_notional: f64,
-    #[serde(default = "default_max_drawdown_limit")]
-    pub max_drawdown_limit: f64,
-    #[serde(default = "default_max_consecutive_losses")]
-    pub max_consecutive_losses: usize,
 }
 
 #[derive(Debug, Clone, Deserialize)]
 pub struct ComputeReviewRequest {
     #[serde(default = "default_strategy_id")]
     pub strategy_id: String,
+    pub task_id: Option<String>,
     #[serde(default = "default_review_symbol")]
     pub symbol: String,
     #[serde(default)]
@@ -418,9 +414,6 @@ fn default_order_quantity() -> f64 {
 fn default_order_target_weight() -> f64 {
     0.05
 }
-fn default_task_id() -> String {
-    "quant_task".into()
-}
 fn default_kill_switch_reason() -> String {
     "Manual Emergency Kill-Switch Activated".into()
 }
@@ -435,18 +428,6 @@ fn default_factor_symbol() -> String {
 }
 fn default_bars_limit() -> usize {
     500
-}
-fn default_max_order_notional() -> f64 {
-    50_000.0
-}
-fn default_max_daily_notional() -> f64 {
-    250_000.0
-}
-fn default_max_drawdown_limit() -> f64 {
-    0.20
-}
-fn default_max_consecutive_losses() -> usize {
-    5
 }
 fn default_strategy_id() -> String {
     String::new()

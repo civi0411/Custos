@@ -22,6 +22,7 @@ pub trait QuantPort: Send + Sync {
     async fn get_latest_tearsheet(
         &self,
         strategy_id: &str,
+        task_id: &str,
     ) -> Result<Option<BacktestTearsheet>, DomainError>;
 
     async fn save_order_ticket(
@@ -86,7 +87,15 @@ pub trait QuantPort: Send + Sync {
     async fn list_fills(
         &self,
         strategy_id: Option<&str>,
+        task_id: Option<&str>,
         symbol: Option<&str>,
+        limit: usize,
+    ) -> Result<Vec<TradeFillRecord>, DomainError>;
+
+    async fn list_execution_fills(
+        &self,
+        strategy_id: &str,
+        task_id: &str,
         limit: usize,
     ) -> Result<Vec<TradeFillRecord>, DomainError>;
 
@@ -95,10 +104,12 @@ pub trait QuantPort: Send + Sync {
     async fn list_positions(
         &self,
         strategy_id: Option<&str>,
+        task_id: Option<&str>,
     ) -> Result<Vec<QuantPositionRecord>, DomainError>;
 
     async fn delete_position(
         &self,
+        task_id: &str,
         strategy_id: &str,
         symbol: &str,
         direction: &str,

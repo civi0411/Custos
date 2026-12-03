@@ -46,6 +46,19 @@ impl QuantRepository {
         .map_err(|e| {
             DomainError::Validation(format!("Failed to initialize quant production schema: {e}"))
         })?;
+        let has_task_scoped_positions: i64 = conn
+            .query_row(
+                "SELECT COUNT(*) FROM pragma_table_info('quant_positions') WHERE name = 'task_id'",
+                [],
+                |row| row.get(0),
+            )
+            .map_err(|e| DomainError::Validation(format!("Failed to inspect quant position schema: {e}")))?;
+        if has_task_scoped_positions == 0 {
+            conn.execute_batch(include_str!(
+                "../../migrations/0044_quant_position_task_scope.sql"
+            ))
+            .map_err(|e| DomainError::Validation(format!("Failed to scope quant positions to Tasks: {e}")))?;
+        }
         Ok(())
     }
 
@@ -172,12 +185,13 @@ impl QuantPort for QuantRepository {
     async fn get_latest_tearsheet(
         &self,
         strategy_id: &str,
+        task_id: &str,
     ) -> Result<Option<BacktestTearsheet>, DomainError> {
         let conn = self.lock_db()?;
         let payload: Option<String> = conn
             .query_row(
-                "SELECT tearsheet_payload FROM quant_backtest_tearsheets WHERE strategy_id = ?1 ORDER BY created_at DESC LIMIT 1",
-                params![strategy_id],
+                "SELECT tearsheet_payload FROM quant_backtest_tearsheets WHERE strategy_id = ?1 AND task_id = ?2 ORDER BY created_at DESC LIMIT 1",
+                params![strategy_id, task_id],
                 |row| row.get(0),
             )
             .optional()
@@ -412,10 +426,20 @@ impl QuantPort for QuantRepository {
     async fn list_fills(
         &self,
         strategy_id: Option<&str>,
+        task_id: Option<&str>,
         symbol: Option<&str>,
         limit: usize,
     ) -> Result<Vec<TradeFillRecord>, DomainError> {
-        self.list_fills_sync(strategy_id, symbol, limit)
+        self.list_fills_sync(strategy_id, task_id, symbol, limit)
+    }
+
+    async fn list_execution_fills(
+        &self,
+        strategy_id: &str,
+        task_id: &str,
+        limit: usize,
+    ) -> Result<Vec<TradeFillRecord>, DomainError> {
+        self.list_execution_fills_sync(strategy_id, task_id, limit)
     }
 
     async fn upsert_position(&self, pos: &QuantPositionRecord) -> Result<(), DomainError> {
@@ -425,17 +449,19 @@ impl QuantPort for QuantRepository {
     async fn list_positions(
         &self,
         strategy_id: Option<&str>,
+        task_id: Option<&str>,
     ) -> Result<Vec<QuantPositionRecord>, DomainError> {
-        self.list_positions_sync(strategy_id)
+        self.list_positions_sync(strategy_id, task_id)
     }
 
     async fn delete_position(
         &self,
+        task_id: &str,
         strategy_id: &str,
         symbol: &str,
         direction: &str,
     ) -> Result<(), DomainError> {
-        self.delete_position_sync(strategy_id, symbol, direction)
+        self.delete_position_sync(task_id, strategy_id, symbol, direction)
     }
 
     async fn daily_executed_notional(&self, day_start_ts: i64) -> Result<f64, DomainError> {
@@ -451,5 +477,44 @@ impl QuantPort for QuantRepository {
         summary: &EvidenceQualitySummary,
     ) -> Result<(), DomainError> {
         self.save_evidence_snapshot_sync(id, task_id, symbol, market, summary)
+    }
+}
+
+#[cfg(test)]
+mod migration_tests {
+    use super::*;
+
+    #[test]
+    fn task_scope_migration_preserves_legacy_positions_as_unassigned_and_is_idempotent() {
+        let db = Arc::new(Mutex::new(rusqlite::Connection::open_in_memory().unwrap()));
+        {
+            let conn = db.lock().unwrap();
+            conn.execute_batch(include_str!("../../migrations/0042_quant_live_pipeline.sql"))
+                .unwrap();
+            conn.execute_batch(include_str!("../../migrations/0043_quant_production_schema.sql"))
+                .unwrap();
+            conn.execute(
+                "INSERT INTO quant_positions (id, strategy_id, symbol, market, direction, quantity, avg_entry_price, realized_pnl, updated_at) VALUES ('legacy-pos', 'strategy-a', 'SPY', 'USStock', 'long', 2.0, 100.0, 0.0, 1)",
+                [],
+            )
+            .unwrap();
+        }
+
+        let repository = QuantRepository::try_new(db.clone()).unwrap();
+        repository.ensure_tables().unwrap();
+
+        let conn = db.lock().unwrap();
+        let legacy_task: String = conn
+            .query_row(
+                "SELECT task_id FROM quant_positions WHERE id = 'legacy-pos'",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert!(legacy_task.is_empty(), "legacy ownership must remain unknown");
+        let rows: i64 = conn
+            .query_row("SELECT COUNT(*) FROM quant_positions", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(rows, 1, "re-running schema setup must not duplicate or lose rows");
     }
 }
