@@ -128,7 +128,7 @@ export function AgentsWorkbenchPane({ sessionId, runId, tabId = 'agents', initia
         {terminalRunning
           ? <button type="button" className="canvas-open-button" disabled={terminal.busy} onClick={() => void terminal.stop()}><Square size={11} />Stop</button>
           : <button type="button" className="canvas-open-button" disabled={!!unavailable || loading || terminal.busy} onClick={() => void terminal.start()}><Play size={11} />{terminal.error ? 'Retry launch' : 'Start agent'}</button>}
-      </> : <span role="status">{snapshot?.reconnecting ? 'Reconnecting…' : starting ? 'Starting…' : snapshot?.status || (currentRunId ? 'Connecting…' : 'Ready')}</span>}
+      </> : (snapshot?.reconnecting || starting || snapshot?.status || currentRunId) && <span role="status">{snapshot?.reconnecting ? 'Reconnecting…' : starting ? 'Starting…' : snapshot?.status || 'Connecting…'}</span>}
     </div>
     {mode === 'terminal' ? terminal.session
       ? <div className="min-h-0 flex-1 overflow-hidden"><XTerminalView sessionId={terminal.session.id} visible={isActive} clearToken={clearToken} onSessionTerminated={onExit} /></div>

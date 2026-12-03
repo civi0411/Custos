@@ -478,7 +478,7 @@ export const LocalAiUnifiedView: React.FC<LocalAiUnifiedPaneProps> = ({
       />
 
       {errorMessage && (
-        <div className="rounded-xl border border-rose-500/30 bg-rose-500/10 px-3.5 py-2.5 text-xs text-rose-300 font-mono">
+        <div className="rounded-xl border border-task-failed/30 bg-task-failed/10 px-3.5 py-2.5 text-xs text-task-failed font-mono">
           {errorMessage}
         </div>
       )}

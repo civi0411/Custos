@@ -24,12 +24,12 @@ export const OrderBookLadder: React.FC<OrderBookLadderProps> = ({
     <div className="col-span-5 p-4 rounded-lg border border-[var(--color-border-subtle)] bg-[var(--color-surface-1)] space-y-2.5">
       <div className="flex items-center justify-between border-b border-[var(--color-border-subtle)] pb-2">
         <div className="flex items-center gap-1.5">
-          <Layers size={13} className="text-cyan-400" />
+          <Layers size={13} className="text-task-done" />
           <span className="text-xs font-semibold uppercase tracking-wider text-[var(--color-fg)]">
             L2 Order Book ({ticketSymbol})
           </span>
           {dataMode === 'live' && (
-            <span className="text-[9px] font-mono px-1.5 py-0.5 rounded bg-emerald-500/10 text-emerald-300 border border-emerald-500/20">
+            <span className="text-[9px] font-mono px-1.5 py-0.5 rounded bg-task-active/10 text-task-active border border-task-active/20">
               LIVE
             </span>
           )}
@@ -48,13 +48,13 @@ export const OrderBookLadder: React.FC<OrderBookLadderProps> = ({
           <div
             key={`ask-${idx}`}
             onClick={() => onSelectPrice(ask.price, 'buy')}
-            className="relative flex items-center justify-between px-2 py-0.5 rounded hover:bg-rose-500/10 cursor-pointer overflow-hidden group"
+            className="relative flex items-center justify-between px-2 py-0.5 rounded hover:bg-task-failed/10 cursor-pointer overflow-hidden group"
           >
             <div
-              className="absolute right-0 top-0 bottom-0 bg-rose-500/10 pointer-events-none"
+              className="absolute right-0 top-0 bottom-0 bg-task-failed/10 pointer-events-none"
               style={{ width: `${ask.depthPct}%` }}
             />
-            <span className="relative z-10 text-rose-400 font-semibold">${ask.price.toFixed(2)}</span>
+            <span className="relative z-10 text-task-failed font-semibold">${ask.price.toFixed(2)}</span>
             <span className="relative z-10 text-[var(--color-fg-muted)]">{ask.size}</span>
           </div>
         ))}
@@ -72,13 +72,13 @@ export const OrderBookLadder: React.FC<OrderBookLadderProps> = ({
           <div
             key={`bid-${idx}`}
             onClick={() => onSelectPrice(bid.price, 'sell')}
-            className="relative flex items-center justify-between px-2 py-0.5 rounded hover:bg-emerald-500/10 cursor-pointer overflow-hidden group"
+            className="relative flex items-center justify-between px-2 py-0.5 rounded hover:bg-task-active/10 cursor-pointer overflow-hidden group"
           >
             <div
-              className="absolute right-0 top-0 bottom-0 bg-emerald-500/10 pointer-events-none"
+              className="absolute right-0 top-0 bottom-0 bg-task-active/10 pointer-events-none"
               style={{ width: `${bid.depthPct}%` }}
             />
-            <span className="relative z-10 text-emerald-400 font-semibold">${bid.price.toFixed(2)}</span>
+            <span className="relative z-10 text-task-active font-semibold">${bid.price.toFixed(2)}</span>
             <span className="relative z-10 text-[var(--color-fg-muted)]">{bid.size}</span>
           </div>
         ))}

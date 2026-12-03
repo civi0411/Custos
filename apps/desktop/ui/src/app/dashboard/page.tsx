@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import {
   Activity,
   ArrowLeft,
@@ -7,7 +7,6 @@ import {
   Search,
 } from 'lucide-react';
 import { daemonClient } from '@/api/daemon_client';
-import { useScreenContext } from '@/context/ScreenContext';
 import { useAppContext } from '@/context/AppContext';
 import { RunWaterfallInspector } from '@/components/workbenches/shared/run-inspector/RunWaterfallInspector';
 import { DashboardKpiStrip } from './DashboardKpiStrip';
@@ -31,6 +30,13 @@ export function supervisionBucket(status: string): Bucket {
   return 'history';
 }
 
+export function recordedSuccessRate(runs: Array<{ status: string }>): number | null {
+  const terminal = runs.filter(run => ['completed', 'succeeded', 'success', 'failed', 'error', 'cancelled', 'canceled'].includes(run.status.toLowerCase()));
+  if (!terminal.length) return null;
+  const successful = terminal.filter(run => ['completed', 'succeeded', 'success'].includes(run.status.toLowerCase())).length;
+  return Math.round(successful / terminal.length * 100);
+}
+
 /** Read-only aggregation, bounded independently of the number of mounted Screens. */
 export async function loadSupervisionRuns(
   sessionIds: string[],
@@ -47,9 +53,7 @@ export async function loadSupervisionRuns(
         try {
           const runRows = await read(id);
           rows.push(...runRows.map((run) => ({ ...run, sessionId: id })));
-        } catch {
-          failures.push(id);
-        }
+        } catch { failures.push(id); }
       }
     })
   );
@@ -58,12 +62,15 @@ export async function loadSupervisionRuns(
 
 export const DashboardPage: React.FC = () => {
   const navigate = useNavigate();
+  const [searchParams, setSearchParams] = useSearchParams();
   const app = useAppContext();
-  const { updateActiveScreen } = useScreenContext();
 
-  const [scope, setScope] = useState<'project' | 'all'>('project');
+  const [scope, setScope] = useState<'project' | 'all'>(() => searchParams.get('scope') === 'all' ? 'all' : 'project');
   const [workbenchFilter, setWorkbenchFilter] = useState<string>('all');
-  const [bucket, setBucket] = useState<Bucket>('attention');
+  const [bucket, setBucket] = useState<Bucket>(() => {
+    const requested = searchParams.get('bucket');
+    return requested === 'attention' || requested === 'running' || requested === 'review' || requested === 'history' ? requested : 'attention';
+  });
   const [search, setSearch] = useState('');
 
   const [overview, setOverview] = useState<SupervisionOverview | null>(null);
@@ -88,27 +95,33 @@ export const DashboardPage: React.FC = () => {
     inFlight.current = true;
     setLoading(true);
     try {
+      const readErrors: string[] = [];
+      const read = async <T,>(label: string, request: Promise<T>): Promise<T | null> => {
+        try { return await request; }
+        catch (cause) { readErrors.push(`${label}: ${cause instanceof Error ? cause.message : String(cause)}`); return null; }
+      };
       const [sessions, overviewData, runsData, findingsData, tasksData] = await Promise.all([
-        daemonClient.listSessions().catch(() => []),
-        daemonClient.getSupervisionOverview().catch(() => null),
-        daemonClient.listSupervisionRuns({ limit: 200 }).catch(() => ({ runs: [] })),
-        daemonClient.listSupervisionFindings({ unresolved_only: true, limit: 200 }).catch(() => ({ findings: [] })),
-        daemonClient.listTasks().catch(() => [] as Task[]),
+        read('Sessions', daemonClient.listSessions()),
+        read('Overview', daemonClient.getSupervisionOverview()),
+        read('Runs', daemonClient.listSupervisionRuns({ limit: 200 })),
+        read('Findings', daemonClient.listSupervisionFindings({ unresolved_only: true, limit: 200 })),
+        read('Tasks', daemonClient.listTasks()),
       ]);
 
-      const sessionIds = sessions.map((s) => s.id);
-      const work = await loadSupervisionRuns(sessionIds, (id) => daemonClient.listSessionRuns(id));
-
+      const work = sessions ? await loadSupervisionRuns(sessions.map(session => session.id), id => daemonClient.listSessionRuns(id)) : null;
       if (!mounted.current) return;
-      setRemoteSessions(sessions);
-      setOverview(overviewData);
-      setTelemetryRuns(runsData?.runs ?? []);
-      setAllFindings(findingsData?.findings ?? []);
-      setSessionRuns(work.rows);
-      setFailures(work.failures);
-      setTasks(tasksData);
-      setUpdatedAt(Date.now());
-      setError('');
+      if (sessions) setRemoteSessions(sessions);
+      if (overviewData) setOverview(overviewData);
+      if (runsData) setTelemetryRuns(runsData.runs ?? []);
+      if (findingsData) setAllFindings(findingsData.findings ?? []);
+      if (work) {
+        const failedIds = new Set(work.failures);
+        setSessionRuns(previous => [...work.rows, ...previous.filter(row => failedIds.has(row.sessionId))]);
+        setFailures(work.failures);
+      }
+      if (tasksData) setTasks(tasksData);
+      if (!readErrors.length && !work?.failures.length) setUpdatedAt(Date.now());
+      setError(readErrors.join('; '));
     } catch (cause) {
       if (mounted.current) setError(cause instanceof Error ? cause.message : String(cause));
     } finally {
@@ -202,7 +215,6 @@ export const DashboardPage: React.FC = () => {
           cost_usd: tr.cost_usd,
           workbench_id: tr.workbench_id,
           title: `Run ${tr.run_id.slice(0, 8)}`,
-          project: app.currentProject,
           findings: findingsByRun.get(tr.run_id) ?? [],
         });
       }
@@ -248,7 +260,9 @@ export const DashboardPage: React.FC = () => {
     return items.filter((item) => {
       if (workbenchFilter !== 'all') {
         const wb = (item.lens || item.workbench_id || '').toLowerCase();
-        if (!wb.includes(workbenchFilter.toLowerCase())) return false;
+        const target = workbenchFilter.toLowerCase();
+        const matches = target === 'coding' ? (wb.includes('coding') || wb.includes('engineering')) : wb.includes(target);
+        if (!matches) return false;
       }
       const inBucket =
         bucket === 'attention'
@@ -266,21 +280,46 @@ export const DashboardPage: React.FC = () => {
     });
   }, [items, workbenchFilter, bucket, search]);
 
-  const revealSession = (sessionId: string, taskId?: string) => {
+  useEffect(() => {
+    const requestedScope = searchParams.get('scope') === 'all' || searchParams.has('runId') || searchParams.has('taskId') ? 'all' : 'project';
+    if (requestedScope !== scope) setScope(requestedScope);
+  }, [scope, searchParams]);
+
+  const appliedUrlRef = useRef<string | null>(null);
+  useEffect(() => {
+    const taskId = searchParams.get('taskId');
+    if (!taskId || loading || appliedUrlRef.current === `task:${taskId}`) return;
+    const task = tasks.find((entry) => entry.id === taskId);
+    if (!task) return;
+    appliedUrlRef.current = `task:${taskId}`;
+    setBucket('attention');
+    setSelectedRun(null);
+    setSelectedTask(task);
+  }, [loading, scope, searchParams, tasks]);
+
+  useEffect(() => {
+    const runId = searchParams.get('runId');
+    if (!runId || loading || appliedUrlRef.current === `run:${runId}`) return;
+    const sessionId = searchParams.get('sessionId');
+    const run = items.find((item) => item.run_id === runId && (!sessionId || item.sessionId === sessionId));
+    if (!run) return;
+    appliedUrlRef.current = `run:${runId}`;
+    setBucket(supervisionBucket(run.status));
+    setSelectedTask(null);
+    setSelectedRun(run);
+  }, [items, loading, searchParams]);
+
+  const revealSession = (sessionId: string, _taskId?: string) => {
     const local = indexed.find((entry) => entry.session.id === sessionId);
     if (local?.project) app.setCurrentProject(local.project);
     const homeWorkbench = ['engineering', 'coding', 'code'].includes(local?.session.pack || '')
       ? 'engineering'
       : local?.session.pack === 'research'
       ? 'research'
+      : local?.session.pack === 'quant'
+      ? 'quant'
       : 'copilot';
 
-    updateActiveScreen({
-      activeSessionId: sessionId,
-      selectedTaskId: taskId || null,
-      sidebarView: 'chats',
-      homeWorkbench,
-    });
     app.setActiveWorkbench(homeWorkbench);
     app.setActiveSessionId(sessionId);
     navigate(`/studio/${encodeURIComponent(sessionId)}?view=chats`);
@@ -291,31 +330,30 @@ export const DashboardPage: React.FC = () => {
     await refresh();
   };
 
-  const totalRuns = overview?.total_runs ?? items.length;
-  const failedRuns = overview?.failed_runs ?? items.filter((i) => i.status === 'failed' || i.status === 'error').length;
-  const successRate = totalRuns > 0 ? Math.round(((totalRuns - failedRuns) / totalRuns) * 100) : 100;
+  const totalRuns = items.length;
+  const successRate = recordedSuccessRate(items);
   const openFindingsCount = overview?.open_findings ?? allFindings.length;
   const criticalFindingsCount = overview?.critical_findings ?? allFindings.filter((f) => f.severity === 'critical').length;
   const currentWorkspace = app.workspaces.find((w) => w.id === selectedRun?.workspaceId);
 
   return (
-    <main className="flex h-full min-h-0 flex-col bg-[#101113] text-[#f4f4f5]">
+    <main className="flex h-full min-h-0 flex-col bg-surface-0 text-fg-editor">
       {/* 1. Header Toolbar */}
-      <header className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-b border-white/10 bg-[#141518] px-4 py-2.5">
+      <header className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-b border-border-subtle bg-surface-1 px-4 py-2.5">
         <div className="flex items-center gap-3">
           <button
             type="button"
             onClick={() => navigate('/studio')}
             aria-label="Back to workspace"
-            className="rounded-lg border border-white/10 bg-white/[0.04] p-1.5 text-white/70 hover:bg-white/[0.08] hover:text-white transition"
+            className="rounded-lg border border-border-subtle bg-surface-2 p-1.5 text-fg-muted hover:bg-surface-3 hover:text-fg-editor transition"
           >
             <ArrowLeft size={16} />
           </button>
           <div className="flex items-center gap-2">
-            <Activity size={18} className="text-sky-400" />
+            <Activity size={18} className="text-task-done" />
             <div>
-              <h1 className="text-xs font-semibold tracking-wide text-white">Supervision Console</h1>
-              <p className="text-[10px] text-white/50">
+              <h1 className="text-xs font-semibold tracking-wide text-fg-editor">Supervision Console</h1>
+              <p className="text-[10px] text-fg-muted">
                 Hierarchical waterfalls, anomaly watchdogs & multi-workbench governance
               </p>
             </div>
@@ -327,8 +365,22 @@ export const DashboardPage: React.FC = () => {
           <select
             aria-label="Supervision scope"
             value={scope}
-            onChange={(e) => setScope(e.target.value as 'project' | 'all')}
-            className="rounded-lg border border-white/10 bg-[#101113] px-2.5 py-1 text-xs text-white/80 focus:border-sky-500 focus:outline-hidden"
+            onChange={(e) => {
+              const nextScope = e.target.value as 'project' | 'all';
+              setScope(nextScope);
+              setSearchParams((previous) => {
+                const next = new URLSearchParams(previous);
+                if (nextScope === 'all') next.set('scope', 'all');
+                else {
+                  next.delete('scope');
+                  next.delete('runId');
+                  next.delete('taskId');
+                  next.delete('sessionId');
+                }
+                return next;
+              }, { replace: true });
+            }}
+            className="rounded-lg border border-border-subtle bg-surface-0 px-2.5 py-1 text-xs text-fg-editor focus:border-task-done focus:outline-hidden"
           >
             <option value="project">Project: {app.currentProject}</option>
             <option value="all">All Projects & Fleet</option>
@@ -338,7 +390,7 @@ export const DashboardPage: React.FC = () => {
             aria-label="Filter workbench"
             value={workbenchFilter}
             onChange={(e) => setWorkbenchFilter(e.target.value)}
-            className="rounded-lg border border-white/10 bg-[#101113] px-2.5 py-1 text-xs text-white/80 focus:border-sky-500 focus:outline-hidden"
+            className="rounded-lg border border-border-subtle bg-surface-0 px-2.5 py-1 text-xs text-fg-editor focus:border-task-done focus:outline-hidden"
           >
             <option value="all">All Workbenches</option>
             <option value="coding">Coding</option>
@@ -351,7 +403,7 @@ export const DashboardPage: React.FC = () => {
             type="button"
             onClick={() => void refresh()}
             disabled={loading}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-white/10 bg-white/[0.04] px-2.5 py-1 text-xs text-white/80 hover:bg-white/[0.08] hover:text-white transition disabled:opacity-50"
+            className="inline-flex items-center gap-1.5 rounded-lg border border-border-subtle bg-surface-2 px-2.5 py-1 text-xs text-fg-editor hover:bg-surface-3 hover:text-fg-editor transition disabled:opacity-50"
           >
             <RefreshCw size={13} className={loading ? 'animate-spin' : ''} />
             <span>Refresh</span>
@@ -361,7 +413,7 @@ export const DashboardPage: React.FC = () => {
 
       {/* 2. Top KPI Metric Strip */}
       <DashboardKpiStrip
-        overview={overview}
+        overview={scope === 'all' ? overview : null}
         counts={counts}
         totalRuns={totalRuns}
         successRate={successRate}
@@ -371,7 +423,7 @@ export const DashboardPage: React.FC = () => {
       />
 
       {/* 3. Filter Buckets & Search Strip */}
-      <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-white/10 bg-[#121316] px-4 py-2 text-xs">
+      <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-border-subtle bg-canvas-subtle px-4 py-2 text-xs">
         <div className="flex items-center gap-1.5">
           {(
             [
@@ -385,15 +437,22 @@ export const DashboardPage: React.FC = () => {
               key={id}
               type="button"
               aria-pressed={bucket === id}
-              onClick={() => setBucket(id)}
+              onClick={() => {
+                setBucket(id);
+                setSearchParams((previous) => {
+                  const next = new URLSearchParams(previous);
+                  next.set('bucket', id);
+                  return next;
+                }, { replace: true });
+              }}
               className={`rounded-lg border px-3 py-1.5 text-xs font-medium transition ${
                 bucket === id
-                  ? 'border-sky-500/50 bg-sky-500/10 text-white shadow-xs'
-                  : 'border-white/8 bg-white/[0.02] text-white/60 hover:bg-white/[0.06] hover:text-white'
+                  ? 'border-accent bg-accent-subtle text-fg-editor shadow-xs'
+                  : 'border-border-subtle bg-surface-1 text-fg-muted hover:bg-surface-2 hover:text-fg-editor'
               }`}
             >
               <span>{label}</span>
-              <span className="ml-1.5 rounded-full bg-white/10 px-1.5 py-0.2 font-mono text-[10px] text-white/80">
+              <span className="ml-1.5 rounded-full bg-surface-2 px-1.5 py-0.2 font-mono text-[10px] text-fg-editor">
                 {count}
               </span>
             </button>
@@ -401,25 +460,25 @@ export const DashboardPage: React.FC = () => {
         </div>
 
         <div className="relative min-w-[220px]">
-          <Search size={13} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-white/40" />
+          <Search size={13} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-fg-subtle" />
           <input
             aria-label="Search supervised work"
             placeholder="Filter runs, tasks, models…"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            className="w-full rounded-lg border border-white/10 bg-[#101113] py-1.5 pl-8 pr-3 text-xs text-white placeholder-white/30 focus:border-sky-500 focus:outline-hidden"
+            className="w-full rounded-lg border border-border-subtle bg-surface-0 py-1.5 pl-8 pr-3 text-xs text-fg-editor placeholder-fg-subtle focus:border-task-done focus:outline-hidden"
           />
         </div>
       </div>
 
       {/* 4. Notification Alerts */}
       {error && (
-        <div role="alert" className="border-b border-rose-500/30 bg-rose-500/10 px-4 py-1.5 text-xs text-rose-300">
+        <div role="alert" className="border-b border-task-failed/30 bg-task-failed/10 px-4 py-1.5 text-xs text-task-failed">
           {error} · telemetry may be degraded.
         </div>
       )}
       {failures.length > 0 && (
-        <div role="alert" className="border-b border-amber-500/30 bg-amber-500/10 px-4 py-1.5 text-xs text-amber-300">
+        <div role="alert" className="border-b border-task-blocked/30 bg-task-blocked/10 px-4 py-1.5 text-xs text-task-blocked">
           Partial coverage: could not read runs for {failures.length} session(s).
         </div>
       )}
@@ -429,7 +488,7 @@ export const DashboardPage: React.FC = () => {
         {/* Left Master List */}
         <section
           aria-label="Supervised work and runs"
-          className="flex min-h-0 flex-col overflow-y-auto border-r border-white/10 bg-[#101113] p-3 space-y-2"
+          className="flex min-h-0 flex-col overflow-y-auto border-r border-border-subtle bg-surface-0 p-3 space-y-2"
         >
           {bucket === 'attention' &&
             blockedTasks
@@ -444,17 +503,17 @@ export const DashboardPage: React.FC = () => {
                   }}
                   className={`block w-full rounded-lg border p-3 text-left transition ${
                     selectedTask?.id === t.id && !selectedRun
-                      ? 'border-amber-400 bg-amber-500/10'
-                      : 'border-amber-500/30 bg-[#141518] hover:bg-[#18191d]'
+                      ? 'border-task-blocked bg-task-blocked/10'
+                  : 'border-task-blocked/30 bg-surface-1 hover:bg-surface-2'
                   }`}
                 >
                   <div className="flex items-center justify-between">
-                    <span className="font-semibold text-xs text-white truncate">{t.title}</span>
-                    <span className="rounded bg-amber-500/20 px-1.5 py-0.5 font-mono text-[9px] uppercase font-bold text-amber-300">
+                    <span className="font-semibold text-xs text-fg-editor truncate">{t.title}</span>
+                    <span className="rounded bg-task-blocked/20 px-1.5 py-0.5 font-mono text-[9px] uppercase font-bold text-task-blocked">
                       Blocked Task
                     </span>
                   </div>
-                  <span className="mt-1 block text-[11px] text-white/50">
+                  <span className="mt-1 block text-[11px] text-fg-muted">
                     Task {t.id.slice(0, 8)} · needs inspection
                   </span>
                 </button>
@@ -475,16 +534,32 @@ export const DashboardPage: React.FC = () => {
           ))}
 
           {!loading && !error && filteredItems.length === 0 && (bucket !== 'attention' || blockedTasks.length === 0) && (
-            <div className="p-6 text-center text-xs text-white/40">
+            <div className="p-6 text-center text-xs text-fg-subtle">
               {failures.length
                 ? 'No matching work in the sessions successfully read.'
                 : 'No recorded work in this view.'}
+              {bucket === 'attention' && counts.review > 0 && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setBucket('review');
+                    setSearchParams((previous) => {
+                      const next = new URLSearchParams(previous);
+                      next.set('bucket', 'review');
+                      return next;
+                    }, { replace: true });
+                  }}
+                  className="mt-3 rounded-md border border-border-subtle bg-surface-1 px-3 py-1.5 text-fg-editor hover:bg-surface-2"
+                >
+                  View {counts.review} results to review
+                </button>
+              )}
             </div>
           )}
         </section>
 
         {/* Right Detail View */}
-        <section aria-label="Work inspector" className="flex min-h-[400px] min-w-0 flex-col overflow-hidden bg-[#101113]">
+        <section aria-label="Work inspector" className="flex min-h-0 min-w-0 flex-col overflow-hidden bg-surface-0">
           {selectedRun ? (
             <RunWaterfallInspector
               key={selectedRun.run_id}
@@ -504,17 +579,15 @@ export const DashboardPage: React.FC = () => {
               onOpenTask={(taskId) => {
                 const owner = indexed.find((entry) => entry.session.taskId === taskId);
                 if (owner) app.setCurrentProject(owner.project);
-                updateActiveScreen({ selectedTaskId: taskId, sidebarView: 'tasks' });
                 navigate(`/studio?view=tasks&task=${encodeURIComponent(taskId)}`);
               }}
             />
           ) : (
-            <div className="m-auto max-w-md p-8 text-center text-xs text-white/50">
-              <Activity className="mx-auto mb-3 h-8 w-8 text-white/20" />
-              <h2 className="text-sm font-semibold text-white">Select Work to Inspect</h2>
+            <div className="m-auto max-w-md p-8 text-center text-xs text-fg-muted">
+              <Activity className="mx-auto mb-3 h-8 w-8 text-fg-subtle" />
+              <h2 className="text-sm font-semibold text-fg-editor">Select Work to Inspect</h2>
               <p className="mt-2 leading-relaxed">
-                Select any run or task on the left queue to inspect its complete hierarchical execution
-                waterfall, latency breakdown, deterministic watchdog anomalies, and correlated logs.
+                Choose a run or task from the queue to inspect its execution waterfall and correlated logs.
               </p>
             </div>
           )}

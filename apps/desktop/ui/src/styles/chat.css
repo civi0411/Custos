@@ -23,11 +23,11 @@
   font-family: var(--font-mono);
   font-size: 0.75rem;
   /* 12px */
-  background-color: rgba(110, 118, 129, 0.15);
+  background-color: var(--color-surface-2);
   padding: 0.1em 0.4em;
   border-radius: 4px;
-  color: #e6edf3;
-  border: 1px solid rgba(110, 118, 129, 0.25);
+  color: var(--color-fg-editor);
+  border: 1px solid var(--color-border-muted);
   line-height: 1.4;
 }
 
@@ -41,8 +41,8 @@
 
 /* Code blocks — tight and readable */
 .markdown-body pre {
-  background-color: #161b22;
-  border: 1px solid #30363d;
+  background-color: var(--surface-1);
+  border: 1px solid var(--border-subtle);
   border-radius: 6px;
   padding: 12px 16px;
   overflow-x: auto;
@@ -74,19 +74,19 @@
 
 .markdown-body strong {
   font-weight: 600;
-  color: #e6edf3;
+  color: var(--color-fg-editor);
 }
 
 .markdown-body em {
   font-style: italic;
-  color: #cdd9e5;
+  color: var(--color-fg-editor);
 }
 
 .markdown-body h1,
 .markdown-body h2,
 .markdown-body h3 {
   font-weight: 600;
-  color: #e6edf3;
+  color: var(--color-fg-editor);
   margin-top: 1.25em;
   margin-bottom: 0.5em;
   line-height: 1.3;
@@ -112,7 +112,7 @@
 
 .markdown-body a:hover {
   text-decoration: underline;
-  color: #79c0ff;
+  color: var(--accent);
 }
 
 .markdown-body blockquote {
@@ -131,12 +131,12 @@
 }
 
 .markdown-body th {
-  background-color: #161b22;
+  background-color: var(--surface-1);
   padding: 6px 12px;
   text-align: left;
   font-weight: 600;
-  border: 1px solid #30363d;
-  color: #8b949e;
+  border: 1px solid var(--border-subtle);
+  color: var(--color-fg-muted);
   text-transform: uppercase;
   font-size: 0.6875rem;
   letter-spacing: 0.06em;
@@ -144,17 +144,17 @@
 
 .markdown-body td {
   padding: 6px 12px;
-  border: 1px solid #21262d;
-  color: #e6edf3;
+  border: 1px solid var(--color-border-subtle);
+  color: var(--color-fg-editor);
 }
 
 .markdown-body tr:hover td {
-  background-color: rgba(255, 255, 255, 0.02);
+  background-color: var(--color-surface-2);
 }
 
 .markdown-body hr {
   border: none;
-  border-top: 1px solid #30363d;
+  border-top: 1px solid var(--border-subtle);
   margin: 1em 0;
 }
 
@@ -206,12 +206,12 @@
 
 .token-deleted {
   color: var(--syntax-deleted);
-  background: rgba(248, 81, 73, 0.10);
+  background: color-mix(in srgb, var(--color-state-danger) 11%, transparent);
 }
 
 .token-inserted {
   color: var(--syntax-inserted);
-  background: rgba(86, 211, 100, 0.10);
+  background: color-mix(in srgb, var(--color-state-success) 11%, transparent);
 }
 
 
@@ -222,8 +222,8 @@
 .message-user {
   font-size: 0.8125rem;
   color: var(--color-editor-fg);
-  background: #1c2128;
-  border: 1px solid #30363d;
+  background: var(--surface-2);
+  border: 1px solid var(--border-subtle);
   border-radius: 6px;
   padding: 10px 14px;
   line-height: 1.6;
@@ -231,14 +231,14 @@
 
 .message-assistant {
   font-size: 0.8125rem;
-  color: #cdd9e5;
+  color: var(--color-fg-editor);
   line-height: 1.65;
 }
 
 /* Thinking trace block */
 .thinking-trace {
-  background: #161b22;
-  border: 1px solid #30363d;
+  background: var(--surface-1);
+  border: 1px solid var(--border-subtle);
   border-radius: 6px;
   font-size: 0.75rem;
   font-family: var(--font-mono);
@@ -250,8 +250,8 @@
   align-items: center;
   justify-content: space-between;
   padding: 5px 10px;
-  background: #1c2128;
-  border-bottom: 1px solid #21262d;
+  background: var(--surface-2);
+  border-bottom: 1px solid var(--color-border-subtle);
   cursor: pointer;
   color: var(--color-fg-muted);
   font-size: 0.6875rem;
@@ -264,7 +264,7 @@
 
 .thinking-trace-body {
   padding: 8px 12px;
-  color: #6e7681;
+  color: var(--color-fg-subtle);
   line-height: 1.6;
 }
 
@@ -298,7 +298,7 @@
   color: var(--color-fg-subtle);
 }
 
-.composer-textarea:focus {
+.composer-textarea:focus:not(:focus-visible) {
   outline: none;
 }
 
@@ -326,8 +326,8 @@
    ============================================================ */
 
 .code-block {
-  background: #161b22;
-  border: 1px solid #30363d;
+  background: var(--surface-1);
+  border: 1px solid var(--border-subtle);
   border-radius: 6px;
   overflow: hidden;
   margin: 0.5em 0;
@@ -338,16 +338,16 @@
   align-items: center;
   justify-content: space-between;
   padding: 4px 12px;
-  background: #1c2128;
-  border-bottom: 1px solid #21262d;
+  background: var(--surface-2);
+  border-bottom: 1px solid var(--color-border-subtle);
   font-family: var(--font-mono);
   font-size: 0.6875rem;
-  color: #6e7681;
+  color: var(--color-fg-subtle);
   user-select: none;
 }
 
 .code-block-lang {
-  color: #8b949e;
+  color: var(--color-fg-muted);
   text-transform: lowercase;
 }
 
@@ -357,7 +357,7 @@
   font-family: var(--font-mono);
   font-size: 0.75rem;
   line-height: 1.6;
-  color: #e6edf3;
+  color: var(--color-fg-editor);
   tab-size: 2;
 }
 

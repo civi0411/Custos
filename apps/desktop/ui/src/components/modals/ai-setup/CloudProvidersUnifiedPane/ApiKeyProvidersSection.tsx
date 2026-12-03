@@ -50,6 +50,7 @@ export const ApiKeyProvidersSection: React.FC<ApiKeyProvidersSectionProps> = ({
   const [probeStatus, setProbeStatus] = useState<{ type: 'idle' | 'success' | 'error'; message?: string }>({ type: 'idle' });
   const [fastMode, setFastMode] = useState(true);
   const [isSaving, setIsSaving] = useState(false);
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
 
   useEffect(() => {
     setProbeStatus({ type: 'idle' });
@@ -80,12 +81,18 @@ export const ApiKeyProvidersSection: React.FC<ApiKeyProvidersSectionProps> = ({
           const fallbackOpts = fallbackDefaultModels[providerService];
           setAvailableModels(fallbackOpts);
           setSelectedModel(String(fallbackOpts[0].value));
+        } else {
+          setAvailableModels([]);
+          setSelectedModel('');
         }
       } catch (_err) {
         if (fallbackDefaultModels[providerService]) {
           const fallbackOpts = fallbackDefaultModels[providerService];
           setAvailableModels(fallbackOpts);
           setSelectedModel(String(fallbackOpts[0].value));
+        } else {
+          setAvailableModels([]);
+          setSelectedModel('');
         }
       }
     }
@@ -111,7 +118,7 @@ export const ApiKeyProvidersSection: React.FC<ApiKeyProvidersSectionProps> = ({
           value: m.id,
           label: m.name || m.id,
           sublabel: m.context_window ? `${Math.round(m.context_window / 1000)}k ctx · live probed` : 'Live probed',
-          icon: <Cpu className="w-3.5 h-3.5 text-emerald-400" />,
+          icon: <Cpu className="w-3.5 h-3.5 text-task-active" />,
         }));
         setAvailableModels(probedOpts);
         setSelectedModel(res.models[0].id);
@@ -133,13 +140,13 @@ export const ApiKeyProvidersSection: React.FC<ApiKeyProvidersSectionProps> = ({
   const handleSubmitApiKey = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!apiKey.trim()) {
-      alert('Please enter an API Key.');
+      setProbeStatus({ type: 'error', message: 'Please enter an API Key.' });
       return;
     }
 
     const effectiveModel = isCustomModel && customModelId.trim() ? customModelId.trim() : selectedModel;
     if (!effectiveModel) {
-      alert('Please select or specify a model ID.');
+      setProbeStatus({ type: 'error', message: 'Please select or specify a model ID.' });
       return;
     }
 
@@ -208,6 +215,15 @@ export const ApiKeyProvidersSection: React.FC<ApiKeyProvidersSectionProps> = ({
                       <span className="rounded border border-[var(--color-border-default)] bg-[var(--color-surface-2)] px-1.5 py-0.2 font-mono text-[9px] text-[var(--color-fg-muted)]">
                         API Key
                       </span>
+                      <span
+                        className={`rounded border px-1.5 py-0.2 font-mono text-[9px] font-medium ${
+                          account.status === 'active'
+                            ? 'border-task-active/30 bg-task-active/10 text-task-active dark:text-task-active'
+                            : 'border-task-failed/30 bg-task-failed/10 text-task-failed dark:text-task-failed'
+                        }`}
+                      >
+                        {account.status === 'active' ? `Connected · ${account.supportedModels.length} models` : account.statusLabel || 'Offline'}
+                      </span>
                     </div>
                     <div className="mt-0.5 font-mono text-[10px] text-[var(--color-fg-subtle)] truncate">
                       {account.providerName} · {account.defaultModel || 'Default Model'}
@@ -228,10 +244,22 @@ export const ApiKeyProvidersSection: React.FC<ApiKeyProvidersSectionProps> = ({
                   </button>
                   <button
                     type="button"
-                    onClick={() => onDisconnect(account.id, account.accountName || account.providerName)}
-                    className="flex items-center gap-1 rounded-lg border border-rose-500/25 bg-rose-500/10 px-2.5 py-1 font-mono text-[11px] text-rose-400 hover:bg-rose-500/20 hover:border-rose-500/40 transition cursor-pointer"
+                    onClick={() => {
+                      if (confirmDeleteId === account.id) {
+                        setConfirmDeleteId(null);
+                        void onDisconnect(account.id, account.accountName || account.providerName);
+                      } else {
+                        setConfirmDeleteId(account.id);
+                        setTimeout(() => setConfirmDeleteId((prev) => (prev === account.id ? null : prev)), 3500);
+                      }
+                    }}
+                    className={`flex items-center gap-1 rounded-lg border px-2.5 py-1 font-mono text-[11px] transition cursor-pointer ${
+                      confirmDeleteId === account.id
+                        ? 'border-task-failed bg-task-failed text-on-accent'
+                        : 'border-task-failed/25 bg-task-failed/10 text-task-failed dark:text-task-failed hover:bg-task-failed/20 hover:border-task-failed/40'
+                    }`}
                   >
-                    <Trash2 className="size-3" /> Disconnect
+                    <Trash2 className="size-3" /> {confirmDeleteId === account.id ? 'Confirm?' : 'Disconnect'}
                   </button>
                 </div>
               </div>
@@ -330,13 +358,13 @@ export const ApiKeyProvidersSection: React.FC<ApiKeyProvidersSectionProps> = ({
           </div>
 
           {probeStatus.type === 'success' && (
-            <div className="flex items-center gap-1.5 text-[11px] text-emerald-400 bg-emerald-500/10 border border-emerald-500/25 px-2.5 py-1.5 rounded-lg font-mono">
+            <div className="flex items-center gap-1.5 text-[11px] text-task-active bg-task-active/10 border border-task-active/25 px-2.5 py-1.5 rounded-lg font-mono">
               <CheckCircle2 className="size-3.5 shrink-0" />
               <span>{probeStatus.message}</span>
             </div>
           )}
           {probeStatus.type === 'error' && (
-            <div className="flex items-center gap-1.5 text-[11px] text-rose-400 bg-rose-500/10 border border-rose-500/25 px-2.5 py-1.5 rounded-lg font-mono">
+            <div className="flex items-center gap-1.5 text-[11px] text-task-failed bg-task-failed/10 border border-task-failed/25 px-2.5 py-1.5 rounded-lg font-mono">
               <AlertCircle className="size-3.5 shrink-0" />
               <span>{probeStatus.message}</span>
             </div>

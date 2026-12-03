@@ -58,7 +58,7 @@ class ScopedLiveRunRegistry {
 
 export const scopedLiveRunStore = new ScopedLiveRunRegistry();
 
-export function useLiveRunSnapshot(runId: string | undefined): LiveRunSnapshot | undefined {
+export function useLiveRunSnapshot(runId: string | undefined, enabled = true): LiveRunSnapshot | undefined {
   const [snapshot, setSnapshot] = useState<LiveRunSnapshot | undefined>(() =>
     runId ? scopedLiveRunStore.get(runId) : undefined
   );
@@ -70,12 +70,14 @@ export function useLiveRunSnapshot(runId: string | undefined): LiveRunSnapshot |
     }
 
     setSnapshot(scopedLiveRunStore.get(runId));
+    if (!enabled) return;
+
     const unsubscribe = scopedLiveRunStore.subscribe(runId, (next) => {
       setSnapshot({ ...next });
     });
 
     return unsubscribe;
-  }, [runId]);
+  }, [runId, enabled]);
 
   return snapshot;
 }

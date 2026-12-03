@@ -27,8 +27,8 @@ export const AttentionBanner: React.FC<AttentionBannerProps> = ({ items, onDismi
 
   const riskBadgeColor =
     activeItem.riskLevel === 'High'
-      ? 'bg-rose-500/15 text-rose-300 border-rose-500/30'
-      : 'bg-white/6 text-white/70 border-white/12';
+      ? 'bg-task-failed/15 text-task-failed border-task-failed/30'
+      : 'bg-surface-2/60 text-fg-editor border-border-subtle';
 
   return (
     <div className="px-3 py-1.5 z-40 select-none animate-in slide-in-from-top-1 duration-150">
@@ -43,7 +43,7 @@ export const AttentionBanner: React.FC<AttentionBannerProps> = ({ items, onDismi
               Risk: {activeItem.riskLevel}
             </span>
             {activeItem.worktreeId && (
-              <span className="font-mono text-[10px] bg-white/4 text-white/60 px-1.5 py-0.2 rounded border border-white/8">
+              <span className="font-mono text-[10px] bg-surface-2/60 text-fg-muted px-1.5 py-0.2 rounded border border-border-subtle">
                 {activeItem.worktreeId}
               </span>
             )}
@@ -54,9 +54,9 @@ export const AttentionBanner: React.FC<AttentionBannerProps> = ({ items, onDismi
               <button
                 type="button"
                 onClick={activeItem.onInspect}
-                className="flex items-center gap-1.5 px-2.5 py-1 rounded bg-white/6 hover:bg-white/10 text-white/80 border border-white/10 transition text-[11px] font-medium cursor-pointer"
+                className="flex items-center gap-1.5 px-2.5 py-1 rounded bg-surface-2/60 hover:bg-surface-2 text-fg-editor border border-border-subtle transition text-[11px] font-medium cursor-pointer"
               >
-                <FileDiff className="size-3.5 text-white/50" />
+                <FileDiff className="size-3.5 text-fg-muted" />
                 <span>Inspect Diff</span>
               </button>
             )}
@@ -67,9 +67,9 @@ export const AttentionBanner: React.FC<AttentionBannerProps> = ({ items, onDismi
               <button
                 type="button"
                 onClick={activeItem.onApprove}
-                className="flex items-center gap-1.5 px-3 py-1 rounded bg-white hover:bg-white/90 text-black font-semibold shadow-xs transition text-[11px] cursor-pointer"
+                className="flex items-center gap-1.5 px-3 py-1 rounded bg-workbench-accent hover:opacity-90 text-on-accent font-semibold shadow-xs transition text-[11px] cursor-pointer"
               >
-                <CheckCircle2 className="size-3.5 text-black" />
+                <CheckCircle2 className="size-3.5 text-on-accent" />
                 <span>Approve Permit</span>
               </button>
             )}

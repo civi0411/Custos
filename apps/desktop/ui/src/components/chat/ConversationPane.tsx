@@ -3,7 +3,6 @@ import {
   AlertCircle,
   ArrowUp,
   Compass,
-  Layers,
   Paperclip,
   Plus,
   Settings2,
@@ -16,10 +15,10 @@ import type { OrcaTabId } from '@/components/workbenches/OrcaTabbedContainer';
 import { ModelSelector } from './ModelSelector';
 import { AgentActionCard } from './AgentActionCard';
 import { ComposerPlusMenu } from './ComposerPlusMenu';
+import { ConversationCopilotWelcome } from './ConversationCopilotWelcome';
 import { ConversationDockedComposer } from './ConversationDockedComposer';
 import { ConversationMarkdown } from './ConversationMarkdown';
 import { TaskAnchorBanner } from '@/components/shell/TaskAnchorBanner';
-import { BUILTIN_CONTRIBUTIONS, canonicalWorkbenchId } from '@/components/workbenches/registry';
 import { daemonClient } from '@/api/daemon_client';
 import { useAppContext } from '@/context/AppContext';
 import { useLiveRunSnapshot } from '@/context/app/scopedLiveRun';
@@ -63,6 +62,7 @@ export interface ConversationPaneProps {
   onOpenSplitCanvas?: () => void;
   onShowToast?: (msg: string) => void;
   isCompact?: boolean;
+  isResourceActive?: boolean;
 }
 
 export function ConversationPane({
@@ -79,13 +79,14 @@ export function ConversationPane({
   onOpenSplitCanvas,
   onShowToast,
   isCompact = false,
+  isResourceActive = true,
 }: ConversationPaneProps) {
-  const inputText = useSyncExternalStore(subscribeComposer, () => readConversationDraft(session.id), () => '');
-  const setInputText = (value: React.SetStateAction<string>) => writeConversationDraft(session.id,
-    typeof value === 'function' ? value(readConversationDraft(session.id)) : value);
+  const draftSessionId = session.id || '__pending_new_session__';
+  const inputText = useSyncExternalStore(subscribeComposer, () => readConversationDraft(draftSessionId), () => '');
+  const setInputText = (value: React.SetStateAction<string>) => writeConversationDraft(draftSessionId,
+    typeof value === 'function' ? value(readConversationDraft(draftSessionId)) : value);
   const submitting = useRef(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
-  const [composerMode, setComposerMode] = useState<'chat' | 'task'>('chat');
   const [attachedFiles, setAttachedFiles] = useState<File[]>([]);
   const [isPlusMenuOpen, setIsPlusMenuOpen] = useState(false);
   const [scrollEdges, setScrollEdges] = useState({ top: false, bottom: false });
@@ -101,9 +102,6 @@ export function ConversationPane({
     openSkills,
     openPlugins,
     openSettings,
-    installedWorkbenches,
-    setActiveWorkbench,
-    setIsWorkbenchLibraryOpen,
   } = useAppContext();
   const [llmConfigured, setLlmConfigured] = useState<boolean | null>(null);
 
@@ -134,7 +132,7 @@ export function ConversationPane({
     return reversed.find((m: ChatMessage) => m.role === 'assistant' && m.runStatus && !['completed', 'failed', 'cancelled', 'interrupted'].includes(m.runStatus));
   }, [session?.messages]);
 
-  const liveSnapshot = useLiveRunSnapshot(liveMessage?.runId);
+  const liveSnapshot = useLiveRunSnapshot(liveMessage?.runId, isResourceActive);
 
   // Handle scroll shadows
   const handleScroll = useCallback(() => {
@@ -177,10 +175,10 @@ export function ConversationPane({
   const handleSend = async () => {
     if (submitting.current) return;
     const submitted = inputText;
-    const sessionId = session.id;
+    const sessionId = draftSessionId;
     const submittedFiles = attachedFiles;
     const text = submitted.trim();
-    if (!sessionId || (!text && attachedFiles.length === 0)) return;
+    if (!text && attachedFiles.length === 0) return;
     submitting.current = true; setIsSubmitting(true);
     try {
       const contents = await Promise.all(attachedFiles.map(async file => {
@@ -201,11 +199,15 @@ export function ConversationPane({
   const handleSteer = async () => {
     const submitted = inputText;
     const text = submitted.trim();
-    const sessionId = session.id;
+    const sessionId = draftSessionId;
     if (!text || !liveMessage?.runId || submitting.current) return;
+    if (!session.nativeHarnessId) {
+      onShowToast?.('Stop the active model turn before sending a new message.');
+      return;
+    }
     submitting.current = true; setIsSubmitting(true);
     try {
-      await daemonClient.steerHarness(session.nativeHarnessId || 'claude-code', liveMessage.runId, text);
+      await daemonClient.steerHarness(session.nativeHarnessId, liveMessage.runId, text);
       clearAcceptedConversationDraft(sessionId, submitted, true);
       onShowToast?.('Additional guidance accepted by the agent.');
     } catch (error) { onShowToast?.(`Guidance was not accepted: ${String(error)}`); }
@@ -244,31 +246,33 @@ export function ConversationPane({
       <div
         ref={scrollRef}
         onScroll={handleScroll}
-        className="flex-1 overflow-y-auto px-4 py-4 min-h-0 relative select-text"
+        className="conversation-scroll flex-1 overflow-y-auto px-4 py-4 min-h-0 relative select-text"
       >
-        {/* Task Anchor Banner (Decoupled Task & Session Anchor) */}
-        <TaskAnchorBanner
-          session={session as Session}
-          task={boundTask}
-          boundWorkspace={boundWorkspace}
-          attentionCount={taskAttentionCount}
-          hasMessages={Boolean(hasMessages)}
-          onViewTask={() => {
-            if (session.taskId && onSelectTask) {
-              onSelectTask(session.taskId);
-            }
-          }}
-          onOpenSplitCanvas={onOpenSplitCanvas}
-          onPromoteToTask={onPromoteToTask || (() => {})}
-        />
+        {/* Task Anchor Banner (only when linked to a Task) */}
+        {boundTask && (
+          <TaskAnchorBanner
+            session={session as Session}
+            task={boundTask}
+            boundWorkspace={boundWorkspace}
+            attentionCount={taskAttentionCount}
+            hasMessages={Boolean(hasMessages)}
+            onViewTask={() => {
+              if (session.taskId && onSelectTask) {
+                onSelectTask(session.taskId);
+              }
+            }}
+            onOpenSplitCanvas={onOpenSplitCanvas}
+            onPromoteToTask={onPromoteToTask}
+          />
+        )}
 
         {/* Empty State / Welcome Starters */}
         {!hasMessages ? (
-          <div className="flex flex-col items-center justify-center min-h-[70vh] max-w-2xl mx-auto px-4 select-none">
-            <div className="size-11 rounded-2xl bg-white/5 border border-white/10 flex items-center justify-center mb-4 text-white/80 shadow-inner">
+          <div className="conversation-welcome flex flex-col items-center justify-center min-h-[70vh] max-w-2xl mx-auto px-4 select-none">
+            <div className="size-11 rounded-2xl bg-surface-2 border border-border-subtle flex items-center justify-center mb-4 text-fg-editor shadow-inner">
               <Compass className="size-5 text-workbench-accent animate-pulse-subtle" />
             </div>
-            <h2 className="text-xl font-semibold text-white tracking-tight mb-2">
+            <h2 className="text-xl font-semibold text-fg-editor tracking-tight mb-2">
               {mode === 'research'
                 ? 'Research Workbench'
                 : mode === 'quant'
@@ -277,7 +281,7 @@ export function ConversationPane({
                 ? 'Personal Copilot'
                 : 'Coding Workbench'}
             </h2>
-            <p className="text-xs text-white/50 text-center max-w-md mb-6 leading-relaxed">
+            <p className="text-xs text-fg-muted text-center max-w-md mb-6 leading-relaxed">
               {mode === 'research'
                 ? 'Explore literature, extract scientific claims, and run empirical tests in notebooks.'
                 : mode === 'quant'
@@ -288,15 +292,15 @@ export function ConversationPane({
             </p>
 
             {llmConfigured === false && (
-              <div className="w-full mb-4 flex items-center justify-between gap-3 rounded-xl border border-amber-500/25 bg-amber-500/8 px-3.5 py-2.5 text-xs text-amber-200">
+              <div className="w-full mb-4 flex items-center justify-between gap-3 rounded-xl border border-task-blocked/25 bg-task-blocked/8 px-3.5 py-2.5 text-xs text-task-blocked">
                 <div className="flex items-center gap-2 min-w-0">
-                  <AlertCircle className="size-4 shrink-0 text-amber-400" />
+                  <AlertCircle className="size-4 shrink-0 text-task-blocked" />
                   <span className="truncate">No AI provider connected yet. Configure an API key, OAuth account, or Ollama first.</span>
                 </div>
                 <button
                   type="button"
                   onClick={() => openSettings('providers')}
-                  className="shrink-0 inline-flex items-center gap-1.5 rounded-md bg-amber-500/20 hover:bg-amber-500/30 border border-amber-500/30 px-2.5 py-1 text-[11px] font-medium text-amber-100 transition cursor-pointer"
+                  className="shrink-0 inline-flex items-center gap-1.5 rounded-md bg-task-blocked/20 hover:bg-task-blocked/30 border border-task-blocked/30 px-2.5 py-1 text-[11px] font-medium text-task-blocked transition cursor-pointer"
                 >
                   <Settings2 className="size-3" />
                   Configure AI
@@ -305,21 +309,21 @@ export function ConversationPane({
             )}
 
             {/* Centered Large Composer Box */}
-            <div className="w-full bg-[#18181b]/95 border border-white/15 rounded-2xl p-3 shadow-2xl transition-all focus-within:border-workbench-accent/50 focus-within:ring-1 focus-within:ring-workbench-accent/20">
+            <div className="conversation-welcome-composer w-full bg-surface-1/95 border border-border-subtle rounded-2xl p-3 shadow-2xl transition-all focus-within:border-workbench-accent/50 focus-within:ring-1 focus-within:ring-workbench-accent/20">
               {/* Attached Files Preview */}
               {attachedFiles.length > 0 && (
-                <div className="flex flex-wrap gap-1.5 pb-2 border-b border-white/10 mb-2">
+                <div className="flex flex-wrap gap-1.5 pb-2 border-b border-border-subtle mb-2">
                   {attachedFiles.map((file, idx) => (
                     <div
                       key={idx}
-                      className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-white/10 text-white/80 text-[11px] font-mono"
+                      className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-surface-2 text-fg-editor text-[11px] font-mono"
                     >
-                      <Paperclip className="size-3 text-white/50" />
+                      <Paperclip className="size-3 text-fg-muted" />
                       <span className="truncate max-w-[140px]">{file.name}</span>
                       <button
                         type="button"
                         onClick={() => handleRemoveFile(idx)}
-                        className="text-white/40 hover:text-white/90 transition-colors ml-0.5 cursor-pointer"
+                        className="text-fg-subtle hover:text-fg-editor transition-colors ml-0.5 cursor-pointer"
                       >
                         <X className="size-3" />
                       </button>
@@ -336,23 +340,23 @@ export function ConversationPane({
                 onChange={(e) => setInputText(e.target.value)}
                 onKeyDown={handleKeyDown}
                 placeholder={
-                  composerMode === 'chat' && !session.taskId
-                    ? 'Ask Custos anything (Q&A, code analysis, explanation)...'
-                    : 'Ask Custos or assign task: Plan, analyze code, execute actions...'
+                  session.taskId
+                    ? 'Ask Custos or assign next task step...'
+                    : 'Ask Custos anything (Q&A, analysis, execution)...'
                 }
-                className="w-full bg-transparent border-none outline-none focus:outline-none focus:ring-0 text-white placeholder-white/35 text-[14px] resize-none leading-relaxed min-h-[64px]"
+                className="w-full bg-transparent border-none outline-none focus:outline-none focus:ring-0 text-fg-editor placeholder-fg-subtle text-[14px] resize-none leading-relaxed min-h-[64px]"
                 autoFocus
               />
 
               {/* Bottom Toolbar inside the Box */}
-              <div className="flex items-center justify-between pt-2 mt-1">
+              <div className="conversation-welcome-toolbar flex items-center justify-between pt-2 mt-1">
                 <div className="flex items-center gap-2">
                   <div className="relative">
                     <button
                       type="button"
                       onClick={() => setIsPlusMenuOpen((prev) => !prev)}
-                      className="size-8 rounded-full hover:bg-white/10 text-white/70 hover:text-white flex items-center justify-center transition cursor-pointer"
-                      title="Add files, skills, plugins (⌘U)"
+                      className="size-8 rounded-full hover:bg-surface-2 text-fg-muted hover:text-fg-editor flex items-center justify-center transition cursor-pointer"
+                      title="Attach file, inspect skills, or view plugins"
                     >
                       <Plus className="size-4" />
                     </button>
@@ -379,8 +383,8 @@ export function ConversationPane({
                     disabled={isSubmitting || (!inputText.trim() && attachedFiles.length === 0)}
                     className={`size-8 rounded-full flex items-center justify-center transition ${
                       inputText.trim() || attachedFiles.length > 0
-                        ? 'bg-[#2563eb] hover:bg-[#1d4ed8] text-white shadow-xs cursor-pointer'
-                        : 'bg-white/10 text-white/30 cursor-not-allowed'
+                        ? 'bg-task-done hover:opacity-90 text-on-accent shadow-xs cursor-pointer'
+                        : 'bg-surface-2 text-fg-subtle cursor-not-allowed'
                     }`}
                   >
                     <ArrowUp className="size-4" />
@@ -389,85 +393,14 @@ export function ConversationPane({
               </div>
             </div>
 
-            {/* Chat vs Task Mode Selector Buttons */}
-            <div className="mt-4 flex items-center gap-1.5 bg-white/5 border border-white/10 p-1 rounded-full shadow-inner">
-              <button
-                type="button"
-                onClick={() => setComposerMode('chat')}
-                className={`px-4 py-1 rounded-full text-xs font-medium transition cursor-pointer ${
-                  composerMode === 'chat' && !session.taskId
-                    ? 'bg-zinc-700/90 text-white shadow-xs font-semibold'
-                    : 'text-white/50 hover:text-white/80'
-                }`}
-              >
-                Chat
-              </button>
-              <button
-                type="button"
-                onClick={() => setComposerMode('task')}
-                className={`px-4 py-1 rounded-full text-xs font-medium transition cursor-pointer ${
-                  composerMode === 'task' || Boolean(session.taskId)
-                    ? 'bg-zinc-700/90 text-white shadow-xs font-semibold'
-                    : 'text-white/50 hover:text-white/80'
-                }`}
-              >
-                Task
-              </button>
-            </div>
-
             {mode === 'copilot' && (
-              <div className="mt-6 w-full grid grid-cols-3 gap-2.5">
-                {BUILTIN_CONTRIBUTIONS.filter((c) => !c.builtin).map((wb) => {
-                  const Icon = wb.icon;
-                  const installed = (installedWorkbenches || []).some(
-                    (id) => canonicalWorkbenchId(id) === wb.canonicalId
-                  );
-                  return (
-                    <button
-                      key={wb.canonicalId}
-                      type="button"
-                      onClick={() => {
-                        if (installed) {
-                          setActiveWorkbench(wb.id as ActiveWorkbench);
-                        } else {
-                          setIsWorkbenchLibraryOpen(true);
-                        }
-                      }}
-                      className="flex flex-col items-start gap-1 rounded-xl border border-white/8 bg-white/[0.02] hover:bg-white/[0.05] hover:border-white/15 p-3 text-left transition cursor-pointer"
-                    >
-                      <div className="w-full flex items-center justify-between">
-                        <div className="flex items-center gap-1.5 text-xs font-medium text-white/90">
-                          <Icon className="size-3.5 text-workbench-accent" />
-                          <span>{wb.label}</span>
-                        </div>
-                        <span
-                          className={`text-[10px] px-1.5 py-0.5 rounded ${
-                            installed
-                              ? 'bg-emerald-500/15 text-emerald-300'
-                              : 'bg-white/6 text-white/50'
-                          }`}
-                        >
-                          {installed ? 'Open' : 'Install'}
-                        </span>
-                      </div>
-                      <span className="text-[11px] text-white/40 line-clamp-2 leading-snug">
-                        {wb.description}
-                      </span>
-                    </button>
-                  );
-                })}
-              </div>
-            )}
-
-            {mode === 'copilot' && (
-              <button
-                type="button"
-                onClick={() => setIsWorkbenchLibraryOpen(true)}
-                className="mt-3 inline-flex items-center gap-1.5 text-[11px] text-white/45 hover:text-white/80 transition cursor-pointer"
-              >
-                <Layers className="size-3" />
-                Manage On-Demand Workbenches
-              </button>
+              <ConversationCopilotWelcome
+                onOpenTab={onOpenTab}
+                onFocusComposer={() => textareaRef.current?.focus()}
+                onPrefillPrompt={(text) => {
+                  if (!inputText.trim()) setInputText(text);
+                }}
+              />
             )}
           </div>
         ) : (
@@ -493,26 +426,48 @@ export function ConversationPane({
                         {runStatus === 'thinking' ? 'Thinking...' : runStatus === 'suspended' ? 'Suspended (Awaiting approval)...' : 'Running...'}
                       </p>
                     )}
-                    {liveError && <p role="alert" className="mt-2 text-xs text-amber-400">{liveError}</p>}
+                    {liveError && <p role="alert" className="mt-2 text-xs text-task-blocked">{liveError}</p>}
                     {activities?.map((activity, index) => (
                       <AgentActionCard
                         key={`${msg.runId || i}-activity-${index}`}
                         activity={activity}
                         onOpenTab={onOpenTab}
-                        onApproveAction={(actionId) =>
-                          daemonClient.approveOutbox(actionId)
-                            .then(() => onShowToast?.('Action approved'))
-                            .catch((err) => onShowToast?.(String(err)))
-                        }
+                        onApproveAction={(actionId) => {
+                          const reqId = (activity.payload as any)?.request_id;
+                          const isHook = Boolean(reqId) || actionId.startsWith('hookperm');
+                          const resolvedId = String(reqId || actionId);
+                          const reqPromise = isHook
+                            ? daemonClient.resolveHookPermission(resolvedId, true)
+                            : daemonClient.approveOutbox(resolvedId);
+                          reqPromise
+                            .then(() => {
+                              onShowToast?.('Action approved');
+                              window.dispatchEvent(new CustomEvent('custos:workspace-mutated'));
+                            })
+                            .catch((err) => onShowToast?.(String(err)));
+                        }}
+                        onRejectAction={(actionId) => {
+                          const reqId = (activity.payload as any)?.request_id;
+                          const isHook = Boolean(reqId) || actionId.startsWith('hookperm');
+                          const resolvedId = String(reqId || actionId);
+                          const reqPromise = isHook
+                            ? daemonClient.resolveHookPermission(resolvedId, false, 'Rejected by owner')
+                            : daemonClient.rejectOutbox(resolvedId);
+                          reqPromise
+                            .then(() => {
+                              onShowToast?.('Action rejected');
+                              window.dispatchEvent(new CustomEvent('custos:workspace-mutated'));
+                            })
+                            .catch((err: unknown) => onShowToast?.(String(err)));
+                        }}
                         onHandoffToCoding={(claimId, statement) =>
                           daemonClient.handoffClaimToCoding(claimId, statement)
                             .then(() => onShowToast?.('Scientific claim handed off to Engineering'))
                             .catch((err) => onShowToast?.(String(err)))
                         }
                         onSendAnswer={(answer) => {
-                          if (liveMessage?.runId) {
-                            const harnessId = session.nativeHarnessId || 'claude-code';
-                            daemonClient.steerHarness(harnessId, liveMessage.runId, answer)
+                          if (liveMessage?.runId && session.nativeHarnessId) {
+                            daemonClient.steerHarness(session.nativeHarnessId, liveMessage.runId, answer)
                               .then(() => onShowToast?.('Answer forwarded to Agent'))
                               .catch((err) => {
                                 onShowToast?.(`Failed to forward answer to Agent: ${err?.message || err}`);
@@ -531,12 +486,9 @@ export function ConversationPane({
         )}
       </div>
 
-      {/* Scroll blur cues */}
+      {/* Scroll blur cue (top only — bottom has docked composer) */}
       {hasMessages && (
-        <>
-          <div aria-hidden="true" className={`conversation-scroll-blur conversation-scroll-blur-top ${scrollEdges.top ? 'is-visible' : ''}`} />
-          <div aria-hidden="true" className={`conversation-scroll-blur conversation-scroll-blur-bottom ${scrollEdges.bottom ? 'is-visible' : ''}`} />
-        </>
+        <div aria-hidden="true" className={`conversation-scroll-blur conversation-scroll-blur-top ${scrollEdges.top ? 'is-visible' : ''}`} />
       )}
 
       {/* DOCKED BOTTOM COMPOSER - When hasMessages */}
@@ -544,9 +496,16 @@ export function ConversationPane({
         <ConversationDockedComposer
           mode={mode}
           session={session as Session}
-          liveMessage={liveMessage}
+          liveMessage={
+            liveMessage
+              ? {
+                  ...liveMessage,
+                  runStatus: liveSnapshot?.status || liveMessage.runStatus,
+                  activities: liveSnapshot?.activities || liveMessage.activities,
+                }
+              : undefined
+          }
           selectedModel={selectedModel}
-          composerMode={composerMode}
           inputText={inputText}
           setInputText={setInputText}
           attachedFiles={attachedFiles}

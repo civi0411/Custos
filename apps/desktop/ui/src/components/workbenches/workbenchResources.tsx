@@ -1,6 +1,6 @@
 import React from 'react';
 import WorktreeIcon from '~icons/codicon/worktree';
-import { Activity, BookOpen, Bot, FileCode, FileDiff, FileText, FlaskConical, FolderTree, Globe, ShieldCheck, Terminal, Layers, Server, Smartphone, ArrowRight, Send, Users, Calendar, MessageSquare, CheckSquare, LayoutGrid, NotebookTabs, TrendingUp, ShieldAlert } from 'lucide-react';
+import { Activity, BookOpen, Bot, FileCode, FileDiff, FileText, FlaskConical, FolderTree, Globe, ShieldCheck, Terminal, Layers, Server, Smartphone, ArrowRight, Send, Users, Calendar, MessageSquare, CheckSquare, LayoutGrid, NotebookTabs, TrendingUp, ShieldAlert, Clock, Plug } from 'lucide-react';
 import { getAgentBrandIcon } from '@/components/common/AgentIcons';
 import { daemonClient } from '@/api/daemon_client';
 import type { CapabilityDescriptor } from '@/types/domain';
@@ -35,6 +35,8 @@ export type OrcaTabId =
   // Copilot
   | 'drafts'
   | 'outbox'
+  | 'automations'
+  | 'connections'
   | 'contacts'
   | 'calendar'
   | 'notes'
@@ -51,7 +53,10 @@ export type OrcaTabId =
   | 'claims'
   | 'experiments'
   | 'runs'
-  | 'training';
+  | 'training'
+  | 'notebook'
+  | 'alphastudio'
+  | 'riskaudit';
 
 export interface OrcaTab {
   id: string;
@@ -71,7 +76,8 @@ export interface OrcaTab {
 
 export function getTabType(tab: OrcaTab | { id: string; type?: OrcaTabId }): OrcaTabId {
   const kind = tab.type || tab.id;
-  return [...DEFAULT_RESOURCES.map(resource => resource.id), 'tools', 'chat', 'task', 'changes', 'kanban', 'evidence', 'dag', 'claims', 'experiments', 'runs', 'training'].includes(kind)
+  if (kind === 'notebook') return 'notebook';
+  return [...DEFAULT_RESOURCES.map(resource => resource.id), 'tools', 'chat', 'task', 'changes', 'kanban', 'evidence', 'dag', 'claims', 'experiments', 'runs', 'training', 'alphastudio', 'riskaudit'].includes(kind)
     ? kind as OrcaTabId : 'unsupported';
 }
 
@@ -206,7 +212,7 @@ export const DEFAULT_RESOURCES: ResourceDefinition[] = [
     title: 'Super-Bots',
     description: 'Sovereign personas, group rooms, triage inbox, and 10 starter templates.',
     icon: Bot,
-    group: 'Engineering',
+    group: 'Shared',
     status: 'available',
   },
   {
@@ -292,18 +298,18 @@ export const DEFAULT_RESOURCES: ResourceDefinition[] = [
     supportedOperations: ['outbox.list', 'outbox.approve', 'outbox.dispatch'],
   },
   {
-    id: 'contacts',
-    title: 'Contacts',
-    description: 'Verified contact roster and communication endpoints.',
-    icon: Users,
+    id: 'automations',
+    title: 'Automations',
+    description: 'Scheduled routines, cron triggers, webhooks, and Bot workflows.',
+    icon: Clock,
     group: 'Shared',
     status: 'available',
   },
   {
-    id: 'calendar',
-    title: 'Calendar',
-    description: 'Scheduled milestones, deadlines, and task calendar.',
-    icon: Calendar,
+    id: 'connections',
+    title: 'Connectors',
+    description: 'MCP tool servers, federated tools, and paired companion devices.',
+    icon: Plug,
     group: 'Shared',
     status: 'available',
   },
@@ -360,12 +366,12 @@ export const DEFAULT_RESOURCES: ResourceDefinition[] = [
 ];
 
 export function workbenchResourceIds(mode: string, includeShared = true): OrcaTabId[] {
-  const shared: OrcaTabId[] = includeShared ? ['conversation', 'tasks', 'notes', 'browser', 'emulator'] : [];
+  const shared: OrcaTabId[] = includeShared ? ['conversation', 'tasks', 'notes', 'bots', 'fleet', 'browser', 'emulator'] : [];
   return [...(mode === 'code' || mode === 'engineering'
     ? ['files', 'activity', 'terminal', 'worktrees', 'agents']
-    : mode === 'research' ? ['literature', 'findings', 'lab', 'runs', 'training', 'knowledge', 'artifacts', 'synthesis', 'terminal', 'files', 'fleet']
+    : mode === 'research' ? ['literature', 'findings', 'lab', 'runs', 'training', 'knowledge', 'artifacts', 'synthesis', 'terminal', 'files']
     : mode === 'quant' ? ['alpha', 'tearsheet', 'risk_audit', 'execution', 'terminal', 'files']
-      : ['drafts', 'outbox', 'contacts', 'calendar']) as OrcaTabId[], ...shared];
+      : ['drafts', 'outbox', 'automations', 'connections']) as OrcaTabId[], ...shared];
 }
 
 /** The daemon is authoritative for executable resources; native previews are host-scoped. */
@@ -384,7 +390,7 @@ export function resolveResources(
 
   return DEFAULT_RESOURCES.map((def) => {
     // Client-local presentation items that do not require daemon capabilities
-    if (def.id === 'conversation' || def.id === 'contacts' || def.id === 'calendar' || def.id === 'alpha' || def.id === 'tearsheet' || def.id === 'risk_audit' || def.id === 'execution') {
+    if (def.id === 'conversation' || def.id === 'bots' || def.id === 'emulator' || def.id === 'automations' || def.id === 'connections' || def.id === 'contacts' || def.id === 'calendar' || def.id === 'alpha' || def.id === 'tearsheet' || def.id === 'risk_audit' || def.id === 'execution') {
       return { ...def, status: 'available', supportedOperations: [] };
     }
     if (!loaded || failed) {
@@ -423,7 +429,7 @@ export const getTabIcon = (
   active: boolean,
   tabOrAgentId?: OrcaTab | string,
 ) => {
-  const cls = `size-3.5 shrink-0 ${active ? 'text-white' : 'text-white/40'}`;
+  const cls = `size-3.5 shrink-0 ${active ? 'text-fg-editor' : 'text-fg-subtle'}`;
   const agentId = typeof tabOrAgentId === 'string' ? tabOrAgentId : tabOrAgentId?.agentId;
   const tab = typeof tabOrAgentId === 'object' ? tabOrAgentId : undefined;
 
@@ -448,7 +454,8 @@ export const getTabIcon = (
       }
       return <Bot className={cls} />;
     }
-    case 'kanban': return <Bot className={cls} />;
+    case 'bots': return <Bot className={cls} />;
+    case 'kanban': return <CheckSquare className={cls} />;
     case 'browser': return <Globe className={cls} />;
     case 'emulator': return <Smartphone className={cls} />;
     case 'fleet': return <Server className={cls} />;
@@ -459,6 +466,7 @@ export const getTabIcon = (
     case 'claims': return <ShieldCheck className={cls} />;
     case 'dag': return <Activity className={cls} />;
     case 'lab':
+    case 'notebook':
     case 'runs':
     case 'knowledge': return <FlaskConical className={cls} />;
     case 'experiments': return <NotebookTabs className={cls} />;
@@ -466,9 +474,17 @@ export const getTabIcon = (
     case 'artifacts': return <FileCode className={cls} />;
     case 'drafts': return <FileText className={cls} />;
     case 'outbox': return <Send className={cls} />;
+    case 'automations': return <Clock className={cls} />;
+    case 'connections': return <Plug className={cls} />;
     case 'contacts': return <Users className={cls} />;
     case 'calendar': return <Calendar className={cls} />;
     case 'notes': return <FileText className={cls} />;
+    case 'alpha':
+    case 'alphastudio': return <TrendingUp className={cls} />;
+    case 'tearsheet': return <Activity className={cls} />;
+    case 'risk_audit':
+    case 'riskaudit': return <ShieldAlert className={cls} />;
+    case 'execution': return <Layers className={cls} />;
     default: return <Globe className={cls} />;
   }
 };

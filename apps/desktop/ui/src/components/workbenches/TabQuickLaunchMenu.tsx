@@ -108,7 +108,7 @@ export const TabQuickLaunchMenu: React.FC<TabQuickLaunchMenuProps> = ({
   );
 
   // Section partitioning per workbench mode
-  const { section1Title, section2Title, section1Resources, section2Resources } = useMemo(() => {
+  const { section1Title, section2Title, section3Title, section1Resources, section2Resources, section3Resources } = useMemo(() => {
     const query = searchQuery.trim().toLowerCase();
     const matchesSearch = (r?: ResourceDefinition): r is ResourceDefinition =>
       Boolean(
@@ -130,18 +130,22 @@ export const TabQuickLaunchMenu: React.FC<TabQuickLaunchMenuProps> = ({
       const sec2 = sec2Ids
         .map((id) => pickerResources.find((r) => r.id === id))
         .filter(matchesSearch);
+      const included = new Set([...sec1Ids, ...sec2Ids]);
+      const sec3 = pickerResources.filter((resource) => !included.has(resource.id)).filter(matchesSearch);
 
       return {
         section1Title: 'Research Surfaces',
         section2Title: 'Analysis & Synthesis',
+        section3Title: 'More surfaces',
         section1Resources: sec1,
         section2Resources: sec2,
+        section3Resources: sec3,
       };
     }
 
     if (mode === 'copilot') {
-      const sec1Ids: OrcaTabId[] = ['conversation', 'tasks', 'drafts'];
-      const sec2Ids: OrcaTabId[] = ['outbox', 'contacts', 'calendar', 'notes'];
+      const sec1Ids: OrcaTabId[] = ['conversation', 'tasks', 'drafts', 'outbox'];
+      const sec2Ids: OrcaTabId[] = ['automations', 'connections', 'notes', 'bots'];
 
       const sec1 = sec1Ids
         .map((id) => pickerResources.find((r) => r.id === id))
@@ -150,12 +154,16 @@ export const TabQuickLaunchMenu: React.FC<TabQuickLaunchMenuProps> = ({
       const sec2 = sec2Ids
         .map((id) => pickerResources.find((r) => r.id === id))
         .filter(matchesSearch);
+      const included = new Set([...sec1Ids, ...sec2Ids]);
+      const sec3 = pickerResources.filter((resource) => !included.has(resource.id)).filter(matchesSearch);
 
       return {
         section1Title: 'Executive Workflows',
         section2Title: 'Workspace Operations',
+        section3Title: 'More surfaces',
         section1Resources: sec1,
         section2Resources: sec2,
+        section3Resources: sec3,
       };
     }
 
@@ -170,26 +178,34 @@ export const TabQuickLaunchMenu: React.FC<TabQuickLaunchMenuProps> = ({
       const sec2 = sec2Ids
         .map((id) => pickerResources.find((r) => r.id === id))
         .filter(matchesSearch);
+      const included = new Set([...sec1Ids, ...sec2Ids]);
+      const sec3 = pickerResources.filter((resource) => !included.has(resource.id)).filter(matchesSearch);
 
       return {
         section1Title: 'Alpha & Simulation',
         section2Title: 'Risk & Execution',
+        section3Title: 'More surfaces',
         section1Resources: sec1,
         section2Resources: sec2,
+        section3Resources: sec3,
       };
     }
 
     // Default: Engineering
-    const engIds: OrcaTabId[] = ['conversation', 'terminal', 'files', 'browser', 'emulator', 'worktrees'];
+    const engIds: OrcaTabId[] = ['conversation', 'terminal', 'files', 'activity', 'agents', 'bots', 'browser', 'emulator', 'worktrees'];
     const engResources = engIds
       .map((id) => pickerResources.find((r) => r.id === id))
       .filter(matchesSearch);
+    const included = new Set(engIds);
+    const remainingResources = pickerResources.filter((resource) => !included.has(resource.id)).filter(matchesSearch);
 
     return {
       section1Title: 'Coding Agents',
       section2Title: 'Engineering Surfaces',
+      section3Title: 'More surfaces',
       section1Resources: [], // Harnesses are rendered in Section 1
       section2Resources: engResources,
+      section3Resources: remainingResources,
     };
   }, [pickerResources, searchQuery, mode]);
 
@@ -227,7 +243,7 @@ export const TabQuickLaunchMenu: React.FC<TabQuickLaunchMenuProps> = ({
             {resource.title}
           </span>
           {resource.status !== 'available' && (
-            <span className="text-[9px] px-1 rounded bg-amber-500/10 text-amber-400 shrink-0">
+            <span className="text-[9px] px-1 rounded bg-task-blocked/10 text-task-blocked shrink-0">
               {resource.status === 'degraded' ? 'Limited' : 'Unavailable'}
             </span>
           )}
@@ -241,7 +257,7 @@ export const TabQuickLaunchMenu: React.FC<TabQuickLaunchMenuProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-50 bg-black/25 backdrop-blur-[2px]"
+      className="fixed inset-0 z-50 bg-overlay-backdrop backdrop-blur-[2px]"
       onClick={onClose}
     >
       <div
@@ -252,7 +268,7 @@ export const TabQuickLaunchMenu: React.FC<TabQuickLaunchMenuProps> = ({
           top: `${anchor.top}px`,
           left: `${Math.max(12, Math.min(anchor.left, window.innerWidth - 308))}px`,
         } : undefined}
-        className={`w-[296px] max-h-[75vh] flex flex-col rounded-xl border border-white/12 bg-surface-1/95 backdrop-blur-xl shadow-2xl overflow-hidden animate-in fade-in zoom-in-95 duration-100 ${!anchor ? 'fixed right-4 top-12' : ''}`}
+        className={`w-[296px] max-h-[75vh] flex flex-col rounded-xl border border-border-subtle bg-surface-1/95 backdrop-blur-xl shadow-2xl overflow-hidden animate-in fade-in zoom-in-95 duration-100 ${!anchor ? 'fixed right-4 top-12' : ''}`}
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header & Search */}
@@ -287,8 +303,8 @@ export const TabQuickLaunchMenu: React.FC<TabQuickLaunchMenuProps> = ({
             <div>
               <div className="flex items-center justify-between px-2 py-0.5 text-[10px] font-semibold text-fg-muted">
                 <span>{section1Title}</span>
-                <span className="text-[10px] text-white/80 font-mono">
-                  {installedHarnesses.length} ready
+                <span className="text-[10px] text-fg-editor font-mono">
+                  {installedHarnesses.length} available
                 </span>
               </div>
 
@@ -308,16 +324,16 @@ export const TabQuickLaunchMenu: React.FC<TabQuickLaunchMenuProps> = ({
                       <span className="text-xs font-medium text-fg-editor truncate flex-1">
                         {harness.name}
                       </span>
-                      <span className="inline-flex items-center gap-1 text-[9px] text-white/70 font-medium shrink-0">
-                        <span className="w-1.5 h-1.5 rounded-full bg-white/80 animate-pulse" />
-                        Ready
+                        <span className="inline-flex items-center gap-1 text-[9px] text-fg-muted font-medium shrink-0">
+                          <span className="w-1.5 h-1.5 rounded-full bg-task-active" />
+                          Available
                       </span>
                     </div>
                     <Plus className="w-3 h-3 text-fg-muted opacity-0 group-hover:opacity-100 transition shrink-0" />
                   </button>
                 ))}
 
-                {harnessError && <p role="alert" className="px-2 py-1 text-[11px] text-rose-400">Could not detect coding agents: {harnessError}</p>}
+                {harnessError && <p role="alert" className="px-2 py-1 text-[11px] text-task-failed">Could not detect coding agents: {harnessError}</p>}
                 {installedHarnesses.length === 0 && !loading && !harnessError && (
                   <div className="px-3 py-1.5 text-xs text-fg-muted italic">
                     No installed coding agents found.
@@ -375,11 +391,24 @@ export const TabQuickLaunchMenu: React.FC<TabQuickLaunchMenuProps> = ({
             </div>
           )}
 
+          {section3Resources.length > 0 && (
+            <div>
+              <div className="px-2 py-0.5 text-[10px] font-semibold text-fg-muted">
+                {section3Title}
+              </div>
+              <div className="space-y-0.5 mt-1">
+                {section3Resources.map(renderResourceButton)}
+              </div>
+            </div>
+          )}
+
           {/* Fallback if search yields zero results */}
           {searchQuery.trim() &&
             (!isEngineering || installedHarnesses.length === 0) &&
             section1Resources.length === 0 &&
-            section2Resources.length === 0 && (
+            section2Resources.length === 0 &&
+            section3Resources.length === 0 &&
+            uninstalledHarnesses.length === 0 && (
               <div className="px-3 py-6 text-center text-xs text-fg-muted italic">
                 No matching surfaces found for "{searchQuery}".
               </div>

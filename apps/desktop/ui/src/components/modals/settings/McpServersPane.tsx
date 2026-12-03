@@ -216,7 +216,7 @@ export const McpServersPane: React.FC<{ onShowToast: (msg: string) => void }> = 
             </button>
             <button
               type="submit"
-              className="rounded bg-[var(--color-accent)] px-3 py-1 text-[11px] font-medium text-white"
+              className="rounded bg-[var(--color-accent)] px-3 py-1 text-[11px] font-medium text-fg-editor"
             >
               Save & Register
             </button>
@@ -244,7 +244,7 @@ export const McpServersPane: React.FC<{ onShowToast: (msg: string) => void }> = 
                     <span className="rounded bg-[var(--color-surface-3)] px-1.5 py-0.5 font-mono text-[10px] text-[var(--color-fg-muted)]">
                       {srv.prefix}
                     </span>
-                    <span className={`text-[10px] ${isRegistered && srv.enabled ? 'text-emerald-400' : 'text-[var(--color-fg-muted)]'}`}>
+                    <span className={`text-[10px] ${isRegistered && srv.enabled ? 'text-task-active' : 'text-[var(--color-fg-muted)]'}`}>
                       {srv.enabled ? (isRegistered ? 'Registered' : 'Pending') : 'Disabled'}
                     </span>
                   </div>
@@ -266,7 +266,7 @@ export const McpServersPane: React.FC<{ onShowToast: (msg: string) => void }> = 
                     type="button"
                     onClick={() => void handleDelete(srv.prefix)}
                     aria-label={`Delete ${srv.prefix}`}
-                    className="rounded border border-[var(--color-border-default)] p-1 text-[var(--color-fg-muted)] hover:text-rose-400"
+                    className="rounded border border-[var(--color-border-default)] p-1 text-[var(--color-fg-muted)] hover:text-task-failed"
                   >
                     <Trash2 className="size-3.5" />
                   </button>

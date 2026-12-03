@@ -218,7 +218,7 @@ User Agent: ${mobileUserAgent || 'Default Mobile'}`;
           <div className="h-4 w-px bg-border-muted mx-0.5" />
 
           <button
-            className="flex items-center gap-1.5 px-2 py-1 rounded bg-[var(--color-accent)] hover:opacity-90 text-white font-medium text-[11px] shadow-sm transition-all"
+            className="flex items-center gap-1.5 px-2 py-1 rounded bg-[var(--color-accent)] hover:opacity-90 text-fg-editor font-medium text-[11px] shadow-sm transition-all"
             title="Send device specs and mobile viewport to Agent Chat"
             onClick={handleSendToAgent}
           >
@@ -279,7 +279,7 @@ User Agent: ${mobileUserAgent || 'Default Mobile'}`;
         <div className="relative min-w-0 flex-1 flex items-center">
           <div className="absolute left-2.5 pointer-events-none text-fg-muted">
             {address.startsWith('https://') ? (
-              <ShieldCheck size={13} className="text-emerald-400" />
+              <ShieldCheck size={13} className="text-task-active" />
             ) : (
               <Globe size={13} />
             )}
@@ -380,7 +380,7 @@ User Agent: ${mobileUserAgent || 'Default Mobile'}`;
                   role="alert"
                   className="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-canvas p-6 text-center z-20"
                 >
-                  <p className="text-rose-400 font-medium text-xs">{browser.error}</p>
+                  <p className="text-task-failed font-medium text-xs">{browser.error}</p>
                   <button
                     className="rounded border border-border-default bg-surface-2 px-3 py-1.5 text-xs hover:bg-surface-3 transition-colors"
                     onClick={browser.retry}
@@ -433,11 +433,11 @@ User Agent: ${mobileUserAgent || 'Default Mobile'}`;
                   style={{ left: touchCursor.x, top: touchCursor.y }}
                 >
                   <div
-                    className={`size-6 rounded-full border border-white/60 bg-white/20 backdrop-blur-xs shadow-md transition-transform ${
-                      touchCursor.active ? 'scale-90 bg-white/40 ring-2 ring-[var(--color-accent)]' : ''
+                    className={`size-6 rounded-full border border-border-subtle bg-surface-2 backdrop-blur-xs shadow-md transition-transform ${
+                      touchCursor.active ? 'scale-90 bg-accent ring-2 ring-[var(--color-accent)]' : ''
                     }`}
                   >
-                    <div className="absolute inset-0 m-auto size-1.5 rounded-full bg-white/80" />
+                    <div className="absolute inset-0 m-auto size-1.5 rounded-full bg-surface-20" />
                   </div>
                 </div>
               )}

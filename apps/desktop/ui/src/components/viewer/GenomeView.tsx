@@ -14,12 +14,12 @@ const RULER_H = 28;
 const MIN_SPAN = 20; // Don't zoom past ~20 bp
 
 const CATEGORY_COLORS = [
-  'bg-emerald-500/80 border-emerald-400 text-emerald-100',
-  'bg-blue-500/80 border-blue-400 text-blue-100',
-  'bg-purple-500/80 border-purple-400 text-purple-100',
-  'bg-amber-500/80 border-amber-400 text-amber-100',
-  'bg-rose-500/80 border-rose-400 text-rose-100',
-  'bg-cyan-500/80 border-cyan-400 text-cyan-100',
+  'bg-task-active/80 border-task-active text-task-active',
+  'bg-task-done/80 border-task-done text-task-done',
+  'bg-research/80 border-research text-research',
+  'bg-task-blocked/80 border-task-blocked text-task-blocked',
+  'bg-task-failed/80 border-task-failed text-task-failed',
+  'bg-task-done/80 border-task-done text-task-done',
 ];
 
 interface GenomeViewProps {
@@ -177,7 +177,7 @@ export const GenomeView: React.FC<GenomeViewProps> = ({ filename, text, classNam
       {/* Sub-Header Toolbar */}
       <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-2 border-b border-[var(--color-border-subtle)] bg-[var(--color-surface-1)] text-xs">
         <div className="flex items-center gap-2">
-          <Dna className="size-4 text-emerald-400 shrink-0" />
+          <Dna className="size-4 text-task-active shrink-0" />
           <span className="font-semibold text-xs text-[var(--color-editor-fg)] truncate max-w-[200px]">
             {filename}
           </span>
@@ -219,7 +219,7 @@ export const GenomeView: React.FC<GenomeViewProps> = ({ filename, text, classNam
             <button
               type="button"
               onClick={() => zoomAt(0.75, width / 2)}
-              className="p-1 rounded text-[var(--color-fg-muted)] hover:text-white hover:bg-white/10"
+              className="p-1 rounded text-[var(--color-fg-muted)] hover:text-fg-editor hover:bg-surface-2"
               title="Zoom In"
             >
               <Plus className="size-3" />
@@ -227,7 +227,7 @@ export const GenomeView: React.FC<GenomeViewProps> = ({ filename, text, classNam
             <button
               type="button"
               onClick={() => zoomAt(1.33, width / 2)}
-              className="p-1 rounded text-[var(--color-fg-muted)] hover:text-white hover:bg-white/10"
+              className="p-1 rounded text-[var(--color-fg-muted)] hover:text-fg-editor hover:bg-surface-2"
               title="Zoom Out"
             >
               <Minus className="size-3" />
@@ -238,7 +238,7 @@ export const GenomeView: React.FC<GenomeViewProps> = ({ filename, text, classNam
                 const pad = Math.max(1, Math.round((contig.max - contig.min) * 0.02));
                 setView({ start: Math.max(0, contig.min - pad), end: contig.max + pad });
               }}
-              className="p-1 rounded text-[var(--color-fg-muted)] hover:text-white hover:bg-white/10"
+              className="p-1 rounded text-[var(--color-fg-muted)] hover:text-fg-editor hover:bg-surface-2"
               title="Reset View"
             >
               <RotateCcw className="size-3" />
@@ -254,10 +254,10 @@ export const GenomeView: React.FC<GenomeViewProps> = ({ filename, text, classNam
         onPointerDown={handlePointerDown}
         onPointerMove={handlePointerMove}
         onPointerUp={handlePointerUp}
-        className="flex-1 overflow-x-hidden overflow-y-auto relative cursor-grab active:cursor-grabbing bg-black/30 p-4"
+        className="flex-1 overflow-x-hidden overflow-y-auto relative cursor-grab active:cursor-grabbing bg-overlay-backdrop p-4"
       >
         {/* Base-Pair Axis Ruler */}
-        <svg width={width} height={RULER_H} className="border-b border-white/10 shrink-0">
+        <svg width={width} height={RULER_H} className="border-b border-border-subtle shrink-0">
           <line x1={0} y1={RULER_H - 1} x2={width} y2={RULER_H - 1} stroke="rgba(255,255,255,0.2)" strokeWidth={1} />
           {ticks.map((bp) => {
             const x = xOf(bp);
@@ -326,20 +326,20 @@ export const GenomeView: React.FC<GenomeViewProps> = ({ filename, text, classNam
         {hover && (
           <div
             style={{ left: `${Math.min(width - 220, hover.x)}px`, top: `${hover.y}px` }}
-            className="absolute z-50 pointer-events-none rounded-lg border border-white/20 bg-[#1e1e22]/95 backdrop-blur-md p-2.5 shadow-2xl text-[11px] font-mono text-white/90 space-y-1 w-56"
+            className="absolute z-50 pointer-events-none rounded-lg border border-border-subtle bg-surface-1/95 backdrop-blur-md p-2.5 shadow-2xl text-[11px] font-mono text-fg-editor space-y-1 w-56"
           >
-            <div className="font-semibold text-emerald-300 truncate">
+            <div className="font-semibold text-task-active truncate">
               {hover.f.name || hover.f.type || 'Genomic Feature'}
             </div>
-            <div className="text-white/60">
+            <div className="text-fg-muted">
               Locus: {hover.f.chrom}:{hover.f.start.toLocaleString()} - {hover.f.end.toLocaleString()}
             </div>
-            <div className="text-white/60">
+            <div className="text-fg-muted">
               Length: {formatBp(hover.f.end - hover.f.start + 1)}
             </div>
-            {hover.f.type && <div>Type: <span className="text-white/80">{hover.f.type}</span></div>}
-            {hover.f.strand && <div>Strand: <span className="text-white/80">{hover.f.strand}</span></div>}
-            {hover.f.score !== undefined && <div>Score: <span className="text-white/80">{hover.f.score}</span></div>}
+            {hover.f.type && <div>Type: <span className="text-fg-editor">{hover.f.type}</span></div>}
+            {hover.f.strand && <div>Strand: <span className="text-fg-editor">{hover.f.strand}</span></div>}
+            {hover.f.score !== undefined && <div>Score: <span className="text-fg-editor">{hover.f.score}</span></div>}
           </div>
         )}
       </div>

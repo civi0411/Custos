@@ -176,7 +176,7 @@ export const TabularDataViewer: React.FC<TabularDataViewerProps> = ({
                   setSearchQuery(e.target.value);
                   setCurrentPage(1);
                 }}
-                className="pl-8 pr-3 py-1 bg-[var(--color-surface-2)] border border-[var(--color-border-subtle)] rounded text-xs text-[var(--color-editor-fg)] focus:outline-none focus:border-blue-500 w-44"
+                className="pl-8 pr-3 py-1 bg-[var(--color-surface-2)] border border-[var(--color-border-subtle)] rounded text-xs text-[var(--color-editor-fg)] focus:outline-none focus:border-task-done w-44"
               />
             </div>
 
@@ -201,7 +201,7 @@ export const TabularDataViewer: React.FC<TabularDataViewerProps> = ({
               className="flex items-center gap-1 px-2 py-1 rounded text-xs text-[var(--color-fg-muted)] hover:text-[var(--color-editor-fg)] hover:bg-[var(--color-surface-2)] transition"
               title="Copy table content"
             >
-              {copied ? <Check className="h-3.5 w-3.5 text-emerald-400" /> : <Copy className="h-3.5 w-3.5" />}
+              {copied ? <Check className="h-3.5 w-3.5 text-task-active" /> : <Copy className="h-3.5 w-3.5" />}
               <span>{copied ? 'Copied' : 'Copy'}</span>
             </button>
           </div>
@@ -234,9 +234,9 @@ export const TabularDataViewer: React.FC<TabularDataViewerProps> = ({
                           <span className="truncate">{h || `Col ${i + 1}`}</span>
                           {sortCol === i ? (
                             sortAsc ? (
-                              <ArrowUp className="h-3 w-3 text-blue-400 shrink-0" />
+                              <ArrowUp className="h-3 w-3 text-task-done shrink-0" />
                             ) : (
-                              <ArrowDown className="h-3 w-3 text-blue-400 shrink-0" />
+                              <ArrowDown className="h-3 w-3 text-task-done shrink-0" />
                             )
                           ) : (
                             <ArrowUpDown className="h-2.5 w-2.5 opacity-30 shrink-0" />
@@ -287,7 +287,7 @@ export const TabularDataViewer: React.FC<TabularDataViewerProps> = ({
             readOnly={isReadOnly}
             onChange={(e) => onChangeText?.(e.target.value)}
             spellCheck={false}
-            className="flex-1 w-full h-full resize-none bg-[var(--color-canvas)] p-5 font-mono text-xs leading-relaxed text-[var(--color-editor-fg)] focus:outline-none selection:bg-zinc-800"
+            className="flex-1 w-full h-full resize-none bg-[var(--color-canvas)] p-5 font-mono text-xs leading-relaxed text-[var(--color-editor-fg)] focus:outline-none selection:bg-surface-2"
           />
         )}
       </div>

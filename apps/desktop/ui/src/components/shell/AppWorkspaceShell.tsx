@@ -1,19 +1,19 @@
-import React, { useState, useRef, useEffect, useCallback, useMemo } from 'react';
+import React, { useState, useRef, useEffect, useCallback } from 'react';
 import { Plus } from 'lucide-react';
 import { appendConversationDraft, readConversationDraft } from '@/components/chat/ConversationPane';
 import { Session } from '@/types';
-import { OrcaTabbedContainer, type ResourceTabsState, type OrcaTab } from '@/components/workbenches/OrcaTabbedContainer';
+import { OrcaTabbedContainer, type ResourceTabsState } from '@/components/workbenches/OrcaTabbedContainer';
 import { WorkspaceSidebar, type SidebarTool } from '@/components/shell/WorkspaceSidebar';
 import type { ActiveWorkbench } from '@/types/workbench';
-import { AttentionBanner, type AttentionItem } from '@/components/shell/AttentionBanner';
 import { RightSidebar } from '@/components/shell/RightSidebar';
 import { useAppContext } from '@/context/AppContext';
+import { daemonClient } from '@/api/daemon_client';
 import { TabQuickLaunchMenu } from '@/components/workbenches/TabQuickLaunchMenu';
-import { useScreenContext } from '@/context/ScreenContext';
 import { LENS_METADATA } from '@/components/shell/lensConfig';
 import { useWorkspaceTabRouter } from '@/components/shell/useWorkspaceTabRouter';
 import { ShellModals, type CreateTaskPrefill } from '@/components/shell/ShellModals';
 import { useResourcePicker } from '@/components/shell/useResourcePicker';
+import { useDownSidebar } from '@/components/shell/DownSidebar';
 
 export interface AppWorkspaceShellProps {
   mode: ActiveWorkbench;
@@ -31,7 +31,7 @@ export interface AppWorkspaceShellProps {
   onOpenSessionHere?: (id: string) => void;
   onNewSession: () => void;
   onNewSessionForTask: (taskId: string) => Promise<void>;
-  onSendMessage: (text: string) => Promise<boolean>;
+  onSendMessage: (text: string, sessionId?: string) => Promise<boolean>;
   onDeleteConversation: (sessionId: string) => void | Promise<void>;
   onAcceptAndRun?: () => void;
   onRejectDiff?: () => void;
@@ -154,60 +154,11 @@ export const AppWorkspaceShell: React.FC<AppWorkspaceShellProps> = ({
   const [isCommandPaletteOpen, setIsCommandPaletteOpen] = useState(false);
   const [compactWorkspace, setCompactWorkspace] = useState(false);
 
-  const {
-    activeScreenId,
-    activeScreen,
-    updateActiveScreen,
-  } = useScreenContext();
-
-  // Sync active screen's session, task and view state when screen switches
-  useEffect(() => {
-    if (!activeScreen) return;
-    if (activeScreen.activeSessionId !== undefined && activeScreen.activeSessionId !== activeSessionId) {
-      onSelectSession(activeScreen.activeSessionId || '');
-    }
-    const screenTaskId = activeScreen.selectedTaskId ?? null;
-    if (screenTaskId !== selectedTaskId) {
-      if (screenTaskId) onSelectTask(screenTaskId);
-      else onClearTask();
-    }
-    if (activeScreen.sidebarView && activeScreen.sidebarView !== sidebarView) {
-      onChangeSidebarView(activeScreen.sidebarView);
-    }
-  }, [activeScreenId]);
-
-  // ScreenContext directly owns tab descriptors for the active screen.
-  // Tab mutations and selections write directly into ScreenContext, eliminating dual-state effect synchronization.
-  const screenResourceTabs: ResourceTabsState = useMemo(() => {
-    const tabs = activeScreen?.tabs && activeScreen.tabs.length > 0 ? activeScreen.tabs : resourceTabs.tabs;
-    const activeTabId = activeScreen?.activeTabId || resourceTabs.activeTabId;
-
-    return {
-      scopeKey: resourceTabs.scopeKey,
-      tabs,
-      activeTabId,
-      setTabs: (updater: React.SetStateAction<OrcaTab[]>) => {
-        const nextTabs = typeof updater === 'function' ? updater(activeScreen?.tabs || resourceTabs.tabs) : updater;
-        updateActiveScreen({ tabs: nextTabs });
-        resourceTabs.setTabs(nextTabs);
-      },
-      setActiveTabId: (updater: React.SetStateAction<string>) => {
-        const nextActiveId = typeof updater === 'function' ? updater(activeScreen?.activeTabId || resourceTabs.activeTabId) : updater;
-        updateActiveScreen({ activeTabId: nextActiveId });
-        resourceTabs.setActiveTabId(nextActiveId);
-      },
-      splitTabId: resourceTabs.splitTabId,
-      setSplitTabId: resourceTabs.setSplitTabId,
-      splitRatio: resourceTabs.splitRatio,
-      setSplitRatio: resourceTabs.setSplitRatio,
-      toggleSplitTab: resourceTabs.toggleSplitTab,
-      closeSplitTab: resourceTabs.closeSplitTab,
-    };
-  }, [activeScreen?.tabs, activeScreen?.activeTabId, resourceTabs, updateActiveScreen]);
+  const screenResourceTabs = resourceTabs;
 
   useEffect(() => {
     const query = window.matchMedia('(max-width: 1100px)');
-    const update = () => { setCompactWorkspace(query.matches); if (query.matches) setIsInspectorOpen(false); };
+    const update = () => setCompactWorkspace(query.matches);
     update(); query.addEventListener('change', update);
     return () => query.removeEventListener('change', update);
   }, []);
@@ -229,13 +180,31 @@ export const AppWorkspaceShell: React.FC<AppWorkspaceShellProps> = ({
     mode,
   });
 
-  // Populated only from daemon approval/effect events. Never fabricate authority requests.
-  const [attentionItems, setAttentionItems] = useState<AttentionItem[]>([]);
+  const [taskAttentionCount, setTaskAttentionCount] = useState(0);
+
+  useEffect(() => {
+    let active = true;
+    const loadAttention = () => {
+      daemonClient.personas
+        .listPersonaItems(undefined, 'needs_you')
+        .then((res: any) => {
+          if (active) setTaskAttentionCount(res?.items?.length || 0);
+        })
+        .catch(() => {});
+    };
+    loadAttention();
+    const unsubGlobal = daemonClient.subscribeGlobalEvents((ev) => {
+      if (ev.type === 'persona_item_updated') loadAttention();
+    });
+    window.addEventListener('custos:workspace-mutated', loadAttention);
+    return () => {
+      active = false;
+      unsubGlobal();
+      window.removeEventListener('custos:workspace-mutated', loadAttention);
+    };
+  }, []);
 
   const containerRef = useRef<HTMLDivElement>(null);
-  const openedCanvasScopes = useRef(new Set<string>());
-  const canvasScope = screenResourceTabs.scopeKey || mode;
-  if (isWebTabOpen) openedCanvasScopes.current.add(canvasScope);
 
   // Active session lookup
   const activeSession =
@@ -257,9 +226,6 @@ export const AppWorkspaceShell: React.FC<AppWorkspaceShellProps> = ({
 
   const boundTask = activeSession.taskId ? (tasks.find((task) => task.id === activeSession.taskId) ?? null) : null;
   const boundWorkspace = workspaces.find((w) => w.id === (boundTask?.metadata?.workspace_id || activeWorkspaceId));
-  const taskAttentionCount = attentionItems.filter(
-    (item) => item.worktreeId === boundWorkspace?.id || Boolean(activeSession.taskId && item.targetResource.includes(activeSession.taskId))
-  ).length;
 
   const { openTab, handleOpenTab, handleLaunchAgentTab } = useWorkspaceTabRouter({
     isWebTabOpen,
@@ -272,23 +238,32 @@ export const AppWorkspaceShell: React.FC<AppWorkspaceShellProps> = ({
     setIsResourcePickerOpen,
   });
 
-  // Global Keyboard Shortcuts (Cmd+K for Jump Palette, Cmd+Opt+K for Kanban)
+  // Global Keyboard Shortcuts (Cmd+K for Jump Palette, Cmd+Shift+K for Tasks)
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
-        if (e.altKey) {
+        if (e.shiftKey && !e.altKey) {
           e.preventDefault();
-          openTab('kanban', 'Fleet Kanban', 'orca://kanban');
-        } else {
+          openTab('tasks', 'Tasks', 'custos://resource/tasks');
+        } else if (!e.altKey) {
           e.preventDefault();
           setIsCommandPaletteOpen((prev) => !prev);
         }
+      } else if ((e.metaKey || e.ctrlKey) && e.altKey && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setIsInspectorOpen((prev) => !prev);
+      } else if ((e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'n') {
+        e.preventDefault();
+        onNewSession();
       } else if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'p') {
         e.preventDefault();
         setIsCommandPaletteOpen((prev) => !prev);
       } else if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'l') {
         e.preventDefault();
         onToggleExpandWebTab();
+      } else if (e.altKey && !e.metaKey && !e.ctrlKey && (e.code === 'KeyI' || e.key.toLowerCase() === 'i')) {
+        e.preventDefault();
+        setIsInspectorOpen((prev) => !prev);
       }
     };
     const onOpenPalette = () => {
@@ -320,7 +295,6 @@ export const AppWorkspaceShell: React.FC<AppWorkspaceShellProps> = ({
 
   const handleSelectSessionWithScreen = useCallback((id: string) => {
     onSelectSession(id);
-    updateActiveScreen({ activeSessionId: id });
     const targetSession = allSessions.find((s) => s.id === id) || sessions.find((s) => s.id === id);
     const title = targetSession?.title || 'Chat';
     const existingTab = screenResourceTabs.tabs.find((t) => (t.type === 'conversation' || t.type === 'chat') && t.sessionId === id);
@@ -334,22 +308,21 @@ export const AppWorkspaceShell: React.FC<AppWorkspaceShellProps> = ({
         openTab('conversation', title, `custos://chat/${id}`, undefined, activeWorkspaceId, 'primary', id);
       }
     }
-  }, [onSelectSession, updateActiveScreen, allSessions, sessions, screenResourceTabs, openTab, activeWorkspaceId]);
+  }, [onSelectSession, allSessions, sessions, screenResourceTabs, openTab, activeWorkspaceId]);
 
   const handleSelectTaskWithScreen = useCallback((id: string) => {
     onSelectTask(id);
-    updateActiveScreen({ selectedTaskId: id });
     const existing = screenResourceTabs.tabs.find((t) => t.type === 'tasks' || t.type === 'task');
     if (existing) {
+      screenResourceTabs.setTabs((prev) => prev.map((t) => (t.id === existing.id ? { ...t, taskId: id } : t)));
       screenResourceTabs.setActiveTabId(existing.id);
     } else {
       openTab('tasks', 'Tasks & Timeline', 'custos://resource/tasks', undefined, activeWorkspaceId);
     }
-  }, [onSelectTask, updateActiveScreen, screenResourceTabs, openTab, activeWorkspaceId]);
+  }, [onSelectTask, screenResourceTabs, openTab, activeWorkspaceId]);
 
   const handleChangeSidebarViewWithScreen = useCallback((view: 'chats' | 'tasks') => {
     onChangeSidebarView(view);
-    updateActiveScreen({ sidebarView: view });
     if (view === 'tasks') {
       const existing = screenResourceTabs.tabs.find((t) => t.type === 'tasks' || t.type === 'task');
       if (existing) {
@@ -363,7 +336,7 @@ export const AppWorkspaceShell: React.FC<AppWorkspaceShellProps> = ({
         screenResourceTabs.setActiveTabId(existing.id);
       }
     }
-  }, [onChangeSidebarView, updateActiveScreen, screenResourceTabs, openTab, activeWorkspaceId]);
+  }, [onChangeSidebarView, screenResourceTabs, openTab, activeWorkspaceId]);
 
   const handleNewSession = useCallback(() => {
     onNewSession();
@@ -386,27 +359,55 @@ export const AppWorkspaceShell: React.FC<AppWorkspaceShellProps> = ({
   });
   const inspectedTab = screenResourceTabs.tabs.find(tab => tab.id === screenResourceTabs.activeTabId);
   const inspectedWorkspace = isWebTabOpen && inspectedTab?.workspaceId ? workspaces.find(workspace => workspace.id === inspectedTab.workspaceId) : activeWorkspace;
-  const inspectedSession = isWebTabOpen && inspectedTab?.sessionId ? allSessions.find(session => session.id === inspectedTab.sessionId) : activeSession;
-  const inspectedTask = isWebTabOpen && inspectedTab?.taskId ? tasks.find(task => task.id === inspectedTab.taskId) : tasks.find(task => task.id === selectedTaskId) || boundTask;
+  const inspectedSession = isWebTabOpen
+    ? inspectedTab?.sessionId
+      ? allSessions.find(session => session.id === inspectedTab.sessionId)
+      : inspectedTab && ['conversation', 'chat'].includes(inspectedTab.type || inspectedTab.id) ? activeSession : undefined
+    : activeSession;
+  const inspectedTask = isWebTabOpen
+    ? inspectedTab?.taskId
+      ? tasks.find(task => task.id === inspectedTab.taskId) || null
+      : inspectedTab && ['tasks', 'task'].includes(inspectedTab.type || inspectedTab.id)
+        ? tasks.find(task => task.id === selectedTaskId) || boundTask
+        : null
+    : tasks.find(task => task.id === selectedTaskId) || boundTask;
+
+  const { selectRun } = useDownSidebar();
+  const lastAutoRunKeyRef = useRef<string | null>(null);
+  useEffect(() => {
+    const latestRunMsg = [...(activeSession.messages || [])].reverse().find((m) => Boolean(m.runId));
+    if (!latestRunMsg?.runId) return;
+    const key = `${activeSession.id}:${latestRunMsg.runId}:${latestRunMsg.runStatus || ''}`;
+    if (lastAutoRunKeyRef.current === key) return;
+    lastAutoRunKeyRef.current = key;
+    const raw = (latestRunMsg.runStatus || '').toLowerCase();
+    const mappedStatus = ['completed', 'succeeded', 'success'].includes(raw)
+      ? 'success'
+      : ['failed', 'error', 'cancelled', 'canceled', 'interrupted'].includes(raw)
+        ? 'error'
+        : 'running';
+    selectRun({
+      runId: latestRunMsg.runId,
+      sessionId: activeSession.sessionId || activeSession.id,
+      taskId: activeSession.taskId,
+      status: mappedStatus,
+    });
+  }, [activeSession.id, activeSession.sessionId, activeSession.taskId, activeSession.messages, selectRun]);
 
   const sidebarTools: SidebarTool[] = [];
 
   return (
     <div className="custos-workspace flex flex-col h-full w-full font-sans overflow-hidden select-none" data-workbench={mode}>
-      {/* ── 1. SUPERVISORY ATTENTION STRIP (OrCa Attention + SADE Authority Gate) ── */}
-      <AttentionBanner
-        items={attentionItems}
-        onDismiss={(id) => setAttentionItems((prev) => prev.filter((i) => i.id !== id))}
-      />
       {savedWorkError && (
-        <div role="alert" className="flex items-center justify-between gap-3 border-b border-rose-500/30 bg-rose-500/10 px-4 py-2 text-xs text-rose-300">
+        <div role="alert" className="flex items-center justify-between gap-3 border-b border-task-failed/30 bg-task-failed/10 px-4 py-2 text-xs text-task-failed">
           <span>{savedWorkError}</span>
-          <button type="button" onClick={retrySavedWork} className="shrink-0 rounded border border-rose-500/30 px-2 py-1 hover:bg-rose-500/10">Retry</button>
+          <button type="button" onClick={retrySavedWork} className="shrink-0 rounded border border-task-failed/30 px-2 py-1 hover:bg-task-failed/10">Retry</button>
         </div>
       )}
 
       {/* ── 2. ADAPTIVE WORKSPACE BODY ── */}
-      <div className="flex-1 flex overflow-hidden min-h-0 relative">
+      <div className="flex-1 flex flex-col overflow-hidden min-h-0 relative">
+        <div className="flex-1 flex overflow-hidden min-h-0 relative">
         {/* Shared Sidebar */}
         <WorkspaceSidebar
           activeWorkbench={mode}
@@ -423,7 +424,6 @@ export const AppWorkspaceShell: React.FC<AppWorkspaceShellProps> = ({
           onSelectTask={handleSelectTaskWithScreen}
           onClearTask={() => {
             onClearTask();
-            updateActiveScreen({ selectedTaskId: null });
           }}
           listMode={sidebarView}
           onChangeListMode={handleChangeSidebarViewWithScreen}
@@ -547,13 +547,19 @@ export const AppWorkspaceShell: React.FC<AppWorkspaceShellProps> = ({
         <RightSidebar
           isOpen={isInspectorOpen}
           onClose={() => setIsInspectorOpen(false)}
-          activeWorkspace={activeWorkspace || inspectedWorkspace}
+          activeWorkspace={inspectedWorkspace || activeWorkspace}
           activeSession={inspectedSession}
           activeTask={inspectedTask}
           activeTab={inspectedTab}
+          allTabs={screenResourceTabs.tabs}
+          workspaces={workspaces}
+          onSelectWorkspace={setActiveWorkspaceId}
+          sessions={allSessions}
+          tasks={tasks}
           onOpenTab={handleOpenTab}
           mode={mode}
         />
+        </div>
       </div>
 
       {/* ── 5. MODALS & POPUPS ── */}

@@ -133,7 +133,7 @@ export const ArtifactInspector: React.FC<ArtifactInspectorProps> = ({
   return (
     <div className="flex flex-col h-full bg-[var(--color-canvas)] text-[var(--color-editor-fg)] overflow-hidden select-none font-sans relative">
       {/* 48px Standard Pane Header */}
-      <header className="wb-pane-toolbar flex h-12 shrink-0 items-center justify-between border-b border-[var(--color-border-muted)] bg-[var(--color-surface-1)] px-5 z-10">
+      <header className="wb-pane-toolbar justify-between z-10">
         <div className="flex items-center gap-3 min-w-0">
           <FileCode2 className="w-4 h-4 workbench-accent shrink-0" />
           <span className="truncate text-xs font-semibold text-[var(--color-editor-fg)]">
@@ -171,7 +171,7 @@ export const ArtifactInspector: React.FC<ArtifactInspectorProps> = ({
                 onClick={() => setDiffMode(!diffMode)}
                 className={`flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-medium border transition ${
                   diffMode
-                    ? 'bg-purple-500/10 text-purple-400 border-purple-500/30'
+                    ? 'bg-research/10 text-research border-research/30'
                     : 'bg-[var(--color-surface-2)] text-[var(--color-fg-muted)] border-[var(--color-border-muted)] hover:text-[var(--color-editor-fg)]'
                 }`}
                 title="Toggle Diff comparison mode"
@@ -213,7 +213,7 @@ export const ArtifactInspector: React.FC<ArtifactInspectorProps> = ({
                   const prompt = `Reproduce artifact \`${data.filename}\` (${currentVersion.label}).${envNote} Re-run its recorded generating code below in this workspace, then compare the newly generated output with current \`${data.filename}\` and report whether they match:\n\n\`\`\`${data.language || 'python'}\n${activeCode}\n\`\`\``;
                   onAskAgent(prompt);
                 }}
-                className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-medium bg-purple-600 hover:bg-purple-500 text-white transition shadow-xs cursor-pointer"
+                className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-medium bg-research hover:bg-research text-fg-editor transition shadow-xs cursor-pointer"
                 title="Draft reproduction prompt into chat composer (reviewed by user before execution)"
               >
                 <RotateCcw size={12} />
@@ -226,7 +226,7 @@ export const ArtifactInspector: React.FC<ArtifactInspectorProps> = ({
                   const snippet = `Context Artifact [${data.title || data.filename} (${currentVersion.label})]:\n\`\`\`${data.language || 'text'}\n${activeCode}\n\`\`\``;
                   onAskAgent(snippet);
                 }}
-                className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-medium bg-emerald-600 hover:bg-emerald-500 text-white transition shadow-sm cursor-pointer"
+                className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-medium bg-task-active hover:opacity-90 text-on-accent transition shadow-sm cursor-pointer"
                 title="Insert artifact code into chat input"
               >
                 <Send size={12} />
@@ -240,7 +240,7 @@ export const ArtifactInspector: React.FC<ArtifactInspectorProps> = ({
             className="p-1.5 rounded-lg text-[var(--color-fg-muted)] hover:text-[var(--color-editor-fg)] hover:bg-[var(--color-surface-2)] transition"
             title="Copy Code"
           >
-            {copied ? <Check size={14} className="text-emerald-500" /> : <Copy size={14} />}
+            {copied ? <Check size={14} className="text-task-active" /> : <Copy size={14} />}
           </button>
           <button
             onClick={handleDownload}
@@ -265,7 +265,7 @@ export const ArtifactInspector: React.FC<ArtifactInspectorProps> = ({
           {onClose && (
             <button
               onClick={onClose}
-              className="p-1.5 rounded-lg text-[var(--color-fg-muted)] hover:text-rose-500 hover:bg-[var(--color-surface-2)] transition"
+              className="p-1.5 rounded-lg text-[var(--color-fg-muted)] hover:text-task-failed hover:bg-[var(--color-surface-2)] transition"
               title="Close Inspector"
             >
               <X size={14} />
@@ -296,10 +296,10 @@ export const ArtifactInspector: React.FC<ArtifactInspectorProps> = ({
             >
               <Icon size={13} className={isActive ? 'workbench-accent' : 'text-[var(--color-fg-subtle)] group-hover:text-[var(--color-editor-fg)]'} />
               <span>{tab}</span>
-              {tab === 'Review' && (
+              {tab === 'Review' && reviewStatus !== undefined && (
                 <span
                   className={`w-1.5 h-1.5 rounded-full ml-1 ${
-                    isPassed ? 'bg-emerald-500' : 'bg-rose-500'
+                    isPassed ? 'bg-task-active' : 'bg-task-failed'
                   }`}
                 />
               )}
@@ -319,7 +319,7 @@ export const ArtifactInspector: React.FC<ArtifactInspectorProps> = ({
           {file && <button type="button" className="canvas-open-button" onClick={() => setPreview(value => !value)}>{preview ? 'Show recorded content' : 'Preview current workspace file'}</button>}
           {detail?.content_version !== versionNumber && <span className="text-fg-muted">Archived bytes for this version are unavailable. Current workspace bytes are shown separately.</span>}
         </div>
-        {annotationError && <p role="alert" className="text-xs text-rose-500 mb-3">{annotationError}</p>}
+        {annotationError && <p role="alert" className="text-xs text-task-failed mb-3">{annotationError}</p>}
         {preview && file ? <div className="h-[500px] min-h-80 relative border border-border-default rounded overflow-hidden">
           {image && !file.truncated && detail?.content_version === versionNumber && onSaveAnnotation
             ? <FigureAnnotator key={`${data.filename}:${versionNumber}`} imageUrl={`data:image/${data.filename.split('.').pop() === 'jpg' ? 'jpeg' : data.filename.split('.').pop()};base64,${file.content}`} artifactPath={data.filename} artifactVersion={versionNumber} initialAnnotations={annotations} onSaveAnnotation={saveAnnotation}
@@ -350,8 +350,8 @@ export const ArtifactInspector: React.FC<ArtifactInspectorProps> = ({
                     Comparing {currentVersion.label} with {data.versions[compareIdx]?.label ?? 'v1'}
                   </span>
                   <div className="flex items-center gap-3">
-                    <span className="text-emerald-500 font-medium">+ Additions</span>
-                    <span className="text-rose-500 font-medium">- Deletions</span>
+                    <span className="text-task-active font-medium">+ Additions</span>
+                    <span className="text-task-failed font-medium">- Deletions</span>
                   </div>
                 </div>
                 <div className="space-y-0.5">
@@ -360,9 +360,9 @@ export const ArtifactInspector: React.FC<ArtifactInspectorProps> = ({
                       key={idx}
                       className={`px-2 py-0.5 rounded flex items-start gap-3 ${
                         line.type === 'added'
-                          ? 'bg-emerald-500/10 text-emerald-500 font-medium'
+                          ? 'bg-task-active/10 text-task-active font-medium'
                           : line.type === 'removed'
-                          ? 'bg-rose-500/10 text-rose-500 line-through opacity-80'
+                          ? 'bg-task-failed/10 text-task-failed line-through opacity-80'
                           : 'text-[var(--color-fg-muted)]'
                       }`}
                     >
@@ -402,11 +402,12 @@ export const ArtifactInspector: React.FC<ArtifactInspectorProps> = ({
         {/* TAB 3: MESSAGES */}
         {activeTab === 'Messages' && (
           <div className="space-y-3 max-w-3xl mx-auto">
-            {(data.messages ?? [
-              'Agent generated initial analysis script based on literature findings.',
-              'User requested optimization of hyperparameter scan rate.',
-              'Agent refined code and recorded provenance v2 with lockfile.',
-            ]).map((msg, i) => {
+            {(data.messages ?? []).length === 0 ? (
+              <div className="p-4 rounded-xl border border-[var(--color-border-muted)] bg-[var(--color-surface-0)] text-xs text-[var(--color-fg-muted)]">
+                No conversation messages recorded for this artifact.
+              </div>
+            ) : (
+              (data.messages ?? []).map((msg, i) => {
               const isUser = msg.startsWith('User:');
               const text = msg.replace(/^(User|Assistant):\s*/, '');
               
@@ -432,7 +433,7 @@ export const ArtifactInspector: React.FC<ArtifactInspectorProps> = ({
                   </div>
                 </div>
               );
-            })}
+            }))}
           </div>
         )}
 

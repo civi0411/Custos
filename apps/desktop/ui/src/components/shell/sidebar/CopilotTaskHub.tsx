@@ -14,6 +14,7 @@ export interface CopilotTaskHubProps {
   onSelectTask?: (id: string) => void;
   onRequestCreateTask?: () => void;
   filterActiveOnly: boolean;
+  filterQuery?: string;
   formatRelativeTime: (iso?: string) => string;
 }
 
@@ -23,35 +24,44 @@ export const CopilotTaskHub: React.FC<CopilotTaskHubProps> = ({
   onSelectTask,
   onRequestCreateTask,
   filterActiveOnly,
+  filterQuery = '',
   formatRelativeTime,
 }) => {
   const groupedTasks: CopilotGroupedTasks = React.useMemo(() => {
-    const needsApproval = tasks.filter(
+    const q = filterQuery.trim().toLowerCase();
+    const filtered = q
+      ? tasks.filter(
+          (t) =>
+            (t.title || '').toLowerCase().includes(q) ||
+            (t.contract?.description || '').toLowerCase().includes(q)
+        )
+      : tasks;
+    const needsApproval = filtered.filter(
       (t) =>
         t.status === 'Blocked' ||
         String(t.status).toLowerCase() === 'blocked' ||
         t.metadata?.approval_required === 'true'
     );
-    const inProgress = tasks.filter(
+    const inProgress = filtered.filter(
       (t) =>
         (t.status === 'running' || t.status === 'Active' || String(t.status).toLowerCase() === 'running') &&
         !needsApproval.some((na) => na.id === t.id)
     );
-    const standbyCompleted = tasks.filter(
+    const standbyCompleted = filtered.filter(
       (t) =>
         !needsApproval.some((na) => na.id === t.id) &&
         !inProgress.some((ip) => ip.id === t.id)
     );
     return { needsApproval, inProgress, standbyCompleted };
-  }, [tasks]);
+  }, [tasks, filterQuery]);
 
   if (tasks.length === 0) {
     return (
-      <div className="p-4 text-center space-y-3 border border-dashed border-white/10 rounded-xl my-4">
-        <Bot className="size-7 text-white/40 mx-auto" />
+      <div className="p-4 text-center space-y-3 border border-dashed border-border-subtle rounded-xl my-4">
+        <Bot className="size-7 text-fg-subtle mx-auto" />
         <div className="space-y-1">
-          <div className="text-white/80 font-medium text-xs">No active tasks or operations</div>
-          <div className="text-white/40 text-[11px] leading-relaxed">
+          <div className="text-fg-editor font-medium text-xs">No active tasks or operations</div>
+          <div className="text-fg-subtle text-[11px] leading-relaxed">
             Create an autonomous task or copilot mission to supervise.
           </div>
         </div>
@@ -59,7 +69,7 @@ export const CopilotTaskHub: React.FC<CopilotTaskHubProps> = ({
           <button
             type="button"
             onClick={onRequestCreateTask}
-            className="px-3 py-1.5 bg-white/[0.06] hover:bg-white/[0.1] text-white/90 border border-white/10 text-xs rounded-lg transition font-medium cursor-pointer flex items-center gap-1.5 mx-auto"
+            className="px-3 py-1.5 bg-surface-2 hover:bg-surface-3 text-fg-editor border border-border-subtle text-xs rounded-lg transition font-medium cursor-pointer flex items-center gap-1.5 mx-auto"
           >
             <Plus className="size-3.5" />
             <span>New Task</span>
@@ -74,8 +84,8 @@ export const CopilotTaskHub: React.FC<CopilotTaskHubProps> = ({
       {/* Needs Review Section */}
       {groupedTasks.needsApproval.length > 0 && (
         <div className="space-y-1.5">
-          <div className="flex items-center gap-1.5 px-1 text-[11px] font-semibold text-amber-300">
-            <span className="size-2 rounded-full bg-amber-400 animate-pulse" />
+          <div className="flex items-center gap-1.5 px-1 text-[11px] font-semibold text-task-blocked">
+            <span className="size-2 rounded-full bg-task-blocked animate-pulse" />
             <span>Needs Review ({groupedTasks.needsApproval.length})</span>
           </div>
           <div className="space-y-1.5">
@@ -87,20 +97,20 @@ export const CopilotTaskHub: React.FC<CopilotTaskHubProps> = ({
                   onClick={() => onSelectTask?.(task.id)}
                   className={`p-2.5 rounded-xl border transition cursor-pointer space-y-1.5 ${
                     isSelected
-                      ? 'bg-amber-500/15 border-amber-500/50 text-white shadow-xs'
-                      : 'bg-amber-500/5 hover:bg-amber-500/10 border-amber-500/25 text-white/90'
+                      ? 'bg-task-blocked/15 border-task-blocked/50 text-task-blocked shadow-xs'
+                      : 'bg-task-blocked/5 hover:bg-task-blocked/10 border-task-blocked/25 text-fg-editor'
                   }`}
                 >
                   <div className="flex items-center justify-between gap-1 text-[10px]">
-                    <span className="font-mono px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300 font-semibold uppercase tracking-wider text-[9px]">
+                    <span className="font-mono px-1.5 py-0.5 rounded bg-task-blocked/20 text-task-blocked font-semibold uppercase tracking-wider text-[9px]">
                       {task.contract?.pack_id || 'approval'}
                     </span>
-                    <span className="text-amber-400 font-mono text-[9px]">Action Needed</span>
+                    <span className="text-task-blocked font-mono text-[9px]">Action Needed</span>
                   </div>
                   <div className="text-xs font-medium line-clamp-2">{task.title || task.id}</div>
-                  <div className="flex items-center justify-between text-[10px] text-white/40 pt-1 border-t border-white/6 font-mono">
+                  <div className="flex items-center justify-between text-[10px] text-fg-subtle pt-1 border-t border-border-subtle font-mono">
                     <span>{task.id.slice(0, 8)}</span>
-                    <span className="text-amber-300 font-sans font-medium hover:underline">Review ➔</span>
+                    <span className="text-task-blocked font-sans font-medium hover:underline">Review ➔</span>
                   </div>
                 </div>
               );
@@ -112,8 +122,8 @@ export const CopilotTaskHub: React.FC<CopilotTaskHubProps> = ({
       {/* In Progress Section */}
       {groupedTasks.inProgress.length > 0 && (
         <div className="space-y-1.5">
-          <div className="flex items-center gap-1.5 px-1 text-[11px] font-semibold text-emerald-300">
-            <span className="size-2 rounded-full bg-emerald-400 animate-pulse" />
+          <div className="flex items-center gap-1.5 px-1 text-[11px] font-semibold text-task-active">
+            <span className="size-2 rounded-full bg-task-active animate-pulse" />
             <span>In Progress ({groupedTasks.inProgress.length})</span>
           </div>
           <div className="space-y-1.5">
@@ -125,21 +135,21 @@ export const CopilotTaskHub: React.FC<CopilotTaskHubProps> = ({
                   onClick={() => onSelectTask?.(task.id)}
                   className={`p-2.5 rounded-xl border transition cursor-pointer space-y-1.5 ${
                     isSelected
-                      ? 'bg-white/[0.08] border-emerald-500/40 text-white shadow-xs'
-                      : 'bg-white/[0.02] hover:bg-white/[0.05] border-white/8 text-white/80'
+                      ? 'bg-surface-3 border-task-active/40 text-fg-editor shadow-xs'
+                      : 'bg-surface-1 hover:bg-surface-2 border-border-subtle text-fg-editor'
                   }`}
                 >
                   <div className="flex items-center justify-between gap-1 text-[10px]">
-                    <span className="font-mono px-1.5 py-0.5 rounded bg-white/8 text-white/60 text-[9px]">
+                    <span className="font-mono px-1.5 py-0.5 rounded bg-surface-2 text-fg-muted text-[9px]">
                       {task.contract?.pack_id || 'task'}
                     </span>
-                    <span className="flex items-center gap-1 text-emerald-400 text-[10px] font-mono">
-                      <span className="size-1.5 rounded-full bg-emerald-400 animate-pulse" />
+                    <span className="flex items-center gap-1 text-task-active text-[10px] font-mono">
+                      <span className="size-1.5 rounded-full bg-task-active animate-pulse" />
                       {String(task.status).toLowerCase()}
                     </span>
                   </div>
-                  <div className="text-xs font-medium line-clamp-2 text-white/95">{task.title || task.id}</div>
-                  <div className="flex items-center justify-between text-[10px] text-white/40 pt-0.5 font-mono">
+                  <div className="text-xs font-medium line-clamp-2 text-fg-editor">{task.title || task.id}</div>
+                  <div className="flex items-center justify-between text-[10px] text-fg-subtle pt-0.5 font-mono">
                     <span>{task.id.slice(0, 8)}</span>
                     <span>{formatRelativeTime(task.updated_at || task.created_at)}</span>
                   </div>
@@ -153,8 +163,8 @@ export const CopilotTaskHub: React.FC<CopilotTaskHubProps> = ({
       {/* Completed & Standby Section */}
       {groupedTasks.standbyCompleted.length > 0 && !filterActiveOnly && (
         <div className="space-y-1.5">
-          <div className="flex items-center gap-1.5 px-1 text-[11px] font-semibold text-white/50">
-            <CheckSquare className="size-3 text-white/40" />
+          <div className="flex items-center gap-1.5 px-1 text-[11px] font-semibold text-fg-muted">
+            <CheckSquare className="size-3 text-fg-subtle" />
             <span>Completed & Standby ({groupedTasks.standbyCompleted.length})</span>
           </div>
           <div className="space-y-1">
@@ -169,17 +179,17 @@ export const CopilotTaskHub: React.FC<CopilotTaskHubProps> = ({
                   onClick={() => onSelectTask?.(task.id)}
                   className={`px-2.5 py-1.5 rounded-lg border transition cursor-pointer flex items-center justify-between text-xs ${
                     isSelected
-                      ? 'bg-white/10 border-white/20 text-white'
-                      : 'hover:bg-white/[0.03] border-transparent text-white/60'
+                      ? 'bg-surface-2 border-border-subtle text-fg-editor'
+                      : 'hover:bg-surface-2/40 border-transparent text-fg-muted'
                   }`}
                 >
                   <div className="flex items-center gap-2 min-w-0 mr-2">
                     <span
-                      className={`size-1.5 rounded-full shrink-0 ${isDone ? 'bg-white/40' : 'bg-rose-400/60'}`}
+                      className={`size-1.5 rounded-full shrink-0 ${isDone ? 'bg-task-active' : 'bg-task-failed/60'}`}
                     />
                     <span className="truncate">{task.title || task.id}</span>
                   </div>
-                  <span className="text-[10px] text-white/30 font-mono shrink-0">
+                  <span className="text-[10px] text-fg-subtle font-mono shrink-0">
                     {formatRelativeTime(task.updated_at || task.created_at)}
                   </span>
                 </div>

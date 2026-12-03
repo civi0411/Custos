@@ -2,15 +2,23 @@ import React from 'react';
 import { FolderGit2, FolderOpen, FolderTree, Terminal, FileCode } from 'lucide-react';
 import type { WorkspaceDiffEntry } from '@/types/domain';
 import type { OrcaTabId } from '@/components/workbenches/OrcaTabbedContainer';
+import { contextMenuService } from '@/components/common/context-menu/ContextMenuService';
 import { getFileIcon } from './types';
 
 export interface EmptyCanvasViewProps {
   type: 'no-workspace' | 'no-file-selected';
   onOpenFolderDirect?: () => void;
   onOpenExplorer?: () => void;
-  onOpenTab?: (id: OrcaTabId, customUrl?: string, customTitle?: string) => void;
+  onOpenTab?: (
+    id: OrcaTabId,
+    customUrl?: string,
+    customTitle?: string,
+    pane?: 'primary' | 'split',
+    workspaceId?: string
+  ) => void;
   changedFileList?: WorkspaceDiffEntry[];
   onSelectPath?: (path: string) => void;
+  workspaceId?: string;
 }
 
 export const EmptyCanvasView: React.FC<EmptyCanvasViewProps> = ({
@@ -20,12 +28,13 @@ export const EmptyCanvasView: React.FC<EmptyCanvasViewProps> = ({
   onOpenTab,
   changedFileList = [],
   onSelectPath,
+  workspaceId,
 }) => {
   if (type === 'no-workspace') {
     return (
       <div className="flex-1 flex items-center justify-center p-6 bg-[var(--color-canvas)]">
         <div className="max-w-md w-full rounded-2xl border border-[var(--color-border-subtle)] bg-[var(--color-surface-1)] p-6 text-center space-y-4 shadow-xl">
-          <div className="w-12 h-12 rounded-xl bg-white/[0.04] border border-white/10 text-white/70 flex items-center justify-center mx-auto">
+          <div className="w-12 h-12 rounded-xl bg-surface-2 border border-border-subtle text-fg-muted flex items-center justify-center mx-auto">
             <FolderGit2 className="w-6 h-6" />
           </div>
           <div className="space-y-1">
@@ -36,9 +45,9 @@ export const EmptyCanvasView: React.FC<EmptyCanvasViewProps> = ({
           </div>
           <button
             onClick={onOpenFolderDirect}
-            className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-white text-black font-semibold text-xs hover:bg-white/90 shadow-sm transition"
+            className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-workbench-accent text-on-accent font-semibold text-xs hover:bg-task-active shadow-sm transition"
           >
-            <FolderOpen className="w-4 h-4 text-black" />
+            <FolderOpen className="w-4 h-4 text-on-accent" />
             <span>Open Project Folder</span>
           </button>
         </div>
@@ -48,7 +57,7 @@ export const EmptyCanvasView: React.FC<EmptyCanvasViewProps> = ({
 
   return (
     <div className="flex-1 flex flex-col items-center justify-center p-8 text-center text-xs text-[var(--color-fg-subtle)] space-y-4">
-      <div className="w-12 h-12 rounded-xl bg-white/[0.04] border border-white/10 text-white/70 flex items-center justify-center mx-auto">
+      <div className="w-12 h-12 rounded-xl bg-surface-2 border border-border-subtle text-fg-muted flex items-center justify-center mx-auto">
         <FileCode className="w-6 h-6" />
       </div>
       <div className="space-y-1">
@@ -58,20 +67,22 @@ export const EmptyCanvasView: React.FC<EmptyCanvasViewProps> = ({
       </div>
 
       <div className="flex items-center gap-2 pt-2">
-        <button
-          type="button"
-          onClick={onOpenExplorer}
-          className="px-3 py-1.5 rounded-lg bg-[var(--color-surface-2)] hover:bg-[var(--color-surface-3)] text-[11px] font-medium text-[var(--color-editor-fg)] border border-[var(--color-border-subtle)] transition flex items-center gap-1.5"
-        >
-          <FolderTree className="w-3.5 h-3.5 text-white/60" />
-          <span>Open In-Canvas Navigator</span>
-        </button>
+        {onOpenExplorer && (
+          <button
+            type="button"
+            onClick={onOpenExplorer}
+            className="px-3 py-1.5 rounded-lg bg-[var(--color-surface-2)] hover:bg-[var(--color-surface-3)] text-[11px] font-medium text-[var(--color-editor-fg)] border border-[var(--color-border-subtle)] transition flex items-center gap-1.5"
+          >
+            <FolderTree className="w-3.5 h-3.5 text-fg-muted" />
+            <span>Open In-Canvas Navigator</span>
+          </button>
+        )}
         <button
           type="button"
           onClick={() => onOpenTab?.('terminal')}
           className="px-3 py-1.5 rounded-lg bg-[var(--color-surface-2)] hover:bg-[var(--color-surface-3)] text-[11px] font-medium text-[var(--color-editor-fg)] border border-[var(--color-border-subtle)] transition flex items-center gap-1.5"
         >
-          <Terminal className="w-3.5 h-3.5 text-white/60" />
+          <Terminal className="w-3.5 h-3.5 text-fg-muted" />
           <span>Open Terminal</span>
         </button>
       </div>
@@ -85,16 +96,59 @@ export const EmptyCanvasView: React.FC<EmptyCanvasViewProps> = ({
             {changedFileList.map((f) => (
               <div
                 key={f.path}
+                role="button"
+                tabIndex={0}
                 onClick={() => onSelectPath?.(f.path)}
+                onKeyDown={(event) => {
+                  if (event.key === 'Enter' || event.key === ' ') {
+                    event.preventDefault();
+                    onSelectPath?.(f.path);
+                  } else if (event.key === 'ContextMenu' || (event.shiftKey && event.key === 'F10')) {
+                    event.preventDefault();
+                    const rect = event.currentTarget.getBoundingClientRect();
+                    contextMenuService.open(rect.left, rect.bottom, [
+                      { id: 'open-file', label: 'Open File', execute: () => onSelectPath?.(f.path) },
+                      {
+                        id: 'open-split', label: 'Open in Split',
+                        execute: () => onOpenTab?.('files', `custos://diff?path=${encodeURIComponent(f.path)}`, f.path, 'split', workspaceId),
+                      },
+                      {
+                        id: 'copy-path', label: 'Copy Relative Path', separatorBefore: true,
+                        execute: async () => {
+                          if (!navigator.clipboard?.writeText) throw new Error('Clipboard access is unavailable');
+                          await navigator.clipboard.writeText(f.path);
+                        },
+                      },
+                    ], f, event.currentTarget);
+                  }
+                }}
+                onContextMenu={(event) => {
+                  event.preventDefault();
+                  event.stopPropagation();
+                  contextMenuService.open(event.clientX, event.clientY, [
+                    { id: 'open-file', label: 'Open File', execute: () => onSelectPath?.(f.path) },
+                    {
+                      id: 'open-split', label: 'Open in Split',
+                      execute: () => onOpenTab?.('files', `custos://diff?path=${encodeURIComponent(f.path)}`, f.path, 'split', workspaceId),
+                    },
+                    {
+                      id: 'copy-path', label: 'Copy Relative Path', separatorBefore: true,
+                      execute: async () => {
+                        if (!navigator.clipboard?.writeText) throw new Error('Clipboard access is unavailable');
+                        await navigator.clipboard.writeText(f.path);
+                      },
+                    },
+                  ], f, event.currentTarget);
+                }}
                 className="flex items-center justify-between px-2.5 py-1.5 rounded bg-[var(--color-surface-1)] hover:bg-[var(--color-surface-2)] cursor-pointer text-[11px] font-mono transition border border-[var(--color-border-subtle)]/50 group"
               >
                 <div className="flex items-center gap-1.5 truncate">
                   {getFileIcon(f.path)}
-                  <span className="text-[var(--color-editor-fg)] group-hover:text-white transition truncate">{f.path}</span>
+                  <span className="text-[var(--color-editor-fg)] group-hover:text-fg-editor transition truncate">{f.path}</span>
                 </div>
                 <div className="flex items-center gap-1 shrink-0 font-mono text-[10px]">
-                  {f.additions > 0 && <span className="text-white/80 font-medium">+{f.additions}</span>}
-                  {f.deletions > 0 && <span className="text-white/40 font-medium">-{f.deletions}</span>}
+                  {f.additions > 0 && <span className="text-fg-editor font-medium">+{f.additions}</span>}
+                  {f.deletions > 0 && <span className="text-fg-subtle font-medium">-{f.deletions}</span>}
                 </div>
               </div>
             ))}

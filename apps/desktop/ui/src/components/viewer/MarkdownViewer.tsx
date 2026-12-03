@@ -69,7 +69,7 @@ export const MarkdownViewer: React.FC<MarkdownViewerProps> = ({
           className="flex items-center gap-1 px-2 py-1 rounded text-xs text-[var(--color-fg-muted)] hover:text-[var(--color-editor-fg)] hover:bg-[var(--color-surface-2)] transition"
           title="Copy markdown content"
         >
-          {copied ? <Check className="h-3.5 w-3.5 text-emerald-400" /> : <Copy className="h-3.5 w-3.5" />}
+          {copied ? <Check className="h-3.5 w-3.5 text-task-active" /> : <Copy className="h-3.5 w-3.5" />}
           <span>{copied ? 'Copied' : 'Copy'}</span>
         </button>
       </div>}
@@ -118,7 +118,7 @@ export const MarkdownViewer: React.FC<MarkdownViewerProps> = ({
                 },
                 blockquote({ children }) {
                   return (
-                    <blockquote className="my-3 border-l-4 border-blue-500/60 bg-blue-500/5 px-4 py-2 text-xs italic text-[var(--color-fg-muted)] rounded-r-md">
+                    <blockquote className="my-3 border-l-4 border-task-done/60 bg-task-done/5 px-4 py-2 text-xs italic text-[var(--color-fg-muted)] rounded-r-md">
                       {children}
                     </blockquote>
                   );
@@ -150,7 +150,7 @@ export const MarkdownViewer: React.FC<MarkdownViewerProps> = ({
               readOnly={isReadOnly}
               onChange={(e) => onChangeText?.(e.target.value)}
               spellCheck={false}
-              className="flex-1 w-full resize-none bg-[var(--color-canvas)] p-5 font-mono text-xs leading-relaxed text-[var(--color-editor-fg)] focus:outline-none selection:bg-zinc-800"
+              className="flex-1 w-full resize-none bg-[var(--color-canvas)] p-5 font-mono text-xs leading-relaxed text-[var(--color-editor-fg)] focus:outline-none selection:bg-surface-2"
             />
           </div>
         )}

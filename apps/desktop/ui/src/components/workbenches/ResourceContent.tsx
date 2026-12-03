@@ -47,6 +47,9 @@ const LAZY_WORKBENCH_ROUTERS: Partial<
 };
 
 const TasksPane = React.lazy(() => import('@/components/tasks/TasksPane').then(module => ({ default: module.TasksPane })));
+const BotsWorkbenchPane = React.lazy(() => import('./bots/BotsWorkbenchPane').then(module => ({ default: module.BotsWorkbenchPane })));
+const NotesWorkbenchPane = React.lazy(() => import('./shared/NotesWorkbenchPane').then(module => ({ default: module.NotesWorkbenchPane })));
+const RemoteFleetWorkbenchPane = React.lazy(() => import('./shared/RemoteFleetWorkbenchPane').then(module => ({ default: module.RemoteFleetWorkbenchPane })));
 const BrowserWorkbenchPane = React.lazy(() => import('./shared/BrowserWorkbenchPane').then(module => ({ default: module.BrowserWorkbenchPane })));
 const MobileSimulatorWorkbenchPane = React.lazy(() => import('./shared/MobileSimulatorWorkbenchPane').then(module => ({ default: module.MobileSimulatorWorkbenchPane })));
 
@@ -168,15 +171,25 @@ export const ResourceContent: React.FC<OrcaTabbedContainerProps> = ({
   const renderTab = (tab: OrcaTab | undefined) => {
     if (!tab) return null;
     const tabType = getTabType(tab);
+    const tabSession = tab.sessionId
+      ? allSessions?.find((candidate) => candidate.id === tab.sessionId) || (session?.id === tab.sessionId ? session : null)
+      : session;
     const tabResource = resources.find((resource) => resource.id === tabType);
     const needsWorkspace = ['files', 'changes', 'terminal', 'agents'].includes(tabType);
-    const needsSession = ['conversation', 'chat', 'lab', 'experiments', 'runs', 'drafts'].includes(tabType);
+    const needsSession = ['lab', 'notebook', 'experiments', 'runs'].includes(tabType);
+    if (needsSession && tab.sessionId && !tabSession) {
+      return <WorkbenchEmptyState
+        title="Conversation unavailable"
+        description="This resource is bound to a conversation that is no longer available. Close it or explicitly rebind it to the current conversation."
+        action={session?.id ? <button type="button" className="canvas-open-button" onClick={() => resourceTabs.setTabs((previous) => previous.map((item) => item.id === tab.id ? { ...item, sessionId: session.id, taskId: session.taskId } : item))}>Rebind to current conversation</button> : undefined}
+      />;
+    }
     const scopeReason = needsWorkspace && !tab.workspaceId
       ? 'Select a workspace, then open this resource from its workbench.'
       : needsWorkspace && _workspaces?.length && !_workspaces.some(workspace => workspace.id === tab.workspaceId)
         ? 'This workspace is no longer registered. Close this tab and select an available workspace.'
-        : needsSession && !session?.id ? 'Select or create a conversation to open this resource.' : null;
-    if (scopeReason) return <WorkbenchEmptyState title={needsSession && !session?.id ? 'Start a conversation' : 'Choose a workspace'} description={scopeReason} action={needsSession && !session?.id && onNewConversation ? <button type="button" className="canvas-open-button" onClick={onNewConversation}><Plus size={13} />New conversation</button> : undefined} />;
+        : needsSession && !tabSession?.id ? 'Select or create a conversation to open this resource.' : null;
+    if (scopeReason) return <WorkbenchEmptyState title={needsSession && !tabSession?.id ? 'Start a conversation' : 'Choose a workspace'} description={scopeReason} action={needsSession && !tabSession?.id && onNewConversation ? <button type="button" className="canvas-open-button" onClick={onNewConversation}><Plus size={13} />New conversation</button> : undefined} />;
 
 
     if (tabType === 'tools') {
@@ -218,7 +231,7 @@ export const ResourceContent: React.FC<OrcaTabbedContainerProps> = ({
     const frameTabResource = (content: React.ReactNode) => (
       <div className="wb-resource-body flex h-full min-h-0 flex-col bg-[var(--color-canvas)]" data-resource-kind={tabType}>
         {tabResource?.reason && tabResource.status === 'degraded' && (
-          <div className="shrink-0 border-b border-amber-500/20 bg-amber-500/5 px-3 py-1.5 text-[10px] text-amber-600 dark:text-amber-300">
+          <div className="shrink-0 border-b border-task-blocked/20 bg-task-blocked/5 px-3 py-1.5 text-[10px] text-task-blocked dark:text-task-blocked">
             {tabResource.reason}
           </div>
         )}
@@ -278,7 +291,7 @@ export const ResourceContent: React.FC<OrcaTabbedContainerProps> = ({
               <div className="flex items-center gap-2">
                 <button
                   type="button"
-                  className="px-3 py-1 text-xs rounded bg-white/10 hover:bg-white/20 text-white transition cursor-pointer"
+                  className="px-3 py-1 text-xs rounded bg-surface-2 hover:bg-surface-2 text-fg-editor transition cursor-pointer"
                   onClick={() => {
                     resourceTabs.setTabs((prev) => {
                       const filtered = prev.filter((t) => t.id !== tab.id);
@@ -310,27 +323,61 @@ export const ResourceContent: React.FC<OrcaTabbedContainerProps> = ({
         );
       }
 
-      const tabSession = resolvedExplicit || session;
-      const tabBoundTask = tabSession?.taskId ? (tasks?.find((t) => t.id === tabSession.taskId) ?? null) : boundTask;
+      const conversationSession = resolvedExplicit || tabSession;
+      const tabBoundTask = conversationSession?.taskId ? (tasks?.find((t) => t.id === conversationSession.taskId) ?? null) : boundTask;
       return frameTabResource(
         <ConversationPane
-          session={tabSession || { id: '', title: 'No conversation selected', messages: [], diffCode: [] }}
+          session={conversationSession || { id: '', title: 'No conversation selected', messages: [], diffCode: [] }}
           boundTask={tabBoundTask}
           boundWorkspace={_workspaces?.find((w) => w.id === (tab.workspaceId || tabBoundTask?.metadata?.workspace_id || activeWorkspaceId)) || boundWorkspace}
           taskAttentionCount={taskAttentionCount}
           mode={(mode as ActiveWorkbench) || 'engineering'}
-          onSendMessage={(t) => (onSendMessage ? onSendMessage(t, tabSession?.id) : onAskAgent?.(t, tabSession?.id))}
+          onSendMessage={(t) => (onSendMessage ? onSendMessage(t, conversationSession?.id) : onAskAgent?.(t, conversationSession?.id))}
           onOpenTab={onOpenTab}
           onSelectTask={onSelectTask}
           onClearTask={onSelectTask ? () => onSelectTask(null) : undefined}
           onShowToast={onShowToast}
           isCompact={false}
+          isResourceActive={isResourceActive}
+        />
+      );
+    }
+
+    if (tabType === 'bots') {
+      return frameTabResource(<BotsWorkbenchPane key={tab.id} targetUrl={tab.url} onShowToast={onShowToast} onOpenTab={onOpenTab} />);
+    }
+
+    if (tabType === 'notes') {
+      const initialNoteId =
+        tab.url && tab.url.includes('?')
+          ? new URLSearchParams(tab.url.slice(tab.url.indexOf('?') + 1)).get('note') || undefined
+          : undefined;
+      return frameTabResource(
+        <NotesWorkbenchPane
+          key={tabSession?.id || 'unbound'}
+          sessionId={tabSession?.id}
+          initialNoteId={initialNoteId}
+          onShowToast={onShowToast}
+          onAskAgent={onAskAgent}
+        />
+      );
+    }
+
+    if (tabType === 'fleet') {
+      return frameTabResource(
+        <RemoteFleetWorkbenchPane
+          onShowToast={onShowToast}
+          supportedOperations={tabResource?.supportedOperations ?? []}
+          capabilityReason={tabResource?.reason}
         />
       );
     }
 
     // Tasks & Timeline Mapping
-    if (tabType === 'tasks' || tabType === 'task') {
+    if (tabType === 'tasks' || tabType === 'task' || tabType === 'kanban') {
+      if (!onCreateTask || !onAdvanceStatus || !onCompleteTask || !onCancelTask || !onRefreshTasks) {
+        return <WorkbenchEmptyState title="Task actions unavailable" description="This view is missing one or more daemon task commands. Reconnect the daemon and reopen Tasks." />;
+      }
       return frameTabResource(
         <TasksPane
           tasks={tasks || []}
@@ -340,11 +387,11 @@ export const ResourceContent: React.FC<OrcaTabbedContainerProps> = ({
           onSelectTask={(id) => onSelectTask?.(id)}
           onOpenSession={(sId) => onOpenSession?.(sId)}
           onNewSessionForTask={(tId) => onNewSessionForTask?.(tId)}
-          onCreateTask={onCreateTask || (async () => ({} as any))}
-          onAdvanceStatus={onAdvanceStatus || (async () => { })}
-          onCompleteTask={onCompleteTask || (async () => { })}
-          onCancelTask={onCancelTask || (async () => { })}
-          onRefreshTasks={onRefreshTasks || (async () => [])}
+          onCreateTask={onCreateTask}
+          onAdvanceStatus={onAdvanceStatus}
+          onCompleteTask={onCompleteTask}
+          onCancelTask={onCancelTask}
+          onRefreshTasks={onRefreshTasks}
         />
       );
     }
@@ -354,7 +401,7 @@ export const ResourceContent: React.FC<OrcaTabbedContainerProps> = ({
       tab,
       tabType,
       tabResource,
-      session,
+      session: tabSession,
       tasks,
       allSessions,
       workspaces: _workspaces,

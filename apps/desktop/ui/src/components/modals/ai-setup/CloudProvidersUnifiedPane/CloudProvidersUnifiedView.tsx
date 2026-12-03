@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { Key, ShieldCheck } from 'lucide-react';
 import { useAppContext } from '@/context/AppContext';
+import { daemonClient } from '@/api/daemon_client';
 import { ApiKeyProvidersSection } from './ApiKeyProvidersSection';
 import { OAuthProvidersSection } from './OAuthProvidersSection';
 
@@ -28,25 +29,31 @@ export const CloudProvidersUnifiedView: React.FC<CloudProvidersUnifiedPaneProps>
     }
   }, [initialSubTab]);
 
-  const apiKeyAccounts = connectedAccounts.filter((a) => a.authType !== 'oauth' && a.providerId !== 'lmstudio');
+  const apiKeyAccounts = connectedAccounts.filter(
+    (a) => a.authType !== 'oauth' && a.providerId !== 'lmstudio' && a.providerId !== 'local' && a.providerId !== 'ollama'
+  );
   const oauthAccounts = connectedAccounts.filter((a) => a.authType === 'oauth');
 
   const handleRefreshAccount = async (id: string) => {
     setRefreshingId(id);
     try {
+      const oauthAccount = oauthAccounts.find((a) => a.id === id);
+      if (oauthAccount && oauthAccount.providerId !== 'copilot') {
+        await daemonClient.refreshOAuthToken(id);
+      }
       await refreshModels();
       onShowToast?.('Account credentials refreshed.');
+    } catch (err: any) {
+      onShowToast?.(err?.message || 'Failed to refresh account credentials.');
     } finally {
       setRefreshingId(null);
     }
   };
 
   const handleDisconnect = async (id: string, name: string) => {
-    if (window.confirm(`Disconnect account "${name}"?`)) {
-      await handleDeleteAccount(id);
-      await refreshModels();
-      onShowToast?.(`Disconnected "${name}".`);
-    }
+    await handleDeleteAccount(id);
+    await refreshModels();
+    onShowToast?.(`Disconnected "${name}".`);
   };
 
   return (
@@ -79,7 +86,7 @@ export const CloudProvidersUnifiedView: React.FC<CloudProvidersUnifiedPaneProps>
                   : 'text-[var(--color-fg-muted)] hover:text-[var(--color-editor-fg)] hover:bg-[var(--color-surface-1)] border border-transparent'
               }`}
             >
-              <Key className={`size-3 ${subTab === 'api_keys' ? 'text-emerald-400' : 'text-[var(--color-fg-subtle)]'}`} />
+              <Key className={`size-3 ${subTab === 'api_keys' ? 'text-task-active' : 'text-[var(--color-fg-subtle)]'}`} />
               <span>Cloud API Keys</span>
               <span
                 className={`text-[10px] font-mono px-1.5 py-0.2 rounded-full ${
@@ -101,7 +108,7 @@ export const CloudProvidersUnifiedView: React.FC<CloudProvidersUnifiedPaneProps>
                   : 'text-[var(--color-fg-muted)] hover:text-[var(--color-editor-fg)] hover:bg-[var(--color-surface-1)] border border-transparent'
               }`}
             >
-              <ShieldCheck className={`size-3 ${subTab === 'oauth' ? 'text-sky-400' : 'text-[var(--color-fg-subtle)]'}`} />
+              <ShieldCheck className={`size-3 ${subTab === 'oauth' ? 'text-task-done' : 'text-[var(--color-fg-subtle)]'}`} />
               <span>OAuth Sign-In</span>
               <span
                 className={`text-[10px] font-mono px-1.5 py-0.2 rounded-full ${

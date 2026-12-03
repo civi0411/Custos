@@ -10,7 +10,7 @@ import {
   ChevronRight,
   ChevronDown,
 } from 'lucide-react';
-import type { WorkspaceDiffEntry, WorkspaceFileEntry } from '@/types/domain';
+import type { ExecutionWorkspace, WorkspaceDiffEntry, WorkspaceFileEntry } from '@/types/domain';
 import { type TreeNode, getFileIcon } from './types';
 
 export interface FileTreeNavigatorProps {
@@ -29,6 +29,9 @@ export interface FileTreeNavigatorProps {
   expandedDirs: Set<string>;
   toggleDir: (dirPath: string) => void;
   treeRoot: TreeNode;
+  workspaces: ExecutionWorkspace[];
+  selectedWorkspaceId: string;
+  onSelectWorkspace: (workspaceId: string) => void;
 }
 
 export const FileTreeNavigator: React.FC<FileTreeNavigatorProps> = ({
@@ -47,6 +50,9 @@ export const FileTreeNavigator: React.FC<FileTreeNavigatorProps> = ({
   expandedDirs,
   toggleDir,
   treeRoot,
+  workspaces,
+  selectedWorkspaceId,
+  onSelectWorkspace,
 }) => {
   const renderTree = (node: TreeNode, depth = 0): React.ReactNode => {
     const isExpanded = expandedDirs.has(node.path);
@@ -91,14 +97,14 @@ export const FileTreeNavigator: React.FC<FileTreeNavigatorProps> = ({
                 )}
               </span>
               {isExpanded ? (
-                <FolderOpen className="h-3.5 w-3.5 shrink-0 text-white/60" />
+                <FolderOpen className="h-3.5 w-3.5 shrink-0 text-fg-muted" />
               ) : (
-                <Folder className="h-3.5 w-3.5 shrink-0 text-white/40" />
+                <Folder className="h-3.5 w-3.5 shrink-0 text-fg-subtle" />
               )}
               <span className="truncate">{node.name}</span>
             </div>
             {folderChangeCount > 0 && (
-              <span className="text-[10px] font-mono font-medium text-white/60 mr-1">
+              <span className="text-[10px] font-mono font-medium text-fg-muted mr-1">
                 {folderChangeCount}
               </span>
             )}
@@ -119,17 +125,17 @@ export const FileTreeNavigator: React.FC<FileTreeNavigatorProps> = ({
 
     if (hasDiff) {
       if (hasDiff.status === 'added' || hasDiff.status === '??') {
-        nameColorClass = 'text-white font-medium';
+        nameColorClass = 'text-fg-editor font-medium';
         statusLetter = hasDiff.status === '??' ? 'U' : 'A';
-        statusColor = 'text-white/70';
+        statusColor = 'text-fg-muted';
       } else if (hasDiff.status === 'deleted') {
-        nameColorClass = 'text-white/40 line-through';
+        nameColorClass = 'text-fg-subtle line-through';
         statusLetter = 'D';
-        statusColor = 'text-white/40';
+        statusColor = 'text-fg-subtle';
       } else {
-        nameColorClass = 'text-white font-medium';
+        nameColorClass = 'text-fg-editor font-medium';
         statusLetter = 'M';
-        statusColor = 'text-white/70';
+        statusColor = 'text-fg-muted';
       }
     }
 
@@ -170,12 +176,12 @@ export const FileTreeNavigator: React.FC<FileTreeNavigatorProps> = ({
       {/* Explorer Header */}
       <div className="flex h-9 shrink-0 items-center justify-between border-b border-[var(--color-border-subtle)] px-2.5 bg-[var(--color-surface-1)]/50">
         <div className="flex items-center gap-1.5 truncate">
-          <FolderTree className="h-3.5 w-3.5 text-white/60 shrink-0" />
+          <FolderTree className="h-3.5 w-3.5 text-fg-muted shrink-0" />
           <span className="text-xs font-semibold text-[var(--color-editor-fg)] truncate">
             Files Navigator
           </span>
           {changedFilesMap.size > 0 && (
-            <span className="text-[10px] font-mono text-white/60 font-medium">
+            <span className="text-[10px] font-mono text-fg-muted font-medium">
               ({changedFilesMap.size})
             </span>
           )}
@@ -187,7 +193,7 @@ export const FileTreeNavigator: React.FC<FileTreeNavigatorProps> = ({
             onClick={() => setOnlyChanged((prev) => !prev)}
             className={`px-1.5 py-0.5 rounded text-[10px] font-medium transition flex items-center gap-1 ${
               onlyChanged
-                ? 'bg-white/10 text-white border border-white/15'
+                ? 'bg-surface-2 text-fg-editor border border-border-subtle'
                 : 'text-[var(--color-fg-muted)] hover:text-[var(--color-editor-fg)] hover:bg-[var(--color-surface-2)]'
             }`}
             title={onlyChanged ? 'Show all files' : 'Show only changed files'}
@@ -214,6 +220,25 @@ export const FileTreeNavigator: React.FC<FileTreeNavigatorProps> = ({
         </div>
       </div>
 
+      {workspaces.length > 1 && (
+        <div className="border-b border-[var(--color-border-subtle)] px-2 py-1.5">
+          <label htmlFor="files-workspace-select" className="sr-only">Files workspace</label>
+          <select
+            id="files-workspace-select"
+            aria-label="Files workspace"
+            value={selectedWorkspaceId}
+            onChange={(event) => onSelectWorkspace(event.target.value)}
+            className="w-full min-w-0 rounded border border-[var(--color-border-subtle)] bg-[var(--color-surface-1)] px-2 py-1.5 text-xs text-[var(--color-editor-fg)] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent"
+          >
+            {workspaces.map((workspace) => (
+              <option key={workspace.id} value={workspace.id}>
+                {workspace.name}{workspace.kind.type === 'git' ? ` · ${workspace.kind.branch}` : ''}
+              </option>
+            ))}
+          </select>
+        </div>
+      )}
+
       {/* Filter Box */}
       <div className="p-1.5 border-b border-[var(--color-border-subtle)]">
         <div className="relative">
@@ -223,7 +248,7 @@ export const FileTreeNavigator: React.FC<FileTreeNavigatorProps> = ({
             placeholder="Filter files..."
             value={filterQuery}
             onChange={(e) => setFilterQuery(e.target.value)}
-            className="w-full rounded border border-[var(--color-border-subtle)] bg-[var(--color-surface-1)] pl-6 pr-2 py-0.5 text-xs text-[var(--color-editor-fg)] focus:outline-none focus:border-white/20"
+            className="w-full rounded border border-[var(--color-border-subtle)] bg-[var(--color-surface-1)] pl-6 pr-2 py-0.5 text-xs text-[var(--color-editor-fg)] focus:outline-none focus:border-border-subtle"
           />
         </div>
       </div>

@@ -130,6 +130,7 @@ export type HeadlessJobStatus = 'pending' | 'running' | 'completed' | 'failed' |
 export type HeadlessTrigger =
   | { type: 'manual' }
   | { type: 'cron'; schedule: string }
+  | { type: 'interval'; interval_secs: number }
   | { type: 'webhook'; endpoint: string }
   | { type: 'on_commit'; branch: string }
   | { type: 'pipeline_step'; parent_task_id: string };

@@ -60,7 +60,7 @@ export const ModelSelectorDropdownFooter: React.FC<{
     <button
       type="button"
       onClick={onUnsetModel}
-      className="text-zinc-400 hover:text-amber-400 flex items-center gap-1 px-1.5 py-0.5 rounded hover:bg-surface-2 transition"
+      className="text-fg-muted hover:text-task-blocked flex items-center gap-1 px-1.5 py-0.5 rounded hover:bg-surface-2 transition"
     >
       <Ban size={11} />
       Unset Model
@@ -69,7 +69,7 @@ export const ModelSelectorDropdownFooter: React.FC<{
     <button
       type="button"
       onClick={onOpenLocalModels}
-      className="text-teal-400 hover:text-teal-300 flex items-center gap-1 px-2 py-0.5 rounded hover:bg-surface-2 transition text-xs font-medium"
+      className="text-accent hover:text-accent flex items-center gap-1 px-2 py-0.5 rounded hover:bg-surface-2 transition text-xs font-medium"
     >
       <Cpu size={11} />
       Local Models

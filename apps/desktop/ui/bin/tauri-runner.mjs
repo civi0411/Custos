@@ -4,11 +4,11 @@ import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const targetDir = path.resolve(__dirname, '../../../apps/desktop/native');
+const targetDir = path.resolve(__dirname, '../../native');
 
 let tauriJs = path.resolve(__dirname, '../node_modules/@tauri-apps/cli/tauri.js');
 if (!fs.existsSync(tauriJs)) {
-  tauriJs = path.resolve(__dirname, '../../cli/node_modules/@tauri-apps/cli/tauri.js');
+  tauriJs = path.resolve(__dirname, '../../../cli/node_modules/@tauri-apps/cli/tauri.js');
 }
 
 // Change working directory to the Tauri backend crate

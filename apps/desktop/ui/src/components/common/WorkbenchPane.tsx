@@ -15,9 +15,9 @@ export function WorkbenchPane({
 }: WorkbenchPaneProps) {
   return (
     <section className={`wb-pane ${className}`}>
-      {(title || toolbar) && (
+      {toolbar && (
         <header className="wb-pane-toolbar">
-          {title && <span className="wb-pane-title font-medium text-xs text-neutral-300">{title}</span>}
+          {title && <span className="wb-pane-title font-medium text-xs text-fg-muted">{title}</span>}
           {toolbar}
         </header>
       )}
@@ -34,7 +34,7 @@ export function WorkbenchPane({
         children
       )}
       {statusBar && (
-        <footer className="wb-pane-statusbar text-2xs text-neutral-500 border-t border-border-subtle px-3 py-1">
+        <footer className="wb-pane-statusbar text-2xs text-fg-subtle border-t border-border-subtle px-3 py-1">
           {statusBar}
         </footer>
       )}

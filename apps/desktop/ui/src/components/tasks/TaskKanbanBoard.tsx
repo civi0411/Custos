@@ -36,22 +36,22 @@ const COLUMNS: {
     bucket: 'running',
     title: 'In Progress',
     icon: PlayCircle,
-    colorClass: 'text-sky-400',
-    countBadgeClass: 'bg-sky-500/20 text-sky-400',
+    colorClass: 'text-task-done',
+    countBadgeClass: 'bg-task-done/20 text-task-done',
   },
   {
     bucket: 'attention',
     title: 'Needs Review',
     icon: AlertCircle,
-    colorClass: 'text-amber-400',
-    countBadgeClass: 'bg-amber-500/20 text-amber-400',
+    colorClass: 'text-task-blocked',
+    countBadgeClass: 'bg-task-blocked/20 text-task-blocked',
   },
   {
     bucket: 'done',
     title: 'Completed',
     icon: CheckCircle2,
-    colorClass: 'text-emerald-400',
-    countBadgeClass: 'bg-emerald-500/20 text-emerald-400',
+    colorClass: 'text-task-active',
+    countBadgeClass: 'bg-task-active/20 text-task-active',
   },
 ];
 

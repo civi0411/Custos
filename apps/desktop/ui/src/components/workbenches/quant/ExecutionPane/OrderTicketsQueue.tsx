@@ -2,6 +2,7 @@ import React from 'react';
 import { CheckCircle2 } from 'lucide-react';
 import { WorkbenchEmptyState } from '@/components/common/WorkbenchPane';
 import type { OrderTicketItem } from './types';
+import { contextMenuService } from '@/components/common/context-menu/ContextMenuService';
 
 export interface OrderTicketsQueueProps {
   orders: OrderTicketItem[];
@@ -25,20 +26,34 @@ export const OrderTicketsQueue: React.FC<OrderTicketsQueueProps> = ({
       {orders.length > 0 ? (
         <div className="divide-y divide-[var(--color-border-subtle)]">
           {orders.map((ord) => (
-            <div key={ord.id} className="p-3 flex items-center justify-between hover:bg-[var(--color-surface-2)]">
+            <div key={ord.id} tabIndex={0} aria-label={`Order ticket ${ord.id}`} className="p-3 flex items-center justify-between hover:bg-[var(--color-surface-2)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--color-border-focus)]" onKeyDown={event => {
+              if (event.key !== 'ContextMenu' && !(event.shiftKey && event.key === 'F10')) return;
+              event.preventDefault();
+              const rect = event.currentTarget.getBoundingClientRect();
+              contextMenuService.open(rect.left, rect.bottom, [{ id: 'copy-order-id', label: 'Copy Order Ticket ID', execute: async () => {
+                if (!navigator.clipboard?.writeText) throw new Error('Clipboard access is unavailable');
+                await navigator.clipboard.writeText(ord.id);
+              } }], ord, event.currentTarget);
+            }} onContextMenu={event => {
+              event.preventDefault(); event.stopPropagation();
+              contextMenuService.open(event.clientX, event.clientY, [{ id: 'copy-order-id', label: 'Copy Order Ticket ID', execute: async () => {
+                if (!navigator.clipboard?.writeText) throw new Error('Clipboard access is unavailable');
+                await navigator.clipboard.writeText(ord.id);
+              } }], ord, event.currentTarget);
+            }}>
               <div>
                 <div className="flex items-center gap-2">
                   <span className="text-xs font-mono font-semibold text-[var(--color-fg)]">{ord.id}</span>
-                  <span className="text-[10px] uppercase font-mono px-1.5 py-0.5 rounded bg-black/20 text-emerald-400">
+                  <span className="text-[10px] uppercase font-mono px-1.5 py-0.5 rounded bg-canvas-inset text-task-active">
                     {ord.direction} {ord.quantity} {ord.symbol}
                   </span>
                   <span
                     className={`text-[10px] font-mono uppercase px-1.5 py-0.5 rounded ${
                       ord.status === 'approved' || ord.status === 'filled'
-                        ? 'text-emerald-400 bg-emerald-500/10'
+                        ? 'text-task-active bg-task-active/10'
                         : ord.status === 'cancelled' || ord.status === 'rejected'
-                          ? 'text-rose-400 bg-rose-500/10'
-                          : 'text-amber-400 bg-amber-500/10'
+                          ? 'text-task-failed bg-task-failed/10'
+                          : 'text-task-blocked bg-task-blocked/10'
                     }`}
                   >
                     {ord.status}
@@ -56,7 +71,7 @@ export const OrderTicketsQueue: React.FC<OrderTicketsQueueProps> = ({
                   <button
                     type="button"
                     onClick={() => onApproveOrder(ord.id)}
-                    className="flex items-center gap-1 px-2.5 py-1 rounded bg-emerald-500 hover:bg-emerald-600 text-white text-xs font-semibold"
+                    className="flex items-center gap-1 px-2.5 py-1 rounded bg-task-active hover:opacity-90 text-on-accent text-xs font-semibold"
                   >
                     <CheckCircle2 size={12} />
                     <span>Approve Ticket</span>
@@ -77,7 +92,7 @@ export const OrderTicketsQueue: React.FC<OrderTicketsQueueProps> = ({
               <button
                 type="button"
                 onClick={onCreateOrder}
-                className="px-3 py-1.5 rounded-md bg-emerald-500 text-white text-xs font-semibold hover:bg-emerald-600"
+                className="px-3 py-1.5 rounded-md bg-task-active text-on-accent text-xs font-semibold hover:bg-task-active"
               >
                 Draft Order Ticket
               </button>

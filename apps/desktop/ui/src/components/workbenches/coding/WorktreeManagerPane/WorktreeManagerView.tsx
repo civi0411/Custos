@@ -63,8 +63,8 @@ export const WorktreeManagerView: React.FC<WorktreeManagerPaneProps> = ({
       const list = await daemonClient.listWorkspaces();
       const active = list.filter((w) => w.status !== 'archived');
       setWorkspaces(active);
-      if (active.length > 0 && !selectedWorkspaceId) {
-        setSelectedWorkspaceId(active[0].id);
+      if (active.length > 0) {
+        setSelectedWorkspaceId((prev) => prev || active[0].id);
       }
 
       // Pre-fetch dirty manifests
@@ -81,7 +81,7 @@ export const WorktreeManagerView: React.FC<WorktreeManagerPaneProps> = ({
     } finally {
       setLoading(false);
     }
-  }, [selectedWorkspaceId, onShowToast]);
+  }, [onShowToast]);
 
   useEffect(() => {
     loadWorkspaces();
@@ -263,12 +263,13 @@ export const WorktreeManagerView: React.FC<WorktreeManagerPaneProps> = ({
   };
 
   return (
-    <div className="flex h-full flex-col bg-[var(--color-canvas)] text-[var(--color-editor-fg)]">
+    <div className="flex h-full flex-col relative bg-[var(--color-canvas)] text-[var(--color-editor-fg)]">
       {integrationPreview && (
         <div
           role="dialog"
           aria-modal="true"
           aria-label="Review integration"
+          onKeyDown={(e) => { if (e.key === 'Escape') setIntegrationPreview(null); }}
           className="absolute inset-0 z-50 bg-canvas/95 p-6 flex flex-col gap-4 overflow-auto"
         >
           <h3 className="text-sm font-semibold">Review integration</h3>
@@ -310,9 +311,9 @@ export const WorktreeManagerView: React.FC<WorktreeManagerPaneProps> = ({
       {/* Header */}
       <div className="flex h-9 shrink-0 items-center justify-between border-b border-[var(--color-border-subtle)] px-3 bg-[var(--color-surface-1)]/50">
         <div className="flex items-center gap-2">
-          <GitBranch className="h-4 w-4 text-white/70 shrink-0" />
-          <span className="text-xs font-semibold text-white">Git Worktrees</span>
-          <span className="rounded bg-white/5 border border-white/10 px-1.5 py-0.5 text-[10px] font-mono text-white/60">
+          <GitBranch className="h-4 w-4 text-fg-muted shrink-0" />
+          <span className="text-xs font-semibold text-fg-editor">Git Worktrees</span>
+          <span className="rounded bg-surface-2/60 border border-border-subtle px-1.5 py-0.5 text-[10px] font-mono text-fg-muted">
             {workspaces.length} active
           </span>
         </div>
@@ -323,10 +324,10 @@ export const WorktreeManagerView: React.FC<WorktreeManagerPaneProps> = ({
               type="button"
               onClick={handleRunCandidateRace}
               disabled={racing}
-              className="flex items-center gap-1.5 rounded-md border border-amber-500/30 bg-amber-500/10 px-2.5 py-1 text-xs text-amber-200 hover:bg-amber-500/20 transition font-medium disabled:opacity-50"
+              className="flex items-center gap-1.5 rounded-md border border-task-blocked/30 bg-task-blocked/10 px-2.5 py-1 text-xs text-task-blocked hover:bg-task-blocked/20 transition font-medium disabled:opacity-50"
               title="Run multi-model candidate race with Test Oracle"
             >
-              {racing ? <Loader2 className="h-3 w-3 animate-spin" /> : <Trophy className="h-3 w-3 text-amber-400" />}
+              {racing ? <Loader2 className="h-3 w-3 animate-spin" /> : <Trophy className="h-3 w-3 text-task-blocked" />}
               <span>{racing ? 'Racing…' : 'Run Race'}</span>
             </button>
           )}
@@ -335,7 +336,7 @@ export const WorktreeManagerView: React.FC<WorktreeManagerPaneProps> = ({
             <button
               type="button"
               onClick={handleCompareAll}
-              className="flex items-center gap-1.5 rounded-md border border-white/15 bg-white/5 px-2.5 py-1 text-xs text-white/80 hover:bg-white/10 hover:text-white transition font-medium"
+              className="flex items-center gap-1.5 rounded-md border border-border-subtle bg-surface-2/60 px-2.5 py-1 text-xs text-fg-editor hover:bg-surface-2 hover:text-fg-editor transition font-medium"
               title="Compare candidates side-by-side"
             >
               <GitCompare className="h-3 w-3" />
@@ -346,7 +347,7 @@ export const WorktreeManagerView: React.FC<WorktreeManagerPaneProps> = ({
           <button
             type="button"
             onClick={() => setShowSpawnModal(true)}
-            className="flex items-center gap-1.5 rounded-md bg-white text-black px-2.5 py-1 text-xs font-semibold hover:bg-white/90 transition shadow-sm"
+            className="flex items-center gap-1.5 rounded-md bg-workbench-accent text-on-accent px-2.5 py-1 text-xs font-semibold hover:bg-task-active transition shadow-sm"
             title="Spawn new parallel candidate worktrees"
           >
             <Plus className="h-3 w-3 stroke-[2.5]" />
@@ -356,7 +357,7 @@ export const WorktreeManagerView: React.FC<WorktreeManagerPaneProps> = ({
           <button
             type="button"
             onClick={loadWorkspaces}
-            className="flex items-center gap-1.5 rounded-md border border-white/10 bg-white/5 px-2 py-1 text-xs text-white/60 hover:bg-white/10 hover:text-white transition"
+            className="flex items-center gap-1.5 rounded-md border border-border-subtle bg-surface-2/60 px-2 py-1 text-xs text-fg-muted hover:bg-surface-2 hover:text-fg-editor transition"
           >
             <RefreshCw className="h-3 w-3" />
             <span>Refresh</span>
@@ -374,12 +375,12 @@ export const WorktreeManagerView: React.FC<WorktreeManagerPaneProps> = ({
           </div>
         ) : workspaces.length === 0 ? (
           <div className="rounded-xl border border-[var(--color-border-subtle)] bg-[var(--color-surface-1)] p-8 text-center text-xs space-y-3">
-            <GitBranch className="h-6 w-6 text-white/20 mx-auto" />
-            <p className="text-white/80 font-medium">No active worktrees</p>
+            <GitBranch className="h-6 w-6 text-fg-subtle mx-auto" />
+            <p className="text-fg-editor font-medium">No active worktrees</p>
             <button
               type="button"
               onClick={() => setShowSpawnModal(true)}
-              className="inline-flex items-center gap-1.5 rounded-md bg-white text-black px-3 py-1.5 text-xs font-semibold hover:bg-white/90 shadow-sm transition"
+              className="inline-flex items-center gap-1.5 rounded-md bg-workbench-accent text-on-accent px-3 py-1.5 text-xs font-semibold hover:bg-task-active shadow-sm transition"
             >
               <Plus className="h-3.5 w-3.5 stroke-[2.5]" />
               <span>Spawn Worktrees</span>

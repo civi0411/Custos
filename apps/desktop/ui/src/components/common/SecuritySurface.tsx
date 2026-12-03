@@ -66,7 +66,7 @@ export interface SecuritySurfaceProps {
 
 /**
  * Trust-boundary container for Permit, Outbox, and MCP approval surfaces.
- * Styles are locked inline so external themes or plugins cannot spoof them.
+ * Theme tokens keep the trust boundary visually distinct in both appearances.
  */
 export const SecuritySurface: React.FC<SecuritySurfaceProps> = ({
   title,
@@ -83,32 +83,32 @@ export const SecuritySurface: React.FC<SecuritySurfaceProps> = ({
       data-security-surface="locked"
       aria-label={title}
       style={{
-        backgroundColor: '#121316',
-        border: '1px solid rgba(255, 255, 255, 0.16)',
-        color: '#f4f4f5',
+        backgroundColor: 'var(--color-surface-1)',
+        border: '1px solid var(--color-border-emphasis)',
+        color: 'var(--color-editor-fg)',
         borderRadius: '8px',
-        boxShadow: '0 8px 24px rgba(0, 0, 0, 0.45)',
+        boxShadow: 'var(--shadow-overlay)',
       }}
       className="overflow-hidden"
     >
       <header
         style={{
-          backgroundColor: '#18191e',
-          borderBottom: '1px solid rgba(255, 255, 255, 0.10)',
+          backgroundColor: 'var(--color-surface-2)',
+          borderBottom: '1px solid var(--color-border-subtle)',
           padding: '6px 12px',
         }}
         className="flex items-center justify-between gap-2 text-[11px]"
       >
         <div className="flex items-center gap-2 min-w-0">
-          <ShieldAlert className="size-3.5 shrink-0 text-amber-300" />
-          <span className="font-mono text-[10px] uppercase tracking-wider font-semibold text-amber-200/90 shrink-0">
+          <ShieldAlert className="size-3.5 shrink-0 text-task-blocked" />
+          <span className="font-mono text-[10px] uppercase tracking-wider font-semibold text-task-blocked/90 shrink-0">
             {badge}
           </span>
-          <span className="font-semibold text-white truncate">{title}</span>
-          {subtitle && <span className="text-white/60 truncate">{subtitle}</span>}
+          <span className="font-semibold text-fg-editor truncate">{title}</span>
+          {subtitle && <span className="text-fg-muted truncate">{subtitle}</span>}
         </div>
         {timing.showSpinner && (
-          <span className="flex items-center gap-1.5 text-[10px] font-mono text-white/75 shrink-0">
+          <span className="flex items-center gap-1.5 text-[10px] font-mono text-fg-editor shrink-0">
             <Loader2 className="size-3 animate-spin" />
             {timing.showStepLabel && timing.label ? <span>{timing.label}</span> : null}
           </span>
@@ -136,7 +136,7 @@ export const GhostDismissButton: React.FC<GhostDismissButtonProps> = ({
   <button
     type="button"
     {...rest}
-    className={`px-2.5 py-1 rounded text-[11px] font-medium text-white/70 hover:text-white hover:bg-white/8 transition cursor-pointer disabled:opacity-40 ${className}`}
+    className={`px-2.5 py-1 rounded text-[11px] font-medium text-fg-muted hover:text-fg-editor hover:bg-surface-2 transition cursor-pointer disabled:opacity-40 ${className}`}
   >
     {children ?? label}
   </button>

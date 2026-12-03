@@ -80,19 +80,19 @@ export const GgufModelCard: React.FC<GgufModelCardProps> = ({
     switch (compat) {
       case 'green':
         return (
-          <span className="inline-flex items-center gap-1 rounded border border-emerald-500/25 bg-emerald-500/10 px-1.5 py-0.5 text-[9px] font-mono text-emerald-400">
+          <span className="inline-flex items-center gap-1 rounded border border-task-active/25 bg-task-active/10 px-1.5 py-0.5 text-[9px] font-mono text-task-active">
             <CheckCircle2 size={10} /> Fits VRAM
           </span>
         );
       case 'yellow':
         return (
-          <span className="inline-flex items-center gap-1 rounded border border-amber-500/25 bg-amber-500/10 px-1.5 py-0.5 text-[9px] font-mono text-amber-400">
+          <span className="inline-flex items-center gap-1 rounded border border-task-blocked/25 bg-task-blocked/10 px-1.5 py-0.5 text-[9px] font-mono text-task-blocked">
             <AlertTriangle size={10} /> Partial Offload
           </span>
         );
       case 'red':
         return (
-          <span className="inline-flex items-center gap-1 rounded border border-rose-500/25 bg-rose-500/10 px-1.5 py-0.5 text-[9px] font-mono text-rose-400">
+          <span className="inline-flex items-center gap-1 rounded border border-task-failed/25 bg-task-failed/10 px-1.5 py-0.5 text-[9px] font-mono text-task-failed">
             <XCircle size={10} /> Exceeds VRAM
           </span>
         );
@@ -103,9 +103,9 @@ export const GgufModelCard: React.FC<GgufModelCardProps> = ({
     <div
       className={`rounded-xl border transition-all ${
         isCurrentActive
-          ? 'border-sky-500/40 bg-[var(--color-surface-0)] shadow-xs ring-1 ring-sky-500/20'
+          ? 'border-task-done/40 bg-[var(--color-surface-0)] shadow-xs ring-1 ring-task-done/20'
           : isLoaded
-          ? 'border-emerald-500/35 bg-[var(--color-surface-0)] shadow-xs'
+          ? 'border-task-active/35 bg-[var(--color-surface-0)] shadow-xs'
           : isConfigOpen
           ? 'border-[var(--color-border-emphasis)] bg-[var(--color-surface-0)] shadow-xs'
           : 'border-[var(--color-border-default)] bg-[var(--color-surface-0)] hover:border-[var(--color-border-emphasis)]'
@@ -118,7 +118,7 @@ export const GgufModelCard: React.FC<GgufModelCardProps> = ({
             {/* Status Dot */}
             <span
               className={`size-2 rounded-full shrink-0 ${
-                isLoaded ? 'bg-emerald-400 ring-2 ring-emerald-400/20' : 'bg-[var(--color-fg-subtle)]/50'
+                isLoaded ? 'bg-task-active ring-2 ring-task-active/20' : 'bg-[var(--color-fg-subtle)]/50'
               }`}
             />
             <span className="font-semibold text-[var(--color-editor-fg)] font-mono truncate">
@@ -128,19 +128,19 @@ export const GgufModelCard: React.FC<GgufModelCardProps> = ({
               GGUF
             </span>
             {isLoaded ? (
-              <span className="inline-flex items-center gap-1 rounded-md border border-emerald-500/30 bg-emerald-500/10 px-2 py-0.5 font-mono text-[9px] text-emerald-400 font-medium">
-                <span className="size-1 rounded-full bg-emerald-400" />
+              <span className="inline-flex items-center gap-1 rounded-md border border-task-active/30 bg-task-active/10 px-2 py-0.5 font-mono text-[9px] text-task-active font-medium">
+                <span className="size-1 rounded-full bg-task-active" />
                 in VRAM ({instance?.context_limit.toLocaleString()} ctx)
               </span>
             ) : loadError ? (
-              <span className="rounded-md border border-rose-500/30 bg-rose-500/10 px-2 py-0.5 font-mono text-[9px] text-rose-400">
+              <span className="rounded-md border border-task-failed/30 bg-task-failed/10 px-2 py-0.5 font-mono text-[9px] text-task-failed">
                 Load Failed
               </span>
             ) : (
               renderCompatBadge(m.compatibility)
             )}
             {isCurrentActive && (
-              <span className="inline-flex items-center gap-1 rounded-md border border-sky-500/30 bg-sky-500/10 px-2 py-0.5 font-mono text-[9px] text-sky-300 font-medium">
+              <span className="inline-flex items-center gap-1 rounded-md border border-task-done/30 bg-task-done/10 px-2 py-0.5 font-mono text-[9px] text-task-done font-medium">
                 <Check className="size-2.5" />
                 Active Model
               </span>
@@ -162,13 +162,13 @@ export const GgufModelCard: React.FC<GgufModelCardProps> = ({
         <div className="flex items-center gap-2 shrink-0">
           {/* Set Active Model Button */}
           {isCurrentActive ? (
-            <span className="flex items-center gap-1 rounded-lg border border-sky-500/30 bg-sky-500/10 px-2.5 py-1 font-mono text-[11px] text-sky-300 font-medium">
+            <span className="flex items-center gap-1 rounded-lg border border-task-done/30 bg-task-done/10 px-2.5 py-1 font-mono text-[11px] text-task-done font-medium">
               <Check className="size-3" /> Active
             </span>
           ) : (
             <button
               type="button"
-              onClick={() => onSetActive(`local/${m.file_path}`, m.model_name || m.file_name)}
+              onClick={() => onSetActive(`native:${m.file_path}`, m.model_name || m.file_name)}
               className="rounded-lg border border-[var(--color-border-default)] bg-[var(--color-surface-2)] px-2.5 py-1 font-mono text-[11px] text-[var(--color-fg-muted)] hover:text-[var(--color-editor-fg)] hover:border-[var(--color-border-emphasis)] hover:bg-[var(--color-surface-3)] transition cursor-pointer"
             >
               Set Active
@@ -204,7 +204,7 @@ export const GgufModelCard: React.FC<GgufModelCardProps> = ({
                 type="button"
                 onClick={() => onUnload(m.file_path, m.model_name)}
                 disabled={isOperating}
-                className="flex items-center gap-1 rounded-lg border border-rose-500/25 bg-rose-500/10 px-2.5 py-1 font-mono text-[11px] text-rose-400 hover:bg-rose-500/20 hover:border-rose-500/40 transition cursor-pointer font-medium"
+                className="flex items-center gap-1 rounded-lg border border-task-failed/25 bg-task-failed/10 px-2.5 py-1 font-mono text-[11px] text-task-failed hover:bg-task-failed/20 hover:border-task-failed/40 transition cursor-pointer font-medium"
               >
                 <PowerOff className="size-3" /> Unload
               </button>

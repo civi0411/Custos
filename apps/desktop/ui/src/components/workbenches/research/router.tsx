@@ -35,22 +35,31 @@ export function renderResearchPane(ctx: DomainPaneContext): React.ReactNode | nu
   } = ctx;
 
   if (tabType === 'literature') {
+    const initialSourceId =
+      tab.url && tab.url.includes('?')
+        ? new URLSearchParams(tab.url.slice(tab.url.indexOf('?') + 1)).get('source') || undefined
+        : undefined;
     return frameTabResource(
-      <LiteraturePane sessionId={session?.id} onShowToast={onShowToast} onOpenTab={onOpenTab} />
+      <LiteraturePane sessionId={session?.id} initialSourceId={initialSourceId} onShowToast={onShowToast} onOpenTab={onOpenTab} />
     );
   }
 
   if (tabType === 'findings' || tabType === 'claims') {
+    const initialClaimId =
+      tab.url && tab.url.includes('?')
+        ? new URLSearchParams(tab.url.slice(tab.url.indexOf('?') + 1)).get('claim') || undefined
+        : undefined;
     return frameTabResource(
       <FindingsPane
         sessionId={session?.id}
+        initialClaimId={initialClaimId}
         onShowToast={onShowToast}
         onOpenTab={onOpenTab}
       />
     );
   }
 
-  if (tabType === 'lab') {
+  if (tabType === 'lab' || tabType === 'notebook') {
     return frameTabResource(
       <LabPane
         workspace={workspaces?.find((w) => w.id === tab.workspaceId) || null}

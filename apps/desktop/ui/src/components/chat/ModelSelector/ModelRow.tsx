@@ -35,7 +35,7 @@ export const ModelRow: React.FC<ModelRowProps> = ({
         disabled={loadingNativeModel !== null}
         className={`w-full text-left px-2.5 py-1.5 rounded-lg flex items-center justify-between transition group select-none ${
           isSelected
-            ? 'border border-blue-500 bg-[#252528] text-fg-editor shadow-sm'
+            ? 'border border-task-done bg-surface-2 text-fg-editor shadow-sm'
             : isHovered
             ? 'bg-surface-2/80 text-fg-editor border border-transparent'
             : 'hover:bg-surface-2/50 text-fg-muted hover:text-fg-editor border border-transparent'
@@ -48,7 +48,7 @@ export const ModelRow: React.FC<ModelRowProps> = ({
 
           {/* Current Effort Label */}
           {m.supportsEffort && (
-            <span className="text-[11px] text-zinc-400 capitalize font-sans shrink-0">
+            <span className="text-[11px] text-fg-muted capitalize font-sans shrink-0">
               {m.selectedEffort}
             </span>
           )}
@@ -58,8 +58,8 @@ export const ModelRow: React.FC<ModelRowProps> = ({
             <span
               className={`px-1.5 py-0.5 rounded text-[9px] font-sans border shrink-0 ${
                 m.badge === 'Loaded'
-                  ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-400 font-medium'
-                  : 'border-zinc-700/60 bg-zinc-800/80 text-zinc-400'
+                  ? 'border-task-active/40 bg-task-active/10 text-task-active font-medium'
+                  : 'border-border-default bg-surface-2 text-fg-muted'
               }`}
             >
               {m.badge}
@@ -69,17 +69,17 @@ export const ModelRow: React.FC<ModelRowProps> = ({
           {/* Multi-account Pool Badge */}
           {new Set(m.routes.map((r) => r.accountId)).size > 1 && (
             <span
-              className="px-1.5 py-0.5 rounded text-[9px] font-sans border border-purple-500/40 bg-purple-500/15 text-purple-300 font-medium shrink-0 flex items-center gap-1"
+              className="px-1.5 py-0.5 rounded text-[9px] font-sans border border-research/40 bg-research/15 text-research font-medium shrink-0 flex items-center gap-1"
               title={`${new Set(m.routes.map((r) => r.accountId)).size} accounts pooled with automatic 429 failover`}
             >
-              <span className="w-1.5 h-1.5 rounded-full bg-purple-400 animate-pulse" />
+              <span className="w-1.5 h-1.5 rounded-full bg-research animate-pulse" />
               {new Set(m.routes.map((r) => r.accountId)).size}x Pool
             </span>
           )}
 
           {/* Leaving Soon Badge */}
           {m.isLeavingSoon && (
-            <span className="flex items-center gap-1 px-1.5 py-0.2 rounded-full text-[9px] font-sans border border-zinc-700/60 bg-zinc-800/80 text-zinc-400 shrink-0">
+            <span className="flex items-center gap-1 px-1.5 py-0.2 rounded-full text-[9px] font-sans border border-border-default bg-surface-2 text-fg-muted shrink-0">
               Leaving Soon
               <Info size={9} />
             </span>
@@ -87,7 +87,7 @@ export const ModelRow: React.FC<ModelRowProps> = ({
 
           {/* Notice Badge */}
           {m.notice && (
-            <span className="flex items-center gap-1 px-1.5 py-0.2 rounded-full text-[9px] font-sans border border-amber-500/30 bg-amber-500/10 text-amber-400 shrink-0">
+            <span className="flex items-center gap-1 px-1.5 py-0.2 rounded-full text-[9px] font-sans border border-task-blocked/30 bg-task-blocked/10 text-task-blocked shrink-0">
               <AlertTriangle size={9} />
               Notice
               <Info size={9} />
@@ -100,8 +100,8 @@ export const ModelRow: React.FC<ModelRowProps> = ({
           {m.supportsEffort && (
             <ChevronRight
               size={13}
-              className={`transition text-zinc-500 group-hover:text-fg-editor ${
-                isHovered ? 'translate-x-0.5 text-blue-400' : ''
+              className={`transition text-fg-subtle group-hover:text-fg-editor ${
+                isHovered ? 'translate-x-0.5 text-task-done' : ''
               }`}
             />
           )}

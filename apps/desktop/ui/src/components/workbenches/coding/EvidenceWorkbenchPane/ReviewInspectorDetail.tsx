@@ -69,13 +69,13 @@ export const ReviewInspectorDetail: React.FC<ReviewInspectorDetailProps> = ({
               <span
                 className={`inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-mono border ${
                   isFresh
-                    ? 'bg-emerald-500/10 text-emerald-400 border-emerald-500/20'
-                    : 'bg-amber-500/10 text-amber-400 border-amber-500/20'
+                    ? 'bg-task-active/10 text-task-active border-task-active/20'
+                    : 'bg-task-blocked/10 text-task-blocked border-task-blocked/20'
                 }`}
               >
                 <span
                   className={`w-1.5 h-1.5 rounded-full ${
-                    isFresh ? 'bg-emerald-400' : 'bg-amber-400'
+                    isFresh ? 'bg-task-active' : 'bg-task-blocked'
                   }`}
                 />
                 {isFresh ? 'Fresh' : 'Stale'}
@@ -101,7 +101,7 @@ export const ReviewInspectorDetail: React.FC<ReviewInspectorDetailProps> = ({
                 <button
                   onClick={() => onMarkStale(selectedReview.id)}
                   disabled={markingStale}
-                  className="px-2.5 py-1 text-xs rounded border border-amber-500/30 text-amber-400 hover:bg-amber-500/10 transition-colors disabled:opacity-50"
+                  className="px-2.5 py-1 text-xs rounded border border-task-blocked/30 text-task-blocked hover:bg-task-blocked/10 transition-colors disabled:opacity-50"
                 >
                   {markingStale ? 'Marking...' : 'Mark Stale'}
                 </button>
@@ -132,7 +132,7 @@ export const ReviewInspectorDetail: React.FC<ReviewInspectorDetailProps> = ({
                   className="p-1 text-fg-subtle hover:text-fg-default transition-colors ml-2"
                   title="Copy digest"
                 >
-                  {copiedDigest ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
+                  {copiedDigest ? <Check className="w-3.5 h-3.5 text-task-active" /> : <Copy className="w-3.5 h-3.5" />}
                 </button>
               </div>
             </div>
@@ -185,8 +185,8 @@ export const ReviewInspectorDetail: React.FC<ReviewInspectorDetailProps> = ({
         </div>
 
         {/* Gate 4 Integrity Audit Card */}
-        <div className="p-4 rounded-xl border border-emerald-500/20 bg-emerald-500/5 space-y-2">
-          <div className="flex items-center gap-2 text-xs font-semibold text-emerald-400">
+        <div className="p-4 rounded-xl border border-task-active/20 bg-task-active/5 space-y-2">
+          <div className="flex items-center gap-2 text-xs font-semibold text-task-active">
             <ShieldCheck className="w-4 h-4" />
             Gate 4 Verifier Contract Enforcement
           </div>

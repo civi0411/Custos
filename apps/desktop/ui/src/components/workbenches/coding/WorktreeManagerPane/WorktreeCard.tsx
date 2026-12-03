@@ -58,7 +58,7 @@ export const WorktreeCard: React.FC<WorktreeCardProps> = ({
       onClick={onSelect}
       className={`rounded-xl border p-3.5 shadow-xs transition cursor-pointer ${
         isSelected
-          ? 'border-white/30 bg-[var(--color-surface-2)]/60 ring-1 ring-white/20'
+          ? 'border-border-subtle bg-[var(--color-surface-2)]/60 ring-1 ring-white/20'
           : 'border-[var(--color-border-subtle)] bg-[var(--color-surface-1)] hover:border-[var(--color-border-default)]'
       }`}
     >
@@ -66,11 +66,11 @@ export const WorktreeCard: React.FC<WorktreeCardProps> = ({
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0 flex-1">
           <div className="flex items-center gap-2">
-            <Folder className="h-4 w-4 text-white/60 shrink-0" />
+            <Folder className="h-4 w-4 text-fg-muted shrink-0" />
             <span className="font-semibold text-xs truncate">
               {ws.name || ws.path.split('/').pop() || ws.id}
             </span>
-            <span className="flex items-center gap-1 rounded bg-[var(--color-surface-2)] px-1.5 py-0.5 text-[10px] font-mono text-white/70 border border-white/10">
+            <span className="flex items-center gap-1 rounded bg-[var(--color-surface-2)] px-1.5 py-0.5 text-[10px] font-mono text-fg-muted border border-border-subtle">
               <GitBranch className="h-3 w-3" />
               {branchName}
             </span>
@@ -85,10 +85,10 @@ export const WorktreeCard: React.FC<WorktreeCardProps> = ({
           <span
             className={`flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-medium uppercase tracking-wide border ${
               agentStatus === 'running'
-                ? 'bg-white/10 text-white border-white/20'
+                ? 'bg-surface-2 text-fg-editor border-border-subtle'
                 : agentStatus === 'review_needed'
-                ? 'bg-white/[0.06] text-white/80 border-white/15'
-                : 'bg-zinc-500/10 text-[var(--color-fg-subtle)] border-zinc-500/20'
+                ? 'bg-surface-2 text-fg-editor border-border-subtle'
+                : 'bg-surface-2 text-[var(--color-fg-subtle)] border-border-subtle'
             }`}
           >
             <Bot className="h-3 w-3" />
@@ -120,7 +120,7 @@ export const WorktreeCard: React.FC<WorktreeCardProps> = ({
                   onClick={onViewDiff}
                   className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-[var(--color-fg-muted)] hover:bg-[var(--color-surface-2)] hover:text-[var(--color-editor-fg)]"
                 >
-                  <FileDiff className="h-3.5 w-3.5 text-white/60" />
+                  <FileDiff className="h-3.5 w-3.5 text-fg-muted" />
                   <span>View worktree files</span>
                 </button>
                 <button
@@ -134,7 +134,7 @@ export const WorktreeCard: React.FC<WorktreeCardProps> = ({
                 <button
                   type="button"
                   onClick={onRecover}
-                  className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-white/80 hover:bg-[var(--color-surface-2)]"
+                  className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-fg-editor hover:bg-[var(--color-surface-2)]"
                 >
                   <RefreshCw className="h-3.5 w-3.5" />
                   <span>Recover Workspace State</span>
@@ -143,7 +143,7 @@ export const WorktreeCard: React.FC<WorktreeCardProps> = ({
                   type="button"
                   disabled={integratingId === ws.id}
                   onClick={onIntegrate}
-                  className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-white hover:bg-[var(--color-surface-2)] disabled:opacity-40"
+                  className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-fg-editor hover:bg-[var(--color-surface-2)] disabled:opacity-40"
                 >
                   <GitMerge className="h-3.5 w-3.5" />
                   <span>Merge into Base (Gated)</span>
@@ -159,7 +159,7 @@ export const WorktreeCard: React.FC<WorktreeCardProps> = ({
         <span className="flex items-center gap-1.5 font-mono">
           <span
             className={`h-1.5 w-1.5 rounded-full ${
-              isDirty ? 'bg-white/40' : 'bg-white/90'
+              isDirty ? 'bg-task-blocked' : 'bg-task-active'
             }`}
           />
           {isDirty ? `${dirtyCount} uncommitted changes` : 'Clean tree'}
@@ -172,7 +172,7 @@ export const WorktreeCard: React.FC<WorktreeCardProps> = ({
             e.stopPropagation();
             onIntegrate();
           }}
-          className="flex items-center gap-1.5 px-2 py-0.5 rounded text-[11px] font-medium bg-white/10 hover:bg-white/20 text-white border border-white/20 disabled:opacity-40 transition"
+          className="flex items-center gap-1.5 px-2 py-0.5 rounded text-[11px] font-medium bg-surface-2 hover:bg-surface-2 text-fg-editor border border-border-subtle disabled:opacity-40 transition"
         >
           {integratingId === ws.id ? (
             <Loader2 className="h-3 w-3 animate-spin" />
@@ -183,14 +183,14 @@ export const WorktreeCard: React.FC<WorktreeCardProps> = ({
         </button>
       </div>
 
-      <div className="mt-2.5 pt-2 border-t border-white/5 flex items-center justify-between">
+      <div className="mt-2.5 pt-2 border-t border-border-subtle flex items-center justify-between">
         <button
           type="button"
           onClick={(e) => {
             e.stopPropagation();
             onStartAgent();
           }}
-          className="inline-flex items-center gap-1.5 rounded-md border border-white/15 bg-white/5 px-2.5 py-1 text-xs font-medium text-white/90 hover:bg-white/10 hover:text-white transition"
+          className="inline-flex items-center gap-1.5 rounded-md border border-border-subtle bg-surface-2/60 px-2.5 py-1 text-xs font-medium text-fg-editor hover:bg-surface-2 hover:text-fg-editor transition"
         >
           <Bot className="h-3.5 w-3.5" />
           <span>Start Agent</span>

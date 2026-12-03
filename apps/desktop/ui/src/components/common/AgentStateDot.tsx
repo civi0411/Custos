@@ -34,7 +34,7 @@ export function agentStateLabel(state: AgentDotState): string {
     case 'done':
       return 'Completed';
     case 'idle':
-      return 'Idle';
+      return 'No active run';
     case 'unverifiable':
       return 'No recent update (Uncertain)';
     case 'unconfirmed':
@@ -79,7 +79,7 @@ export const AgentStateDot = React.memo(function AgentStateDot({
         className={cn('inline-flex shrink-0 items-center justify-center', box, className)}
         aria-label={agentStateLabel(state)}
       >
-        <Activity className={cn('text-amber-400', icon)} aria-hidden="true" />
+        <Activity className={cn('text-task-blocked', icon)} aria-hidden="true" />
       </span>
     );
   } else if (state === 'done') {
@@ -88,7 +88,7 @@ export const AgentStateDot = React.memo(function AgentStateDot({
         className={cn('inline-flex shrink-0 items-center justify-center', box, className)}
         aria-label={agentStateLabel(state)}
       >
-        <CircleCheck className={cn('text-emerald-400', icon)} aria-hidden="true" />
+        <CircleCheck className={cn('text-task-active', icon)} aria-hidden="true" />
       </span>
     );
   } else if (state === 'unverifiable' || state === 'unconfirmed') {
@@ -97,7 +97,7 @@ export const AgentStateDot = React.memo(function AgentStateDot({
         className={cn('inline-flex shrink-0 items-center justify-center', box, className)}
         aria-label={agentStateLabel(state)}
       >
-        <CircleDashed className={cn('text-amber-400 animate-pulse', icon)} aria-hidden="true" />
+        <CircleDashed className={cn('text-task-blocked animate-pulse', icon)} aria-hidden="true" />
       </span>
     );
   } else if (state === 'permission' || state === 'waiting') {
@@ -120,10 +120,10 @@ export const AgentStateDot = React.memo(function AgentStateDot({
             'block rounded-full shadow-sm',
             inner,
             state === 'blocked' || state === 'failed'
-              ? 'bg-rose-500 shadow-rose-500/50'
+              ? 'bg-task-failed shadow-task-failed/50'
               : state === 'interrupted'
-              ? 'bg-neutral-500'
-              : 'bg-neutral-400/40'
+              ? 'bg-fg-subtle'
+              : 'bg-border-emphasis/40'
           )}
         />
       </span>

@@ -91,27 +91,28 @@ export const WorkbenchLibraryModal: React.FC = () => {
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4 animate-in fade-in duration-150"
+      className="fixed inset-0 z-[80] flex items-center justify-center bg-overlay-backdrop backdrop-blur-xs p-4 animate-in fade-in duration-150"
       onClick={() => setIsWorkbenchLibraryOpen(false)}
+      onKeyDown={(e) => { if (e.key === 'Escape') setIsWorkbenchLibraryOpen(false); }}
     >
       <div
-        className="relative w-full max-w-2xl bg-[#141416] border border-white/12 rounded-xl shadow-2xl overflow-hidden flex flex-col text-neutral-200"
+        className="relative w-full max-w-2xl bg-surface-1 border border-border-subtle rounded-xl shadow-2xl overflow-hidden flex flex-col text-fg-editor"
         onClick={(e) => e.stopPropagation()}
         role="dialog"
         aria-modal="true"
         aria-labelledby="workbench-library-title"
       >
         {/* Header */}
-        <div className="flex items-center justify-between px-6 py-4 border-b border-white/8 bg-[#18181b]">
+        <div className="flex items-center justify-between px-6 py-4 border-b border-border-subtle bg-surface-1">
           <div className="flex items-center gap-2.5">
-            <div className="size-8 rounded-lg bg-white/6 border border-white/10 flex items-center justify-center text-white">
+            <div className="size-8 rounded-lg bg-surface-2/60 border border-border-subtle flex items-center justify-center text-fg-editor">
               <Layers className="size-4" />
             </div>
             <div>
-              <h2 id="workbench-library-title" className="text-sm font-semibold text-white tracking-tight">
+              <h2 id="workbench-library-title" className="text-sm font-semibold text-fg-editor tracking-tight">
                 Workbench Library
               </h2>
-              <p className="text-xs text-neutral-400">
+              <p className="text-xs text-fg-muted">
                 Extend Custos with specialized domain tools, verifiers, and UI panes
               </p>
             </div>
@@ -119,7 +120,7 @@ export const WorkbenchLibraryModal: React.FC = () => {
           <button
             type="button"
             onClick={() => setIsWorkbenchLibraryOpen(false)}
-            className="p-1 rounded-md text-neutral-400 hover:text-white hover:bg-white/6 transition cursor-pointer"
+            className="p-1 rounded-md text-fg-muted hover:text-fg-editor hover:bg-surface-2/60 transition cursor-pointer"
             aria-label="Close dialog"
           >
             <X className="size-4" />
@@ -129,13 +130,13 @@ export const WorkbenchLibraryModal: React.FC = () => {
         {/* Content list */}
         <div className="p-6 space-y-3.5 max-h-[70vh] overflow-y-auto">
           {actionError && (
-            <div className="flex items-start gap-2 rounded-lg border border-red-500/30 bg-red-500/10 px-3.5 py-2.5 text-xs text-red-200">
-              <AlertTriangle className="size-4 shrink-0 text-red-400 mt-0.5" />
+            <div className="flex items-start gap-2 rounded-lg border border-task-failed/30 bg-task-failed/10 px-3.5 py-2.5 text-xs text-task-failed">
+              <AlertTriangle className="size-4 shrink-0 text-task-failed mt-0.5" />
               <span className="flex-1 leading-relaxed">{actionError}</span>
               <button
                 type="button"
                 onClick={() => setActionError(null)}
-                className="text-red-300/70 hover:text-white cursor-pointer"
+                className="text-task-failed/70 hover:text-fg-editor cursor-pointer"
                 aria-label="Dismiss error"
               >
                 <X className="size-3.5" />
@@ -157,49 +158,49 @@ export const WorkbenchLibraryModal: React.FC = () => {
                 key={contrib.canonicalId}
                 className={`flex items-start justify-between gap-4 p-4 rounded-lg border transition ${
                   isActive
-                    ? 'bg-white/[0.03] border-white/10'
-                    : 'bg-black/20 border-white/6 hover:border-white/12'
+                    ? 'bg-surface-2/40 border-border-subtle'
+                    : 'bg-canvas-inset border-border-subtle hover:border-border-subtle'
                 }`}
               >
                 <div className="flex items-start gap-3.5 min-w-0">
                   <div
                     className={`size-10 rounded-lg flex items-center justify-center shrink-0 border ${
                       isActive
-                        ? 'bg-white/10 border-white/15 text-white'
-                        : 'bg-white/4 border-white/8 text-neutral-400'
+                        ? 'bg-surface-2 border-border-subtle text-fg-editor'
+                        : 'bg-surface-2/60 border-border-subtle text-fg-muted'
                     }`}
                   >
                     <Icon className="size-5" />
                   </div>
                   <div className="min-w-0">
                     <div className="flex flex-wrap items-center gap-2 mb-1">
-                      <span className="text-sm font-medium text-white">
+                      <span className="text-sm font-medium text-fg-editor">
                         {contrib.label}
                       </span>
                       {pkgState === 'builtin' ? (
-                        <span className="px-1.5 py-0.5 rounded text-[10px] font-medium bg-neutral-800 text-neutral-300 border border-white/10">
+                        <span className="px-1.5 py-0.5 rounded text-[10px] font-medium bg-surface-2 text-fg-muted border border-border-subtle">
                           Built-in Core
                         </span>
                       ) : pkgState === 'active' ? (
-                        <span className="px-1.5 py-0.5 rounded text-[10px] font-medium bg-emerald-500/15 text-emerald-400 border border-emerald-500/25">
+                        <span className="px-1.5 py-0.5 rounded text-[10px] font-medium bg-task-active/15 text-task-active border border-task-active/25">
                           Active
                         </span>
                       ) : isDisabled ? (
-                        <span className="px-1.5 py-0.5 rounded text-[10px] font-medium bg-amber-500/15 text-amber-300 border border-amber-500/25">
+                        <span className="px-1.5 py-0.5 rounded text-[10px] font-medium bg-task-blocked/15 text-task-blocked border border-task-blocked/25">
                           Installed (Disabled)
                         </span>
                       ) : (
-                        <span className="px-1.5 py-0.5 rounded text-[10px] font-medium bg-blue-500/15 text-blue-400 border border-blue-500/25">
+                        <span className="px-1.5 py-0.5 rounded text-[10px] font-medium bg-task-done/15 text-task-done border border-task-done/25">
                           On-Demand
                         </span>
                       )}
                       {WORKBENCH_PREREQS[contrib.canonicalId] && (
-                        <span className="px-1.5 py-0.5 rounded text-[10px] bg-white/[0.04] text-neutral-400 border border-white/6">
+                        <span className="px-1.5 py-0.5 rounded text-[10px] bg-surface-2 text-fg-muted border border-border-subtle">
                           {WORKBENCH_PREREQS[contrib.canonicalId]}
                         </span>
                       )}
                     </div>
-                    <p className="text-xs text-neutral-400 max-w-md leading-relaxed">
+                    <p className="text-xs text-fg-muted max-w-md leading-relaxed">
                       {contrib.description}
                     </p>
                   </div>
@@ -207,8 +208,8 @@ export const WorkbenchLibraryModal: React.FC = () => {
 
                 <div className="shrink-0 flex items-center gap-2 pt-0.5">
                   {pkgState === 'builtin' ? (
-                    <div className="flex items-center gap-1.5 text-xs text-neutral-400 font-medium px-2.5 py-1">
-                      <CheckCircle2 className="size-4 text-emerald-400" />
+                    <div className="flex items-center gap-1.5 text-xs text-fg-muted font-medium px-2.5 py-1">
+                      <CheckCircle2 className="size-4 text-task-active" />
                       <span>Always On</span>
                     </div>
                   ) : (
@@ -217,7 +218,7 @@ export const WorkbenchLibraryModal: React.FC = () => {
                         <button
                           type="button"
                           onClick={() => handleOpenWorkbench(contrib.canonicalId)}
-                          className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md text-xs font-medium bg-white/10 hover:bg-white/16 text-white border border-white/15 transition cursor-pointer"
+                          className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md text-xs font-medium bg-surface-2 hover:bg-surface-2 text-fg-editor border border-border-subtle transition cursor-pointer"
                         >
                           <span>Open</span>
                           <ArrowUpRight className="size-3.5" />
@@ -229,12 +230,12 @@ export const WorkbenchLibraryModal: React.FC = () => {
                         onClick={() => handleAction(contrib.canonicalId, pkgState)}
                         className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-medium transition cursor-pointer ${
                           loadingId === contrib.canonicalId
-                            ? 'opacity-50 cursor-not-allowed bg-white/5 text-neutral-400'
+                            ? 'opacity-50 cursor-not-allowed bg-surface-2/60 text-fg-muted'
                             : pkgState === 'active'
-                            ? 'bg-red-500/10 hover:bg-red-500/20 text-red-300 border border-red-500/20'
+                            ? 'bg-task-failed/10 hover:bg-task-failed/20 text-task-failed border border-task-failed/20'
                             : pkgState === 'disabled'
-                            ? 'bg-amber-500/15 hover:bg-amber-500/25 text-amber-200 border border-amber-500/30'
-                            : 'bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-300 border border-emerald-500/30'
+                            ? 'bg-task-blocked/15 hover:bg-task-blocked/25 text-task-blocked border border-task-blocked/30'
+                            : 'bg-task-active/15 hover:bg-task-active/25 text-task-active border border-task-active/30'
                         }`}
                       >
                         {loadingId === contrib.canonicalId ? (
@@ -244,17 +245,17 @@ export const WorkbenchLibraryModal: React.FC = () => {
                           </>
                         ) : pkgState === 'active' ? (
                           <>
-                            <Power className="size-3.5 text-red-400" />
+                            <Power className="size-3.5 text-task-failed" />
                             <span>Disable</span>
                           </>
                         ) : pkgState === 'disabled' ? (
                           <>
-                            <Power className="size-3.5 text-amber-300" />
+                            <Power className="size-3.5 text-task-blocked" />
                             <span>Enable</span>
                           </>
                         ) : (
                           <>
-                            <Download className="size-3.5 text-emerald-400" />
+                            <Download className="size-3.5 text-task-active" />
                             <span>Install &amp; Enable</span>
                           </>
                         )}
@@ -268,15 +269,15 @@ export const WorkbenchLibraryModal: React.FC = () => {
         </div>
 
         {/* Footer */}
-        <div className="flex items-center justify-between px-6 py-3 border-t border-white/8 bg-[#18181b]/60 text-xs text-neutral-400">
+        <div className="flex items-center justify-between px-6 py-3 border-t border-border-subtle bg-surface-1/60 text-xs text-fg-muted">
           <div className="flex items-center gap-1.5">
-            <Sparkles className="size-3.5 text-amber-400" />
+            <Sparkles className="size-3.5 text-task-blocked" />
             <span>Installed packages share canonical tasks and authority grants</span>
           </div>
           <button
             type="button"
             onClick={() => setIsWorkbenchLibraryOpen(false)}
-            className="px-3 py-1 rounded bg-white/8 hover:bg-white/12 text-white text-xs font-medium transition cursor-pointer"
+            className="px-3 py-1 rounded bg-surface-2 hover:bg-surface-2 text-fg-editor text-xs font-medium transition cursor-pointer"
           >
             Done
           </button>

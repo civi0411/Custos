@@ -35,7 +35,8 @@ export function useProjectGroups({
   getAgentActivity,
 }: UseProjectGroupsParams): ProjectGroupItem[] {
   return useMemo<ProjectGroupItem[]>(() => {
-    const projectName = currentProject || effectiveDetection?.name || 'AgentHub';
+    if (!effectiveDetection && !activeWorkspace) return [];
+    const projectName = effectiveDetection?.name || activeWorkspace?.name || currentProject || 'Project';
     const projectPath = currentProjectPath;
     const isMultiRepo = Boolean(
       effectiveDetection?.sub_repositories && effectiveDetection.sub_repositories.length > 0
@@ -48,14 +49,17 @@ export function useProjectGroups({
     workspaces.forEach((ws) => {
       if (ws.status !== 'archived') {
         if (ws.path) wsByPath.set(normPath(ws.path), ws);
-        if (ws.kind?.type === 'folder' && ws.kind.path) wsByPath.set(normPath(ws.kind.path), ws);
-        if (ws.kind?.type === 'git' && ws.kind.repo_path) wsByPath.set(normPath(ws.kind.repo_path), ws);
+        else if (ws.kind?.type === 'folder' && ws.kind.path) wsByPath.set(normPath(ws.kind.path), ws);
+        else if (ws.kind?.type === 'git' && ws.kind.repo_path) wsByPath.set(normPath(ws.kind.repo_path), ws);
       }
     });
 
     if (effectiveDetection?.sub_repositories && effectiveDetection.sub_repositories.length > 0) {
+      const seenRepositoryPaths = new Set<string>();
       effectiveDetection.sub_repositories.forEach((sub: any) => {
         const subNorm = normPath(sub.path);
+        if (!subNorm || seenRepositoryPaths.has(subNorm)) return;
+        seenRepositoryPaths.add(subNorm);
         const matchedWs =
           wsByPath.get(subNorm) ||
           workspaces.find((w) => w.status !== 'archived' && matchWorkspacePath(w, subNorm));
@@ -66,6 +70,7 @@ export function useProjectGroups({
         const isDirty = sub.is_dirty || Boolean(matchedWs?.dirty_manifest?.is_dirty) || dirtyCount > 0;
 
         const worktrees: WorktreeItem[] = [];
+        const seenWorktreePaths = new Set<string>([subNorm]);
 
         const primarySessions = allSessions.filter(
           (s) => s.workspaceId === wsId || (matchedWs && s.workspaceId === matchedWs.id) || s.workspaceId === sub.path
@@ -88,10 +93,12 @@ export function useProjectGroups({
           sub.worktrees.forEach((wt: any) => {
             if (!wt.is_main) {
               const wtNorm = normPath(wt.path);
+              if (!wtNorm || seenWorktreePaths.has(wtNorm)) return;
               const matchedWtWs =
                 wsByPath.get(wtNorm) ||
                 workspaces.find((w) => w.status !== 'archived' && matchWorkspacePath(w, wtNorm));
               const wtId = matchedWtWs?.id || `wt_${wt.path}`;
+              seenWorktreePaths.add(wtNorm);
               const wtBranch = wt.branch || matchedWtWs?.active_branch || 'worktree';
               const wtDirtyCount = matchedWtWs?.dirty_manifest?.modified_files?.length ?? 0;
               const wtSessions = allSessions.filter(
@@ -149,10 +156,12 @@ export function useProjectGroups({
       if (effectiveDetection?.worktrees) {
         effectiveDetection.worktrees.forEach((wt: any) => {
           if (!wt.is_main) {
-            const wtSessions = allSessions.filter((s) => s.workspaceId === wt.path);
+            const existingWs = wsByPath.get(normPath(wt.path));
+            const resolvedWtId = existingWs?.id || `wt_${wt.path}`;
+            const wtSessions = allSessions.filter((s) => s.workspaceId === resolvedWtId || s.workspaceId === wt.path);
             const branchName = wt.branch || 'worktree';
             worktrees.push({
-              id: `wt_${wt.path}`,
+              id: resolvedWtId,
               name: branchName,
               branch: branchName,
               path: wt.path,
@@ -162,7 +171,7 @@ export function useProjectGroups({
               isRunning: wtSessions.some((s) => s.taskStatus === 'running'),
               isBlocked: wtSessions.some((s) => s.taskStatus === 'blocked'),
               sessionCount: wtSessions.length,
-              agentActivity: getAgentActivity(`wt_${wt.path}`, wt.path),
+              agentActivity: getAgentActivity(resolvedWtId, wt.path),
             });
           }
         });

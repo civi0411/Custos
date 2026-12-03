@@ -11,7 +11,7 @@ export function AgentQuestionIcon({
   return (
     <MessageCircleQuestion
       {...props}
-      className={cn('text-amber-400', className)}
+      className={cn('text-task-blocked', className)}
       aria-hidden="true"
     />
   );

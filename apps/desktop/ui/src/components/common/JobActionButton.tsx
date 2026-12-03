@@ -85,22 +85,22 @@ export const JobActionButton: React.FC<JobActionButtonProps> = ({
 
   const lensStyles = {
     coding: {
-      hoverBorder: 'hover:border-sky-500/50',
-      hoverBg: 'hover:bg-sky-500/10',
-      hoverText: 'hover:text-sky-400',
-      accentText: 'text-sky-400',
+      hoverBorder: 'hover:border-task-done/50',
+      hoverBg: 'hover:bg-task-done/10',
+      hoverText: 'hover:text-task-done',
+      accentText: 'text-task-done',
     },
     research: {
-      hoverBorder: 'hover:border-purple-500/50',
-      hoverBg: 'hover:bg-purple-500/10',
-      hoverText: 'hover:text-purple-400',
-      accentText: 'text-purple-400',
+      hoverBorder: 'hover:border-research/50',
+      hoverBg: 'hover:bg-research/10',
+      hoverText: 'hover:text-research',
+      accentText: 'text-research',
     },
     assistant: {
-      hoverBorder: 'hover:border-amber-500/50',
-      hoverBg: 'hover:bg-amber-500/10',
-      hoverText: 'hover:text-amber-400',
-      accentText: 'text-amber-400',
+      hoverBorder: 'hover:border-task-blocked/50',
+      hoverBg: 'hover:bg-task-blocked/10',
+      hoverText: 'hover:text-task-blocked',
+      accentText: 'text-task-blocked',
     },
   }[effectiveLens];
 

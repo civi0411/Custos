@@ -145,7 +145,7 @@ export const TaskToolbar: React.FC<TaskToolbarProps> = ({
         <button
           type="button"
           onClick={onCreateTask}
-          className="inline-flex items-center gap-1.5 rounded-lg bg-workbench-accent px-3 py-1.5 text-xs font-semibold text-white shadow-xs hover:opacity-90 active:scale-98 transition-all"
+          className="inline-flex items-center gap-1.5 rounded-lg bg-workbench-accent px-3 py-1.5 text-xs font-semibold text-on-accent shadow-xs hover:opacity-90 active:scale-98 transition-all"
         >
           <Plus className="size-3.5" />
           <span>New Task</span>

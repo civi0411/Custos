@@ -50,10 +50,15 @@ export function useWorkspacesSlice({
   });
   const [activeDetection, setActiveDetection] = useState<WorkspaceDetectionResult | null>(null);
   const refreshSeqRef = useRef(0);
+  const detectionSeqRef = useRef(0);
+  const activeWorkspaceIdRef = useRef(activeWorkspaceId);
+  activeWorkspaceIdRef.current = activeWorkspaceId;
 
   const setActiveWorkspaceId = useCallback((id: string) => {
+    activeWorkspaceIdRef.current = id;
     setActiveWorkspaceIdState(id);
     try {
+      localStorage.removeItem(LEGACY_STORAGE_KEY_ACTIVE_WORKSPACE);
       if (id) {
         localStorage.setItem(STORAGE_KEY_ACTIVE_WORKSPACE, id);
         const worktreeModel = localStorage.getItem(`custos.worktree_model.${id}`);
@@ -61,6 +66,8 @@ export function useWorkspacesSlice({
           onModelSelect?.(worktreeModel);
           localStorage.setItem('custos_selected_model', worktreeModel);
         }
+      } else {
+        localStorage.removeItem(STORAGE_KEY_ACTIVE_WORKSPACE);
       }
     } catch {}
   }, [onModelSelect]);
@@ -77,7 +84,7 @@ export function useWorkspacesSlice({
       });
 
       // Live sync dirty manifest for active workspace so left badge, header, and diff are always synchronized
-      const currentActive = getStoredActiveWorkspaceId() || activeWorkspaceId || '';
+      const currentActive = activeWorkspaceIdRef.current;
       if (currentActive && valid.some((w) => w.id === currentActive)) {
         try {
           const dirty = await daemonClient.inspectWorkspaceDirty(currentActive);
@@ -92,12 +99,9 @@ export function useWorkspacesSlice({
 
       if (seq === refreshSeqRef.current) {
         setWorkspaces(valid);
-        if (valid.length > 0) {
-          setActiveWorkspaceIdState((prev) => {
-            if (prev && valid.some((w) => w.id === prev)) return prev;
-            const ready = valid.find((w) => w.status === 'ready') || valid[0];
-            return ready.id;
-          });
+        const current = activeWorkspaceIdRef.current;
+        if (!valid.some(workspace => workspace.id === current)) {
+          setActiveWorkspaceId((valid.find(workspace => workspace.status === 'ready') || valid[0])?.id || '');
         }
       }
       return valid;
@@ -106,7 +110,7 @@ export function useWorkspacesSlice({
       // Preserve canonical state on transient failure instead of resetting to empty
       return [];
     }
-  }, [activeWorkspaceId]);
+  }, [setActiveWorkspaceId]);
 
   const activeWorkspace = workspaces.find((w) => w.id === activeWorkspaceId) || null;
 
@@ -121,15 +125,19 @@ export function useWorkspacesSlice({
     };
     window.addEventListener('focus', onFocus);
     return () => {
+      refreshSeqRef.current++;
       clearInterval(interval);
       window.removeEventListener('focus', onFocus);
     };
   }, [refreshWorkspaces]);
 
   const refreshWorkspaceDetection = useCallback(async () => {
-    const currentPath = localStorage.getItem('custos_current_project_path') || '.';
+    const seq = ++detectionSeqRef.current;
     try {
+      const currentPath = localStorage.getItem('custos_current_project_path');
+      if (!currentPath) return;
       const det = await daemonClient.detectWorkspace(currentPath);
+      if (seq !== detectionSeqRef.current) return;
       setActiveDetection(det);
       if (det.name && det.name !== 'Project') {
         setCurrentProject(det.name);
@@ -141,6 +149,8 @@ export function useWorkspacesSlice({
 
   const handleProjectOpened = useCallback(
     (project: { name: string; path: string; isGit: boolean; branch?: string }) => {
+      const seq = ++detectionSeqRef.current;
+      setActiveDetection(null);
       onProjectRegistered(project.name);
       setCurrentProject(project.name);
       try {
@@ -151,6 +161,7 @@ export function useWorkspacesSlice({
         daemonClient
           .detectWorkspace(project.path)
           .then((det) => {
+            if (seq !== detectionSeqRef.current) return;
             setActiveDetection(det);
           })
           .catch(() => {});
@@ -160,16 +171,19 @@ export function useWorkspacesSlice({
   );
 
   const handleOpenFolderDirect = useCallback(async () => {
+    let seq = ++detectionSeqRef.current;
     try {
       const chosen = await daemonClient.pickFolder();
-      if (!chosen) return;
+      if (!chosen || seq !== detectionSeqRef.current) return;
       const detection = await daemonClient.detectWorkspace(chosen);
+      if (seq !== detectionSeqRef.current) return;
       setActiveDetection(detection);
       const projectName = chosen.split('/').filter(Boolean).pop() || detection.name || 'Project';
 
       if (detection.sub_repositories && detection.sub_repositories.length > 0) {
         let firstWsId: string | null = null;
         for (const sub of detection.sub_repositories) {
+          if (seq !== detectionSeqRef.current) return;
           try {
             const ws = await daemonClient.createWorkspace({
               name: sub.name,
@@ -186,13 +200,16 @@ export function useWorkspacesSlice({
           }
         }
 
+        if (seq !== detectionSeqRef.current) return;
         handleProjectOpened({
           name: projectName,
           path: chosen,
           isGit: false,
         });
 
+        seq = detectionSeqRef.current;
         const refreshed = await refreshWorkspaces();
+        if (seq !== detectionSeqRef.current) return;
         if (firstWsId) {
           setActiveWorkspaceId(firstWsId);
         } else if (refreshed && refreshed[0]) {
@@ -222,6 +239,7 @@ export function useWorkspacesSlice({
             },
       });
 
+      if (seq !== detectionSeqRef.current) return;
       handleProjectOpened({
         name: projectName,
         path: detection.root_path || chosen,
@@ -229,7 +247,9 @@ export function useWorkspacesSlice({
         branch: isGit ? branch : undefined,
       });
 
+      seq = detectionSeqRef.current;
       const refreshed = await refreshWorkspaces();
+      if (seq !== detectionSeqRef.current) return;
       if (ws?.id) {
         setActiveWorkspaceId(ws.id);
       } else if (refreshed && refreshed[0]) {
@@ -237,6 +257,7 @@ export function useWorkspacesSlice({
       }
       showToast(`Opened folder "${name}" as a workspace.`);
     } catch (e) {
+      if (seq !== detectionSeqRef.current) return;
       console.warn('Direct pick folder fallback to dialog:', e);
       if (onOpenProjectFallback) {
         onOpenProjectFallback();
@@ -248,8 +269,11 @@ export function useWorkspacesSlice({
 
   // Initial detection and auto-registration
   useEffect(() => {
+    let cancelled = false;
+    const seq = ++detectionSeqRef.current;
     const initWorkspace = async () => {
-      const currentPath = localStorage.getItem('custos_current_project_path');
+      let currentPath: string | null = null;
+      try { currentPath = localStorage.getItem('custos_current_project_path'); } catch {}
       const candidates = [
         currentPath,
         '.',
@@ -259,23 +283,25 @@ export function useWorkspacesSlice({
       for (const probePath of candidates) {
         try {
           const det = await daemonClient.detectWorkspace(probePath);
+          if (cancelled || seq !== detectionSeqRef.current) return;
           if (det && ((det.sub_repositories && det.sub_repositories.length > 0) || det.is_git)) {
             setActiveDetection(det);
             const detectedPath = det.root_path || det.path || probePath;
             try {
               localStorage.setItem('custos_current_project_path', detectedPath);
             } catch {}
-            const projName = (det.name && det.name !== 'Project') ? det.name : 'AgentHub';
+            const projName = (det.name && det.name !== 'Project') ? det.name : detectedPath.split('/').filter(Boolean).pop() || 'Project';
             setCurrentProject(projName);
             onProjectRegistered(projName);
 
             if (det.sub_repositories && det.sub_repositories.length > 0) {
-              const existingList = await daemonClient.listWorkspaces().catch(() => []);
-              let firstId: string | null = null;
+              const existingList = await daemonClient.listWorkspaces();
+              if (cancelled || seq !== detectionSeqRef.current) return;
               for (const sub of det.sub_repositories) {
+                if (cancelled || seq !== detectionSeqRef.current) return;
                 const found = existingList.find((w) => w.path === sub.path);
                 if (!found) {
-                  const ws = await daemonClient.createWorkspace({
+                  await daemonClient.createWorkspace({
                     name: sub.name,
                     path: sub.path,
                     kind: {
@@ -284,17 +310,13 @@ export function useWorkspacesSlice({
                       branch: sub.branch || 'main',
                     },
                   }).catch(() => null);
-                  if (!firstId && ws?.id) firstId = ws.id;
+                  if (cancelled || seq !== detectionSeqRef.current) return;
                 }
               }
-              const refreshed = await refreshWorkspaces();
-              const storedActive = getStoredActiveWorkspaceId();
-              if (!storedActive) {
-                const preferred = refreshed.find((w) => w.name === 'Custos') || refreshed[0];
-                if (preferred) setActiveWorkspaceId(preferred.id);
-              }
+              await refreshWorkspaces();
             } else {
-              const existingList = await daemonClient.listWorkspaces().catch(() => []);
+              const existingList = await daemonClient.listWorkspaces();
+              if (cancelled || seq !== detectionSeqRef.current) return;
               if (existingList.length === 0 && detectedPath) {
                 const ws = await daemonClient.createWorkspace({
                   name: det.name || 'Workspace',
@@ -308,6 +330,7 @@ export function useWorkspacesSlice({
                     path: detectedPath,
                   },
                 }).catch(() => null);
+                if (cancelled || seq !== detectionSeqRef.current) return;
                 if (ws?.id) {
                   setActiveWorkspaceId(ws.id);
                   await refreshWorkspaces();
@@ -316,11 +339,14 @@ export function useWorkspacesSlice({
             }
             return;
           }
-        } catch {}
+        } catch {
+          if (cancelled || seq !== detectionSeqRef.current) return;
+        }
       }
     };
 
     void initWorkspace();
+    return () => { cancelled = true; };
   }, [refreshWorkspaces, setActiveWorkspaceId, setCurrentProject, onProjectRegistered]);
 
   return {

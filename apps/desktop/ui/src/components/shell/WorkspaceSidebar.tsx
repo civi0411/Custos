@@ -1,13 +1,11 @@
 import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import { useAppContext } from '@/context/AppContext';
-import { useScreenContext } from '@/context/ScreenContext';
 import {
   FolderPlus,
   Plus,
   RefreshCw,
   Search,
   Clock,
-  HelpCircle,
 } from 'lucide-react';
 import { daemonClient } from '@/api/daemon_client';
 import type { WorkspaceDetectionResult } from '@/types/domain';
@@ -19,6 +17,7 @@ import {
 } from './sidebar/types';
 import { CopilotTaskHub } from './sidebar/CopilotTaskHub';
 import { EngineeringWorkspaceTree } from './sidebar/EngineeringWorkspaceTree';
+import { SidebarBotsSection } from './sidebar/SidebarBotsSection';
 
 const ResearchStudyExplorer = React.lazy(() =>
   import('./sidebar/ResearchStudyExplorer').then((m) => ({ default: m.ResearchStudyExplorer }))
@@ -29,6 +28,12 @@ const QuantStrategyExplorer = React.lazy(() =>
 import { RecentActivityFlyout } from './sidebar/RecentActivityFlyout';
 import { useProjectGroups } from './sidebar/useProjectGroups';
 import { buildWorkbenchSidebarConfig, hasActiveRecentActivity } from './sidebar/workbenchConfig';
+
+const workbenchSidebarLoading = (
+  <div role="status" className="px-3 py-3 text-[11px] text-fg-muted">
+    Loading workbench tools…
+  </div>
+);
 
 export * from './sidebar/types';
 
@@ -54,7 +59,7 @@ export const WorkspaceSidebar: React.FC<WorkspaceSidebarProps> = ({
   refreshWorkspaces: propRefreshWorkspaces,
   activeWorkbench = 'engineering',
   onOpenTab: _onOpenTab,
-  onOpenSettings,
+  onOpenSettings: _onOpenSettings,
 }) => {
   const {
     handleOpenFolderDirect,
@@ -64,11 +69,10 @@ export const WorkspaceSidebar: React.FC<WorkspaceSidebarProps> = ({
     refreshWorkspaces: ctxRefreshWorkspaces,
     activeDetection,
     tasks: ctxTasks,
+    refreshTasks,
     isRecentActivityOpen: isRecentOpen,
     setIsRecentActivityOpen: setIsRecentOpen,
   } = useAppContext();
-
-  const { revealWorktreeScreen } = useScreenContext();
 
   const workspaces = propWorkspaces ?? ctxWorkspaces;
   const activeWorkspaceId = propActiveWorkspaceId ?? ctxActiveWorkspaceId;
@@ -76,6 +80,7 @@ export const WorkspaceSidebar: React.FC<WorkspaceSidebarProps> = ({
   const refreshWorkspaces = propRefreshWorkspaces ?? ctxRefreshWorkspaces;
   const activeWorkspace = workspaces.find((w) => w.id === activeWorkspaceId);
   const tasks = propTasks ?? ctxTasks ?? [];
+  const activeSession = allSessions.find((session) => session.id === activeSessionId);
 
   // Search & Filters
   const [filterQuery, setFilterQuery] = useState('');
@@ -95,8 +100,9 @@ export const WorkspaceSidebar: React.FC<WorkspaceSidebarProps> = ({
   const currentProjectPath =
     effectiveDetection?.root_path ||
     effectiveDetection?.path ||
-    localStorage.getItem('custos_current_project_path') ||
-    '.';
+    activeWorkspace?.path ||
+    '';
+
 
   // Research study detection state
   const [researchPath, setResearchPath] = useState<string | null>(() => {
@@ -197,12 +203,10 @@ export const WorkspaceSidebar: React.FC<WorkspaceSidebarProps> = ({
       buildWorkbenchSidebarConfig({
         activeWorkbench,
         researchPath,
-        researchDetection,
         tasks,
         projectGroups,
-        activeWorkspace,
       }),
-    [activeWorkbench, projectGroups, tasks, researchPath, researchDetection, activeWorkspace]
+    [activeWorkbench, projectGroups, tasks, researchPath]
   );
 
   const hasActiveRecent = useMemo(
@@ -211,42 +215,45 @@ export const WorkspaceSidebar: React.FC<WorkspaceSidebarProps> = ({
   );
 
   const handleSelectWorkspaceItem = async (wsId: string, wsPath: string) => {
-    let ws = workspaces.find((w) => w.id === wsId || normPath(w.path) === normPath(wsPath));
+    // Physical checkout path disambiguates stale or colliding registry IDs.
+    let ws = workspaces.find((w) => normPath(w.path) === normPath(wsPath))
+      || workspaces.find((w) => w.id === wsId);
     if (!ws) {
+      const detectedBranch =
+        activeDetection?.worktrees?.find((wt: any) => normPath(wt.path) === normPath(wsPath))?.branch ||
+        activeDetection?.branch ||
+        'main';
       try {
         ws = await daemonClient.createWorkspace({
           name: wsPath.split('/').filter(Boolean).pop() || 'worktree',
           path: wsPath,
-          kind: { type: 'git', repo_path: wsPath, branch: 'main' },
+          kind: { type: 'git', repo_path: wsPath, branch: detectedBranch },
           metadata: { project_id: currentProject },
         });
         await refreshWorkspaces();
-      } catch (err) {
-        console.warn('[WorkspaceSidebar] auto create workspace failed:', err);
+      } catch (err: any) {
+        onShowToast?.(`Could not open workspace: ${err?.message || err}`);
+        return;
       }
     }
     const resolvedId = ws?.id || wsId;
     onSelectWorkspace(resolvedId);
-
-    revealWorktreeScreen({
-      id: resolvedId,
-      name: ws?.name || wsPath.split('/').filter(Boolean).pop() || 'Worktree',
-      path: wsPath,
-    });
   };
 
   const handleAddWorktree = async (wsId: string, branchName: string) => {
     const branch = branchName.trim();
     if (!branch) return;
     const parentWs = workspaces.find((w) => w.id === wsId);
-    const basePath = parentWs?.path || currentProjectPath;
+    const basePath = (parentWs?.path || currentProjectPath).replace(/\/+$/, '');
+    const branchSlug = branch.replace(/[^a-zA-Z0-9._-]+/g, '-').replace(/^-+|-+$/g, '') || 'worktree';
+    const worktreePath = `${basePath}.worktrees/${branchSlug}`;
     setIsSubmittingWorktree(true);
     try {
       const created = await daemonClient.createWorkspace({
         name: branch,
-        path: basePath,
+        path: worktreePath,
         kind: { type: 'git', repo_path: basePath, branch },
-        metadata: { parent_repo: basePath, branch, pack: 'engineering' },
+        metadata: { parent_repo: basePath, branch, pack: 'engineering', project_id: currentProject },
       });
       await refreshWorkspaces();
       setCreatingWorktreeFor(null);
@@ -288,25 +295,22 @@ export const WorkspaceSidebar: React.FC<WorkspaceSidebarProps> = ({
   if (isSidebarCollapsed) return null;
 
   return (
-    <aside className="w-64 flex flex-col h-full bg-[#141518] border-r border-white/6 select-none shrink-0 overflow-hidden text-xs font-sans relative">
+    <aside className="w-64 flex flex-col h-full bg-surface-1 border-r border-border-subtle select-none shrink-0 overflow-hidden text-xs font-sans relative">
       {/* ── 1. HEADER: ADAPTIVE TO ACTIVE WORKBENCH ── */}
-      <div className="p-2.5 pb-2 border-b border-white/6 shrink-0 space-y-2">
-        <div className="flex items-center justify-between">
-          <div className="flex items-center gap-1.5 text-white/90 font-semibold text-[12px] tracking-wide min-w-0">
+      <div className="p-2.5 pb-2 border-b border-border-subtle shrink-0 space-y-2">
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex flex-1 items-center gap-1.5 text-fg-editor font-semibold text-[12px] tracking-wide min-w-0">
             <workbenchConfig.icon className={`size-4 ${workbenchConfig.iconColor} shrink-0`} />
-            <span className="truncate">{workbenchConfig.title}</span>
-            <span className={`font-mono text-[9px] px-1.5 py-0.2 rounded border shrink-0 ${workbenchConfig.badgeClass}`}>
-              {workbenchConfig.badge}
-            </span>
+            <span className="min-w-0 flex-1 truncate">{workbenchConfig.title}</span>
           </div>
 
-          <div className="flex items-center gap-0.5 text-white/40">
+          <div className="flex items-center gap-0.5 text-fg-muted">
             {activeWorkbench === 'copilot' && onRequestCreateTask && (
               <Tooltip content="Create New Task (⌘N)" position="bottom">
                 <button
                   type="button"
                   onClick={onRequestCreateTask}
-                  className="p-1 hover:text-white hover:bg-white/8 rounded transition cursor-pointer text-white/60"
+                  className="p-1 hover:text-fg-editor hover:bg-surface-2 rounded transition cursor-pointer"
                   aria-label="New Task"
                 >
                   <Plus className="size-3.5" />
@@ -319,14 +323,14 @@ export const WorkspaceSidebar: React.FC<WorkspaceSidebarProps> = ({
                 onClick={() => setIsRecentOpen(!isRecentOpen)}
                 className={`p-1 rounded transition cursor-pointer relative ${
                   isRecentOpen
-                    ? 'text-white bg-white/12'
-                    : 'text-white/50 hover:text-white hover:bg-white/8'
+                    ? 'text-fg-editor bg-surface-2'
+                    : 'text-fg-muted hover:text-fg-editor hover:bg-surface-2'
                 }`}
                 aria-label="Recent activity"
               >
                 <Clock className="size-3.5" />
                 {hasActiveRecent && (
-                  <span className="absolute top-0.5 right-0.5 size-1.5 rounded-full bg-emerald-400 animate-pulse" />
+                  <span className="absolute top-0.5 right-0.5 size-1.5 rounded-full bg-task-active animate-pulse" />
                 )}
               </button>
             </Tooltip>
@@ -338,7 +342,7 @@ export const WorkspaceSidebar: React.FC<WorkspaceSidebarProps> = ({
                 <button
                   type="button"
                   onClick={handleOpenFolder}
-                  className="p-1 hover:text-white hover:bg-white/8 rounded transition cursor-pointer"
+                  className="p-1 hover:text-fg-editor hover:bg-surface-2 rounded transition cursor-pointer"
                   aria-label="Open Folder"
                 >
                   <FolderPlus className="size-3.5" />
@@ -360,7 +364,19 @@ export const WorkspaceSidebar: React.FC<WorkspaceSidebarProps> = ({
               <button
                 type="button"
                 onClick={() => {
-                  void refreshWorkspaces();
+                  if (activeWorkbench === 'copilot') {
+                    void refreshTasks();
+                  } else if (activeWorkbench === 'research') {
+                    void refreshWorkspaces();
+                    if (researchPath) {
+                      void daemonClient.detectWorkspace(researchPath).then(setResearchDetection).catch(() => {});
+                    }
+                  } else if (activeWorkbench === 'quant') {
+                    void refreshWorkspaces();
+                    void daemonClient.listQuantStrategies().catch(() => {});
+                  } else {
+                    void refreshWorkspaces();
+                  }
                   onShowToast?.(
                     activeWorkbench === 'copilot'
                       ? 'Refreshed task registry.'
@@ -371,7 +387,7 @@ export const WorkspaceSidebar: React.FC<WorkspaceSidebarProps> = ({
                           : 'Refreshed workspace and worktree registry.'
                   );
                 }}
-                className="p-1 hover:text-white hover:bg-white/8 rounded transition cursor-pointer"
+                className="p-1 hover:text-fg-editor hover:bg-surface-2 rounded transition cursor-pointer"
                 aria-label="Refresh"
               >
                 <RefreshCw className="size-3.5" />
@@ -380,71 +396,121 @@ export const WorkspaceSidebar: React.FC<WorkspaceSidebarProps> = ({
           </div>
         </div>
 
-        {/* Search Bar & Instant Filter */}
-        <div className="relative flex items-center">
-          <Search className="size-3.5 text-white/35 absolute left-2 pointer-events-none" />
-          <input
-            type="text"
-            value={filterQuery}
-            onChange={(e) => setFilterQuery(e.target.value)}
-            placeholder={workbenchConfig.searchPlaceholder}
-            className="w-full bg-white/[0.04] hover:bg-white/[0.06] focus:bg-white/[0.08] border border-white/8 focus:border-white/20 rounded-md pl-7 pr-7 py-1 text-[11px] text-white placeholder-white/30 outline-none transition font-sans"
-          />
-          {filterQuery && (
-            <button
-              type="button"
-              onClick={() => setFilterQuery('')}
-              className="absolute right-2 text-white/40 hover:text-white text-[10px] cursor-pointer"
-              aria-label="Clear filter"
-            >
-              ✕
-            </button>
-          )}
-        </div>
+        {/* Search Bar & Instant Filter (Engineering & Copilot only where filtering is wired) */}
+        {(activeWorkbench === 'engineering' || activeWorkbench === 'copilot') && (
+          <>
+            <div className="relative flex items-center">
+              <Search className="size-3.5 text-fg-subtle absolute left-2 pointer-events-none" />
+              <input
+                type="text"
+                value={filterQuery}
+                onChange={(e) => setFilterQuery(e.target.value)}
+                placeholder={workbenchConfig.searchPlaceholder}
+                className="w-full bg-surface-2/60 hover:bg-surface-2 focus:bg-surface-2 border border-border-subtle focus:border-border-emphasis rounded-md pl-7 pr-7 py-1 text-[11px] text-fg-editor placeholder-fg-subtle outline-none transition font-sans"
+              />
+              {filterQuery && (
+                <button
+                  type="button"
+                  onClick={() => setFilterQuery('')}
+                  className="absolute right-2 text-fg-muted hover:text-fg-editor text-[10px] cursor-pointer"
+                  aria-label="Clear filter"
+                >
+                  ✕
+                </button>
+              )}
+            </div>
 
-        {/* Filter Badges */}
-        <div className="flex items-center gap-1 pt-0.5 text-[10.5px]">
-          <button
-            type="button"
-            onClick={() => setFilterActiveOnly(false)}
-            className={`px-2 py-0.5 rounded transition cursor-pointer ${
-              !filterActiveOnly
-                ? 'bg-white/10 text-white font-medium'
-                : 'text-white/40 hover:text-white/70'
-            }`}
-          >
-            {workbenchConfig.allLabel} ({workbenchConfig.allCount})
-          </button>
-          <button
-            type="button"
-            onClick={() => setFilterActiveOnly(true)}
-            className={`px-2 py-0.5 rounded transition flex items-center gap-1 cursor-pointer ${
-              filterActiveOnly
-                ? 'bg-white/10 text-white font-medium'
-                : 'text-white/40 hover:text-white/70'
-            }`}
-          >
-            <span className="size-1.5 rounded-full bg-emerald-400" />
-            <span>
-              {workbenchConfig.activeLabel} ({workbenchConfig.activeCount})
-            </span>
-          </button>
-        </div>
+            {/* Filter Badges */}
+            <div className="flex items-center gap-1 pt-0.5 text-[10.5px]">
+              <button
+                type="button"
+                onClick={() => setFilterActiveOnly(false)}
+                className={`px-2 py-0.5 rounded transition cursor-pointer ${
+                  !filterActiveOnly
+                    ? 'bg-surface-2 text-fg-editor font-medium'
+                    : 'text-fg-muted hover:text-fg-editor'
+                }`}
+              >
+                {workbenchConfig.allLabel} ({workbenchConfig.allCount})
+              </button>
+              <button
+                type="button"
+                onClick={() => setFilterActiveOnly(true)}
+                className={`px-2 py-0.5 rounded transition flex items-center gap-1 cursor-pointer ${
+                  filterActiveOnly
+                    ? 'bg-surface-2 text-fg-editor font-medium'
+                    : 'text-fg-muted hover:text-fg-editor'
+                }`}
+              >
+                <span className="size-1.5 rounded-full bg-task-active" />
+                <span>
+                  {workbenchConfig.activeLabel} ({workbenchConfig.activeCount})
+                </span>
+              </button>
+            </div>
+          </>
+        )}
       </div>
+
+      {/* Shared agent destination stays above workbench-specific navigation. */}
+      <SidebarBotsSection onOpenTab={_onOpenTab} />
 
       {/* ── 2. MAIN CONTENT (ADAPTIVE TO ACTIVE WORKBENCH) ── */}
       <div className="flex-1 min-h-0 overflow-y-auto no-scrollbar p-2 space-y-2">
         {activeWorkbench === 'copilot' ? (
-          <CopilotTaskHub
-            tasks={tasks}
-            selectedTaskId={selectedTaskId}
-            onSelectTask={onSelectTask}
-            onRequestCreateTask={onRequestCreateTask}
-            filterActiveOnly={filterActiveOnly}
-            formatRelativeTime={formatRelativeTime}
-          />
+          <div className="space-y-4">
+            <CopilotTaskHub
+              tasks={tasks}
+              selectedTaskId={selectedTaskId}
+              onSelectTask={onSelectTask}
+              onRequestCreateTask={onRequestCreateTask}
+              filterActiveOnly={filterActiveOnly}
+              filterQuery={filterQuery}
+              formatRelativeTime={formatRelativeTime}
+            />
+            <div className="space-y-1.5 pt-2 border-t border-border-subtle">
+              <div className="flex items-center justify-between px-1">
+                <span className="text-[10.5px] font-semibold uppercase tracking-wider text-fg-subtle">
+                  Recent Chats ({allSessions.length})
+                </span>
+                {_onNewSession && (
+                  <button
+                    type="button"
+                    onClick={_onNewSession}
+                    className="text-[10px] text-fg-muted hover:text-fg-editor cursor-pointer"
+                  >
+                    + New
+                  </button>
+                )}
+              </div>
+              {allSessions.length === 0 ? (
+                <div className="px-2 py-2 text-[11px] text-fg-subtle">No recent chats yet.</div>
+              ) : (
+                <div className="space-y-0.5">
+                  {allSessions
+                    .filter((s) => !filterQuery.trim() || (s.title || '').toLowerCase().includes(filterQuery.trim().toLowerCase()))
+                    .slice(0, 6)
+                    .map((s) => (
+                      <button
+                        key={s.id}
+                        type="button"
+                        onClick={() => onSelectSession?.(s.id)}
+                        className={`w-full flex items-center justify-between gap-2 px-2 py-1.5 rounded-lg text-left text-[11px] transition cursor-pointer ${
+                          s.id === activeSessionId
+                            ? 'bg-surface-2 text-fg-editor font-medium'
+                            : 'text-fg-muted hover:bg-surface-2/60 hover:text-fg-editor'
+                        }`}
+                      >
+                        <span className="truncate">{s.title || `Chat ${s.id.slice(0, 6)}`}</span>
+                        <span className="shrink-0 font-mono text-[9.5px] text-fg-subtle">{s.messages?.length || 0}</span>
+                      </button>
+                    ))}
+                </div>
+              )}
+            </div>
+          </div>
         ) : activeWorkbench === 'research' ? (
-          <React.Suspense fallback={null}>
+          <React.Suspense fallback={workbenchSidebarLoading}>
             <ResearchStudyExplorer
               researchPath={researchPath}
               researchDetection={researchDetection}
@@ -452,8 +518,15 @@ export const WorkspaceSidebar: React.FC<WorkspaceSidebarProps> = ({
             />
           </React.Suspense>
         ) : activeWorkbench === 'quant' ? (
-          <React.Suspense fallback={null}>
-            <QuantStrategyExplorer onShowToast={onShowToast} onOpenTab={_onOpenTab} />
+          <React.Suspense fallback={workbenchSidebarLoading}>
+            <QuantStrategyExplorer
+              selectedTaskId={selectedTaskId}
+              activeWorkspaceId={activeWorkspaceId}
+              activeSessionId={activeSessionId}
+              activeSessionTaskId={activeSession?.taskId}
+              onShowToast={onShowToast}
+              onOpenTab={_onOpenTab}
+            />
           </React.Suspense>
         ) : (
           <EngineeringWorkspaceTree
@@ -490,29 +563,6 @@ export const WorkspaceSidebar: React.FC<WorkspaceSidebarProps> = ({
         onSelectTask={onSelectTask}
         onDeleteSession={onDeleteSession}
       />
-
-      {/* ── 3. FOOTER: ACTIVE CONTEXT & SYSTEM STATUS ── */}
-      <div className="h-9 px-3 border-t border-white/6 flex items-center justify-between text-white/40 text-xs shrink-0 bg-[#101113]">
-        <div className="flex items-center gap-1.5 truncate min-w-0 mr-2">
-          <span className="size-1.5 rounded-full bg-emerald-400 shrink-0" />
-          <span className="text-[10px] font-mono truncate text-white/60">
-            {workbenchConfig.footerStatus}
-          </span>
-        </div>
-
-        <div className="flex items-center gap-1 shrink-0">
-          <Tooltip content="Keyboard Shortcuts" position="top">
-            <button
-              type="button"
-              onClick={() => (onOpenSettings ? onOpenSettings('shortcuts') : undefined)}
-              className="p-1 hover:text-white hover:bg-white/8 rounded transition cursor-pointer"
-              aria-label="Shortcuts"
-            >
-              <HelpCircle className="size-3.5" />
-            </button>
-          </Tooltip>
-        </div>
-      </div>
     </aside>
   );
 };

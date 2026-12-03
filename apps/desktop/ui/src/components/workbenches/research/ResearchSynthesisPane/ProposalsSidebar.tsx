@@ -2,6 +2,7 @@ import React from 'react';
 import { Layers, Search, Plus, ShieldCheck, FlaskConical } from 'lucide-react';
 import type { ResearchSynthesisProposal } from '@/types/domain';
 import { renderStatusBadge } from './badges';
+import { contextMenuService } from '@/components/common/context-menu/ContextMenuService';
 
 export interface ProposalsSidebarProps {
   proposals: ResearchSynthesisProposal[];
@@ -55,7 +56,7 @@ export const ProposalsSidebar: React.FC<ProposalsSidebarProps> = ({
               onClick={() => onStatusFilterChange(st)}
               className={`px-2 py-0.5 rounded capitalize transition ${
                 statusFilter === st
-                  ? 'bg-[var(--workbench-accent)] text-white font-semibold'
+                  ? 'bg-[var(--workbench-accent)] text-fg-editor font-semibold'
                   : 'bg-[var(--color-surface-2)] text-[var(--color-fg-muted)] hover:bg-[var(--color-surface-3)]'
               }`}
             >
@@ -89,6 +90,28 @@ export const ProposalsSidebar: React.FC<ProposalsSidebarProps> = ({
               <div
                 key={prop.id}
                 onClick={() => onSelectProposal(prop)}
+                onContextMenu={event => {
+                  event.preventDefault(); event.stopPropagation();
+                  contextMenuService.open(event.clientX, event.clientY, [
+                    { id: 'open-proposal', label: 'Open Proposal', execute: () => onSelectProposal(prop) },
+                    { id: 'copy-proposal-id', label: 'Copy Proposal ID', separatorBefore: true, execute: async () => {
+                      if (!navigator.clipboard?.writeText) throw new Error('Clipboard access is unavailable');
+                      await navigator.clipboard.writeText(prop.id);
+                    } },
+                  ], prop, event.currentTarget);
+                }}
+                onKeyDown={event => {
+                  if (event.key !== 'ContextMenu' && !(event.shiftKey && event.key === 'F10')) return;
+                  event.preventDefault(); const rect = event.currentTarget.getBoundingClientRect();
+                  contextMenuService.open(rect.left, rect.bottom, [
+                    { id: 'open-proposal', label: 'Open Proposal', execute: () => onSelectProposal(prop) },
+                    { id: 'copy-proposal-id', label: 'Copy Proposal ID', separatorBefore: true, execute: async () => {
+                      if (!navigator.clipboard?.writeText) throw new Error('Clipboard access is unavailable');
+                      await navigator.clipboard.writeText(prop.id);
+                    } },
+                  ], prop, event.currentTarget);
+                }}
+                tabIndex={0}
                 className={`p-3 rounded-xl border text-left cursor-pointer transition ${
                   isSelected
                     ? 'bg-[var(--color-surface-2)] border-[var(--workbench-accent)] shadow-xs'
@@ -107,7 +130,7 @@ export const ProposalsSidebar: React.FC<ProposalsSidebarProps> = ({
                 <div className="flex items-center justify-between text-[10px] text-[var(--color-fg-subtle)] pt-1.5 border-t border-[var(--color-border-muted)]">
                   <div className="flex items-center gap-2">
                     <span className="flex items-center gap-1">
-                      <ShieldCheck size={11} className="text-emerald-400" />
+                      <ShieldCheck size={11} className="text-task-active" />
                       {verifiedClaims}/{prop.claims.length} claims
                     </span>
                     <span>•</span>
@@ -129,7 +152,9 @@ export const ProposalsSidebar: React.FC<ProposalsSidebarProps> = ({
       {/* Ledger Footer Metric */}
       <div className="p-2.5 border-t border-[var(--color-border-muted)] bg-[var(--color-surface-1)] text-[10px] text-[var(--color-fg-subtle)] flex items-center justify-between">
         <span>Total Proposals: {proposals.length}</span>
-        <span className="font-mono text-[9px] text-white/60">Daemon Registry Online</span>
+        <span className="font-mono text-[9px] text-fg-muted">
+          Showing {filteredProposals.length}
+        </span>
       </div>
     </aside>
   );

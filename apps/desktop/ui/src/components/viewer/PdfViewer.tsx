@@ -78,7 +78,7 @@ export const PdfViewer: React.FC<PdfViewerProps> = ({
       <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-2 border-b border-[var(--color-border-subtle)] bg-[var(--color-surface-1)] text-xs select-none">
         <div className="flex items-center gap-2">
           <span className="flex items-center gap-1.5 font-semibold text-xs text-[var(--color-editor-fg)]">
-            <FileText className="h-4 w-4 text-rose-400" />
+            <FileText className="h-4 w-4 text-task-failed" />
             <span className="truncate max-w-[200px]">{filename}</span>
           </span>
           {sizeBytes > 0 && (
@@ -125,7 +125,7 @@ export const PdfViewer: React.FC<PdfViewerProps> = ({
           <button
             type="button"
             onClick={handleOpenInBrowserWorkbench}
-            className="flex items-center gap-1.5 px-2.5 py-1 rounded bg-[var(--color-surface-2)] border border-[var(--color-border-subtle)] hover:bg-[var(--color-surface-3)] text-xs text-sky-400 font-medium transition"
+            className="flex items-center gap-1.5 px-2.5 py-1 rounded bg-[var(--color-surface-2)] border border-[var(--color-border-subtle)] hover:bg-[var(--color-surface-3)] text-xs text-task-done font-medium transition"
             title="Open in Browser Workbench tab"
           >
             <Globe className="h-3.5 w-3.5" />
@@ -156,10 +156,10 @@ export const PdfViewer: React.FC<PdfViewerProps> = ({
       </div>
 
       {/* Main PDF Viewport */}
-      <div className="flex-1 relative overflow-hidden bg-zinc-950/40 flex items-center justify-center p-2">
+      <div className="flex-1 relative overflow-hidden bg-canvas-inset flex items-center justify-center p-2">
         {loadError ? (
           <div className="flex flex-col items-center justify-center p-8 text-center text-[var(--color-fg-muted)] max-w-md">
-            <AlertCircle className="h-10 w-10 text-rose-400 mb-3" />
+            <AlertCircle className="h-10 w-10 text-task-failed mb-3" />
             <h3 className="text-sm font-semibold text-[var(--color-editor-fg)]">Unable to render PDF</h3>
             <p className="mt-1 text-xs text-[var(--color-fg-muted)] leading-relaxed">
               {loadError}
@@ -168,7 +168,7 @@ export const PdfViewer: React.FC<PdfViewerProps> = ({
               type="button"
               onClick={handleDownload}
               disabled={!blobUrl}
-              className="mt-4 flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-600 text-white text-xs font-medium hover:bg-emerald-500"
+              className="mt-4 flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-task-active text-on-accent text-xs font-medium hover:bg-task-active"
             >
               <Download className="h-3.5 w-3.5" />
               <span>Download File Directly</span>

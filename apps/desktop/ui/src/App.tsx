@@ -2,7 +2,6 @@ import React from 'react';
 import { HashRouter, Routes, Route, Navigate } from 'react-router-dom';
 import { AppProvider } from './context/AppContext';
 import { JobRegistryProvider } from './context/JobRegistryContext';
-import { ScreenProvider } from './context/ScreenContext';
 import { RootLayout } from './app/layout';
 import { ErrorBoundary } from './components/common/ErrorBoundary';
 
@@ -16,7 +15,6 @@ export const App: React.FC = () => {
     <ErrorBoundary>
       <JobRegistryProvider>
         <AppProvider>
-          <ScreenProvider>
             <HashRouter>
               <Routes>
                 <Route path="/" element={<RootLayout />}>
@@ -35,7 +33,6 @@ export const App: React.FC = () => {
                 </Route>
               </Routes>
             </HashRouter>
-          </ScreenProvider>
         </AppProvider>
       </JobRegistryProvider>
     </ErrorBoundary>

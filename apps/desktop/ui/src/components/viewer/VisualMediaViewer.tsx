@@ -155,7 +155,7 @@ export const VisualMediaViewer: React.FC<VisualMediaViewerProps> = ({
             onClick={handleCopyCode}
             className="flex items-center gap-1 px-2 py-1 rounded text-xs text-[var(--color-fg-muted)] hover:text-[var(--color-editor-fg)] hover:bg-[var(--color-surface-2)] transition"
           >
-            {copied ? <Check className="h-3.5 w-3.5 text-emerald-400" /> : <Copy className="h-3.5 w-3.5" />}
+            {copied ? <Check className="h-3.5 w-3.5 text-task-active" /> : <Copy className="h-3.5 w-3.5" />}
             <span>{copied ? 'Copied' : 'Copy XML'}</span>
           </button>
         )}
@@ -197,7 +197,7 @@ export const VisualMediaViewer: React.FC<VisualMediaViewerProps> = ({
             readOnly={isReadOnly}
             onChange={(e) => onChangeText?.(e.target.value)}
             spellCheck={false}
-            className="w-full h-full resize-none bg-[var(--color-canvas)] p-5 font-mono text-xs leading-relaxed text-[var(--color-editor-fg)] focus:outline-none selection:bg-zinc-800"
+            className="w-full h-full resize-none bg-[var(--color-canvas)] p-5 font-mono text-xs leading-relaxed text-[var(--color-editor-fg)] focus:outline-none selection:bg-surface-2"
           />
         )}
       </div>

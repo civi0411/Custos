@@ -53,6 +53,8 @@ import { ModelsClient } from './workbenches/models_client';
 import { RemoteClient } from './workbenches/remote_client';
 import { SharedCapabilitiesClient } from './shared_capabilities_client';
 import { streamLiveRun } from './live_run';
+import { subscribeGlobalDaemonEvents, type GlobalDaemonEvent } from './global_events';
+import { normalizeSystemMetrics, type SystemMetricsSnapshot } from './system_metrics';
 
 export {
   camelKey,
@@ -102,7 +104,7 @@ export class DaemonClient {
     this.shared = new SharedCapabilitiesClient(this);
   }
 
-  private async resolveHttpEndpoint(): Promise<string> {
+  public async resolveHttpEndpoint(): Promise<string> {
     if (this.isTauri) {
       try {
         const endpoint = await invoke<string>('custos_http_endpoint');
@@ -131,8 +133,8 @@ export class DaemonClient {
     session_id?: string;
     tokens_in: number;
     tokens_out: number;
-    total_tokens: number;
-    estimated_cost_usd: number;
+    total_tokens: number | null;
+    estimated_cost_usd: number | null;
     active_runs: number;
     pending_approvals: number;
   }> {
@@ -143,31 +145,8 @@ export class DaemonClient {
     return this.request('v1.providers.usage', { include_quota: includeQuota });
   }
 
-  async getSystemMetrics(): Promise<{
-    memory_resident_mb: number;
-    system_total_memory_mb?: number | null;
-    process_groups?: Array<{
-      id: string;
-      name: string;
-      kind: string;
-      pid: number;
-      memory_mb: number;
-      cpu_percent: number;
-    }>;
-    active_runs: number;
-    active_ports: number[];
-    listening_ports?: Array<{
-      port: number;
-      pid: number;
-      command: string;
-      public: boolean;
-    }>;
-    caffeinate: {
-      mode: 'off' | 'agent' | 'always';
-      active: boolean;
-    };
-  }> {
-    return this.request('v1.system.metrics');
+  async getSystemMetrics(): Promise<SystemMetricsSnapshot> {
+    return normalizeSystemMetrics(await this.request<unknown>('v1.system.metrics'));
   }
 
   async setCaffeinate(mode: 'off' | 'agent' | 'always'): Promise<{
@@ -291,12 +270,21 @@ export class DaemonClient {
   getSessionJournal = (sessionId: string): Promise<SessionJournalEntry[]> => this.request<SessionJournalEntry[]>('v1.sessions.journal', { session_id: sessionId });
   openSessionInLens = (sessionId: string, lens: 'assistant' | 'coding' | 'research' | 'quant'): Promise<void> => this.request<void>('v1.sessions.open_in_lens', { session_id: sessionId, lens });
   appendSessionMessage = (sessionId: string, role: string, content: string): Promise<void> => this.request<void>('v1.sessions.message', { session_id: sessionId, role, content });
-  promoteSession = (sessionId: string, targetMode: SessionMode): Promise<void> => this.request<void>('v1.sessions.promote', { session_id: sessionId, mode: targetMode });
+  promoteSession = (sessionId: string, contract: Record<string, any>): Promise<Task> =>
+    this.request<Task>('v1.sessions.promote', { session_id: sessionId, contract });
 
   // Bridge & OI
-  attachBridge = (sessionId: string, target: string): Promise<any> => this.request<any>('v1.bridge.attach', { session_id: sessionId, target });
-  steerBridge = (sessionId: string, action: string, parameters: Record<string, any> = {}): Promise<any> => this.request<any>('v1.bridge.steer', { session_id: sessionId, action, parameters });
-  explainOI = (taskId: string, budget?: any): Promise<any> => this.request<any>('v1.oi.explain', { task_id: taskId, budget });
+  attachBridge = (sessionId: string, taskId: string): Promise<any> =>
+    this.request<any>('v1.bridge.attach', { session_id: sessionId, task_id: taskId });
+  steerBridge = (sessionId: string, taskId: string, message: string): Promise<any> =>
+    this.request<any>('v1.bridge.steer', { session_id: sessionId, task_id: taskId, message });
+  explainOI = (title: string, taskId?: string, budgetLimitTokens?: number, contract?: Record<string, any>): Promise<any> =>
+    this.request<any>('v1.oi.explain', {
+      title,
+      ...(taskId ? { task_id: taskId } : {}),
+      ...(budgetLimitTokens !== undefined ? { budget_limit_tokens: budgetLimitTokens } : {}),
+      ...(contract ? { contract } : {}),
+    });
 
   // ExecutionWorkspace API
   async createWorkspace(params: CreateWorkspaceParams): Promise<ExecutionWorkspace> {
@@ -357,6 +345,7 @@ export class DaemonClient {
   listNotes = (sessionId?: string) => this.shared.listNotes(sessionId);
   getNote = (id: string) => this.shared.getNote(id);
   saveNote = (params: SaveNoteParams) => this.shared.saveNote(params);
+  deleteNote = (id: string) => this.shared.deleteNote(id);
   listNoteVersions = (noteId: string) => this.shared.listNoteVersions(noteId);
   listNotebookCells = (sessionId: string, notebookId?: string) => this.shared.listNotebookCells(sessionId, notebookId);
   saveNotebookCells = (sessionId: string, cells: Parameters<SharedCapabilitiesClient['saveNotebookCells']>[1], notebookId?: string) => this.shared.saveNotebookCells(sessionId, cells, notebookId);
@@ -397,7 +386,7 @@ export class DaemonClient {
 
   // Quant workbench
   submitQuantBacktest = (params: Parameters<QuantClient['submitQuantBacktest']>[0]) => this.quant.submitQuantBacktest(params);
-  getQuantTearsheet = (strategy_id: string) => this.quant.getQuantTearsheet(strategy_id);
+  getQuantTearsheet = (strategy_id: string, task_id: string) => this.quant.getQuantTearsheet(strategy_id, task_id);
   createQuantOrders = (params: Parameters<QuantClient['createQuantOrders']>[0]) => this.quant.createQuantOrders(params);
   listQuantOrders = (params?: Parameters<QuantClient['listQuantOrders']>[0]) => this.quant.listQuantOrders(params);
   approveQuantOrder = (params: Parameters<QuantClient['approveQuantOrder']>[0]) => this.quant.approveQuantOrder(params);
@@ -472,6 +461,7 @@ export class DaemonClient {
   deleteDraft = (id: string) => this.assistant.deleteDraft(id);
   listOutbox = (taskId?: string) => this.assistant.listOutbox(taskId);
   approveOutbox = (id: string) => this.assistant.approveOutbox(id);
+  rejectOutbox = (id: string, reason?: string) => this.assistant.rejectOutbox(id, reason);
   dispatchOutbox = (id: string) => this.assistant.dispatchOutbox(id);
   createOutbox = (params: Parameters<AssistantClient['createOutbox']>[0]) => this.assistant.createOutbox(params);
 
@@ -539,30 +529,40 @@ export class DaemonClient {
   listHeadlessJobs = (status?: string) => this.remote.listHeadlessJobs(status);
   createHeadlessJob = (params: Parameters<RemoteClient['createHeadlessJob']>[0]) => this.remote.createHeadlessJob(params);
   runHeadlessJob = (jobId: string, permitId?: string) => this.remote.runHeadlessJob(jobId, permitId);
+  toggleHeadlessJob = (jobId: string, enabled: boolean) => this.remote.toggleHeadlessJob(jobId, enabled);
+
+  // Held Permission Hooks, Memory Governance, MCP Federation & Mobile Pairing
+  listPendingHooks = () => this.request<Array<{ request_id: string; tool_name: string; tool_input?: Record<string, unknown>; cwd?: string | null; session_id?: string | null; created_at: number }>>('v1.hooks.permission.pending', {});
+  resolveHookPermission = (requestId: string, allow: boolean, reason?: string) =>
+    this.request<{ resolved: boolean; request_id: string; allow: boolean }>('v1.hooks.permission.resolve', { request_id: requestId, allow, ...(reason ? { reason } : {}) });
+  listMemoryProposals = (status?: string, limit = 50) =>
+    this.request<{ proposals: Array<{ proposal_id: string; subject: string; predicate: string; object: string; confidence: number; status: string; created_at: string; persona_scope?: string }> }>('v1.memory.proposals.list', { ...(status ? { status } : {}), limit });
+  resolveMemoryProposal = (proposalId: string, accept: boolean) =>
+    this.request<{ proposal_id: string; status: string }>('v1.memory.proposals.resolve', { proposal_id: proposalId, accept });
+  listMemoryFacts = (limit = 50, personaScope?: string) =>
+    this.request<{ facts: Array<{ id: string; tier: string; subject: string; predicate: string; object: string; content: string; confidence: number; recorded_at: string; persona_scope?: string }> }>('v1.memory.facts.list', { limit, ...(personaScope ? { persona_scope: personaScope } : {}) });
+  deleteMemoryFact = (id: string) => this.request<{ id: string; deleted: boolean }>('v1.memory.facts.delete', { id });
+  listAuthorityGrants = (taskId?: string) =>
+    this.request<{ grants: Array<{ id: string; task_id: string; grantee: string; capability: string; constraints?: Record<string, unknown>; granted_at: string; expires_at?: string | null }> }>('v1.authority.grants.list', { ...(taskId ? { task_id: taskId } : {}) });
+  revokeAuthorityGrant = (id: string) => this.request<{ id: string; revoked: boolean }>('v1.authority.grants.revoke', { id });
+  listMcpServers = () => this.request<{ servers: any[]; active_prefixes: string[] }>('v1.mcp.servers.list', {});
+  saveMcpServer = (server: Record<string, any>) => this.request<any>('v1.mcp.servers.save', server);
+  toggleMcpServer = (prefix: string, enabled: boolean) => this.request<any>('v1.mcp.servers.toggle', { prefix, enabled });
+  deleteMcpServer = (prefix: string) => this.request<any>('v1.mcp.servers.delete', { prefix });
+  listMcpTools = () =>
+    this.request<{ tools: Array<{ name?: string; namespaced_name?: string; server_prefix?: string; tool_name?: string; description?: string }> }>('v1.mcp.tools.list', {});
+  subscribeGlobalEvents = (listener: (event: GlobalDaemonEvent) => void) => subscribeGlobalDaemonEvents(() => this.resolveHttpEndpoint(), listener);
   listPacksManifests = () => this.remote.listPacksManifests();
   listPacksJobs = (params?: Parameters<RemoteClient['listPacksJobs']>[0]) => this.remote.listPacksJobs(params);
   getPacksJob = (jobId: string) => this.remote.getPacksJob(jobId);
   listPacksRoles = (packId?: string) => this.remote.listPacksRoles(packId);
   runPacksJob = (params: Parameters<RemoteClient['runPacksJob']>[0]) => this.remote.runPacksJob(params);
-
-  // Mobile QR Pairing & Device Registry
   createMobilePairingOffer = (lanEndpoint?: string, relayUrl?: string) =>
-    this.request<{ host_id: string; authority_epoch: number; ticket: string; uri: string }>(
-      'v1.pairing.offer.create',
-      { lan_endpoint: lanEndpoint, relay_url: relayUrl }
-    );
+    this.request<{ host_id: string; authority_epoch: number; ticket: string; uri: string }>('v1.pairing.offer.create', { lan_endpoint: lanEndpoint, relay_url: relayUrl });
   listMobilePairingDevices = () =>
-    this.request<{
-      host_id: string;
-      authority_epoch: number;
-      devices: Array<{ device_id: string; device_name: string; authority_epoch: number; revoked: boolean }>;
-    }>('v1.pairing.devices.list');
+    this.request<{ host_id: string; authority_epoch: number; devices: Array<{ device_id: string; device_name: string; authority_epoch: number; revoked: boolean }> }>('v1.pairing.devices.list');
   revokeMobilePairingDevice = (deviceId: string) =>
-    this.request<{ revoked: boolean; authority_epoch: number }>('v1.pairing.devices.revoke', {
-      device_id: deviceId,
-    });
-
-  // Super-Bots / Sovereign Personas
+    this.request<{ revoked: boolean; authority_epoch: number }>('v1.pairing.devices.revoke', { device_id: deviceId });
   personas = createPersonasApi((method, params) => this.request(method, params));
 }
 

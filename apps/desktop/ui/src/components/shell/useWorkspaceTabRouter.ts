@@ -37,19 +37,45 @@ export function useWorkspaceTabRouter({
     if (!isWebTabOpen) {
       onToggleWebTab();
     }
+    const urlParams = url.includes('?') ? new URLSearchParams(url.slice(url.indexOf('?') + 1)) : null;
+    const urlSessionId = urlParams?.get('session') || undefined;
+    const urlTaskId = urlParams?.get('task') || undefined;
     const activeTab = resourceTabs.tabs.find((t) => t.id === resourceTabs.activeTabId);
     const newTabId = `${id}-${crypto.randomUUID()}`;
-    const isSessionIndependent = ['fleet', 'contacts', 'calendar', 'notes'].includes(id);
+    const isSessionIndependent = ['bots', 'fleet', 'drafts', 'outbox', 'automations', 'connections', 'contacts', 'calendar', 'notes'].includes(id);
+    const resolvedWorkspaceId = id === 'bots' ? undefined : workspaceId || activeWorkspaceId || undefined;
+    const resolvedSessionId = isSessionIndependent ? undefined : targetSessionId || urlSessionId || activeSession.id || undefined;
+    const resolvedTaskId = isSessionIndependent ? undefined : urlTaskId || selectedTaskId || activeSession.taskId || undefined;
     const newTab: OrcaTab = {
       id: newTabId,
       type: id,
       title,
       url,
       agentId,
-      workspaceId: workspaceId || activeWorkspaceId || undefined,
-      sessionId: isSessionIndependent ? undefined : (targetSessionId || activeSession.id || undefined),
-      taskId: isSessionIndependent ? undefined : (selectedTaskId || activeSession.taskId),
+      workspaceId: resolvedWorkspaceId,
+      sessionId: resolvedSessionId,
+      taskId: resolvedTaskId,
     };
+
+    if (id === 'bots') {
+      const existing = resourceTabs.tabs.find((tab) => getTabType(tab) === 'bots' && tab.url === url)
+        || resourceTabs.tabs.find((tab) => getTabType(tab) === 'bots');
+      if (existing) {
+        resourceTabs.setTabs((previous) => {
+          let kept = false;
+          return previous.flatMap((tab) => {
+            if (getTabType(tab) !== 'bots') return [tab];
+            if (kept || tab.id !== existing.id) return [];
+            kept = true;
+            return [{ ...tab, title, url, workspaceId: undefined, sessionId: undefined, taskId: undefined }];
+          });
+        });
+        if (!isWebTabOpen) onToggleWebTab();
+        if (targetPane === 'split') resourceTabs.setSplitTabId?.(existing.id);
+        else resourceTabs.setActiveTabId(existing.id);
+        return;
+      }
+    }
 
     if (activeTab && getTabType(activeTab) === 'tools') {
       resourceTabs.setTabs((prev) =>
@@ -62,9 +88,10 @@ export function useWorkspaceTabRouter({
       if (!isMultiInstance && !isSpecificFile) {
         const existing = findScopedResourceTab(resourceTabs.tabs, id, {
           agentId,
-          workspaceId: workspaceId || activeWorkspaceId || undefined,
-          sessionId: isSessionIndependent ? undefined : (targetSessionId || activeSession.id || undefined),
-          taskId: isSessionIndependent ? undefined : (selectedTaskId || activeSession.taskId),
+          workspaceId: resolvedWorkspaceId,
+          sessionId: resolvedSessionId,
+          taskId: resolvedTaskId,
+          url,
         });
         if (existing) {
           if (targetPane === 'split') {
@@ -106,7 +133,7 @@ export function useWorkspaceTabRouter({
     targetPane: 'primary' | 'split' = 'primary',
     targetWorkspaceId?: string,
   ) => {
-    const effectiveWsId = targetWorkspaceId || activeWorkspaceId;
+    const effectiveWsId = id === 'bots' ? undefined : targetWorkspaceId || activeWorkspaceId;
 
     // Full file and change workflows belong in the center work area. The Inspector only quick-opens them.
     if ((id === 'files' || id === 'changes') && !customUrl) {
@@ -190,15 +217,22 @@ export function useWorkspaceTabRouter({
     }
 
     // Singleton scoped lenses (worktrees, activity, lab, literature, findings, drafts, outbox, etc.)
-    const isSessionIndependent = ['fleet', 'contacts', 'calendar', 'notes'].includes(id);
+    const isSessionIndependent = ['bots', 'fleet', 'drafts', 'outbox', 'automations', 'connections', 'contacts', 'calendar', 'notes'].includes(id);
     const existing = findScopedResourceTab(resourceTabs.tabs, id, {
       workspaceId: effectiveWsId || undefined,
       sessionId: isSessionIndependent ? undefined : (activeSession.id || undefined),
       taskId: isSessionIndependent ? undefined : (selectedTaskId || activeSession.taskId),
+      ...(customUrl ? { url: customUrl } : {}),
     });
     if (existing) {
-      if (id === 'synthesis' && customUrl) {
-        resourceTabs.setTabs(previous => previous.map(tab => tab.id === existing.id ? { ...tab, url: customUrl } : tab));
+      if (customUrl && (existing.url !== customUrl || (customTitle && existing.title !== customTitle))) {
+        resourceTabs.setTabs(previous =>
+          previous.map(tab =>
+            tab.id === existing.id
+              ? { ...tab, url: customUrl, ...(customTitle ? { title: customTitle } : {}) }
+              : tab
+          )
+        );
       }
       if (!isWebTabOpen) {
         onToggleWebTab();

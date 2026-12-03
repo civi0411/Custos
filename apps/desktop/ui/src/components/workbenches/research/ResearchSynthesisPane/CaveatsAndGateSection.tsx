@@ -32,7 +32,7 @@ export const CaveatsAndGateSection: React.FC<CaveatsAndGateSectionProps> = ({
       <div className="p-4 rounded-xl bg-[var(--color-surface-1)] border border-[var(--color-border-muted)] space-y-3">
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-[var(--color-fg-subtle)]">
-            <AlertTriangle size={13} className="text-amber-400" />
+            <AlertTriangle size={13} className="text-task-blocked" />
             <span>Synthesis Caveats & Pre-Condition Ledger</span>
           </div>
           <span className="text-[10px] font-mono text-[var(--color-fg-muted)]">
@@ -41,8 +41,8 @@ export const CaveatsAndGateSection: React.FC<CaveatsAndGateSectionProps> = ({
         </div>
 
         {computedLiveCaveats.length === 0 ? (
-          <div className="p-3 rounded-lg bg-white/[0.04] border border-white/10 text-white/80 text-xs flex items-center gap-2">
-            <CheckCircle2 size={14} className="text-white/70" />
+          <div className="p-3 rounded-lg bg-surface-2 border border-border-subtle text-fg-editor text-xs flex items-center gap-2">
+            <CheckCircle2 size={14} className="text-fg-muted" />
             <span>All selected claims satisfy Gate 4 verification preconditions. Zero grounding caveats detected.</span>
           </div>
         ) : (
@@ -50,9 +50,9 @@ export const CaveatsAndGateSection: React.FC<CaveatsAndGateSectionProps> = ({
             {computedLiveCaveats.map((cav, idx) => (
               <div
                 key={idx}
-                className="p-2.5 rounded-lg bg-white/[0.03] border border-white/10 text-white/70 text-xs flex items-start gap-2 leading-relaxed"
+                className="p-2.5 rounded-lg bg-surface-2/40 border border-border-subtle text-fg-muted text-xs flex items-start gap-2 leading-relaxed"
               >
-                <AlertCircle size={13} className="text-white/50 shrink-0 mt-0.5" />
+                <AlertCircle size={13} className="text-fg-muted shrink-0 mt-0.5" />
                 <span>{cav}</span>
               </div>
             ))}
@@ -65,7 +65,7 @@ export const CaveatsAndGateSection: React.FC<CaveatsAndGateSectionProps> = ({
         <div className="flex items-center justify-between gap-4">
           <div>
             <div className="flex items-center gap-2 text-xs font-semibold text-[var(--color-editor-fg)]">
-              <ShieldCheck size={14} className="text-white/70" />
+              <ShieldCheck size={14} className="text-fg-muted" />
               <span>Enforce Verification Pre-conditions (Gate 4 Fail-Closed Posture)</span>
             </div>
             <p className="text-[10px] text-[var(--color-fg-muted)] mt-0.5">
@@ -79,13 +79,13 @@ export const CaveatsAndGateSection: React.FC<CaveatsAndGateSectionProps> = ({
               onChange={(e) => onEnforceVerificationChange(e.target.checked)}
               className="sr-only peer"
             />
-            <div className="w-10 h-5 bg-[var(--color-surface-3)] peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-white/40"></div>
+            <div className="w-10 h-5 bg-[var(--color-surface-3)] peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-border-default after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-border-muted after:border after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-task-active"></div>
           </label>
         </div>
 
         {enforceVerification && verificationViolations.length > 0 && (
-          <div className="p-2.5 rounded-lg bg-rose-500/10 border border-rose-500/25 text-rose-300 text-xs flex items-start gap-2">
-            <ShieldAlert size={14} className="text-rose-400 shrink-0 mt-0.5" />
+          <div className="p-2.5 rounded-lg bg-task-failed/10 border border-task-failed/25 text-task-failed text-xs flex items-start gap-2">
+            <ShieldAlert size={14} className="text-task-failed shrink-0 mt-0.5" />
             <div>
               <span className="font-semibold">Blocked:</span> {verificationViolations.length} claim(s) lack required L2+ verifier records.
             </div>
@@ -94,12 +94,12 @@ export const CaveatsAndGateSection: React.FC<CaveatsAndGateSectionProps> = ({
 
         <div className="flex items-center justify-between pt-2 border-t border-[var(--color-border-muted)]">
           <div className="text-[11px] text-[var(--color-fg-subtle)]">
-            Output: Immutable Task Contracts with <code className="font-mono text-[10px] text-zinc-300">Diff</code> and <code className="font-mono text-[10px] text-zinc-300">TestResult</code> evidence requirements.
+            Output: Immutable Task Contracts with <code className="font-mono text-[10px] text-fg-muted">Diff</code> and <code className="font-mono text-[10px] text-fg-muted">TestResult</code> evidence requirements.
           </div>
           <button
             onClick={onExecuteHandoff}
             disabled={executing || (enforceVerification && verificationViolations.length > 0)}
-            className="px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold transition flex items-center gap-2 shadow-xs disabled:opacity-40 disabled:cursor-not-allowed"
+            className="px-4 py-2 rounded-lg bg-task-active hover:opacity-90 text-on-accent text-xs font-semibold transition flex items-center gap-2 shadow-xs disabled:opacity-40 disabled:cursor-not-allowed"
           >
             <ArrowRight size={14} className={executing ? 'animate-pulse' : ''} />
             <span>Execute Handoff to Coding</span>

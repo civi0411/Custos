@@ -4,6 +4,7 @@ import type {
   WorkspaceFileContent,
   WriteWorkspaceFileParams,
   WorkspaceDiffSummary,
+  WorkspaceDiffEntry,
   WorkspaceFileDiff,
   HarnessDescriptor,
   RunNativeHarnessParams,
@@ -18,6 +19,43 @@ import {
   normalizeHarness,
 } from '../normalizers';
 import type { DaemonTransport } from './quant_client';
+
+const normalizeWorkspaceDiffEntry = (value: unknown): WorkspaceDiffEntry => {
+  const entry = fromDaemon<WorkspaceDiffEntry>(value);
+  return {
+    path: entry.path,
+    old_path: entry.oldPath ?? entry.old_path ?? null,
+    status: entry.status,
+    is_staged: entry.isStaged ?? entry.is_staged ?? false,
+    additions: entry.additions ?? 0,
+    deletions: entry.deletions ?? 0,
+  };
+};
+
+const normalizeWorkspaceDiffSummary = (value: unknown): WorkspaceDiffSummary => {
+  const summary = fromDaemon<WorkspaceDiffSummary>(value);
+  return {
+    workspace_id: summary.workspaceId ?? summary.workspace_id,
+    head_hash: summary.headHash ?? summary.head_hash ?? null,
+    base_hash: summary.baseHash ?? summary.base_hash ?? null,
+    branch: summary.branch ?? null,
+    files: Array.isArray(summary.files) ? summary.files.map(normalizeWorkspaceDiffEntry) : [],
+    raw_diff: summary.rawDiff ?? summary.raw_diff ?? '',
+    total_additions: summary.totalAdditions ?? summary.total_additions ?? 0,
+    total_deletions: summary.totalDeletions ?? summary.total_deletions ?? 0,
+    is_clean: summary.isClean ?? summary.is_clean ?? false,
+  };
+};
+
+const normalizeWorkspaceFileDiff = (value: unknown): WorkspaceFileDiff => {
+  const diff = fromDaemon<WorkspaceFileDiff>(value);
+  return {
+    workspace_id: diff.workspaceId ?? diff.workspace_id,
+    path: diff.path,
+    diff: diff.diff,
+    is_staged: diff.isStaged ?? diff.is_staged ?? false,
+  };
+};
 
 export class CodingClient {
   constructor(private transport: DaemonTransport) {}
@@ -172,7 +210,7 @@ export class CodingClient {
   }
 
   async getWorkspaceDiff(workspaceId: string, staged?: boolean): Promise<WorkspaceDiffSummary> {
-    return fromDaemon<WorkspaceDiffSummary>(
+    return normalizeWorkspaceDiffSummary(
       await this.transport.request<unknown>('v1.workspace.diff', {
         workspace_id: workspaceId,
         staged,
@@ -185,7 +223,7 @@ export class CodingClient {
     path: string,
     staged?: boolean
   ): Promise<WorkspaceFileDiff> {
-    return fromDaemon<WorkspaceFileDiff>(
+    return normalizeWorkspaceFileDiff(
       await this.transport.request<unknown>('v1.workspace.diff.file', {
         workspace_id: workspaceId,
         path,

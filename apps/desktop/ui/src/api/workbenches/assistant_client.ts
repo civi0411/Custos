@@ -52,11 +52,20 @@ export class AssistantClient {
     return this.transport.request<any>('v1.assistant.outbox.approve', { id });
   }
 
+  async rejectOutbox(id: string, reason?: string): Promise<any> {
+    return this.transport.request<any>('v1.assistant.outbox.reject', { id, reason });
+  }
+
   async dispatchOutbox(id: string): Promise<any> {
     return this.transport.request<any>('v1.assistant.outbox.dispatch', { id });
   }
 
-  async createOutbox(params: { action_type?: string; task_id?: string; content?: string }): Promise<any> {
+  async createOutbox(params: {
+    action_type?: string;
+    task_id?: string;
+    recipient?: string;
+    payload?: unknown;
+  }): Promise<any> {
     return this.transport.request<any>('v1.assistant.outbox.create', params);
   }
 }

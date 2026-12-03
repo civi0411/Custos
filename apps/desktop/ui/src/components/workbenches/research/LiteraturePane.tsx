@@ -5,23 +5,31 @@ import { JobActionButton } from '@/components/common';
 import { WorkbenchPane, WorkbenchEmptyState, WorkbenchError } from '@/components/common/WorkbenchPane';
 import type { SourceRecord, PassageAnchor } from '@/types/research';
 import type { OrcaTabId } from '../OrcaTabbedContainer';
+import { contextMenuService } from '@/components/common/context-menu/ContextMenuService';
 
 interface LiteraturePaneProps {
   sessionId?: string;
+  initialSourceId?: string;
   onShowToast?: (message: string) => void;
   onOpenTab?: (id: OrcaTabId) => void;
 }
 
 const digestText = async (text: string) => Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text))), byte => byte.toString(16).padStart(2, '0')).join('');
 
-export function LiteraturePane({ sessionId, onShowToast, onOpenTab }: LiteraturePaneProps) {
+export function LiteraturePane({ sessionId, initialSourceId, onShowToast, onOpenTab }: LiteraturePaneProps) {
   const [sources, setSources] = useState<SourceRecord[]>([]);
-  const [selectedId, setSelectedId] = useState('');
+  const [selectedId, setSelectedId] = useState(initialSourceId || '');
+  useEffect(() => {
+    if (initialSourceId) setSelectedId(initialSourceId);
+  }, [initialSourceId]);
   const [query, setQuery] = useState('');
   const [checked, setChecked] = useState<Set<string>>(new Set());
-  const [showList, setShowList] = useState(true);
+  const [showList, setShowList] = useState(() => typeof window !== 'undefined' && window.innerWidth < 1440);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [anchorError, setAnchorError] = useState<string | null>(null);
+  const [anchorRetryCount, setAnchorRetryCount] = useState(0);
   const [anchors, setAnchors] = useState<PassageAnchor[]>([]);
   const [anchorLoading, setAnchorLoading] = useState(false);
   const [selection, setSelection] = useState('');
@@ -39,26 +47,27 @@ export function LiteraturePane({ sessionId, onShowToast, onOpenTab }: Literature
   const load = useCallback(async () => {
     const epoch = ++loadEpoch.current;
     setLoading(true);
+    setLoadError(null);
     try {
       const loaded = await daemonClient.listResearchSources();
       if (epoch !== loadEpoch.current) return;
       setSources(loaded);
       setSelectedId(previous => loaded.some(item => item.id === previous) ? previous : loaded[0]?.id || '');
       setError(null);
-    } catch (reason) { if (epoch === loadEpoch.current) setError(String(reason)); }
+    } catch (reason) { if (epoch === loadEpoch.current) setLoadError(String(reason)); }
     finally { if (epoch === loadEpoch.current) setLoading(false); }
   }, []);
   useEffect(() => { void load(); return () => { loadEpoch.current++; }; }, [load]);
   useEffect(() => {
     let cancelled = false;
-    setSelection(''); setAnchors([]);
+    setSelection(''); setAnchors([]); setAnchorError(null);
     if (!selectedId) { setAnchorLoading(false); return; }
     setAnchorLoading(true);
     daemonClient.listResearchAnchors(selectedId).then(records => { if (!cancelled) setAnchors(records); })
-      .catch(reason => { if (!cancelled) setError('Could not load passages: ' + String(reason)); })
+      .catch(reason => { if (!cancelled) setAnchorError(String(reason)); })
       .finally(() => { if (!cancelled) setAnchorLoading(false); });
     return () => { cancelled = true; };
-  }, [selectedId]);
+  }, [selectedId, anchorRetryCount]);
   useEffect(() => {
     const element = dialog.current;
     if (!element) return;
@@ -104,6 +113,18 @@ export function LiteraturePane({ sessionId, onShowToast, onOpenTab }: Literature
   };
   const filtered = sources.filter(source => (source.title + ' ' + (source.authors || []).join(' ') + ' ' + (source.doi || '')).toLowerCase().includes(query.toLowerCase()));
   const field = (name: keyof typeof form, value: string) => setForm(previous => ({ ...previous, [name]: value }));
+  const openSourceMenu = (x: number, y: number, source: SourceRecord, trigger: HTMLElement) => {
+    contextMenuService.open(x, y, [
+      { id: 'view-source', label: 'View Source', execute: () => setSelectedId(source.id) },
+      {
+        id: 'copy-source-reference', label: source.doi ? 'Copy DOI' : 'Copy Source ID', separatorBefore: true,
+        execute: async () => {
+          if (!navigator.clipboard?.writeText) throw new Error('Clipboard access is unavailable');
+          await navigator.clipboard.writeText(source.doi || source.id);
+        },
+      },
+    ], source, trigger);
+  };
 
   return <WorkbenchPane toolbar={<>
     <button type="button" className="wb-icon-button" aria-label={showList ? 'Hide source list' : 'Show source list'} title={showList ? 'Hide source list' : 'Show source list'} onClick={() => setShowList(value => !value)}>{showList ? <PanelLeftClose size={14} /> : <PanelLeft size={14} />}</button>
@@ -112,14 +133,24 @@ export function LiteraturePane({ sessionId, onShowToast, onOpenTab }: Literature
     <button type="button" className="wb-icon-button" aria-label="Refresh sources" title="Refresh" disabled={loading} onClick={() => void load()}><RefreshCw size={14} /></button>
     <button type="button" className="canvas-open-button" onClick={() => { setFormError(null); setAdding(true); }}><Plus size={12} />Add source</button>
   </>}>
-    <WorkbenchError message={error} onRetry={() => void load()} />
+    <WorkbenchError message={error || (sources.length ? loadError : null)} onRetry={() => void load()} />
     <div className="wb-split flex flex-1 min-h-0">
       {showList && <aside className="wb-master wb-source-list flex min-h-0 flex-col border-r border-border-subtle">
         <label className="wb-search"><Search size={13} aria-hidden="true" /><input aria-label="Search research sources" placeholder="Find a source…" value={query} onChange={event => setQuery(event.target.value)} /></label>
         <div className="flex-1 overflow-auto" role="list" aria-label="Research sources">
-          {loading && !sources.length ? <WorkbenchEmptyState title="Loading sources…" busy /> : !filtered.length ? <WorkbenchEmptyState title={query ? 'No matching sources' : 'No sources yet'} description={query ? 'Try another title, author or DOI.' : 'Add a paper and its stored abstract to begin.'} /> : filtered.map(source => <div role="listitem" key={source.id} className={'wb-source-row ' + (selectedId === source.id ? 'is-selected' : '')}>
+          {loading && !sources.length ? <WorkbenchEmptyState title="Loading sources…" busy /> : !loadError && !filtered.length ? <WorkbenchEmptyState title={query ? 'No matching sources' : 'No sources yet'} description={query ? 'Try another title, author or DOI.' : 'Add a paper and its stored abstract to begin.'} /> : filtered.map(source => <div role="listitem" key={source.id} className={'wb-source-row ' + (selectedId === source.id ? 'is-selected' : '')} onContextMenu={event => {
+            if ((event.target as HTMLElement).closest('input[type="checkbox"]')) return;
+            event.preventDefault(); event.stopPropagation();
+            const trigger = event.currentTarget.querySelector('button') || event.currentTarget;
+            openSourceMenu(event.clientX, event.clientY, source, trigger as HTMLElement);
+          }}>
             <input type="checkbox" aria-label={'Select ' + source.title + ' for comparison'} checked={checked.has(source.id)} onChange={event => setChecked(previous => { const next = new Set(previous); if (event.target.checked) next.add(source.id); else next.delete(source.id); return next; })} />
-            <button type="button" aria-current={selectedId === source.id ? 'true' : undefined} onClick={() => setSelectedId(source.id)}>
+            <button type="button" aria-current={selectedId === source.id ? 'true' : undefined} onClick={() => setSelectedId(source.id)} onKeyDown={event => {
+              if (event.key === 'ContextMenu' || (event.shiftKey && event.key === 'F10')) {
+                event.preventDefault(); const rect = event.currentTarget.getBoundingClientRect();
+                openSourceMenu(rect.left, rect.bottom, source, event.currentTarget);
+              }
+            }}>
               <span className="line-clamp-2">{source.title}</span>
               <small>{source.authors?.join(', ') || source.sourceType}{source.year ? ' · ' + source.year : ''}</small>
             </button>
@@ -163,9 +194,9 @@ export function LiteraturePane({ sessionId, onShowToast, onOpenTab }: Literature
           </section>
           <section>
             <h2>Saved passages <span className="wb-meta">{anchors.length}</span></h2>
-            {anchorLoading ? <p role="status">Loading passages…</p> : !anchors.length ? <p className="wb-meta">Select a unique excerpt above to keep a source reference.</p> : anchors.map(anchor => <blockquote key={anchor.id} className="wb-passage"><p>{anchor.exactText}</p><footer>{anchor.sectionTitle || 'Source'} · offsets {anchor.startOffset}–{anchor.endOffset}</footer></blockquote>)}
+            {anchorLoading ? <p role="status">Loading passages…</p> : anchorError ? <p role="alert" className="wb-meta">Could not load saved passages: {anchorError} <button type="button" className="underline" onClick={() => setAnchorRetryCount(count => count + 1)}>Retry</button></p> : !anchors.length ? <p className="wb-meta">Select a unique excerpt above to keep a source reference.</p> : anchors.map(anchor => <blockquote key={anchor.id} className="wb-passage"><p>{anchor.exactText}</p><footer>{anchor.sectionTitle || 'Source'} · offsets {anchor.startOffset}–{anchor.endOffset}</footer></blockquote>)}
           </section>
-        </article> : <WorkbenchEmptyState title="Read a source" description="Choose a source from the list, or add a paper to your corpus." action={<button type="button" className="canvas-open-button" onClick={() => setAdding(true)}><Plus size={12} />Add source</button>} />}
+        </article> : loadError && !sources.length ? <WorkbenchEmptyState title="Sources could not be loaded" description={loadError} action={<button type="button" className="canvas-open-button" onClick={() => void load()}>Retry</button>} /> : <WorkbenchEmptyState title="Read a source" description="Choose a source from the list, or add a paper to your corpus." action={<button type="button" className="canvas-open-button" onClick={() => setAdding(true)}><Plus size={12} />Add source</button>} />}
       </main>
     </div>
     <dialog ref={dialog} className="wb-dialog" onCancel={event => { if (saving) event.preventDefault(); else setAdding(false); }} onClose={() => setAdding(false)} aria-labelledby={formId + '-heading'}>

@@ -6,7 +6,8 @@ import { useQuantSelection } from './quantSelectionStore';
 import type { OrcaTabId } from '../workbenchResources';
 
 interface RiskAuditPaneProps {
-  sessionId?: string;
+  taskId?: string;
+  scopeKey?: string;
   onShowToast?: (message: string) => void;
   onOpenTab?: (id: OrcaTabId) => void;
 }
@@ -65,8 +66,8 @@ interface PboResultView {
   status: string;
 }
 
-export function RiskAuditPane({ onShowToast, onOpenTab }: RiskAuditPaneProps) {
-  const selection = useQuantSelection();
+export function RiskAuditPane({ taskId, scopeKey, onShowToast, onOpenTab }: RiskAuditPaneProps) {
+  const selection = useQuantSelection(scopeKey);
   const [loading, setLoading] = useState<boolean>(false);
   const [gateResult, setGateResult] = useState<GateOutcomeView | null>(null);
   const [reviewReport, setReviewReport] = useState<ReviewReportView | null>(null);
@@ -75,6 +76,10 @@ export function RiskAuditPane({ onShowToast, onOpenTab }: RiskAuditPaneProps) {
 
   const runFullAudit = useCallback(async () => {
     setLoading(true);
+    setGateResult(null);
+    setReviewReport(null);
+    setPboResult(null);
+    setPboNotice('');
     try {
       const sym = selection.symbol || 'SPY';
       const tf = selection.timeframe || '1d';
@@ -84,48 +89,57 @@ export function RiskAuditPane({ onShowToast, onOpenTab }: RiskAuditPaneProps) {
       try {
         const barsRes = await daemonClient.getQuantMarketBars({ symbol: sym, timeframe: tf, limit: 1 });
         const latestPrice = barsRes?.bars?.[barsRes.bars.length - 1]?.close;
-        if (latestPrice && latestPrice > 0) {
+        if (taskId && stratId && latestPrice && latestPrice > 0) {
           const gate = await daemonClient.evaluateQuantGate({
+            task_id: taskId,
+            strategy_id: stratId,
             symbol: sym,
             direction: 'buy',
             estimated_price: latestPrice,
             quantity: 10,
-            daily_executed_notional: 0, // Daemon resolves real daily executed notional from quant_fills
-            current_drawdown: 0,
-            consecutive_losses: 0,
+            daily_executed_notional: undefined, // Daemon resolves the persisted daily total.
+            current_drawdown: undefined,
+            consecutive_losses: undefined,
           });
           setGateResult(gate);
         } else {
           setGateResult(null);
         }
-      } catch {
+      } catch (err) {
         setGateResult(null);
+        onShowToast?.(`Pre-trade gate check failed: ${err instanceof Error ? err.message : String(err)}`);
       }
 
       // 2. Post-trade FIFO review strictly from persisted quant_fills in SQLite (Zero-Mock)
-      if (stratId) {
+      if (stratId && taskId) {
         try {
           const review = await daemonClient.computeQuantReview({
             strategy_id: stratId,
+            task_id: taskId,
             symbol: 'ALL',
             fills: [],
           });
           setReviewReport(review);
-        } catch {
+        } catch (err) {
           setReviewReport(null);
+          onShowToast?.(`Post-trade review failed: ${err instanceof Error ? err.message : String(err)}`);
         }
       } else {
         setReviewReport(null);
       }
 
       // 3. Real CSCV PBO computed from persisted backtest equity curves across registered strategies
+      if (!taskId) {
+        setPboResult(null);
+        setPboNotice('Bind this Quant audit to a Task to load task-scoped tearsheets.');
+      } else {
       try {
         const list = await daemonClient.listQuantStrategies();
         const strategies = list?.strategies ?? [];
         const returnRows: number[][] = [];
         for (const s of strategies.slice(0, 8)) {
           try {
-            const sheet = await daemonClient.getQuantTearsheet(s.id);
+            const sheet = await daemonClient.getQuantTearsheet(s.id, taskId);
             const curve = sheet?.equity_curve ?? [];
             if (curve.length >= 6) {
               const rets: number[] = [];
@@ -165,10 +179,11 @@ export function RiskAuditPane({ onShowToast, onOpenTab }: RiskAuditPaneProps) {
       } catch {
         setPboResult(null);
       }
+      }
     } finally {
       setLoading(false);
     }
-  }, [selection.strategyId, selection.symbol, selection.timeframe]);
+  }, [selection.strategyId, selection.symbol, selection.timeframe, taskId]);
 
   useEffect(() => {
     void runFullAudit();
@@ -217,8 +232,8 @@ export function RiskAuditPane({ onShowToast, onOpenTab }: RiskAuditPaneProps) {
               <div
                 className={`flex items-start gap-3 p-4 rounded-lg border ${
                   gateResult.is_allowed
-                    ? 'border-emerald-500/20 bg-emerald-500/10 text-emerald-400'
-                    : 'border-rose-500/20 bg-rose-500/10 text-rose-400'
+                    ? 'border-task-active/20 bg-task-active/10 text-task-active'
+                    : 'border-task-failed/20 bg-task-failed/10 text-task-failed'
                 }`}
               >
                 {gateResult.is_allowed ? (
@@ -242,7 +257,7 @@ export function RiskAuditPane({ onShowToast, onOpenTab }: RiskAuditPaneProps) {
                       onShowToast?.('Opening Execution Desk...');
                       onOpenTab?.('execution');
                     }}
-                    className="px-3 py-1.5 rounded-md bg-emerald-500 text-white text-xs font-semibold hover:bg-emerald-600 shrink-0"
+                    className="px-3 py-1.5 rounded-md bg-task-active text-on-accent text-xs font-semibold hover:bg-task-active shrink-0"
                   >
                     Proceed to Execution
                   </button>
@@ -259,8 +274,8 @@ export function RiskAuditPane({ onShowToast, onOpenTab }: RiskAuditPaneProps) {
                   <span
                     className={`text-xs font-mono font-bold px-2 py-0.5 rounded ${
                       pboResult.is_overfitted
-                        ? 'bg-rose-500/15 text-rose-400'
-                        : 'bg-emerald-500/15 text-emerald-400'
+                        ? 'bg-task-failed/15 text-task-failed'
+                        : 'bg-task-active/15 text-task-active'
                     }`}
                   >
                     PBO {(pboResult.probability * 100).toFixed(1)}% ({pboResult.samples} splits)
@@ -301,7 +316,7 @@ export function RiskAuditPane({ onShowToast, onOpenTab }: RiskAuditPaneProps) {
                       </div>
                       <div className="p-2.5 rounded bg-[var(--color-surface-2)]">
                         <div className="text-[10px] text-[var(--color-fg-muted)] uppercase">Total Fees</div>
-                        <div className="mt-1 font-mono font-bold text-amber-400">
+                        <div className="mt-1 font-mono font-bold text-task-blocked">
                           -${reviewReport.total_commission.toFixed(2)}
                         </div>
                       </div>
@@ -309,7 +324,7 @@ export function RiskAuditPane({ onShowToast, onOpenTab }: RiskAuditPaneProps) {
                         <div className="text-[10px] text-[var(--color-fg-muted)] uppercase">Net Realized PnL</div>
                         <div
                           className={`mt-1 font-mono font-bold ${
-                            reviewReport.net_pnl >= 0 ? 'text-emerald-400' : 'text-rose-400'
+                            reviewReport.net_pnl >= 0 ? 'text-task-active' : 'text-task-failed'
                           }`}
                         >
                           ${reviewReport.net_pnl.toFixed(2)}
@@ -333,7 +348,7 @@ export function RiskAuditPane({ onShowToast, onOpenTab }: RiskAuditPaneProps) {
                               className="p-2 rounded border border-[var(--color-border-subtle)] bg-[var(--color-surface-2)] flex items-center justify-between"
                             >
                               <span className="truncate">{ex.reason} ({ex.count})</span>
-                              <span className={ex.net_pnl >= 0 ? 'text-emerald-400' : 'text-rose-400'}>
+                              <span className={ex.net_pnl >= 0 ? 'text-task-active' : 'text-task-failed'}>
                                 ${ex.net_pnl.toFixed(2)}
                               </span>
                             </div>
@@ -349,7 +364,7 @@ export function RiskAuditPane({ onShowToast, onOpenTab }: RiskAuditPaneProps) {
                             key={d.code}
                             className="flex items-start gap-2 p-2.5 rounded border border-[var(--color-border-subtle)] bg-[var(--color-surface-2)] text-xs"
                           >
-                            <AlertTriangle size={14} className="text-amber-400 shrink-0 mt-0.5" />
+                            <AlertTriangle size={14} className="text-task-blocked shrink-0 mt-0.5" />
                             <div>
                               <div className="font-semibold">
                                 [{d.severity.toUpperCase()}] {d.summary}

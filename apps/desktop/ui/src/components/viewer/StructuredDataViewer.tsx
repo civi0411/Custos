@@ -44,10 +44,10 @@ const TreeNode: React.FC<TreeNodeProps> = ({ name, value, path, depth, searchFil
   };
 
   const renderValue = () => {
-    if (value === null) return <span className="text-zinc-500 italic">null</span>;
-    if (typeof value === 'boolean') return <span className="text-purple-400 font-semibold">{String(value)}</span>;
-    if (typeof value === 'number') return <span className="text-amber-400 font-mono">{value}</span>;
-    if (typeof value === 'string') return <span className="text-emerald-400 select-text">&quot;{value}&quot;</span>;
+    if (value === null) return <span className="text-fg-subtle italic">null</span>;
+    if (typeof value === 'boolean') return <span className="text-research font-semibold">{String(value)}</span>;
+    if (typeof value === 'number') return <span className="text-task-blocked font-mono">{value}</span>;
+    if (typeof value === 'string') return <span className="text-task-active select-text">&quot;{value}&quot;</span>;
     return null;
   };
 
@@ -69,7 +69,7 @@ const TreeNode: React.FC<TreeNodeProps> = ({ name, value, path, depth, searchFil
           <span className="w-3" />
         )}
 
-        <span className="font-semibold text-sky-400 shrink-0">{name}</span>
+        <span className="font-semibold text-task-done shrink-0">{name}</span>
         <span className="text-[var(--color-fg-subtle)]">:</span>
 
         {isObject ? (
@@ -85,7 +85,7 @@ const TreeNode: React.FC<TreeNodeProps> = ({ name, value, path, depth, searchFil
           type="button"
           onClick={copyPath}
           title={`Copy path: ${path}`}
-          className="opacity-0 group-hover:opacity-100 ml-auto px-1.5 py-0.2 rounded text-[10px] text-[var(--color-fg-muted)] hover:text-white bg-[var(--color-surface-3)] transition"
+          className="opacity-0 group-hover:opacity-100 ml-auto px-1.5 py-0.2 rounded text-[10px] text-[var(--color-fg-muted)] hover:text-fg-editor bg-[var(--color-surface-3)] transition"
         >
           {copiedPath ? 'Copied' : path}
         </button>
@@ -179,7 +179,7 @@ export const StructuredDataViewer: React.FC<StructuredDataViewerProps> = ({
           </div>
 
           {parseError && (
-            <span className="text-[11px] text-amber-400 bg-amber-400/10 px-2 py-0.5 rounded border border-amber-400/20">
+            <span className="text-[11px] text-task-blocked bg-task-blocked/10 px-2 py-0.5 rounded border border-task-blocked/20">
               Raw view (Syntax error in JSON)
             </span>
           )}
@@ -194,7 +194,7 @@ export const StructuredDataViewer: React.FC<StructuredDataViewerProps> = ({
                 placeholder="Filter keys..."
                 value={searchFilter}
                 onChange={(e) => setSearchFilter(e.target.value)}
-                className="pl-8 pr-3 py-1 bg-[var(--color-surface-2)] border border-[var(--color-border-subtle)] rounded text-xs text-[var(--color-editor-fg)] focus:outline-none focus:border-blue-500 w-40"
+                className="pl-8 pr-3 py-1 bg-[var(--color-surface-2)] border border-[var(--color-border-subtle)] rounded text-xs text-[var(--color-editor-fg)] focus:outline-none focus:border-task-done w-40"
               />
             </div>
           )}
@@ -205,7 +205,7 @@ export const StructuredDataViewer: React.FC<StructuredDataViewerProps> = ({
             className="flex items-center gap-1 px-2 py-1 rounded text-xs text-[var(--color-fg-muted)] hover:text-[var(--color-editor-fg)] hover:bg-[var(--color-surface-2)] transition"
             title="Copy structured content"
           >
-            {copied ? <Check className="h-3.5 w-3.5 text-emerald-400" /> : <Copy className="h-3.5 w-3.5" />}
+            {copied ? <Check className="h-3.5 w-3.5 text-task-active" /> : <Copy className="h-3.5 w-3.5" />}
             <span>{copied ? 'Copied' : 'Copy'}</span>
           </button>
         </div>
@@ -236,7 +236,7 @@ export const StructuredDataViewer: React.FC<StructuredDataViewerProps> = ({
             readOnly={isReadOnly}
             onChange={(e) => onChangeText?.(e.target.value)}
             spellCheck={false}
-            className="w-full h-full resize-none bg-[var(--color-canvas)] p-2 font-mono text-xs leading-relaxed text-[var(--color-editor-fg)] focus:outline-none selection:bg-zinc-800"
+            className="w-full h-full resize-none bg-[var(--color-canvas)] p-2 font-mono text-xs leading-relaxed text-[var(--color-editor-fg)] focus:outline-none selection:bg-surface-2"
           />
         )}
       </div>

@@ -62,7 +62,7 @@ export const HardwareSpecsBar: React.FC<HardwareSpecsBarProps> = ({
               <span className="inline-flex items-center gap-1.5 rounded-md border border-[var(--color-border-default)] bg-[var(--color-surface-2)] px-2 py-0.5 font-mono text-[10px] text-[var(--color-fg-muted)]">
                 <span
                   className={`size-1.5 rounded-full ${
-                    serverStatus === 'online' ? 'bg-emerald-400 ring-2 ring-emerald-400/20' : 'bg-[var(--color-fg-subtle)]'
+                    serverStatus === 'online' ? 'bg-task-active ring-2 ring-task-active/20' : 'bg-[var(--color-fg-subtle)]'
                   }`}
                 />
                 {serverStatus === 'online'
@@ -70,8 +70,8 @@ export const HardwareSpecsBar: React.FC<HardwareSpecsBarProps> = ({
                   : 'LM Studio Offline'}
               </span>
               {instancesCount > 0 && (
-                <span className="inline-flex items-center gap-1 rounded-md border border-emerald-500/30 bg-emerald-500/10 px-2 py-0.5 font-mono text-[10px] text-emerald-400 font-medium">
-                  <span className="size-1.5 rounded-full bg-emerald-400" />
+                <span className="inline-flex items-center gap-1 rounded-md border border-task-active/30 bg-task-active/10 px-2 py-0.5 font-mono text-[10px] text-task-active font-medium">
+                  <span className="size-1.5 rounded-full bg-task-active" />
                   {instancesCount} in VRAM
                 </span>
               )}
@@ -99,7 +99,7 @@ export const HardwareSpecsBar: React.FC<HardwareSpecsBarProps> = ({
             <button
               type="button"
               onClick={onDisconnectLMStudio}
-              className="flex items-center gap-1.5 rounded-lg border border-rose-500/30 bg-rose-500/10 px-3 py-1.5 text-xs font-medium text-rose-400 hover:bg-rose-500/20 hover:border-rose-500/50 transition cursor-pointer"
+              className="flex items-center gap-1.5 rounded-lg border border-task-failed/30 bg-task-failed/10 px-3 py-1.5 text-xs font-medium text-task-failed hover:bg-task-failed/20 hover:border-task-failed/50 transition cursor-pointer"
               title="Disconnect LM Studio account from Custos"
             >
               <Trash2 className="size-3" /> Disconnect

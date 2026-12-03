@@ -23,6 +23,7 @@ export interface SessionsSliceDeps {
   connectedAccounts: ConnectedAccount[];
   setConnectedAccounts: React.Dispatch<React.SetStateAction<ConnectedAccount[]>>;
   workspaces: ExecutionWorkspace[];
+  activeWorkspaceId?: string;
   setTasks: React.Dispatch<React.SetStateAction<Task[]>>;
   setIsNewSessionOpen: (open: boolean) => void;
   showToast: (msg: string) => void;
@@ -47,6 +48,7 @@ export function useSessionsSlice({
   connectedAccounts,
   setConnectedAccounts,
   workspaces,
+  activeWorkspaceId,
   setTasks,
   setIsNewSessionOpen,
   showToast,
@@ -133,18 +135,26 @@ export function useSessionsSlice({
     return { run, sessionId: session.id };
   };
 
-  const handleSendMessage = async (text: string, lens?: 'assistant' | 'coding' | 'research' | 'quant') => {
-    if (!activeSession) return false;
-    if (activeSession.messages.some(message => message.runId && !['completed', 'failed', 'cancelled', 'interrupted'].includes(message.runStatus || ''))) {
+  const handleSendMessage = async (
+    text: string,
+    lens?: 'assistant' | 'coding' | 'research' | 'quant',
+    sessionOverride?: Session | string
+  ) => {
+    const targetChat =
+      typeof sessionOverride === 'string'
+        ? (projectData[currentProject] || []).find((s) => s.id === sessionOverride) || activeSession
+        : sessionOverride || activeSession;
+    if (!targetChat) return false;
+    if (targetChat.messages.some(message => message.runId && !['completed', 'failed', 'cancelled', 'interrupted'].includes(message.runStatus || ''))) {
       showToast('Stop or wait for the current run before sending another prompt.');
       return false;
     }
-    if (pendingTurns.current.has(activeSession.id)) return false;
-    if (!activeSession.nativeHarnessId && !selectedModelAvailable) {
+    if (pendingTurns.current.has(targetChat.id)) return false;
+    if (!targetChat.nativeHarnessId && !selectedModelAvailable) {
       showToast('Select an available model/account and reasoning effort before sending.');
       return false;
     }
-    pendingTurns.current.add(activeSession.id);
+    pendingTurns.current.add(targetChat.id);
     let userJournalPersisted = false;
     let dispatchAttempted = false;
     const userMsg = {
@@ -157,7 +167,7 @@ export function useSessionsSlice({
     setProjectData((prev) => {
       const list = prev[currentProject] || [];
       const updatedList = list.map((s) => {
-        if (s.id === activeSession.id) {
+        if (s.id === targetChat.id) {
           return {
             ...s,
             messages: [...s.messages, userMsg],
@@ -181,7 +191,7 @@ export function useSessionsSlice({
       setProjectData((prev) => {
         const list = prev[currentProject] || [];
         const updatedList = list.map((s) => {
-          if (s.id === activeSession.id) {
+          if (s.id === targetChat.id) {
             return {
               ...s,
               messages: s.messages.map((message) => message.id === userMsg.id
@@ -199,28 +209,28 @@ export function useSessionsSlice({
     };
 
     try {
-      if (activeSession.nativeHarnessId && activeSession.workspaceId && activeSession.sessionId) {
-        const harness = activeSession.nativeHarnessId;
-        const taskId = activeSession.taskId;
+      if (targetChat.nativeHarnessId && targetChat.workspaceId && targetChat.sessionId) {
+        const harness = targetChat.nativeHarnessId;
+        const taskId = targetChat.taskId;
         if (!taskId) {
           throw new Error('This coding conversation is not bound to a Task. Reopen it from Tasks before continuing.');
         }
-        await daemonClient.appendSessionMessage(activeSession.sessionId, 'user', text);
+        await daemonClient.appendSessionMessage(targetChat.sessionId, 'user', text);
         userJournalPersisted = true;
         dispatchAttempted = true;
         const run = await daemonClient.startRun({
           background: true,
           task_id: taskId,
-          session_id: activeSession.sessionId,
+          session_id: targetChat.sessionId,
           turn_id: `turn_${crypto.randomUUID()}`,
           preferred_mode: 'native',
           harness_id: harness,
-          workspace_id: activeSession.workspaceId,
+          workspace_id: targetChat.workspaceId,
           prompt: text,
         });
         setProjectData(previous => ({
           ...previous,
-          [currentProject]: (previous[currentProject] || []).map(chat => chat.id !== activeSession.id ? chat : {
+          [currentProject]: (previous[currentProject] || []).map(chat => chat.id !== targetChat.id ? chat : {
             ...chat,
             messages: [
               ...chat.messages,
@@ -236,11 +246,11 @@ export function useSessionsSlice({
             ],
           }),
         }));
-        followLiveRun(currentProject, activeSession.id, activeSession.sessionId, run.run_id, harness);
+        followLiveRun(currentProject, targetChat.id, targetChat.sessionId, run.run_id, harness);
         return true;
       }
 
-      const chosenModel = (selectedModel || activeSession.model || '').trim();
+      const chosenModel = (selectedModel || targetChat.model || '').trim();
       const selectedCombo = combos.find((combo) => combo.id.toLowerCase() === chosenModel.toLowerCase());
 
       if (!chosenModel) {
@@ -286,27 +296,27 @@ export function useSessionsSlice({
         const candidates = connectedAccounts.filter(account => account.status === 'active' && account.supportedModels.includes(chosenModel) &&
           (!selectedReasoningEffort || account.catalogModels?.some(model => model.id === chosenModel && model.efforts.includes(selectedReasoningEffort))));
         if (!candidates.length) {
-          showToast('Selected model is unavailable. Refresh models or choose another model.');
+          reportTurnFailure({ role: 'assistant', author: 'Custos', badge: 'Unavailable', text: 'Selected model is unavailable. Refresh models or choose another model.' });
           return false;
         }
         const transientAccount = candidates.find(isTransientAiLocalAccount);
         const reservation = transientAccount ? undefined : await daemonClient.reserveProviderAccount(candidates[0].providerId, chosenModel, selectedReasoningEffort || undefined);
         modelAccount = transientAccount || candidates.find(account => account.id === reservation?.account_id);
         if (!modelAccount) {
-          showToast('No available account supports this model and reasoning effort. Refresh models.');
+          reportTurnFailure({ role: 'assistant', author: 'Custos', badge: 'Unavailable', text: 'No available account supports this model and reasoning effort. Refresh models.' });
           return false;
         }
         routedAccountId = isTransientAiLocalAccount(modelAccount) ? undefined : modelAccount.id;
         const metadata = modelAccount.catalogModels?.find(model => model.id === chosenModel);
         effort = selectedReasoningEffort || metadata?.default_effort;
         if (effort && !metadata?.efforts.includes(effort)) {
-          showToast('Reasoning effort is no longer available. Select the model again.');
+          reportTurnFailure({ role: 'assistant', author: 'Custos', badge: 'Unavailable', text: 'Reasoning effort is no longer available. Select the model again.' });
           return false;
         }
       }
 
       if (chosenModel.startsWith('ollama/')) {
-        const account = connectedAccounts.find(a => a.id === routedAccountId && a.status === 'active');
+        const account = modelAccount;
         if (!account) {
           reportTurnFailure({ role: 'assistant', author: 'Custos Engine', badge: 'Ollama Unavailable', stepName: 'Model Gateway', text: 'Ollama is offline or the selected model is no longer installed. Start Ollama and use Retry models. Your prompt will not be sent to another provider.' });
           return false;
@@ -318,7 +328,7 @@ export function useSessionsSlice({
             return false;
           }
         } catch {
-          setConnectedAccounts(previous => previous.map(a => a.id === account.id ? { ...a, status: 'offline', statusLabel: 'Ollama offline', badgeColor: '#6b7280', catalogSource: 'cached', catalogError: 'Ollama is unavailable. Start Ollama and retry models.' } : a));
+          setConnectedAccounts(previous => previous.map(a => a.id === account.id ? { ...a, status: 'offline', statusLabel: 'Ollama offline', badgeColor: 'var(--color-fg-muted)', catalogSource: 'cached', catalogError: 'Ollama is unavailable. Start Ollama and retry models.' } : a));
           reportTurnFailure({ role: 'assistant', author: 'Custos Engine', badge: 'Ollama Offline', text: 'Cannot connect to Ollama. Start Ollama and retry models, then resend your prompt. No other provider was used.' });
           return false;
         }
@@ -350,7 +360,8 @@ export function useSessionsSlice({
         return false;
       }
 
-      let targetSessionId = activeSession.sessionId;
+      let targetSessionId = targetChat.sessionId;
+      const targetWorkspaceId = targetChat.workspaceId || activeWorkspaceId || undefined;
       let runTaskId = '';
       let createTaskError: unknown = null;
 
@@ -359,21 +370,29 @@ export function useSessionsSlice({
           const createdSession = await daemonClient.createSession('assisted');
           targetSessionId = createdSession.id;
         } catch (e) {
-          console.warn('[DaemonClient] Could not create session on daemon:', e);
+          reportTurnFailure({
+            role: 'assistant',
+            author: 'Custos Kernel',
+            badge: 'Session Error',
+            stepName: 'Conversation Dispatch',
+            text: `Could not create daemon session: ${e instanceof Error ? e.message : String(e)}`,
+          });
+          return false;
         }
       }
 
       try {
-        const rawTitle = (activeSession.title || chosenModel).replace(/^(Chat turn:\s*)+/, '').trim();
+        const rawTitle = (targetChat.title || chosenModel).replace(/^(Chat turn:\s*)+/, '').trim();
         const turnTitle = rawTitle ? `Chat turn: ${rawTitle}` : `Chat turn: ${chosenModel}`;
         const createdTask = await daemonClient.createTask({
           title: turnTitle,
           metadata: {
             kind: 'conversation_chat_turn',
-            pack_id: lens || activeSession.pack || 'assistant',
-            conversation_session_id: targetSessionId || activeSession.id,
-            source_task_id: activeSession.taskId || activeSession.id,
+            pack_id: lens || targetChat.pack || 'assistant',
+            conversation_session_id: targetSessionId || targetChat.id,
+            source_task_id: targetChat.taskId || targetChat.id,
             model: chosenModel,
+            ...(targetWorkspaceId ? { workspace_id: targetWorkspaceId } : {}),
             ...(!isNativeModel && !isTransientAiLocalAccount(selectedAccount)
               ? { provider_account_id: selectedAccount?.id }
               : {}),
@@ -410,6 +429,7 @@ export function useSessionsSlice({
         task_id: runTaskId,
         preferred_mode: 'model',
         session_id: targetSessionId,
+        workspace_id: targetWorkspaceId,
         prompt: text,
         model: chosenModel,
         provider_account_id: routedAccountId,
@@ -419,25 +439,27 @@ export function useSessionsSlice({
       const runId = run.run_id;
       setProjectData(previous => ({
         ...previous,
-        [currentProject]: (previous[currentProject] || []).map(chat => chat.id !== activeSession.id ? chat : {
+        [currentProject]: (previous[currentProject] || []).map(chat => chat.id !== targetChat.id ? chat : {
           ...chat,
+          sessionId: targetSessionId || chat.sessionId,
+          workspaceId: targetWorkspaceId || chat.workspaceId,
           messages: [
             ...chat.messages.map(message => message.id === userMsg.id ? { ...message, badge: undefined, liveError: undefined } : message),
             { id: `live-${runId}`, role: 'assistant' as const, author: chosenModel, badge: 'queued', stepName: `Run #${runId.slice(0, 8)}`, text: '', runId, runStatus: 'queued' },
           ],
         }),
       }));
-      if (targetSessionId) followLiveRun(currentProject, activeSession.id, targetSessionId, runId, chosenModel);
+      if (targetSessionId) followLiveRun(currentProject, targetChat.id, targetSessionId, runId, chosenModel);
       return true;
     } catch (err: any) {
       void refreshCatalogAvailability();
-      if ((selectedModel || activeSession.model || '').startsWith('ollama/') && String(err?.message || err).includes('Ollama connection failed')) {
-        setConnectedAccounts(previous => previous.map(a => a.providerId === 'local' ? { ...a, status: 'offline', statusLabel: 'Ollama offline', badgeColor: '#6b7280', catalogSource: 'cached', catalogError: 'Ollama stopped during the request. Start Ollama and resend your prompt.' } : a));
+      if ((selectedModel || targetChat.model || '').startsWith('ollama/') && String(err?.message || err).includes('Ollama connection failed')) {
+        setConnectedAccounts(previous => previous.map(a => a.providerId === 'local' ? { ...a, status: 'offline', statusLabel: 'Ollama offline', badgeColor: 'var(--color-fg-muted)', catalogSource: 'cached', catalogError: 'Ollama stopped during the request. Start Ollama and resend your prompt.' } : a));
       }
       reportTurnFailure({ role: 'assistant', author: 'Custos', text: `${dispatchAttempted ? 'Could not confirm run start; check Activity before retrying' : 'Could not prepare the run'}: ${err?.message || err}` });
       return false;
     } finally {
-      pendingTurns.current.delete(activeSession.id);
+      pendingTurns.current.delete(targetChat.id);
     }
   };
 

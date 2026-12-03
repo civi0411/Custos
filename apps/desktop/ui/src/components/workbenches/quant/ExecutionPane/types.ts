@@ -1,7 +1,8 @@
 import type { OrcaTabId } from '../../workbenchResources';
 
 export interface ExecutionPaneProps {
-  sessionId?: string;
+  taskId?: string;
+  scopeKey?: string;
   onShowToast?: (message: string) => void;
   onOpenTab?: (id: OrcaTabId) => void;
 }

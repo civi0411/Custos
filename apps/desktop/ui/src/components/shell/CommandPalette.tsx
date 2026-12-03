@@ -103,7 +103,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
       title: 'Switch to Copilot Lens',
       subtitle: 'Conversational steering & architecture advisory',
       icon: MessageSquare,
-      iconColor: 'text-[#cc785c]',
+      iconColor: 'text-copilot',
       badge: currentMode === 'copilot' ? 'Current' : undefined,
       shortcut: `${formatKeyCombo({ alt: true, key: '3' })}`,
       action: () => { onSwitchMode('copilot'); onClose(); }
@@ -114,7 +114,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
       title: 'Switch to Coding Workbench (ADE)',
       subtitle: 'Worktrees, code editing, terminal & git diffs',
       icon: Code2,
-      iconColor: 'text-[#58a6ff]',
+      iconColor: 'text-task-done',
       badge: currentMode === 'engineering' ? 'Current' : undefined,
       shortcut: `${formatKeyCombo({ alt: true, key: '1' })}`,
       action: () => { onSwitchMode('engineering'); onClose(); }
@@ -125,7 +125,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
       title: 'Switch to Research Lab',
       subtitle: 'Literature corpus, claims matrix & reproducible runs',
       icon: FlaskConical,
-      iconColor: 'text-[#a371f7]',
+      iconColor: 'text-research',
       badge: currentMode === 'research' ? 'Current' : undefined,
       shortcut: `${formatKeyCombo({ alt: true, key: '2' })}`,
       action: () => { onSwitchMode('research'); onClose(); }
@@ -136,7 +136,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
       title: 'Switch to Quant Workbench',
       subtitle: 'Alpha studio, backtesting tearsheets & paper execution',
       icon: TrendingUp,
-      iconColor: 'text-[#fbbf24]',
+      iconColor: 'text-task-blocked',
       badge: currentMode === 'quant' ? 'Current' : undefined,
       shortcut: `${formatKeyCombo({ alt: true, key: '4' })}`,
       action: () => { onSwitchMode('quant'); onClose(); }
@@ -150,7 +150,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
         title: 'Open Terminal',
         subtitle: 'Bounded sovereign sandbox PTY shell',
         icon: Terminal,
-        iconColor: 'text-[#58a6ff]',
+        iconColor: 'text-task-done',
         action: () => { onOpenTab('terminal', 'Terminal', 'custos://terminal'); onClose(); }
       },
       {
@@ -159,7 +159,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
         title: 'Open Git Changes & Diffs',
         subtitle: 'Review staged and unstaged worktree patches',
         icon: FileDiff,
-        iconColor: 'text-[#3fb950]',
+        iconColor: 'text-task-active',
         action: () => { onOpenTab('changes', 'Changes', 'custos://changes'); onClose(); }
       },
       {
@@ -168,7 +168,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
         title: 'Open Workspace Files',
         subtitle: 'Browse repository tree and source files',
         icon: FolderTree,
-        iconColor: 'text-[#e6edf3]',
+        iconColor: 'text-fg-muted',
         action: () => { onOpenTab('files', 'Files', 'custos://files'); onClose(); }
       },
     ] : []),
@@ -179,7 +179,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
         title: 'Open Literature Corpus',
         subtitle: 'Verified scientific papers, DOIs and passages',
         icon: BookOpen,
-        iconColor: 'text-[#a371f7]',
+        iconColor: 'text-research',
         action: () => { onOpenTab('literature', 'Literature', 'custos://research/literature'); onClose(); }
       },
       {
@@ -188,7 +188,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
         title: 'Open Claims Matrix',
         subtitle: 'Grounding levels, contradiction detection & evidence',
         icon: ShieldCheck,
-        iconColor: 'text-[#388bfd]',
+        iconColor: 'text-task-done',
         action: () => { onOpenTab('claims', 'Claims Matrix', 'custos://research/claims'); onClose(); }
       },
     ] : []),
@@ -199,7 +199,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
         title: 'Open Alpha Studio',
         subtitle: 'Formula synthesis, point-in-time backtest & strategy verification',
         icon: TrendingUp,
-        iconColor: 'text-[#fbbf24]',
+        iconColor: 'text-task-blocked',
         action: () => { onOpenTab('alpha', 'Alpha Studio', 'custos://quant/alpha'); onClose(); }
       },
     ] : []),
@@ -209,7 +209,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
       title: 'Open Supervision',
       subtitle: 'Inspect real runs, blocked work and results across workbenches',
       icon: Bot,
-      iconColor: 'text-[#bc8cff]',
+      iconColor: 'text-research',
       shortcut: `${formatKeyCombo({ ctrlOrCmd: true, alt: true, key: 'K' })}`,
       action: () => { navigate('/dashboard'); onClose(); }
     },
@@ -219,10 +219,10 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
       {
         id: 'worktree-manager',
         category: 'worktrees' as const,
-        title: 'Manage Git Worktrees (OrCa Lifecycle)',
+        title: 'Manage Git Worktrees (Custos Lifecycle)',
         subtitle: 'Switch branches, inspect modified files, merge or ship',
         icon: WorktreeIcon,
-        iconColor: 'text-[#58a6ff]',
+        iconColor: 'text-task-done',
         action: () => { onOpenWorktrees(); onClose(); }
       },
       ...workspaces.map((ws) => ({
@@ -231,7 +231,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
         title: `Jump to Worktree: ${ws.name}`,
         subtitle: `${ws.path} (${ws.active_branch || ws.name || 'worktree'})`,
         icon: GitBranch,
-        iconColor: ws.id === activeWorkspaceId ? 'text-workbench-accent' : 'text-sky-400',
+        iconColor: ws.id === activeWorkspaceId ? 'text-workbench-accent' : 'text-task-done',
         badge: ws.id === activeWorkspaceId ? 'Active' : (ws.dirty_manifest?.is_dirty ? `${ws.dirty_manifest.modified_files?.length || 0}*` : undefined),
         action: () => {
           setActiveWorkspaceId(ws.id);
@@ -247,7 +247,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
       title: 'Create New Task / Session',
       subtitle: 'Start clean dialogue or bounded agent execution',
       icon: Plus,
-      iconColor: 'text-[#3fb950]',
+        iconColor: 'text-task-active',
       shortcut: `${formatKeyCombo({ ctrlOrCmd: true, key: 'N' })}`,
       action: () => { onNewSession(); onClose(); }
     },
@@ -257,7 +257,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
       title: 'Open Settings',
       subtitle: 'Configure models, API keys, and sandbox permissions',
       icon: Settings2,
-      iconColor: 'text-[#8b949e]',
+        iconColor: 'text-fg-muted',
       shortcut: `${formatKeyCombo({ ctrlOrCmd: true, key: ',' })}`,
       action: () => { onOpenSettings(); onClose(); }
     }
@@ -292,7 +292,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-[100] flex items-start justify-center pt-24 px-4 bg-black/60 backdrop-blur-sm animate-in fade-in duration-150"
+      className="fixed inset-0 z-[100] flex items-start justify-center pt-24 px-4 bg-overlay-backdrop backdrop-blur-sm animate-in fade-in duration-150"
       onClick={onClose}
     >
       <div
@@ -363,7 +363,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
                         {item.shortcut}
                       </kbd>
                     )}
-                    {isSelected && <ArrowRight className="w-3.5 h-3.5 workbench-accent" />}
+                    {isSelected && <ArrowRight className="w-3.5 h-3.5 text-workbench-accent" />}
                   </div>
                 </div>
               );
@@ -377,7 +377,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
             <span><kbd className="px-1 py-0.5 rounded bg-surface-2 border border-border-default">↑↓</kbd> to navigate</span>
             <span><kbd className="px-1 py-0.5 rounded bg-surface-2 border border-border-default">↵</kbd> to select</span>
           </div>
-          <span className="font-mono text-[10px] text-fg-subtle">OrCa Jump Palette • Custos SADE</span>
+          <span className="font-mono text-[10px] text-fg-subtle">Custos Command Center</span>
         </div>
       </div>
     </div>

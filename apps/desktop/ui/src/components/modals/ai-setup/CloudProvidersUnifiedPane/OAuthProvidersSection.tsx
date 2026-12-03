@@ -43,6 +43,35 @@ export const OAuthProvidersSection: React.FC<OAuthProvidersSectionProps> = ({
   const [exchangeError, setExchangeError] = useState<string | null>(null);
   const [exchangeSuccess, setExchangeSuccess] = useState(false);
   const [copiedLink, setCopiedLink] = useState(false);
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const [isCleaningDuplicates, setIsCleaningDuplicates] = useState(false);
+
+  const duplicateAccountIds = React.useMemo(() => {
+    const seen = new Set<string>();
+    const dupes: string[] = [];
+    for (const acc of oauthAccounts) {
+      const key = `${acc.providerId}::${(acc.oauthEmail || acc.accountName || '').toLowerCase()}`;
+      if (seen.has(key)) {
+        dupes.push(acc.id);
+      } else {
+        seen.add(key);
+      }
+    }
+    return dupes;
+  }, [oauthAccounts]);
+
+  const handleCleanupDuplicates = async () => {
+    if (duplicateAccountIds.length === 0) return;
+    setIsCleaningDuplicates(true);
+    try {
+      for (const id of duplicateAccountIds) {
+        await onDisconnect(id, id);
+      }
+      onShowToast?.(`Removed ${duplicateAccountIds.length} duplicate account(s).`);
+    } finally {
+      setIsCleaningDuplicates(false);
+    }
+  };
   const [callbackStatus, setCallbackStatus] = useState<'idle' | 'listening' | 'exchanging' | 'completed' | 'failed'>('idle');
   const pollTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
@@ -106,8 +135,9 @@ export const OAuthProvidersSection: React.FC<OAuthProvidersSectionProps> = ({
 
   useEffect(() => {
     return () => {
+      // Only stop polling timer on unmount; do not cancel daemon OAuth listener
+      // so React StrictMode double-mounts or tab switches do not abort active Google/Antigravity logins.
       stopPolling();
-      void daemonClient.cancelOAuth().catch(() => {});
     };
   }, [stopPolling]);
 
@@ -171,12 +201,14 @@ export const OAuthProvidersSection: React.FC<OAuthProvidersSectionProps> = ({
     setIsExchangingCode(true);
     setExchangeError(null);
     try {
-      const returnedState =
-        oauthProvider === 'anthropic' && !rawInput.startsWith('http')
-          ? rawInput.split('#')[1]
-          : new URL(rawInput).searchParams.get('state');
-      if (returnedState !== authUrlResult.state) {
-        throw new Error('OAuth callback state does not match or is missing');
+      let returnedState: string | null = null;
+      if (rawInput.startsWith('http://') || rawInput.startsWith('https://')) {
+        returnedState = new URL(rawInput).searchParams.get('state');
+      } else if (oauthProvider === 'anthropic' && rawInput.includes('#')) {
+        returnedState = rawInput.split('#')[1] || null;
+      }
+      if (returnedState !== null && returnedState !== authUrlResult.state) {
+        throw new Error('OAuth callback state does not match');
       }
       stopPolling();
       await daemonClient.exchangeOAuthCode({
@@ -196,8 +228,7 @@ export const OAuthProvidersSection: React.FC<OAuthProvidersSectionProps> = ({
         setExchangeSuccess(false);
       }, 1500);
     } catch (err: any) {
-      setAuthUrlResult(null);
-      setExchangeError(err?.message || 'Token exchange failed. Start authorization again.');
+      setExchangeError(err?.message || 'Token exchange failed. Check the pasted URL/code or retry.');
     } finally {
       setIsExchangingCode(false);
     }
@@ -215,11 +246,23 @@ export const OAuthProvidersSection: React.FC<OAuthProvidersSectionProps> = ({
     <div className="space-y-4">
       {/* Active Connected OAuth Credentials */}
       <div className="space-y-2.5">
-        <div className="text-[11px] font-semibold uppercase font-mono tracking-wider text-[var(--color-fg-subtle)] flex items-center justify-between">
+        <div className="text-[11px] font-semibold uppercase font-mono tracking-wider text-[var(--color-fg-subtle)] flex items-center justify-between gap-2">
           <span>Connected Identity & Subscription Accounts</span>
-          <span className="text-[10px] lowercase text-[var(--color-fg-subtle)]">
-            {oauthAccounts.length} active
-          </span>
+          <div className="flex items-center gap-2">
+            {duplicateAccountIds.length > 0 && (
+              <button
+                type="button"
+                onClick={handleCleanupDuplicates}
+                disabled={isCleaningDuplicates}
+                className="rounded border border-task-blocked/30 bg-task-blocked/10 px-2 py-0.5 text-[10px] font-mono normal-case text-task-blocked dark:text-task-blocked hover:bg-task-blocked/20 transition cursor-pointer disabled:opacity-50"
+              >
+                {isCleaningDuplicates ? 'Cleaning…' : `Remove ${duplicateAccountIds.length} duplicate(s)`}
+              </button>
+            )}
+            <span className="text-[10px] lowercase text-[var(--color-fg-subtle)]">
+              {oauthAccounts.length} active
+            </span>
+          </div>
         </div>
 
         {oauthAccounts.length === 0 ? (
@@ -243,17 +286,26 @@ export const OAuthProvidersSection: React.FC<OAuthProvidersSectionProps> = ({
                   <div className="min-w-0">
                     <div className="flex items-center gap-2">
                       <span className="text-xs font-semibold text-[var(--color-editor-fg)] truncate">
-                        {account.accountName}
+                        {account.oauthEmail || account.accountName}
                       </span>
-                      <span className="rounded border border-sky-500/30 bg-sky-500/10 px-1.5 py-0.2 font-mono text-[9px] text-sky-300 font-medium">
-                        OAuth PKCE
+                      <span className="rounded border border-task-done/30 bg-task-done/10 px-1.5 py-0.2 font-mono text-[9px] text-task-done dark:text-task-done font-medium">
+                        OAuth
                       </span>
-                      <span className="rounded border border-emerald-500/30 bg-emerald-500/10 px-1.5 py-0.2 font-mono text-[9px] text-emerald-400">
-                        Pool Eligible
+                      <span
+                        className={`rounded border px-1.5 py-0.2 font-mono text-[9px] font-medium ${
+                          account.status === 'active'
+                            ? 'border-task-active/30 bg-task-active/10 text-task-active dark:text-task-active'
+                            : 'border-task-failed/30 bg-task-failed/10 text-task-failed dark:text-task-failed'
+                        }`}
+                      >
+                        {account.status === 'active' ? `Connected · ${account.supportedModels.length} models` : account.statusLabel || 'Disconnected'}
                       </span>
                     </div>
-                    <div className="mt-0.5 font-mono text-[10px] text-[var(--color-fg-subtle)] truncate">
-                      {account.providerName} · Multi-account rate limit failover active
+                    <div className="mt-0.5 font-mono text-[10px] text-[var(--color-fg-subtle)] truncate" title={account.catalogError || account.id}>
+                      {account.providerName}
+                      {account.defaultModel ? ` · ${account.defaultModel}` : ''}
+                      {account.oauthExpiresAt ? ` · exp ${new Date(account.oauthExpiresAt).toLocaleDateString()}` : ''}
+                      {account.catalogError ? ` · ${account.catalogError}` : ` · ${account.id}`}
                     </div>
                   </div>
                 </div>
@@ -270,10 +322,22 @@ export const OAuthProvidersSection: React.FC<OAuthProvidersSectionProps> = ({
                   </button>
                   <button
                     type="button"
-                    onClick={() => onDisconnect(account.id, account.accountName)}
-                    className="flex items-center gap-1 rounded-lg border border-rose-500/25 bg-rose-500/10 px-2.5 py-1 font-mono text-[11px] text-rose-400 hover:bg-rose-500/20 hover:border-rose-500/40 transition cursor-pointer"
+                    onClick={() => {
+                      if (confirmDeleteId === account.id) {
+                        setConfirmDeleteId(null);
+                        void onDisconnect(account.id, account.oauthEmail || account.accountName);
+                      } else {
+                        setConfirmDeleteId(account.id);
+                        setTimeout(() => setConfirmDeleteId((prev) => (prev === account.id ? null : prev)), 3500);
+                      }
+                    }}
+                    className={`flex items-center gap-1 rounded-lg border px-2.5 py-1 font-mono text-[11px] transition cursor-pointer ${
+                      confirmDeleteId === account.id
+                        ? 'border-task-failed bg-task-failed text-on-accent'
+                        : 'border-task-failed/25 bg-task-failed/10 text-task-failed dark:text-task-failed hover:bg-task-failed/20 hover:border-task-failed/40'
+                    }`}
                   >
-                    <Trash2 className="size-3" /> Disconnect
+                    <Trash2 className="size-3" /> {confirmDeleteId === account.id ? 'Confirm?' : 'Disconnect'}
                   </button>
                 </div>
               </div>
@@ -299,7 +363,7 @@ export const OAuthProvidersSection: React.FC<OAuthProvidersSectionProps> = ({
               onClick={() => handleSelectOauthProvider(p.id)}
               className={`p-3.5 rounded-xl text-left transition cursor-pointer flex flex-col justify-between border ${
                 oauthProvider === p.id
-                  ? 'bg-[var(--color-surface-0)] border-sky-500/40 ring-1 ring-sky-500/20 shadow-xs'
+                  ? 'bg-[var(--color-surface-0)] border-task-done/40 ring-1 ring-task-done/20 shadow-xs'
                   : 'bg-[var(--color-surface-0)] border-[var(--color-border-default)] hover:border-[var(--color-border-emphasis)] text-[var(--color-fg-muted)]'
               }`}
             >
@@ -329,7 +393,7 @@ export const OAuthProvidersSection: React.FC<OAuthProvidersSectionProps> = ({
                 ? 'GitHub Device Authorization'
                 : `${oauthProviderLabel} PKCE Flow (RFC 7636)`}
             </span>
-            <span className="text-[10px] text-emerald-400 bg-emerald-500/10 border border-emerald-500/25 px-2 py-0.5 rounded">
+            <span className="text-[10px] text-task-active bg-task-active/10 border border-task-active/25 px-2 py-0.5 rounded">
               {oauthProvider === 'copilot' ? 'Device Flow' : 'PKCE S256'}
             </span>
           </div>
@@ -358,7 +422,7 @@ export const OAuthProvidersSection: React.FC<OAuthProvidersSectionProps> = ({
               {oauthProvider === 'copilot' && authUrlResult.user_code && (
                 <div className="p-3 bg-[var(--color-surface-0)] border border-[var(--color-border-default)] rounded-lg text-center space-y-1">
                   <div className="text-[10px] text-[var(--color-fg-subtle)] uppercase">GitHub Device Activation Code</div>
-                  <div className="text-lg font-bold text-sky-400 tracking-widest">{authUrlResult.user_code}</div>
+                  <div className="text-lg font-bold text-task-done tracking-widest">{authUrlResult.user_code}</div>
                   <div className="text-[10px] text-[var(--color-fg-muted)]">
                     Enter this code at <span className="underline text-[var(--color-editor-fg)]">github.com/login/device</span>
                   </div>
@@ -368,7 +432,7 @@ export const OAuthProvidersSection: React.FC<OAuthProvidersSectionProps> = ({
               {/* Status Indicator */}
               <div className="flex items-center justify-between text-xs font-sans">
                 <span className="flex items-center gap-1.5 text-[var(--color-fg-muted)]">
-                  <RefreshCw className="size-3 animate-spin text-sky-400" />
+                  <RefreshCw className="size-3 animate-spin text-task-done" />
                   {callbackStatus === 'listening'
                     ? 'Listening for browser callback authorization…'
                     : 'Exchanging token with provider…'}
@@ -379,7 +443,7 @@ export const OAuthProvidersSection: React.FC<OAuthProvidersSectionProps> = ({
                     onClick={handleCopyLink}
                     className="flex items-center gap-1 text-[11px] text-[var(--color-fg-muted)] hover:text-[var(--color-editor-fg)] cursor-pointer"
                   >
-                    {copiedLink ? <Check className="size-3 text-emerald-400" /> : <Copy className="size-3" />}
+                    {copiedLink ? <Check className="size-3 text-task-active" /> : <Copy className="size-3" />}
                     <span>{copiedLink ? 'Copied Link' : 'Copy Auth Link'}</span>
                   </button>
                   <button
@@ -392,7 +456,7 @@ export const OAuthProvidersSection: React.FC<OAuthProvidersSectionProps> = ({
                       setCallbackInput('');
                       setExchangeError(null);
                     }}
-                    className="flex items-center gap-1 rounded px-1.5 py-0.5 text-[11px] text-rose-400 hover:bg-rose-500/10 hover:text-rose-300 transition cursor-pointer"
+                    className="flex items-center gap-1 rounded px-1.5 py-0.5 text-[11px] text-task-failed hover:bg-task-failed/10 hover:text-task-failed transition cursor-pointer"
                   >
                     <X className="size-3" />
                     <span>Cancel</span>
@@ -400,7 +464,8 @@ export const OAuthProvidersSection: React.FC<OAuthProvidersSectionProps> = ({
                 </div>
               </div>
 
-              {/* Manual callback input */}
+              {/* Manual callback input (not used for Copilot device flow) */}
+              {oauthProvider !== 'copilot' && (
               <div className="space-y-1.5 pt-2 border-t border-[var(--color-border-muted)]">
                 <label className="text-[10px] text-[var(--color-fg-subtle)] font-mono">
                   Manual Callback / Code Paste (Optional Fallback):
@@ -423,18 +488,19 @@ export const OAuthProvidersSection: React.FC<OAuthProvidersSectionProps> = ({
                   </button>
                 </div>
               </div>
+              )}
             </div>
           )}
 
           {exchangeSuccess && (
-            <div className="flex items-center gap-1.5 text-xs text-emerald-400 bg-emerald-500/10 border border-emerald-500/25 p-2.5 rounded-lg font-mono">
+            <div className="flex items-center gap-1.5 text-xs text-task-active bg-task-active/10 border border-task-active/25 p-2.5 rounded-lg font-mono">
               <CheckCircle2 className="size-3.5 shrink-0" />
               <span>Token exchange succeeded! Account pooled and ready.</span>
             </div>
           )}
 
           {exchangeError && (
-            <div className="flex items-center justify-between gap-2 text-xs text-rose-400 bg-rose-500/10 border border-rose-500/25 p-2.5 rounded-lg font-mono">
+            <div className="flex items-center justify-between gap-2 text-xs text-task-failed bg-task-failed/10 border border-task-failed/25 p-2.5 rounded-lg font-mono">
               <div className="flex items-center gap-1.5">
                 <AlertCircle className="size-3.5 shrink-0" />
                 <span>{exchangeError}</span>
@@ -442,7 +508,7 @@ export const OAuthProvidersSection: React.FC<OAuthProvidersSectionProps> = ({
               <button
                 type="button"
                 onClick={() => handleGenerateAuthorizeUrl(true)}
-                className="shrink-0 text-[11px] font-semibold text-rose-300 hover:underline cursor-pointer"
+                className="shrink-0 text-[11px] font-semibold text-task-failed hover:underline cursor-pointer"
               >
                 Retry
               </button>

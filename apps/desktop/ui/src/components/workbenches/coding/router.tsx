@@ -13,9 +13,6 @@ const TerminalWorkbenchPane = React.lazy(() =>
 const AgentsWorkbenchPane = React.lazy(() =>
   import('./AgentsWorkbenchPane').then((module) => ({ default: module.AgentsWorkbenchPane }))
 );
-const BotsWorkbenchPane = React.lazy(() =>
-  import('../bots/BotsWorkbenchPane').then((module) => ({ default: module.BotsWorkbenchPane }))
-);
 const WorkflowDagWorkbenchPane = React.lazy(() =>
   import('./WorkflowDagWorkbenchPane').then((module) => ({ default: module.WorkflowDagWorkbenchPane }))
 );
@@ -24,9 +21,6 @@ const EvidenceWorkbenchPane = React.lazy(() =>
 );
 const ActivityPane = React.lazy(() =>
   import('./ActivityPane').then((module) => ({ default: module.ActivityPane }))
-);
-const RemoteFleetWorkbenchPane = React.lazy(() =>
-  import('../shared/RemoteFleetWorkbenchPane').then((module) => ({ default: module.RemoteFleetWorkbenchPane }))
 );
 
 export function renderCodingPane(ctx: DomainPaneContext): React.ReactNode | null {
@@ -75,7 +69,7 @@ export function renderCodingPane(ctx: DomainPaneContext): React.ReactNode | null
     );
   }
 
-  if (tabType === 'activity' || tabType === 'kanban') {
+  if (tabType === 'activity') {
     return frameTabResource(
       <ActivityPane
         sessionId={session?.id}
@@ -102,7 +96,11 @@ export function renderCodingPane(ctx: DomainPaneContext): React.ReactNode | null
   }
 
   if (tabType === 'evidence') {
-    return frameTabResource(<EvidenceWorkbenchPane onShowToast={onShowToast} />);
+    const reviewId =
+      tab.url && tab.url.includes('?')
+        ? new URLSearchParams(tab.url.slice(tab.url.indexOf('?') + 1)).get('review') || undefined
+        : undefined;
+    return frameTabResource(<EvidenceWorkbenchPane initialRunId={reviewId || tab.runId} onShowToast={onShowToast} />);
   }
 
   if (tabType === 'worktrees') {
@@ -126,12 +124,8 @@ export function renderCodingPane(ctx: DomainPaneContext): React.ReactNode | null
     );
   }
 
-  if (tabType === 'bots') {
-    return frameTabResource(<BotsWorkbenchPane key={tab.id} />);
-  }
-
   if (tabType === 'agents') {
-    const effectiveWorkspaceId = tab.workspaceId || initialAgentWorkspaceId || activeWorkspaceId;
+    const effectiveWorkspaceId = tab.workspaceId || activeWorkspaceId || initialAgentWorkspaceId;
     return frameTabResource(
       <AgentsWorkbenchPane
         key={tab.id}
@@ -169,16 +163,6 @@ export function renderCodingPane(ctx: DomainPaneContext): React.ReactNode | null
         activeWorkspaceId={effectiveWorkspaceId}
         onSelectWorkspace={onSelectWorkspace}
         onOpenTab={onOpenTab}
-      />
-    );
-  }
-
-  if (tabType === 'fleet') {
-    return frameTabResource(
-      <RemoteFleetWorkbenchPane
-        onShowToast={onShowToast}
-        supportedOperations={tabResource?.supportedOperations ?? []}
-        capabilityReason={tabResource?.reason}
       />
     );
   }

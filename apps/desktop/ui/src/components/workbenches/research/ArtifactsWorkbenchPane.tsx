@@ -19,6 +19,7 @@ import type {
 } from '@/types/domain';
 import type { ArtifactInspectorData, ArtifactVersion } from '@/types/research';
 import { ArtifactInspector } from './ArtifactInspector';
+import { contextMenuService } from '@/components/common/context-menu/ContextMenuService';
 
 interface ArtifactsWorkbenchPaneProps {
   onShowToast?: (msg: string) => void;
@@ -39,12 +40,17 @@ export const ArtifactsWorkbenchPane: React.FC<ArtifactsWorkbenchPaneProps> = ({
   const [lineageGraph, setLineageGraph] = useState<ArtifactLineageGraph | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
   const [activeView, setActiveView] = useState<'inspector' | 'lineage'>('inspector');
-  const [isLoading, setIsLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [isLoading, setIsLoading] = useState(true);
+  const [isLoadingDetail, setIsLoadingDetail] = useState(false);
+  const [isLoadingLineage, setIsLoadingLineage] = useState(false);
+  const [listError, setListError] = useState<string | null>(null);
+  const [detailError, setDetailError] = useState<string | null>(null);
+  const [lineageError, setLineageError] = useState<string | null>(null);
+  const [artifactRetryCount, setArtifactRetryCount] = useState(0);
 
   const fetchArtifacts = async () => {
     setIsLoading(true);
-    setError(null);
+    setListError(null);
     try {
       const list = await daemonClient.listArtifacts();
       const effective = Array.isArray(list) ? list : [];
@@ -53,9 +59,7 @@ export const ArtifactsWorkbenchPane: React.FC<ArtifactsWorkbenchPaneProps> = ({
         setSelectedPath(effective[0].artifact_path || effective[0].artifactPath || null);
       }
     } catch (err: any) {
-      setError(err?.message || String(err));
-      setArtifacts([]);
-      if (!selectedPath) setSelectedPath(null);
+      setListError(err?.message || String(err));
     } finally {
       setIsLoading(false);
     }
@@ -65,18 +69,42 @@ export const ArtifactsWorkbenchPane: React.FC<ArtifactsWorkbenchPaneProps> = ({
   useEffect(() => { void fetchArtifacts(); }, []);
   useEffect(() => {
     const epoch = ++requestEpoch.current;
-    setArtifactDetail(null); setLineageGraph(null); setError(null);
-    if (!selectedPath) return;
-    Promise.all([daemonClient.getArtifact(selectedPath, workspaceId), daemonClient.getArtifactLineageGraph(selectedPath)])
-      .then(([detail, graph]) => { if (epoch === requestEpoch.current) { setArtifactDetail(detail || null); setLineageGraph(graph || null); } })
+    setArtifactDetail(null);
+    setLineageGraph(null);
+    setDetailError(null);
+    setLineageError(null);
+    if (!selectedPath) {
+      setIsLoadingDetail(false);
+      setIsLoadingLineage(false);
+      return;
+    }
+    setIsLoadingDetail(true);
+    setIsLoadingLineage(true);
+    void daemonClient.getArtifact(selectedPath, workspaceId)
+      .then((detail) => {
+        if (epoch === requestEpoch.current) {
+          setArtifactDetail(detail || null);
+          if (!detail) setDetailError('No detail is available for this artifact.');
+        }
+      })
       .catch((reason) => {
         if (epoch === requestEpoch.current) {
-          setError(String(reason));
-          onShowToast?.(`Artifact unavailable: ${String(reason)}`);
+          const message = reason?.message || String(reason);
+          setDetailError(message);
+          onShowToast?.(`Artifact unavailable: ${message}`);
         }
-      });
+      })
+      .finally(() => { if (epoch === requestEpoch.current) setIsLoadingDetail(false); });
+    void daemonClient.getArtifactLineageGraph(selectedPath)
+      .then((graph) => {
+        if (epoch === requestEpoch.current) setLineageGraph(graph || null);
+      })
+      .catch((reason) => {
+        if (epoch === requestEpoch.current) setLineageError(reason?.message || String(reason));
+      })
+      .finally(() => { if (epoch === requestEpoch.current) setIsLoadingLineage(false); });
     return () => { requestEpoch.current++; };
-  }, [selectedPath, workspaceId]);
+  }, [selectedPath, workspaceId, artifactRetryCount]);
 
   const filteredArtifacts = useMemo(() => {
     if (!searchQuery.trim()) return artifacts;
@@ -87,6 +115,8 @@ export const ArtifactsWorkbenchPane: React.FC<ArtifactsWorkbenchPaneProps> = ({
         (a.latest_content_hash || a.latestContentHash || '').toLowerCase().includes(q)
     );
   }, [artifacts, searchQuery]);
+  const isInitialLoading = isLoading && artifacts.length === 0;
+  const isEmpty = !isLoading && !listError && artifacts.length === 0;
 
   // Convert ArtifactDetailResponse into ArtifactInspectorData for ArtifactInspector
   const inspectorData: ArtifactInspectorData | null = useMemo(() => {
@@ -143,10 +173,10 @@ export const ArtifactsWorkbenchPane: React.FC<ArtifactsWorkbenchPaneProps> = ({
   return (
     <div className="flex h-full w-full flex-col bg-[var(--color-canvas)] text-[var(--color-editor-fg)]">
       {/* Clean 44px (h-11) Top Bar */}
-      <div className="wb-pane-toolbar flex h-11 flex-shrink-0 items-center justify-between border-b border-[var(--color-border-default)] px-3.5 bg-[var(--color-surface-1)]">
+      <div className="wb-pane-toolbar justify-between">
         <div className="flex items-center gap-3">
           <div className="flex items-center gap-2">
-            <FileCode className="h-4 w-4 text-white/70" />
+            <FileCode className="h-4 w-4 text-fg-muted" />
             <span className="text-xs font-semibold text-[var(--color-editor-fg)]">
               Session Artifacts
             </span>
@@ -161,7 +191,7 @@ export const ArtifactsWorkbenchPane: React.FC<ArtifactsWorkbenchPaneProps> = ({
 
         <div className="flex items-center gap-2">
           {/* Segmented View Mode Toggle */}
-          <div className="flex rounded-lg border border-[var(--color-border-default)] bg-[var(--color-surface-2)] p-0.5">
+          {artifacts.length > 0 && <div className="flex rounded-lg border border-[var(--color-border-default)] bg-[var(--color-surface-2)] p-0.5">
             <button
               onClick={() => setActiveView('inspector')}
               className={`flex items-center gap-1.5 rounded px-2.5 py-1 text-xs font-medium transition ${
@@ -184,7 +214,7 @@ export const ArtifactsWorkbenchPane: React.FC<ArtifactsWorkbenchPaneProps> = ({
               <GitBranch className="h-3.5 w-3.5" />
               <span>Lineage</span>
             </button>
-          </div>
+          </div>}
 
           <button
             onClick={fetchArtifacts}
@@ -199,6 +229,32 @@ export const ArtifactsWorkbenchPane: React.FC<ArtifactsWorkbenchPaneProps> = ({
       </div>
 
       {/* Main Workspace Layout */}
+      {isInitialLoading || isEmpty || (listError && artifacts.length === 0) ? (
+        <div className="flex min-h-0 flex-1 items-center justify-center p-6">
+          <div className="max-w-sm space-y-3 text-center">
+            <FileCode className="mx-auto h-8 w-8 text-[var(--color-fg-subtle)]" aria-hidden="true" />
+            <h2 className="text-sm font-semibold text-[var(--color-editor-fg)]">
+              {isInitialLoading ? 'Loading artifacts…' : listError ? 'Artifacts could not be loaded' : 'No tracked artifacts yet'}
+            </h2>
+            <p className="text-xs leading-relaxed text-[var(--color-fg-muted)]" role={listError ? 'alert' : undefined}>
+              {isInitialLoading
+                ? 'Reading artifacts for this session.'
+                : listError
+                  ? listError
+                  : 'Artifacts produced by agents and tools will appear here.'}
+            </p>
+            {!isInitialLoading && <button
+              type="button"
+              onClick={fetchArtifacts}
+              disabled={isLoading}
+              className="canvas-open-button mx-auto"
+            >
+              <RefreshCw className={`h-3.5 w-3.5 ${isLoading ? 'animate-spin' : ''}`} aria-hidden="true" />
+              Retry
+            </button>}
+          </div>
+        </div>
+      ) : (
       <div className="wb-split flex flex-1 overflow-hidden">
         {/* Left Sidebar: Artifacts Ledger */}
         <div className="wb-master flex w-64 flex-shrink-0 flex-col border-r border-[var(--color-border-default)] bg-[var(--color-surface-1)]">
@@ -210,25 +266,25 @@ export const ArtifactsWorkbenchPane: React.FC<ArtifactsWorkbenchPaneProps> = ({
                 placeholder="Search artifacts..."
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                className="w-full rounded-md border border-[var(--color-border-default)] bg-[var(--color-canvas)] py-1 pl-8 pr-2.5 text-xs text-[var(--color-editor-fg)] placeholder:text-[var(--color-fg-subtle)] focus:border-white/20 focus:outline-none"
+                className="w-full rounded-md border border-[var(--color-border-default)] bg-[var(--color-canvas)] py-1 pl-8 pr-2.5 text-xs text-[var(--color-editor-fg)] placeholder:text-[var(--color-fg-subtle)] focus:border-border-subtle focus:outline-none"
               />
             </div>
           </div>
 
           <div className="flex-1 overflow-y-auto p-2 space-y-1">
-            {error && (
-              <div className="m-2 rounded-lg border border-white/10 bg-white/[0.04] p-2.5 text-xs text-white/70">
+            {listError && (
+              <div className="m-2 rounded-lg border border-border-subtle bg-surface-2 p-2.5 text-xs text-fg-muted">
                 <AlertCircle className="mb-1 h-3.5 w-3.5 inline mr-1" />
-                {error}
+                {listError}
               </div>
             )}
 
-            {filteredArtifacts.length === 0 && !isLoading && (
+            {filteredArtifacts.length === 0 && !isLoading && artifacts.length > 0 && (
               <div className="py-8 text-center text-xs text-[var(--color-fg-muted)]">
                 <FileCode className="mx-auto mb-2 h-6 w-6 opacity-40" />
-                <p>No tracked artifacts yet.</p>
+                <p>No artifacts match this search.</p>
                 <p className="mt-1 text-[10px] text-[var(--color-fg-subtle)]">
-                  Artifacts generated by agents or tools will appear here.
+                  Try a different path or content hash.
                 </p>
               </div>
             )}
@@ -244,18 +300,42 @@ export const ArtifactsWorkbenchPane: React.FC<ArtifactsWorkbenchPaneProps> = ({
                 <button
                   key={path}
                   onClick={() => setSelectedPath(path)}
+                  onContextMenu={(event) => {
+                    event.preventDefault(); event.stopPropagation();
+                    contextMenuService.open(event.clientX, event.clientY, [
+                      { id: 'inspect-artifact', label: 'Inspect Artifact', execute: () => { setSelectedPath(path); setActiveView('inspector'); } },
+                      { id: 'view-lineage', label: 'View Lineage', execute: () => { setSelectedPath(path); setActiveView('lineage'); } },
+                      { id: 'copy-artifact-path', label: 'Copy Artifact Path', separatorBefore: true, execute: async () => {
+                        if (!navigator.clipboard?.writeText) throw new Error('Clipboard access is unavailable');
+                        await navigator.clipboard.writeText(path);
+                      } },
+                    ], art, event.currentTarget);
+                  }}
+                  onKeyDown={(event) => {
+                    if (event.key !== 'ContextMenu' && !(event.shiftKey && event.key === 'F10')) return;
+                    event.preventDefault();
+                    const rect = event.currentTarget.getBoundingClientRect();
+                    contextMenuService.open(rect.left, rect.bottom, [
+                      { id: 'inspect-artifact', label: 'Inspect Artifact', execute: () => { setSelectedPath(path); setActiveView('inspector'); } },
+                      { id: 'view-lineage', label: 'View Lineage', execute: () => { setSelectedPath(path); setActiveView('lineage'); } },
+                      { id: 'copy-artifact-path', label: 'Copy Artifact Path', separatorBefore: true, execute: async () => {
+                        if (!navigator.clipboard?.writeText) throw new Error('Clipboard access is unavailable');
+                        await navigator.clipboard.writeText(path);
+                      } },
+                    ], art, event.currentTarget);
+                  }}
                   className={`w-full rounded-lg p-2.5 text-left transition border ${
                     isSelected
-                      ? 'border-white/15 bg-white/[0.08] text-[var(--color-editor-fg)]'
+                      ? 'border-border-subtle bg-surface-3 text-[var(--color-editor-fg)]'
                       : 'border-transparent hover:border-[var(--color-border-muted)] hover:bg-[var(--color-surface-2)] text-[var(--color-fg-muted)]'
                   }`}
                 >
                   <div className="flex items-start justify-between gap-1.5">
                     <div className="flex items-center gap-1.5 truncate">
                       {isNote ? (
-                        <FileText className="h-3.5 w-3.5 text-white/60 flex-shrink-0" />
+                        <FileText className="h-3.5 w-3.5 text-fg-muted flex-shrink-0" />
                       ) : (
-                        <FileCode className="h-3.5 w-3.5 text-white/60 flex-shrink-0" />
+                        <FileCode className="h-3.5 w-3.5 text-fg-muted flex-shrink-0" />
                       )}
                       <span className="truncate text-xs font-medium text-[var(--color-editor-fg)]">
                         {path.split('/').pop() || path}
@@ -270,11 +350,10 @@ export const ArtifactsWorkbenchPane: React.FC<ArtifactsWorkbenchPaneProps> = ({
                     {path}
                   </div>
 
-                  <div className="mt-2 flex items-center justify-between text-[9px] text-[var(--color-fg-muted)]">
+                  <div className="mt-2 text-[9px] text-[var(--color-fg-muted)]">
                     <span>
                       {count} {count === 1 ? 'version' : 'versions'}
                     </span>
-                    <span>Ready</span>
                   </div>
                 </button>
               );
@@ -290,7 +369,15 @@ export const ArtifactsWorkbenchPane: React.FC<ArtifactsWorkbenchPaneProps> = ({
         {/* Right Content Area */}
         <div className="flex-1 overflow-hidden bg-[var(--color-canvas)]">
           {activeView === 'inspector' ? (
-            inspectorData ? (
+            isLoadingDetail ? (
+              <div className="flex h-full w-full items-center justify-center p-8 text-sm text-[var(--color-fg-muted)]" role="status">Loading artifact…</div>
+            ) : detailError ? (
+              <div className="flex h-full w-full flex-col items-center justify-center gap-3 p-8 text-center" role="alert">
+                <AlertCircle className="h-7 w-7 text-[var(--color-fg-muted)]" aria-hidden="true" />
+                <p className="max-w-sm text-sm text-[var(--color-fg-muted)]">Could not load this artifact: {detailError}</p>
+                <button type="button" className="canvas-open-button" onClick={() => setArtifactRetryCount((count) => count + 1)}>Retry</button>
+              </div>
+            ) : inspectorData ? (
               <ArtifactInspector key={selectedPath} data={inspectorData} detail={artifactDetail || undefined} onAskAgent={onAskAgent} onSaveAnnotation={async annotation => {
                 await daemonClient.saveResearchAnnotation(annotation);
                 const annotations = await daemonClient.listResearchAnnotations(annotation.artifactPath);
@@ -306,15 +393,22 @@ export const ArtifactsWorkbenchPane: React.FC<ArtifactsWorkbenchPaneProps> = ({
             )
           ) : (
             /* Lineage DAG Visualizer */
-            <div className="flex h-full w-full flex-col overflow-y-auto p-6">
+              <div className="flex h-full w-full flex-col overflow-y-auto p-6">
               <div className="mb-4">
                 <h2 className="text-sm font-semibold text-[var(--color-editor-fg)] flex items-center gap-2">
-                  <GitBranch className="h-4 w-4 text-white/70" />
+                  <GitBranch className="h-4 w-4 text-fg-muted" />
                   Provenance & Lineage Graph
                 </h2>
               </div>
 
-              {lineageGraph && lineageGraph.nodes.length > 0 ? (
+              {isLoadingLineage ? (
+                <div className="flex flex-1 items-center justify-center text-sm text-[var(--color-fg-muted)]" role="status">Loading lineage…</div>
+              ) : lineageError ? (
+                <div className="flex flex-1 flex-col items-center justify-center gap-3 p-8 text-center" role="alert">
+                  <p className="max-w-sm text-sm text-[var(--color-fg-muted)]">Could not load lineage: {lineageError}</p>
+                  <button type="button" className="canvas-open-button" onClick={() => setArtifactRetryCount((count) => count + 1)}>Retry</button>
+                </div>
+              ) : lineageGraph && lineageGraph.nodes.length > 0 ? (
                 <div className="space-y-6">
                   {/* Nodes List / Progression */}
                   <div className="rounded-xl border border-[var(--color-border-default)] bg-[var(--color-surface-1)] p-4">
@@ -330,11 +424,11 @@ export const ArtifactsWorkbenchPane: React.FC<ArtifactsWorkbenchPaneProps> = ({
                           <div className="flex items-center justify-between">
                             <span className="flex items-center gap-1.5 font-medium text-[var(--color-editor-fg)]">
                               {node.node_type === 'run' ? (
-                                <Terminal className="h-3.5 w-3.5 text-white/60" />
+                                <Terminal className="h-3.5 w-3.5 text-fg-muted" />
                               ) : node.node_type === 'note' ? (
-                                <FileText className="h-3.5 w-3.5 text-white/60" />
+                                <FileText className="h-3.5 w-3.5 text-fg-muted" />
                               ) : (
-                                <FileCode className="h-3.5 w-3.5 text-white/60" />
+                                <FileCode className="h-3.5 w-3.5 text-fg-muted" />
                               )}
                               {node.label}
                             </span>
@@ -371,7 +465,7 @@ export const ArtifactsWorkbenchPane: React.FC<ArtifactsWorkbenchPaneProps> = ({
                             <span className="font-mono text-[11px] text-[var(--color-editor-fg)]">
                               {edge.from}
                             </span>
-                            <ArrowRight className="h-3.5 w-3.5 text-white/40 flex-shrink-0" />
+                            <ArrowRight className="h-3.5 w-3.5 text-fg-subtle flex-shrink-0" />
                             <span className="font-mono text-[11px] text-[var(--color-editor-fg)]">
                               {edge.to}
                             </span>
@@ -394,6 +488,7 @@ export const ArtifactsWorkbenchPane: React.FC<ArtifactsWorkbenchPaneProps> = ({
           )}
         </div>
       </div>
+      )}
     </div>
   );
 };

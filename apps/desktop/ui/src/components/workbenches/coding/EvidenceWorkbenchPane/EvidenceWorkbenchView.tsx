@@ -7,7 +7,7 @@ import { ReviewsLedgerList } from './ReviewsLedgerList';
 import { ReviewInspectorDetail } from './ReviewInspectorDetail';
 import { RecordReviewModal } from './RecordReviewModal';
 
-export const EvidenceWorkbenchView: React.FC<EvidenceWorkbenchPaneProps> = ({ onShowToast }) => {
+export const EvidenceWorkbenchView: React.FC<EvidenceWorkbenchPaneProps> = ({ initialRunId, onShowToast }) => {
   const [reviews, setReviews] = useState<ReviewerRecord[]>([]);
   const [selectedReviewId, setSelectedReviewId] = useState<string | null>(null);
   const [loading, setLoading] = useState<boolean>(true);
@@ -32,15 +32,20 @@ export const EvidenceWorkbenchView: React.FC<EvidenceWorkbenchPaneProps> = ({ on
       setError(null);
       const list = await daemonClient.listReviews();
       setReviews(list);
-      if (list.length > 0 && !selectedReviewId) {
-        setSelectedReviewId(list[0].id);
+      const matched = initialRunId
+        ? list.find((r) => r.target_id === initialRunId || r.targetId === initialRunId || r.id === initialRunId)
+        : undefined;
+      if (matched) {
+        setSelectedReviewId(matched.id);
+      } else if (list.length > 0) {
+        setSelectedReviewId((prev) => prev || list[0].id);
       }
     } catch (err: any) {
       setError(err?.message || 'Failed to list reviewer records from daemon');
     } finally {
       setLoading(false);
     }
-  }, [selectedReviewId]);
+  }, [initialRunId]);
 
   useEffect(() => {
     fetchReviews();
@@ -130,7 +135,7 @@ export const EvidenceWorkbenchView: React.FC<EvidenceWorkbenchPaneProps> = ({ on
       {/* Top Header */}
       <div className="flex items-center justify-between px-6 py-4 border-b border-border-subtle bg-bg-surface/50 backdrop-blur-sm">
         <div className="flex items-center gap-3">
-          <div className="p-2 rounded-lg bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
+          <div className="p-2 rounded-lg bg-task-active/10 text-task-active border border-task-active/20">
             <ShieldCheck className="w-5 h-5" />
           </div>
           <div>
@@ -152,7 +157,7 @@ export const EvidenceWorkbenchView: React.FC<EvidenceWorkbenchPaneProps> = ({ on
           </button>
           <button
             onClick={() => setShowSubmitModal(true)}
-            className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-md bg-emerald-600 hover:bg-emerald-500 text-white transition-colors shadow-sm"
+            className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-md bg-task-active hover:opacity-90 text-on-accent transition-colors shadow-sm"
           >
             <Plus className="w-3.5 h-3.5" />
             Record Review
@@ -166,34 +171,34 @@ export const EvidenceWorkbenchView: React.FC<EvidenceWorkbenchPaneProps> = ({ on
           <span className="text-fg-subtle">Total Records</span>
           <span className="font-semibold text-fg-default">{stats.total}</span>
         </div>
-        <div className="flex items-center justify-between p-2 rounded border border-emerald-500/20 bg-emerald-500/5">
-          <span className="text-emerald-400">Fresh (Active)</span>
-          <span className="font-semibold text-emerald-300">{stats.fresh}</span>
+        <div className="flex items-center justify-between p-2 rounded border border-task-active/20 bg-task-active/5">
+          <span className="text-task-active">Fresh (Active)</span>
+          <span className="font-semibold text-task-active">{stats.fresh}</span>
         </div>
-        <div className="flex items-center justify-between p-2 rounded border border-amber-500/20 bg-amber-500/5">
-          <span className="text-amber-400">Stale</span>
-          <span className="font-semibold text-amber-300">{stats.stale}</span>
+        <div className="flex items-center justify-between p-2 rounded border border-task-blocked/20 bg-task-blocked/5">
+          <span className="text-task-blocked">Stale</span>
+          <span className="font-semibold text-task-blocked">{stats.stale}</span>
         </div>
-        <div className="flex items-center justify-between p-2 rounded border border-blue-500/20 bg-blue-500/5">
-          <span className="text-blue-400">Approved</span>
-          <span className="font-semibold text-blue-300">{stats.approved}</span>
+        <div className="flex items-center justify-between p-2 rounded border border-task-done/20 bg-task-done/5">
+          <span className="text-task-done">Approved</span>
+          <span className="font-semibold text-task-done">{stats.approved}</span>
         </div>
-        <div className="flex items-center justify-between p-2 rounded border border-rose-500/20 bg-rose-500/5">
-          <span className="text-rose-400">Rejected</span>
-          <span className="font-semibold text-rose-300">{stats.rejected}</span>
+        <div className="flex items-center justify-between p-2 rounded border border-task-failed/20 bg-task-failed/5">
+          <span className="text-task-failed">Rejected</span>
+          <span className="font-semibold text-task-failed">{stats.rejected}</span>
         </div>
       </div>
 
       {/* Error Alert */}
       {error && (
-        <div className="mx-6 my-2 p-3 rounded-lg border border-rose-500/30 bg-rose-500/10 text-rose-300 text-xs flex items-center justify-between">
+        <div className="mx-6 my-2 p-3 rounded-lg border border-task-failed/30 bg-task-failed/10 text-task-failed text-xs flex items-center justify-between">
           <div className="flex items-center gap-2">
-            <AlertCircle className="w-4 h-4 text-rose-400" />
+            <AlertCircle className="w-4 h-4 text-task-failed" />
             <span>{error}</span>
           </div>
           <button
             onClick={fetchReviews}
-            className="px-2 py-0.5 rounded border border-rose-500/30 hover:bg-rose-500/20 text-[11px]"
+            className="px-2 py-0.5 rounded border border-task-failed/30 hover:bg-task-failed/20 text-[11px]"
           >
             Retry
           </button>

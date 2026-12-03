@@ -72,7 +72,7 @@ export const TasksPane: React.FC<TasksPaneProps> = ({
 
   // Filter out internal chat turn tasks
   const realTasks = useMemo(() => {
-    return tasks.filter((t) => !t.metadata?.turn_task);
+    return tasks.filter((t) => !t.metadata?.turn_task && t.metadata?.kind !== 'conversation_chat_turn');
   }, [tasks]);
 
   // Apply search query, pack filter, status filter

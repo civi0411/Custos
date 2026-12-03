@@ -175,7 +175,7 @@ export const CompanionFileViewer: React.FC<CompanionFileViewerProps> = ({
             {path}
           </span>
           {isDirty && (
-            <span className="h-2 w-2 rounded-full bg-amber-400 shrink-0" title="Unsaved changes" />
+            <span className="h-2 w-2 rounded-full bg-task-blocked shrink-0" title="Unsaved changes" />
           )}
 
           <span className="text-[10px] uppercase font-mono font-medium px-2 py-0.5 rounded bg-[var(--color-surface-2)] text-[var(--color-fg-muted)] border border-[var(--color-border-subtle)] shrink-0">
@@ -199,7 +199,7 @@ export const CompanionFileViewer: React.FC<CompanionFileViewerProps> = ({
               disabled={saving || !isDirty}
               className={`flex items-center gap-1.5 rounded px-2.5 py-1 text-xs font-medium transition ${
                 isDirty
-                  ? 'bg-emerald-600 text-white hover:bg-emerald-500 shadow-sm'
+                  ? 'bg-task-active text-on-accent hover:opacity-90 shadow-sm'
                   : 'border border-[var(--color-border-subtle)] bg-[var(--color-surface-2)] text-[var(--color-fg-muted)] opacity-50 cursor-not-allowed'
               }`}
             >

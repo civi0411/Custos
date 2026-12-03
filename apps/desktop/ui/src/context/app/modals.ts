@@ -49,11 +49,9 @@ export function useModalsSlice({ showToast }: ModalsDeps) {
           parsed &&
           typeof parsed === 'object' &&
           parsed.isAuthenticated &&
-          parsed.githubUsername &&
-          parsed.name !== 'Trần Vĩ' &&
-          parsed.initials !== 'TV'
+          parsed.githubUsername
         ) {
-          return { ...parsed, isAuthenticated: false };
+          return parsed as UserProfile;
         }
       }
     } catch {}
@@ -135,17 +133,8 @@ export function useModalsSlice({ showToast }: ModalsDeps) {
   }, [showToast]);
 
   const openSettings = useCallback((tab?: string) => {
-    const canonicalTab =
-      tab === 'providers' || tab === 'cloud' || tab === 'connections'
-        ? 'connections'
-        : tab === 'runtime' || tab === 'local'
-        ? 'connections'
-        : tab === 'quotas' || tab === 'execution'
-        ? 'execution'
-        : tab === 'tools' || tab === 'plugins' || tab === 'skills'
-        ? 'tools'
-        : tab || 'general';
-    setSettingsTab(canonicalTab);
+    // Preserve aliases so Settings can select the requested connection subtab.
+    setSettingsTab(tab || 'general');
     setIsAiSetupOpen(false);
     setIsSettingsOpen(true);
   }, []);

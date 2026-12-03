@@ -43,17 +43,26 @@ export const NewSessionModal: React.FC<NewSessionModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 bg-black/60 backdrop-blur-sm z-50 flex items-center justify-center p-3 select-none">
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-label="New Session"
+      onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}
+      onKeyDown={(e) => { if (e.key === 'Escape') onClose(); }}
+      className="fixed inset-0 bg-overlay-backdrop backdrop-blur-sm z-[80] flex items-center justify-center p-3 select-none"
+    >
       <div className="w-full max-w-md bg-surface-1 border border-border-default rounded-2xl shadow-2xl flex flex-col overflow-hidden max-h-[90vh]">
         <div className="h-12 border-b border-border-muted px-5 flex items-center justify-between shrink-0 bg-surface-1">
           <div className="flex items-center gap-2">
-            <MessageSquare className="w-4 h-4 workbench-accent" />
+            <MessageSquare className="w-4 h-4 text-workbench-accent" />
             <span className="text-sm font-semibold text-fg-editor">
               New in {activeWorkbench === 'engineering' ? 'Coding' : activeWorkbench === 'research' ? 'Research' : activeWorkbench === 'quant' ? 'Quant' : 'Copilot'}
             </span>
           </div>
-          <button 
-            onClick={onClose} 
+          <button
+            type="button"
+            aria-label="Close"
+            onClick={onClose}
             className="p-1 hover:bg-surface-2 rounded-md text-fg-muted hover:text-fg-editor transition"
           >
             <X className="w-4 h-4" />

@@ -31,7 +31,7 @@
   border-radius: 4px;
   color: var(--color-editor-fg);
   padding: 3px 8px;
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.4);
+  box-shadow: var(--shadow-soft);
 }
 
 /* Tooltip directions */
@@ -75,6 +75,18 @@
   transform: translateX(-50%) translateY(0) !important;
 }
 
+/* Start/end aligned tooltips anchor to an edge and must not be shifted by the centered transform. */
+.tooltip-label.tooltip-bottom:is(.tooltip-align-start, .tooltip-align-end) { transform: translateY(-4px); }
+.tooltip-label.tooltip-top:is(.tooltip-align-start, .tooltip-align-end) { transform: translateY(4px); }
+.has-tooltip:hover .tooltip-label:is(.tooltip-top, .tooltip-bottom):is(.tooltip-align-start, .tooltip-align-end) {
+  transform: translateY(0) !important;
+}
+.tooltip-label.tooltip-right:is(.tooltip-align-start, .tooltip-align-end) { transform: translateX(-4px); }
+.tooltip-label.tooltip-left:is(.tooltip-align-start, .tooltip-align-end) { transform: translateX(4px); }
+.has-tooltip:hover .tooltip-label:is(.tooltip-left, .tooltip-right):is(.tooltip-align-start, .tooltip-align-end) {
+  transform: translateX(0) !important;
+}
+
 
 /* ============================================================
    DIFF LINES — used in DiffSection / engineering workbench
@@ -88,26 +100,26 @@
 }
 
 .diff-line-add {
-  background: rgba(86, 211, 100, 0.08);
-  color: #56d364;
+  background: color-mix(in srgb, var(--color-state-success) 11%, transparent);
+  color: var(--color-state-success);
 }
 
 .diff-line-del {
-  background: rgba(248, 81, 73, 0.08);
-  color: #ffa198;
+  background: color-mix(in srgb, var(--color-state-danger) 11%, transparent);
+  color: var(--color-state-danger);
 }
 
 .diff-line-ctx {
-  color: #6e7681;
+  color: var(--color-fg-subtle);
 }
 
 .diff-gutter {
   user-select: none;
-  color: #6e7681;
+  color: var(--color-fg-subtle);
   padding: 0 12px;
   min-width: 48px;
   text-align: right;
-  border-right: 1px solid #21262d;
+  border-right: 1px solid var(--color-border-subtle);
 }
 
 
@@ -130,12 +142,12 @@
 }
 
 .file-tree-item:hover {
-  background: rgba(255, 255, 255, 0.04);
+  background: var(--color-surface-2);
 }
 
 .file-tree-item.active {
-  background: rgba(88, 166, 255, 0.12);
-  color: var(--color-research);
+  background: var(--color-accent-subtle);
+  color: var(--color-accent);
 }
 
 .file-tree-item .file-icon {
@@ -196,7 +208,7 @@
   font-size: 0.8125rem;
   padding: 4px 10px;
   border-radius: 6px;
-  border: 1px solid rgba(248, 81, 73, 0.4);
+  border: 1px solid color-mix(in srgb, var(--color-state-danger) 40%, transparent);
   transition: background-color 0.1s;
   display: inline-flex;
   align-items: center;
@@ -204,8 +216,8 @@
 }
 
 .btn-danger:hover {
-  background: rgba(248, 81, 73, 0.10);
-  border-color: rgba(248, 81, 73, 0.6);
+  background: color-mix(in srgb, var(--color-state-danger) 11%, transparent);
+  border-color: color-mix(in srgb, var(--color-state-danger) 60%, transparent);
 }
 
 /* Icon button — used in toolbars */
@@ -236,7 +248,7 @@
   font-family: var(--font-mono);
   font-size: 0.75rem;
   line-height: 1.5;
-  color: #cdd9e5;
+  color: var(--color-fg-muted);
   background: var(--color-canvas-inset);
   padding: 8px 12px;
 }
@@ -264,9 +276,9 @@
 
 /* Provider authorization actions remain visible in every workbench theme. */
 .provider-oauth-action {
-  background: #c98970;
+  background: var(--color-accent);
   font-weight: 600;
-  color: #171717;
+  color: var(--color-on-accent);
 }
 
 .provider-oauth-action:hover {
@@ -274,7 +286,7 @@
 }
 
 .provider-oauth-action:focus-visible {
-  outline: 2px solid #f3d7cb;
+  outline: 2px solid var(--color-focus-ring);
   outline-offset: 2px;
 }
 

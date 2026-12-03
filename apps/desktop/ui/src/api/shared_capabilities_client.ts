@@ -230,6 +230,9 @@ export class SharedCapabilitiesClient {
   saveNote = (params: SaveNoteParams): Promise<NoteRecord> =>
     this.transport.request<NoteRecord>('v1.notes.save', params);
 
+  deleteNote = (id: string): Promise<{ deleted: boolean }> =>
+    this.transport.request<{ deleted: boolean }>('v1.notes.delete', { id });
+
   listNoteVersions = (noteId: string): Promise<NoteVersionRecord[]> =>
     this.transport.request<NoteVersionRecord[]>('v1.notes.history', { note_id: noteId });
 }

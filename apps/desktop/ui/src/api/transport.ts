@@ -5,11 +5,19 @@ export const isReadMethod = (method: string): boolean => {
     m === 'v1.health' ||
     m === 'packages.list_inventory' ||
     m === 'v1.packages.list_inventory' ||
+    m === 'custos.packages.list_inventory' ||
     m.endsWith('.get') ||
     m.endsWith('.list') ||
     m.endsWith('.read') ||
     m.endsWith('.tree') ||
     m.endsWith('.diff') ||
+    m.endsWith('.file') ||
+    m.endsWith('.repository') ||
+    m.endsWith('.account') ||
+    m.endsWith('.github') ||
+    m.endsWith('.accounts') ||
+    m.endsWith('.observe') ||
+    m.endsWith('.evaluate') ||
     m.endsWith('.status') ||
     m.endsWith('.history') ||
     m.endsWith('.inspect_dirty') ||
@@ -40,7 +48,14 @@ export const isReadMethod = (method: string): boolean => {
     m.endsWith('.lineage_graph') ||
     m.endsWith('.capabilities') ||
     m.endsWith('.compute') ||
-    m.endsWith('.assess')
+    m.endsWith('.assess') ||
+    m.endsWith('.pending') ||
+    m.endsWith('.summary') ||
+    m.endsWith('.live_run') ||
+    m.endsWith('.waterfall') ||
+    m.endsWith('.spans') ||
+    m.endsWith('.explain') ||
+    m.endsWith('.pending_payload')
   );
 };
 

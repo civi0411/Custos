@@ -133,7 +133,7 @@ export const FigureAnnotator: React.FC<FigureAnnotatorProps> = ({
 
   return (
     <div className="flex flex-col h-full bg-[var(--color-canvas)] text-[var(--color-editor-fg)] select-none font-sans relative overflow-hidden">
-      {saveError && <p role="alert" className="text-xs text-rose-500 p-3">{saveError}</p>}
+      {saveError && <p role="alert" className="text-xs text-task-failed p-3">{saveError}</p>}
       {/* Header controls */}
       <div className="flex items-center justify-between px-4 py-2 border-b border-[var(--color-border-muted)] bg-[var(--color-surface-1)] z-20">
         <div className="flex items-center gap-2 text-xs text-[var(--color-fg-muted)]">
@@ -212,8 +212,8 @@ export const FigureAnnotator: React.FC<FigureAnnotatorProps> = ({
                 <div
                   className={`w-5 h-5 rounded-full flex items-center justify-center font-bold text-[10px] shadow transition-all ${
                     isPending
-                      ? 'bg-purple-600 text-white ring-2 ring-purple-400 ring-offset-2 ring-offset-[var(--color-canvas)] animate-pulse'
-                      : 'bg-emerald-600 text-white ring-1 ring-emerald-400'
+                      ? 'bg-research text-fg-editor ring-2 ring-research ring-offset-2 ring-offset-[var(--color-canvas)] animate-pulse'
+                      : 'bg-task-active text-on-accent ring-1 ring-task-active'
                   } ${isSelected ? 'scale-125 ring-2 ring-[var(--color-editor-fg)]' : 'hover:scale-110'}`}
                 >
                   {pinNum}
@@ -232,14 +232,14 @@ export const FigureAnnotator: React.FC<FigureAnnotatorProps> = ({
                       <button
                         disabled={!onDeleteAnnotation}
                         onClick={() => handleDelete(ann.id)}
-                        className="text-[var(--color-fg-subtle)] hover:text-rose-500 transition"
+                        className="text-[var(--color-fg-subtle)] hover:text-task-failed transition"
                       >
                         <Trash2 size={11} />
                       </button>
                     </div>
                     <p className="text-xs text-[var(--color-editor-fg)] leading-relaxed select-text">{ann.note}</p>
                     {ann.sideChatSessionId && (
-                      <div className="mt-2 text-[10px] text-blue-500 flex items-center gap-1 font-mono">
+                      <div className="mt-2 text-[10px] text-task-done flex items-center gap-1 font-mono">
                         <Split size={10} /> Side-Chat Active
                       </div>
                     )}
@@ -260,7 +260,7 @@ export const FigureAnnotator: React.FC<FigureAnnotatorProps> = ({
               onClick={(e) => e.stopPropagation()}
             >
               {/* Pulsing indicator */}
-              <div className="w-5 h-5 rounded-full bg-purple-600 text-white flex items-center justify-center text-[10px] font-bold shadow-lg ring-2 ring-[var(--color-editor-fg)]">
+              <div className="w-5 h-5 rounded-full bg-research text-fg-editor flex items-center justify-center text-[10px] font-bold shadow-lg ring-2 ring-[var(--color-editor-fg)]">
                 {annotations.length + 1}
               </div>
 
@@ -293,7 +293,7 @@ export const FigureAnnotator: React.FC<FigureAnnotatorProps> = ({
                     onClick={() => void handleSavePin()}
                     className="flex-1 flex items-center justify-center gap-1.5 py-1.5 px-3 rounded-lg bg-[var(--color-surface-2)] hover:bg-[var(--color-surface-3)] text-[var(--color-editor-fg)] border border-[var(--color-border-default)] font-medium text-xs transition"
                   >
-                    <Check size={12} className="text-emerald-500" />
+                    <Check size={12} className="text-task-active" />
                     Save Pin
                   </button>
                   <button
@@ -324,14 +324,14 @@ export const FigureAnnotator: React.FC<FigureAnnotatorProps> = ({
                 key={ann.id}
                 className="flex items-center gap-1.5 bg-[var(--color-surface-2)] border border-[var(--color-border-muted)] rounded-lg px-2.5 py-1 text-xs text-[var(--color-editor-fg)] shrink-0"
               >
-                <span className="w-3.5 h-3.5 rounded-full bg-purple-500/20 text-purple-400 flex items-center justify-center text-[9px] font-bold">
+                <span className="w-3.5 h-3.5 rounded-full bg-research/20 text-research flex items-center justify-center text-[9px] font-bold">
                   {ann.target.type === 'image_pin' ? ann.target.pinNumber : i + 1}
                 </span>
                 <span className="max-w-[120px] truncate text-[var(--color-editor-fg)]">{ann.note}</span>
                 <button
                   disabled={!onDeleteAnnotation}
                         onClick={() => handleDelete(ann.id)}
-                  className="text-[var(--color-fg-subtle)] hover:text-rose-500 ml-1"
+                  className="text-[var(--color-fg-subtle)] hover:text-task-failed ml-1"
                 >
                   <X size={10} />
                 </button>

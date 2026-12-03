@@ -30,7 +30,7 @@ export function mapBackendProvider(p: any): ProviderItem {
     model: modelName,
     status,
     statusLabel: p.status === 'configured' ? 'Configured' : p.status_label || (status === 'primary' ? 'Enabled' : 'Offline'),
-    badgeColor: status === 'primary' ? '#10b981' : status === 'standby' ? '#3b82f6' : '#6b7280',
+    badgeColor: status === 'primary' ? 'var(--color-state-success)' : status === 'standby' ? 'var(--color-state-info)' : 'var(--color-fg-muted)',
     apiKey: p.api_key_masked || (p.api_key && p.api_key.trim().length > 0 ? `${p.api_key.slice(0, 6)}••••••••` : 'Not configured'),
     quotaUsed: p.quota_used || undefined,
     quotaTotal: p.quota_total || undefined,

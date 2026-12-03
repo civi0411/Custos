@@ -15,7 +15,7 @@ export const getWorkspaceKindLocation = (kind?: WorkspaceKind): string | undefin
 export const matchWorkspacePath = (ws: ExecutionWorkspace, targetPath?: string): boolean => {
   if (!targetPath) return false;
   const targetNorm = normPath(targetPath);
-  if (ws.path && normPath(ws.path) === targetNorm) return true;
+  if (ws.path) return normPath(ws.path) === targetNorm;
   const kindPath = getWorkspaceKindLocation(ws.kind);
   return Boolean(kindPath && normPath(kindPath) === targetNorm);
 };

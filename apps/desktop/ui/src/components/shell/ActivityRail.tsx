@@ -29,7 +29,7 @@ export const ActivityRail: React.FC = () => {
   const handleOpenExplorer = () => {
     closeManagement();
     if (!studio) {
-      navigate('/studio');
+      navigate(lastWorkingRoute.current);
     }
     app.setIsRecentActivityOpen(false);
     if (app.isSidebarCollapsed) {
@@ -43,6 +43,7 @@ export const ActivityRail: React.FC = () => {
   };
 
   const managementOpen = app.isSettingsOpen || app.isAiSetupOpen;
+  const connectionsOpen = app.isSettingsOpen && ['cloud', 'connections', 'providers', 'local', 'runtime', 'tools', 'plugins', 'skills'].includes(app.settingsTab);
 
   const button = (label: string, Icon: React.ElementType, action: () => void, active = false) => (
     <button
@@ -65,15 +66,15 @@ export const ActivityRail: React.FC = () => {
   return (
     <aside
       aria-label="Application navigation"
-      className="flex w-12 shrink-0 flex-col items-center justify-between border-r border-border-muted bg-surface-0 py-3 z-30 select-none"
+      className="flex w-12 shrink-0 flex-col items-center justify-between bg-surface-0 py-3 z-30 select-none"
     >
       <nav aria-label="Work" className="flex flex-col items-center gap-2">
         {button('Workspaces', FolderTree, handleOpenExplorer, studio && !managementOpen && !app.isSidebarCollapsed)}
         {button('Supervision', Activity, handleOpenSupervision, location.pathname.startsWith('/dashboard') && !managementOpen)}
       </nav>
       <nav aria-label="Application preferences and account" className="flex flex-col items-center gap-2">
-        {button('Connections & Tools', Plug, () => app.openAiSetup('cloud'), app.isAiSetupOpen)}
-        {button('Settings', Settings, () => app.openSettings('general'), app.isSettingsOpen)}
+        {button('Connections & Tools', Plug, () => app.openAiSetup('cloud'), connectionsOpen)}
+        {button('Settings', Settings, () => app.openSettings('general'), app.isSettingsOpen && !connectionsOpen)}
         {button('Account', UserRound, () => setAccountOpen((prev) => !prev), accountOpen)}
       </nav>
       <UserProfileMenu isOpen={accountOpen} onClose={() => setAccountOpen(false)} />
