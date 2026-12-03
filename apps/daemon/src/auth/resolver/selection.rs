@@ -35,7 +35,7 @@ pub(crate) fn reserve_available_provider_account(
         }
         let metadata = repo.credential_metadata(&account.id)?;
         let effective_service = account.service_type.as_str();
-        if effective_service != "local"
+        if !matches!(effective_service, "local" | "ollama" | "lmstudio" | "custom")
             && !metadata.as_ref().is_some_and(|m| {
                 m.state == "active"
                     && (m.has_refresh_token || m.expires_at > chrono::Utc::now().timestamp_millis())
@@ -50,16 +50,7 @@ pub(crate) fn reserve_available_provider_account(
             .endpoint_url
             .as_deref()
             .filter(|s| !s.trim().is_empty())
-            .unwrap_or(match effective_service {
-                "openai" => "https://api.openai.com/v1",
-                "anthropic" => "https://api.anthropic.com/v1",
-                "gemini" => "https://cloudcode-pa.googleapis.com",
-                "copilot" => "https://api.githubcopilot.com",
-                "antigravity" => "https://cloudcode-pa.googleapis.com",
-                "deepseek" => "https://api.deepseek.com/v1",
-                "local" => "http://localhost:11434",
-                _ => "",
-            });
+            .unwrap_or(default_endpoint_for_service(effective_service, oauth));
         let key = custos_integrations::routing::probe::verified_catalog_key(
             &account.id,
             endpoint,
@@ -92,6 +83,20 @@ pub(crate) fn reserve_available_provider_account(
     Ok(selected)
 }
 
+fn default_endpoint_for_service(service: &str, oauth: bool) -> &'static str {
+    match service {
+        "openai" | "codex" => "https://api.openai.com/v1",
+        "anthropic" | "claude" => "https://api.anthropic.com/v1",
+        "gemini" => if oauth { "https://cloudcode-pa.googleapis.com" } else { "https://generativelanguage.googleapis.com" },
+        "copilot" => "https://api.githubcopilot.com",
+        "antigravity" | "google" => "https://cloudcode-pa.googleapis.com",
+        "deepseek" => "https://api.deepseek.com/v1",
+        "local" | "ollama" => "http://localhost:11434",
+        "lmstudio" => "http://127.0.0.1:1234/v1",
+        _ => "",
+    }
+}
+
 /// Recompute identity from current provider/credential metadata, never from model family.
 pub(crate) fn provider_catalog_scope(
     repo: &custos_storage::ProviderRepository,
@@ -108,16 +113,7 @@ pub(crate) fn provider_catalog_scope(
         .endpoint_url
         .as_deref()
         .filter(|s| !s.trim().is_empty())
-        .unwrap_or(match record.service_type.as_str() {
-            "openai" => "https://api.openai.com/v1",
-            "anthropic" => "https://api.anthropic.com/v1",
-            "gemini" => "https://generativelanguage.googleapis.com",
-            "copilot" => "https://api.githubcopilot.com",
-            "antigravity" => "https://cloudcode-pa.googleapis.com",
-            "deepseek" => "https://api.deepseek.com/v1",
-            "local" => "http://localhost:11434",
-            _ => "",
-        });
+        .unwrap_or(default_endpoint_for_service(record.service_type.as_str(), oauth));
     Ok(custos_integrations::routing::probe::verified_catalog_key(
         account,
         endpoint,

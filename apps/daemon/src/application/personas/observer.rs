@@ -26,6 +26,77 @@ pub struct ObservedRunOutcome {
     pub root_request_id: Option<String>,
 }
 
+use async_trait::async_trait;
+use custos_contracts::{RunCompletionHook, RunCompletionOutcome, RunStatus};
+use std::sync::Arc;
+
+pub struct DaemonRunCompletionHook {
+    store: Arc<SqliteTaskStore>,
+    event_bus: broadcast::Sender<DaemonBroadcastEvent>,
+}
+
+impl DaemonRunCompletionHook {
+    pub fn new(
+        store: Arc<SqliteTaskStore>,
+        event_bus: broadcast::Sender<DaemonBroadcastEvent>,
+    ) -> Self {
+        Self { store, event_bus }
+    }
+}
+
+#[async_trait]
+impl RunCompletionHook for DaemonRunCompletionHook {
+    async fn on_run_finished(&self, outcome: RunCompletionOutcome) {
+        if let Some(ref persona_id) = outcome.persona_id {
+            let mut suppress_room_reply = outcome.status == RunStatus::Cancelled;
+            if !suppress_room_reply {
+                if let Some(ref room_id) = outcome.room_id {
+                    if let Ok(Some(run)) = self.store.runs().get_run(&outcome.run_id) {
+                        if let Some(seq) = run.metadata.get("room_seq").and_then(|v| v.as_i64()) {
+                            if let Ok(stopped) = self.store.personas().get_stopped_sequence_sync(room_id) {
+                                if seq <= stopped {
+                                    suppress_room_reply = true;
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            let room_id = if suppress_room_reply {
+                None
+            } else {
+                outcome.room_id.clone()
+            };
+            let _ = RunCompletionObserver::record_outcome(
+                &self.store,
+                &self.event_bus,
+                ObservedRunOutcome {
+                    persona_id: persona_id.clone(),
+                    task_id: outcome.task_id.clone(),
+                    run_id: outcome.run_id.clone(),
+                    succeeded: outcome.succeeded,
+                    summary: outcome.summary.clone(),
+                    room_id,
+                    root_request_id: outcome.root_request_id.clone(),
+                },
+            )
+            .await;
+        }
+
+        if let Some(job_id) = outcome.actor.strip_prefix("automation:") {
+            if let Ok(Some(mut job)) = self.store.fleet_automation().get_headless_job(job_id) {
+                job.status = if outcome.succeeded {
+                    custos_contracts::HeadlessJobStatus::Completed
+                } else {
+                    custos_contracts::HeadlessJobStatus::Failed
+                };
+                job.completed_at = Some(Utc::now().timestamp_millis());
+                let _ = self.store.fleet_automation().save_headless_job(&job);
+            }
+        }
+    }
+}
+
 pub struct RunCompletionObserver;
 
 impl RunCompletionObserver {

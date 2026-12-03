@@ -40,7 +40,7 @@ impl LocalApiDispatcher {
                         )
                     }
                 };
-                match BacktestService::get_tearsheet(&cmd.strategy_id, quant).await {
+                match BacktestService::get_tearsheet(&cmd.strategy_id, &cmd.task_id, quant).await {
                     Ok(Some(sheet)) => ApiResponse::success(
                         req.id,
                         serde_json::to_value(&sheet).unwrap_or_default(),

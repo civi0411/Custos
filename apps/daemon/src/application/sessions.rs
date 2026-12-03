@@ -232,8 +232,12 @@ impl LocalApiDispatcher {
                 let mut tokens_in: u64 = 0;
                 let mut tokens_out: u64 = 0;
                 let mut total_tokens: u64 = 0;
+                let mut total_tokens_are_known = true;
+                let mut estimated_cost_usd = 0.0;
+                let mut cost_is_known = true;
                 let mut active_runs: u64 = 0;
-                let pending_approvals: u64 = 0;
+                let mut matching_task_ids: std::collections::HashSet<String> =
+                    std::collections::HashSet::new();
 
                 for task in tasks {
                     let task_runs = match store.list_runs_for_task(&task.id).await {
@@ -250,34 +254,85 @@ impl LocalApiDispatcher {
                         if !matches_session {
                             continue;
                         }
+                        matching_task_ids.insert(task.id.clone());
 
                         if !run.status.is_terminal() {
                             active_runs += 1;
                         }
 
                         if let Some(usage) = run.metadata.get("usage") {
-                            let in_tk = usage
-                                .get("input_tokens")
-                                .and_then(|v| v.as_u64())
-                                .unwrap_or(0);
-                            let out_tk = usage
-                                .get("output_tokens")
-                                .and_then(|v| v.as_u64())
-                                .unwrap_or(0);
-                            let tot_tk = usage
-                                .get("total_tokens")
-                                .and_then(|v| v.as_u64())
-                                .unwrap_or(in_tk + out_tk);
-                            tokens_in += in_tk;
-                            tokens_out += out_tk;
-                            total_tokens += tot_tk;
+                            let input_tokens = usage.get("input_tokens").and_then(|v| v.as_u64());
+                            let output_tokens = usage.get("output_tokens").and_then(|v| v.as_u64());
+                            let reported_total = usage.get("total_tokens").and_then(|v| v.as_u64());
+                            tokens_in = tokens_in.saturating_add(input_tokens.unwrap_or(0));
+                            tokens_out = tokens_out.saturating_add(output_tokens.unwrap_or(0));
+                            let run_total = reported_total.or_else(|| {
+                                input_tokens
+                                    .zip(output_tokens)
+                                    .map(|(input, output)| input.saturating_add(output))
+                            });
+                            if let Some(run_total) = run_total {
+                                total_tokens = total_tokens.saturating_add(run_total);
+                            } else {
+                                total_tokens_are_known = false;
+                            }
+
+                            if let (Some(input), Some(output)) = (input_tokens, output_tokens) {
+                                let model_id = run
+                                    .metadata
+                                    .get("model_id")
+                                    .or_else(|| run.metadata.get("requested_model"))
+                                    .and_then(|value| value.as_str());
+                                let price = model_id
+                                    .and_then(custos_integrations::catalog::lookup_model_pricing);
+                                if let Some(price) = price {
+                                    estimated_cost_usd +=
+                                        custos_integrations::catalog::calculate_token_cost(
+                                            &price, input, output, None, None,
+                                        );
+                                } else {
+                                    cost_is_known = false;
+                                }
+                            } else {
+                                cost_is_known = false;
+                            }
+                        } else if run
+                            .metadata
+                            .get("actual_mode")
+                            .and_then(|value| value.as_str())
+                            == Some("model")
+                        {
+                            total_tokens_are_known = false;
+                            cost_is_known = false;
                         }
                     }
                 }
 
-                let estimated_cost_usd =
-                    (tokens_in as f64 * 0.000003) + (tokens_out as f64 * 0.000015);
-                let rounded_cost = (estimated_cost_usd * 10000.0).round() / 10000.0;
+                let scoped = session_opt.is_some_and(|s| !s.is_empty());
+                let hook_pending = self
+                    .kernel
+                    .hook_channel
+                    .list_pending()
+                    .into_iter()
+                    .filter(|h| match session_opt {
+                        Some(s) if !s.is_empty() => h.session_id.as_deref() == Some(s),
+                        _ => true,
+                    })
+                    .count() as u64;
+                let outbox_pending = match self.outbox_repo() {
+                    Some(outbox) => outbox
+                        .list_by_status(custos_contracts::OutboxStatus::Pending)
+                        .await
+                        .unwrap_or_default()
+                        .into_iter()
+                        .filter(|e| !scoped || matching_task_ids.contains(&e.task_id))
+                        .count() as u64,
+                    None => 0,
+                };
+                let pending_approvals: u64 = hook_pending.saturating_add(outbox_pending);
+
+                let rounded_cost =
+                    cost_is_known.then(|| (estimated_cost_usd * 10000.0).round() / 10000.0);
 
                 ApiResponse::success(
                     req.id,
@@ -285,7 +340,7 @@ impl LocalApiDispatcher {
                         "session_id": session_opt,
                         "tokens_in": tokens_in,
                         "tokens_out": tokens_out,
-                        "total_tokens": total_tokens,
+                        "total_tokens": total_tokens_are_known.then_some(total_tokens),
                         "estimated_cost_usd": rounded_cost,
                         "active_runs": active_runs,
                         "pending_approvals": pending_approvals

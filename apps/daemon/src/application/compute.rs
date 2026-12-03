@@ -222,7 +222,20 @@ impl LocalApiDispatcher {
                 }
             }
             "v1.experiment.list" => {
-                ApiResponse::success(req.id, serde_json::json!({ "attempts": [] }))
+                let store = match self.kernel.sqlite_store.as_ref() {
+                    Some(store) => store,
+                    None => return ApiResponse::error(req.id, "SqliteTaskStore not configured"),
+                };
+                match store.experiment_attempts().list_all_attempts() {
+                    Ok(attempts) => match serde_json::to_value(attempts) {
+                        Ok(attempts) => ApiResponse::success(
+                            req.id,
+                            serde_json::json!({ "attempts": attempts }),
+                        ),
+                        Err(error) => ApiResponse::error(req.id, error.to_string()),
+                    },
+                    Err(error) => ApiResponse::error(req.id, error.to_string()),
+                }
             }
             METHOD_EXPERIMENT_OBSERVE => {
                 let attempt_id = match req.params.get("attempt_id").and_then(|v| v.as_str()) {

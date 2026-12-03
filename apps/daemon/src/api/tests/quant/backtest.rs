@@ -37,6 +37,7 @@ async fn test_quant_backtest_submit_and_tearsheet_get() {
         method: METHOD_QUANT_TEARSHEET_GET.into(),
         params: serde_json::json!({
             "strategy_id": "strat_momentum_1",
+            "task_id": task_id,
         }),
     };
 

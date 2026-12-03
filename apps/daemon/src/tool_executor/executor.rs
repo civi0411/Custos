@@ -251,7 +251,7 @@ impl DaemonGovernedToolExecutor {
                     status: custos_engine::contracts::storage::OutboxStatus::Pending,
                     created_at: chrono::Utc::now(),
                     receipt: None,
-                    recipient: None,
+                    recipient: Some(format!("sandbox://{}", action_intent.name)),
                     payload_json: Some(params.to_string()),
                     error_message: Some(reason),
                 };
@@ -389,11 +389,20 @@ impl DaemonGovernedToolExecutor {
                     Err(err)
                 }
             }
-        } else if let Some(pack) = self
+        } else if !matches!(
+            name,
+            "read_file" | "write_file" | "list_dir" | "bash" | "patch_preview"
+        ) && self
             .pack_registry
             .as_ref()
             .and_then(|r| r.find_pack_for_tool(name))
+            .is_some()
         {
+            let pack = self
+                .pack_registry
+                .as_ref()
+                .and_then(|r| r.find_pack_for_tool(name))
+                .expect("pack checked above");
             // Domain pack dispatch
             match pack.execute_tool(name, params).await {
                 Ok(val) => {
@@ -536,61 +545,5 @@ impl custos_integrations::mcp::McpToolGate for DaemonGovernedToolExecutor {
             )));
         }
         Ok(())
-    }
-}
-
-#[async_trait::async_trait]
-impl custos_engine::contracts::ToolGate for DaemonGovernedToolExecutor {
-    async fn dispatch(
-        &self,
-        action: &custos_contracts::Action,
-    ) -> Result<custos_engine::contracts::ExecutionResult, DomainError> {
-        self.dispatch_for_task("task_default", action, "daemon_governed_gate")
-            .await
-    }
-
-    async fn dispatch_for_task(
-        &self,
-        task_id: &str,
-        action: &custos_contracts::Action,
-        actor: &str,
-    ) -> Result<custos_engine::contracts::ExecutionResult, DomainError> {
-        use custos_engine::agent::runtime_port::{
-            GovernedToolExecutor, InvocationContext, ToolResult,
-        };
-        let ctx = InvocationContext {
-            task_id: task_id.to_string(),
-            run_id: custos_contracts::new_id("run"),
-            actor: actor.to_string(),
-            scope: None,
-        };
-        self.authorize(&ctx, &action.name, &action.parameters)
-            .await?;
-        let res = self.execute(&ctx, &action.name, &action.parameters).await?;
-        match res {
-            ToolResult::Success(val) => Ok(custos_engine::contracts::ExecutionResult {
-                success: true,
-                output: val,
-                permit_id: None,
-                evidence: None,
-                receipt: None,
-            }),
-            ToolResult::PendingApproval { attempt_id } => {
-                Ok(custos_engine::contracts::ExecutionResult {
-                    success: false,
-                    output: serde_json::json!({ "pending_approval": attempt_id }),
-                    permit_id: None,
-                    evidence: None,
-                    receipt: None,
-                })
-            }
-            ToolResult::Error(err) => Ok(custos_engine::contracts::ExecutionResult {
-                success: false,
-                output: serde_json::json!({ "error": err }),
-                permit_id: None,
-                evidence: None,
-                receipt: None,
-            }),
-        }
     }
 }

@@ -1,5 +1,6 @@
 #[cfg(feature = "custos-workbench-assistant")]
 mod assistant;
+mod authority;
 pub mod blocks;
 pub mod capabilities;
 mod compute;
@@ -11,7 +12,7 @@ pub mod mobile_bundle;
 mod oi;
 mod packs;
 pub mod pairing;
-mod personas;
+pub(crate) mod personas;
 mod pipeline;
 mod providers;
 #[cfg(feature = "custos-workbench-quant")]
@@ -119,7 +120,7 @@ impl LocalApiDispatcher {
             "pipeline" => self.handle_pipeline(req).await,
 
             // Group: System & Diagnostic — System settings, diagnostic capabilities, ping & health
-            "settings" | "system" | "capabilities" | "resources" | "ping" | "health" => {
+            "settings" | "system" | "capabilities" | "resources" | "ping" | "health" | "stats" => {
                 self.handle_system(req).await
             }
 
@@ -129,6 +130,8 @@ impl LocalApiDispatcher {
             // Group: MCP Federation & Memory Governance
             "mcp" => self.handle_mcp(req).await,
             "memory" => self.handle_memory(req).await,
+            // Group: Authority & Grants
+            "authority" => self.handle_authority(req).await,
             // Group: Held Permission Hooks (Claude Code / CLI)
             "hooks" => self.handle_hooks(req).await,
             // Group: Sovereign Personas ("Digital Colleagues")

@@ -28,6 +28,7 @@ impl LocalApiDispatcher {
             | METHOD_NOTES_LIST
             | METHOD_NOTES_GET
             | METHOD_NOTES_SAVE
+            | "v1.notes.delete"
             | METHOD_NOTES_HISTORY
             | "v1.artifacts.annotations.list"
             | "v1.artifacts.annotations.save"

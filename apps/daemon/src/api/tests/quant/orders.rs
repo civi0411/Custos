@@ -41,6 +41,21 @@ async fn test_quant_orders_lifecycle_and_outbox_governance() {
 
     let order_id = orders_arr[0]["id"].as_str().unwrap().to_string();
 
+    let foreign_task_approval = dispatcher
+        .handle_request(ApiRequest {
+            id: "orders_foreign_task_approval".into(),
+            method: METHOD_QUANT_ORDERS_APPROVE.into(),
+            params: serde_json::json!({
+                "order_id": order_id,
+                "permit_id": "auto_issue",
+                "task_id": "task-not-owner",
+                "execution_price": 24.50,
+            }),
+        })
+        .await;
+    assert!(!foreign_task_approval.is_success());
+    assert!(foreign_task_approval.error.unwrap().contains("Order for Task"));
+
     // 2. List Orders
     let list_req = ApiRequest {
         id: "orders_list".into(),
@@ -59,22 +74,24 @@ async fn test_quant_orders_lifecycle_and_outbox_governance() {
         .clone();
     assert_eq!(list_arr.len(), 2);
 
-    // 3. Human-in-the-Loop Operator signs permit and approves order
+    // 3. Explicit paper approval mints and consumes a server-side permit.
     let approve_req = ApiRequest {
         id: "orders_approve".into(),
         method: METHOD_QUANT_ORDERS_APPROVE.into(),
         params: serde_json::json!({
             "order_id": order_id,
-            "permit_id": "permit_risk_audit_passed_2026",
+            "permit_id": "auto_issue",
             "task_id": task_id,
+            "execute_paper": true,
+            "execution_price": 24.50,
         }),
     };
 
     let approve_resp = dispatcher.handle_request(approve_req).await;
     assert!(approve_resp.is_success(), "{:?}", approve_resp.error);
     let approved_res = approve_resp.result.unwrap();
-    assert_eq!(approved_res["status"], "approved");
-    assert_eq!(approved_res["permit_id"], "permit_risk_audit_passed_2026");
+    assert_eq!(approved_res["status"], "filled");
+    assert_ne!(approved_res["permit_id"], "auto_issue");
 
     // 4. Verify Outbox Governance: approved order MUST be enqueued in Outbox!
     let outbox_req = ApiRequest {
@@ -96,24 +113,27 @@ async fn test_quant_orders_lifecycle_and_outbox_governance() {
         .iter()
         .find(|item| item["action_type"] == "quant_order_execution")
         .unwrap();
-    assert_eq!(quant_item["permit_id"], "permit_risk_audit_passed_2026");
-    assert_eq!(quant_item["status"], "approved");
+    assert_ne!(quant_item["permit_id"], "auto_issue");
+    assert_eq!(quant_item["status"], "receipted");
 }
 
 #[tokio::test]
 async fn test_quant_gate_evaluate_rpc() {
-    let (dispatcher, _) = setup_quant_env().await;
+    let (dispatcher, task_id) = setup_quant_env().await;
 
     // 1. Test normal entry pass
     let req = ApiRequest {
         id: "gate_entry_pass".into(),
         method: METHOD_QUANT_GATE_EVALUATE.into(),
         params: serde_json::json!({
+            "task_id": task_id,
+            "strategy_id": "strat_gate_test",
             "symbol": "BTCUSDT",
             "direction": "buy",
             "quantity": 0.1,
             "estimated_price": 50_000.0,
-            "max_order_notional": 10_000.0,
+            // Client attempts to lower the limit; the server uses its canonical gate.
+            "max_order_notional": 100.0,
         }),
     };
     let resp = dispatcher.handle_request(req).await;
@@ -122,11 +142,13 @@ async fn test_quant_gate_evaluate_rpc() {
     assert_eq!(res["is_allowed"], true);
     assert_eq!(res["order_notional"], 5000.0);
 
-    // 2. Test exit immunity (always allowed even if huge)
+    // 2. Caller-supplied exit immunity cannot bypass server-resolved risk scope.
     let exit_req = ApiRequest {
         id: "gate_exit_immunity".into(),
         method: METHOD_QUANT_GATE_EVALUATE.into(),
         params: serde_json::json!({
+            "task_id": task_id,
+            "strategy_id": "strat_gate_test",
             "symbol": "BTCUSDT",
             "direction": "sell",
             "quantity": 100.0,
@@ -138,19 +160,22 @@ async fn test_quant_gate_evaluate_rpc() {
     let exit_resp = dispatcher.handle_request(exit_req).await;
     assert!(exit_resp.is_success(), "{:?}", exit_resp.error);
     let exit_res = exit_resp.result.unwrap();
-    assert_eq!(exit_res["is_allowed"], true);
-    assert_eq!(exit_res["outcome"]["status"], "BypassExitImmunity");
+    assert_eq!(exit_res["is_allowed"], false, "caller-supplied exit immunity must not bypass server risk scope");
+    assert_eq!(exit_res["outcome"]["status"], "Reject");
 
     // 3. Test notional cap breach rejection
     let breach_req = ApiRequest {
         id: "gate_breach".into(),
         method: METHOD_QUANT_GATE_EVALUATE.into(),
         params: serde_json::json!({
+            "task_id": task_id,
+            "strategy_id": "strat_gate_test",
             "symbol": "BTCUSDT",
             "direction": "buy",
-            "quantity": 1.0,
+            "quantity": 2.0,
             "estimated_price": 50_000.0,
-            "max_order_notional": 10_000.0,
+            // Client attempts to raise the limit; the server must still reject $100k.
+            "max_order_notional": 1_000_000.0,
         }),
     };
     let breach_resp = dispatcher.handle_request(breach_req).await;
@@ -326,6 +351,7 @@ async fn test_quant_productized_closed_loop_and_pack_disable_isolation() {
         .execute_tool(
             "run_backtest",
             &serde_json::json!({
+                "task_id": task_id,
                 "strategy_id": "strat_prod_loop",
                 "symbol": "SPY",
                 "timeframe": "1d",
@@ -357,6 +383,7 @@ async fn test_quant_productized_closed_loop_and_pack_disable_isolation() {
             id: "prod_evidence".into(),
             method: METHOD_QUANT_EVIDENCE_ASSESS.into(),
             params: serde_json::json!({
+                "task_id": task_id,
                 "symbol": "SPY",
                 "market": "USStock",
                 "required_metrics": ["close", "volume"],
@@ -386,7 +413,7 @@ async fn test_quant_productized_closed_loop_and_pack_disable_isolation() {
     assert!(evidence_resp.is_success(), "{:?}", evidence_resp.error);
     assert_eq!(evidence_resp.result.unwrap()["coverage_ratio"], 1.0);
 
-    // 4. Draft -> Approve with real cryptographic auto_issue permit & paper settlement
+    // 4. Draft -> Approve with a real server-issued paper permit & settlement
     let create_resp = dispatcher
         .handle_request(ApiRequest {
             id: "prod_order_create".into(),
@@ -432,7 +459,7 @@ async fn test_quant_productized_closed_loop_and_pack_disable_isolation() {
         .handle_request(ApiRequest {
             id: "prod_pos_open".into(),
             method: METHOD_QUANT_POSITIONS_LIST.into(),
-            params: serde_json::json!({ "strategy_id": "strat_prod_loop" }),
+            params: serde_json::json!({ "strategy_id": "strat_prod_loop", "task_id": task_id }),
         })
         .await;
     assert!(pos_resp.is_success(), "{:?}", pos_resp.error);
@@ -443,6 +470,57 @@ async fn test_quant_productized_closed_loop_and_pack_disable_isolation() {
     assert_eq!(open_positions.len(), 1);
     assert_eq!(open_positions[0]["symbol"], "SPY");
     assert_eq!(open_positions[0]["quantity"], 10.0);
+
+    let foreign_task_positions = dispatcher
+        .handle_request(ApiRequest {
+            id: "prod_pos_foreign_task".into(),
+            method: METHOD_QUANT_POSITIONS_LIST.into(),
+            params: serde_json::json!({
+                "strategy_id": "strat_prod_loop",
+                "task_id": format!("{task_id}-other"),
+            }),
+        })
+        .await;
+    assert!(foreign_task_positions.is_success());
+    assert!(foreign_task_positions.result.unwrap()["positions"].as_array().unwrap().is_empty());
+
+    let oversized_close = dispatcher
+        .handle_request(ApiRequest {
+            id: "prod_pos_oversized_close".into(),
+            method: METHOD_QUANT_ORDERS_CLOSE_POSITION.into(),
+            params: serde_json::json!({
+                "strategy_id": "strat_prod_loop",
+                "task_id": task_id,
+                "symbol": "SPY",
+                "direction": "long",
+                "quantity": 11.0,
+                "mark_price": 525.0,
+                "permit_id": "auto_issue",
+                "execute_paper": true
+            }),
+        })
+        .await;
+    assert!(!oversized_close.is_success());
+    assert!(oversized_close.error.unwrap().contains("exceeds the Task position quantity"));
+
+    let invalid_direction_close = dispatcher
+        .handle_request(ApiRequest {
+            id: "prod_pos_invalid_direction_close".into(),
+            method: METHOD_QUANT_ORDERS_CLOSE_POSITION.into(),
+            params: serde_json::json!({
+                "strategy_id": "strat_prod_loop",
+                "task_id": task_id,
+                "symbol": "SPY",
+                "direction": "sideways",
+                "quantity": 1.0,
+                "mark_price": 525.0,
+                "permit_id": "auto_issue",
+                "execute_paper": true
+            }),
+        })
+        .await;
+    assert!(!invalid_direction_close.is_success());
+    assert!(invalid_direction_close.error.unwrap().contains("expected long or short"));
 
     // 5. Close position via Exit Immunity -> settles fill & clears position -> Review reads SQLite fills
     let close_resp = dispatcher
@@ -471,7 +549,7 @@ async fn test_quant_productized_closed_loop_and_pack_disable_isolation() {
         .handle_request(ApiRequest {
             id: "prod_pos_closed".into(),
             method: METHOD_QUANT_POSITIONS_LIST.into(),
-            params: serde_json::json!({ "strategy_id": "strat_prod_loop" }),
+            params: serde_json::json!({ "strategy_id": "strat_prod_loop", "task_id": task_id }),
         })
         .await;
     assert!(pos_after.is_success(), "{:?}", pos_after.error);
@@ -486,6 +564,7 @@ async fn test_quant_productized_closed_loop_and_pack_disable_isolation() {
             method: METHOD_QUANT_REVIEW_COMPUTE.into(),
             params: serde_json::json!({
                 "strategy_id": "strat_prod_loop",
+                "task_id": task_id,
                 "symbol": "SPY",
                 "fills": []
             }),

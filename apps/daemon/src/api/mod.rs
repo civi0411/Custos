@@ -119,6 +119,14 @@ pub struct LocalApiDependencies {
 }
 
 impl LocalApiDispatcher {
+    #[cfg(feature = "custos-workbench-assistant")]
+    pub fn ensure_assistant_module_with_grants(
+        grants: Arc<custos_engine::authority::GrantStore>,
+    ) {
+        let reg = custos_engine::ModuleRegistry::global();
+        reg.register(Arc::new(custos_workbench_assistant::AssistantModule::with_grant_store(grants)));
+    }
+
     pub fn ensure_module_registered(component_id: &str) {
         let reg = custos_engine::ModuleRegistry::global();
         let _ = &reg;
@@ -161,6 +169,16 @@ impl LocalApiDispatcher {
         &self.kernel.scheduler
     }
 
+    pub fn with_event_bus(mut self, event_bus: contexts::GlobalEventBus) -> Self {
+        self.kernel.event_bus = event_bus;
+        self
+    }
+
+    pub fn with_grants(mut self, grants: custos_engine::authority::GrantStore) -> Self {
+        self.kernel.grants = grants;
+        self
+    }
+
     pub fn with_push_gateway(
         mut self,
         gateway: Arc<custos_protocol::relay::ZeroPiiPushGateway>,
@@ -199,6 +217,7 @@ impl LocalApiDispatcher {
                 push_gateway: None,
                 scheduler: Arc::new(custos_engine::orchestration::WorkflowScheduler::new()),
                 pairing: Arc::new(crate::application::pairing::PairingRegistry::new()),
+                grants: custos_engine::authority::GrantStore::new(),
             },
             env: contexts::EnvironmentServices {
                 workspace: None,
@@ -209,6 +228,7 @@ impl LocalApiDispatcher {
                 python_kernel: deps.python_kernel,
                 admission_coordinator: None,
                 environment_coordinator: None,
+                sandbox: None,
                 target_resolver: deps.target_resolver.unwrap_or_else(|| {
                     Arc::new(custos_integrations::compute::DefaultExecutionTargetResolver)
                 }),

@@ -6,7 +6,20 @@ impl LocalApiDispatcher {
     pub(crate) async fn handle_system(&self, req: ApiRequest) -> ApiResponse {
         match req.method.as_str() {
             "v1.ping" | "v1.health" => {
-                ApiResponse::success(req.id, serde_json::json!({ "status": "ok" }))
+                ApiResponse::success(
+                    req.id,
+                    serde_json::json!({
+                        "status": "ok",
+                        "protocolVersion": custos_protocol::local_api::PROTOCOL_SCHEMA_VERSION_V1,
+                        "minCompatibleMobileVersion": 1,
+                        "hostPlatform": match std::env::consts::OS {
+                            "macos" => "darwin",
+                            "windows" => "win32",
+                            platform => platform,
+                        },
+                        "appVersion": env!("CARGO_PKG_VERSION"),
+                    }),
+                )
             }
             "v1.system.metrics" | "v1.system.telemetry" => {
                 let telemetry = custos_integrations::host::telemetry::collect_system_telemetry();
@@ -36,9 +49,7 @@ impl LocalApiDispatcher {
                 ApiResponse::success(
                     req.id,
                     serde_json::json!({
-                        "memory_resident_mb": telemetry.memory_resident_mb,
-                        "system_total_memory_mb": telemetry.system_total_memory_mb,
-                        "process_groups": telemetry.process_groups,
+                        "resources": telemetry.resources,
                         "active_runs": active_runs,
                         "active_ports": telemetry.active_ports,
                         "listening_ports": telemetry.listening_ports,
@@ -93,6 +104,9 @@ impl LocalApiDispatcher {
                 if let Some(map) = req.params.as_object() {
                     let mut updates = std::collections::HashMap::with_capacity(map.len());
                     for (k, v) in map {
+                        if k == "command_id" {
+                            continue;
+                        }
                         let val_str = match v {
                             serde_json::Value::String(s) => s.clone(),
                             other => other.to_string(),
@@ -186,21 +200,23 @@ impl LocalApiDispatcher {
                 }
             }
             "v1.stats.summary" => {
-                let tasks_count = self
+                let tasks_count = match self
                     .kernel
                     .task_service
                     .list_tasks()
                     .await
-                    .map(|t| t.len())
-                    .unwrap_or(0);
+                {
+                    Ok(tasks) => tasks.len(),
+                    Err(error) => return ApiResponse::error(req.id, error.to_string()),
+                };
                 let pending_hooks = self.kernel.hook_channel.list_pending().len();
-                let automations_count = self
-                    .workbenches
-                    .fleet_automation
-                    .as_ref()
-                    .and_then(|f| f.list_headless_jobs().ok())
-                    .map(|j| j.len())
-                    .unwrap_or(0);
+                let automations_count = match self.workbenches.fleet_automation.as_ref() {
+                    Some(fleet) => match fleet.list_headless_jobs() {
+                        Ok(jobs) => Some(jobs.len()),
+                        Err(error) => return ApiResponse::error(req.id, error.to_string()),
+                    },
+                    None => None,
+                };
                 ApiResponse::success(
                     req.id,
                     serde_json::json!({

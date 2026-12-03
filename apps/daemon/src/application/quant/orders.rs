@@ -13,9 +13,10 @@ impl LocalApiDispatcher {
         action_name: &str,
         target: &str,
         payload: serde_json::Value,
+        risk_level: RiskLevel,
     ) -> Result<String, String> {
         let Some(store) = self.kernel.sqlite_store.as_ref() else {
-            return Ok(custos_contracts::new_id("pmt_op"));
+            return Err("Kernel authority store is unavailable; refusing to fabricate an operator permit".into());
         };
         let kernel = TrustedKernel::new(store.clone());
         let intent = ActionIntent::new(
@@ -23,7 +24,7 @@ impl LocalApiDispatcher {
             action_name.to_string(),
             target.to_string(),
             payload,
-            RiskLevel::Low, // Human operator explicitly triggered sign-off on Desktop UI
+            risk_level,
         )
         .with_task_id(task_id.to_string());
         let permit = kernel
@@ -35,6 +36,34 @@ impl LocalApiDispatcher {
             .await
             .map_err(|e| format!("Kernel permit consumption failed: {e}"))?;
         Ok(consumed.id)
+    }
+
+    async fn consume_operator_permit(
+        &self,
+        task_id: &str,
+        permit_id: &str,
+        action_name: &str,
+        target: &str,
+        payload: serde_json::Value,
+        risk_level: RiskLevel,
+    ) -> Result<String, String> {
+        let Some(store) = self.kernel.sqlite_store.as_ref() else {
+            return Err("Kernel authority store is unavailable; refusing to accept an unverified operator permit".into());
+        };
+        let kernel = TrustedKernel::new(store.clone());
+        let intent = ActionIntent::new(
+            custos_contracts::new_id("act"),
+            action_name.to_string(),
+            target.to_string(),
+            payload,
+            risk_level,
+        )
+        .with_task_id(task_id.to_string());
+        kernel
+            .consume_permit(permit_id, &intent)
+            .await
+            .map(|permit| permit.id)
+            .map_err(|error| format!("Operator permit validation failed: {error}"))
     }
 
     pub(crate) async fn handle_quant_orders(&self, req: ApiRequest) -> ApiResponse {
@@ -91,19 +120,42 @@ impl LocalApiDispatcher {
                         )
                     }
                 };
-                if cmd.permit_id == "auto_issue" {
-                    match self
-                        .mint_operator_permit(
-                            &cmd.task_id,
-                            "quant_order_approve",
-                            &cmd.order_id,
-                            serde_json::json!({ "order_id": cmd.order_id }),
-                        )
-                        .await
-                    {
-                        Ok(real_permit) => cmd.permit_id = real_permit,
-                        Err(e) => return ApiResponse::error(req.id, e),
-                    }
+                if cmd.task_id.trim().is_empty() {
+                    return ApiResponse::error(req.id, "Missing or empty 'task_id' parameter");
+                }
+                if let Err(error) = OrderExecutionService::preflight_order_approval(
+                    &cmd.order_id,
+                    &cmd.task_id,
+                    cmd.execution_price,
+                    quant,
+                )
+                .await
+                {
+                    return ApiResponse::error(req.id, error.to_string());
+                }
+                let permit_result = if cmd.permit_id == "auto_issue" {
+                    self.mint_operator_permit(
+                        &cmd.task_id,
+                        "quant_order_approve",
+                        &cmd.order_id,
+                        serde_json::json!({ "order_id": cmd.order_id }),
+                        if cmd.execute_paper { RiskLevel::Low } else { RiskLevel::High },
+                    )
+                    .await
+                } else {
+                    self.consume_operator_permit(
+                        &cmd.task_id,
+                        &cmd.permit_id,
+                        "quant_order_approve",
+                        &cmd.order_id,
+                        serde_json::json!({ "order_id": cmd.order_id }),
+                        if cmd.execute_paper { RiskLevel::Low } else { RiskLevel::High },
+                    )
+                    .await
+                };
+                match permit_result {
+                    Ok(permit) => cmd.permit_id = permit,
+                    Err(error) => return ApiResponse::error(req.id, error),
                 }
                 let outbox = self.outbox_repo();
                 match OrderExecutionService::approve_order(
@@ -128,23 +180,40 @@ impl LocalApiDispatcher {
                         )
                     }
                 };
-                if cmd.permit_id.as_deref() == Some("auto_issue") {
-                    match self
+                if let Err(error) = OrderExecutionService::preflight_close_position(&cmd, quant).await {
+                    return ApiResponse::error(req.id, error.to_string());
+                }
+                let action_payload = serde_json::json!({
+                    "symbol": cmd.symbol,
+                    "quantity": cmd.quantity,
+                    "direction": cmd.direction
+                });
+                let risk_level = if cmd.execute_paper { RiskLevel::Low } else { RiskLevel::High };
+                let permit_result = match cmd.permit_id.as_deref() {
+                    Some("auto_issue") => self
                         .mint_operator_permit(
                             &cmd.task_id,
                             "quant_position_close",
                             &cmd.symbol,
-                            serde_json::json!({
-                                "symbol": cmd.symbol,
-                                "quantity": cmd.quantity,
-                                "direction": cmd.direction
-                            }),
+                            action_payload,
+                            risk_level,
                         )
-                        .await
-                    {
-                        Ok(real_permit) => cmd.permit_id = Some(real_permit),
-                        Err(e) => return ApiResponse::error(req.id, e),
-                    }
+                        .await,
+                    Some(permit_id) => self
+                        .consume_operator_permit(
+                            &cmd.task_id,
+                            permit_id,
+                            "quant_position_close",
+                            &cmd.symbol,
+                            action_payload,
+                            risk_level,
+                        )
+                        .await,
+                    None => Err("A verified operator permit is required to close a position".into()),
+                };
+                match permit_result {
+                    Ok(permit) => cmd.permit_id = Some(permit),
+                    Err(error) => return ApiResponse::error(req.id, error),
                 }
                 let outbox = self.outbox_repo();
                 match OrderExecutionService::close_position(
@@ -160,29 +229,31 @@ impl LocalApiDispatcher {
             }
 
             METHOD_QUANT_KILL_SWITCH => {
-                let cmd: KillSwitchRequest =
-                    serde_json::from_value(req.params).unwrap_or(KillSwitchRequest {
-                        reason: "Manual Emergency Kill-Switch Activated".into(),
-                    });
-                let outbox = self.outbox_repo();
-                match OrderExecutionService::kill_switch(
-                    cmd,
-                    quant,
-                    outbox.map(|o| o as &dyn custos_engine::contracts::storage::OutboxPort),
-                )
-                .await
-                {
+                let cmd: KillSwitchRequest = match serde_json::from_value(req.params) {
+                    Ok(cmd) => cmd,
+                    Err(error) => {
+                        return ApiResponse::error(
+                            req.id,
+                            format!("Invalid kill-switch payload: {error}"),
+                        )
+                    }
+                };
+                match OrderExecutionService::kill_switch(cmd, quant).await {
                     Ok(result) => ApiResponse::success(req.id, result),
                     Err(e) => ApiResponse::error(req.id, e.to_string()),
                 }
             }
 
             METHOD_QUANT_ORDERBOOK_GET => {
-                let cmd: GetOrderbookRequest =
-                    serde_json::from_value(req.params).unwrap_or(GetOrderbookRequest {
-                        symbol: "BTC/USDT".into(),
-                        depth: 5,
-                    });
+                let cmd: GetOrderbookRequest = match serde_json::from_value(req.params) {
+                    Ok(cmd) => cmd,
+                    Err(error) => {
+                        return ApiResponse::error(
+                            req.id,
+                            format!("Invalid orderbook payload: {error}"),
+                        )
+                    }
+                };
                 match OrderExecutionService::get_orderbook(cmd, Some(quant)).await {
                     Ok(snapshot) => {
                         let val = serde_json::to_value(&snapshot).unwrap_or_default();

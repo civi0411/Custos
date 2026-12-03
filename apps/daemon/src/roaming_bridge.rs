@@ -65,9 +65,29 @@ impl AcpStreamServer for DaemonAcpServer {
     ) -> BoxFuture<'static, anyhow::Result<()>> {
         let api = self.api.clone();
         Box::pin(async move {
+            let scope = crate::http_server::caller_scope::CallerScope::RuntimePaired {
+                allow_desktop_control: false,
+            };
             while let Some(frame) = read_len_frame(&mut recv).await? {
                 let resp = match serde_json::from_slice::<ApiRequest>(&frame) {
-                    Ok(req) => api.handle_request(req).await,
+                    Ok(req)
+                        if !crate::http_server::caller_scope::CallerScopePolicy::allows(
+                            scope,
+                            &req.method,
+                        ) =>
+                    {
+                        crate::custos_local_api::ApiResponse::error(
+                            req.id,
+                            format!("Forbidden: caller scope does not permit '{}'", req.method),
+                        )
+                    }
+                    Ok(req) => {
+                        let sanitized =
+                            crate::http_server::caller_scope::CallerScopePolicy::sanitize_scoped_request(
+                                req, scope, false,
+                            );
+                        api.handle_request(sanitized).await
+                    }
                     Err(err) => crate::custos_local_api::ApiResponse::error(
                         "",
                         format!("Invalid roaming JSON-RPC frame: {err}"),

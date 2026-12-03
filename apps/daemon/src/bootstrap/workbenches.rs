@@ -60,6 +60,10 @@ pub fn init_workbenches_and_harness(
             }
         }
     }
+    #[cfg(feature = "custos-workbench-assistant")]
+    crate::api::LocalApiDispatcher::ensure_assistant_module_with_grants(Arc::new(
+        kernel.authority().grants.clone(),
+    ));
 
     let enabled_components = match store.packages().list_enabled_components() {
         Ok(comps) => comps,

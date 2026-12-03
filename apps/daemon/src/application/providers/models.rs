@@ -207,28 +207,6 @@ impl LocalApiDispatcher {
                             )
                         });
                         let mut unavailable_models = std::collections::HashMap::new();
-                        if !matches!(
-                            provider_type,
-                            "openai"
-                                | "codex"
-                                | "anthropic"
-                                | "gemini"
-                                | "antigravity"
-                                | "copilot"
-                                | "deepseek"
-                                | "local"
-                                | "ollama"
-                                | "groq"
-                                | "openrouter"
-                                | "together"
-                                | "cerebras"
-                                | "perplexity"
-                                | "mistral"
-                                | "lmstudio"
-                                | "custom"
-                        ) {
-                            models.clear();
-                        }
                         if !matches!(provider_type, "openai" | "codex" | "copilot") {
                             for model in &mut models {
                                 if provider_type == "antigravity" && custos_integrations::cloud::google_codeassist::supports_tiered_reasoning(&model.id) { continue; }
@@ -372,8 +350,8 @@ impl LocalApiDispatcher {
                         Err(e) => return ApiResponse::error(req.id, e.to_string()),
                     };
                     for run in runs {
-                        if run.metadata.get("actual_mode").and_then(|v| v.as_str()) != Some("model")
-                        {
+                        let is_model_mode = run.metadata.get("actual_mode").and_then(|v| v.as_str()) == Some("model");
+                        if !is_model_mode && run.metadata.get("usage").is_none() {
                             continue;
                         }
                         if run
@@ -405,12 +383,27 @@ impl LocalApiDispatcher {
                             Err(e) => return ApiResponse::error(req.id, e.to_string()),
                         };
                         for provider in providers {
-                            let mut snapshot = serde_json::json!({"account_id":provider.id,"status":if provider.service_type == "local" {"not_applicable"} else {"unsupported"},"windows":[],"fetched_at":chrono::Utc::now()});
-                            if provider.service_type != "local" {
+                            let is_local_service = matches!(provider.service_type.as_str(), "local" | "ollama" | "lmstudio");
+                            let mut snapshot = serde_json::json!({
+                                "account_id": provider.id,
+                                "status": if is_local_service {"not_applicable"} else {"unsupported"},
+                                "windows": [],
+                                "fetched_at": chrono::Utc::now(),
+                                "message": if is_local_service {
+                                    "Local inference has no vendor quota."
+                                } else {
+                                    "No live quota sample has been collected for this account."
+                                }
+                            });
+                            if !is_local_service {
                                 match self.read_provider_token(&provider.id).await {
                                     Ok(Some(mut token))
                                         if token.refresh_token.is_some()
-                                            || provider.service_type == "copilot" =>
+                                            || provider.api_key_masked == "oauth"
+                                            || matches!(
+                                                provider.service_type.as_str(),
+                                                "copilot" | "antigravity" | "gemini" | "google"
+                                            ) =>
                                     {
                                         if token.is_expired(120) && token.refresh_token.is_some() {
                                             let refreshed = match custos_integrations::connectors::oauth::oauth_settings(&token.service_type) {
@@ -423,17 +416,17 @@ impl LocalApiDispatcher {
                                                         .refresh_provider_token(&token, &value)
                                                         .await
                                                     {
-                                                        return ApiResponse::error(
-                                                            req.id,
-                                                            e.to_string(),
-                                                        );
+                                                        snapshot["status"] = serde_json::json!("unavailable");
+                                                        snapshot["error"] = serde_json::json!(e.to_string());
+                                                        quotas.push(snapshot);
+                                                        continue;
                                                     }
                                                     token = value;
                                                 }
                                                 Err(_) => {
                                                     snapshot["status"] =
                                                         serde_json::json!("unavailable");
-                                                    snapshot["error"] = serde_json::json!(
+                                                    snapshot["message"] = serde_json::json!(
                                                         "Reconnect account to refresh quota"
                                                     );
                                                     quotas.push(snapshot);
@@ -446,14 +439,32 @@ impl LocalApiDispatcher {
                                                 if value["status"] == "available" && value["windows"].as_array().is_some_and(|windows| !windows.is_empty() && windows.iter().all(|window| window["used_percent"].as_f64().is_some_and(|used| (0.0..100.0).contains(&used)))) {
                                                     if let Ok(scope) = crate::runtime::provider_catalog_scope(repo, &provider.id) { if let Err(error) = self.providers.model_availability.quota_recovered(&scope) { tracing::debug!(%error, "Quota recovery projection failed"); } }
                                                 }
-                                                snapshot["status"]=value["status"].clone(); snapshot["windows"]=value["windows"].clone(); snapshot["source"]=value["source"].clone(); },
+                                                snapshot["status"] = value["status"].clone();
+                                                snapshot["windows"] = value["windows"].clone();
+                                                snapshot["source"] = value["source"].clone();
+                                                snapshot["message"] = value["message"].clone();
+                                            },
                                             Err(e) => { snapshot["status"]=serde_json::json!("unavailable"); snapshot["error"]=serde_json::json!(e.to_string()); }
                                         }
                                     }
+                                    Ok(None) => {
+                                        snapshot["status"] = serde_json::json!("unavailable");
+                                        snapshot["message"] = serde_json::json!("No stored provider credential is available.");
+                                    }
                                     Err(_) => {
                                         snapshot["status"] = serde_json::json!("unavailable");
+                                        snapshot["message"] = serde_json::json!("The stored provider credential could not be read.");
                                     }
-                                    _ => {}
+                                    Ok(Some(_)) => {
+                                        snapshot["status"] = serde_json::json!("unsupported");
+                                        snapshot["message"] = serde_json::json!(
+                                            match provider.service_type.as_str() {
+                                                "openai" | "anthropic" | "gemini" =>
+                                                    "This API-key credential has no passive account quota check; request limits are not currently collected from model responses.",
+                                                _ => "This credential type does not expose a compatible passive quota check."
+                                            }
+                                        );
+                                    }
                                 }
                             }
                             quotas.push(snapshot);

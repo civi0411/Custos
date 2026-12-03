@@ -25,8 +25,15 @@ impl LocalApiDispatcher {
         let canonical_path = match expanded_path.canonicalize() {
             Ok(p) => p,
             Err(e) => {
-                if let Ok(curr) = std::env::current_dir().and_then(|c| c.canonicalize()) {
-                    curr
+                if raw_path_str.trim().is_empty() {
+                    if let Ok(curr) = std::env::current_dir().and_then(|c| c.canonicalize()) {
+                        curr
+                    } else {
+                        return ApiResponse::error(
+                            req.id,
+                            format!("Current directory cannot be accessed: {e}"),
+                        );
+                    }
                 } else {
                     return ApiResponse::error(
                         req.id,

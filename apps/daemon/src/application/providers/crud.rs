@@ -293,7 +293,11 @@ impl LocalApiDispatcher {
                             (p.status == "configured"
                                 || p.status == "active"
                                 || p.status == "primary")
-                                && p.api_key_masked != "none"
+                                && (p.api_key_masked != "none"
+                                    || matches!(
+                                        p.service_type.as_str(),
+                                        "local" | "ollama" | "lmstudio" | "custom"
+                                    ))
                         })
                     })
                 } else {

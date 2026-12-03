@@ -67,14 +67,22 @@ pub fn init_coordinators_and_api(
 
     let default_harness_id = harnesses.default_harness_id().map(str::to_string);
     let harness_runtimes = harnesses.runtimes();
+    let (event_bus, _) = tokio::sync::broadcast::channel(256);
+    let completion_hook = Arc::new(
+        crate::application::personas::DaemonRunCompletionHook::new(
+            store.clone(),
+            event_bus.clone(),
+        ),
+    );
 
+    let kernel_grants = kernel.authority().grants.clone();
     let workflow = Arc::new(
         TaskRuntime::new()
             .with_live_runs(live_runs)
             .with_kernel(kernel)
             .with_model(model)
             .with_harnesses(harness_runtimes, default_harness_id.as_deref())
-            .with_sandbox(sandbox)
+            .with_sandbox(sandbox.clone())
             .with_command_runner(Arc::new(
                 custos_integrations::operations::LocalCommandRunner,
             ))
@@ -83,9 +91,11 @@ pub fn init_coordinators_and_api(
             .with_run_store(store.clone())
             .with_session_store(store.clone())
             .with_journal_manager(session_manager.clone())
+            .with_lease_manager(lease_manager.clone())
             .with_workspace_coordinator(workspace_coordinator.clone())
             .with_admission_coordinator(admission_coordinator.clone())
-            .with_supervision(supervision.clone()),
+            .with_supervision(supervision.clone())
+            .with_completion_hook(completion_hook),
     );
     workflow.validate_ready()?;
     let active_claims = store.runs().list_active_claims()?;
@@ -127,11 +137,14 @@ pub fn init_coordinators_and_api(
         bridge_service,
         api_deps,
     )
+    .with_event_bus(event_bus)
+    .with_grants(kernel_grants)
     .with_workflow(workflow.clone())
     .with_supervision(supervision)
     .with_usage_runs(store.clone())
     .with_sqlite_store(store.clone())
     .with_workspace(workspace_coordinator.clone())
+    .with_sandbox(sandbox)
     .with_environment_coordinator(environment_coordinator.clone())
     .with_model_availability(availability)
     .with_providers(Arc::new(store.providers().clone()))

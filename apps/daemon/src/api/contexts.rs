@@ -28,6 +28,14 @@ pub enum DaemonBroadcastEvent {
         room_id: String,
         message_id: String,
     },
+    MemoryProposalResolved {
+        proposal_id: String,
+        accept: bool,
+    },
+    OutboxUpdated {
+        id: String,
+        status: String,
+    },
 }
 
 pub type GlobalEventBus = tokio::sync::broadcast::Sender<DaemonBroadcastEvent>;
@@ -45,6 +53,7 @@ pub(crate) struct KernelServices {
     pub(crate) push_gateway: Option<Arc<custos_protocol::relay::ZeroPiiPushGateway>>,
     pub(crate) scheduler: Arc<custos_engine::orchestration::WorkflowScheduler>,
     pub(crate) pairing: Arc<crate::application::pairing::PairingRegistry>,
+    pub(crate) grants: custos_engine::authority::GrantStore,
 }
 
 pub(crate) struct EnvironmentServices {
@@ -58,6 +67,7 @@ pub(crate) struct EnvironmentServices {
         Option<Arc<custos_engine::compute::WorkloadAdmissionCoordinator>>,
     pub(crate) environment_coordinator:
         Option<Arc<custos_engine::environment::EnvironmentCoordinator>>,
+    pub(crate) sandbox: Option<Arc<dyn custos_engine::contracts::sandbox::SandboxPort>>,
     pub(crate) target_resolver: Arc<dyn ExecutionTargetResolver>,
 }
 

@@ -227,10 +227,60 @@ impl LocalApiDispatcher {
                     .memory()
                     .resolve_proposal(&params.proposal_id, params.accept)
                 {
-                    Ok(receipt) => ApiResponse::success(
-                        req.id,
-                        serde_json::to_value(receipt).unwrap_or_default(),
-                    ),
+                    Ok(receipt) => {
+                        let now = chrono::Utc::now().to_rfc3339();
+                        if let Ok(resolved_ids) = store
+                            .personas()
+                            .resolve_linked_items_by_source_sync(
+                                "memory_proposal",
+                                &params.proposal_id,
+                                &now,
+                            )
+                        {
+                            for (persona_id, item_id) in resolved_ids {
+                                let _ = self.kernel.event_bus.send(
+                                    crate::api::contexts::DaemonBroadcastEvent::PersonaItemUpdated {
+                                        persona_id,
+                                        item_id,
+                                        bucket: "handled".into(),
+                                    },
+                                );
+                            }
+                        }
+                        let _ = self.kernel.event_bus.send(
+                            crate::api::contexts::DaemonBroadcastEvent::MemoryProposalResolved {
+                                proposal_id: params.proposal_id,
+                                accept: params.accept,
+                            },
+                        );
+                        ApiResponse::success(
+                            req.id,
+                            serde_json::to_value(receipt).unwrap_or_default(),
+                        )
+                    }
+                    Err(e) => ApiResponse::error(req.id, e.to_string()),
+                }
+            }
+            "v1.memory.facts.list" => {
+                let limit = req
+                    .params
+                    .get("limit")
+                    .and_then(|v| v.as_u64())
+                    .map(|v| v as usize)
+                    .unwrap_or(50);
+                let persona_scope = req.params.get("persona_scope").and_then(|v| v.as_str());
+                match store.memory().list_active_facts(limit, persona_scope) {
+                    Ok(facts) => ApiResponse::success(req.id, serde_json::json!({ "facts": facts })),
+                    Err(e) => ApiResponse::error(req.id, e.to_string()),
+                }
+            }
+            "v1.memory.facts.delete" => {
+                let id = match req.params.get("id").and_then(|v| v.as_str()) {
+                    Some(id) if !id.trim().is_empty() => id,
+                    _ => return ApiResponse::error(req.id, "Missing id parameter"),
+                };
+                match store.memory().archive_fact(id) {
+                    Ok(deleted) => ApiResponse::success(req.id, serde_json::json!({ "id": id, "deleted": deleted })),
                     Err(e) => ApiResponse::error(req.id, e.to_string()),
                 }
             }

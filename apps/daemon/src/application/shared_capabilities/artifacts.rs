@@ -8,7 +8,7 @@ use custos_contracts::{ArtifactLineageNode, NoteRecord};
 impl LocalApiDispatcher {
     pub(crate) async fn handle_shared_artifacts(&self, req: ApiRequest) -> ApiResponse {
         match req.method.as_str() {
-            "v1.research.annotations.list" => {
+            "v1.research.annotations.list" | "v1.artifacts.annotations.list" => {
                 let shared = match self.workbenches.shared_capabilities.as_ref() {
                     Some(s) => s,
                     None => {
@@ -36,7 +36,7 @@ impl LocalApiDispatcher {
                     Err(e) => ApiResponse::error(req.id, e.to_string()),
                 }
             }
-            "v1.research.annotations.save" => {
+            "v1.research.annotations.save" | "v1.artifacts.annotations.save" => {
                 let shared = match self.workbenches.shared_capabilities.as_ref() {
                     Some(s) => s,
                     None => {
@@ -472,6 +472,25 @@ impl LocalApiDispatcher {
                         Ok(val) => ApiResponse::success(req.id, val),
                         Err(e) => ApiResponse::error(req.id, e.to_string()),
                     },
+                    Err(e) => ApiResponse::error(req.id, e.to_string()),
+                }
+            }
+            "v1.notes.delete" => {
+                let shared = match self.workbenches.shared_capabilities.as_ref() {
+                    Some(s) => s,
+                    None => {
+                        return ApiResponse::error(
+                            req.id,
+                            "SharedCapabilitiesRepository not configured on daemon",
+                        )
+                    }
+                };
+                let id = match req.params.get("id").and_then(|v| v.as_str()) {
+                    Some(i) if !i.trim().is_empty() => i,
+                    _ => return ApiResponse::error(req.id, "Missing id parameter"),
+                };
+                match shared.delete_note(id) {
+                    Ok(deleted) => ApiResponse::success(req.id, serde_json::json!({ "deleted": deleted })),
                     Err(e) => ApiResponse::error(req.id, e.to_string()),
                 }
             }
