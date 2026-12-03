@@ -155,20 +155,55 @@ async fn write_ws_text(stream: &mut tokio::net::tcp::OwnedWriteHalf, payload: &[
     stream.flush().await
 }
 
+async fn read_full_http_request(stream: &mut TcpStream) -> std::io::Result<Option<(String, Vec<u8>)>> {
+    let mut buf = Vec::with_capacity(4096);
+    let mut chunk = [0u8; 4096];
+    let header_end = loop {
+        let n = stream.read(&mut chunk).await?;
+        if n == 0 {
+            return Ok(None);
+        }
+        buf.extend_from_slice(&chunk[..n]);
+        if let Some(pos) = buf.windows(4).position(|w| w == b"\r\n\r\n") {
+            break pos;
+        }
+        if buf.len() > 64 * 1024 {
+            return Err(std::io::Error::new(std::io::ErrorKind::InvalidData, "HTTP headers too large"));
+        }
+    };
+    let head = String::from_utf8_lossy(&buf[..header_end]).into_owned();
+    let content_length = head
+        .lines()
+        .find_map(|line| {
+            let (k, v) = line.split_once(':')?;
+            k.trim()
+                .eq_ignore_ascii_case("content-length")
+                .then(|| v.trim().parse::<usize>().ok())?
+        })
+        .unwrap_or(0)
+        .min(1024 * 1024);
+    let body_start = header_end + 4;
+    while buf.len() < body_start + content_length {
+        let n = stream.read(&mut chunk).await?;
+        if n == 0 {
+            break;
+        }
+        buf.extend_from_slice(&chunk[..n]);
+    }
+    let body = buf[body_start..buf.len().min(body_start + content_length)].to_vec();
+    Ok(Some((head, body)))
+}
+
 pub async fn handle_http_or_ws(
     mut stream: TcpStream,
     rt: Arc<CloudRuntime>,
     hub: Arc<RelaySpliceHub>,
 ) -> std::io::Result<()> {
-    let mut buf = vec![0u8; 16384];
-    let n = stream.read(&mut buf).await?;
-    if n == 0 {
-        return Ok(());
-    }
-    let raw = String::from_utf8_lossy(&buf[..n]);
-    let Some((head, body_part)) = raw.split_once("\r\n\r\n") else {
+    let Some((head, body_bytes)) = read_full_http_request(&mut stream).await? else {
         return Ok(());
     };
+    let body_str = String::from_utf8_lossy(&body_bytes);
+    let body_part = body_str.trim();
     let mut lines = head.lines();
     let req_line = lines.next().unwrap_or("");
     let parts: Vec<&str> = req_line.split_whitespace().collect();
@@ -190,7 +225,10 @@ pub async fn handle_http_or_ws(
     }
 
     if method == "POST" && path == "/v1/push/register" {
-        return match serde_json::from_str::<crate::push::RegisteredPushDevice>(body_part.trim()) {
+        if !rt.config.role.enables_push() {
+            return write_http(&mut stream, "403 Forbidden", r#"{"ok":false,"error":"Role does not enable push"}"#).await;
+        }
+        return match serde_json::from_str::<crate::push::RegisteredPushDevice>(body_part) {
             Ok(dev) => match rt.push.devices.register(dev) {
                 Ok(()) => write_http(&mut stream, "200 OK", r#"{"ok":true}"#).await,
                 Err(e) => write_http(&mut stream, "500 Internal Server Error", &serde_json::json!({"ok":false,"error":e}).to_string()).await,
@@ -200,10 +238,16 @@ pub async fn handle_http_or_ws(
     }
 
     if method == "POST" && path == "/v1/push" {
-        return match serde_json::from_str::<ZeroPiiPushCommand>(body_part.trim()) {
+        if !rt.config.role.enables_push() {
+            return write_http(&mut stream, "403 Forbidden", r#"{"ok":false,"error":"Role does not enable push"}"#).await;
+        }
+        return match serde_json::from_str::<ZeroPiiPushCommand>(body_part) {
             Ok(cmd) => match rt.notify_zero_pii(cmd).await {
                 Ok(()) => write_http(&mut stream, "200 OK", r#"{"ok":true}"#).await,
-                Err(e) => write_http(&mut stream, "403 Forbidden", &serde_json::json!({"ok":false,"error":e}).to_string()).await,
+                Err(e) if e.contains("not registered") || e.contains("not found") => {
+                    write_http(&mut stream, "404 Not Found", &serde_json::json!({"ok":false,"error":e}).to_string()).await
+                }
+                Err(e) => write_http(&mut stream, "502 Bad Gateway", &serde_json::json!({"ok":false,"error":e}).to_string()).await,
             },
             Err(e) => write_http(&mut stream, "400 Bad Request", &serde_json::json!({"ok":false,"error":e.to_string()}).to_string()).await,
         };
@@ -218,7 +262,9 @@ pub async fn handle_http_or_ws(
             .split_once('?')
             .and_then(|(_, q)| q.split('&').filter_map(|p| p.split_once('=')).find(|(k, _)| *k == "session_id").map(|(_, v)| v.to_string()))
             .unwrap_or_else(|| "default".into());
-        let _ = rt.admit_session(session_id.clone());
+        if let Err(e) = rt.admit_session(session_id.clone()) {
+            return write_http(&mut stream, "403 Forbidden", &serde_json::json!({"error": e}).to_string()).await;
+        }
         let accept = ws_accept_key(&key);
         let upgrade = format!(
             "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: {accept}\r\n\r\n"

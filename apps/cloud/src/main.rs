@@ -1,7 +1,10 @@
-use custos_cloud::http_ws::{handle_http_or_ws, RelaySpliceHub};
+use custos_cloud::http_ws::{RelaySpliceHub, handle_http_or_ws};
 use custos_cloud::policy::{CloudConfig, CloudRole};
 use custos_cloud::webhook::WebhookWakeSignal;
-use custos_cloud::{CloudRuntime, NoopPushAdapter};
+use custos_cloud::{
+    CloudRuntime,
+    push::{EnvConfiguredPushAdapter, PushDeviceRegistry},
+};
 use custos_protocol::relay::{SpliceState, ZeroPiiPushCommand};
 use serde::Deserialize;
 use std::sync::Arc;
@@ -42,12 +45,15 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .unwrap_or_else(|_| "127.0.0.1:7878".into());
     let role = parse_role_from_args();
     let listener = TcpListener::bind(&bind_addr).await?;
-    let runtime = Arc::new(CloudRuntime::new(
+    let push_devices = Arc::new(PushDeviceRegistry::default());
+    let push_adapter = Arc::new(EnvConfiguredPushAdapter::from_env(push_devices.clone()));
+    let runtime = Arc::new(CloudRuntime::with_push_devices(
         CloudConfig {
             role,
             bind_addr: bind_addr.clone(),
         },
-        Arc::new(NoopPushAdapter),
+        push_adapter,
+        push_devices,
     ));
     let hub = Arc::new(RelaySpliceHub::default());
     println!("custos-cloud ({role:?}) listening on {bind_addr}");

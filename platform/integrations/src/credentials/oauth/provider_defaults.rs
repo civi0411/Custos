@@ -18,7 +18,7 @@ pub fn oauth_settings(service: &str) -> Result<(String, String, String, String),
             resolve_openai_client_id(),
             resolve_openai_scope(),
         )),
-        "anthropic" => Ok((
+        "anthropic" | "claude" => Ok((
             "https://claude.ai/oauth/authorize".into(),
             "https://api.anthropic.com/v1/oauth/token".into(),
             std::env::var("CLAUDE_OAUTH_CLIENT_ID")
@@ -59,7 +59,7 @@ pub(crate) fn identity_token<'a>(
 
 pub async fn oauth_identity(service: &str, token: &str) -> Result<Option<String>, DomainError> {
     let service = service.split('-').next().unwrap_or(service);
-    let endpoint = if service == "anthropic" {
+    let endpoint = if matches!(service, "anthropic" | "claude") {
         "https://api.anthropic.com/api/claude_cli/bootstrap"
     } else {
         "https://www.googleapis.com/oauth2/v2/userinfo"
@@ -73,7 +73,7 @@ pub(crate) async fn oauth_identity_at(
     endpoint: &str,
 ) -> Result<Option<String>, DomainError> {
     let service = service.split('-').next().unwrap_or(service);
-    if matches!(service, "google" | "antigravity" | "gemini" | "anthropic") {
+    if matches!(service, "google" | "antigravity" | "gemini" | "anthropic" | "claude") {
         let client = reqwest::Client::builder()
             .timeout(std::time::Duration::from_secs(15))
             .build()
