@@ -281,3 +281,10 @@ pub struct CredentialOperation {
     pub phase: String,
     pub remove_provider: bool,
 }
+
+/// Zero-I/O persistence port for capability grants so `AuthorityEngine::grants` survives daemon restarts.
+pub trait GrantPersistencePort: Send + Sync {
+    fn save_grant(&self, grant: &crate::authority::permit::Grant) -> Result<(), DomainError>;
+    fn list_grants(&self, task_id: Option<&str>) -> Result<Vec<crate::authority::permit::Grant>, DomainError>;
+    fn revoke_grant(&self, id: &str) -> Result<bool, DomainError>;
+}

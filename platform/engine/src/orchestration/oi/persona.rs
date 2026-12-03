@@ -49,7 +49,9 @@ impl ActsForTrustGuard {
         requested_capabilities: &[String],
         requested_risk: RiskLevel,
     ) -> Result<ClampedAuthority, DomainError> {
-        if caller.scope == "mobile" && !profile.acts_for.allow_mobile_dispatch {
+        let is_mobile = caller.scope.eq_ignore_ascii_case("mobile")
+            || caller.scope.eq_ignore_ascii_case("paired_mobile");
+        if is_mobile && !profile.acts_for.allow_mobile_dispatch {
             return Err(DomainError::Unauthorized(format!(
                 "Persona '{}' does not allow mobile dispatch",
                 profile.id

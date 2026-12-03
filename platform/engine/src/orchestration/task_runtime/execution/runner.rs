@@ -139,18 +139,17 @@ impl TaskRuntime {
                 };
                 if token.is_cancelled() {
                     if let Some(kernel) = &self.kernel {
-                        kernel
+                        if let Err(err) = kernel
                             .transition_task(&run.task_id, TaskStatus::Cancelled)
-                            .await?;
+                            .await
+                        {
+                            eprintln!("[Runtime] Cancelled task transition failed: {err}");
+                        }
                     }
                 }
                 let _ = run.transition(terminal);
                 let _ = wrun.transition(terminal);
                 run.metadata["failure_reason"] = serde_json::json!(e.to_string());
-                if let Some(ref store) = self.run_store {
-                    let _ = store.save_run(&mut run).await;
-                    let _ = store.save_worker_run(&mut wrun).await;
-                }
                 let _ = self.dispatcher.release_claim(&claim_id).await;
                 let partial = self
                     .live
@@ -159,8 +158,9 @@ impl TaskRuntime {
                     .map(|r| r.snapshot.text)
                     .unwrap_or_default();
                 run.metadata["output"] = serde_json::json!(partial);
-                if let Some(store) = &self.run_store {
-                    store.save_run(&mut run).await?;
+                if let Some(ref store) = self.run_store {
+                    let _ = store.save_run(&mut run).await;
+                    let _ = store.save_worker_run(&mut wrun).await;
                 }
                 if self.run_store.is_some() {
                     self.active_runs.write().await.remove(&run.id);
@@ -176,7 +176,7 @@ impl TaskRuntime {
                         .insert(wrun.id.clone(), wrun.clone());
                 }
                 if background {
-                    self.persist_live_journal(&cmd, &mut run, &partial).await?;
+                    let _ = self.persist_live_journal(&cmd, &mut run, &partial).await;
                 }
                 self.live.emit(
                     &run.id,
@@ -195,6 +195,7 @@ impl TaskRuntime {
                     "ExecutionError",
                     &err_msg,
                 );
+                let err_msg_for_hook = err_msg.clone();
                 self.supervision
                     .record_error(custos_contracts::supervision::StepError {
                         id: custos_contracts::new_id("serr"),
@@ -216,16 +217,38 @@ impl TaskRuntime {
                     run_started_ms,
                     Some(err_ms),
                 );
+                if let Some(ref hook) = self.completion_hook {
+                    hook.on_run_finished(custos_contracts::RunCompletionOutcome {
+                        run_id: run.id.clone(),
+                        task_id: run.task_id.clone(),
+                        actor: cmd.actor.clone(),
+                        status: run.status,
+                        succeeded: false,
+                        summary: if partial.trim().is_empty() {
+                            err_msg_for_hook
+                        } else {
+                            partial
+                        },
+                        persona_id: cmd.persona_id.clone(),
+                        room_id: cmd.room_id.clone(),
+                        root_request_id: cmd.root_request_id.clone(),
+                    })
+                    .await;
+                }
                 return Err(e);
             }
         };
 
-        let is_chat_turn = cmd.session_id.is_some()
+        let completes_on_turn_exit = cmd.session_id.is_some()
             || cmd.turn_id.is_some()
+            || cmd.persona_id.is_some()
             || cmd.actor == "chat"
-            || cmd.actor == "actor_user";
+            || cmd.actor == "actor_user"
+            || cmd.actor.starts_with("persona:")
+            || cmd.actor.starts_with("automation:")
+            || cmd.actor.starts_with("scheduler:");
 
-        if is_chat_turn && actual_mode == "model" && run.status == RunStatus::Active {
+        if completes_on_turn_exit && actual_mode == "model" && run.status == RunStatus::Active {
             run.transition(RunStatus::Completed)?;
             wrun.transition(RunStatus::Completed)?;
             run.metadata["completion_reason"] = serde_json::json!("model_turn_completed");
@@ -235,7 +258,7 @@ impl TaskRuntime {
             }
         }
 
-        if is_chat_turn && actual_mode == "native" && run.status == RunStatus::Active {
+        if completes_on_turn_exit && actual_mode == "native" && run.status == RunStatus::Active {
             let native_succeeded = run
                 .metadata
                 .get("native_success")
@@ -286,7 +309,7 @@ impl TaskRuntime {
             if let Some(ref mut l) = lease {
                 let _ = l.release();
             }
-            self.dispatcher.release_claim(&claim_id).await?;
+            let _ = self.dispatcher.release_claim(&claim_id).await;
         }
 
         let handle = RunHandle {
@@ -299,7 +322,9 @@ impl TaskRuntime {
         };
 
         if let Some(store) = &self.run_store {
-            store.save_run(&mut run).await?;
+            if let Err(err) = store.save_run(&mut run).await {
+                eprintln!("[Runtime] Failed saving terminal run {}: {err}", run.id);
+            }
         }
 
         // 5. Evict terminal executions from active maps if durably persisted, otherwise retain
@@ -317,8 +342,9 @@ impl TaskRuntime {
                 .insert(wrun.id.clone(), wrun);
         }
         if background {
-            self.persist_live_journal(&cmd, &mut run, handle.output.as_deref().unwrap_or(""))
-                .await?;
+            let _ = self
+                .persist_live_journal(&cmd, &mut run, handle.output.as_deref().unwrap_or(""))
+                .await;
         }
         let result_err = if handle.status == RunStatus::Suspended {
             run.metadata
@@ -360,6 +386,25 @@ impl TaskRuntime {
                 run_started_ms,
                 Some(done_ms),
             );
+            if let Some(ref hook) = self.completion_hook {
+                let summary = handle
+                    .output
+                    .clone()
+                    .or_else(|| result_err.clone())
+                    .unwrap_or_default();
+                hook.on_run_finished(custos_contracts::RunCompletionOutcome {
+                    run_id: handle.run_id.clone(),
+                    task_id: handle.task_id.clone(),
+                    actor: cmd.actor.clone(),
+                    status: handle.status,
+                    succeeded: handle.status == RunStatus::Completed,
+                    summary,
+                    persona_id: cmd.persona_id.clone(),
+                    room_id: cmd.room_id.clone(),
+                    root_request_id: cmd.root_request_id.clone(),
+                })
+                .await;
+            }
         }
         Ok(handle)
     }

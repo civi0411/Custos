@@ -60,6 +60,7 @@ impl StepExecutor for TaskRuntimeStepExecutor {
             "task_id": handle.task_id,
             "action_type": action_type,
             "status": format!("{:?}", handle.status),
+            "output": handle.output,
         }))
     }
 }

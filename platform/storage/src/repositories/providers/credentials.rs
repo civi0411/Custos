@@ -253,7 +253,7 @@ impl ProviderRepository {
             .map_err(error)?;
             if op.remove_provider {
                 tx.execute(
-                    "DELETE FROM provider_model_catalog WHERE provider_id=?1",
+                    "DELETE FROM provider_model_catalog WHERE provider_id=?1 OR provider_id LIKE ('verified-probe:' || ?1 || ':%')",
                     params![op.metadata.provider_id],
                 )
                 .map_err(error)?;

@@ -149,6 +149,26 @@ impl ExperimentAttemptRepository {
         Ok(attempts)
     }
 
+    /// Lists persisted experiment attempts ordered chronologically.
+    pub fn list_all_attempts(&self) -> Result<Vec<ExecutionAttempt>, DomainError> {
+        let conn = self.conn.lock().map_err(|_| {
+            DomainError::InvariantViolation("experiment_attempt mutex poisoned".into())
+        })?;
+        let mut stmt = conn
+            .prepare(
+                "SELECT attempt_json FROM experiment_attempts ORDER BY created_at ASC, id ASC",
+            )
+            .map_err(|e| DomainError::Validation(e.to_string()))?;
+        let rows = stmt
+            .query_map([], |row| row.get::<_, String>(0))
+            .map_err(|e| DomainError::Validation(e.to_string()))?;
+        rows.map(|row| {
+            let json = row.map_err(|e| DomainError::Validation(e.to_string()))?;
+            serde_json::from_str(&json).map_err(|e| DomainError::Validation(e.to_string()))
+        })
+        .collect()
+    }
+
     /// Records an Invocation with strict idempotency key uniqueness
     pub fn record_invocation(&self, invocation: &Invocation) -> Result<(), DomainError> {
         let conn = self.conn.lock().map_err(|_| {
@@ -347,6 +367,21 @@ mod tests {
         let list = repo.list_attempts_for_experiment("exp_1").unwrap();
         assert_eq!(list.len(), 1);
         assert_eq!(list[0].id, attempt.id);
+        assert_eq!(repo.list_all_attempts().unwrap(), vec![attempt]);
+    }
+
+    #[test]
+    fn list_all_attempts_keeps_distinct_experiments() {
+        let repo = in_memory_repo();
+        let first = ExecutionAttempt::new("exp_1", "recipe_1", ComputeBackendKind::Local, None);
+        let second = ExecutionAttempt::new("exp_2", "recipe_2", ComputeBackendKind::Local, None);
+        repo.save_attempt(&first).unwrap();
+        repo.save_attempt(&second).unwrap();
+
+        let attempts = repo.list_all_attempts().unwrap();
+        assert_eq!(attempts.len(), 2);
+        assert!(attempts.iter().any(|item| item.experiment_id == "exp_1"));
+        assert!(attempts.iter().any(|item| item.experiment_id == "exp_2"));
     }
 
     #[test]

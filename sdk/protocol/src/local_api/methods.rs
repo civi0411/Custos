@@ -198,6 +198,7 @@ pub const METHOD_ASSISTANT_DRAFTS_DELETE: &str = "v1.assistant.drafts.delete";
 pub const METHOD_ASSISTANT_OUTBOX_LIST: &str = "v1.assistant.outbox.list";
 pub const METHOD_ASSISTANT_OUTBOX_CREATE: &str = "v1.assistant.outbox.create";
 pub const METHOD_ASSISTANT_OUTBOX_APPROVE: &str = "v1.assistant.outbox.approve";
+pub const METHOD_ASSISTANT_OUTBOX_REJECT: &str = "v1.assistant.outbox.reject";
 pub const METHOD_ASSISTANT_OUTBOX_DISPATCH: &str = "v1.assistant.outbox.dispatch";
 
 pub const METHOD_WORKSPACES_AGENT_STEER: &str = "v1.workspaces.agent_steer";

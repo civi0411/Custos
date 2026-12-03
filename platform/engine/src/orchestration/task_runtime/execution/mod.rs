@@ -14,14 +14,15 @@ impl TaskRuntime {
         background: bool,
     ) -> Result<RunHandle, DomainError> {
         // 3. Negotiate execution mode and record in metadata (Orca mode sequencing parity)
-        let requested_mode = cmd
-            .preferred_mode
-            .as_deref()
-            .unwrap_or(if self.harness.is_some() {
+        let requested_mode = cmd.preferred_mode.as_deref().unwrap_or(
+            if self.harness.is_some()
+                && (cmd.workspace_id.is_some() || cmd.workspace_root.is_some())
+            {
                 "native"
             } else {
                 "model"
-            });
+            },
+        );
 
         let (actual_mode, downgraded, reason) = match requested_mode {
             "native" => {
@@ -141,6 +142,18 @@ impl TaskRuntime {
         }
         if let Some(ref root) = cmd.workspace_root {
             run.metadata["workspace_root"] = serde_json::json!(root);
+        }
+        if let Some(ref persona_id) = cmd.persona_id {
+            run.metadata["persona_id"] = serde_json::json!(persona_id);
+        }
+        if let Some(ref room_id) = cmd.room_id {
+            run.metadata["room_id"] = serde_json::json!(room_id);
+        }
+        if let Some(ref root_req) = cmd.root_request_id {
+            run.metadata["root_request_id"] = serde_json::json!(root_req);
+        }
+        if let Some(seq) = cmd.room_seq {
+            run.metadata["room_seq"] = serde_json::json!(seq);
         }
         let host_name = std::env::var("HOSTNAME").unwrap_or_else(|_| "localhost".to_string());
         run.metadata["host"] = serde_json::json!(host_name);

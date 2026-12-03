@@ -98,7 +98,7 @@ impl ProviderRepository {
         for id in eligible {
             let available: bool = tx
                 .query_row(
-                    "SELECT EXISTS(SELECT 1 FROM providers_config p WHERE p.id=?1 AND (p.service_type=?2 OR (p.service_type IN ('antigravity','gemini') AND ?2 IN ('antigravity','gemini'))) AND p.status IN ('active','configured','primary','standby') AND (?2='local' OR EXISTS(SELECT 1 FROM provider_credentials c WHERE c.provider_id=p.id AND c.state='active')))",
+                    "SELECT EXISTS(SELECT 1 FROM providers_config p WHERE p.id=?1 AND (p.service_type=?2 OR (p.service_type IN ('antigravity','gemini') AND ?2 IN ('antigravity','gemini'))) AND p.status IN ('active','configured','primary','standby') AND (?2 IN ('local','ollama','lmstudio','custom') OR EXISTS(SELECT 1 FROM provider_credentials c WHERE c.provider_id=p.id AND c.state='active')))",
                     params![id, service],
                     |r| r.get(0),
                 )

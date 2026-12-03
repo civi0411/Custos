@@ -37,6 +37,12 @@ pub struct StartRunCommand {
     pub isolated_worktree: bool,
     #[serde(default)]
     pub persona_id: Option<String>,
+    #[serde(default)]
+    pub room_id: Option<String>,
+    #[serde(default)]
+    pub root_request_id: Option<String>,
+    #[serde(default)]
+    pub room_seq: Option<i64>,
 }
 
 impl StartRunCommand {
@@ -59,6 +65,9 @@ impl StartRunCommand {
             workspace_lease_id: None,
             isolated_worktree: false,
             persona_id: None,
+            room_id: None,
+            root_request_id: None,
+            room_seq: None,
         }
     }
 
@@ -109,6 +118,16 @@ impl StartRunCommand {
 
     pub fn with_model(mut self, model: impl Into<String>) -> Self {
         self.model = Some(model.into());
+        self
+    }
+
+    pub fn with_room_id(mut self, room_id: impl Into<String>) -> Self {
+        self.room_id = Some(room_id.into());
+        self
+    }
+
+    pub fn with_root_request_id(mut self, root_request_id: impl Into<String>) -> Self {
+        self.root_request_id = Some(root_request_id.into());
         self
     }
 }

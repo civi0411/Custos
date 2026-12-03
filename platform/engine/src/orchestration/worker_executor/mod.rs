@@ -209,7 +209,7 @@ impl StepExecutor for WorkerExecutor {
                                 status: OutboxStatus::Pending,
                                 created_at: chrono::Utc::now(),
                                 receipt: None,
-                                recipient: None,
+                                recipient: Some(format!("sandbox://{}", action.name)),
                                 payload_json: Some(action.parameters.to_string()),
                                 error_message: Some(reason.clone()),
                             };

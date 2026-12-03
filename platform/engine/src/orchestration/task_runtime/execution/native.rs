@@ -203,7 +203,7 @@ impl TaskRuntime {
                                     status: OutboxStatus::Pending,
                                     created_at: Utc::now(),
                                     receipt: None,
-                                    recipient: None,
+                                    recipient: Some(format!("sandbox://{}", intent.name)),
                                     payload_json: Some(intent.parameters.to_string()),
                                     error_message: Some(reason.clone()),
                                 };

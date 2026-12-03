@@ -166,6 +166,40 @@ impl PersonaRepository {
             .map_err(|e| DomainError::Validation(e.to_string()))?;
         Ok(stopped_seq)
     }
+
+    /// Atomically advances and returns `last_seq` for a room dispatch turn.
+    pub fn next_room_sequence_sync(&self, room_id: &str) -> Result<i64, DomainError> {
+        let conn = self.db.lock()?;
+        let now = chrono::Utc::now().to_rfc3339();
+        conn.execute(
+            "INSERT INTO persona_room_guards (room_id, stopped_through_seq, last_seq, updated_at)
+             VALUES (?1, 0, 1, ?2)
+             ON CONFLICT(room_id) DO UPDATE SET
+               last_seq = persona_room_guards.last_seq + 1,
+               updated_at = excluded.updated_at",
+            params![room_id, &now],
+        )
+        .map_err(|e| DomainError::Validation(format!("Failed to advance room sequence: {e}")))?;
+        conn.query_row(
+            "SELECT last_seq FROM persona_room_guards WHERE room_id = ?1",
+            params![room_id],
+            |row| row.get(0),
+        )
+        .map_err(|e| DomainError::Validation(e.to_string()))
+    }
+
+    pub fn get_stopped_sequence_sync(&self, room_id: &str) -> Result<i64, DomainError> {
+        let conn = self.db.reader()?;
+        Ok(conn
+            .query_row(
+                "SELECT stopped_through_seq FROM persona_room_guards WHERE room_id = ?1",
+                params![room_id],
+                |row| row.get::<_, i64>(0),
+            )
+            .optional()
+            .map_err(|e| DomainError::Validation(e.to_string()))?
+            .unwrap_or(0))
+    }
 }
 
 fn decode_room_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<Result<PersonaRoom, DomainError>> {

@@ -154,6 +154,26 @@ pub trait WorkflowPort: Send + Sync {
     }
 }
 
+/// Terminal outcome emitted by `TaskRuntime` once a run completes, fails, or is cancelled.
+#[derive(Debug, Clone)]
+pub struct RunCompletionOutcome {
+    pub run_id: String,
+    pub task_id: String,
+    pub actor: String,
+    pub status: crate::task::run::RunStatus,
+    pub succeeded: bool,
+    pub summary: String,
+    pub persona_id: Option<String>,
+    pub room_id: Option<String>,
+    pub root_request_id: Option<String>,
+}
+
+/// Port for observing terminal run outcomes (e.g., Persona 2-way replies, automation status settlement).
+#[async_trait]
+pub trait RunCompletionHook: Send + Sync {
+    async fn on_run_finished(&self, outcome: RunCompletionOutcome);
+}
+
 /// Orchestration Intelligence (OI) Planner Port
 #[async_trait]
 pub trait OiPlannerPort: Send + Sync {

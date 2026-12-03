@@ -5,11 +5,23 @@
 use std::collections::HashMap;
 use std::sync::{Arc, RwLock};
 
+use custos_contracts::authority::GrantPersistencePort;
 use custos_contracts::{Action, Grant, RiskLevel};
 
-#[derive(Debug, Default, Clone)]
+#[derive(Default, Clone)]
 pub struct GrantStore {
     grants: Arc<RwLock<HashMap<String, Grant>>>,
+    persistence: Option<Arc<dyn GrantPersistencePort>>,
+}
+
+impl std::fmt::Debug for GrantStore {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let count = self.grants.read().map(|g| g.len()).unwrap_or(0);
+        f.debug_struct("GrantStore")
+            .field("cached_count", &count)
+            .field("persistent", &self.persistence.is_some())
+            .finish()
+    }
 }
 
 impl GrantStore {
@@ -17,7 +29,32 @@ impl GrantStore {
         Self::default()
     }
 
+    pub fn with_persistence(persistence: Arc<dyn GrantPersistencePort>) -> Self {
+        let mut initial = HashMap::new();
+        match persistence.list_grants(None) {
+            Ok(list) => {
+                for g in list {
+                    if g.is_valid() {
+                        initial.insert(g.id.clone(), g);
+                    }
+                }
+            }
+            Err(err) => {
+                tracing::warn!(error = %err, "Failed to hydrate grants from persistent store");
+            }
+        }
+        Self {
+            grants: Arc::new(RwLock::new(initial)),
+            persistence: Some(persistence),
+        }
+    }
+
     pub fn insert(&self, grant: Grant) {
+        if let Some(ref p) = self.persistence {
+            if let Err(err) = p.save_grant(&grant) {
+                tracing::warn!(grant_id = %grant.id, error = %err, "Failed to persist grant to SQLite");
+            }
+        }
         let mut guard = self.grants.write().unwrap_or_else(|e| e.into_inner());
         guard.insert(grant.id.clone(), grant);
     }
@@ -25,6 +62,35 @@ impl GrantStore {
     pub fn get(&self, id: &str) -> Option<Grant> {
         let guard = self.grants.read().unwrap_or_else(|e| e.into_inner());
         guard.get(id).cloned()
+    }
+
+    pub fn list(&self, task_id: Option<&str>) -> Vec<Grant> {
+        if let Some(ref p) = self.persistence {
+            if let Ok(list) = p.list_grants(task_id) {
+                return list.into_iter().filter(|g| g.is_valid()).collect();
+            }
+        }
+        let guard = self.grants.read().unwrap_or_else(|e| e.into_inner());
+        guard
+            .values()
+            .filter(|g| g.is_valid() && task_id.is_none_or(|tid| g.task_id == tid))
+            .cloned()
+            .collect()
+    }
+
+    pub fn revoke(&self, id: &str) -> bool {
+        let removed_mem = self
+            .grants
+            .write()
+            .unwrap_or_else(|e| e.into_inner())
+            .remove(id)
+            .is_some();
+        let removed_db = self
+            .persistence
+            .as_ref()
+            .and_then(|p| p.revoke_grant(id).ok())
+            .unwrap_or(false);
+        removed_mem || removed_db
     }
 
     /// Capability discovery only; authorization must use `find_grant_for_action`.
