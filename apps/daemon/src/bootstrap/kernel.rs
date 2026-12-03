@@ -36,7 +36,18 @@ pub fn init_kernel_services(store: Arc<SqliteTaskStore>, workspace_root: &Path) 
     supervision.ensure_started();
 
     let source_acq = Arc::new(SourceFetchAdapter::with_base_dir(workspace_root));
-    let kernel = Arc::new(TrustedKernel::with_source_acquisition(store, source_acq));
+    let grants = custos_engine::authority::GrantStore::with_persistence(Arc::new(
+        store.authority().clone(),
+    ));
+    let authority = custos_engine::authority::AuthorityEngine::with_grants(
+        Arc::new(custos_engine::authority::DefaultPolicyEvaluator),
+        grants,
+    );
+    let kernel = Arc::new(TrustedKernel::with_parts(
+        custos_engine::TaskService::new(store),
+        authority,
+        custos_engine::evidence::EvidencePipeline::with_source_acquisition(source_acq),
+    ));
     let sandbox = Arc::new(SovereignDeveloperAdapter::new(workspace_root.to_path_buf()));
 
     KernelServices {

@@ -142,6 +142,80 @@ Connection: close\r\n\r\n",
         .or_else(|| token_header.as_deref().map(str::trim))
         .or_else(|| query_token.map(str::trim));
 
+    if method == "POST" && path.starts_with("/v1/webhooks/") {
+        let body_bytes = match read_request_body(
+            &mut stream,
+            &buf[header_end_pos..total_read],
+            content_length,
+            &cors_origin_header,
+        )
+        .await
+        {
+            Ok(Some(bytes)) => bytes,
+            Ok(None) => return Ok(()),
+            Err(e) => return Err(e),
+        };
+        let sig_header = header_str
+            .lines()
+            .find_map(|line| {
+                let (k, v) = line.split_once(':')?;
+                k.trim()
+                    .eq_ignore_ascii_case("x-hub-signature-256")
+                    .then(|| v.trim().to_string())
+            })
+            .unwrap_or_default();
+        let secret = std::env::var("CUSTOS_WEBHOOK_SECRET").unwrap_or_default();
+        let (status, payload) = match crate::http_server::webhooks::WebhookIngressVerifier::verify_github_and_parse(
+            secret.as_bytes(),
+            &body_bytes,
+            &sig_header,
+        ) {
+            Ok(_) => {
+                let job_id = path
+                    .trim_start_matches("/v1/webhooks/")
+                    .split('?')
+                    .next()
+                    .unwrap_or_default()
+                    .to_string();
+                let dispatch_res = api
+                    .handle_request(ApiRequest::new(
+                        custos_contracts::new_id("whook"),
+                        crate::custos_local_api::METHOD_AUTOMATION_JOBS_RUN,
+                        serde_json::json!({ "job_id": job_id }),
+                    ))
+                    .await;
+                if let Some(err) = dispatch_res.error {
+                    let http_status = if err.to_ascii_lowercase().contains("not found") {
+                        "404 Not Found"
+                    } else {
+                        "400 Bad Request"
+                    };
+                    (
+                        http_status,
+                        serde_json::json!({ "accepted": false, "job_id": job_id, "error": err })
+                            .to_string(),
+                    )
+                } else {
+                    (
+                        "202 Accepted",
+                        serde_json::json!({ "accepted": true, "job_id": job_id, "dispatched": dispatch_res.result }).to_string(),
+                    )
+                }
+            }
+            Err(_) => (
+                "401 Unauthorized",
+                serde_json::json!({ "error": "Invalid webhook signature or payload" }).to_string(),
+            ),
+        };
+        let resp = format!(
+            "HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{payload}",
+            payload.len()
+        );
+        stream.write_all(resp.as_bytes()).await?;
+        stream.flush().await?;
+        return Ok(());
+    }
+
     let paired_mobile_valid = provided_token.is_some_and(|tok| {
         api.validate_mobile_device_token(tok)
     });
@@ -331,51 +405,6 @@ Content-Length: {}\r\n\
         return Ok(());
     }
 
-    // Handle POST /v1/webhooks/:job_id (HMAC-SHA256 verified via custos-cloud)
-    if method == "POST" && path.starts_with("/v1/webhooks/") {
-        let body_bytes = match read_request_body(
-            &mut stream,
-            &buf[header_end_pos..total_read],
-            content_length,
-            &cors_origin_header,
-        )
-        .await
-        {
-            Ok(Some(bytes)) => bytes,
-            Ok(None) => return Ok(()),
-            Err(e) => return Err(e),
-        };
-        let sig_header = header_str
-            .lines()
-            .find_map(|line| {
-                let (k, v) = line.split_once(':')?;
-                k.trim().eq_ignore_ascii_case("x-hub-signature-256").then(|| v.trim().to_string())
-            })
-            .unwrap_or_default();
-        let secret = std::env::var("CUSTOS_WEBHOOK_SECRET").unwrap_or_default();
-        let (status, payload) = match crate::http_server::webhooks::WebhookIngressVerifier::verify_github_and_parse(
-            secret.as_bytes(),
-            &body_bytes,
-            &sig_header,
-        ) {
-            Ok(_) => (
-                "202 Accepted",
-                serde_json::json!({ "accepted": true, "job_id": path.trim_start_matches("/v1/webhooks/") }).to_string(),
-            ),
-            Err(_) => (
-                "401 Unauthorized",
-                serde_json::json!({ "error": "Invalid webhook signature or payload" }).to_string(),
-            ),
-        };
-        let resp = format!(
-            "HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{payload}",
-            payload.len()
-        );
-        stream.write_all(resp.as_bytes()).await?;
-        stream.flush().await?;
-        return Ok(());
-    }
-
     // Handle POST /v1/otlp/traces and POST /v1/otlp/logs (Loopback + IPC token protected)
     if method == "POST" && (path == "/v1/otlp/traces" || path == "/v1/otlp/logs") {
         let body_bytes = match read_request_body(
@@ -434,7 +463,11 @@ Content-Length: {}\r\n\
             Err(e) => return Err(e),
         };
 
-        let scope = super::caller_scope::CallerScope::from_header(caller_scope_header.as_deref());
+        let scope = if paired_mobile_valid {
+            super::caller_scope::CallerScope::Mobile
+        } else {
+            super::caller_scope::CallerScope::from_header(caller_scope_header.as_deref())
+        };
         let body_str = String::from_utf8_lossy(&body_bytes);
         let api_response = match serde_json::from_str::<ApiRequest>(&body_str) {
             Ok(req) if !super::caller_scope::CallerScopePolicy::allows(scope, &req.method) => {
@@ -443,7 +476,14 @@ Content-Length: {}\r\n\
                     format!("Forbidden: caller scope does not permit '{}'", req.method),
                 )
             }
-            Ok(req) => api.handle_request(req).await,
+            Ok(req) => {
+                let sanitized = super::caller_scope::CallerScopePolicy::sanitize_scoped_request(
+                    req,
+                    scope,
+                    paired_mobile_valid,
+                );
+                api.handle_request(sanitized).await
+            }
             Err(err) => crate::custos_local_api::ApiResponse::error(
                 "",
                 format!("Invalid request JSON: {err}"),

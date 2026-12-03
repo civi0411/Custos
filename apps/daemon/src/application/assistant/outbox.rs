@@ -110,10 +110,6 @@ pub async fn handle_create(dispatcher: &LocalApiDispatcher, req: ApiRequest) -> 
         None => return ApiResponse::error(req.id, "Outbox storage is not configured"),
     };
 
-    let task_id = match req.params.get("task_id").and_then(|v| v.as_str()) {
-        Some(id) if !id.trim().is_empty() => id.to_string(),
-        _ => return ApiResponse::error(req.id, "Missing task_id parameter"),
-    };
     let action_type = match req
         .params
         .get("action_type")
@@ -122,6 +118,18 @@ pub async fn handle_create(dispatcher: &LocalApiDispatcher, req: ApiRequest) -> 
     {
         Some(at) if !at.trim().is_empty() => at.to_string(),
         _ => "dispatch_message".to_string(),
+    };
+    let task_id = match req.params.get("task_id").and_then(|v| v.as_str()) {
+        Some(id) if !id.trim().is_empty() => id.to_string(),
+        _ => match dispatcher
+            .kernel
+            .task_service
+            .create_task(format!("Outbox: {action_type}"))
+            .await
+        {
+            Ok(task) => task.id,
+            Err(e) => return ApiResponse::error(req.id, format!("Failed to allocate task for outbox entry: {e}")),
+        },
     };
     let recipient = req
         .params
@@ -234,6 +242,12 @@ pub async fn handle_approve(dispatcher: &LocalApiDispatcher, req: ApiRequest) ->
             if let Err(error) = outbox.mark_approved(entry_id).await {
                 return ApiResponse::error(req.id, format!("Outbox approval failed: {error}"));
             }
+            let _ = dispatcher.kernel.event_bus.send(
+                crate::api::contexts::DaemonBroadcastEvent::OutboxUpdated {
+                    id: entry.id.clone(),
+                    status: "approved".into(),
+                },
+            );
             ApiResponse::success(
                 req.id,
                 serde_json::json!({
@@ -242,6 +256,55 @@ pub async fn handle_approve(dispatcher: &LocalApiDispatcher, req: ApiRequest) ->
                     "status": "approved",
                     "action_id": entry.action_id,
                     "payload_digest": entry.argument_digest,
+                }),
+            )
+        }
+        Ok(None) => ApiResponse::error(req.id, format!("Outbox entry '{entry_id}' not found")),
+        Err(e) => ApiResponse::error(req.id, format!("Failed to read outbox entry: {e}")),
+    }
+}
+
+pub async fn handle_reject(dispatcher: &LocalApiDispatcher, req: ApiRequest) -> ApiResponse {
+    let outbox = match dispatcher.outbox_repo() {
+        Some(repo) => repo,
+        None => return ApiResponse::error(req.id, "Outbox storage is not configured"),
+    };
+
+    let entry_id = match req
+        .params
+        .get("id")
+        .or_else(|| req.params.get("outbox_id"))
+        .and_then(|v| v.as_str())
+    {
+        Some(id) if !id.trim().is_empty() => id,
+        _ => return ApiResponse::error(req.id, "Missing outbox id parameter"),
+    };
+
+    let reason = req
+        .params
+        .get("reason")
+        .and_then(|v| v.as_str())
+        .filter(|s| !s.trim().is_empty())
+        .unwrap_or("Rejected by user");
+
+    match outbox.get(entry_id).await {
+        Ok(Some(entry)) => {
+            if let Err(error) = outbox.mark_failed(entry_id, reason).await {
+                return ApiResponse::error(req.id, format!("Outbox rejection failed: {error}"));
+            }
+            let _ = dispatcher.kernel.event_bus.send(
+                crate::api::contexts::DaemonBroadcastEvent::OutboxUpdated {
+                    id: entry.id.clone(),
+                    status: "failed".into(),
+                },
+            );
+            ApiResponse::success(
+                req.id,
+                serde_json::json!({
+                    "id": entry.id,
+                    "task_id": entry.task_id,
+                    "status": "rejected",
+                    "action_id": entry.action_id,
                 }),
             )
         }
@@ -436,8 +499,12 @@ pub async fn handle_dispatch(dispatcher: &LocalApiDispatcher, req: ApiRequest) -
             }
             Err(e) => Err(format!("A2A dispatch failed: {e}")),
         }
+    } else if recipient.starts_with("sandbox://") {
+        let tool_name = recipient.trim_start_matches("sandbox://").trim_matches('/');
+        super::outbox_dispatch::dispatch_sandbox_recipient(dispatcher, &entry, tool_name, payload_str)
+            .await
     } else {
-        let err = format!("Unsupported outbox recipient protocol '{recipient}'. Fail-closed: mediated dispatch only supports mcp://, a2a://, and http(s):// destinations");
+        let err = format!("Unsupported outbox recipient protocol '{recipient}'. Fail-closed: mediated dispatch only supports mcp://, a2a://, sandbox://, and http(s):// destinations");
         let _ = outbox.mark_failed(entry_id, &err).await;
         return ApiResponse::error(req.id, err);
     };
@@ -465,6 +532,12 @@ pub async fn handle_dispatch(dispatcher: &LocalApiDispatcher, req: ApiRequest) -
                     format!("Failed to record receipt in outbox: {e}"),
                 );
             }
+            let _ = dispatcher.kernel.event_bus.send(
+                crate::api::contexts::DaemonBroadcastEvent::OutboxUpdated {
+                    id: entry_id.to_string(),
+                    status: "receipted".into(),
+                },
+            );
 
             ApiResponse::success(
                 req.id,
@@ -477,6 +550,12 @@ pub async fn handle_dispatch(dispatcher: &LocalApiDispatcher, req: ApiRequest) -
         }
         Err(err_msg) => {
             let _ = outbox.mark_failed(entry_id, &err_msg).await;
+            let _ = dispatcher.kernel.event_bus.send(
+                crate::api::contexts::DaemonBroadcastEvent::OutboxUpdated {
+                    id: entry_id.to_string(),
+                    status: "failed".into(),
+                },
+            );
             ApiResponse::error(
                 req.id,
                 format!("Outbox dispatch execution failed: {err_msg}"),

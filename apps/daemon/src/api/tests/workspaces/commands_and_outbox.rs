@@ -152,6 +152,21 @@ async fn test_compute_targets_and_experiment_lifecycle() {
     let submit_res = submit_resp.result.unwrap();
     let attempt_id = submit_res["attempt"]["id"].as_str().unwrap().to_string();
 
+    // The mobile Guard list reads the durable projection and must include real attempts.
+    let list_resp = dispatcher
+        .handle_request(ApiRequest {
+            id: "list_attempts_1".into(),
+            method: "v1.experiment.list".into(),
+            params: serde_json::json!({}),
+        })
+        .await;
+    assert!(list_resp.is_success(), "{:?}", list_resp.error);
+    assert!(list_resp.result.unwrap()["attempts"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|attempt| attempt["id"] == attempt_id));
+
     // 4. Observe attempt
     let observe_resp = dispatcher
         .handle_request(ApiRequest {

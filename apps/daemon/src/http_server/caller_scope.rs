@@ -50,6 +50,8 @@ impl CallerScopePolicy {
                     "v1.experiment.observe",
                     "v1.experiment.list",
                     "v1.memory.proposals.",
+                    "v1.memory.facts.",
+                    "v1.authority.grants.",
                     "v1.hooks.permission.",
                     "v1.terminal.",
                     "v1.personas.",
@@ -85,6 +87,41 @@ impl CallerScopePolicy {
                     .any(|prefix| method == *prefix || method.starts_with(prefix))
             }
         }
+    }
+
+    /// Stamps server-verified caller identity onto persona ask/room RPCs for non-owner callers,
+    /// overriding any client-supplied `caller_scope` or `is_paired_owner` fields.
+    pub fn sanitize_scoped_request(
+        mut req: crate::custos_local_api::ApiRequest,
+        scope: CallerScope,
+        paired_mobile_valid: bool,
+    ) -> crate::custos_local_api::ApiRequest {
+        if scope == CallerScope::Owner {
+            return req;
+        }
+        if req.method == crate::custos_local_api::METHOD_PERSONAS_ASK
+            || req.method == crate::custos_local_api::METHOD_PERSONAS_ROOMS_POST_MESSAGE
+        {
+            if let Some(obj) = req.params.as_object_mut() {
+                let scope_label = match scope {
+                    CallerScope::Mobile => {
+                        if paired_mobile_valid {
+                            "paired_mobile"
+                        } else {
+                            "mobile"
+                        }
+                    }
+                    CallerScope::RuntimePaired { .. } => "runtime_paired",
+                    CallerScope::Owner => "owner_desktop",
+                };
+                obj.insert("caller_scope".into(), serde_json::json!(scope_label));
+                obj.insert(
+                    "is_paired_owner".into(),
+                    serde_json::json!(paired_mobile_valid && scope == CallerScope::Mobile),
+                );
+            }
+        }
+        req
     }
 }
 

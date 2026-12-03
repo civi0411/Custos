@@ -412,7 +412,7 @@ impl LocalApiDispatcher {
                     CapabilityGroup::Personal,
                     "Inspect recorded external action items, failures, uncertainties and receipts.",
                     Some("outbox"),
-                    vec!["list", "create", "approve", "dispatch"],
+                    vec!["list", "create", "approve", "reject", "dispatch"],
                 )
             } else {
                 CapabilityDescriptor::unavailable(

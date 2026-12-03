@@ -403,7 +403,21 @@ impl ProviderCredentials {
     ) -> Result<(), DomainError> {
         let _guard = self.lock(&token.provider_id).await;
         self.recover_locked(&token.provider_id).await?;
-        self.save_locked(token, config, None).await
+        self.save_locked(token, config, None).await?;
+        if let Some(cfg) = config {
+            if !cfg.name.trim().is_empty() && !cfg.name.ends_with("(OAuth)") {
+                if let Ok(existing) = self.repo.list_providers() {
+                    for dup in existing.into_iter().filter(|p| {
+                        p.id != cfg.id
+                            && p.service_type == cfg.service_type
+                            && p.name.eq_ignore_ascii_case(&cfg.name)
+                    }) {
+                        let _ = self.repo.delete_provider(&dup.id);
+                    }
+                }
+            }
+        }
+        Ok(())
     }
     pub async fn save_refreshed(
         self: &Arc<Self>,
@@ -479,8 +493,12 @@ impl ProviderCredentials {
     pub async fn list_oauth_tokens(self: &Arc<Self>) -> Result<Vec<OAuthTokenRecord>, DomainError> {
         let mut tokens = Vec::new();
         for account in self.repo.credential_accounts()? {
-            if let Some(token) = self.get_oauth_token(&account).await? {
-                tokens.push(token);
+            match self.get_oauth_token(&account).await {
+                Ok(Some(token)) => tokens.push(token),
+                Ok(None) => {}
+                Err(error) => {
+                    tracing::warn!(provider_id = %account, %error, "Skipping unreadable OAuth token");
+                }
             }
         }
         Ok(tokens)

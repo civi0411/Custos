@@ -3,6 +3,61 @@
 use crate::api::*;
 
 impl LocalApiDispatcher {
+    async fn sync_headless_job_schedule(&self, job: &HeadlessAutomationJob) {
+        let sched_id = custos_engine::orchestration::scheduler::ScheduledJobId::new(&job.id);
+        if job.status == HeadlessJobStatus::Cancelled {
+            let _ = self.kernel.scheduler.cancel(&sched_id).await;
+            return;
+        }
+        match job.trigger {
+            custos_contracts::HeadlessTrigger::Cron { ref schedule } => {
+                let first_run = custos_engine::orchestration::scheduler::next_cron_run(
+                    schedule,
+                    chrono::Utc::now(),
+                );
+                self.kernel
+                    .scheduler
+                    .upsert_job(
+                        sched_id,
+                        job.name.clone(),
+                        custos_engine::orchestration::scheduler::JobRecurrence::Cron {
+                            expression: schedule.clone(),
+                        },
+                        first_run,
+                        serde_json::json!({
+                            "headless_job_id": job.id,
+                            "prompt": job.spec.command_or_script,
+                            "workspace_id": job.spec.workspace_id,
+                            "target_type": job.spec.target_type,
+                        }),
+                    )
+                    .await;
+            }
+            custos_contracts::HeadlessTrigger::Interval { interval_secs } => {
+                let secs = interval_secs.max(10);
+                let first_run = chrono::Utc::now() + chrono::Duration::seconds(secs as i64);
+                self.kernel
+                    .scheduler
+                    .upsert_job(
+                        sched_id,
+                        job.name.clone(),
+                        custos_engine::orchestration::scheduler::JobRecurrence::Interval {
+                            seconds: secs,
+                        },
+                        first_run,
+                        serde_json::json!({
+                            "headless_job_id": job.id,
+                            "prompt": job.spec.command_or_script,
+                            "workspace_id": job.spec.workspace_id,
+                            "target_type": job.spec.target_type,
+                        }),
+                    )
+                    .await;
+            }
+            _ => {}
+        }
+    }
+
     pub(crate) async fn handle_integrations_automation(&self, req: ApiRequest) -> ApiResponse {
         match req.method.as_str() {
             METHOD_AUTOMATION_JOBS_LIST => {
@@ -59,10 +114,13 @@ impl LocalApiDispatcher {
                     Err(e) => return ApiResponse::error(req.id, e.to_string()),
                 };
                 match fleet.save_headless_job(&job) {
-                    Ok(()) => match serde_json::to_value(&job) {
-                        Ok(val) => ApiResponse::success(req.id, val),
-                        Err(e) => ApiResponse::error(req.id, e.to_string()),
-                    },
+                    Ok(()) => {
+                        self.sync_headless_job_schedule(&job).await;
+                        match serde_json::to_value(&job) {
+                            Ok(val) => ApiResponse::success(req.id, val),
+                            Err(e) => ApiResponse::error(req.id, e.to_string()),
+                        }
+                    }
                     Err(e) => ApiResponse::error(req.id, e.to_string()),
                 }
             }
@@ -103,23 +161,73 @@ impl LocalApiDispatcher {
                     return ApiResponse::error(req.id, e.to_string());
                 }
 
-                let mut run_id: Option<String> = None;
-                if let Some(ref workflow) = self.kernel.workflow {
+                let mut prompt = job.spec.command_or_script.clone();
+                let target_persona_id = job
+                    .spec
+                    .target_type
+                    .strip_prefix("persona:")
+                    .map(str::trim)
+                    .filter(|p| !p.is_empty())
+                    .map(str::to_string);
+                let run_id = if let Some(ref workflow) = self.kernel.workflow {
+                    if let (Some(pid), Some(store)) =
+                        (target_persona_id.as_deref(), self.kernel.sqlite_store.as_ref())
+                    {
+                        if let Ok(Some(profile)) = custos_contracts::PersonaRegistryPort::get_persona(
+                            store.personas(),
+                            pid,
+                        )
+                        .await
+                        {
+                            let recalled = custos_contracts::MemoryPort::recall_context(
+                                store.memory(),
+                                &custos_contracts::RecallQuery {
+                                    text: prompt.clone(),
+                                    limit: 5,
+                                    token_budget: Some(1024),
+                                },
+                                &custos_contracts::MemoryScope {
+                                    persona_scope: Some(profile.memory_scope.0.clone()),
+                                    ..Default::default()
+                                },
+                            )
+                            .await
+                            .unwrap_or_default();
+                            let memory_lines: Vec<String> =
+                                recalled.into_iter().map(|m| m.content).collect();
+                            prompt = custos_engine::orchestration::oi::PersonaContextAssembler::assemble(
+                                &profile,
+                                &memory_lines,
+                                &[],
+                                &prompt,
+                                true,
+                            )
+                            .prompt;
+                        }
+                    }
                     let mut cmd = custos_contracts::StartRunCommand::new(
                         task.id.clone(),
                         format!("automation:{}", job.id),
                     )
-                    .with_prompt(job.spec.command_or_script.clone());
+                    .with_prompt(prompt);
+                    cmd.persona_id = target_persona_id;
                     if let Some(ref ws_id) = job.spec.workspace_id {
                         cmd = cmd.with_workspace_id(ws_id.clone());
                     }
                     match workflow.start_run_background(cmd).await {
-                        Ok(handle) => run_id = Some(handle.run_id),
+                        Ok(handle) => Some(handle.run_id),
                         Err(e) => {
-                            tracing::warn!(job_id = %job.id, error = %e, "Failed to start automation background run");
+                            let msg = format!("Failed to start automation background run: {e}");
+                            job.status = HeadlessJobStatus::Failed;
+                            job.completed_at = Some(chrono::Utc::now().timestamp_millis());
+                            job.output_log = msg.clone();
+                            let _ = fleet.save_headless_job(&job);
+                            return ApiResponse::error(req.id, msg);
                         }
                     }
-                }
+                } else {
+                    None
+                };
 
                 let _ = self.kernel.event_bus.send(
                     crate::api::contexts::DaemonBroadcastEvent::AutomationJobDispatched {
@@ -178,10 +286,13 @@ impl LocalApiDispatcher {
                     HeadlessJobStatus::Cancelled
                 };
                 match fleet.save_headless_job(&job) {
-                    Ok(()) => match serde_json::to_value(&job) {
-                        Ok(val) => ApiResponse::success(req.id, val),
-                        Err(e) => ApiResponse::error(req.id, e.to_string()),
-                    },
+                    Ok(()) => {
+                        self.sync_headless_job_schedule(&job).await;
+                        match serde_json::to_value(&job) {
+                            Ok(val) => ApiResponse::success(req.id, val),
+                            Err(e) => ApiResponse::error(req.id, e.to_string()),
+                        }
+                    }
                     Err(e) => ApiResponse::error(req.id, e.to_string()),
                 }
             }

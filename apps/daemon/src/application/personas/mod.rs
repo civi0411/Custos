@@ -6,6 +6,12 @@ mod rooms;
 mod tidy_up;
 mod triage;
 
+#[cfg(test)]
+mod tests;
+
+pub(crate) use observer::DaemonRunCompletionHook;
+pub(crate) use tidy_up::NightlyTidyUpService;
+
 use crate::api::contexts::DaemonBroadcastEvent;
 use crate::api::*;
 use crate::custos_local_api::*;
@@ -116,7 +122,9 @@ impl LocalApiDispatcher {
                     None => ApiResponse::error(req.id, format!("Template '{id}' not found")),
                 }
             }
-            METHOD_PERSONAS_ITEMS_LIST | METHOD_PERSONAS_ITEMS_RESOLVE => {
+            METHOD_PERSONAS_ITEMS_LIST
+            | METHOD_PERSONAS_ITEMS_RESOLVE
+            | METHOD_PERSONAS_ITEMS_PENDING_PAYLOAD => {
                 self.handle_persona_triage(req, store).await
             }
             METHOD_PERSONAS_ROOMS_CREATE
@@ -247,7 +255,10 @@ impl LocalApiDispatcher {
                 task_id: Some(task.id.clone()),
                 run_id: None,
                 priority: 100,
-                payload_json: serde_json::json!({ "workbench": workbench.as_str() }),
+                payload_json: serde_json::json!({
+                    "workbench": workbench.as_str(),
+                    "workspace_id": params.workspace_id,
+                }),
                 created_at: now.clone(),
                 updated_at: now,
                 resolved_at: None,
@@ -259,6 +270,7 @@ impl LocalApiDispatcher {
                     revision_id: revision.revision_id.clone(),
                     prompt_snapshot: assembled.prompt.clone(),
                     persona_id: profile.id.clone(),
+                    workspace_id: params.workspace_id.clone(),
                     created_at: item.created_at.clone(),
                 },
             );
@@ -308,8 +320,16 @@ impl LocalApiDispatcher {
                         tracing::warn!(revision_id = %rev.revision_id, error = %err, "PersonaPlanRunner DAG execution failed");
                     }
                 });
-            } else if let Ok(handle) = workflow.start_run_background(cmd).await {
-                run_id = Some(handle.run_id);
+            } else {
+                match workflow.start_run_background(cmd).await {
+                    Ok(handle) => run_id = Some(handle.run_id),
+                    Err(e) => {
+                        return ApiResponse::error(
+                            req.id,
+                            format!("Failed to start persona run: {e}"),
+                        );
+                    }
+                }
             }
         }
 
@@ -328,163 +348,4 @@ impl LocalApiDispatcher {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::http_server::caller_scope::{CallerScope, CallerScopePolicy};
-    use custos_contracts::oi::{ActsForTrustPolicy, MemoryScopeId, WhoCanAskPolicy};
-    use custos_contracts::WorkbenchId;
-    use std::sync::Arc;
-
-    #[tokio::test]
-    async fn persona_rpc_lifecycle_ask_triage_and_rooms() {
-        let store = Arc::new(custos_storage::SqliteTaskStore::new_in_memory().unwrap());
-        let task_service = Arc::new(TaskService::new(store.clone()));
-        let session_manager = Arc::new(SessionManager::new());
-        let bridge_service = Arc::new(BridgeService::new(
-            session_manager.clone(),
-            task_service.clone(),
-        ));
-        let api = LocalApiDispatcher::new(task_service, session_manager, bridge_service)
-            .with_sqlite_store(store.clone());
-
-        assert!(CallerScopePolicy::allows(CallerScope::Mobile, METHOD_PERSONAS_ASK));
-        assert!(CallerScopePolicy::allows(CallerScope::Mobile, METHOD_PERSONAS_ITEMS_RESOLVE));
-
-        let profile = AgentPersonaProfile {
-            id: "coding".into(),
-            name: "Coding".into(),
-            role: "Engineer".into(),
-            default_workbench: WorkbenchId::new(WorkbenchId::CODING),
-            memory_scope: MemoryScopeId::new("persona:coding"),
-            allowed_triggers: WhoCanAskPolicy::OwnerOnly,
-            acts_for: ActsForTrustPolicy {
-                allowed_workbenches: vec![WorkbenchId::new(WorkbenchId::CODING)],
-                allowed_capabilities: vec!["fs_read".into()],
-                max_autonomous_risk: RiskLevel::Low,
-                require_biometric_for_mutations: true,
-                allow_mobile_dispatch: true,
-            },
-            sovereign_instructions: "Follow Ponytail rules.".into(),
-            look_around_job_id: None,
-            max_up_next_items: 5,
-            enabled: true,
-        };
-        let upsert_res = api
-            .dispatch_application(ApiRequest::new(
-                "r1",
-                METHOD_PERSONAS_UPSERT,
-                serde_json::to_value(&profile).unwrap(),
-            ))
-            .await;
-        assert!(upsert_res.error.is_none(), "upsert failed: {:?}", upsert_res.error);
-
-        let ask_res = api
-            .dispatch_application(ApiRequest::new(
-                "r2",
-                METHOD_PERSONAS_ASK,
-                serde_json::json!({
-                    "persona_id": "coding",
-                    "prompt": "Apply risky migration",
-                    "caller_scope": "mobile",
-                    "is_paired_owner": true,
-                    "requested_risk": "high"
-                }),
-            ))
-            .await;
-        assert!(ask_res.error.is_none(), "ask failed: {:?}", ask_res.error);
-        let ask_val = ask_res.result.unwrap();
-        assert_eq!(ask_val["status"], "awaiting_biometric_approval");
-        let item_id = ask_val["item"]["id"].as_str().unwrap().to_string();
-
-        let resolve_res = api
-            .dispatch_application(ApiRequest::new(
-                "r3",
-                METHOD_PERSONAS_ITEMS_RESOLVE,
-                serde_json::json!({ "item_id": item_id, "decision": "accept" }),
-            ))
-            .await;
-        assert!(resolve_res.error.is_none());
-
-        let room_res = api
-            .dispatch_application(ApiRequest::new(
-                "r4",
-                METHOD_PERSONAS_ROOMS_CREATE,
-                serde_json::json!({ "title": "Eng Room", "member_persona_ids": ["coding"] }),
-            ))
-            .await;
-        assert!(room_res.error.is_none());
-        let room_id = room_res.result.unwrap()["room"]["id"]
-            .as_str()
-            .unwrap()
-            .to_string();
-
-        let post_res = api
-            .dispatch_application(ApiRequest::new(
-                "r5",
-                METHOD_PERSONAS_ROOMS_POST_MESSAGE,
-                serde_json::json!({
-                    "room_id": room_id,
-                    "content": "@coding review PR #180"
-                }),
-            ))
-            .await;
-        assert!(post_res.error.is_none(), "post failed: {:?}", post_res.error);
-        assert_eq!(
-            post_res.result.unwrap()["targeted_personas"],
-            serde_json::json!(["coding"])
-        );
-
-        // Verify source_ref memory_proposal single-truth sync
-        let receipt = store
-            .memory()
-            .propose_fact(
-                custos_contracts::FactProposal {
-                    subject: "persona".into(),
-                    predicate: "prefers".into(),
-                    object: "short_diffs".into(),
-                    confidence: 0.5,
-                    evidence_refs: vec![],
-                    persona_scope: Some("persona:coding".into()),
-                },
-                "wrun-sync".into(),
-            )
-            .await
-            .expect("propose_fact");
-        let sync_item = PersonaItem {
-            id: "pitem-sync-1".into(),
-            persona_id: "coding".into(),
-            bucket: PersonaItemBucket::NeedsYou,
-            kind: PersonaItemKind::MemoryProposal,
-            title: "Approve memory fact".into(),
-            summary: "persona prefers short_diffs".into(),
-            ask_questions: Vec::new(),
-            source_ref: Some(custos_contracts::oi::PersonaItemSource {
-                source_kind: "memory_proposal".into(),
-                source_id: receipt.proposal_id.clone(),
-            }),
-            task_id: None,
-            run_id: None,
-            priority: 10,
-            payload_json: serde_json::json!({}),
-            created_at: "2026-11-28T00:00:00Z".into(),
-            updated_at: "2026-11-28T00:00:00Z".into(),
-            resolved_at: None,
-        };
-        store.personas().upsert_item(&sync_item).await.unwrap();
-        let sync_res = api
-            .dispatch_application(ApiRequest::new(
-                "r6",
-                METHOD_PERSONAS_ITEMS_RESOLVE,
-                serde_json::json!({ "item_id": "pitem-sync-1", "decision": "accept" }),
-            ))
-            .await;
-        assert!(sync_res.error.is_none(), "sync resolve failed: {:?}", sync_res.error);
-        let proposals = store
-            .memory()
-            .list_proposals(Some(custos_contracts::ProposalStatus::Accepted), 10)
-            .unwrap();
-        assert!(proposals.iter().any(|p| p.proposal_id == receipt.proposal_id));
-    }
-}
 

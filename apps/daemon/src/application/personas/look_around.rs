@@ -10,8 +10,10 @@ use custos_engine::orchestration::oi::{
 use custos_storage::SqliteTaskStore;
 use tokio::sync::broadcast;
 
+#[allow(dead_code)]
 pub struct PersonaLookAroundService;
 
+#[allow(dead_code)]
 impl PersonaLookAroundService {
     /// Filters suggestions against existing triage items (14d/30d dedup) and
     /// caps `Up Next` items to `profile.max_up_next_items`.
@@ -35,7 +37,29 @@ impl PersonaLookAroundService {
             return Ok(0);
         }
 
-        let dedup = LookAroundDedupFilter::default();
+        let mut dedup = LookAroundDedupFilter::default();
+        for item in &existing {
+            let Some(key) = item
+                .payload_json
+                .get("dedup_key")
+                .and_then(|v| v.as_str())
+                .filter(|k| !k.is_empty())
+            else {
+                continue;
+            };
+            let ts_str = item.resolved_at.as_deref().unwrap_or(&item.updated_at);
+            if let Ok(dt) = chrono::DateTime::parse_from_rfc3339(ts_str) {
+                let ts_ms = dt.timestamp_millis();
+                match item.bucket {
+                    PersonaItemBucket::NeedsYou | PersonaItemBucket::UpNext => {
+                        dedup.accepted_at_epoch_ms.insert(key.to_string(), ts_ms);
+                    }
+                    PersonaItemBucket::Handled => {
+                        dedup.dismissed_at_epoch_ms.insert(key.to_string(), ts_ms);
+                    }
+                }
+            }
+        }
         let now_ms = chrono::Utc::now().timestamp_millis();
         let now_iso = chrono::Utc::now().to_rfc3339();
         let mut added = 0usize;

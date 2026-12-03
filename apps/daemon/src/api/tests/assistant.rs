@@ -75,7 +75,7 @@ async fn outbox_preserves_failure_uncertainty_and_task_scope() {
         .unwrap();
     assert_eq!(
         capability["supported_operations"],
-        serde_json::json!(["list", "create", "approve", "dispatch"])
+        serde_json::json!(["list", "create", "approve", "reject", "dispatch"])
     );
     assert!(!dispatcher
         .handle_request(request(

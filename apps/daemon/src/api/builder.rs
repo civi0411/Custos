@@ -49,6 +49,8 @@ impl LocalApiDispatcher {
             .packages()
             .list_enabled_components()
             .unwrap_or_default();
+        self.kernel.grants =
+            custos_engine::authority::GrantStore::with_persistence(Arc::new(store.authority().clone()));
         self.kernel.sqlite_store = Some(store);
         for component_id in enabled {
             self.activate_workbench_resources(&component_id);
@@ -117,14 +119,8 @@ impl LocalApiDispatcher {
                         })
                         .clone();
                     if self.workbenches.pack_registry.has_pack("quant") {
-                        let outbox_port: Option<
-                            Arc<dyn custos_engine::contracts::storage::OutboxPort>,
-                        > = self.outbox_repo().map(|o| {
-                            Arc::new(o.clone())
-                                as Arc<dyn custos_engine::contracts::storage::OutboxPort>
-                        });
                         self.workbenches.pack_registry.register(Arc::new(
-                            custos_workbench_quant::QuantPack::with_ports(repo, outbox_port),
+                            custos_workbench_quant::QuantPack::with_port(repo),
                         ));
                     }
                 }
@@ -290,6 +286,14 @@ impl LocalApiDispatcher {
 
     pub fn with_workspace(mut self, workspace: Arc<WorkspaceCoordinator>) -> Self {
         self.env.workspace = Some(workspace);
+        self
+    }
+
+    pub fn with_sandbox(
+        mut self,
+        sandbox: Arc<dyn custos_engine::contracts::sandbox::SandboxPort>,
+    ) -> Self {
+        self.env.sandbox = Some(sandbox);
         self
     }
 

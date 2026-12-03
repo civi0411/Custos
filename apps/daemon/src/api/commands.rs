@@ -19,6 +19,13 @@ pub fn classify_method(method: &str) -> MethodKind {
         || m.ends_with(".read")
         || m.ends_with(".tree")
         || m.ends_with(".diff")
+        || m.ends_with(".file")
+        || m.ends_with(".repository")
+        || m.ends_with(".account")
+        || m.ends_with(".github")
+        || m.ends_with(".accounts")
+        || m.ends_with(".observe")
+        || m.ends_with(".evaluate")
         || m.ends_with(".status")
         || m.ends_with(".history")
         || m.ends_with(".inspect_dirty")
@@ -50,6 +57,13 @@ pub fn classify_method(method: &str) -> MethodKind {
         || m.ends_with(".capabilities")
         || m.ends_with(".compute")
         || m.ends_with(".assess")
+        || m.ends_with(".pending")
+        || m.ends_with(".summary")
+        || m.ends_with(".live_run")
+        || m.ends_with(".waterfall")
+        || m.ends_with(".spans")
+        || m.ends_with(".explain")
+        || m.ends_with(".pending_payload")
     {
         MethodKind::Read
     } else {

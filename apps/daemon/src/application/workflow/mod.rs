@@ -333,6 +333,27 @@ impl LocalApiDispatcher {
                     .resolve(&request_id, allow, reason)
                 {
                     Ok(()) => {
+                        if let Some(ref store) = self.kernel.sqlite_store {
+                            let now = chrono::Utc::now().to_rfc3339();
+                            if let Ok(resolved_ids) = store
+                                .personas()
+                                .resolve_linked_items_by_source_sync(
+                                    "hook_permission",
+                                    &request_id,
+                                    &now,
+                                )
+                            {
+                                for (persona_id, item_id) in resolved_ids {
+                                    let _ = self.kernel.event_bus.send(
+                                        crate::api::contexts::DaemonBroadcastEvent::PersonaItemUpdated {
+                                            persona_id,
+                                            item_id,
+                                            bucket: "handled".into(),
+                                        },
+                                    );
+                                }
+                            }
+                        }
                         let _ = self.kernel.event_bus.send(
                             crate::api::contexts::DaemonBroadcastEvent::HookPermissionResolved {
                                 request_id,

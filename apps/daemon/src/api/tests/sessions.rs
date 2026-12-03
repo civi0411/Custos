@@ -7,6 +7,85 @@ use custos_engine::bridge::BridgeService;
 use custos_engine::session::SessionManager;
 use custos_engine::TaskService;
 use std::sync::{Arc, Mutex};
+
+#[tokio::test]
+async fn session_metrics_scope_usage_and_do_not_guess_unknown_costs() {
+    use custos_engine::contracts::storage::RunPort;
+
+    let store = Arc::new(custos_storage::SqliteTaskStore::new_in_memory().unwrap());
+    let service = Arc::new(TaskService::new(store.clone()));
+    let sessions = Arc::new(SessionManager::with_store(store.clone()));
+    let bridge = Arc::new(BridgeService::new(sessions.clone(), service.clone()));
+    let dispatcher =
+        LocalApiDispatcher::new(service, sessions, bridge).with_usage_runs(store.clone());
+    let task = dispatcher
+        .handle_request(ApiRequest::new(
+            "task",
+            "v1.tasks.create",
+            serde_json::json!({"title":"Usage metrics"}),
+        ))
+        .await
+        .result
+        .unwrap();
+
+    let mut measured = custos_contracts::Run::new(task["id"].as_str().unwrap().to_string(), 1);
+    measured.metadata = serde_json::json!({
+        "session_id":"session-a",
+        "actual_mode":"model",
+        "model_id":"gpt-4o",
+        "usage":{"input_tokens":10000,"output_tokens":1000,"total_tokens":11000}
+    });
+    store.save_run(&mut measured).await.unwrap();
+
+    let mut unpriced = custos_contracts::Run::new(task["id"].as_str().unwrap().to_string(), 2);
+    unpriced.metadata = serde_json::json!({
+        "session_id":"session-b",
+        "actual_mode":"model",
+        "model_id":"unlisted-provider/model-x",
+        "usage":{"input_tokens":2000,"output_tokens":500,"total_tokens":2500}
+    });
+    store.save_run(&mut unpriced).await.unwrap();
+
+    let session_a = dispatcher
+        .handle_request(ApiRequest::new(
+            "metrics-a",
+            "v1.sessions.metrics",
+            serde_json::json!({"session_id":"session-a"}),
+        ))
+        .await
+        .result
+        .unwrap();
+    assert_eq!(session_a["total_tokens"], 11000);
+    let pricing = custos_integrations::catalog::lookup_model_pricing("gpt-4o").unwrap();
+    let expected =
+        custos_integrations::catalog::calculate_token_cost(&pricing, 10000, 1000, None, None);
+    assert!((session_a["estimated_cost_usd"].as_f64().unwrap() - expected).abs() < 0.00001);
+
+    let session_b = dispatcher
+        .handle_request(ApiRequest::new(
+            "metrics-b",
+            "v1.sessions.metrics",
+            serde_json::json!({"session_id":"session-b"}),
+        ))
+        .await
+        .result
+        .unwrap();
+    assert_eq!(session_b["total_tokens"], 2500);
+    assert!(session_b["estimated_cost_usd"].is_null());
+
+    let all_sessions = dispatcher
+        .handle_request(ApiRequest::new(
+            "metrics-all",
+            "v1.sessions.metrics",
+            serde_json::json!({}),
+        ))
+        .await
+        .result
+        .unwrap();
+    assert_eq!(all_sessions["total_tokens"], 13500);
+    assert!(all_sessions["estimated_cost_usd"].is_null());
+}
+
 #[tokio::test]
 #[cfg(unix)]
 async fn test_terminal_api_dispatch_lifecycle() {

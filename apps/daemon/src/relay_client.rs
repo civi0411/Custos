@@ -77,7 +77,11 @@ pub async fn connect_and_serve_relay(
                     format!("Forbidden: caller scope does not permit '{}'", req.method),
                 )
             }
-            Ok(req) => api.handle_request(req).await,
+            Ok(req) => {
+                let sanitized =
+                    CallerScopePolicy::sanitize_scoped_request(req, CallerScope::Mobile, true);
+                api.handle_request(sanitized).await
+            }
             Err(err) => ApiResponse::error("", format!("Invalid relay JSON-RPC: {err}")),
         };
         let encoded = serde_json::to_vec(&resp).map_err(|e| e.to_string())?;

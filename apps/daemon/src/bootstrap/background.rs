@@ -117,29 +117,72 @@ pub fn spawn_workflow_scheduler_ticker(
     tokio::spawn(async move {
         if let Ok(jobs) = store.fleet_automation().list_headless_jobs() {
             for job in jobs {
-                if let custos_contracts::HeadlessTrigger::Cron { ref schedule } = job.trigger {
-                    scheduler
-                        .schedule(
-                            job.name.clone(),
-                            custos_engine::orchestration::scheduler::JobRecurrence::Cron {
-                                expression: schedule.clone(),
-                            },
+                if job.status == custos_contracts::HeadlessJobStatus::Cancelled {
+                    continue;
+                }
+                let payload = serde_json::json!({
+                    "headless_job_id": job.id,
+                    "prompt": job.spec.command_or_script,
+                    "workspace_id": job.spec.workspace_id,
+                    "target_type": job.spec.target_type,
+                });
+                match job.trigger {
+                    custos_contracts::HeadlessTrigger::Cron { ref schedule } => {
+                        let first_run = custos_engine::orchestration::scheduler::next_cron_run(
+                            schedule,
                             chrono::Utc::now(),
-                            serde_json::json!({
-                                "headless_job_id": job.id,
-                                "prompt": job.spec.command_or_script,
-                                "workspace_id": job.spec.workspace_id,
-                            }),
-                        )
-                        .await;
+                        );
+                        scheduler
+                            .upsert_job(
+                                custos_engine::orchestration::scheduler::ScheduledJobId::new(&job.id),
+                                job.name.clone(),
+                                custos_engine::orchestration::scheduler::JobRecurrence::Cron {
+                                    expression: schedule.clone(),
+                                },
+                                first_run,
+                                payload,
+                            )
+                            .await;
+                    }
+                    custos_contracts::HeadlessTrigger::Interval { interval_secs } => {
+                        let secs = interval_secs.max(10);
+                        let first_run =
+                            chrono::Utc::now() + chrono::Duration::seconds(secs as i64);
+                        scheduler
+                            .upsert_job(
+                                custos_engine::orchestration::scheduler::ScheduledJobId::new(&job.id),
+                                job.name.clone(),
+                                custos_engine::orchestration::scheduler::JobRecurrence::Interval {
+                                    seconds: secs,
+                                },
+                                first_run,
+                                payload,
+                            )
+                            .await;
+                    }
+                    _ => {}
                 }
             }
         }
 
+        let mut last_tidy_at = chrono::Utc::now() - chrono::Duration::hours(24);
         let mut interval = tokio::time::interval(std::time::Duration::from_secs(30));
         loop {
             interval.tick().await;
             let now = chrono::Utc::now();
+            if now.signed_duration_since(last_tidy_at).num_hours() >= 24 {
+                last_tidy_at = now;
+                if let Ok(stale) =
+                    crate::application::personas::NightlyTidyUpService::count_stale_handled(
+                        &store, 30,
+                    )
+                    .await
+                {
+                    if stale > 0 {
+                        tracing::debug!(stale, "NightlyTidyUpService counted stale handled items (>30d)");
+                    }
+                }
+            }
             if !scheduler.check_wake_settled(now.timestamp_millis()) {
                 continue;
             }
@@ -150,7 +193,7 @@ pub fn spawn_workflow_scheduler_ticker(
                 let _guard = lane.lock().await;
                 let _ = scheduler.mark_running(&job.id).await;
 
-                let prompt = job
+                let mut prompt = job
                     .contract_payload
                     .get("prompt")
                     .and_then(|v| v.as_str())
@@ -161,15 +204,61 @@ pub fn spawn_workflow_scheduler_ticker(
                     .get("workspace_id")
                     .and_then(|v| v.as_str())
                     .map(str::to_string);
+                let target_persona_id = job
+                    .contract_payload
+                    .get("target_type")
+                    .and_then(|v| v.as_str())
+                    .and_then(|t| t.strip_prefix("persona:"))
+                    .map(str::trim)
+                    .filter(|p| !p.is_empty())
+                    .map(str::to_string);
 
+                let headless_id = job
+                    .contract_payload
+                    .get("headless_job_id")
+                    .and_then(|v| v.as_str())
+                    .map(str::to_string)
+                    .unwrap_or_else(|| job_key.clone());
                 let title = format!("Scheduled: {}", job.name);
+                if let Some(ref pid) = target_persona_id {
+                    if let Ok(Some(profile)) =
+                        custos_contracts::PersonaRegistryPort::get_persona(store.personas(), pid)
+                            .await
+                    {
+                        let recalled = custos_contracts::MemoryPort::recall_context(
+                            store.memory(),
+                            &custos_contracts::RecallQuery {
+                                text: prompt.clone(),
+                                limit: 5,
+                                token_budget: Some(1024),
+                            },
+                            &custos_contracts::MemoryScope {
+                                persona_scope: Some(profile.memory_scope.0.clone()),
+                                ..Default::default()
+                            },
+                        )
+                        .await
+                        .unwrap_or_default();
+                        let memory_lines: Vec<String> =
+                            recalled.into_iter().map(|m| m.content).collect();
+                        prompt = custos_engine::orchestration::oi::PersonaContextAssembler::assemble(
+                            &profile,
+                            &memory_lines,
+                            &[],
+                            &prompt,
+                            true,
+                        )
+                        .prompt;
+                    }
+                }
                 match task_service.create_task(title).await {
                     Ok(task) => {
                         let mut cmd = custos_contracts::StartRunCommand::new(
                             task.id.clone(),
-                            format!("scheduler:{job_key}"),
+                            format!("automation:{headless_id}"),
                         )
                         .with_prompt(prompt);
+                        cmd.persona_id = target_persona_id;
                         if let Some(ws_id) = workspace_id {
                             cmd = cmd.with_workspace_id(ws_id);
                         }

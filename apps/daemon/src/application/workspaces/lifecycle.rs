@@ -177,9 +177,14 @@ impl LocalApiDispatcher {
                 ApiResponse::success(req.id, serde_json::json!({ "path": picked }))
             }
             METHOD_WORKSPACES_AGENT_STEER => {
-                let guidance = match req.params.get("guidance").and_then(|v| v.as_str()) {
+                let guidance = match req
+                    .params
+                    .get("guidance")
+                    .or_else(|| req.params.get("instruction"))
+                    .and_then(|v| v.as_str())
+                {
                     Some(g) if !g.trim().is_empty() => g,
-                    _ => return ApiResponse::error(req.id, "Missing guidance parameter"),
+                    _ => return ApiResponse::error(req.id, "Missing guidance or instruction parameter"),
                 };
                 let harness_id = req.params.get("harness_id").and_then(|v| v.as_str());
                 let run_id = req.params.get("run_id").and_then(|v| v.as_str());
