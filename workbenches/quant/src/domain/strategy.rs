@@ -145,6 +145,7 @@ impl QuantStrategyRecord {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct QuantPositionRecord {
     pub id: String,
+    pub task_id: String,
     pub strategy_id: String,
     pub symbol: String,
     pub market: String,

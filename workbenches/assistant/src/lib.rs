@@ -4,7 +4,6 @@
 //! Covers personal productivity, inbox triage, safe draft generation, calendar scheduling,
 //! and governed external mutations across the Copilot / Assistant Workbench Lens.
 
-pub mod application;
 pub mod domain;
 pub mod fixtures;
 pub mod profile;
@@ -13,7 +12,6 @@ pub mod skills;
 pub mod supervision;
 pub mod verifiers;
 
-pub use application::*;
 pub use domain::{AssistantDraft, AssistantDraftPort, GovernedOutboxInvariant};
 pub use fixtures::*;
 pub use profile::*;
@@ -53,26 +51,37 @@ pub fn get_descriptor() -> AssistantPackDescriptor {
     }
 }
 
-pub struct AssistantPack;
+#[derive(Clone, Default)]
+pub struct AssistantPack {
+    grant_store: Option<Arc<custos_engine::authority::GrantStore>>,
+}
 
 impl AssistantPack {
     pub fn new() -> Self {
-        Self
+        Self::default()
     }
-}
 
-impl Default for AssistantPack {
-    fn default() -> Self {
-        Self::new()
+    pub fn with_grant_store(grant_store: Arc<custos_engine::authority::GrantStore>) -> Self {
+        Self {
+            grant_store: Some(grant_store),
+        }
     }
 }
 
 #[derive(Default, Clone)]
-pub struct AssistantModule;
+pub struct AssistantModule {
+    grant_store: Option<Arc<custos_engine::authority::GrantStore>>,
+}
 
 impl AssistantModule {
     pub fn new() -> Self {
-        Self
+        Self::default()
+    }
+
+    pub fn with_grant_store(grant_store: Arc<custos_engine::authority::GrantStore>) -> Self {
+        Self {
+            grant_store: Some(grant_store),
+        }
     }
 }
 
@@ -86,7 +95,10 @@ impl WorkbenchModule for AssistantModule {
     }
 
     fn pack(&self) -> Arc<dyn DomainPack> {
-        Arc::new(AssistantPack::new())
+        match &self.grant_store {
+            Some(store) => Arc::new(AssistantPack::with_grant_store(store.clone())),
+            None => Arc::new(AssistantPack::new()),
+        }
     }
 
     fn register_skills(&self, registry: &mut dyn custos_engine::contracts::skill::SkillSink) {
@@ -230,7 +242,12 @@ impl DomainPack for AssistantPack {
     }
 
     fn verifiers(&self) -> Vec<Arc<dyn PackVerifier>> {
-        vec![Arc::new(verifiers::UserAcceptanceOracle::new())]
+        match &self.grant_store {
+            Some(store) => vec![Arc::new(verifiers::UserAcceptanceOracle::with_grant_store(
+                store.clone(),
+            ))],
+            None => vec![Arc::new(verifiers::UserAcceptanceOracle::new())],
+        }
     }
 
     async fn initialize(&self) -> Result<(), DomainError> {

@@ -63,8 +63,7 @@ impl MarketService {
     ) -> Result<serde_json::Value, DomainError> {
         let bars = quant_port
             .get_market_bars(&req.symbol, &req.timeframe, 500)
-            .await
-            .unwrap_or_default();
+            .await?;
 
         if bars.len() < 20 {
             return Err(DomainError::Validation(format!(
@@ -255,15 +254,21 @@ impl MarketService {
         req: ListPositionsRequest,
         quant_port: &dyn QuantPort,
     ) -> Result<Vec<QuantPositionRecord>, DomainError> {
-        quant_port.list_positions(req.strategy_id.as_deref()).await
+        if req.task_id.as_deref().is_none_or(str::is_empty) {
+            return Err(DomainError::Validation("Missing or empty 'task_id' parameter".into()));
+        }
+        quant_port.list_positions(req.strategy_id.as_deref(), req.task_id.as_deref()).await
     }
 
     pub async fn list_fills(
         req: ListFillsRequest,
         quant_port: &dyn QuantPort,
     ) -> Result<Vec<TradeFillRecord>, DomainError> {
+        if req.task_id.as_deref().is_none_or(str::is_empty) {
+            return Err(DomainError::Validation("Missing or empty 'task_id' parameter".into()));
+        }
         quant_port
-            .list_fills(req.strategy_id.as_deref(), req.symbol.as_deref(), req.limit)
+            .list_fills(req.strategy_id.as_deref(), req.task_id.as_deref(), req.symbol.as_deref(), req.limit)
             .await
     }
 
@@ -291,13 +296,32 @@ impl MarketService {
         mut req: EvaluateGateRequest,
         quant_port: &dyn QuantPort,
     ) -> Result<serde_json::Value, DomainError> {
-        if req.daily_executed_notional <= 0.0 {
-            let now = chrono::Utc::now().timestamp();
-            let day_start = now - (now % 86_400);
-            if let Ok(actual) = quant_port.daily_executed_notional(day_start).await {
-                req.daily_executed_notional = actual;
-            }
+        if req.task_id.trim().is_empty() || req.strategy_id.trim().is_empty() {
+            return Err(DomainError::Validation("A real Task ID and strategy ID are required for risk evaluation".into()));
         }
+        let fills = quant_port
+            .list_execution_fills(&req.strategy_id, &req.task_id, 2000)
+            .await?;
+        let positions = quant_port
+            .list_positions(Some(&req.strategy_id), Some(&req.task_id))
+            .await?;
+        if !fills.is_empty() || !positions.is_empty() {
+            return Err(DomainError::Validation(
+                "Risk evidence is unavailable for a Task with prior fills or positions; refusing to assume zero drawdown or loss streak".into(),
+            ));
+        }
+        // An untouched Task has a persisted zero-activity baseline. Never trust
+        // caller-supplied risk values or risk-reduction flags.
+        let historical_drawdown = quant_port
+            .get_latest_tearsheet(&req.strategy_id, &req.task_id)
+            .await?
+            .map(|sheet| sheet.max_drawdown);
+        req.current_drawdown = Some(historical_drawdown.unwrap_or(0.0));
+        req.consecutive_losses = Some(0);
+        req.is_risk_reducing = false;
+        let now = chrono::Utc::now().timestamp();
+        let day_start = now - (now % 86_400);
+        req.daily_executed_notional = Some(quant_port.daily_executed_notional(day_start).await?);
         Self::evaluate_gate(req)
     }
 
@@ -307,11 +331,23 @@ impl MarketService {
                 "Missing or empty 'symbol' parameter".into(),
             ));
         }
+        if req.task_id.trim().is_empty() || req.strategy_id.trim().is_empty() {
+            return Err(DomainError::Validation("Missing or empty Task or strategy ID".into()));
+        }
         if req.quantity <= 0.0 || req.estimated_price <= 0.0 {
             return Err(DomainError::Validation(
                 "quantity and estimated_price must be positive numbers".into(),
             ));
         }
+        let current_drawdown = req.current_drawdown.ok_or_else(|| {
+            DomainError::Validation("Current drawdown evidence is unavailable".into())
+        })?;
+        let consecutive_losses = req.consecutive_losses.ok_or_else(|| {
+            DomainError::Validation("Consecutive-loss evidence is unavailable".into())
+        })?;
+        let daily_executed_notional = req.daily_executed_notional.ok_or_else(|| {
+            DomainError::Validation("Daily executed notional evidence is unavailable".into())
+        })?;
         let direction = match req.direction.to_lowercase().as_str() {
             "buy" => OrderDirection::Buy,
             "sell" => OrderDirection::Sell,
@@ -327,25 +363,20 @@ impl MarketService {
         let ctx = DecisionContext::new(&req.symbol, direction, req.quantity, req.estimated_price)
             .map_err(|e| DomainError::Validation(format!("Invalid decision context: {e}")))?
             .with_risk_state(
-                req.current_drawdown,
-                req.consecutive_losses,
-                req.daily_executed_notional,
+                current_drawdown,
+                consecutive_losses,
+                daily_executed_notional,
                 req.is_risk_reducing,
             );
 
-        let gate = PreTradeDecisionGate::new(
-            req.max_order_notional,
-            req.max_daily_notional,
-            req.max_drawdown_limit,
-            req.max_consecutive_losses,
-        );
+        let gate = PreTradeDecisionGate::default();
         let outcome = gate.evaluate(&ctx);
 
         Ok(serde_json::json!({
             "is_allowed": outcome.is_allowed(),
             "outcome": outcome,
             "order_notional": ctx.order_notional(),
-            "daily_executed_notional": req.daily_executed_notional,
+            "daily_executed_notional": daily_executed_notional,
             "symbol": req.symbol,
         }))
     }
@@ -355,6 +386,9 @@ impl MarketService {
         quant_port: &dyn QuantPort,
     ) -> Result<PostTradeReviewReport, DomainError> {
         let fills = if req.fills.is_empty() {
+            let task_id = req.task_id.as_deref().ok_or_else(|| {
+                DomainError::Validation("Missing or empty 'task_id' parameter for scoped review".into())
+            })?;
             let strat_filter = if req.strategy_id.trim().is_empty() {
                 None
             } else {
@@ -366,7 +400,7 @@ impl MarketService {
                 Some(req.symbol.as_str())
             };
             quant_port
-                .list_fills(strat_filter, sym_filter, 2000)
+                .list_fills(strat_filter, Some(task_id), sym_filter, 2000)
                 .await?
         } else {
             req.fills
@@ -378,5 +412,29 @@ impl MarketService {
     pub fn compute_review(req: ComputeReviewRequest) -> Result<PostTradeReviewReport, DomainError> {
         PostTradeAnalyzer::analyze(&req.strategy_id, &req.symbol, &req.fills)
             .map_err(|e| DomainError::Validation(format!("Post-trade review analysis failed: {e}")))
+    }
+}
+
+#[cfg(test)]
+mod risk_gate_tests {
+    use super::*;
+
+    #[test]
+    fn gate_rejects_unavailable_risk_evidence_instead_of_treating_it_as_zero() {
+        let req = EvaluateGateRequest {
+            task_id: "task-1".into(),
+            strategy_id: "strategy-1".into(),
+            symbol: "SPY".into(),
+            direction: "buy".into(),
+            quantity: 1.0,
+            estimated_price: 500.0,
+            current_drawdown: None,
+            consecutive_losses: None,
+            daily_executed_notional: Some(0.0),
+            is_risk_reducing: false,
+        };
+
+        let error = MarketService::evaluate_gate(req).expect_err("missing drawdown must fail closed");
+        assert!(error.to_string().contains("Current drawdown evidence is unavailable"));
     }
 }

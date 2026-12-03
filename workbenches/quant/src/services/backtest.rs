@@ -50,15 +50,16 @@ impl BacktestService {
                 None
             }
         } else if let Some(sym) = &req.symbol {
-            match quant_port.get_market_bars(sym, &req.timeframe, 2000).await {
-                Ok(b) if b.len() >= 5 => Some(b),
-                _ => {
-                    return Err(DomainError::Validation(format!(
-                        "Insufficient real market bars for '{}' ({}); ingest at least 5 bars before running backtest",
-                        sym, req.timeframe
-                    )));
-                }
+            let bars = quant_port
+                .get_market_bars(sym, &req.timeframe, 2000)
+                .await?;
+            if bars.len() < 5 {
+                return Err(DomainError::Validation(format!(
+                    "Insufficient real market bars for '{}' ({}); ingest at least 5 bars before running backtest",
+                    sym, req.timeframe
+                )));
             }
+            Some(bars)
         } else {
             None
         };
@@ -158,13 +159,11 @@ impl BacktestService {
             .unwrap_or_else(|| format!("dual_ma({}, {})", req.fast_period, req.slow_period));
         let existing_strat = quant_port
             .get_strategy(&req.strategy_id)
-            .await
-            .ok()
-            .flatten();
+            .await?;
         let (strat_name, strat_market, strat_venue, strat_dir) = match existing_strat {
             Some(s) => (
                 s.name,
-                MarketCategory::parse_explicit(&s.market).unwrap_or(MarketCategory::USStock),
+                MarketCategory::parse_explicit(&s.market)?,
                 s.venue,
                 DirectionMode::from_str_loose(&s.direction_mode),
             ),
@@ -175,7 +174,7 @@ impl BacktestService {
                 DirectionMode::LongOnly,
             ),
         };
-        if let Ok(mut strat) = QuantStrategyRecord::new(
+        let mut strat = QuantStrategyRecord::new(
             Some(req.strategy_id.clone()),
             strat_name,
             strat_market,
@@ -184,15 +183,16 @@ impl BacktestService {
             req.timeframe.clone(),
             strat_formula,
             strat_dir,
-        ) {
-            strat.latest_sharpe = Some(sheet.annualized_sharpe);
-            let _ = quant_port.save_strategy(&strat).await;
-        }
+        )
+        .map_err(|error| DomainError::Validation(format!("Invalid strategy metadata: {error}")))?;
+        strat.latest_sharpe = Some(sheet.annualized_sharpe);
+        quant_port.save_strategy(&strat).await?;
         Ok(sheet)
     }
 
     pub async fn get_tearsheet(
         strategy_id: &str,
+        task_id: &str,
         quant_port: &dyn QuantPort,
     ) -> Result<Option<BacktestTearsheet>, DomainError> {
         if strategy_id.trim().is_empty() {
@@ -200,7 +200,10 @@ impl BacktestService {
                 "Missing or empty 'strategy_id' parameter".into(),
             ));
         }
-        quant_port.get_latest_tearsheet(strategy_id).await
+        if task_id.trim().is_empty() {
+            return Err(DomainError::Validation("Missing or empty 'task_id' parameter".into()));
+        }
+        quant_port.get_latest_tearsheet(strategy_id, task_id).await
     }
 
     pub fn evaluate_grid(req: GridEvaluateRequest) -> Result<serde_json::Value, DomainError> {
