@@ -8,7 +8,7 @@ export const quantContribution: WorkbenchContribution = {
   icon: TrendingUp,
   shortcut: '⌥4',
   builtin: false,
-  color: '#fbbf24',
+  color: 'var(--wb-quant)',
   description: 'Algorithmic alpha discovery, backtesting simulations, and financial risk audits.',
   supportedTabTypes: [
     'alpha',

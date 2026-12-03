@@ -24,6 +24,7 @@ import { daemonClient } from '@/api/daemon_client';
 import { JobActionButton } from '@/components/common';
 import type { OrcaTabId } from '@/components/workbenches/OrcaTabbedContainer';
 import { RunWaterfallInspector } from '../shared/run-inspector/RunWaterfallInspector';
+import { contextMenuService } from '@/components/common/context-menu/ContextMenuService';
 
 interface RunsLedgerPaneProps {
   sessionId?: string;
@@ -82,7 +83,7 @@ export const RunsLedgerPane: React.FC<RunsLedgerPaneProps> = ({
   return (
     <div className="flex flex-col h-full w-full bg-[var(--color-canvas)] text-[var(--color-editor-fg)] overflow-hidden select-none font-sans relative">
       {/* 48px Standard Pane Header */}
-      <header className="wb-pane-toolbar flex h-12 shrink-0 items-center justify-between border-b border-[var(--color-border-muted)] bg-[var(--color-surface-1)] px-5 z-10">
+      <header className="wb-pane-toolbar justify-between z-10">
         <div className="flex items-center gap-2.5">
           <FlaskConical className="w-4 h-4 workbench-accent" />
           <span className="text-xs font-semibold text-[var(--color-editor-fg)]">
@@ -134,11 +135,11 @@ export const RunsLedgerPane: React.FC<RunsLedgerPaneProps> = ({
             onClick={() => setStatusFilter(statusFilter === 'ok' ? 'all' : 'ok')}
             className={`flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-xs font-medium transition ${
               statusFilter === 'ok'
-                ? 'bg-white/10 border-white/20 text-white'
+                ? 'bg-surface-2 border-border-subtle text-fg-editor'
                 : 'bg-[var(--color-surface-0)] border-[var(--color-border-muted)] text-[var(--color-fg-muted)] hover:bg-[var(--color-surface-2)]'
             }`}
           >
-            <span className={`w-1.5 h-1.5 rounded-full ${statusFilter === 'ok' ? 'bg-white/90' : 'bg-[var(--color-fg-subtle)]'}`} />
+            <span className={`w-1.5 h-1.5 rounded-full ${statusFilter === 'ok' ? 'bg-task-active' : 'bg-[var(--color-fg-subtle)]'}`} />
             <span>Success</span>
           </button>
 
@@ -146,11 +147,11 @@ export const RunsLedgerPane: React.FC<RunsLedgerPaneProps> = ({
             onClick={() => setStatusFilter(statusFilter === 'failed' ? 'all' : 'failed')}
             className={`flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-xs font-medium transition ${
               statusFilter === 'failed'
-                ? 'bg-white/10 border-white/20 text-white'
+                ? 'bg-surface-2 border-border-subtle text-fg-editor'
                 : 'bg-[var(--color-surface-0)] border-[var(--color-border-muted)] text-[var(--color-fg-muted)] hover:bg-[var(--color-surface-2)]'
             }`}
           >
-            <span className={`w-1.5 h-1.5 rounded-full ${statusFilter === 'failed' ? 'bg-red-400' : 'bg-[var(--color-fg-subtle)]'}`} />
+            <span className={`w-1.5 h-1.5 rounded-full ${statusFilter === 'failed' ? 'bg-task-failed' : 'bg-[var(--color-fg-subtle)]'}`} />
             <span>Failed</span>
           </button>
         </div>
@@ -161,10 +162,23 @@ export const RunsLedgerPane: React.FC<RunsLedgerPaneProps> = ({
         {filteredRuns.map((run) => {
           const isExpanded = expandedId === run.runId;
           const isOk = run.status === 'ok';
+          const openRunMenu = (x: number, y: number, focusTarget: HTMLElement | null) => {
+            contextMenuService.open(x, y, [
+              { id: 'toggle-run-details', label: isExpanded ? 'Collapse Run' : 'Inspect Run', execute: () => setExpandedId(isExpanded ? null : run.runId) },
+              { id: 'copy-run-id', label: 'Copy Run ID', separatorBefore: true, execute: async () => {
+                if (!navigator.clipboard?.writeText) throw new Error('Clipboard access is unavailable');
+                await navigator.clipboard.writeText(run.runId);
+              } },
+            ], run, focusTarget);
+          };
 
           return (
             <div
               key={run.runId}
+              onContextMenu={event => {
+                event.preventDefault(); event.stopPropagation();
+                openRunMenu(event.clientX, event.clientY, event.currentTarget.querySelector<HTMLElement>('[data-run-header]'));
+              }}
               className={`rounded-xl border transition overflow-hidden ${
                 isExpanded
                   ? 'bg-[var(--color-surface-1)] border-[var(--color-border-default)] shadow-xs'
@@ -173,8 +187,22 @@ export const RunsLedgerPane: React.FC<RunsLedgerPaneProps> = ({
             >
               {/* Row Header Button */}
               <div
+                data-run-header
+                role="button"
+                tabIndex={0}
+                aria-expanded={isExpanded}
                 onClick={() => setExpandedId(isExpanded ? null : run.runId)}
-                className="p-3.5 flex items-center justify-between gap-4 cursor-pointer transition select-none"
+                onKeyDown={event => {
+                  if (event.key === 'Enter' || event.key === ' ') {
+                    event.preventDefault();
+                    setExpandedId(isExpanded ? null : run.runId);
+                  } else if (event.key === 'ContextMenu' || (event.shiftKey && event.key === 'F10')) {
+                    event.preventDefault();
+                    const rect = event.currentTarget.getBoundingClientRect();
+                    openRunMenu(rect.left, rect.bottom, event.currentTarget);
+                  }
+                }}
+                className="p-3.5 flex items-center justify-between gap-4 cursor-pointer transition select-none focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--color-border-focus)]"
               >
                 <div className="flex items-center gap-3 min-w-0">
                   <div className="p-1 rounded text-[var(--color-fg-muted)]">
@@ -182,7 +210,7 @@ export const RunsLedgerPane: React.FC<RunsLedgerPaneProps> = ({
                   </div>
                   <span
                     className={`w-2 h-2 rounded-full shrink-0 ${
-                      isOk ? 'bg-white/90' : 'bg-red-400'
+                      isOk ? 'bg-task-active' : 'bg-task-failed'
                     }`}
                   />
                   <span className="font-mono text-xs text-[var(--color-editor-fg)] font-medium truncate">
@@ -248,7 +276,7 @@ export const RunsLedgerPane: React.FC<RunsLedgerPaneProps> = ({
                         className="flex items-center gap-1.5 px-2.5 py-1 rounded-md border border-[var(--color-border-subtle)] bg-[var(--color-surface-2)] text-[var(--color-fg-muted)] hover:text-[var(--color-editor-fg)] transition text-xs font-medium"
                       >
                         {copiedId === run.runId ? (
-                          <Check size={12} className="text-white/80" />
+                          <Check size={12} className="text-fg-editor" />
                         ) : (
                           <Copy size={12} />
                         )}
@@ -284,7 +312,7 @@ export const RunsLedgerPane: React.FC<RunsLedgerPaneProps> = ({
                     <div className="p-3.5 rounded-xl bg-[var(--color-surface-0)] border border-[var(--color-border-muted)] space-y-2.5">
                       <div className="flex items-center justify-between text-[10px] text-[var(--color-fg-subtle)] font-semibold uppercase tracking-wider">
                         <div className="flex items-center gap-1.5">
-                          <ShieldCheck size={12} className="text-emerald-400" />
+                          <ShieldCheck size={12} className="text-task-active" />
                           <span>Durable Checkpoint Relay</span>
                         </div>
                         {run.checkpointRelay.resumabilityLevel && (
@@ -310,16 +338,16 @@ export const RunsLedgerPane: React.FC<RunsLedgerPaneProps> = ({
 
                         <div className="p-2 rounded-lg bg-[var(--color-surface-1)] border border-[var(--color-border-muted)] flex flex-col">
                           <span className="text-[10px] text-[var(--color-fg-muted)]">Local Staged</span>
-                          <span className="font-semibold text-blue-400">
+                          <span className="font-semibold text-task-done">
                             {run.checkpointRelay.latestLocalCheckpointStep ?? '—'}
                           </span>
                         </div>
 
-                        <div className="p-2 rounded-lg border border-emerald-500/30 bg-emerald-500/5 flex flex-col">
-                          <span className="text-[10px] text-emerald-400 font-medium flex items-center gap-1">
+                        <div className="p-2 rounded-lg border border-task-active/30 bg-task-active/5 flex flex-col">
+                          <span className="text-[10px] text-task-active font-medium flex items-center gap-1">
                             <BookmarkCheck size={10} /> Protected Step
                           </span>
-                          <span className="font-semibold text-emerald-400">
+                          <span className="font-semibold text-task-active">
                             {run.checkpointRelay.latestProtectedCheckpointStep ?? '—'}
                           </span>
                         </div>
@@ -371,7 +399,7 @@ export const RunsLedgerPane: React.FC<RunsLedgerPaneProps> = ({
                           {run.outputFiles.map((f) => (
                             <div key={f.path} className="font-mono text-xs flex justify-between items-center bg-[var(--color-surface-1)] p-2 rounded-lg border border-[var(--color-border-muted)]">
                               <span className="truncate text-[var(--color-editor-fg)]">{f.path}</span>
-                              <span className="text-white/80 font-medium bg-white/5 border border-white/10 px-1.5 py-0.5 rounded text-[10px] ml-2 shrink-0">
+                              <span className="text-fg-editor font-medium bg-surface-2/60 border border-border-subtle px-1.5 py-0.5 rounded text-[10px] ml-2 shrink-0">
                                 {(f.size / 1024).toFixed(1)} KB
                               </span>
                             </div>
@@ -386,16 +414,16 @@ export const RunsLedgerPane: React.FC<RunsLedgerPaneProps> = ({
                     <button
                       type="button"
                       onClick={() => setInspectingRunId(inspectingRunId === run.runId ? null : run.runId)}
-                      className="inline-flex items-center gap-1.5 rounded-lg border border-white/10 bg-white/[0.04] px-3 py-1.5 text-xs font-medium text-white/80 hover:bg-white/[0.08] hover:text-white transition"
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-border-subtle bg-surface-2 px-3 py-1.5 text-xs font-medium text-fg-editor hover:bg-surface-3 hover:text-fg-editor transition"
                     >
-                      <Activity size={13} className="text-sky-400" />
+                      <Activity size={13} className="text-task-done" />
                       <span>{inspectingRunId === run.runId ? 'Hide Waterfall & Watchdogs' : 'Inspect Execution Waterfall & Watchdogs'}</span>
                     </button>
                   </div>
 
                   {/* Embedded Execution Waterfall */}
                   {inspectingRunId === run.runId && (
-                    <div className="h-96 rounded-xl border border-white/10 overflow-hidden">
+                    <div className="h-96 rounded-xl border border-border-subtle overflow-hidden">
                       <RunWaterfallInspector runId={run.runId} sessionId={sessionId} />
                     </div>
                   )}
@@ -411,8 +439,8 @@ export const RunsLedgerPane: React.FC<RunsLedgerPaneProps> = ({
                         <pre className="whitespace-pre-wrap">
                           {run.logText.split('\n').map((line, i) => {
                             let colorClass = 'text-[var(--color-fg-muted)]';
-                            if (line.includes('[FATAL]') || line.includes('Violation')) colorClass = 'text-red-400 font-semibold';
-                            else if (line.includes('[Result]') || line.includes('verified')) colorClass = 'text-white/90 font-medium';
+                            if (line.includes('[FATAL]') || line.includes('Violation')) colorClass = 'text-task-failed font-semibold';
+                            else if (line.includes('[Result]') || line.includes('verified')) colorClass = 'text-fg-editor font-medium';
                             else if (line.includes('[SADE]')) colorClass = 'text-[var(--workbench-accent)]';
                             
                             return (

@@ -6,13 +6,16 @@ import {
   RefreshCw,
   Square,
   X,
+  PanelBottom,
+  FolderGit2,
+  GitBranch,
 } from 'lucide-react';
+import { useDownSidebar } from '@/components/shell/DownSidebar';
 import { daemonClient } from '@/api/daemon_client';
 import type { RunWaterfallView, RunStepSpan } from '@/types/workflow_telemetry';
 import { RunWaterfallTimeline } from './RunWaterfallTimeline';
 import { FindingsFeed } from './FindingsFeed';
 import { ErrorGroupsTable } from './ErrorGroupsTable';
-import { StructuredLogStream } from './StructuredLogStream';
 import { resolveWorkbenchStrategy } from './workbenchWatchdogStrategy';
 
 export interface RunWaterfallInspectorProps {
@@ -41,9 +44,10 @@ export const RunWaterfallInspector: React.FC<RunWaterfallInspectorProps> = ({
   const [detail, setDetail] = useState<RunWaterfallView | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
-  const [activeTab, setActiveTab] = useState<'timeline' | 'findings' | 'logs' | 'errors'>('timeline');
+  const [activeTab, setActiveTab] = useState<'timeline' | 'findings' | 'errors'>('timeline');
   const [selectedSpan, setSelectedSpan] = useState<RunStepSpan | null>(null);
   const [cancelling, setCancelling] = useState(false);
+  const { selectRun, openLogs } = useDownSidebar();
 
   const fetchWaterfall = async () => {
     if (!runId) return;
@@ -63,6 +67,10 @@ export const RunWaterfallInspector: React.FC<RunWaterfallInspectorProps> = ({
     setSelectedSpan(null);
     void fetchWaterfall();
   }, [runId]);
+
+  useEffect(() => {
+    selectRun({ runId, sessionId, taskId, status: detail?.run.status });
+  }, [runId, sessionId, taskId, detail?.run.status, selectRun]);
 
   const handleCancel = async () => {
     if (!runId || cancelling) return;
@@ -107,21 +115,21 @@ export const RunWaterfallInspector: React.FC<RunWaterfallInspectorProps> = ({
   const otherPct = Math.max(0, 100 - llmPct - toolPct - harnessPct);
 
   return (
-    <div className="flex h-full min-h-0 flex-col overflow-hidden bg-[#101113] text-[#f4f4f5]">
+    <div className="flex h-full min-h-0 flex-col overflow-hidden bg-surface-0 text-fg-editor">
       {/* Top Header */}
-      <header className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-b border-white/10 bg-[#141518] px-4 py-3">
+      <header className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-b border-border-subtle bg-surface-1 px-4 py-3">
         <div className="flex min-w-0 items-center gap-3">
-          <Activity size={18} className="shrink-0 text-sky-400" />
+          <Activity size={18} className="shrink-0 text-task-done" />
           <div className="min-w-0">
             <div className="flex items-center gap-2">
-              <span className="font-mono text-xs font-semibold text-white">{runId}</span>
+              <span className="font-mono text-xs font-semibold text-fg-editor">{runId}</span>
               <span
                 className={`rounded-full px-2 py-0.5 font-mono text-[9px] uppercase font-semibold border ${
                   detail?.run.status === 'running'
-                    ? 'border-amber-500/30 bg-amber-500/15 text-amber-300 animate-pulse'
+                    ? 'border-task-blocked/30 bg-task-blocked/15 text-task-blocked animate-pulse'
                     : detail?.run.status === 'success'
-                    ? 'border-emerald-500/30 bg-emerald-500/15 text-emerald-300'
-                    : 'border-rose-500/30 bg-rose-500/15 text-rose-300'
+                    ? 'border-task-active/30 bg-task-active/15 text-task-active'
+                    : 'border-task-failed/30 bg-task-failed/15 text-task-failed'
                 }`}
               >
                 {detail?.run.status ?? 'unknown'}
@@ -133,12 +141,12 @@ export const RunWaterfallInspector: React.FC<RunWaterfallInspectorProps> = ({
               </span>
             </div>
             {/* 3-Tier Lineage Chip */}
-            <div className="mt-1 flex flex-wrap items-center gap-2 font-mono text-[10px] text-white/50">
-              {projectName && <span>📁 {projectName}</span>}
+            <div className="mt-1 flex flex-wrap items-center gap-2 font-mono text-[10px] text-fg-muted">
+              {projectName && <span className="inline-flex items-center gap-1"><FolderGit2 className="size-3" aria-hidden="true" />{projectName}</span>}
               {workspaceName && <span>/ {workspaceName}</span>}
               {worktreeBranch && (
-                <span className="rounded bg-white/[0.06] border border-white/10 px-1 text-white/80">
-                  🌿 {worktreeBranch}
+                <span className="rounded bg-surface-2 border border-border-subtle px-1 text-fg-editor">
+                  <GitBranch className="mr-1 inline size-3" aria-hidden="true" />{worktreeBranch}
                 </span>
               )}
               {detail?.run.agent && <span>· {detail.run.agent}</span>}
@@ -148,11 +156,21 @@ export const RunWaterfallInspector: React.FC<RunWaterfallInspectorProps> = ({
 
         {/* Action Controls */}
         <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => openLogs({ runId, sessionId, taskId, status: detail?.run.status })}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-border-subtle bg-surface-2 px-2.5 py-1.5 text-xs font-medium text-fg-editor hover:bg-surface-3"
+            aria-label="View run logs below"
+            title="View this run's telemetry logs in the Down Sidebar"
+          >
+            <PanelBottom size={13} />
+            <span>View logs</span>
+          </button>
           {sessionId && onRevealSession && (
             <button
               type="button"
               onClick={() => onRevealSession(sessionId, taskId)}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-white/10 bg-white/[0.04] px-2.5 py-1.5 text-xs font-medium text-white/80 hover:bg-white/[0.08] hover:text-white transition"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-border-subtle bg-surface-2 px-2.5 py-1.5 text-xs font-medium text-fg-editor hover:bg-surface-3 hover:text-fg-editor transition"
             >
               <span>Open in Conversation</span>
               <ExternalLink size={13} />
@@ -164,7 +182,7 @@ export const RunWaterfallInspector: React.FC<RunWaterfallInspectorProps> = ({
               type="button"
               onClick={() => void handleCancel()}
               disabled={cancelling}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-rose-500/30 bg-rose-500/10 px-2.5 py-1.5 text-xs font-medium text-rose-300 hover:bg-rose-500/20 transition disabled:opacity-50"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-task-failed/30 bg-task-failed/10 px-2.5 py-1.5 text-xs font-medium text-task-failed hover:bg-task-failed/20 transition disabled:opacity-50"
             >
               <Square size={13} className="fill-current" />
               <span>{cancelling ? 'Cancelling…' : 'Cancel Run'}</span>
@@ -176,7 +194,7 @@ export const RunWaterfallInspector: React.FC<RunWaterfallInspectorProps> = ({
             onClick={() => void fetchWaterfall()}
             disabled={loading}
             aria-label="Refresh run"
-            className="rounded p-1.5 text-white/60 hover:bg-white/10 hover:text-white transition disabled:opacity-50"
+            className="rounded p-1.5 text-fg-muted hover:bg-surface-2 hover:text-fg-editor transition disabled:opacity-50"
           >
             <RefreshCw size={14} className={loading ? 'animate-spin' : ''} />
           </button>
@@ -186,7 +204,7 @@ export const RunWaterfallInspector: React.FC<RunWaterfallInspectorProps> = ({
               type="button"
               onClick={onClose}
               aria-label="Close inspector"
-              className="rounded p-1.5 text-white/60 hover:bg-white/10 hover:text-white transition"
+              className="rounded p-1.5 text-fg-muted hover:bg-surface-2 hover:text-fg-editor transition"
             >
               <X size={16} />
             </button>
@@ -195,43 +213,43 @@ export const RunWaterfallInspector: React.FC<RunWaterfallInspectorProps> = ({
       </header>
 
       {/* Latency Breakdown Bar */}
-      <div className="flex shrink-0 items-center justify-between border-b border-white/8 bg-[#141518]/70 px-4 py-2 text-[10px] font-mono">
+      <div className="flex shrink-0 items-center justify-between border-b border-border-subtle bg-surface-1/70 px-4 py-2 text-[10px] font-mono">
         <div className="flex items-center gap-3">
-          <Clock size={13} className="text-white/40" />
-          <span className="text-white/60">
+          <Clock size={13} className="text-fg-subtle" />
+          <span className="text-fg-muted">
             Duration:{' '}
-            <strong className="text-white">
+            <strong className="text-fg-editor">
               {detail?.run.duration_ms
                 ? `${(detail.run.duration_ms / 1000).toFixed(2)}s`
                 : 'Active'}
             </strong>
           </span>
-          <span className="text-white/30">|</span>
-          <span className="text-violet-400">LLM: {llmPct}%</span>
-          <span className="text-sky-400">Tool: {toolPct}%</span>
-          <span className="text-white/70">Harness: {harnessPct}%</span>
-          {otherPct > 0 && <span className="text-white/40">Other: {otherPct}%</span>}
+          <span className="text-fg-subtle">|</span>
+          <span className="text-research">LLM: {llmPct}%</span>
+          <span className="text-task-done">Tool: {toolPct}%</span>
+          <span className="text-fg-muted">Harness: {harnessPct}%</span>
+          {otherPct > 0 && <span className="text-fg-subtle">Other: {otherPct}%</span>}
         </div>
 
         {/* Progress track */}
-        <div className="flex h-1.5 w-32 overflow-hidden rounded-full bg-white/10">
-          <div style={{ width: `${llmPct}%` }} className="bg-violet-500" title={`LLM: ${llmPct}%`} />
-          <div style={{ width: `${toolPct}%` }} className="bg-sky-500" title={`Tool: ${toolPct}%`} />
-          <div style={{ width: `${harnessPct}%` }} className="bg-white/50" title={`Harness: ${harnessPct}%`} />
-          <div style={{ width: `${otherPct}%` }} className="bg-white/20" title={`Other: ${otherPct}%`} />
+        <div className="flex h-1.5 w-32 overflow-hidden rounded-full bg-surface-2">
+          <div style={{ width: `${llmPct}%` }} className="bg-research" title={`LLM: ${llmPct}%`} />
+          <div style={{ width: `${toolPct}%` }} className="bg-task-done" title={`Tool: ${toolPct}%`} />
+          <div style={{ width: `${harnessPct}%` }} className="bg-task-unknown" title={`Harness: ${harnessPct}%`} />
+          <div style={{ width: `${otherPct}%` }} className="bg-surface-2" title={`Other: ${otherPct}%`} />
         </div>
       </div>
 
       {/* Tab Selector */}
-      <div className="flex shrink-0 items-center gap-2 border-b border-white/8 bg-[#101113] px-4 py-1.5 text-xs">
+      <div className="flex shrink-0 items-center gap-2 border-b border-border-subtle bg-surface-0 px-4 py-1.5 text-xs">
         <button
           type="button"
           aria-pressed={activeTab === 'timeline'}
           onClick={() => setActiveTab('timeline')}
           className={`rounded-md px-2.5 py-1 font-medium transition ${
             activeTab === 'timeline'
-              ? 'bg-white/[0.12] text-white shadow-xs'
-              : 'text-white/60 hover:text-white'
+              ? 'bg-surface-3 text-fg-editor shadow-xs'
+              : 'text-fg-muted hover:text-fg-editor'
           }`}
         >
           Waterfall Timeline ({detail?.spans.length ?? 0})
@@ -242,23 +260,11 @@ export const RunWaterfallInspector: React.FC<RunWaterfallInspectorProps> = ({
           onClick={() => setActiveTab('findings')}
           className={`rounded-md px-2.5 py-1 font-medium transition ${
             activeTab === 'findings'
-              ? 'bg-white/[0.12] text-white shadow-xs'
-              : 'text-white/60 hover:text-white'
+              ? 'bg-surface-3 text-fg-editor shadow-xs'
+              : 'text-fg-muted hover:text-fg-editor'
           }`}
         >
           Watchdog Findings ({detail?.findings.length ?? 0})
-        </button>
-        <button
-          type="button"
-          aria-pressed={activeTab === 'logs'}
-          onClick={() => setActiveTab('logs')}
-          className={`rounded-md px-2.5 py-1 font-medium transition ${
-            activeTab === 'logs'
-              ? 'bg-white/[0.12] text-white shadow-xs'
-              : 'text-white/60 hover:text-white'
-          }`}
-        >
-          Correlated Logs ({detail?.logs.length ?? 0})
         </button>
         <button
           type="button"
@@ -266,8 +272,8 @@ export const RunWaterfallInspector: React.FC<RunWaterfallInspectorProps> = ({
           onClick={() => setActiveTab('errors')}
           className={`rounded-md px-2.5 py-1 font-medium transition ${
             activeTab === 'errors'
-              ? 'bg-white/[0.12] text-white shadow-xs'
-              : 'text-white/60 hover:text-white'
+              ? 'bg-surface-3 text-fg-editor shadow-xs'
+              : 'text-fg-muted hover:text-fg-editor'
           }`}
         >
           Errors ({detail?.errors.length ?? 0})
@@ -276,7 +282,7 @@ export const RunWaterfallInspector: React.FC<RunWaterfallInspectorProps> = ({
 
       {/* Error state */}
       {error && (
-        <div className="border-b border-rose-500/20 bg-rose-500/10 px-4 py-2 text-xs text-rose-300">
+        <div className="border-b border-task-failed/20 bg-task-failed/10 px-4 py-2 text-xs text-task-failed">
           {error}
         </div>
       )}
@@ -284,18 +290,18 @@ export const RunWaterfallInspector: React.FC<RunWaterfallInspectorProps> = ({
       {/* Main Content Area */}
       <div className="min-h-0 flex-1 p-3">
         {loading && !detail ? (
-          <div className="flex h-full items-center justify-center text-xs text-white/40">
+          <div className="flex h-full items-center justify-center text-xs text-fg-subtle">
             <RefreshCw size={16} className="mr-2 animate-spin" />
             Loading execution waterfall…
           </div>
         ) : !detail ? (
-          <div className="flex h-full items-center justify-center text-xs text-white/40">
+          <div className="flex h-full items-center justify-center text-xs text-fg-subtle">
             No waterfall data found for run {runId}.
           </div>
         ) : (
-          <div className="grid h-full min-h-0 grid-cols-1 gap-3 lg:grid-cols-3">
+          <div className="grid h-full min-h-0 grid-cols-1 gap-3 @3xl:grid-cols-3">
             {/* Left 2 Cols: Main Active View */}
-            <div className={`h-full min-h-0 ${selectedSpan ? 'lg:col-span-2' : 'lg:col-span-3'}`}>
+            <div className={`h-full min-h-0 ${selectedSpan ? '@3xl:col-span-2' : '@3xl:col-span-3'}`}>
               {activeTab === 'timeline' && (
                 <RunWaterfallTimeline
                   spans={detail.spans}
@@ -308,7 +314,6 @@ export const RunWaterfallInspector: React.FC<RunWaterfallInspectorProps> = ({
                   <FindingsFeed findings={detail.findings} workbenchId={detail.run.workbench_id} />
                 </div>
               )}
-              {activeTab === 'logs' && <StructuredLogStream logs={detail.logs} />}
               {activeTab === 'errors' && (
                 <div className="h-full overflow-y-auto pr-1">
                   <ErrorGroupsTable groups={detail.error_groups} />
@@ -318,51 +323,51 @@ export const RunWaterfallInspector: React.FC<RunWaterfallInspectorProps> = ({
 
             {/* Right Col: Selected Step Span Inspector (when open) */}
             {selectedSpan && (
-              <div className="flex h-full min-h-0 flex-col rounded-lg border border-white/10 bg-[#141518] p-3 text-xs space-y-3 overflow-y-auto">
-                <div className="flex items-center justify-between border-b border-white/8 pb-2">
-                  <span className="font-semibold text-white">Step Inspector</span>
+              <div className="flex h-full min-h-0 flex-col rounded-lg border border-border-subtle bg-surface-1 p-3 text-xs space-y-3 overflow-y-auto">
+                <div className="flex items-center justify-between border-b border-border-subtle pb-2">
+                  <span className="font-semibold text-fg-editor">Step Inspector</span>
                   <button
                     type="button"
                     onClick={() => setSelectedSpan(null)}
                     aria-label="Close step details"
-                    className="rounded p-1 text-white/50 hover:bg-white/10 hover:text-white"
+                    className="rounded p-1 text-fg-muted hover:bg-surface-2 hover:text-fg-editor"
                   >
                     <X size={14} />
                   </button>
                 </div>
 
                 <div className="space-y-1.5 font-mono text-[11px]">
-                  <div className="flex justify-between text-white/60">
+                  <div className="flex justify-between text-fg-muted">
                     <span>Span ID:</span>
-                    <span className="text-white">{selectedSpan.id}</span>
+                    <span className="text-fg-editor">{selectedSpan.id}</span>
                   </div>
-                  <div className="flex justify-between text-white/60">
+                  <div className="flex justify-between text-fg-muted">
                     <span>Kind:</span>
-                    <span className="uppercase text-sky-400">{selectedSpan.kind}</span>
+                    <span className="uppercase text-task-done">{selectedSpan.kind}</span>
                   </div>
-                  <div className="flex justify-between text-white/60">
+                  <div className="flex justify-between text-fg-muted">
                     <span>Status:</span>
                     <span
                       className={
-                        selectedSpan.status === 'error' ? 'text-rose-400' : 'text-emerald-400'
+                        selectedSpan.status === 'error' ? 'text-task-failed' : 'text-task-active'
                       }
                     >
                       {selectedSpan.status}
                     </span>
                   </div>
-                  <div className="flex justify-between text-white/60">
+                  <div className="flex justify-between text-fg-muted">
                     <span>Duration:</span>
-                    <span className="text-white">{selectedSpan.duration_ms ?? 0}ms</span>
+                    <span className="text-fg-editor">{selectedSpan.duration_ms ?? 0}ms</span>
                   </div>
                 </div>
 
                 {/* Metadata / Input / Output payload */}
                 {selectedSpan.metadata && Object.keys(selectedSpan.metadata).length > 0 && (
                   <div className="space-y-1">
-                    <span className="font-mono text-[10px] uppercase font-semibold text-white/50">
+                    <span className="font-mono text-[10px] uppercase font-semibold text-fg-muted">
                       Step Payload
                     </span>
-                    <pre className="max-h-60 overflow-y-auto rounded bg-[#0d0e11] p-2 font-mono text-[10px] leading-relaxed text-white/80 border border-white/8">
+                    <pre className="max-h-60 overflow-y-auto rounded bg-canvas-inset p-2 font-mono text-[10px] leading-relaxed text-fg-editor border border-border-subtle">
                       {JSON.stringify(selectedSpan.metadata, null, 2)}
                     </pre>
                   </div>

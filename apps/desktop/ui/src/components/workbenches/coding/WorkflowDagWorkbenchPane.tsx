@@ -119,24 +119,24 @@ const STATUS_STYLES: Record<string, { badge: string; border: string; bg: string 
     bg: 'bg-surface-1',
   },
   running: {
-    badge: 'bg-blue-500/10 text-blue-400 border-blue-500/30 animate-pulse',
-    border: 'border-blue-500/40',
-    bg: 'bg-blue-500/5',
+    badge: 'bg-task-done/10 text-task-done border-task-done/30 animate-pulse',
+    border: 'border-task-done/40',
+    bg: 'bg-task-done/5',
   },
   done: {
-    badge: 'bg-emerald-500/10 text-emerald-400 border-emerald-500/20',
-    border: 'border-emerald-500/30',
-    bg: 'bg-emerald-500/5',
+    badge: 'bg-task-active/10 text-task-active border-task-active/20',
+    border: 'border-task-active/30',
+    bg: 'bg-task-active/5',
   },
   failed: {
-    badge: 'bg-rose-500/10 text-rose-400 border-rose-500/20',
-    border: 'border-rose-500/30',
-    bg: 'bg-rose-500/5',
+    badge: 'bg-task-failed/10 text-task-failed border-task-failed/20',
+    border: 'border-task-failed/30',
+    bg: 'bg-task-failed/5',
   },
   skipped: {
-    badge: 'bg-amber-500/10 text-amber-400 border-amber-500/20',
-    border: 'border-amber-500/30',
-    bg: 'bg-amber-500/5',
+    badge: 'bg-task-blocked/10 text-task-blocked border-task-blocked/20',
+    border: 'border-task-blocked/30',
+    bg: 'bg-task-blocked/5',
   },
 };
 
@@ -268,7 +268,7 @@ export function WorkflowDagWorkbenchPane({
         <>
           <div className="flex items-center gap-2">
             <Layers size={14} className="text-fg-muted" />
-            <span className="font-semibold text-xs text-white">Workflow & Multi-Agent DAG</span>
+            <span className="font-semibold text-xs text-fg-editor">Workflow & Multi-Agent DAG</span>
           </div>
 
           <select
@@ -323,7 +323,7 @@ export function WorkflowDagWorkbenchPane({
           {isRunActive && canCancel && (
             <button
               type="button"
-              className="canvas-open-button text-rose-400 border-rose-500/30 hover:bg-rose-500/10"
+              className="canvas-open-button text-task-failed border-task-failed/30 hover:bg-task-failed/10"
               disabled={stopping}
               onClick={() => void stopRun()}
             >
@@ -342,8 +342,8 @@ export function WorkflowDagWorkbenchPane({
           <div className="flex items-center gap-3">
             <span className="text-fg-muted font-mono">
               Status:{' '}
-              <span className={`font-semibold ${isRunActive ? 'text-blue-400 animate-pulse' : 'text-fg-default'}`}>
-                {snapshot?.status || selectedRun?.status || 'Idle'}
+              <span className={`font-semibold ${isRunActive ? 'text-task-done animate-pulse' : 'text-fg-default'}`}>
+                {snapshot?.status || selectedRun?.status || 'No run selected'}
               </span>
             </span>
             <span className="text-fg-muted">·</span>

@@ -106,7 +106,7 @@ export const ReviewsLedgerList: React.FC<ReviewsLedgerListProps> = ({
               type="checkbox"
               checked={freshOnly}
               onChange={(e) => onFreshOnlyChange(e.target.checked)}
-              className="rounded border-border-subtle bg-bg-canvas text-emerald-500 focus:ring-0"
+              className="rounded border-border-subtle bg-bg-canvas text-task-active focus:ring-0"
             />
             Fresh Only
           </label>
@@ -126,7 +126,7 @@ export const ReviewsLedgerList: React.FC<ReviewsLedgerListProps> = ({
             <p>No reviewer records match the selected filter.</p>
             <button
               onClick={onOpenSubmitModal}
-              className="inline-flex items-center gap-1 px-3 py-1 text-xs text-emerald-400 hover:underline"
+              className="inline-flex items-center gap-1 px-3 py-1 text-xs text-task-active hover:underline"
             >
               <Plus className="w-3 h-3" /> Record first review
             </button>
@@ -146,7 +146,7 @@ export const ReviewsLedgerList: React.FC<ReviewsLedgerListProps> = ({
                 onClick={() => onSelectReview(rev.id)}
                 className={`p-3 rounded-lg border transition-all cursor-pointer ${
                   isSelected
-                    ? 'border-emerald-500/40 bg-emerald-500/5 shadow-sm'
+                    ? 'border-task-active/40 bg-task-active/5 shadow-sm'
                     : 'border-border-subtle bg-bg-surface/40 hover:border-border-default hover:bg-bg-surface/70'
                 }`}
               >
@@ -161,7 +161,7 @@ export const ReviewsLedgerList: React.FC<ReviewsLedgerListProps> = ({
                     {renderStatusBadge(rev.status)}
                     <span
                       className={`inline-block w-2 h-2 rounded-full ${
-                        isFresh ? 'bg-emerald-400' : 'bg-amber-400'
+                        isFresh ? 'bg-task-active' : 'bg-task-blocked'
                       }`}
                       title={isFresh ? 'Fresh verification' : 'Stale verification'}
                     />

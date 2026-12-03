@@ -17,7 +17,7 @@ import type {
   WorkspaceDetectionResult,
   RunHandle,
 } from '@/types/domain';
-import type { OrcaTab, ResourceTabsState } from '@/components/workbenches/OrcaTabbedContainer';
+import type { ResourceTabsState } from '@/components/workbenches/OrcaTabbedContainer';
 import type { ActiveWorkbench } from './canvas_layout';
 
 export type WorkbenchPackageState = 'builtin' | 'active' | 'disabled' | 'not_installed';
@@ -56,9 +56,6 @@ export interface AppContextType {
   refreshInstalledWorkbenches: () => Promise<void>;
   isWorkbenchLibraryOpen: boolean;
   setIsWorkbenchLibraryOpen: React.Dispatch<React.SetStateAction<boolean>>;
-  activeScreenId: string;
-  setActiveScreenId: React.Dispatch<React.SetStateAction<string>>;
-  initScreenTabs: (screenId: string, initialTabs: OrcaTab[], initialActiveTabId?: string) => void;
   isSessionsCollapsed: boolean;
   setIsSessionsCollapsed: React.Dispatch<React.SetStateAction<boolean>>;
   isRightExplorerOpen: boolean;
@@ -194,14 +191,18 @@ export interface AppContextType {
   // Actions
   startNativeConversation: (instruction: string, harness: string, workspace: string) => Promise<{ run: RunHandle; sessionId: string }>;
   handleStopRun: (runId: string) => Promise<void>;
-  handleSendMessage: (text: string, lens?: 'assistant' | 'coding' | 'research' | 'quant') => Promise<boolean>;
+  handleSendMessage: (
+    text: string,
+    lens?: 'assistant' | 'coding' | 'research' | 'quant',
+    sessionOverride?: Session | string
+  ) => Promise<boolean>;
   handleClearHistory: () => void;
   handleDeleteConversation: (sessionId: string) => Promise<void>;
   handleAcceptAndRun: () => Promise<void>;
   handleRejectDiff: () => void;
   handleCopyDiff: () => void;
   handleCreateNewSession: (title: string, pack: 'engineering' | 'research' | 'assistant' | 'quant') => Promise<void>;
-  handleCreateChatSession: (pack: 'engineering' | 'research' | 'assistant' | 'quant', taskId?: string) => Promise<void>;
+  handleCreateChatSession: (pack: 'engineering' | 'research' | 'assistant' | 'quant', taskId?: string) => Promise<Session | undefined>;
   handleNewProjectPrompt: () => void;
   handleSaveProvider: (
     serviceOrParams: string | { service: string; accountName?: string; apiKey?: string; endpointUrl?: string; model?: string; contextWindow?: number; fastMode?: boolean },

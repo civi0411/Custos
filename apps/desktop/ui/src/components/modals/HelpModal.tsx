@@ -4,10 +4,7 @@ import {
   CircleHelp,
   X,
   Keyboard,
-  BookOpen,
   Activity,
-  GitBranch,
-  ExternalLink,
   ShieldCheck,
 } from 'lucide-react';
 import { formatKeyCombo } from '@/lib/utils';
@@ -32,13 +29,20 @@ export const HelpModal: React.FC<HelpModalProps> = ({ isOpen, onClose }) => {
   return (
     <AnimatePresence>
       {isOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Help and Shortcuts"
+          onKeyDown={(e) => { if (e.key === 'Escape') onClose(); }}
+          className="relative flex flex-col"
+        >
+        <div className="fixed inset-0 z-[80] flex items-center justify-center p-4">
           <motion.div
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
             onClick={onClose}
-            className="absolute inset-0 bg-black/60 backdrop-blur-sm"
+            className="absolute inset-0 bg-overlay-backdrop backdrop-blur-sm"
           />
 
           <motion.div
@@ -46,23 +50,23 @@ export const HelpModal: React.FC<HelpModalProps> = ({ isOpen, onClose }) => {
             animate={{ scale: 1, opacity: 1, y: 0 }}
             exit={{ scale: 0.95, opacity: 0, y: 10 }}
             transition={{ type: 'spring', damping: 25, stiffness: 300 }}
-            className="relative flex flex-col h-[600px] w-full max-w-xl overflow-hidden rounded-2xl border border-border-default/60 bg-[#19191c] text-editor-fg shadow-2xl z-10"
+            className="relative flex flex-col h-[600px] w-full max-w-xl overflow-hidden rounded-2xl border border-border-default/60 bg-surface-1 text-editor-fg shadow-2xl z-10"
           >
             {/* Modal Header */}
             <div className="flex items-center justify-between border-b border-border-default/40 px-6 py-4">
               <div className="flex items-center gap-3">
-                <div className="flex size-9 items-center justify-center rounded-xl bg-blue-500/10 text-blue-400">
+                <div className="flex size-9 items-center justify-center rounded-xl bg-task-done/10 text-task-done">
                   <CircleHelp className="size-5" />
                 </div>
                 <div>
-                  <h2 className="text-base font-semibold text-white tracking-tight">Help & Sovereign Documentation</h2>
+                  <h2 className="text-base font-semibold text-fg-editor tracking-tight">Help & Sovereign Documentation</h2>
                   <p className="text-xs text-fg-muted">Quick shortcuts, local daemon diagnostics, and architecture</p>
                 </div>
               </div>
               <button
                 type="button"
                 onClick={onClose}
-                className="rounded-lg p-1.5 text-fg-muted hover:bg-white/5 hover:text-white transition"
+                className="rounded-lg p-1.5 text-fg-muted hover:bg-surface-2/60 hover:text-fg-editor transition"
               >
                 <X className="size-4" />
               </button>
@@ -82,8 +86,8 @@ export const HelpModal: React.FC<HelpModalProps> = ({ isOpen, onClose }) => {
                       key={s.label}
                       className="flex items-center justify-between rounded-xl border border-border-default/40 bg-surface-1/60 px-3 py-2 text-xs"
                     >
-                      <span className="text-white/80">{s.label}</span>
-                      <kbd className="rounded border border-white/10 bg-white/5 px-1.5 py-0.5 font-mono text-[10px] text-fg-muted">
+                      <span className="text-fg-editor">{s.label}</span>
+                      <kbd className="rounded border border-border-subtle bg-surface-2/60 px-1.5 py-0.5 font-mono text-[10px] text-fg-muted">
                         {s.combo}
                       </kbd>
                     </div>
@@ -99,15 +103,8 @@ export const HelpModal: React.FC<HelpModalProps> = ({ isOpen, onClose }) => {
                 </div>
                 <div className="rounded-xl border border-border-default/40 bg-surface-1/60 p-4 space-y-2">
                   <div className="flex items-center justify-between text-xs">
-                    <span className="text-fg-muted">Custos Daemon IPC</span>
-                    <span className="flex items-center gap-1.5 font-mono text-emerald-400">
-                      <span className="size-2 rounded-full bg-emerald-400 animate-pulse" />
-                      127.0.0.1:58653 (Connected)
-                    </span>
-                  </div>
-                  <div className="flex items-center justify-between text-xs">
                     <span className="text-fg-muted">Architecture Standard</span>
-                    <span className="text-white font-mono">Hexagonal · Zero-I/O Domain</span>
+                    <span className="text-fg-editor font-mono">Hexagonal · Zero-I/O Domain</span>
                   </div>
                   <div className="flex items-center justify-between text-xs">
                     <span className="text-fg-muted">Security Isolation</span>
@@ -118,45 +115,21 @@ export const HelpModal: React.FC<HelpModalProps> = ({ isOpen, onClose }) => {
                   </div>
                 </div>
               </div>
-
-              {/* Documentation & Links */}
-              <div className="space-y-3">
-                <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-fg-muted">
-                  <BookOpen className="size-3.5" />
-                  <span>Resources & External Links</span>
-                </div>
-                <div className="space-y-2">
-                  <a
-                    href="https://github.com/stablyai/orca"
-                    target="_blank"
-                    rel="noreferrer"
-                    className="flex items-center justify-between rounded-xl border border-border-default/40 bg-surface-1/60 px-4 py-3 text-xs text-white/80 transition hover:border-border-default hover:bg-surface-1 hover:text-white"
-                  >
-                    <div className="flex items-center gap-2.5">
-                      <GitBranch className="size-4 text-white/60" />
-                      <div>
-                        <div className="font-semibold text-white">Orca Reference Repository</div>
-                        <div className="text-[11px] text-fg-muted">Inspect reference desktop and agent architecture</div>
-                      </div>
-                    </div>
-                    <ExternalLink className="size-3.5 text-fg-muted" />
-                  </a>
-                </div>
-              </div>
             </div>
 
             {/* Modal Footer */}
-            <div className="flex items-center justify-between border-t border-border-default/40 px-6 py-3 bg-[#161619] text-xs text-fg-muted">
+            <div className="flex items-center justify-between border-t border-border-default/40 px-6 py-3 bg-surface-1 text-xs text-fg-muted">
               <span>Custos Sovereign Workspace v0.3.0</span>
               <button
                 type="button"
                 onClick={onClose}
-                className="rounded-lg bg-white/10 px-3 py-1 font-medium text-white hover:bg-white/15 transition"
+                className="rounded-lg bg-surface-2 px-3 py-1 font-medium text-fg-editor hover:bg-surface-2 transition"
               >
                 Done
               </button>
             </div>
           </motion.div>
+        </div>
         </div>
       )}
     </AnimatePresence>

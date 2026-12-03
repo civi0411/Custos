@@ -3,7 +3,6 @@ import {
   ArrowUp,
   Compass,
   FileCode,
-  Mic,
   Plus,
   Square as StopIcon,
   X,
@@ -19,7 +18,6 @@ interface ConversationDockedComposerProps {
   session: Session;
   liveMessage?: ChatMessage;
   selectedModel?: string;
-  composerMode: 'chat' | 'task';
   inputText: string;
   setInputText: (value: string) => void;
   attachedFiles: File[];
@@ -43,7 +41,6 @@ export const ConversationDockedComposer: React.FC<ConversationDockedComposerProp
   session,
   liveMessage,
   selectedModel,
-  composerMode,
   inputText,
   setInputText,
   attachedFiles,
@@ -61,7 +58,7 @@ export const ConversationDockedComposer: React.FC<ConversationDockedComposerProp
   onSteer,
   onStopClick,
 }) => (
-  <div className="shrink-0 px-4 py-3 bg-canvas border-t border-white/5">
+  <div className="shrink-0 px-4 py-3 bg-canvas border-t border-border-subtle">
     {liveMessage && (
       <div className="max-w-3xl mx-auto mb-2.5">
         <AgentWorkingStatus
@@ -70,6 +67,8 @@ export const ConversationDockedComposer: React.FC<ConversationDockedComposerProp
           harnessName={
             mode === 'research'
               ? 'Research Copilot'
+              : mode === 'quant'
+              ? 'Quant Strategist'
               : mode === 'copilot'
               ? 'Personal Copilot'
               : session.nativeHarnessId
@@ -89,14 +88,14 @@ export const ConversationDockedComposer: React.FC<ConversationDockedComposerProp
           {attachedFiles.map((file, idx) => (
             <div
               key={idx}
-              className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-white/10 text-white/80 text-[11px] font-mono"
+              className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-surface-2 text-fg-editor text-[11px] font-mono"
             >
-              <FileCode className="size-3 text-white/50" />
+              <FileCode className="size-3 text-fg-muted" />
               <span className="truncate max-w-[140px]">{file.name}</span>
               <button
                 type="button"
                 onClick={() => onRemoveFile(idx)}
-                className="text-white/40 hover:text-white/90 transition-colors ml-0.5 cursor-pointer"
+                className="text-fg-subtle hover:text-fg-editor transition-colors ml-0.5 cursor-pointer"
               >
                 <X className="size-3" />
               </button>
@@ -105,13 +104,13 @@ export const ConversationDockedComposer: React.FC<ConversationDockedComposerProp
         </div>
       )}
 
-      <div className="flex items-center gap-2 bg-[#18181b] border border-white/15 rounded-2xl px-3 py-1.5 shadow-xl transition-all focus-within:border-white/30">
+      <div className="flex items-center gap-2 bg-surface-1 border border-border-subtle rounded-2xl px-3 py-1.5 shadow-xl transition-all focus-within:border-border-subtle">
         <div className="relative">
           <button
             type="button"
             onClick={() => setIsPlusMenuOpen((prev) => !prev)}
-            className="size-8 rounded-full hover:bg-white/10 text-white/70 hover:text-white flex items-center justify-center transition cursor-pointer"
-            title="Add files, skills, plugins (⌘U)"
+            className="size-8 rounded-full hover:bg-surface-2 text-fg-muted hover:text-fg-editor flex items-center justify-center transition cursor-pointer"
+            title="Attach file, inspect skills, or view plugins"
           >
             <Plus className="size-4" />
           </button>
@@ -133,17 +132,19 @@ export const ConversationDockedComposer: React.FC<ConversationDockedComposerProp
           onKeyDown={onKeyDown}
           placeholder={
             liveMessage
-              ? 'Agent is working… Type guidance here to steer agent in-flight (or press Stop/Esc)...'
-              : composerMode === 'chat' && !session.taskId
-              ? 'Ask Custos...'
-              : 'Ask Custos or assign task...'
+              ? session.nativeHarnessId
+                ? 'Agent is working… Type guidance here to steer agent in-flight (or press Stop/Esc)...'
+                : 'Agent is running… Stop current run before sending another message.'
+              : session.taskId
+              ? 'Ask Custos or assign task step...'
+              : 'Ask Custos...'
           }
-          className="flex-1 bg-transparent border-none outline-none focus:outline-none focus:ring-0 text-white placeholder-white/40 text-[13.5px] resize-none leading-relaxed py-1.5 max-h-32 min-h-[28px]"
+          className="flex-1 bg-transparent border-none outline-none focus:outline-none focus:ring-0 text-fg-editor placeholder-fg-subtle text-[13.5px] resize-none leading-relaxed py-1.5 max-h-32 min-h-[28px]"
         />
 
         <div className="flex items-center gap-1.5 shrink-0">
           {session.nativeHarnessId && (
-            <span className="rounded-full border border-white/10 bg-white/5 px-2 py-0.5 text-[11px] text-white/80 shrink-0 font-mono">
+            <span className="rounded-full border border-border-subtle bg-surface-2/60 px-2 py-0.5 text-[11px] text-fg-editor shrink-0 font-mono">
               {session.nativeHarnessId}
             </span>
           )}
@@ -152,15 +153,6 @@ export const ConversationDockedComposer: React.FC<ConversationDockedComposerProp
             currentModel={session?.model || selectedModel}
             onSelectModel={onSelectModel}
           />
-
-          <button
-            type="button"
-            className="size-8 rounded-full hover:bg-white/10 text-white/60 hover:text-white flex items-center justify-center transition cursor-pointer"
-            title="Voice input is not configured"
-            disabled
-          >
-            <Mic className="size-4" />
-          </button>
 
           <button
             type="button"
@@ -180,11 +172,11 @@ export const ConversationDockedComposer: React.FC<ConversationDockedComposerProp
             className={`size-8 rounded-full flex items-center justify-center transition cursor-pointer ${
               liveMessage
                 ? inputText.trim()
-                  ? 'bg-amber-600 hover:bg-amber-500 text-white'
-                  : 'bg-rose-600 hover:bg-rose-500 text-white'
+                  ? 'bg-task-blocked hover:bg-task-blocked text-on-accent'
+                  : 'bg-task-failed hover:bg-task-failed text-on-accent'
                 : inputText.trim() || attachedFiles.length > 0
-                ? 'bg-[#2563eb] hover:bg-[#1d4ed8] text-white'
-                : 'bg-white/10 text-white/30 cursor-not-allowed'
+                ? 'bg-task-done hover:opacity-90 text-on-accent'
+                : 'bg-surface-2 text-fg-subtle cursor-not-allowed'
             }`}
           >
             {liveMessage ? (

@@ -1,4 +1,5 @@
 import React from 'react';
+import { createPortal } from 'react-dom';
 import { X } from 'lucide-react';
 
 export interface RegisterHostModalProps {
@@ -36,8 +37,8 @@ export const RegisterHostModal: React.FC<RegisterHostModalProps> = ({
 }) => {
   if (!isOpen) return null;
 
-  return (
-    <div className="fixed inset-0 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4 z-50">
+  return createPortal(
+    <div className="fixed inset-0 bg-overlay-backdrop backdrop-blur-xs flex items-center justify-center p-4 z-[80]">
       <div className="bg-[var(--color-surface-1)] border border-[var(--color-border-default)] rounded-xl w-full max-w-md p-5 space-y-4 shadow-xl">
         <div className="flex items-center justify-between border-b border-[var(--color-border-muted)] pb-2.5">
           <span className="font-semibold text-[var(--color-editor-fg)] text-xs">Register Remote SSH Host</span>
@@ -119,13 +120,14 @@ export const RegisterHostModal: React.FC<RegisterHostModalProps> = ({
             <button
               type="submit"
               disabled={!canRegister}
-              className="px-3.5 py-1.5 rounded-md bg-white hover:bg-white/90 text-black text-xs font-semibold shadow-sm"
+              className="px-3.5 py-1.5 rounded-md bg-workbench-accent hover:opacity-90 text-on-accent text-xs font-semibold shadow-sm"
             >
               Register Node
             </button>
           </div>
         </form>
       </div>
-    </div>
+    </div>,
+    document.body
   );
 };

@@ -30,7 +30,7 @@ export interface AgentActivity {
 
 export interface AgentActionCardProps {
   activity: AgentActivity;
-  onOpenTab?: (id: OrcaTabId) => void;
+  onOpenTab?: (id: OrcaTabId, customUrl?: string, customTitle?: string) => void;
   onApproveAction?: (actionId: string) => void;
   onRejectAction?: (actionId: string) => void;
   onHandoffToCoding?: (claimId: string, statement: string) => void;
@@ -96,7 +96,7 @@ export const AgentActionCard: React.FC<AgentActionCardProps> = ({
           className="w-full flex items-center justify-between px-3 py-2 text-fg-muted hover:text-fg-editor hover:bg-surface-2/50 transition cursor-pointer"
         >
           <div className="flex items-center gap-2 min-w-0">
-            <Sparkles className="w-3.5 h-3.5 text-amber-400 shrink-0 animate-pulse" />
+            <Sparkles className="w-3.5 h-3.5 text-task-blocked shrink-0 animate-pulse" />
             <span className="font-medium text-fg-editor text-[11px] uppercase tracking-wider">Reasoning</span>
             <span className="truncate text-fg-subtle text-[11px] max-w-sm">{String(summary).slice(0, 70)}...</span>
           </div>
@@ -113,14 +113,21 @@ export const AgentActionCard: React.FC<AgentActionCardProps> = ({
 
   // 2. APPROVAL GATE CARD (Orca NativeChatApprovalCard parity)
   if (isApproval) {
-    const actionId = payload.approval_id || payload.id || payload.permit_id || 'action';
+    const actionId =
+      params.request_id ||
+      payload.request_id ||
+      params.approval_id ||
+      payload.approval_id ||
+      payload.id ||
+      payload.permit_id ||
+      'action';
     const actionTitle = payload.title || payload.action || 'Permission Request';
     const actionDesc = payload.description || payload.reason || 'Agent requests permission to proceed with this action.';
 
     return (
-      <div className="my-2.5 rounded-lg border border-amber-500/40 bg-amber-500/5 p-3 text-xs shadow-xs">
+      <div className="my-2.5 rounded-lg border border-task-blocked/40 bg-task-blocked/5 p-3 text-xs shadow-xs">
         <div className="flex items-start gap-2.5">
-          <ShieldQuestion className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
+          <ShieldQuestion className="w-4 h-4 text-task-blocked shrink-0 mt-0.5" />
           <div className="min-w-0 flex-1">
             <div className="font-semibold text-fg-editor text-[12px]">{actionTitle}</div>
             <p className="text-[11px] text-fg-muted mt-0.5 leading-relaxed">{actionDesc}</p>
@@ -129,7 +136,7 @@ export const AgentActionCard: React.FC<AgentActionCardProps> = ({
                 <button
                   type="button"
                   onClick={() => onApproveAction(actionId)}
-                  className="px-2.5 py-1 rounded bg-emerald-600 hover:bg-emerald-500 text-white font-medium text-[11px] transition shadow-xs cursor-pointer"
+                  className="px-2.5 py-1 rounded bg-task-active hover:opacity-90 text-on-accent font-medium text-[11px] transition shadow-xs cursor-pointer"
                 >
                   Approve & Run
                 </button>
@@ -151,6 +158,14 @@ export const AgentActionCard: React.FC<AgentActionCardProps> = ({
   }
 
   // 3. INTERACTIVE QUESTION CARD (Orca NativeChatQuestionCard parity)
+  if (isQuestion && hasAnswered) {
+    return (
+      <div className="my-2 rounded-lg border border-border-subtle bg-surface-2/40 px-3 py-2 text-[11px] text-fg-muted flex items-center gap-2">
+        <Check className="w-3.5 h-3.5 text-task-active shrink-0" />
+        <span className="truncate">Response submitted to agent.</span>
+      </div>
+    );
+  }
   if (isQuestion && !hasAnswered) {
     const questionsList = Array.isArray(params.questions)
       ? params.questions
@@ -229,7 +244,7 @@ export const AgentActionCard: React.FC<AgentActionCardProps> = ({
                   <div
                     className={`w-3.5 h-3.5 rounded mt-0.5 flex items-center justify-center border text-[9px] shrink-0 ${
                       isSelected
-                        ? 'bg-primary border-primary text-white'
+                        ? 'bg-primary border-primary text-fg-editor'
                         : 'border-border-default bg-surface-1'
                     }`}
                   >
@@ -265,7 +280,7 @@ export const AgentActionCard: React.FC<AgentActionCardProps> = ({
             type="button"
             onClick={handleSubmitAnswer}
             disabled={selectedOptions.length === 0 && !customAnswer.trim()}
-            className="flex items-center gap-1.5 px-3 py-1.5 rounded bg-primary hover:bg-primary/90 text-white font-medium text-[11px] disabled:opacity-40 disabled:cursor-not-allowed transition cursor-pointer shadow-xs"
+            className="flex items-center gap-1.5 px-3 py-1.5 rounded bg-primary hover:bg-primary/90 text-fg-editor font-medium text-[11px] disabled:opacity-40 disabled:cursor-not-allowed transition cursor-pointer shadow-xs"
           >
             <span>Submit</span>
             <Send className="w-3 h-3" />
@@ -290,22 +305,22 @@ export const AgentActionCard: React.FC<AgentActionCardProps> = ({
       <div className="my-2.5 rounded-lg border border-border-default bg-surface-1 overflow-hidden text-xs shadow-xs">
         <div className="flex items-center justify-between px-3 py-2 bg-surface-2/60 border-b border-border-muted">
           <div className="flex items-center gap-2 min-w-0">
-            <Bot className="w-3.5 h-3.5 text-purple-400 shrink-0" />
+            <Bot className="w-3.5 h-3.5 text-research shrink-0" />
             <span className="font-mono text-fg-editor font-semibold text-[11px] truncate">
               {subagentName}
             </span>
             <span
               className={`inline-flex items-center gap-1 text-[10px] px-1.5 py-0.2 rounded font-sans font-medium ${
                 isDone
-                  ? 'bg-emerald-500/10 text-emerald-400'
+                  ? 'bg-task-active/10 text-task-active'
                   : isWorking
-                  ? 'bg-purple-500/10 text-purple-400'
+                  ? 'bg-research/10 text-research'
                   : isFailed
-                  ? 'bg-rose-500/10 text-rose-400'
+                  ? 'bg-task-failed/10 text-task-failed'
                   : 'bg-surface-3 text-fg-muted'
               }`}
             >
-              {isWorking && <span className="w-1.5 h-1.5 rounded-full bg-purple-400 animate-pulse" />}
+              {isWorking && <span className="w-1.5 h-1.5 rounded-full bg-research animate-pulse" />}
               {isDone && <CheckCircle2 className="w-2.5 h-2.5" />}
               {isFailed && <AlertTriangle className="w-2.5 h-2.5" />}
               <span>{subagentState}</span>
@@ -344,9 +359,9 @@ export const AgentActionCard: React.FC<AgentActionCardProps> = ({
     const statement = String(payload.statement || payload.title || 'Verified Claim');
 
     return (
-      <div className="my-2.5 rounded-lg border border-purple-500/30 bg-purple-500/5 p-3 text-xs shadow-xs flex items-center justify-between">
+      <div className="my-2.5 rounded-lg border border-research/30 bg-research/5 p-3 text-xs shadow-xs flex items-center justify-between">
         <div className="flex items-center gap-2.5 min-w-0">
-          <ShieldCheck className="w-4 h-4 text-purple-400 shrink-0" />
+          <ShieldCheck className="w-4 h-4 text-research shrink-0" />
           <div className="min-w-0">
             <div className="font-semibold text-fg-editor text-[12px] truncate">{statement}</div>
             <div className="text-[10px] text-fg-muted">Evidence verified and ready for engineering implementation</div>
@@ -356,7 +371,7 @@ export const AgentActionCard: React.FC<AgentActionCardProps> = ({
           <button
             type="button"
             onClick={() => onHandoffToCoding(claimId, statement)}
-            className="flex items-center gap-1.5 px-2.5 py-1 rounded bg-purple-600 hover:bg-purple-500 text-white text-[11px] font-medium transition shrink-0 ml-3 cursor-pointer shadow-xs"
+            className="flex items-center gap-1.5 px-2.5 py-1 rounded bg-research hover:bg-research text-fg-editor text-[11px] font-medium transition shrink-0 ml-3 cursor-pointer shadow-xs"
           >
             <span>Handoff to Coding</span>
             <ArrowRight className="w-3 h-3" />
@@ -384,7 +399,7 @@ export const AgentActionCard: React.FC<AgentActionCardProps> = ({
       <div className="my-2 rounded-lg border border-border-default bg-surface-1 overflow-hidden text-xs shadow-xs">
         <div className="flex items-center justify-between px-3 py-2 bg-surface-2/60 border-b border-border-muted">
           <div className="flex items-center gap-2 min-w-0">
-            <FileCode className="w-3.5 h-3.5 text-blue-400 shrink-0" />
+            <FileCode className="w-3.5 h-3.5 text-task-done shrink-0" />
             <span className="font-mono text-fg-editor font-medium text-[12px] truncate" title={filePath}>
               {fileName}
             </span>
@@ -396,11 +411,17 @@ export const AgentActionCard: React.FC<AgentActionCardProps> = ({
             {onOpenTab && (
               <button
                 type="button"
-                onClick={() => onOpenTab('files')}
+                onClick={() =>
+                  onOpenTab(
+                    'files',
+                    filePath ? `custos://diff?path=${encodeURIComponent(filePath)}` : undefined,
+                    filePath || 'Files'
+                  )
+                }
                 className="flex items-center gap-1 px-2 py-0.5 rounded bg-surface-3 hover:bg-surface-0 text-fg-editor text-[10px] border border-border-default transition cursor-pointer"
                 title="Inspect in Files & Changes tab"
               >
-                <ExternalLink className="w-2.5 h-2.5 text-blue-400" />
+                <ExternalLink className="w-2.5 h-2.5 text-task-done" />
                 <span>View Diff</span>
               </button>
             )}
@@ -422,7 +443,7 @@ export const AgentActionCard: React.FC<AgentActionCardProps> = ({
               className="absolute top-2 right-2 p-1 rounded bg-surface-2 hover:bg-surface-3 text-fg-muted hover:text-fg-editor border border-border-default transition"
               title="Copy diff"
             >
-              {copied ? <Check className="w-3 h-3 text-emerald-400" /> : <Copy className="w-3 h-3" />}
+              {copied ? <Check className="w-3 h-3 text-task-active" /> : <Copy className="w-3 h-3" />}
             </button>
             <pre className="whitespace-pre-wrap break-words">
               {diffText.split('\n').map((line, idx) => {
@@ -433,9 +454,9 @@ export const AgentActionCard: React.FC<AgentActionCardProps> = ({
                     key={idx}
                     className={`px-1 rounded-xs ${
                       isAdd
-                        ? 'bg-emerald-500/10 text-emerald-400'
+                        ? 'bg-task-active/10 text-task-active'
                         : isDel
-                        ? 'bg-rose-500/10 text-rose-400'
+                        ? 'bg-task-failed/10 text-task-failed'
                         : 'text-fg-muted'
                     }`}
                   >
@@ -464,7 +485,7 @@ export const AgentActionCard: React.FC<AgentActionCardProps> = ({
       <ActionTerminalCard
         cmd={String(params.command || params.cmd || params.name || '')}
         output={String(params.output || params.stdout || params.aggregated_output || '')}
-        exitCode={params.exit_code ?? params.exitCode ?? 0}
+        exitCode={params.exit_code ?? params.exitCode}
         isExpanded={isExpanded}
         onToggleExpand={() => setIsExpanded(!isExpanded)}
         copied={copied}
@@ -485,7 +506,7 @@ export const AgentActionCard: React.FC<AgentActionCardProps> = ({
     return (
       <ActionLiteratureCard
         query={String(params.query || params.keyword || params.name || params.search_term || '')}
-        resultsCount={params.results_count ?? params.count ?? params.output?.length}
+        resultsCount={params.results_count ?? params.count ?? (Array.isArray(params.output) ? params.output.length : undefined)}
         onOpenTab={onOpenTab}
       />
     );

@@ -77,7 +77,7 @@ export const MobilePairingPane: React.FC = () => {
       {offerUri && (
         <div className="rounded-lg border border-border-default bg-surface-1 p-3">
           <div className="flex items-center justify-between gap-2">
-            <code className="truncate font-mono text-[11px] text-emerald-400">{offerUri}</code>
+            <code className="truncate font-mono text-[11px] text-task-active">{offerUri}</code>
             <button
               type="button"
               onClick={() => void handleCopy()}
@@ -110,7 +110,7 @@ export const MobilePairingPane: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => void handleRevoke(d.device_id)}
-                  className="flex items-center gap-1 rounded px-2 py-1 text-[11px] text-rose-400 hover:bg-rose-500/10"
+                  className="flex items-center gap-1 rounded px-2 py-1 text-[11px] text-task-failed hover:bg-task-failed/10"
                 >
                   <Trash2 className="h-3 w-3" />
                   Revoke

@@ -1,4 +1,3 @@
-export * from './ai-setup';
 export * from './NewSessionModal';
 export * from './settings';
 export * from './OpenProjectModal';

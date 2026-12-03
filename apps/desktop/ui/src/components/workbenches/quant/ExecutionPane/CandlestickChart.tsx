@@ -1,6 +1,20 @@
 import React, { useRef, useEffect, useState } from 'react';
 import { BarChart2, Database } from 'lucide-react';
 import type { MarketBar } from './types';
+import { useAppContext } from '@/context/AppContext';
+
+function themeColor(name: string, fallback: string): string {
+  return getComputedStyle(document.documentElement).getPropertyValue(name).trim() || fallback;
+}
+
+function withAlpha(color: string, alpha: number): string {
+  const hex = color.match(/^#([0-9a-f]{6})$/i)?.[1];
+  if (!hex) return color;
+  const red = Number.parseInt(hex.slice(0, 2), 16);
+  const green = Number.parseInt(hex.slice(2, 4), 16);
+  const blue = Number.parseInt(hex.slice(4, 6), 16);
+  return `rgba(${red}, ${green}, ${blue}, ${alpha})`;
+}
 
 export interface CandlestickChartProps {
   ticketSymbol: string;
@@ -21,8 +35,21 @@ export const CandlestickChart: React.FC<CandlestickChartProps> = ({
   onTimeframeChange,
   onIngestBenchmark,
 }) => {
+  const { resolvedTheme } = useAppContext();
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const [hoveredBar, setHoveredBar] = useState<MarketBar | null>(null);
+  const [chartWidth, setChartWidth] = useState<number>(0);
+
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas || typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver((entries) => {
+      const w = entries[0]?.contentRect.width ?? 0;
+      if (w > 0) setChartWidth(Math.round(w));
+    });
+    ro.observe(canvas);
+    return () => ro.disconnect();
+  }, []);
 
   // Render Canvas Candlestick Chart
   useEffect(() => {
@@ -39,8 +66,11 @@ export const CandlestickChart: React.FC<CandlestickChartProps> = ({
     canvas.height = height * dpr;
     ctx.scale(dpr, dpr);
 
+    const successColor = themeColor('--color-state-success', '#087452');
+    const dangerColor = themeColor('--color-state-danger', '#b42318');
+
     // Background
-    ctx.fillStyle = '#141416';
+    ctx.fillStyle = themeColor('--color-surface-1', '#ffffff');
     ctx.fillRect(0, 0, width, height);
 
     const priceAxisWidth = 60;
@@ -65,7 +95,7 @@ export const CandlestickChart: React.FC<CandlestickChartProps> = ({
     const priceRange = maxPrice - minPrice;
 
     // Price Grid Lines
-    ctx.strokeStyle = '#222226';
+    ctx.strokeStyle = themeColor('--color-border-subtle', '#dfe2e7');
     ctx.lineWidth = 1;
     const gridSteps = 5;
     for (let i = 0; i <= gridSteps; i++) {
@@ -76,13 +106,13 @@ export const CandlestickChart: React.FC<CandlestickChartProps> = ({
       ctx.stroke();
 
       const priceLabel = (maxPrice - (priceRange / gridSteps) * i).toFixed(2);
-      ctx.fillStyle = '#71717a';
+      ctx.fillStyle = themeColor('--color-fg-subtle', '#667085');
       ctx.font = '10px monospace';
       ctx.fillText(`$${priceLabel}`, plotWidth + 6, y + 3);
     }
 
     // Volume Grid Line Separator
-    ctx.strokeStyle = '#2a2a2e';
+    ctx.strokeStyle = themeColor('--color-border-muted', '#dfe2e7');
     ctx.beginPath();
     ctx.moveTo(0, pricePlotHeight + 10);
     ctx.lineTo(plotWidth, pricePlotHeight + 10);
@@ -94,7 +124,7 @@ export const CandlestickChart: React.FC<CandlestickChartProps> = ({
 
     // Draw Moving Average (SMA 20)
     ctx.beginPath();
-    ctx.strokeStyle = '#f59e0b';
+    ctx.strokeStyle = themeColor('--wb-quant', '#875900');
     ctx.lineWidth = 1.5;
     let maCount = 0;
     let maSum = 0;
@@ -122,12 +152,12 @@ export const CandlestickChart: React.FC<CandlestickChartProps> = ({
     bars.forEach((b, idx) => {
       const x = idx * barSpacing + barSpacing / 2;
       const isBull = b.close >= b.open;
-      const candleColor = isBull ? '#34d399' : '#f43f5e';
+      const candleColor = isBull ? successColor : dangerColor;
 
       // 1. Volume Bar
       const vHeight = (b.volume / (maxVol || 1)) * (volumeHeight - 10);
       const vY = height - vHeight - 4;
-      ctx.fillStyle = isBull ? 'rgba(52, 211, 153, 0.25)' : 'rgba(244, 63, 94, 0.25)';
+      ctx.fillStyle = withAlpha(candleColor, 0.25);
       ctx.fillRect(x - barWidth / 2, vY, barWidth, vHeight);
 
       // 2. High-Low Wick
@@ -149,7 +179,7 @@ export const CandlestickChart: React.FC<CandlestickChartProps> = ({
       ctx.fillStyle = candleColor;
       ctx.fillRect(x - barWidth / 2, bodyTop, barWidth, bodyHeight);
     });
-  }, [bars]);
+  }, [bars, chartWidth, resolvedTheme]);
 
   const handleCanvasMouseMove = (e: React.MouseEvent<HTMLCanvasElement>) => {
     const canvas = canvasRef.current;
@@ -175,9 +205,9 @@ export const CandlestickChart: React.FC<CandlestickChartProps> = ({
           <div className="flex items-center gap-1.5">
             <BarChart2 size={15} className="text-workbench-accent" />
             <span className="text-xs font-bold font-mono tracking-wide text-[var(--color-fg)]">
-              {ticketSymbol}/USDT
+              {ticketSymbol}
             </span>
-            <span className="text-xs font-mono font-semibold text-emerald-400 ml-1">
+            <span className="text-xs font-mono font-semibold text-task-active ml-1">
               ${ticketPrice.toFixed(2)}
             </span>
           </div>
@@ -189,7 +219,7 @@ export const CandlestickChart: React.FC<CandlestickChartProps> = ({
                 onClick={() => onTimeframeChange(tf)}
                 className={`px-2 py-0.5 text-[10px] font-mono font-semibold rounded ${
                   timeframe === tf
-                    ? 'bg-[var(--color-primary-emphasis)] text-white'
+                    ? 'bg-[var(--color-primary-emphasis)] text-fg-editor'
                     : 'text-[var(--color-fg-muted)] hover:text-[var(--color-fg)]'
                 }`}
               >
@@ -206,28 +236,28 @@ export const CandlestickChart: React.FC<CandlestickChartProps> = ({
             onClick={onIngestBenchmark}
             className="flex items-center gap-1.5 px-2.5 py-1 rounded bg-[var(--color-surface-2)] hover:bg-[var(--color-surface-3)] border border-[var(--color-border-subtle)] text-xs font-medium text-[var(--color-fg-muted)]"
           >
-            <Database size={12} className={pipelineRunning ? 'animate-spin text-amber-400' : 'text-emerald-400'} />
+            <Database size={12} className={pipelineRunning ? 'animate-spin text-task-blocked' : 'text-task-active'} />
             <span>Sync Market Feed</span>
           </button>
         </div>
       </div>
 
       {/* Native HTML5 Canvas Candlestick & Volume Chart */}
-      <div className="relative w-full h-56 rounded bg-[#141416] overflow-hidden border border-[#222226] flex items-center justify-center">
+      <div className="relative w-full h-56 rounded bg-surface-1 overflow-hidden border border-border-subtle flex items-center justify-center">
         {bars.length === 0 ? (
           <div className="flex flex-col items-center justify-center p-6 text-center">
-            <BarChart2 className="h-8 w-8 text-zinc-600 mb-2" />
-            <span className="text-xs font-semibold text-zinc-300">
+            <BarChart2 className="h-8 w-8 text-fg-subtle mb-2" />
+            <span className="text-xs font-semibold text-fg-muted">
               No Historical Bars for {ticketSymbol} ({timeframe})
             </span>
-            <span className="text-[11px] text-zinc-500 max-w-sm mt-0.5">
+            <span className="text-[11px] text-fg-subtle max-w-sm mt-0.5">
               Synchronize market feed or stream real ticks into Universal Resource Registry to view the candlestick price chart.
             </span>
             <button
               type="button"
               disabled={pipelineRunning}
               onClick={onIngestBenchmark}
-              className="mt-3 flex items-center gap-1.5 px-3 py-1 rounded bg-[var(--color-primary-emphasis)] hover:opacity-90 text-white text-xs font-medium"
+              className="mt-3 flex items-center gap-1.5 px-3 py-1 rounded bg-[var(--color-primary-emphasis)] hover:opacity-90 text-fg-editor text-xs font-medium"
             >
               <Database size={12} />
               <span>Ingest Benchmark Market Bars</span>
@@ -242,17 +272,17 @@ export const CandlestickChart: React.FC<CandlestickChartProps> = ({
               className="w-full h-full block cursor-crosshair"
             />
             {hoveredBar ? (
-              <div className="absolute top-2 left-3 flex items-center gap-3 text-[10px] font-mono text-zinc-300 pointer-events-none bg-black/80 px-2 py-0.5 rounded border border-zinc-700/60 backdrop-blur-xs">
-                <span>O: <span className="text-zinc-100">${hoveredBar.open.toFixed(2)}</span></span>
-                <span>H: <span className="text-emerald-400">${hoveredBar.high.toFixed(2)}</span></span>
-                <span>L: <span className="text-rose-400">${hoveredBar.low.toFixed(2)}</span></span>
-                <span>C: <span className="text-zinc-100">${hoveredBar.close.toFixed(2)}</span></span>
-                <span>Vol: <span className="text-amber-400">{hoveredBar.volume.toLocaleString()}</span></span>
+              <div className="absolute top-2 left-3 flex items-center gap-3 text-[10px] font-mono text-fg-editor pointer-events-none bg-surface-overlay px-2 py-0.5 rounded border border-border-default backdrop-blur-xs">
+                <span>O: <span className="text-fg-editor">${hoveredBar.open.toFixed(2)}</span></span>
+                <span>H: <span className="text-task-active">${hoveredBar.high.toFixed(2)}</span></span>
+                <span>L: <span className="text-task-failed">${hoveredBar.low.toFixed(2)}</span></span>
+                <span>C: <span className="text-fg-editor">${hoveredBar.close.toFixed(2)}</span></span>
+                <span>Vol: <span className="text-task-blocked">{hoveredBar.volume.toLocaleString()}</span></span>
               </div>
             ) : (
-              <div className="absolute top-2 left-3 flex items-center gap-3 text-[10px] font-mono text-zinc-400 pointer-events-none">
-                <span>SMA(20): <span className="text-amber-400 font-semibold">${ticketPrice.toFixed(2)}</span></span>
-                <span className="text-zinc-500">Zero-Lookahead Invariant Enforced</span>
+              <div className="absolute top-2 left-3 flex items-center gap-3 text-[10px] font-mono text-fg-muted pointer-events-none">
+                <span>SMA(20): <span className="text-task-blocked font-semibold">{bars.length > 0 ? `$${(bars.slice(-20).reduce((s, b) => s + b.close, 0) / Math.min(20, bars.length)).toFixed(2)}` : '—'}</span></span>
+                <span className="text-fg-subtle">Zero-Lookahead Invariant Enforced</span>
               </div>
             )}
           </>

@@ -71,6 +71,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       ? { assistant: 'builtin', coding: 'active', research: 'active', quant: 'active' }
       : { assistant: 'builtin', coding: 'not_installed', research: 'not_installed', quant: 'not_installed' }
   );
+  const [workbenchesLoaded, setWorkbenchesLoaded] = useState<boolean>(import.meta.env.DEV);
   const [isWorkbenchLibraryOpen, setIsWorkbenchLibraryOpen] = useState<boolean>(false);
 
   const refreshInstalledWorkbenches = useCallback(async () => {
@@ -119,6 +120,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       setInstalledWorkbenches((prev) =>
         prev.length === 0 ? ['assistant', 'copilot'] : prev
       );
+    } finally {
+      setWorkbenchesLoaded(true);
     }
   }, []);
 
@@ -127,13 +130,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   }, [refreshInstalledWorkbenches]);
 
   useEffect(() => {
+    if (!workbenchesLoaded) return;
     if (
       activeWorkbench !== 'copilot' &&
       !installedWorkbenches.includes(activeWorkbench)
     ) {
       setActiveWorkbench('copilot');
     }
-  }, [activeWorkbench, installedWorkbenches, setActiveWorkbench]);
+  }, [workbenchesLoaded, activeWorkbench, installedWorkbenches, setActiveWorkbench]);
 
   const [isRightExplorerOpen, setIsRightExplorerOpen] = useState<boolean>(true);
   const toggleRightExplorer = useCallback(() => {
@@ -240,6 +244,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     connectedAccounts: providersSlice.connectedAccounts,
     setConnectedAccounts: providersSlice.setConnectedAccounts,
     workspaces,
+    activeWorkspaceId,
     setTasks,
     setIsNewSessionOpen: modalsSlice.setIsNewSessionOpen,
     showToast,
@@ -353,9 +358,15 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
               workspaceId: t?.metadata?.workspace_id,
               openedLenses: Array.from(new Set(journalList
                 .filter((entry) => entry.entry_type === 'workbench_opened')
-                .map((entry) => entry.entry_data)
-                .filter((lens): lens is 'chat' | 'code' | 'research' =>
-                  lens === 'chat' || lens === 'code' || lens === 'research'))),
+                .map((entry) => {
+                  const raw = String(entry.entry_data || '').toLowerCase();
+                  if (raw === 'assistant' || raw === 'copilot' || raw === 'chat') return 'chat';
+                  if (raw === 'coding' || raw === 'engineering' || raw === 'code') return 'code';
+                  if (raw === 'research' || raw === 'quant') return raw;
+                  return '';
+                })
+                .filter((lens): lens is 'chat' | 'code' | 'research' | 'quant' =>
+                  lens === 'chat' || lens === 'code' || lens === 'research' || lens === 'quant'))),
               taskId,
               taskTitle: t?.title,
               source: 'daemon',
@@ -427,7 +438,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
                   }),
                 }));
               }
-              sessionsSlice.followLiveRun(targetProject, chat.id, chat.sessionId || chat.id, run.run_id, run.model || 'Custos');
+              if (!['completed', 'failed', 'cancelled', 'interrupted'].includes((run.status || '').toLowerCase())) {
+                sessionsSlice.followLiveRun(targetProject, chat.id, chat.sessionId || chat.id, run.run_id, run.model || 'Custos');
+              }
             }
           }
 
@@ -455,7 +468,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         e.preventDefault();
         modalsSlice.setIsSettingsOpen((prev) => !prev);
       }
-      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'b') {
+      if ((e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'b') {
         e.preventDefault();
         modalsSlice.setIsSidebarCollapsed((prev) => !prev);
       }
@@ -475,11 +488,20 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         e.preventDefault();
         modalsSlice.openAiSetup('cloud');
       }
-      if (e.key === 'Escape') {
-        modalsSlice.setIsSettingsOpen(false);
-        modalsSlice.setIsAiSetupOpen(false);
-        modalsSlice.setIsNewSessionOpen(false);
-        modalsSlice.setIsAddProviderOpen(false);
+      if (e.key === 'Escape' && !e.defaultPrevented) {
+        if (modalsSlice.isNewSessionOpen) {
+          modalsSlice.setIsNewSessionOpen(false);
+        } else if (modalsSlice.isOpenProjectOpen) {
+          modalsSlice.setIsOpenProjectOpen(false);
+        } else if (modalsSlice.isHelpOpen) {
+          modalsSlice.setIsHelpOpen(false);
+        } else if (modalsSlice.isGitHubAuthOpen) {
+          modalsSlice.setIsGitHubAuthOpen(false);
+        } else if (!modalsSlice.isPluginsOpen && !modalsSlice.isSkillsOpen) {
+          modalsSlice.setIsSettingsOpen(false);
+          modalsSlice.setIsAiSetupOpen(false);
+          modalsSlice.setIsAddProviderOpen(false);
+        }
       }
     };
 

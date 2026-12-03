@@ -195,7 +195,7 @@ export function useSessionsLifecycle({
         sessionId: createdSession.id,
         source: 'daemon',
         pack,
-        openedLenses: [pack === 'engineering' ? 'code' : pack === 'assistant' ? 'chat' : 'research'],
+        openedLenses: [pack === 'engineering' ? 'code' : pack === 'assistant' ? 'chat' : pack === 'quant' ? 'quant' : 'research'],
         title: boundTask?.title || `Conversation ${createdSession.id.slice(0, 8)}`,
         time: 'Just now',
         preview: boundTask ? `Task · ${boundTask.status}` : 'Unbound conversation',
@@ -215,9 +215,11 @@ export function useSessionsLifecycle({
       }));
       setActiveSessionId(createdSession.id);
       setIsNewSessionOpen(false);
+      return conversation;
     } catch (error) {
       showToast(`Could not create chat: ${error instanceof Error ? error.message : String(error)}`);
       if (taskId) throw error;
+      return undefined;
     } finally {
       if (taskId) pendingTaskConversations.current.delete(taskId);
     }

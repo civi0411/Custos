@@ -19,7 +19,8 @@ export function summarizeUsage(records: UsageRecord[]) {
 const number = (value: number | null) => value == null ? 'Unknown' : value.toLocaleString();
 const resetTime = (value: string | number | null) => {
   if (value == null) return 'Not reported';
-  const date = new Date(typeof value === 'number' ? value * 1000 : value);
+  const ms = typeof value === 'number' ? (value < 10_000_000_000 ? value * 1000 : value) : value;
+  const date = new Date(ms);
   return Number.isNaN(date.getTime()) ? 'Not reported' : date.toLocaleString();
 };
 
@@ -60,14 +61,14 @@ function QuotaView({ quota, provider, compact = false }: { quota?: ProviderQuota
     const tone = remaining == null
       ? { text: 'text-fg-subtle', bar: 'bg-surface-2' }
       : remaining > 50
-        ? { text: 'text-emerald-600 dark:text-emerald-400', bar: 'bg-emerald-500' }
+        ? { text: 'text-task-active dark:text-task-active', bar: 'bg-task-active' }
         : remaining >= 20
-          ? { text: 'text-amber-700 dark:text-amber-400', bar: 'bg-amber-500' }
-          : { text: 'text-red-600 dark:text-red-400', bar: 'bg-red-500' };
-    const text = remaining == null ? (quota ? 'Not reported' : 'Not fetched') : `${remaining.toFixed(1)}% remaining`;
+          ? { text: 'text-task-blocked dark:text-task-blocked', bar: 'bg-task-blocked' }
+          : { text: 'text-task-failed dark:text-task-failed', bar: 'bg-task-failed' };
+    const text = window?.is_unlimited ? 'Unlimited' : remaining == null ? (quota ? 'Not reported' : 'Not fetched') : `${remaining.toFixed(1)}% remaining`;
     return <div key={label} className="space-y-1" title={quota?.error}>
       <div className="flex justify-between gap-3"><span className="text-fg-muted">{label}</span><span className={tone.text}>{text}</span></div>
-      {!compact && remaining != null && <><div role="progressbar" aria-label={`${label} remaining quota`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={remaining} aria-valuetext={text} className="h-1.5 rounded bg-surface-2 overflow-hidden"><div className={`h-full ${tone.bar}`} style={{ width: `${remaining}%` }} /></div><p className="text-[10px] text-fg-subtle">Reset: {resetTime(window?.resets_at ?? null)}</p></>}
+      {!compact && remaining != null && !window?.is_unlimited && <><div role="progressbar" aria-label={`${label} remaining quota`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={remaining} aria-valuetext={text} className="h-1.5 rounded bg-surface-2 overflow-hidden"><div className={`h-full ${tone.bar}`} style={{ width: `${remaining}%` }} /></div><p className="text-[10px] text-fg-subtle">Reset: {resetTime(window?.resets_at ?? null)}</p></>}
     </div>;
   };
   return <div className={compact ? 'space-y-2' : 'space-y-3'}>
@@ -78,7 +79,7 @@ function QuotaView({ quota, provider, compact = false }: { quota?: ProviderQuota
       </div>)}
       {projection.additional.length > 0 && <details className="text-fg-muted"><summary className="cursor-pointer text-[10px]">Other reported limits ({projection.additional.length})</summary><div className="mt-2 space-y-2">{projection.additional.map(window => renderRow(window.name, window))}</div></details>}
     </>}
-    {!compact && quota && <p className="text-[10px] text-fg-subtle">{quota.source === 'provider_catalog' ? 'Catalog snapshot; may be stale' : 'Provider snapshot'} · {new Date(quota.fetched_at).toLocaleString()}</p>}
+    {!compact && quota && <p className="text-[10px] text-fg-subtle">{quota.source === 'provider_compatibility' ? 'Provider compatibility endpoint; may change' : quota.source === 'provider_catalog' ? 'Catalog snapshot; may be stale' : 'Provider snapshot'} · {new Date(quota.fetched_at).toLocaleString()}</p>}
   </div>;
 }
 
@@ -123,7 +124,11 @@ export const UsageMonitor: React.FC = () => {
   const records = useMemo(() => (report?.records || []).filter(r => period === 'all' || Date.parse(r.recorded_at) >= Date.now() - Number(period) * 86400000), [report, period]);
   const summary = summarizeUsage(records);
   const accounts = useMemo(() => {
-    const ids = new Set([...connectedAccounts.map(a => a.id), ...records.map(r => r.account_id || 'unattributed')]);
+    const ids = new Set([
+      ...connectedAccounts.map(a => a.id),
+      ...(report?.quotas.map(q => q.account_id) || []),
+      ...records.map(r => r.account_id || 'unattributed'),
+    ]);
     return [...ids].map(id => {
       const account = connectedAccounts.find(a => a.id === id);
       const saved = providers.find(p => p.id === id);
@@ -137,7 +142,7 @@ export const UsageMonitor: React.FC = () => {
       <div><h2 className="flex items-center gap-2 text-sm font-semibold"><BarChart3 className="w-4 h-4" />Account Usage & Quotas</h2><p className="text-xs text-fg-muted mt-1">Usage recorded by Custos. Provider quota snapshots are separate; missing measurements remain unknown.</p></div>
       <button type="button" onClick={() => void refresh(true)} disabled={loading} className="provider-oauth-action rounded-lg px-3 py-2 text-xs flex items-center gap-2 disabled:opacity-50"><RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />{loading ? 'Refreshing...' : 'Refresh usage & quota'}</button>
     </div>
-    {error && <p role="alert" className="text-xs text-amber-400">Could not refresh usage: {error}. {report ? 'Showing the last successful snapshot.' : 'No data loaded.'}</p>}
+    {error && <p role="alert" className="text-xs text-task-blocked">Could not refresh usage: {error}. {report ? 'Showing the last successful snapshot.' : 'No data loaded.'}</p>}
     <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
       {[['Requests', summary.requests], ['Reported tokens', number(summary.total)], ['Failed requests', summary.failed], ['Rate-limited requests', summary.limited]].map(([label, value]) => <div key={label} className="p-4 rounded-xl border border-border-default bg-surface-1"><p className="text-xs text-fg-muted">{label}</p><p className="text-xl font-mono mt-2">{value}</p></div>)}
     </div>

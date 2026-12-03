@@ -93,7 +93,7 @@ export const ClaimsSelectorSection: React.FC<ClaimsSelectorSectionProps> = ({
                     "{claim.statement}"
                   </p>
                   {claim.sealedProofUri && (
-                    <div className="font-mono text-[9px] text-purple-400 flex items-center gap-1">
+                    <div className="font-mono text-[9px] text-research flex items-center gap-1">
                       <Lock size={9} /> Proof: {claim.sealedProofUri}
                     </div>
                   )}

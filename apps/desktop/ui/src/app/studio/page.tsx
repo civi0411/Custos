@@ -62,7 +62,7 @@ export function StudioPage() {
     try {
       const saved = JSON.parse(localStorage.getItem(SIDEBAR_VIEW_KEY) || '{}');
       if (!saved || typeof saved !== 'object' || Array.isArray(saved)) return {};
-      return Object.fromEntries(['copilot', 'engineering', 'research'].map((lens) => [
+      return Object.fromEntries(['copilot', 'engineering', 'research', 'quant'].map((lens) => [
         lens,
         saved[lens] === 'tasks' ? 'tasks' : 'chats',
       ]));
@@ -96,8 +96,21 @@ export function StudioPage() {
   }, [location.key]);
 
 
+  const canonicalLensKey = (targetMode: ActiveWorkbench) =>
+    targetMode === 'copilot' ? 'assistant' : targetMode === 'engineering' ? 'coding' : targetMode;
+
+  const hasOpenedLens = (session: typeof currentSessions[number], targetMode: ActiveWorkbench) => {
+    const canonical = canonicalLensKey(targetMode);
+    return (
+      session.openedLenses?.includes(targetMode as any) ||
+      session.openedLenses?.includes(canonical as any) ||
+      sessionLenses[session.id]?.includes(targetMode) ||
+      sessionLenses[session.id]?.includes(canonical as any)
+    );
+  };
+
   const sessionsForMode = (targetMode: ActiveWorkbench) => currentSessions.filter((session) =>
-    homeMode(session) === targetMode || session.openedLenses?.includes(targetMode as any) || sessionLenses[session.id]?.includes(targetMode)
+    homeMode(session) === targetMode || hasOpenedLens(session, targetMode)
   );
 
   const selectSession = (id: string) => {
@@ -155,7 +168,7 @@ export function StudioPage() {
     if (sessionId && routeSessionId.current !== sessionId && currentSessions.some((item) => item.id === sessionId)) {
       routeSessionId.current = sessionId;
       const routed = currentSessions.find((item) => item.id === sessionId);
-      if (routed && homeMode(routed) !== mode && !routed.openedLenses?.includes(mode as any) && !sessionLenses[routed.id]?.includes(mode)) {
+      if (routed && homeMode(routed) !== mode && !hasOpenedLens(routed, mode)) {
         setMode(homeMode(routed));
       }
       setActiveSessionId(sessionId);
@@ -180,24 +193,27 @@ export function StudioPage() {
   // Global Keyboard Shortcuts
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      // Option/Alt + 1/2/3 to switch workbench mode without colliding with Cmd+1/2/3
+      // Option/Alt + 1/2/3/4 to switch workbench mode (use e.code for macOS Option-key safety)
       if (e.altKey && !e.metaKey && !e.ctrlKey) {
-        if (e.key === '1') {
+        if (e.code === 'Digit1' || e.key === '1') {
           e.preventDefault();
           switchMode('engineering');
-        } else if (e.key === '2') {
+        } else if (e.code === 'Digit2' || e.key === '2') {
           e.preventDefault();
           switchMode('research');
-        } else if (e.key === '3') {
+        } else if (e.code === 'Digit3' || e.key === '3') {
           e.preventDefault();
           switchMode('copilot');
+        } else if (e.code === 'Digit4' || e.key === '4') {
+          e.preventDefault();
+          switchMode('quant');
         }
       }
-      if (e.key === 'f' && e.shiftKey && (e.metaKey || e.ctrlKey)) {
+      if (e.key.toLowerCase() === 'f' && e.shiftKey && (e.metaKey || e.ctrlKey)) {
         e.preventDefault();
         setIsWebTabOpen(true);
         setIsWebTabExpanded(true);
-      } else if (e.key === 'b' && e.shiftKey && (e.metaKey || e.ctrlKey)) {
+      } else if (e.key.toLowerCase() === 'b' && e.shiftKey && (e.metaKey || e.ctrlKey)) {
         e.preventDefault();
         setIsWebTabOpen(true);
       }
@@ -210,10 +226,7 @@ export function StudioPage() {
 
   const previousMode = useRef(mode);
   useEffect(() => {
-    if (previousMode.current !== mode) {
-      previousMode.current = mode;
-      switchMode(mode);
-    }
+    previousMode.current = mode;
   }, [mode]);
 
   const activeModeSessions = sessionsForMode(mode);
@@ -257,21 +270,23 @@ export function StudioPage() {
             setActiveTaskId(taskId);
           } catch { /* The shared action reports the daemon failure and preserves current selection. */ }
         }}
-        onSendMessage={(message) => {
-          if (!activeSessionId) {
-            showToast('Select or create a conversation first.');
-            return Promise.resolve(false);
+        onSendMessage={async (message, targetSessionId) => {
+          const lens = mode === 'engineering' ? 'coding' : mode === 'copilot' ? 'assistant' : mode === 'quant' ? 'quant' : 'research';
+          const pack = mode === 'engineering' ? 'engineering' : mode === 'copilot' ? 'assistant' : mode === 'quant' ? 'quant' : 'research';
+          let resolvedSession: import('@/types').Session | string | undefined = targetSessionId || activeSessionId;
+          if (!resolvedSession) {
+            resolvedSession = await handleCreateChatSession(pack);
+            if (!resolvedSession) {
+              showToast('Could not start a new conversation.');
+              return false;
+            }
           }
-          if (activeSessionId) {
-            setSessionLenses((previous) => ({
-              ...previous,
-              [activeSessionId]: Array.from(new Set([...(previous[activeSessionId] || []), mode])),
-            }));
-          }
-          return handleSendMessage(
-            message,
-            mode === 'engineering' ? 'coding' : mode === 'copilot' ? 'assistant' : mode === 'quant' ? 'quant' : 'research'
-          );
+          const resolvedId = typeof resolvedSession === 'string' ? resolvedSession : resolvedSession.id;
+          setSessionLenses((previous) => ({
+            ...previous,
+            [resolvedId]: Array.from(new Set([...(previous[resolvedId] || []), mode])),
+          }));
+          return handleSendMessage(message, lens, resolvedSession);
         }}
         onDeleteConversation={handleDeleteConversation}
         onAcceptAndRun={handleAcceptAndRun}

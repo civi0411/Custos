@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { RefreshCw, Search } from 'lucide-react';
 import { daemonClient } from '@/api/daemon_client';
 import type { CheckpointResumeAssessment, ResearchExecutionRecord } from '@/types/research';
+import { contextMenuService } from '@/components/common/context-menu/ContextMenuService';
 
 type Attempt = ResearchExecutionRecord & { recipeName: string };
 const readable = (value: string) => value.replace(/_/g, ' ');
@@ -75,7 +76,7 @@ export function TrainingRunsPane({ sessionId }: { sessionId?: string }) {
         event.preventDefault(); searchRef.current?.focus();
       }
     }}>
-    <header className="wb-pane-toolbar px-4 py-3 border-b border-border-default flex items-center justify-between gap-3">
+    <header className="wb-pane-toolbar justify-between gap-3">
       <div><h2 className="text-sm font-medium">Training</h2><p className="text-xs text-fg-muted mt-1">Recorded attempts · refresh reads metadata, not GPU state</p></div>
       <button type="button" className="workbench-tool" disabled={isLoading || !sessionId} onClick={() => setRevision(value => value + 1)} aria-label="Refresh training metadata"><RefreshCw size={14} aria-hidden="true" /> Refresh</button>
     </header>
@@ -99,7 +100,26 @@ export function TrainingRunsPane({ sessionId }: { sessionId?: string }) {
               const next = event.key === 'Home' ? 0 : event.key === 'End' ? buttons.length - 1 : (index + (event.key === 'ArrowDown' ? 1 : -1) + buttons.length) % buttons.length;
               buttons[next]?.focus();
             }}>
-              {filtered.map(record => <button key={record.id} type="button" aria-pressed={selected?.id === record.id} className={`text-left rounded-md border px-3 py-2 ${selected?.id === record.id ? 'border-border-default bg-surface-hover' : 'border-transparent hover:bg-surface-hover'}`} onClick={() => setSelectedId(record.id)}>
+              {filtered.map(record => <button key={record.id} type="button" aria-pressed={selected?.id === record.id} className={`text-left rounded-md border px-3 py-2 ${selected?.id === record.id ? 'border-border-default bg-surface-hover' : 'border-transparent hover:bg-surface-hover'}`} onClick={() => setSelectedId(record.id)} onContextMenu={event => {
+                event.preventDefault(); event.stopPropagation();
+                contextMenuService.open(event.clientX, event.clientY, [
+                  { id: 'inspect-training-attempt', label: 'Inspect Attempt', execute: () => setSelectedId(record.id) },
+                  { id: 'copy-training-id', label: 'Copy Attempt ID', separatorBefore: true, execute: async () => {
+                    if (!navigator.clipboard?.writeText) throw new Error('Clipboard access is unavailable');
+                    await navigator.clipboard.writeText(record.id);
+                  } },
+                ], record, event.currentTarget);
+              }} onKeyDown={event => {
+                if (event.key !== 'ContextMenu' && !(event.shiftKey && event.key === 'F10')) return;
+                event.preventDefault(); const rect = event.currentTarget.getBoundingClientRect();
+                contextMenuService.open(rect.left, rect.bottom, [
+                  { id: 'inspect-training-attempt', label: 'Inspect Attempt', execute: () => setSelectedId(record.id) },
+                  { id: 'copy-training-id', label: 'Copy Attempt ID', separatorBefore: true, execute: async () => {
+                    if (!navigator.clipboard?.writeText) throw new Error('Clipboard access is unavailable');
+                    await navigator.clipboard.writeText(record.id);
+                  } },
+                ], record, event.currentTarget);
+              }}>
                 <span className="block text-sm font-medium">{record.recipeName}</span>
                 <span className="block text-xs text-fg-muted break-all">{record.id} · {readable(record.backend ?? 'unknown backend')} · {record.status}</span>
               </button>)}

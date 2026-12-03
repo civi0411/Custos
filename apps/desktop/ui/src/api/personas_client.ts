@@ -22,10 +22,11 @@ export function createPersonasApi(
       workbench?: string;
       workspace_id?: string;
     }) => request<any>('v1.personas.ask', params),
-    listPersonaItems: (personaId?: string, bucket?: string) =>
+    listPersonaItems: (personaId?: string, bucket?: string, limit?: number) =>
       request<{ items: any[] }>('v1.personas.items.list', {
         persona_id: personaId,
         bucket,
+        limit,
       }),
     resolvePersonaItem: (itemId: string, decision: string, selectedOptions?: string[]) =>
       request<any>('v1.personas.items.resolve', {

@@ -23,10 +23,9 @@ export function useCanvasLayoutSlice({
   activeSessionId,
   isSidebarCollapsed,
 }: CanvasLayoutDeps) {
-  const [activeScreenId, setActiveScreenId] = useState<string>('screen-default');
   const tabScope = useMemo(
-    () => JSON.stringify([currentProject, activeScreenId]),
-    [currentProject, activeScreenId]
+    () => JSON.stringify([currentProject, activeWorkbench]),
+    [currentProject, activeWorkbench]
   );
   const [canvasViews, setCanvasViews] = useState<Record<string, { open: boolean; expanded: boolean }>>(() => {
     try {
@@ -59,7 +58,7 @@ export function useCanvasLayoutSlice({
     try {
       const saved = localStorage.getItem('custos.inspector-open');
       if (saved !== null) return saved === 'true';
-      return typeof window !== 'undefined' && window.innerWidth >= 1024;
+      return typeof window !== 'undefined' && window.innerWidth >= 1440;
     } catch {
       return true;
     }
@@ -91,15 +90,35 @@ export function useCanvasLayoutSlice({
     } catch { return {}; }
   });
 
+  useEffect(() => {
+    try {
+      localStorage.setItem('custos.resource-tabs.v1', JSON.stringify({ version: 1, scopes: tabStates }));
+    } catch { /* Ignore */ }
+  }, [tabStates]);
+
   const currentTabState = useMemo(() => {
     const state = tabStates[tabScope] ?? getDefaultTabForMode(activeWorkbench);
+const SESSION_INDEPENDENT_TABS = new Set([
+  'notes',
+  'drafts',
+  'outbox',
+  'automations',
+  'connections',
+  'bots',
+  'fleet',
+]);
+
     return {
       ...state,
-      tabs: state.tabs.map(tab => ({
-        ...tab,
-        workspaceId: tab.workspaceId || activeWorkspaceId || undefined,
-        sessionId: tab.sessionId || activeSessionId || undefined,
-      })),
+      tabs: state.tabs.map(tab => tab.type === 'bots'
+        ? { ...tab, workspaceId: undefined, sessionId: undefined, taskId: undefined }
+        : {
+            ...tab,
+            workspaceId: tab.workspaceId || activeWorkspaceId || undefined,
+            sessionId: SESSION_INDEPENDENT_TABS.has(tab.type || '')
+              ? tab.sessionId
+              : tab.sessionId || activeSessionId || undefined,
+          }),
     };
   }, [tabStates, tabScope, activeWorkbench, activeWorkspaceId, activeSessionId]);
 
@@ -118,17 +137,6 @@ export function useCanvasLayoutSlice({
       return { ...previous, [tabScope]: { ...current, activeTabId } };
     });
   }, [tabScope, activeWorkbench]);
-
-  const initScreenTabs = useCallback((screenId: string, initialTabs: OrcaTab[], initialActiveTabId?: string) => {
-    const scope = JSON.stringify([currentProject, screenId]);
-    setTabStates((prev) => ({
-      ...prev,
-      [scope]: {
-        tabs: initialTabs,
-        activeTabId: initialActiveTabId || initialTabs[0]?.id || '',
-      },
-    }));
-  }, [currentProject]);
 
   const [splitPercent, setSplitPercent] = useState<number>(() => {
     try {
@@ -237,18 +245,6 @@ export function useCanvasLayoutSlice({
     };
   }, [isResizingColumn, isSidebarCollapsed, setIsWebTabOpen]);
 
-  useEffect(() => {
-    const handleWindowResize = () => {
-      const minCol2 = 260;
-      const leftReserved = (isSidebarCollapsed ? 44 : 44 + 256) + 320;
-      const maxCol2 = Math.max(minCol2, window.innerWidth - leftReserved);
-      setColumn2Width((prev) => Math.min(Math.max(prev, minCol2), maxCol2));
-    };
-
-    window.addEventListener('resize', handleWindowResize);
-    return () => window.removeEventListener('resize', handleWindowResize);
-  }, [isSidebarCollapsed]);
-
   const toggleSplitTab = useCallback((tabId: string) => {
     setSplitTabId((prev) => {
       if (prev === tabId) return null;
@@ -297,8 +293,6 @@ export function useCanvasLayoutSlice({
   }, [resourceTabs, splitTabId, setIsWebTabOpen]);
 
   return {
-    activeScreenId,
-    setActiveScreenId,
     tabScope,
     canvasViews,
     setCanvasViews,
@@ -318,7 +312,6 @@ export function useCanvasLayoutSlice({
     currentTabState,
     resourceTabs,
     handleCloseResourceTab,
-    initScreenTabs,
     splitPercent,
     setSplitPercent,
     splitTabId,

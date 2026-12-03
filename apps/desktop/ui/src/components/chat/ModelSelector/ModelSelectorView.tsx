@@ -217,7 +217,7 @@ export const ModelSelectorView: React.FC<ModelSelectorProps> = ({
       models: UnifiedModelItem[];
     }> = [];
 
-    const order: Array<ModelOption['provider']> = [
+    const preferredOrder: Array<ModelOption['provider']> = [
       'antigravity',
       'copilot',
       'gemini',
@@ -225,8 +225,14 @@ export const ModelSelectorView: React.FC<ModelSelectorProps> = ({
       'openai',
       'deepseek',
       'local',
-      'other',
+      'lmstudio',
+      'openrouter',
+      'groq',
     ];
+    const extraKeys = [...new Set(filteredModels.map((m) => m.provider))]
+      .filter((key) => !preferredOrder.includes(key))
+      .sort();
+    const order = [...preferredOrder, ...extraKeys];
 
     for (const key of order) {
       const items = filteredModels.filter((m) => m.provider === key);
@@ -277,7 +283,7 @@ export const ModelSelectorView: React.FC<ModelSelectorProps> = ({
     } catch { /* empty */ }
 
     setEffortPreferences(previous => ({ ...previous, [preferenceKey]: effort }));
-    handleSelect(route.id, route.variantEffort ? undefined : effort || undefined);
+    handleSelect(route.id, route.variantEffort ? '' : effort || '', route.accountId);
     setIsOpen(false);
     setHoveredBaseId(null);
     setHoveredEffortItem(null);
@@ -318,7 +324,7 @@ export const ModelSelectorView: React.FC<ModelSelectorProps> = ({
         }}
         className={`flex items-center gap-1.5 px-2 py-1 rounded-md text-[11px] font-medium transition select-none ${
           !hasModel
-            ? 'bg-amber-500/10 hover:bg-amber-500/20 text-amber-400 border border-amber-500/30'
+            ? 'bg-task-blocked/10 hover:bg-task-blocked/20 text-task-blocked border border-task-blocked/30'
             : isOpen
             ? 'bg-surface-2 text-fg-editor border border-border-default shadow-xs'
             : 'bg-surface-1/80 hover:bg-surface-2 text-fg-muted hover:text-fg-editor border border-border-muted hover:border-border-default'
@@ -334,7 +340,7 @@ export const ModelSelectorView: React.FC<ModelSelectorProps> = ({
         }
       >
         {!hasModel && !activeUnifiedItem ? (
-          <Cpu size={13} className="shrink-0 text-amber-400" />
+          <Cpu size={13} className="shrink-0 text-task-blocked" />
         ) : (
           <ProviderIcon provider={activeUnifiedItem?.provider || getProviderInfo(activeModelId).provider} size={13} className="shrink-0" />
         )}
@@ -346,13 +352,13 @@ export const ModelSelectorView: React.FC<ModelSelectorProps> = ({
             <>
               <span className="truncate">{activeUnifiedItem.name}</span>
               {activeUnifiedItem.supportsEffort && (
-                <span className="text-[10px] text-zinc-400 capitalize opacity-90 font-sans shrink-0">
+                <span className="text-[10px] text-fg-muted capitalize opacity-90 font-sans shrink-0">
                   {activeUnifiedItem.selectedEffort}
                 </span>
               )}
               {new Set(activeUnifiedItem.routes.map((r) => r.accountId)).size > 1 && (
                 <span
-                  className="px-1 py-0.2 rounded text-[9px] bg-purple-500/20 text-purple-300 border border-purple-500/40 font-sans font-medium shrink-0"
+                  className="px-1 py-0.2 rounded text-[9px] bg-research/20 text-research border border-research/40 font-sans font-medium shrink-0"
                   title={`${new Set(activeUnifiedItem.routes.map((r) => r.accountId)).size} accounts pooled with 429 failover`}
                 >
                   {new Set(activeUnifiedItem.routes.map((r) => r.accountId)).size}x
@@ -378,13 +384,13 @@ export const ModelSelectorView: React.FC<ModelSelectorProps> = ({
       {isOpen && (
         <div
           ref={menuRef}
-          className="app-dropdown-menu absolute bottom-full mb-2 right-0 z-50 flex flex-col w-80 md:w-88 rounded-xl border border-border-default bg-[#1e1e1e]/98 backdrop-blur-2xl shadow-2xl overflow-visible animate-in fade-in slide-in-from-bottom-2 duration-150"
+          className="app-dropdown-menu absolute bottom-full mb-2 right-0 z-50 flex flex-col w-80 md:w-88 rounded-xl border border-border-default bg-surface-overlay/98 backdrop-blur-2xl shadow-2xl overflow-visible animate-in fade-in slide-in-from-bottom-2 duration-150"
           style={{ maxHeight: 'min(460px, 60vh)' }}
         >
           {/* Header */}
           <div className="shrink-0 rounded-t-[inherit] p-2.5 border-b border-border-muted/60 bg-surface-0/60">
             <div className="flex items-center justify-between mb-2 px-1">
-              <span className="text-[11px] font-semibold tracking-wide text-zinc-400 uppercase">
+              <span className="text-[11px] font-semibold tracking-wide text-fg-muted uppercase">
                 Model
               </span>
               <span className="text-[10px] text-fg-subtle font-mono">
@@ -408,14 +414,14 @@ export const ModelSelectorView: React.FC<ModelSelectorProps> = ({
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 placeholder="Search models..."
-                className="w-full bg-[#2a2a2a] border border-border-muted/70 focus:border-blue-500 focus:ring-1 focus:ring-blue-500/20 rounded-lg pl-8 pr-3 py-1.5 text-xs text-fg-editor placeholder-fg-subtle outline-none transition"
+                className="w-full bg-surface-2 border border-border-muted/70 focus:border-task-done focus:ring-1 focus:ring-task-done/20 rounded-lg pl-8 pr-3 py-1.5 text-xs text-fg-editor placeholder-fg-subtle outline-none transition"
               />
             </div>
           </div>
 
           {/* Model Options List */}
           {nativeLoadError && (
-            <div role="alert" className="mx-2 mt-2 rounded-md border border-rose-500/30 bg-rose-500/10 p-2 text-xs text-rose-300">
+            <div role="alert" className="mx-2 mt-2 rounded-md border border-task-failed/30 bg-task-failed/10 p-2 text-xs text-task-failed">
               {nativeLoadError}
             </div>
           )}
@@ -429,7 +435,7 @@ export const ModelSelectorView: React.FC<ModelSelectorProps> = ({
                 <div key={group.providerKey} className="space-y-0.5">
                   {/* Provider Section Header */}
                   <div className="px-2 pt-1.5 pb-1 flex items-center justify-between text-[10px] font-semibold text-fg-subtle uppercase tracking-wider">
-                    <span className="flex items-center gap-1.5 text-zinc-300">
+                    <span className="flex items-center gap-1.5 text-fg-muted">
                       <ProviderIcon provider={group.providerKey} size={12} />
                       <span>{group.providerName}</span>
                     </span>

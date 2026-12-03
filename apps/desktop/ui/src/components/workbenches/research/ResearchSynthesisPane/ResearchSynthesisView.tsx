@@ -85,9 +85,7 @@ export const ResearchSynthesisView: React.FC<ResearchSynthesisPaneProps> = ({
       setRecipes(recipesList);
       setWorkspaces(workspacesList);
 
-      if (!selectedProposalId && proposalsList.length > 0) {
-        setIsComposing(true);
-      } else if (proposalsList.length === 0) {
+      if (proposalsList.length === 0) {
         setIsComposing(true);
       }
     } catch (err) {
@@ -97,7 +95,7 @@ export const ResearchSynthesisView: React.FC<ResearchSynthesisPaneProps> = ({
     } finally {
       setLoading(false);
     }
-  }, [onShowToast, selectedProposalId]);
+  }, [onShowToast]);
 
   useEffect(() => {
     loadData();
@@ -277,7 +275,7 @@ export const ResearchSynthesisView: React.FC<ResearchSynthesisPaneProps> = ({
   return (
     <div className="flex flex-col h-full bg-[var(--color-surface-0)] text-[var(--color-editor-fg)] overflow-hidden font-sans select-none">
       {/* Top Header Toolbar */}
-      <header className="wb-pane-toolbar h-12 border-b border-[var(--color-border-muted)] px-4 flex items-center justify-between bg-[var(--color-surface-1)] shrink-0">
+      <header className="wb-pane-toolbar justify-between">
         <div className="flex items-center gap-3">
           <div className="p-1.5 rounded-lg bg-[var(--color-surface-2)] border border-[var(--color-border-subtle)] text-[var(--workbench-accent)]">
             <Layers size={16} />
@@ -287,7 +285,7 @@ export const ResearchSynthesisView: React.FC<ResearchSynthesisPaneProps> = ({
               <h2 className="text-xs font-semibold tracking-wide text-[var(--color-editor-fg)]">
                 Research handoff
               </h2>
-              <span className="px-2 py-0.2 rounded-full text-[9px] font-mono font-medium uppercase tracking-wider border border-white/10 text-white/70 bg-white/[0.04]">
+              <span className="px-2 py-0.2 rounded-full text-[9px] font-mono font-medium uppercase tracking-wider border border-border-subtle text-fg-muted bg-surface-2">
                 Review before implementation
               </span>
             </div>
@@ -305,7 +303,7 @@ export const ResearchSynthesisView: React.FC<ResearchSynthesisPaneProps> = ({
           </button>
           <button
             onClick={handleStartNewProposal}
-            className="flex items-center gap-1.5 px-2.5 py-1 rounded bg-[var(--workbench-accent)] text-white hover:opacity-90 transition text-xs font-medium shadow-xs"
+            className="flex items-center gap-1.5 px-2.5 py-1 rounded bg-[var(--workbench-accent)] text-fg-editor hover:opacity-90 transition text-xs font-medium shadow-xs"
           >
             <Plus size={13} />
             <span>New Proposal</span>
@@ -314,7 +312,7 @@ export const ResearchSynthesisView: React.FC<ResearchSynthesisPaneProps> = ({
       </header>
 
       {loadError && (
-        <div role="alert" className="border-b border-rose-500/30 px-4 py-2 text-xs text-rose-500">
+        <div role="alert" className="border-b border-task-failed/30 px-4 py-2 text-xs text-task-failed">
           Research data unavailable: {loadError}
         </div>
       )}
@@ -384,7 +382,7 @@ export const ResearchSynthesisView: React.FC<ResearchSynthesisPaneProps> = ({
                 <button
                   onClick={handleExecuteHandoff}
                   disabled={executing || (enforceVerification && verificationViolations.length > 0)}
-                  className="px-3.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-medium transition flex items-center gap-2 shadow-xs disabled:opacity-40 disabled:cursor-not-allowed"
+                  className="px-3.5 py-1.5 rounded-lg bg-task-active hover:opacity-90 text-on-accent text-xs font-medium transition flex items-center gap-2 shadow-xs disabled:opacity-40 disabled:cursor-not-allowed"
                   title="Execute fail-closed handoff to create Invariant Coding tasks in daemon"
                 >
                   <ArrowRight size={13} className={executing ? 'animate-pulse' : ''} />

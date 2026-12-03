@@ -89,7 +89,7 @@ export const HexInspector: React.FC<HexInspectorProps> = ({
       <div className="flex items-center justify-between px-4 py-2 border-b border-[var(--color-border-subtle)] bg-[var(--color-surface-1)] text-xs select-none">
         <div className="flex items-center gap-2">
           <span className="flex items-center gap-1.5 font-semibold text-xs text-[var(--color-editor-fg)]">
-            <Binary className="h-3.5 w-3.5 text-purple-400" />
+            <Binary className="h-3.5 w-3.5 text-research" />
             <span>Hex Inspection</span>
           </span>
           <span className="text-[11px] font-mono text-[var(--color-fg-muted)] px-2 py-0.5 rounded bg-[var(--color-surface-2)] border border-[var(--color-border-subtle)]">
@@ -124,10 +124,10 @@ export const HexInspector: React.FC<HexInspectorProps> = ({
                 </span>
 
                 {/* Hex Bytes in two 8-byte groups */}
-                <div className="flex items-center gap-2 text-zinc-300 shrink-0 font-medium">
+                <div className="flex items-center gap-2 text-fg-muted shrink-0 font-medium">
                   <div className="flex gap-1.5">
                     {row.hexBytes.slice(0, 8).map((b, bi) => (
-                      <span key={bi} className={b === '00' ? 'text-zinc-600' : 'text-sky-300'}>
+                      <span key={bi} className={b === '00' ? 'text-fg-subtle' : 'text-task-done'}>
                         {b}
                       </span>
                     ))}
@@ -135,7 +135,7 @@ export const HexInspector: React.FC<HexInspectorProps> = ({
                   <span className="text-[var(--color-fg-subtle)] select-none">|</span>
                   <div className="flex gap-1.5">
                     {row.hexBytes.slice(8, 16).map((b, bi) => (
-                      <span key={bi} className={b === '00' ? 'text-zinc-600' : 'text-sky-300'}>
+                      <span key={bi} className={b === '00' ? 'text-fg-subtle' : 'text-task-done'}>
                         {b}
                       </span>
                     ))}
@@ -143,7 +143,7 @@ export const HexInspector: React.FC<HexInspectorProps> = ({
                 </div>
 
                 {/* ASCII Column */}
-                <span className="text-emerald-400 font-mono tracking-widest pl-2 border-l border-[var(--color-border-subtle)] select-text">
+                <span className="text-task-active font-mono tracking-widest pl-2 border-l border-[var(--color-border-subtle)] select-text">
                   {row.ascii}
                 </span>
               </div>

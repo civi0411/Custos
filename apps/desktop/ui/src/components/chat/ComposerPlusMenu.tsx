@@ -58,30 +58,29 @@ export const ComposerPlusMenu: React.FC<ComposerPlusMenuProps> = ({
       ref={menuRef}
       className={`absolute ${
         position === 'top' ? 'bottom-full mb-2.5' : 'top-full mt-2.5'
-      } left-0 w-64 rounded-2xl bg-[#1e1e22] border border-white/12 shadow-2xl p-1.5 text-xs text-white z-50 select-none animate-in fade-in zoom-in-95 duration-150 backdrop-blur-md`}
+      } left-0 w-64 rounded-2xl bg-surface-1 border border-border-subtle shadow-2xl p-1.5 text-xs text-fg-editor z-50 select-none animate-in fade-in zoom-in-95 duration-150 backdrop-blur-md`}
       role="menu"
       aria-label="Add options menu"
     >
-      {/* 1. Add files or photos */}
+      {/* 1. Attach text file */}
       <button
         type="button"
         onClick={() => {
           onAddFilesOrPhotos();
           onClose();
         }}
-        className="w-full flex items-center justify-between px-3 py-2.5 rounded-xl hover:bg-white/8 transition-colors text-left cursor-pointer group"
+        className="w-full flex items-center justify-between px-3 py-2.5 rounded-xl hover:bg-surface-2 transition-colors text-left cursor-pointer group"
         role="menuitem"
       >
         <div className="flex items-center gap-2.5">
-          <Paperclip className="size-4 text-white/60 group-hover:text-white transition-colors" />
-          <span className="text-[13px] font-medium text-white/90 group-hover:text-white">
-            Add files or photos
+          <Paperclip className="size-4 text-fg-muted group-hover:text-fg-editor transition-colors" />
+          <span className="text-[13px] font-medium text-fg-editor group-hover:text-fg-editor">
+            Attach text or code file
           </span>
         </div>
-        <span className="text-[11px] font-mono text-white/40 tracking-wider">⌘U</span>
       </button>
 
-      <div className="h-px bg-white/8 my-1 mx-1.5" />
+      <div className="h-px bg-surface-2 my-1 mx-1.5" />
 
       {/* 2. Skills */}
       <button
@@ -90,38 +89,39 @@ export const ComposerPlusMenu: React.FC<ComposerPlusMenuProps> = ({
           onOpenSkills?.();
           onClose();
         }}
-        className="w-full flex items-center justify-between px-3 py-2.5 rounded-xl hover:bg-white/8 transition-colors text-left cursor-pointer group"
+        className="w-full flex items-center justify-between px-3 py-2.5 rounded-xl hover:bg-surface-2 transition-colors text-left cursor-pointer group"
         role="menuitem"
       >
         <div className="flex items-center gap-2.5">
-          <Sparkles className="size-4 text-white/60 group-hover:text-white transition-colors" />
-          <span className="text-[13px] font-medium text-white/90 group-hover:text-white">
+          <Sparkles className="size-4 text-fg-muted group-hover:text-fg-editor transition-colors" />
+          <span className="text-[13px] font-medium text-fg-editor group-hover:text-fg-editor">
             Skills
           </span>
         </div>
-        <ChevronRight className="size-3.5 text-white/40 group-hover:text-white/70 transition-colors" />
+        <ChevronRight className="size-3.5 text-fg-subtle group-hover:text-fg-muted transition-colors" />
       </button>
 
       {/* 3. Add connector */}
-      <button
-        type="button"
-        disabled={!onAddConnector}
-        title={onAddConnector ? 'Configure a connector' : 'Connector configuration is not available in this composer'}
-        onClick={() => {
-          onAddConnector?.();
-          onClose();
-        }}
-        className="w-full flex items-center justify-between px-3 py-2.5 rounded-xl hover:bg-white/8 transition-colors text-left cursor-pointer group"
-        role="menuitem"
-      >
-        <div className="flex items-center gap-2.5">
-          <Blocks className="size-4 text-white/60 group-hover:text-white transition-colors" />
-          <span className="text-[13px] font-medium text-white/90 group-hover:text-white">
-            Add connector
-          </span>
-        </div>
-        <ChevronRight className="size-3.5 text-white/40 group-hover:text-white/70 transition-colors" />
-      </button>
+      {onAddConnector && (
+        <button
+          type="button"
+          title="Configure a connector"
+          onClick={() => {
+            onAddConnector();
+            onClose();
+          }}
+          className="w-full flex items-center justify-between px-3 py-2.5 rounded-xl hover:bg-surface-2 transition-colors text-left cursor-pointer group"
+          role="menuitem"
+        >
+          <div className="flex items-center gap-2.5">
+            <Blocks className="size-4 text-fg-muted group-hover:text-fg-editor transition-colors" />
+            <span className="text-[13px] font-medium text-fg-editor group-hover:text-fg-editor">
+              Add connector
+            </span>
+          </div>
+          <ChevronRight className="size-3.5 text-fg-subtle group-hover:text-fg-muted transition-colors" />
+        </button>
+      )}
 
       {/* 4. Add plugins */}
       <button
@@ -130,16 +130,16 @@ export const ComposerPlusMenu: React.FC<ComposerPlusMenuProps> = ({
           onAddPlugins?.();
           onClose();
         }}
-        className="w-full flex items-center justify-between px-3 py-2.5 rounded-xl hover:bg-white/8 transition-colors text-left cursor-pointer group"
+        className="w-full flex items-center justify-between px-3 py-2.5 rounded-xl hover:bg-surface-2 transition-colors text-left cursor-pointer group"
         role="menuitem"
       >
         <div className="flex items-center gap-2.5">
-          <Plug className="size-4 text-white/60 group-hover:text-white transition-colors" />
-          <span className="text-[13px] font-medium text-white/90 group-hover:text-white">
+          <Plug className="size-4 text-fg-muted group-hover:text-fg-editor transition-colors" />
+          <span className="text-[13px] font-medium text-fg-editor group-hover:text-fg-editor">
             Add plugins
           </span>
         </div>
-        <ChevronRight className="size-3.5 text-white/40 group-hover:text-white/70 transition-colors" />
+        <ChevronRight className="size-3.5 text-fg-subtle group-hover:text-fg-muted transition-colors" />
       </button>
     </div>
   );

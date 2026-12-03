@@ -133,7 +133,8 @@ export const RemoteFleetWorkbenchView: React.FC<RemoteFleetWorkbenchPaneProps> =
             ? {
                 ...h,
                 status: res.status === 'online' ? 'online' : 'offline',
-                lastPingMs: res.ping_ms ?? h.lastPingMs,
+                last_ping_ms: res.ping_ms ?? h.last_ping_ms ?? h.lastPingMs,
+                lastPingMs: res.ping_ms ?? h.lastPingMs ?? h.last_ping_ms,
               }
             : h
         )
@@ -209,33 +210,33 @@ export const RemoteFleetWorkbenchView: React.FC<RemoteFleetWorkbenchPaneProps> =
       {/* Standard Pane Header */}
       <header className="wb-pane-toolbar flex h-11 shrink-0 items-center justify-between border-b border-[var(--color-border-muted)] bg-[var(--color-surface-1)] px-4 z-10">
         <div className="flex items-center gap-2">
-          <Server className="w-4 h-4 text-white/70" />
+          <Server className="w-4 h-4 text-fg-muted" />
           <span className="text-xs font-semibold text-[var(--color-editor-fg)]">
             Remote Fleet
           </span>
-          <span className="text-[10px] text-white/50 font-mono">
+          <span className="text-[10px] text-fg-muted font-mono">
             {hosts.length} node{hosts.length === 1 ? '' : 's'}
           </span>
         </div>
 
         <div className="flex items-center gap-2">
           {selectedHost?.status === 'online' ? (
-            <div className="flex items-center gap-1.5 px-2 py-0.5 rounded bg-white/10 border border-white/15 text-white text-[10px] font-mono">
-              <span className="w-1.5 h-1.5 rounded-full bg-white/90" />
+            <div className="flex items-center gap-1.5 px-2 py-0.5 rounded bg-surface-2 border border-border-subtle text-fg-editor text-[10px] font-mono">
+              <span className="w-1.5 h-1.5 rounded-full bg-task-active" />
               <span>Online</span>
             </div>
           ) : canPing && canExec ? (
-            <div className="flex items-center gap-1.5 px-2 py-0.5 rounded bg-white/5 border border-white/10 text-white/80 text-[10px] font-mono">
-              <span className="w-1.5 h-1.5 rounded-full bg-white/60" />
-              <span>SSH Ready</span>
+            <div className="flex items-center gap-1.5 px-2 py-0.5 rounded bg-surface-2/60 border border-border-subtle text-fg-editor text-[10px] font-mono">
+              <span className="w-1.5 h-1.5 rounded-full bg-fg-muted" />
+              <span title="Transport operations are available; ping a host to check reachability.">SSH available</span>
             </div>
           ) : (
             <div
-              className="flex items-center gap-1.5 px-2 py-0.5 rounded bg-white/5 border border-white/10 text-white/60 text-[10px] font-mono"
+              className="flex items-center gap-1.5 px-2 py-0.5 rounded bg-surface-2/60 border border-border-subtle text-fg-muted text-[10px] font-mono"
               title={capabilityReason || 'OpenSSH transport not connected'}
             >
-              <span className="w-1.5 h-1.5 rounded-full bg-white/40" />
-              <span>Fail-Closed</span>
+              <span className="w-1.5 h-1.5 rounded-full bg-task-blocked" />
+              <span>Unavailable</span>
             </div>
           )}
 
@@ -244,7 +245,7 @@ export const RemoteFleetWorkbenchView: React.FC<RemoteFleetWorkbenchPaneProps> =
               onClick={() => setActiveTab('nodes')}
               className={`flex items-center gap-1.5 px-2.5 py-1 rounded-md text-[11px] font-medium transition ${
                 activeTab === 'nodes'
-                  ? 'bg-white/10 text-white shadow-xs font-semibold'
+                  ? 'bg-surface-2 text-fg-editor shadow-xs font-semibold'
                   : 'text-[var(--color-fg-muted)] hover:text-[var(--color-editor-fg)]'
               }`}
             >
@@ -255,7 +256,7 @@ export const RemoteFleetWorkbenchView: React.FC<RemoteFleetWorkbenchPaneProps> =
               onClick={() => setActiveTab('automation')}
               className={`flex items-center gap-1.5 px-2.5 py-1 rounded-md text-[11px] font-medium transition ${
                 activeTab === 'automation'
-                  ? 'bg-white/10 text-white shadow-xs font-semibold'
+                  ? 'bg-surface-2 text-fg-editor shadow-xs font-semibold'
                   : 'text-[var(--color-fg-muted)] hover:text-[var(--color-editor-fg)]'
               }`}
             >

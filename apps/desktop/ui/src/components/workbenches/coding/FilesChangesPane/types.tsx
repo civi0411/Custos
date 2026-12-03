@@ -11,7 +11,13 @@ export interface FilesChangesPaneProps {
   activeWorkspaceId?: string;
   onSelectWorkspace?: (id: string) => void;
   onShowToast?: (msg: string) => void;
-  onOpenTab?: (id: OrcaTabId, customUrl?: string, customTitle?: string) => void;
+  onOpenTab?: (
+    id: OrcaTabId,
+    customUrl?: string,
+    customTitle?: string,
+    pane?: 'primary' | 'split',
+    workspaceId?: string
+  ) => void;
 }
 
 export function getFileIcon(name: string): React.ReactElement {
@@ -28,14 +34,14 @@ export function getFileIcon(name: string): React.ReactElement {
     case 'cpp':
     case 'html':
     case 'css':
-      return <FileCode className="h-3.5 w-3.5 text-white/60 shrink-0" />;
+      return <FileCode className="h-3.5 w-3.5 text-fg-muted shrink-0" />;
     case 'json':
     case 'yaml':
     case 'yml':
     case 'toml':
     case 'md':
     case 'txt':
-      return <FileText className="h-3.5 w-3.5 text-white/50 shrink-0" />;
+      return <FileText className="h-3.5 w-3.5 text-fg-muted shrink-0" />;
     default:
       return <File className="h-3.5 w-3.5 text-[var(--color-fg-muted)] shrink-0" />;
   }

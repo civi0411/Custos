@@ -37,21 +37,21 @@ export const ArtifactReviewTab: React.FC<{
           reviewStatus == null
             ? 'bg-[var(--color-surface-1)] border-[var(--color-border-muted)]'
             : isPassed
-              ? 'bg-emerald-500/5 border-emerald-500/30'
-              : 'bg-rose-500/5 border-rose-500/30'
+              ? 'bg-task-active/5 border-task-active/30'
+              : 'bg-task-failed/5 border-task-failed/30'
         }`}
       >
         <div className="flex items-center gap-3">
           {reviewStatus == null ? (
-            <div className="p-1.5 rounded-full bg-amber-500/10 text-amber-500">
+            <div className="p-1.5 rounded-full bg-task-blocked/10 text-task-blocked">
               <ShieldCheck className="w-5 h-5" />
             </div>
           ) : isPassed ? (
-            <div className="p-1.5 rounded-full bg-emerald-500/10 text-emerald-500">
+            <div className="p-1.5 rounded-full bg-task-active/10 text-task-active">
               <CheckCircle2 className="w-5 h-5" />
             </div>
           ) : (
-            <div className="p-1.5 rounded-full bg-rose-500/10 text-rose-500">
+            <div className="p-1.5 rounded-full bg-task-failed/10 text-task-failed">
               <XCircle className="w-5 h-5" />
             </div>
           )}
@@ -73,10 +73,10 @@ export const ArtifactReviewTab: React.FC<{
         <span
           className={`font-mono text-[10px] px-2.5 py-1 rounded-md font-semibold uppercase tracking-wider ${
             reviewStatus == null
-              ? 'bg-amber-500/10 text-amber-500 border border-amber-500/30'
+              ? 'bg-task-blocked/10 text-task-blocked border border-task-blocked/30'
               : isPassed
-                ? 'bg-emerald-500/10 text-emerald-500 border border-emerald-500/30'
-                : 'bg-rose-500/10 text-rose-500 border border-rose-500/30'
+                ? 'bg-task-active/10 text-task-active border border-task-active/30'
+                : 'bg-task-failed/10 text-task-failed border border-task-failed/30'
           }`}
         >
           {reviewStatus == null ? 'Unknown' : isPassed ? 'Passed' : 'Failed'}
@@ -102,10 +102,10 @@ export const ArtifactReviewTab: React.FC<{
               <span
                 className={`text-[10px] font-semibold font-mono px-2 py-0.5 rounded uppercase ${
                   f.level === 'ok'
-                    ? 'bg-emerald-500/10 text-emerald-500 border border-emerald-500/20'
+                    ? 'bg-task-active/10 text-task-active border border-task-active/20'
                     : f.level === 'warn'
-                      ? 'bg-amber-500/10 text-amber-500 border border-amber-500/20'
-                      : 'bg-rose-500/10 text-rose-500 border border-rose-500/20'
+                      ? 'bg-task-blocked/10 text-task-blocked border border-task-blocked/20'
+                      : 'bg-task-failed/10 text-task-failed border border-task-failed/20'
                 }`}
               >
                 {f.level}

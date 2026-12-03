@@ -95,6 +95,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
       setConnectionsSubTab('local');
     } else if (['tools', 'plugins', 'skills'].includes(tabStr)) {
       setActiveTab('tools');
+    } else if (tabStr === 'diagnostics') {
+      setActiveTab('daemon');
     } else if (['execution', 'quotas', 'environments'].includes(tabStr)) {
       setActiveTab('execution');
     } else {
@@ -145,7 +147,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   ];
 
   return (
-    <div className={embedded ? "flex h-full min-h-0 flex-col bg-canvas" : "fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-xs"}>
+    <div className={embedded ? "flex h-full min-h-0 flex-col bg-canvas" : "fixed inset-0 z-50 flex items-center justify-center bg-overlay-backdrop p-4 backdrop-blur-xs"}>
       <div className={embedded ? "flex h-full min-h-0 w-full flex-col overflow-hidden bg-canvas" : "flex h-[680px] max-h-[92vh] w-full max-w-5xl flex-col overflow-hidden rounded-2xl border border-[var(--color-border-default)] bg-[var(--color-canvas)] shadow-2xl"}>
         <header className="flex h-14 shrink-0 items-center justify-between border-b border-[var(--color-border-muted)] bg-[var(--color-surface-1)] px-5">
           <div>
@@ -338,7 +340,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                           key={value}
                           className={`flex w-20 cursor-pointer flex-col items-center gap-2 rounded-lg border px-3 py-3 transition ${
                             appearance.theme === value
-                              ? 'border-teal-500 bg-teal-500/10 font-medium'
+                              ? 'border-accent bg-accent-subtle font-medium'
                               : 'border-[var(--color-border-default)] hover:bg-[var(--color-surface-2)]'
                           }`}
                         >
@@ -368,7 +370,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                         step="10"
                         value={uiScale}
                         onChange={(event) => handleSetUiScale(Number(event.target.value))}
-                        className="w-32 accent-teal-500 cursor-pointer"
+                        className="w-32 accent-[var(--color-accent)] cursor-pointer"
                       />
                       <span className="w-10 text-right font-mono text-[11px] text-[var(--color-editor-fg)]">
                         {uiScale}%
@@ -391,7 +393,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                       type="checkbox"
                       checked={appearance.reduceMotion}
                       onChange={(event) => updateAppearance({ ...appearance, reduceMotion: event.target.checked })}
-                      className="accent-teal-500 cursor-pointer"
+                      className="accent-[var(--color-accent)] cursor-pointer"
                     />
                   </SettingRow>
                 </div>
@@ -444,7 +446,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 </div>
                 <div className="space-y-3">
                   <SettingRow title="Effect permits" description="Permit enforcement is a kernel invariant and cannot be disabled from presentation settings.">
-                    <Shield className="h-4 w-4 text-emerald-500" />
+                    <Shield className="h-4 w-4 text-task-active" />
                   </SettingRow>
                   <SettingRow title="Sandbox assurance" description="Assurance is reported per action from the actual execution path.">
                     <span className="text-[10px] text-[var(--color-fg-subtle)] font-mono">Per receipt</span>
@@ -478,7 +480,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                             <button
                               type="button"
                               onClick={() => void handleRevokeClientKey(key.id)}
-                              className="text-[10px] font-medium text-rose-400 hover:text-rose-300 transition cursor-pointer"
+                              className="text-[10px] font-medium text-task-failed hover:text-task-failed transition cursor-pointer"
                             >
                               Revoke
                             </button>

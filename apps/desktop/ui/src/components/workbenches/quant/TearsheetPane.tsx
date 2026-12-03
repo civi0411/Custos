@@ -2,11 +2,13 @@ import { useState, useEffect } from 'react';
 import { BarChart3, ArrowUpRight, ArrowDownRight, Sparkles, CheckCircle2, AlertTriangle } from 'lucide-react';
 import { WorkbenchPane, WorkbenchEmptyState } from '@/components/common/WorkbenchPane';
 import { daemonClient } from '@/api/daemon_client';
-import { quantSelectionStore, useQuantSelection } from './quantSelectionStore';
+import { useQuantSelection } from './quantSelectionStore';
 import type { OrcaTabId } from '../workbenchResources';
 
 interface TearsheetPaneProps {
-  sessionId?: string;
+  taskId?: string;
+  scopeKey?: string;
+  initialStrategyId?: string;
   onShowToast?: (message: string) => void;
   onOpenTab?: (id: OrcaTabId) => void;
 }
@@ -39,30 +41,30 @@ function fmtDate(ts: number | null): string {
   return new Date(ts * 1000).toISOString().slice(0, 10);
 }
 
-export function TearsheetPane({ onShowToast, onOpenTab }: TearsheetPaneProps) {
-  const selection = useQuantSelection();
+export function TearsheetPane({ taskId, scopeKey, initialStrategyId, onShowToast, onOpenTab }: TearsheetPaneProps) {
+  const selection = useQuantSelection(scopeKey);
   const [metrics, setMetrics] = useState<TearsheetView | null>(null);
   const [loading, setLoading] = useState<boolean>(true);
+  const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     let mounted = true;
     setLoading(true);
+    setError(null);
+    setMetrics(null);
 
     const resolveAndLoad = async () => {
       try {
-        let targetId = selection.strategyId;
-        if (!targetId) {
-          const list = await daemonClient.listQuantStrategies();
-          if (list?.strategies?.length) {
-            targetId = list.strategies[0].id;
-            quantSelectionStore.update({ strategyId: targetId });
-          }
+        if (!taskId) {
+          if (mounted) setError('Bind this Quant view to a Task to load its tearsheet.');
+          return;
         }
+        const targetId = initialStrategyId || selection.strategyId;
         if (!targetId) {
           if (mounted) setMetrics(null);
           return;
         }
-        const sheet = await daemonClient.getQuantTearsheet(targetId);
+        const sheet = await daemonClient.getQuantTearsheet(targetId, taskId);
         if (mounted && sheet) {
           setMetrics({
             strategyId: sheet.strategy_id,
@@ -87,8 +89,11 @@ export function TearsheetPane({ onShowToast, onOpenTab }: TearsheetPaneProps) {
             equityCurve: sheet.equity_curve ?? [],
           });
         }
-      } catch {
-        if (mounted) setMetrics(null);
+      } catch (err) {
+        if (mounted) {
+          setMetrics(null);
+          setError(err instanceof Error ? err.message : String(err));
+        }
       } finally {
         if (mounted) setLoading(false);
       }
@@ -98,7 +103,7 @@ export function TearsheetPane({ onShowToast, onOpenTab }: TearsheetPaneProps) {
     return () => {
       mounted = false;
     };
-  }, [selection.strategyId, selection.revision]);
+  }, [selection.strategyId, selection.revision, initialStrategyId, taskId]);
 
   const equityPointsSvg = (() => {
     if (!metrics || metrics.equityCurve.length < 2) return null;
@@ -125,6 +130,7 @@ export function TearsheetPane({ onShowToast, onOpenTab }: TearsheetPaneProps) {
 
   return (
     <WorkbenchPane
+      error={error}
       toolbar={
         <div className="flex items-center justify-between w-full px-3 py-1.5 text-xs font-semibold text-[var(--color-fg)]">
           <div className="flex items-center gap-2">
@@ -162,11 +168,11 @@ export function TearsheetPane({ onShowToast, onOpenTab }: TearsheetPaneProps) {
               <div className="flex items-center gap-2">
                 <h3 className="text-base font-semibold font-mono">{metrics.strategyId}</h3>
                 {metrics.lookaheadClean ? (
-                  <span className="inline-flex items-center gap-1 text-[10px] font-mono px-1.5 py-0.5 rounded bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
+                  <span className="inline-flex items-center gap-1 text-[10px] font-mono px-1.5 py-0.5 rounded bg-task-active/10 text-task-active border border-task-active/20">
                     <CheckCircle2 size={11} /> ZERO-LOOKAHEAD
                   </span>
                 ) : (
-                  <span className="inline-flex items-center gap-1 text-[10px] font-mono px-1.5 py-0.5 rounded bg-rose-500/10 text-rose-400 border border-rose-500/20">
+                  <span className="inline-flex items-center gap-1 text-[10px] font-mono px-1.5 py-0.5 rounded bg-task-failed/10 text-task-failed border border-task-failed/20">
                     <AlertTriangle size={11} /> UNVERIFIED
                   </span>
                 )}
@@ -181,7 +187,7 @@ export function TearsheetPane({ onShowToast, onOpenTab }: TearsheetPaneProps) {
                 onShowToast?.('Proceeding to Risk Audit...');
                 onOpenTab?.('risk_audit');
               }}
-              className="px-3 py-1.5 rounded-md bg-[var(--color-primary-emphasis)] text-white text-xs font-medium hover:opacity-90"
+              className="px-3 py-1.5 rounded-md bg-[var(--color-primary-emphasis)] text-fg-editor text-xs font-medium hover:opacity-90"
             >
               Verify Risk & FIFO Review
             </button>
@@ -190,26 +196,26 @@ export function TearsheetPane({ onShowToast, onOpenTab }: TearsheetPaneProps) {
           <div className="grid grid-cols-4 gap-3">
             <div className="p-3 rounded-lg border border-[var(--color-border-subtle)] bg-[var(--color-surface-1)]">
               <div className="text-[10px] uppercase font-semibold text-[var(--color-fg-muted)]">Total Return</div>
-              <div className={`mt-1 flex items-center gap-1 text-xl font-bold font-mono ${metrics.totalReturn >= 0 ? 'text-emerald-400' : 'text-rose-400'}`}>
+              <div className={`mt-1 flex items-center gap-1 text-xl font-bold font-mono ${metrics.totalReturn >= 0 ? 'text-task-active' : 'text-task-failed'}`}>
                 {metrics.totalReturn >= 0 ? <ArrowUpRight size={18} /> : <ArrowDownRight size={18} />}
                 <span>{metrics.totalReturn >= 0 ? '+' : ''}{(metrics.totalReturn * 100).toFixed(2)}%</span>
               </div>
             </div>
             <div className="p-3 rounded-lg border border-[var(--color-border-subtle)] bg-[var(--color-surface-1)]">
               <div className="text-[10px] uppercase font-semibold text-[var(--color-fg-muted)]">Annualized Sharpe</div>
-              <div className="mt-1 text-xl font-bold font-mono text-emerald-400">
+              <div className="mt-1 text-xl font-bold font-mono text-task-active">
                 {metrics.annualizedSharpe.toFixed(2)}
               </div>
             </div>
             <div className="p-3 rounded-lg border border-[var(--color-border-subtle)] bg-[var(--color-surface-1)]">
               <div className="text-[10px] uppercase font-semibold text-[var(--color-fg-muted)]">Deflated Sharpe (DSR)</div>
-              <div className="mt-1 text-xl font-bold font-mono text-cyan-400">
+              <div className="mt-1 text-xl font-bold font-mono text-task-done">
                 {metrics.deflatedSharpe.toFixed(3)}
               </div>
             </div>
             <div className="p-3 rounded-lg border border-[var(--color-border-subtle)] bg-[var(--color-surface-1)]">
               <div className="text-[10px] uppercase font-semibold text-[var(--color-fg-muted)]">Max Drawdown</div>
-              <div className="mt-1 flex items-center gap-1 text-xl font-bold font-mono text-rose-400">
+              <div className="mt-1 flex items-center gap-1 text-xl font-bold font-mono text-task-failed">
                 <ArrowDownRight size={18} />
                 <span>{(metrics.maxDrawdown * 100).toFixed(2)}%</span>
               </div>
@@ -227,10 +233,10 @@ export function TearsheetPane({ onShowToast, onOpenTab }: TearsheetPaneProps) {
                 </span>
               </div>
               <svg viewBox="0 0 600 120" className="w-full h-28 overflow-visible">
-                <polyline fill="none" stroke="#34d399" strokeWidth="2" points={equityPointsSvg.poly} />
+                <polyline fill="none" stroke="var(--color-state-success)" strokeWidth="2" points={equityPointsSvg.poly} />
               </svg>
               <svg viewBox="0 0 600 65" className="w-full h-14 overflow-visible border-t border-[var(--color-border-subtle)] pt-1">
-                <polyline fill="none" stroke="#fb7185" strokeWidth="1.5" points={equityPointsSvg.ddPoly} />
+                <polyline fill="none" stroke="var(--color-state-danger)" strokeWidth="1.5" points={equityPointsSvg.ddPoly} />
               </svg>
             </div>
           )}
@@ -258,7 +264,7 @@ export function TearsheetPane({ onShowToast, onOpenTab }: TearsheetPaneProps) {
               </div>
               <div>
                 <span className="text-[var(--color-fg-muted)]">Sortino Ratio:</span>
-                <span className="ml-2 font-mono font-medium text-emerald-400">
+                <span className="ml-2 font-mono font-medium text-task-active">
                   {metrics.sortinoRatio != null ? metrics.sortinoRatio.toFixed(2) : '—'}
                 </span>
               </div>
@@ -270,13 +276,13 @@ export function TearsheetPane({ onShowToast, onOpenTab }: TearsheetPaneProps) {
               </div>
               <div>
                 <span className="text-[var(--color-fg-muted)]">Omega Ratio:</span>
-                <span className="ml-2 font-mono font-medium text-cyan-400">
+                <span className="ml-2 font-mono font-medium text-task-done">
                   {metrics.omegaRatio != null ? metrics.omegaRatio.toFixed(2) : '—'}
                 </span>
               </div>
               <div>
                 <span className="text-[var(--color-fg-muted)]">CVaR (95% Tail Risk):</span>
-                <span className="ml-2 font-mono font-medium text-amber-400">
+                <span className="ml-2 font-mono font-medium text-task-blocked">
                   {metrics.cvar95 != null ? `${(metrics.cvar95 * 100).toFixed(2)}%` : '—'}
                 </span>
               </div>
@@ -298,8 +304,8 @@ export function TearsheetPane({ onShowToast, onOpenTab }: TearsheetPaneProps) {
                     key={`${m.year}-${m.month}`}
                     className={`p-2 rounded border text-center ${
                       m.return_pct >= 0
-                        ? 'border-emerald-500/20 bg-emerald-500/10 text-emerald-300'
-                        : 'border-rose-500/20 bg-rose-500/10 text-rose-300'
+                        ? 'border-task-active/20 bg-task-active/10 text-task-active'
+                        : 'border-task-failed/20 bg-task-failed/10 text-task-failed'
                     }`}
                   >
                     <div className="text-[10px] opacity-70">{m.year}-{String(m.month).padStart(2, '0')}</div>

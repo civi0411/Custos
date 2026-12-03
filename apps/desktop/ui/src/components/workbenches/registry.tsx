@@ -96,21 +96,21 @@ export const WorkbenchNotInstalledPlaceholder: React.FC<WorkbenchNotInstalledPla
   const isDisabled = packageState === 'disabled';
 
   return (
-    <div className="h-full w-full flex flex-col items-center justify-center p-8 text-center bg-[#121214] text-neutral-300 select-none">
-      <div className="size-12 rounded-2xl bg-neutral-800/80 border border-neutral-700/60 flex items-center justify-center mb-4 text-neutral-400">
-        <AlertCircle className={`size-6 ${isDisabled ? 'text-sky-400' : 'text-amber-400'}`} />
+    <div className="h-full w-full flex flex-col items-center justify-center p-8 text-center bg-surface-1 text-fg-muted select-none">
+      <div className="size-12 rounded-2xl bg-surface-2 border border-border-default flex items-center justify-center mb-4 text-fg-muted">
+        <AlertCircle className={`size-6 ${isDisabled ? 'text-task-done' : 'text-task-blocked'}`} />
       </div>
-      <h3 className="text-base font-medium text-white mb-1">
+      <h3 className="text-base font-medium text-fg-editor mb-1">
         {isDisabled ? `${displayName} Workbench Disabled` : `${displayName} Workbench Not Installed`}
       </h3>
-      <p className="text-xs text-neutral-400 max-w-sm mb-5 leading-relaxed">
+      <p className="text-xs text-fg-muted max-w-sm mb-5 leading-relaxed">
         {isDisabled
           ? `The ${displayName} workbench is installed on this profile but currently disabled. Re-enable it to restore this view.`
           : contribution?.description ||
             `The ${displayName} domain workbench is an on-demand add-on that must be installed and enabled before use.`}
       </p>
       {error && (
-        <div className="mb-4 max-w-sm rounded-md border border-red-500/30 bg-red-500/10 px-3 py-1.5 text-[11px] text-red-200">
+        <div className="mb-4 max-w-sm rounded-md border border-task-failed/30 bg-task-failed/10 px-3 py-1.5 text-[11px] text-task-failed">
           {error}
         </div>
       )}
@@ -120,7 +120,7 @@ export const WorkbenchNotInstalledPlaceholder: React.FC<WorkbenchNotInstalledPla
             type="button"
             disabled={activating}
             onClick={onActivate}
-            className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-md bg-emerald-600/85 hover:bg-emerald-500 disabled:opacity-50 text-xs font-medium text-white transition cursor-pointer"
+            className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-md bg-task-active/85 hover:bg-task-active disabled:opacity-50 text-xs font-medium text-task-active transition cursor-pointer"
           >
             <Download className="size-3.5" />
             {activating
@@ -134,7 +134,7 @@ export const WorkbenchNotInstalledPlaceholder: React.FC<WorkbenchNotInstalledPla
           <button
             type="button"
             onClick={onOpenLibrary}
-            className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-md bg-neutral-800 hover:bg-neutral-700 text-xs font-medium text-white border border-neutral-700 transition cursor-pointer"
+            className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-md bg-surface-2 hover:bg-surface-3 text-xs font-medium text-fg-editor border border-border-default transition cursor-pointer"
           >
             Open Workbench Library
           </button>

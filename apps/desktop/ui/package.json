@@ -7,7 +7,6 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc && vite build",
-    "build:mobile": "tsc --noEmit && vite build --config vite.mobile-web.config.ts",
     "preview": "vite preview",
     "tauri": "node ./bin/tauri-runner.mjs",
     "tauri:dev": "node ./bin/tauri-runner.mjs dev",

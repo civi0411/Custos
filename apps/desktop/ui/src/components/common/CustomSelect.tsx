@@ -151,7 +151,7 @@ export const CustomSelect: React.FC<CustomSelectProps> = ({
                 </span>
               )}
               {headerBadge && (
-                <span className="text-[9px] px-1.5 py-0.5 rounded bg-emerald-500/10 text-emerald-500 font-mono">
+                <span className="text-[9px] px-1.5 py-0.5 rounded bg-task-active/10 text-task-active font-mono">
                   {headerBadge}
                 </span>
               )}

@@ -4,7 +4,6 @@ import type {
   ClientApiKey,
   ModelCombo,
   ConnectedAccount,
-  ProviderServiceId,
   ProjectData,
   Session,
 } from '@/types';
@@ -82,24 +81,7 @@ export function useProvidersSlice({
     }
   }, [combos]);
 
-  const [connectedAccounts, setConnectedAccounts] = useState<ConnectedAccount[]>(() => {
-    try {
-      const saved = localStorage.getItem('custos_connected_accounts');
-      if (saved) {
-        const parsed = JSON.parse(saved);
-        if (Array.isArray(parsed) && parsed.length > 0) return parsed;
-      }
-    } catch {}
-    return [];
-  });
-
-  useEffect(() => {
-    try {
-      localStorage.setItem('custos_connected_accounts', JSON.stringify(connectedAccounts));
-    } catch (e) {
-      console.warn('Failed to save connected accounts to localStorage', e);
-    }
-  }, [connectedAccounts]);
+  const [connectedAccounts, setConnectedAccounts] = useState<ConnectedAccount[]>([]);
 
   const [selectedModel, setSelectedModel] = useState<string>(() => {
     return localStorage.getItem('custos_selected_model') || '';
@@ -127,7 +109,8 @@ export function useProvidersSlice({
       const update = updates.find(value => value?.id === account.id && value.endpoint === account.endpointUrl);
       if (!update) return account;
       const hasModels = update.catalog.models && update.catalog.models.length > 0;
-      const status = hasModels ? 'active' : account.status;
+      const blockedByAuth = account.authType === 'oauth' && account.status !== 'active' && account.catalogError?.toLowerCase().includes('oauth');
+      const status = hasModels && !blockedByAuth ? 'active' : account.status;
       return {
         ...account,
         status,
@@ -146,42 +129,7 @@ export function useProvidersSlice({
       daemonClient.listClientKeys(),
     ]);
 
-    let providerRecords = fetchedProviders as ProviderConfigRecord[];
-    let repairedOAuthProvider = false;
-
-    const recoverableOAuthProviders: ProviderServiceId[] = ['openai', 'anthropic', 'gemini', 'deepseek'];
-    for (const providerId of recoverableOAuthProviders) {
-      const hasProvider = providerRecords.some((provider) =>
-        provider.id === providerId ||
-        normalizeProviderServiceId(provider.service_type || provider.id) === providerId
-      );
-      if (hasProvider) {
-        continue;
-      }
-
-      const token = await daemonClient.getOAuthToken(providerId).catch(() => null);
-      if (!tokenLooksOauth(token) || !token?.connected) {
-        continue;
-      }
-
-      await daemonClient.saveProvider({
-        id: providerId,
-        name: `${PROVIDER_LABELS[providerId]} (OAuth)`,
-        service_type: providerId,
-        provider_type: providerId,
-        api_key_masked: 'oauth',
-        endpoint_url: defaultProbeBaseUrl(providerId),
-        status: 'active',
-        status_label: 'OAuth Active',
-        fast_mode: false,
-        is_active: true,
-      }).catch(() => undefined);
-      repairedOAuthProvider = true;
-    }
-
-    if (repairedOAuthProvider) {
-      providerRecords = (await daemonClient.listProviders()) as ProviderConfigRecord[];
-    }
+    const providerRecords = fetchedProviders as ProviderConfigRecord[];
 
     setProviders(providerRecords.map(mapBackendProvider));
     setClientKeys(fetchedKeys.map(mapBackendKey));
@@ -199,8 +147,9 @@ export function useProvidersSlice({
         let tokenMeta: OAuthTokenRecord | null = null;
         let credentialError: string | undefined;
 
-        if (serviceId === 'copilot' || provider.api_key_masked === 'oauth') {
-          tokenMeta = await daemonClient.getOAuthToken(serviceId).catch(() => null);
+        const supportsOAuth = ['antigravity', 'copilot', 'openai', 'anthropic', 'gemini', 'google'].includes(serviceId);
+        if (supportsOAuth || provider.api_key_masked === 'oauth') {
+          tokenMeta = await daemonClient.getOAuthToken(provider.id).catch(() => null);
           if (tokenMeta && !tokenMeta.connected) {
             credentialError = 'OAuth token expired or revoked. Reconnect in Settings.';
           }
@@ -212,7 +161,17 @@ export function useProvidersSlice({
             if (verified.models && verified.models.length > 0) {
               catalogSource = 'live';
               catalogFetchedAt = Date.now();
-              catalogModels = verified.models;
+              catalogModels = verified.models.map((model, index) => ({
+                id: model.id,
+                label: model.name || model.id,
+                description: model.description,
+                provider_type: serviceId,
+                is_default: index === 0,
+                default_effort: model.default_effort,
+                efforts: model.efforts || [],
+                supports_fast_mode: false,
+                context_window: model.context_window,
+              }));
             }
           } catch (err) {
             catalogError = err instanceof Error ? err.message : String(err);
@@ -248,7 +207,10 @@ export function useProvidersSlice({
           catalogModels.find((model) => model.id === defaultModel)?.context_window ||
           provider.context_window ||
           catalogModels[0]?.context_window;
-        const available = connected && (catalogSource === 'live' || catalogSource === 'cached' || catalogModels.length > 0);
+        const available =
+          connected &&
+          !credentialError &&
+          (catalogSource === 'live' || catalogSource === 'cached' || catalogModels.length > 0);
         const authType = tokenLooksOauth(tokenMeta) || provider.api_key_masked === 'oauth'
           ? 'oauth'
           : 'api_key';
@@ -263,10 +225,20 @@ export function useProvidersSlice({
           endpointUrl,
           oauthEmail: authType === 'oauth' && provider.name.includes('@') ? provider.name : undefined,
           oauthTier: authType === 'oauth' ? (serviceId === 'copilot' ? 'Connected via Device Flow' : 'Connected via PKCE') : undefined,
-          oauthExpiresAt: tokenMeta?.expires_at ? safeIsoFromMillis(tokenMeta.expires_at) : undefined,
+          oauthExpiresAt:
+            tokenMeta?.expires_at && tokenMeta.expires_at <= 253402300799000
+              ? safeIsoFromMillis(tokenMeta.expires_at)
+              : undefined,
           status: available ? 'active' : 'offline',
-          statusLabel: available ? 'Connected' : credentialError || (serviceId === 'local' ? 'Ollama offline — start Ollama and retry' : 'Reconnect provider'),
-          badgeColor: available ? '#10b981' : '#6b7280',
+          statusLabel: available
+            ? 'Connected'
+            : credentialError ||
+              (authType === 'oauth' && tokenMeta?.connected
+                ? 'OAuth connected (model catalog unavailable)'
+                : serviceId === 'local'
+                  ? 'Ollama offline — start Ollama and retry'
+                  : 'Reconnect provider'),
+          badgeColor: available ? 'var(--color-state-success)' : 'var(--color-fg-muted)',
           defaultModel,
           supportedModels,
           catalogModels,
@@ -283,6 +255,7 @@ export function useProvidersSlice({
       })
     );
 
+    // Distinct daemon account IDs retain their exact credential and endpoint routes.
     const liveAccounts = accounts.filter((account): account is ConnectedAccount => account !== null);
     const hasSavedLocalAccount = providerRecords.some(
       (provider) => normalizeProviderServiceId(provider.service_type || provider.id) === 'local'
@@ -302,7 +275,7 @@ export function useProvidersSlice({
             endpointUrl: AI_LOCAL_ENDPOINT,
             status: 'active',
             statusLabel: 'Ready without sign-in',
-            badgeColor: '#10b981',
+            badgeColor: 'var(--color-state-success)',
             defaultModel: localModels[0],
             supportedModels: localModels,
             catalogModels: discovered.models.map((model, index) => ({
@@ -349,10 +322,9 @@ export function useProvidersSlice({
   const handleSelectModel = useCallback((model: string, effort?: string, accountId?: string) => {
     setSelectedModel(model);
     localStorage.setItem('custos_selected_model', model);
-    if (effort !== undefined) {
-      setSelectedReasoningEffort(effort);
-      localStorage.setItem('custos_selected_reasoning_effort', effort);
-    }
+    const nextEffort = effort ?? '';
+    setSelectedReasoningEffort(nextEffort);
+    localStorage.setItem('custos_selected_reasoning_effort', nextEffort);
     if (accountId !== undefined) {
       setSelectedModelAccountId(accountId);
       localStorage.setItem('custos_selected_model_account', accountId);
@@ -380,7 +352,7 @@ export function useProvidersSlice({
           ...stored,
           model,
           accountId: accountId ?? stored.accountId,
-          effort: effort ?? stored.effort,
+          effort: effort !== undefined ? effort : stored.effort,
         }));
       } catch {}
     }

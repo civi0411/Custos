@@ -60,7 +60,7 @@ export const NodesTabView: React.FC<NodesTabViewProps> = ({
           <button
             disabled={!canRegister}
             onClick={onOpenRegisterModal}
-            className="flex items-center gap-1 px-2.5 py-1 bg-white text-black hover:bg-white/90 disabled:opacity-40 disabled:cursor-not-allowed rounded-md text-[11px] font-semibold transition shadow-sm"
+            className="flex items-center gap-1 px-2.5 py-1 bg-workbench-accent text-on-accent hover:bg-task-active disabled:opacity-40 disabled:cursor-not-allowed rounded-md text-[11px] font-semibold transition shadow-sm"
           >
             <Plus size={12} />
             <span>Add Node</span>
@@ -75,12 +75,12 @@ export const NodesTabView: React.FC<NodesTabViewProps> = ({
             </div>
           ) : hosts.length === 0 ? (
             <div className="text-center p-8 space-y-3">
-              <Server size={28} className="text-white/30 mx-auto" />
-              <p className="text-white/50 text-xs">No remote nodes registered</p>
+              <Server size={28} className="text-fg-subtle mx-auto" />
+              <p className="text-fg-muted text-xs">No remote nodes registered</p>
               <button
                 disabled={!canRegister}
                 onClick={onOpenRegisterModal}
-                className="px-3.5 py-1.5 bg-white text-black hover:bg-white/90 font-semibold rounded-lg text-xs transition shadow-sm"
+                className="px-3.5 py-1.5 bg-workbench-accent text-on-accent hover:bg-task-active font-semibold rounded-lg text-xs transition shadow-sm"
               >
                 Register Node
               </button>
@@ -104,7 +104,7 @@ export const NodesTabView: React.FC<NodesTabViewProps> = ({
                     <span
                       className={`px-1.5 py-0.5 rounded text-[10px] font-mono border ${
                         isOnline
-                          ? 'bg-white/10 text-white border-white/20'
+                          ? 'bg-surface-2 text-fg-editor border-border-subtle'
                           : 'bg-[var(--color-surface-1)] text-[var(--color-fg-subtle)] border-[var(--color-border-muted)]'
                       }`}
                     >
@@ -113,8 +113,8 @@ export const NodesTabView: React.FC<NodesTabViewProps> = ({
                   </div>
                   <div className="flex items-center justify-between text-[10px] text-[var(--color-fg-muted)] font-mono">
                     <span>{host.user}@{host.host}:{host.port}</span>
-                    {host.last_ping_ms != null && (
-                      <span className="text-white/80 font-medium">{host.last_ping_ms}ms</span>
+                    {(host.last_ping_ms ?? host.lastPingMs) != null && (
+                      <span className="text-fg-editor font-medium">{host.last_ping_ms ?? host.lastPingMs}ms</span>
                     )}
                   </div>
                 </div>
@@ -127,8 +127,8 @@ export const NodesTabView: React.FC<NodesTabViewProps> = ({
       {/* Right: Node Detail & Execution Console */}
       <div className="flex-1 flex flex-col bg-[var(--color-canvas)] overflow-hidden">
         {!selectedHost ? (
-          <div className="flex-1 flex flex-col items-center justify-center text-center p-8 text-white/50 space-y-2">
-            <Server size={32} className="text-white/30" />
+          <div className="flex-1 flex flex-col items-center justify-center text-center p-8 text-fg-muted space-y-2">
+            <Server size={32} className="text-fg-subtle" />
             <p className="text-xs">Select a node to inspect</p>
           </div>
         ) : (
@@ -146,7 +146,7 @@ export const NodesTabView: React.FC<NodesTabViewProps> = ({
                   <span
                     className={`px-1.5 py-0.2 rounded text-[10px] font-mono border ${
                       selectedHost.status === 'online'
-                        ? 'bg-white/10 text-white border-white/20'
+                        ? 'bg-surface-2 text-fg-editor border-border-subtle'
                         : 'bg-[var(--color-surface-2)] text-[var(--color-fg-subtle)] border-[var(--color-border-muted)]'
                     }`}
                   >
@@ -157,10 +157,10 @@ export const NodesTabView: React.FC<NodesTabViewProps> = ({
                   <span>ID: {selectedHost.id}</span>
                   <span>•</span>
                   <span>Auth: {selectedHost.auth_method.type}</span>
-                  {selectedHost.last_ping_ms != null && (
+                  {(selectedHost.last_ping_ms ?? selectedHost.lastPingMs) != null && (
                     <>
                       <span>•</span>
-                      <span className="text-white/80">RTT: {selectedHost.last_ping_ms}ms</span>
+                      <span className="text-fg-editor">RTT: {selectedHost.last_ping_ms ?? selectedHost.lastPingMs}ms</span>
                     </>
                   )}
                 </div>
@@ -170,9 +170,9 @@ export const NodesTabView: React.FC<NodesTabViewProps> = ({
                 disabled={!canPing || isPinging}
                 onClick={() => onPingHost(selectedHost.id)}
                 title="Send OpenSSH ping probe"
-                className="flex items-center gap-1.5 px-3 py-1 bg-white/10 hover:bg-white/15 disabled:opacity-40 disabled:cursor-not-allowed border border-white/20 rounded-lg text-white text-xs font-medium transition"
+                className="flex items-center gap-1.5 px-3 py-1 bg-surface-2 hover:bg-surface-2 disabled:opacity-40 disabled:cursor-not-allowed border border-border-subtle rounded-lg text-fg-editor text-xs font-medium transition"
               >
-                <Activity size={12} className={isPinging ? 'text-white/80 animate-spin' : 'text-white/70'} />
+                <Activity size={12} className={isPinging ? 'text-fg-editor animate-spin' : 'text-fg-muted'} />
                 <span>{isPinging ? 'Probing...' : 'Ping Probe'}</span>
               </button>
             </div>
@@ -182,19 +182,19 @@ export const NodesTabView: React.FC<NodesTabViewProps> = ({
               onSubmit={onExecCommand}
               className="flex items-center gap-2 p-3 border-b border-[var(--color-border-muted)] bg-[var(--color-surface-1)]/60"
             >
-              <Terminal size={14} className="text-white/50 shrink-0" />
+              <Terminal size={14} className="text-fg-muted shrink-0" />
               <input
                 type="text"
                 value={commandInput}
                 onChange={(e) => onCommandInputChange(e.target.value)}
                 disabled={!canExec || isExecuting}
                 placeholder={canExec ? "Run command on remote host (e.g. nvidia-smi, docker ps)..." : "Remote execution unavailable"}
-                className="flex-1 bg-[var(--color-surface-0)] border border-[var(--color-border-default)] rounded-lg px-3 py-1.5 font-mono text-xs text-[var(--color-editor-fg)] placeholder:text-white/30 focus:border-white/30 focus:outline-none transition disabled:opacity-50 disabled:cursor-not-allowed"
+                className="flex-1 bg-[var(--color-surface-0)] border border-[var(--color-border-default)] rounded-lg px-3 py-1.5 font-mono text-xs text-[var(--color-editor-fg)] placeholder:text-fg-subtle focus:border-border-subtle focus:outline-none transition disabled:opacity-50 disabled:cursor-not-allowed"
               />
               <button
                 type="submit"
                 disabled={!canExec || isExecuting || !commandInput.trim()}
-                className="flex items-center gap-1.5 px-4 py-1.5 bg-white hover:bg-white/90 disabled:opacity-30 disabled:cursor-not-allowed rounded-lg text-black font-semibold text-xs transition shadow-sm"
+                className="flex items-center gap-1.5 px-4 py-1.5 bg-workbench-accent hover:opacity-90 disabled:opacity-30 disabled:cursor-not-allowed rounded-lg text-on-accent font-semibold text-xs transition shadow-sm"
               >
                 <Play size={11} className="fill-current" />
                 <span>{isExecuting ? 'Running...' : 'Run'}</span>
@@ -204,13 +204,13 @@ export const NodesTabView: React.FC<NodesTabViewProps> = ({
             {/* Execution Receipts Stream */}
             <div className="flex-1 overflow-y-auto p-4 space-y-3 font-mono text-[11px]">
               <div className="flex items-center justify-between">
-                <span className="text-[10px] font-sans font-semibold uppercase text-white/50 tracking-wider">
+                <span className="text-[10px] font-sans font-semibold uppercase text-fg-muted tracking-wider">
                   History ({execReceipts.length})
                 </span>
                 {execReceipts.length > 0 && (
                   <button
                     onClick={onClearReceipts}
-                    className="text-[10px] font-sans text-white/40 hover:text-white"
+                    className="text-[10px] font-sans text-fg-subtle hover:text-fg-editor"
                   >
                     Clear
                   </button>
@@ -218,7 +218,7 @@ export const NodesTabView: React.FC<NodesTabViewProps> = ({
               </div>
 
               {execReceipts.length === 0 ? (
-                <div className="p-8 text-center text-white/40 font-sans text-xs">
+                <div className="p-8 text-center text-fg-subtle font-sans text-xs">
                   No commands executed yet
                 </div>
               ) : (
@@ -233,8 +233,8 @@ export const NodesTabView: React.FC<NodesTabViewProps> = ({
                         <span
                           className={`text-[10px] px-1.5 py-0.5 rounded font-mono ${
                             rcpt.exit_code === 0
-                              ? 'bg-white/10 text-white border border-white/20'
-                              : 'bg-red-500/10 text-red-400 border border-red-500/20'
+                              ? 'bg-surface-2 text-fg-editor border border-border-subtle'
+                              : 'bg-task-failed/10 text-task-failed border border-task-failed/20'
                           }`}
                         >
                           exit {rcpt.exit_code ?? 0}
@@ -248,7 +248,7 @@ export const NodesTabView: React.FC<NodesTabViewProps> = ({
                     <div className="text-[var(--color-editor-fg)] whitespace-pre-wrap text-xs font-mono bg-[var(--color-surface-0)] p-2.5 rounded-md border border-[var(--color-border-muted)] overflow-x-auto">
                       {rcpt.stdout || <span className="text-[var(--color-fg-subtle)] italic">&lt;empty stdout&gt;</span>}
                       {rcpt.stderr && (
-                        <span className="text-red-400 block mt-1.5 pt-1.5 border-t border-[var(--color-border-muted)]">
+                        <span className="text-task-failed block mt-1.5 pt-1.5 border-t border-[var(--color-border-muted)]">
                           {rcpt.stderr}
                         </span>
                       )}

@@ -98,9 +98,10 @@ export interface UsageRecord {
 export interface ProviderQuotaSnapshot {
   account_id: string;
   status: 'available' | 'unavailable' | 'unsupported' | 'not_applicable';
-  source?: 'provider' | 'provider_catalog';
-  windows: { name: string; used_percent: number; resets_at: string | number | null; window_kind?: 'five_hour' | 'weekly' | 'other'; model_group?: 'gemini' | 'claude_gpt' }[];
+  source?: 'provider' | 'provider_catalog' | 'provider_compatibility';
+  windows: { name: string; used_percent: number; resets_at: string | number | null; is_unlimited?: boolean; window_kind?: 'five_hour' | 'weekly' | 'other'; model_group?: 'gemini' | 'claude_gpt' }[];
   fetched_at: string;
+  message?: string;
   error?: string;
 }
 

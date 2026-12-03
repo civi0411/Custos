@@ -53,7 +53,7 @@ export async function streamLiveRun(
           snapshot = { ...snapshot, cursor: value.id, reconnecting: false };
           if (value.kind === 'text_delta') snapshot.text += payload.text || '';
           if (value.kind === 'status') snapshot.status = payload.status;
-          if (['tool_input', 'tool_output', 'reasoning_summary'].includes(value.kind)) {
+          if (['tool_input', 'tool_output', 'reasoning_summary', 'approval_request', 'waiting_approval', 'handoff_proposal', 'claim', 'question'].includes(value.kind)) {
             snapshot.activities = [...snapshot.activities, { kind: value.kind, payload }].slice(-100);
           }
           if (value.kind === 'usage') snapshot.usage = payload;
@@ -85,8 +85,13 @@ export async function streamLiveRun(
         reader.releaseLock();
       }
       if (!signal.aborted) throw new Error('Live stream disconnected');
-    } catch {
+    } catch (err) {
       if (signal.aborted) return;
+      const msg = err instanceof Error ? err.message : String(err);
+      if (/403|404|Invalid|inaccessible|Mismatched/i.test(msg)) {
+        if (snapshot) update({ ...snapshot, status: 'failed', error: msg, reconnecting: false });
+        return;
+      }
       if (snapshot) update({ ...snapshot, reconnecting: true });
       await new Promise<void>((resolve) => {
         const timer = window.setTimeout(() => {

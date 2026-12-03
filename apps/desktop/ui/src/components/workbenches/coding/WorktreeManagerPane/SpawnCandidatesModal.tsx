@@ -1,4 +1,5 @@
 import React from 'react';
+import { createPortal } from 'react-dom';
 import { Plus, X, Loader2 } from 'lucide-react';
 import type { Task } from '@/types/domain';
 
@@ -27,12 +28,12 @@ export const SpawnCandidatesModal: React.FC<SpawnCandidatesModalProps> = ({
 }) => {
   if (!isOpen) return null;
 
-  return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4">
+  return createPortal(
+    <div className="fixed inset-0 z-[80] flex items-center justify-center bg-overlay-backdrop backdrop-blur-xs p-4">
       <div className="w-full max-w-md rounded-2xl border border-[var(--color-border-default)] bg-[var(--color-canvas)] p-5 shadow-2xl">
         <div className="flex items-center justify-between border-b border-[var(--color-border-subtle)] pb-3">
           <div className="flex items-center gap-2">
-            <Plus className="h-4 w-4 text-white/80" />
+            <Plus className="h-4 w-4 text-fg-editor" />
             <h3 className="text-sm font-semibold text-[var(--color-editor-fg)]">
               Spawn Parallel Candidates
             </h3>
@@ -55,7 +56,7 @@ export const SpawnCandidatesModal: React.FC<SpawnCandidatesModalProps> = ({
               required
               value={spawnTaskId}
               onChange={(e) => onTaskIdChange(e.target.value)}
-              className="w-full rounded border border-[var(--color-border-subtle)] bg-[var(--color-surface-1)] px-3 py-1.5 text-xs text-[var(--color-editor-fg)] focus:outline-none focus:border-white/30"
+              className="w-full rounded border border-[var(--color-border-subtle)] bg-[var(--color-surface-1)] px-3 py-1.5 text-xs text-[var(--color-editor-fg)] focus:outline-none focus:border-border-subtle"
             >
               <option value="">Select a Task…</option>
               {tasks.map((task) => (
@@ -78,7 +79,7 @@ export const SpawnCandidatesModal: React.FC<SpawnCandidatesModalProps> = ({
                   onClick={() => onSpawnCountChange(n)}
                   className={`flex-1 rounded border py-1.5 font-medium transition ${
                     spawnCount === n
-                      ? 'border-white/30 bg-white/10 text-white'
+                      ? 'border-border-subtle bg-surface-2 text-fg-editor'
                       : 'border-[var(--color-border-subtle)] bg-[var(--color-surface-1)] text-[var(--color-fg-muted)] hover:bg-[var(--color-surface-2)]'
                   }`}
                 >
@@ -99,14 +100,15 @@ export const SpawnCandidatesModal: React.FC<SpawnCandidatesModalProps> = ({
             <button
               type="submit"
               disabled={spawning || !spawnTaskId || !tasks.some((task) => task.id === spawnTaskId)}
-              className="flex items-center gap-1.5 rounded-md bg-white hover:bg-white/90 px-4 py-1.5 font-semibold text-black disabled:opacity-40 transition shadow-sm"
+              className="flex items-center gap-1.5 rounded-md bg-workbench-accent hover:opacity-90 px-4 py-1.5 font-semibold text-on-accent disabled:opacity-40 transition shadow-sm"
             >
-              {spawning && <Loader2 className="h-3 w-3 animate-spin text-black" />}
+              {spawning && <Loader2 className="h-3 w-3 animate-spin text-on-accent" />}
               <span>Spawn Worktrees</span>
             </button>
           </div>
         </form>
       </div>
-    </div>
+    </div>,
+    document.body
   );
 };

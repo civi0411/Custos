@@ -1,35 +1,26 @@
 import { getCurrentWindow } from '@tauri-apps/api/window';
-import React, { useState, useEffect, useCallback, useRef } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import {
   PanelLeft,
+  PanelLeftClose,
   PanelRight,
+  PanelBottom,
   Search,
   Minus,
   Square,
   Copy,
   X,
+  Plus,
   ChevronLeft,
   ChevronRight,
-  Plus,
 } from 'lucide-react';
 import { isMacOS, formatKeyCombo } from '@/lib/utils';
+import { useLocation, useNavigate, useNavigationType } from 'react-router-dom';
 import { useAppContext } from '@/context/AppContext';
-import { useScreenContext } from '@/context/ScreenContext';
 import { ActionIcon } from '@/components/common/ActionIcon';
-import { ScreenSwitcherBar } from '@/components/workbenches/ScreenSwitcherBar';
+import { useDownSidebar } from '@/components/shell/DownSidebar';
 import { getActiveContributions, BUILTIN_CONTRIBUTIONS } from '@/components/workbenches/registry';
-import { daemonClient } from '@/api/daemon_client';
-import { screensForWorkbench } from '@/types/screen';
-
-interface SessionMetrics {
-  session_id?: string;
-  tokens_in: number;
-  tokens_out: number;
-  total_tokens: number;
-  estimated_cost_usd: number;
-  active_runs: number;
-  pending_approvals: number;
-}
+import { NotificationInbox } from '@/components/shell/NotificationInbox';
 
 export const AppTopBar: React.FC = () => {
   const isMac = isMacOS();
@@ -39,129 +30,65 @@ export const AppTopBar: React.FC = () => {
     toggleSidebar,
     isInspectorOpen,
     toggleInspector,
-    activeSession,
-    activeSessionId,
     activeWorkbench,
     setActiveWorkbench,
     installedWorkbenches,
     setIsWorkbenchLibraryOpen,
-    currentProject: _currentProject,
+    currentProject,
+    activeWorkspace,
     setIsOpenProjectOpen: _setIsOpenProjectOpen,
+    setIsSettingsOpen,
+    setIsAiSetupOpen,
+    resourceTabs,
   } = useAppContext();
 
-  const {
-    screens,
-    activeScreenId,
-    selectScreen,
-    createScreen,
-    closeScreen,
-    togglePinScreen,
-    renameScreen,
-  } = useScreenContext();
-
-  // Screen history navigation (Back / Forward)
-  const [navHistory, setNavHistory] = useState<string[]>([]);
-  const [navIndex, setNavIndex] = useState<number>(-1);
-  const isNavigatingRef = useRef(false);
+  const location = useLocation();
+  const navigate = useNavigate();
+  const navigationType = useNavigationType();
+  const [routeHistory, setRouteHistory] = useState(() => ({ keys: [location.key], index: 0 }));
+  const { isOpen: isDownSidebarOpen, toggle: toggleDownSidebar } = useDownSidebar();
+  const isStudioRoute = location.pathname === '/' || location.pathname.startsWith('/studio');
 
   useEffect(() => {
-    if (!activeScreenId) return;
-    if (isNavigatingRef.current) {
-      isNavigatingRef.current = false;
-      return;
-    }
-    setNavHistory((prev) => {
-      const current = prev.slice(0, navIndex + 1);
-      if (current[current.length - 1] === activeScreenId) return prev;
-      const next = [...current, activeScreenId];
-      setNavIndex(next.length - 1);
-      return next;
-    });
-  }, [activeScreenId, navIndex]);
+    setRouteHistory((current) => {
+      if (current.keys[current.index] === location.key) return current;
 
-  const canGoBack = navIndex > 0;
-  const canGoForward = navIndex >= 0 && navIndex < navHistory.length - 1;
-
-  const handleGoBack = useCallback(() => {
-    if (!canGoBack) return;
-    isNavigatingRef.current = true;
-    const targetScreenId = navHistory[navIndex - 1];
-    setNavIndex((i) => i - 1);
-    selectScreen(targetScreenId);
-  }, [canGoBack, navHistory, navIndex, selectScreen]);
-
-  const handleGoForward = useCallback(() => {
-    if (!canGoForward) return;
-    isNavigatingRef.current = true;
-    const targetScreenId = navHistory[navIndex + 1];
-    setNavIndex((i) => i + 1);
-    selectScreen(targetScreenId);
-  }, [canGoForward, navHistory, navIndex, selectScreen]);
-
-  useEffect(() => {
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if ((e.metaKey || e.ctrlKey) && e.key === '[') {
-        e.preventDefault();
-        handleGoBack();
-      } else if ((e.metaKey || e.ctrlKey) && e.key === ']') {
-        e.preventDefault();
-        handleGoForward();
+      if (navigationType === 'POP') {
+        const index = current.keys.indexOf(location.key);
+        return index >= 0 ? { ...current, index } : { keys: [location.key], index: 0 };
       }
-    };
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [handleGoBack, handleGoForward]);
+
+      if (navigationType === 'REPLACE') {
+        const keys = [...current.keys];
+        keys[current.index] = location.key;
+        return { keys, index: current.index };
+      }
+
+      const keys = current.keys.slice(0, current.index + 1);
+      keys.push(location.key);
+      return { keys, index: keys.length - 1 };
+    });
+  }, [location.key, navigationType]);
+
+  const canGoBack = routeHistory.index > 0;
+  const canGoForward = routeHistory.index < routeHistory.keys.length - 1;
+  const activeResourceTab = resourceTabs.tabs.find((tab) => tab.id === resourceTabs.activeTabId);
+
+  // Titlebar controls drive Studio state; from Dashboard/History/Settings they must return to Studio first.
+  const ensureStudio = useCallback((): boolean => {
+    setIsSettingsOpen(false);
+    setIsAiSetupOpen(false);
+    if (!isStudioRoute) {
+      navigate('/studio');
+      return false;
+    }
+    return true;
+  }, [isStudioRoute, navigate, setIsSettingsOpen, setIsAiSetupOpen]);
 
   const workbenchModes = getActiveContributions(installedWorkbenches);
   const hasMoreWorkbenchesToInstall = workbenchModes.length < BUILTIN_CONTRIBUTIONS.length;
 
   const [isWindowMaximized, setIsWindowMaximized] = useState(false);
-
-  // Inspector dynamic width synchronization
-  const [inspectorWidth, setInspectorWidth] = useState<number>(() => {
-    try {
-      const saved = Number(localStorage.getItem('custos.right-sidebar-width'));
-      return saved >= 260 && saved <= 480 ? saved : 300;
-    } catch {
-      return 300;
-    }
-  });
-
-  useEffect(() => {
-    const handleResize = (e: Event) => {
-      const custom = e as CustomEvent<number>;
-      if (typeof custom.detail === 'number') {
-        setInspectorWidth(custom.detail);
-      }
-    };
-    window.addEventListener('custos:right-sidebar-resized', handleResize);
-    return () => window.removeEventListener('custos:right-sidebar-resized', handleResize);
-  }, []);
-
-  // Real live data from daemon for active runs
-  const [metrics, setMetrics] = useState<SessionMetrics | null>(null);
-
-  const fetchLiveData = useCallback(async () => {
-    if (typeof document !== 'undefined' && document.hidden) return;
-    try {
-      const isOnline = await daemonClient.checkHealth();
-      if (isOnline) {
-        const metricsData = await daemonClient
-          .getSessionMetrics(activeSessionId || activeSession?.id)
-          .catch(() => null);
-        if (metricsData) setMetrics(metricsData);
-      }
-    } catch {
-      // Keep last known data
-    }
-  }, [activeSessionId, activeSession?.id]);
-
-  useEffect(() => {
-    fetchLiveData();
-    const pollInterval = metrics && metrics.active_runs > 0 ? 5000 : 15000;
-    const interval = setInterval(fetchLiveData, pollInterval);
-    return () => clearInterval(interval);
-  }, [fetchLiveData, metrics?.active_runs]);
 
   useEffect(() => {
     if (isMac) return;
@@ -202,25 +129,23 @@ export const AppTopBar: React.FC = () => {
   };
 
   const handleOpenGlobalSearch = () => {
-    window.dispatchEvent(new CustomEvent('custos:open-command-palette'));
+    // Command palette listener lives in the Studio shell; mount it first when called elsewhere.
+    if (ensureStudio()) {
+      window.dispatchEvent(new CustomEvent('custos:open-command-palette'));
+    } else {
+      window.setTimeout(() => window.dispatchEvent(new CustomEvent('custos:open-command-palette')), 250);
+    }
   };
-
-  const activeRuns = metrics?.active_runs ?? 0;
-
 
   return (
     <header
-      className="relative flex h-10 w-full shrink-0 items-center justify-between bg-[#18181b] text-white/70 select-none z-50 border-b border-white/6"
+      className="relative flex h-9 w-full shrink-0 items-center justify-between bg-surface-0 text-fg-muted select-none z-50"
       aria-label="Custos Titlebar"
     >
-      {/* ── LEFT COLUMN: Window spacer (Traffic lights/Brand) + Sidebar Toggle + Workbench Modes ── */}
+      {/* ── LEFT: Window controls spacer, sidebar toggle and workbench modes ── */}
       <div
         data-tauri-drag-region
-        className={`flex items-center gap-1.5 shrink-0 h-full z-30 transition-[width] duration-200 ease-out pl-2.5 pr-2 ${!isSidebarCollapsed ? 'border-r border-white/6' : ''
-          }`}
-        style={{
-          width: isSidebarCollapsed ? (isMac ? 176 : 148) : 304,
-        }}
+        className="flex items-center gap-1.5 shrink-0 h-full z-30 pl-2.5 pr-2"
       >
         {/* macOS Traffic Lights Reserved Space or Windows Brand Name */}
         {isMac ? (
@@ -237,50 +162,36 @@ export const AppTopBar: React.FC = () => {
           </div>
         )}
 
-        {/* Sidebar Toggle Button */}
-        <ActionIcon
-          icon={PanelLeft}
-          tooltip={`Toggle Sidebar (${formatKeyCombo({ ctrlOrCmd: true, key: 'B' })})`}
-          ariaLabel="Toggle Sidebar"
-          active={!isSidebarCollapsed}
-          size="sm"
-          onClick={(e) => {
-            e.stopPropagation();
-            toggleSidebar();
-          }}
-        />
-
-        {/* Navigation History: Back & Forward */}
-        <div className="flex items-center gap-0.5 shrink-0">
+        <div className="flex items-center gap-0.5 shrink-0" role="group" aria-label="Page history">
           <ActionIcon
             icon={ChevronLeft}
-            tooltip={`Back (${formatKeyCombo({ ctrlOrCmd: true, key: '[' })})`}
+            tooltip="Back"
             ariaLabel="Back"
             size="sm"
             disabled={!canGoBack}
-            onClick={(e) => {
-              e.stopPropagation();
-              handleGoBack();
+            onClick={(event) => {
+              event.stopPropagation();
+              if (canGoBack) navigate(-1);
             }}
           />
           <ActionIcon
             icon={ChevronRight}
-            tooltip={`Forward (${formatKeyCombo({ ctrlOrCmd: true, key: ']' })})`}
+            tooltip="Forward"
             ariaLabel="Forward"
             size="sm"
             disabled={!canGoForward}
-            onClick={(e) => {
-              e.stopPropagation();
-              handleGoForward();
+            onClick={(event) => {
+              event.stopPropagation();
+              if (canGoForward) navigate(1);
             }}
           />
         </div>
 
         {/* Compact Workbench Modes Switcher (Icon-only, sleek 3-button segmented control) */}
         <div
-          className="flex items-center gap-0.5 rounded-lg border border-white/10 bg-black/40 p-0.5 shrink-0 shadow-xs"
-          role="tablist"
-          aria-label="Workbench Lens"
+          className="flex items-center gap-0.5 rounded-lg border border-border-subtle bg-surface-2 p-0.5 shrink-0 shadow-xs"
+          role="group"
+          aria-label="Switch Workbench"
         >
           {workbenchModes.map((m) => {
             const Icon = m.icon;
@@ -291,19 +202,16 @@ export const AppTopBar: React.FC = () => {
                 type="button"
                 onClick={(e) => {
                   e.stopPropagation();
+                  ensureStudio();
                   setActiveWorkbench(m.id as any);
-                  const targetScreen = screensForWorkbench(screens, m.id as any)
-                    .sort((a, b) => (b.lastUsedAt || 0) - (a.lastUsedAt || 0))[0];
-                  if (targetScreen) {
-                    selectScreen(targetScreen.id);
-                  }
                 }}
                 className={`flex items-center justify-center size-6 rounded-md transition cursor-pointer select-none ${isActive
-                    ? 'bg-white/18 text-white shadow-xs'
-                    : 'text-white/45 hover:text-white/85 hover:bg-white/8'
+                    ? 'bg-surface-0 text-fg-editor shadow-xs border border-border-subtle'
+                    : 'text-fg-muted hover:text-fg-editor/85 hover:bg-surface-1 border border-transparent'
                   }`}
                 title={`${m.label} Workbench (${m.shortcut})`}
                 aria-label={`${m.label} Workbench`}
+                aria-pressed={isActive}
               >
                 <Icon className={`size-3.5 shrink-0 ${isActive ? 'text-workbench-accent' : ''}`} />
               </button>
@@ -316,7 +224,7 @@ export const AppTopBar: React.FC = () => {
                 e.stopPropagation();
                 setIsWorkbenchLibraryOpen(true);
               }}
-              className="flex items-center gap-1 h-6 px-2 rounded-md text-white/60 hover:text-white hover:bg-white/10 transition cursor-pointer select-none text-[11px] font-medium"
+              className="flex items-center gap-1 h-6 px-2 rounded-md text-fg-muted hover:text-fg-editor hover:bg-surface-2 transition cursor-pointer select-none text-[11px] font-medium"
               title="Install or enable specialized Workbenches (Coding, Research, Quant)"
               aria-label="Workbench Library"
             >
@@ -326,97 +234,104 @@ export const AppTopBar: React.FC = () => {
           )}
         </div>
 
-        {/* Empty draggable titlebar space filling up to the 304px workpane boundary */}
-        <div data-tauri-drag-region className="flex-1 h-full min-w-0" />
       </div>
 
-      {/* ── CENTER: Screen Tabs Bar (Strictly aligned with central workpane axis between the 2 side panels) ── */}
+      {/* ── CENTER: Command Center Pill + Draggable titlebar space ── */}
       <div
         data-tauri-drag-region
-        className="flex-1 min-w-0 h-full flex items-center justify-start px-2 z-20 cursor-default"
+        className="flex-1 min-w-0 h-full flex items-center justify-center px-3"
       >
-        <ScreenSwitcherBar
-          screens={screens}
-          activeScreenId={activeScreenId}
-          onSelectScreen={selectScreen}
-          onCreateScreen={createScreen}
-          onCloseScreen={closeScreen}
-          onTogglePinScreen={togglePinScreen}
-          onRenameScreen={renameScreen}
-          currentWorkbench={activeWorkbench || 'engineering'}
-          className="flex items-center justify-start gap-1 max-w-full select-none text-xs"
-        />
-
-        {/* Draggable titlebar area between the screen tabs and right controls */}
-        <div data-tauri-drag-region className="flex-1 h-full min-w-6 flex items-center pl-2">
-          {activeSession?.title && (
-            <span
-              data-tauri-drag-region
-              className="text-[11px] text-white/30 truncate max-w-[200px] select-none cursor-default"
-              title={`Active Session: ${activeSession.title}`}
-            >
-              · {activeSession.title}
-            </span>
-          )}
-        </div>
-      </div>
-
-      {/* ── RIGHT COLUMN: Git Branch + Quick Open + Attention Indicator + AI Chat + Inspector Toggle + Window Controls ── */}
-      <div
-        data-tauri-drag-region
-        className={`flex items-center justify-end gap-1.5 shrink-0 h-full transition-[width,min-width] duration-200 ease-out pl-2 pr-2.5 ml-auto ${isInspectorOpen ? 'border-l border-white/6' : ''
-          }`}
-        style={{
-          minWidth: isInspectorOpen ? inspectorWidth : undefined,
-        }}
-      >
-
-        {/* Quick Open Search Button (Compact & clean) */}
+        <div data-tauri-drag-region className="flex-1 h-full min-w-2" />
         <button
           type="button"
-          onClick={handleOpenGlobalSearch}
-          className="flex items-center gap-1.5 h-6.5 px-2 rounded-md border border-white/10 bg-white/5 text-white/50 hover:bg-white/10 hover:text-white/80 transition text-xs cursor-pointer select-none"
-          title="Quick Open (⌘K)"
-          aria-label="Quick Open"
+          onClick={(e) => {
+            e.stopPropagation();
+            handleOpenGlobalSearch();
+          }}
+          className="group flex h-7 w-full max-w-[360px] items-center justify-between gap-2 rounded-lg border border-border-subtle bg-surface-1/80 px-2.5 text-[11px] text-fg-muted transition hover:border-border-default hover:bg-surface-2 hover:text-fg-editor cursor-pointer shadow-2xs"
+          title={`Command Palette (${formatKeyCombo({ ctrlOrCmd: true, key: 'K' })})`}
+          aria-label="Open Command Center"
         >
-          <Search className="size-3.5" />
-          <kbd className="font-mono text-[9px] text-white/40 bg-white/10 px-1 py-0.2 rounded">
+          <span className="flex min-w-0 items-center gap-1.5">
+            <Search className="size-3 shrink-0 text-fg-subtle group-hover:text-fg-muted" />
+            <span className="truncate font-medium text-fg-editor">
+              {currentProject || 'Custos'}
+            </span>
+            {(activeWorkspace?.name || activeResourceTab?.title) && (
+              <>
+                <span className="text-fg-subtle">/</span>
+                <span className="truncate text-fg-muted">
+                  {activeWorkspace?.name || activeResourceTab?.title}
+                </span>
+              </>
+            )}
+          </span>
+          <kbd className="shrink-0 rounded border border-border-subtle bg-surface-2 px-1.5 py-0.2 font-mono text-[9.5px] text-fg-subtle">
             {formatKeyCombo({ ctrlOrCmd: true, key: 'K' })}
           </kbd>
         </button>
+        <div data-tauri-drag-region className="flex-1 h-full min-w-2" />
+      </div>
 
-        {/* Attention Indicator (Active agent runs) */}
-        {activeRuns > 0 && (
-          <div
-            className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-white/6 border border-white/10 text-white/70 text-[10.5px] font-mono select-none shrink-0"
-            title={`${activeRuns} active agent run(s)`}
-          >
-            <span className="size-1.5 rounded-full bg-white/60 animate-pulse" />
-            <span>{activeRuns}</span>
-          </div>
-        )}
+      {/* ── RIGHT: Right Sidebar, notifications and native window controls ── */}
+      <div
+        data-tauri-drag-region
+        className="flex items-center justify-end gap-1.5 shrink-0 h-full pl-2 pr-2.5 ml-auto"
+      >
 
+        <ActionIcon
+          icon={isSidebarCollapsed ? PanelLeft : PanelLeftClose}
+          tooltip={`${isSidebarCollapsed ? 'Open' : 'Close'} left sidebar (${formatKeyCombo({ ctrlOrCmd: true, key: 'B' })})`}
+          ariaLabel={isSidebarCollapsed ? 'Open left sidebar' : 'Close left sidebar'}
+          active={!isSidebarCollapsed}
+          size="sm"
+          onClick={(e) => {
+            e.stopPropagation();
+            ensureStudio();
+            toggleSidebar();
+          }}
+        />
 
-        {/* Context Inspector Toggle (PanelRight) */}
+        <ActionIcon
+          icon={PanelBottom}
+          tooltip={`${isDownSidebarOpen ? 'Close' : 'Open'} Down Sidebar`}
+          ariaLabel={`${isDownSidebarOpen ? 'Close' : 'Open'} Down Sidebar`}
+          ariaPressed={isDownSidebarOpen}
+          active={isDownSidebarOpen}
+          size="sm"
+          onClick={(e) => {
+            e.stopPropagation();
+            toggleDownSidebar();
+          }}
+        />
+
+        {/* Right Sidebar Toggle (PanelRight) */}
         <ActionIcon
           icon={PanelRight}
-          tooltip={`Context Inspector (${formatKeyCombo({ alt: true, key: 'I' })})`}
-          ariaLabel="Toggle Context Inspector"
+          tooltip={`Toggle Right Sidebar (${formatKeyCombo({ alt: true, key: 'I' })})`}
+          ariaLabel="Toggle Right Sidebar"
+          ariaPressed={isInspectorOpen}
           active={isInspectorOpen}
           size="sm"
           onClick={(e) => {
             e.stopPropagation();
+            ensureStudio();
             toggleInspector();
           }}
         />
 
+        <NotificationInbox onOpen={() => {
+          setIsSettingsOpen(false);
+          setIsAiSetupOpen(false);
+        }} />
+
         {/* Windows / Linux Native Window Controls */}
         {!isMac && (
-          <div className="flex items-center ml-1 border-l border-white/10 pl-1">
+          <div className="flex items-center ml-1 border-l border-border-subtle pl-1">
             <button
               type="button"
               onClick={handleMinimize}
-              className="flex size-7 items-center justify-center text-white/60 hover:bg-white/10 hover:text-white transition-colors cursor-pointer"
+              className="flex size-7 items-center justify-center text-fg-muted hover:bg-surface-2 hover:text-fg-editor transition-colors cursor-pointer"
               title="Minimize"
               aria-label="Minimize Window"
             >
@@ -425,7 +340,7 @@ export const AppTopBar: React.FC = () => {
             <button
               type="button"
               onClick={handleToggleMaximize}
-              className="flex size-7 items-center justify-center text-white/60 hover:bg-white/10 hover:text-white transition-colors cursor-pointer"
+              className="flex size-7 items-center justify-center text-fg-muted hover:bg-surface-2 hover:text-fg-editor transition-colors cursor-pointer"
               title={isWindowMaximized ? 'Restore' : 'Maximize'}
               aria-label={isWindowMaximized ? 'Restore Window' : 'Maximize Window'}
             >
@@ -434,7 +349,7 @@ export const AppTopBar: React.FC = () => {
             <button
               type="button"
               onClick={handleClose}
-              className="flex size-7 items-center justify-center text-white/60 hover:bg-red-500 hover:text-white transition-colors cursor-pointer"
+              className="flex size-7 items-center justify-center text-fg-muted hover:bg-task-failed hover:text-fg-editor transition-colors cursor-pointer"
               title="Close"
               aria-label="Close Window"
             >

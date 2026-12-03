@@ -10,6 +10,7 @@ import {
   FolderGit2,
   ListChecks,
 } from 'lucide-react';
+import { contextMenuService } from '@/components/common/context-menu/ContextMenuService';
 
 interface TaskCardProps {
   task: Task;
@@ -38,7 +39,26 @@ export const TaskCard: React.FC<TaskCardProps> = ({
         if (e.key === 'Enter' || e.key === ' ') {
           e.preventDefault();
           onClick();
+        } else if (e.key === 'ContextMenu' || (e.shiftKey && e.key === 'F10')) {
+          e.preventDefault(); const rect = e.currentTarget.getBoundingClientRect();
+          contextMenuService.open(rect.left, rect.bottom, [
+            { id: 'open-task', label: 'Open Task', execute: onClick },
+            { id: 'copy-task-id', label: 'Copy Task ID', separatorBefore: true, execute: async () => {
+              if (!navigator.clipboard?.writeText) throw new Error('Clipboard access is unavailable');
+              await navigator.clipboard.writeText(task.id);
+            } },
+          ], task, e.currentTarget);
         }
+      }}
+      onContextMenu={(e) => {
+        e.preventDefault(); e.stopPropagation();
+        contextMenuService.open(e.clientX, e.clientY, [
+          { id: 'open-task', label: 'Open Task', execute: onClick },
+          { id: 'copy-task-id', label: 'Copy Task ID', separatorBefore: true, execute: async () => {
+            if (!navigator.clipboard?.writeText) throw new Error('Clipboard access is unavailable');
+            await navigator.clipboard.writeText(task.id);
+          } },
+        ], task, e.currentTarget);
       }}
       className="group relative flex flex-col gap-2.5 rounded-xl border border-border-default bg-surface-1 p-3.5 text-left transition-all duration-150 hover:border-border-emphasis hover:bg-surface-2 hover:shadow-md cursor-pointer select-none"
     >
@@ -52,23 +72,23 @@ export const TaskCard: React.FC<TaskCardProps> = ({
 
         <div className="flex items-center gap-1 text-[11px]">
           {bucket === 'running' && (
-            <span className="flex items-center gap-1 text-sky-400 font-medium">
+            <span className="flex items-center gap-1 text-task-done font-medium">
               <span className="relative flex h-2 w-2">
-                <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-sky-400 opacity-75" />
-                <span className="relative inline-flex rounded-full h-2 w-2 bg-sky-500" />
+                <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-task-done opacity-75" />
+                <span className="relative inline-flex rounded-full h-2 w-2 bg-task-done" />
               </span>
               Active
             </span>
           )}
           {bucket === 'attention' && (
-            <span className="flex items-center gap-1 text-amber-400 font-medium">
-              <AlertCircle className="size-3 text-amber-400" />
+            <span className="flex items-center gap-1 text-task-blocked font-medium">
+              <AlertCircle className="size-3 text-task-blocked" />
               Review
             </span>
           )}
           {bucket === 'done' && (
-            <span className="flex items-center gap-1 text-emerald-400 font-medium">
-              <CheckCircle2 className="size-3 text-emerald-400" />
+            <span className="flex items-center gap-1 text-task-active font-medium">
+              <CheckCircle2 className="size-3 text-task-active" />
               Done
             </span>
           )}

@@ -8,13 +8,14 @@ export const copilotContribution: WorkbenchContribution = {
   icon: Bot,
   shortcut: '⌥3',
   builtin: true,
-  color: '#34d399',
+  color: 'var(--wb-copilot)',
   description: 'Personal agenda triage, communication drafting, and revocable grant automation.',
-  supportedTabTypes: ['drafts', 'outbox', 'contacts', 'calendar', 'notes'],
+  supportedTabTypes: ['drafts', 'outbox', 'automations', 'connections'],
   panes: [
     { id: 'conversation', title: 'Conversation', position: 'main', defaultWidth: 'full' },
     { id: 'drafts', title: 'Drafts', position: 'side', defaultWidth: 'third' },
     { id: 'outbox', title: 'Outbox', position: 'side', defaultWidth: 'third' },
-    { id: 'contacts', title: 'Contacts & Calendar', position: 'side', defaultWidth: 'third' },
+    { id: 'automations', title: 'Automations', position: 'side', defaultWidth: 'third' },
+    { id: 'connections', title: 'Connectors', position: 'side', defaultWidth: 'third' },
   ],
 };

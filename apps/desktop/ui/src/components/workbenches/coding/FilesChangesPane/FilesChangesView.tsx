@@ -2,8 +2,6 @@ import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react'
 import {
   RefreshCw,
   FileCode,
-  PanelLeft,
-  PanelLeftClose,
 } from 'lucide-react';
 import { useAppContext } from '@/context/AppContext';
 import { daemonClient } from '@/api/daemon_client';
@@ -18,11 +16,8 @@ import type {
 } from '@/types/domain';
 import {
   type FilesChangesPaneProps,
-  type TreeNode,
   checkIsDir,
-  buildFileTree,
 } from './types';
-import { FileTreeNavigator } from './FileTreeNavigator';
 import {
   DiffViewerCanvas,
   formatDiffAnnotationBatch,
@@ -40,27 +35,29 @@ export const FilesChangesView: React.FC<FilesChangesPaneProps> = ({
   onShowToast,
   onOpenTab,
 }) => {
-  const { handleOpenFolderDirect, activeWorkspaceId: ctxActiveWorkspaceId } = useAppContext();
+  const { handleOpenFolderDirect, activeWorkspaceId: ctxActiveWorkspaceId, workspaces: ctxWorkspaces } = useAppContext();
   const activeWorkspaceId = propActiveWorkspaceId ?? ctxActiveWorkspaceId;
 
   const [workspaces, setWorkspaces] = useState<ExecutionWorkspace[]>([]);
-  const [selectedWorkspaceId, setSelectedWorkspaceId] = useState<string>(activeWorkspaceId || initialWorkspaceId || '');
+  const [selectedWorkspaceId, setSelectedWorkspaceId] = useState<string>(initialWorkspaceId || activeWorkspaceId || '');
+  const selectedWorkspaceIdRef = useRef(selectedWorkspaceId);
+  const dataWorkspaceId = useRef(selectedWorkspaceId);
   const appliedInitialWorkspace = useRef<string | undefined>(undefined);
   const treeGeneration = useRef(0);
   const [loading, setLoading] = useState<boolean>(true);
-  const [filterQuery, setFilterQuery] = useState<string>('');
-  const [onlyChanged, setOnlyChanged] = useState<boolean>(false);
-  const [isExplorerOpen, setIsExplorerOpen] = useState<boolean>(true);
+  const [workspaceLoadError, setWorkspaceLoadError] = useState<string | null>(null);
+  const [dataLoadError, setDataLoadError] = useState<string | null>(null);
+  const [dataLoading, setDataLoading] = useState(false);
 
   // Files & Diff state
-  const [fileEntries, setFileEntries] = useState<WorkspaceFileEntry[]>([]);
   const [diffSummary, setDiffSummary] = useState<WorkspaceDiffSummary | null>(null);
-  const [expandedDirs, setExpandedDirs] = useState<Set<string>>(new Set());
 
   // Active selected file (never a folder)
   const [selectedPath, setSelectedPath] = useState<string | null>(initialFilePath || null);
   const [fileContent, setFileContent] = useState<WorkspaceFileContent | null>(null);
   const [fileDiff, setFileDiff] = useState<WorkspaceFileDiff | null>(null);
+  const [fileReadError, setFileReadError] = useState<string | null>(null);
+  const [fileDiffError, setFileDiffError] = useState<string | null>(null);
   const [loadingContent, setLoadingContent] = useState<boolean>(false);
   const [actionInProgress, setActionInProgress] = useState<string | null>(null);
   const [copied, setCopied] = useState<boolean>(false);
@@ -83,52 +80,98 @@ export const FilesChangesView: React.FC<FilesChangesPaneProps> = ({
   const loadWorkspaces = useCallback(async () => {
     try {
       setLoading(true);
+      setWorkspaceLoadError(null);
       const list = await daemonClient.listWorkspaces();
       const activeList = Array.isArray(list) ? list.filter((w) => w.status !== 'archived') : [];
       setWorkspaces(activeList);
-      if (!selectedWorkspaceId && activeList.length > 0) {
-        setSelectedWorkspaceId(activeList[0].id);
+      if (!selectedWorkspaceIdRef.current) {
+        const initialId = initialWorkspaceId && activeList.some((workspace) => workspace.id === initialWorkspaceId)
+          ? initialWorkspaceId
+          : activeWorkspaceId && activeList.some((workspace) => workspace.id === activeWorkspaceId)
+            ? activeWorkspaceId
+            : activeList.length === 1 ? activeList[0].id : '';
+        if (initialId) {
+          selectedWorkspaceIdRef.current = initialId;
+          setSelectedWorkspaceId(initialId);
+        }
       }
-    } catch {
-      setWorkspaces([]);
-      if (!selectedWorkspaceId) setSelectedWorkspaceId('');
+    } catch (error) {
+      setWorkspaceLoadError(error instanceof Error ? error.message : String(error));
     } finally {
       setLoading(false);
     }
-  }, [selectedWorkspaceId]);
+  }, [activeWorkspaceId, initialWorkspaceId]);
 
   useEffect(() => {
     loadWorkspaces();
   }, [loadWorkspaces]);
 
+  useEffect(() => {
+    const available = ctxWorkspaces.filter((workspace) => workspace.status !== 'archived');
+    if (available.length) {
+      setWorkspaces(available);
+      setWorkspaceLoadError(null);
+      if (!selectedWorkspaceIdRef.current) {
+        const initialId = initialWorkspaceId && available.some((workspace) => workspace.id === initialWorkspaceId)
+          ? initialWorkspaceId
+          : activeWorkspaceId && available.some((workspace) => workspace.id === activeWorkspaceId)
+            ? activeWorkspaceId
+            : available.length === 1 ? available[0].id : '';
+        if (initialId) {
+          selectedWorkspaceIdRef.current = initialId;
+          setSelectedWorkspaceId(initialId);
+        }
+      }
+    }
+  }, [activeWorkspaceId, ctxWorkspaces, initialWorkspaceId]);
+
   // Synchronize when activeWorkspaceId changes externally (e.g. from Left Sidebar click)
   useEffect(() => {
-    if (activeWorkspaceId && activeWorkspaceId !== selectedWorkspaceId) {
+    if (!selectedWorkspaceIdRef.current && activeWorkspaceId && workspaces.some((workspace) => workspace.id === activeWorkspaceId)) {
+      selectedWorkspaceIdRef.current = activeWorkspaceId;
       setSelectedWorkspaceId(activeWorkspaceId);
       setSelectedPath(null);
       setFileContent(null);
       setFileDiff(null);
     }
-  }, [activeWorkspaceId, selectedWorkspaceId]);
+  }, [activeWorkspaceId, workspaces]);
 
   useEffect(() => {
     if (initialWorkspaceId && appliedInitialWorkspace.current !== initialWorkspaceId && workspaces.some((workspace) => workspace.id === initialWorkspaceId)) {
       appliedInitialWorkspace.current = initialWorkspaceId;
-      setSelectedWorkspaceId(initialWorkspaceId);
-      setSelectedPath(null);
-      setFileContent(null);
-      setFileDiff(null);
+      // A specific file tab starts with this workspace already selected. Do not
+      // clear its addressed path when the workspace list finishes loading.
+      if (selectedWorkspaceIdRef.current !== initialWorkspaceId) {
+        selectedWorkspaceIdRef.current = initialWorkspaceId;
+        setSelectedWorkspaceId(initialWorkspaceId);
+        setSelectedPath(null);
+        setFileContent(null);
+        setFileDiff(null);
+      }
     }
   }, [initialWorkspaceId, workspaces]);
 
   const loadData = useCallback(async () => {
     const generation = ++treeGeneration.current;
     if (!selectedWorkspaceId) {
-      setFileEntries([]);
+      dataWorkspaceId.current = '';
       setDiffSummary(null);
       setSelectedPath(null);
+      setFileContent(null);
+      setFileDiff(null);
+      setDataLoadError(null);
+      setDataLoading(false);
       return;
     }
+    if (dataWorkspaceId.current !== selectedWorkspaceId) {
+      dataWorkspaceId.current = selectedWorkspaceId;
+      setDiffSummary(null);
+      setSelectedPath(null);
+      setFileContent(null);
+      setFileDiff(null);
+    }
+    setDataLoadError(null);
+    setDataLoading(true);
     try {
       const [tree, diff] = await Promise.all([
         daemonClient.getWorkspaceFileTree(selectedWorkspaceId),
@@ -136,26 +179,15 @@ export const FilesChangesView: React.FC<FilesChangesPaneProps> = ({
       ]);
       if (generation !== treeGeneration.current) return;
       const files: WorkspaceFileEntry[] = (tree && Array.isArray(tree.entries)) ? tree.entries : [];
-      setFileEntries(files);
       setDiffSummary(diff || null);
 
       // Keep the first two directory levels visible, including inferred parents from flat path listings.
-      const initialExpanded = new Set<string>();
-      files.forEach((f: WorkspaceFileEntry) => {
-        const parts = f.path.split('/').filter(Boolean);
-        const directoryParts = checkIsDir(f) ? parts : parts.slice(0, -1);
-        for (let depth = 1; depth <= Math.min(2, directoryParts.length); depth++) {
-          initialExpanded.add(directoryParts.slice(0, depth).join('/'));
-        }
-      });
-      setExpandedDirs(initialExpanded);
-
       setSelectedPath(previous => previous || diff?.files?.[0]?.path || files.find(file => !checkIsDir(file))?.path || null);
-    } catch {
+    } catch (error) {
       if (generation !== treeGeneration.current) return;
-      setFileEntries([]);
-      setDiffSummary(null);
-      setSelectedPath(null);
+      setDataLoadError(error instanceof Error ? error.message : String(error));
+    } finally {
+      if (generation === treeGeneration.current) setDataLoading(false);
     }
   }, [selectedWorkspaceId]);
 
@@ -173,32 +205,21 @@ export const FilesChangesView: React.FC<FilesChangesPaneProps> = ({
     return map;
   }, [diffSummary]);
 
-  // Aggregated change counts for every folder in hierarchy
-  const folderChangeCounts = useMemo(() => {
-    const counts = new Map<string, number>();
-    if (!diffSummary?.files) return counts;
-    for (const diff of diffSummary.files) {
-      const parts = diff.path.split('/');
-      let prefix = '';
-      for (let i = 0; i < parts.length - 1; i++) {
-        prefix = prefix ? `${prefix}/${parts[i]}` : parts[i];
-        counts.set(prefix, (counts.get(prefix) || 0) + 1);
-      }
-    }
-    return counts;
-  }, [diffSummary]);
-
   // Load content and diff for selected file
   useEffect(() => {
     if (!selectedWorkspaceId || !selectedPath) {
       setFileContent(null);
       setFileDiff(null);
+      setFileReadError(null);
+      setFileDiffError(null);
       setLoadingContent(false);
       return;
     }
 
     let isMounted = true;
     setLoadingContent(true);
+    setFileReadError(null);
+    setFileDiffError(null);
 
     const diffEntry = diffSummary?.files.find((f) => f.path === selectedPath);
     if (initialViewMode) {
@@ -220,10 +241,16 @@ export const FilesChangesView: React.FC<FilesChangesPaneProps> = ({
           /\.(pdf|png|jpe?g|gif|webp|avif)$/i.test(selectedPath) ? 10 * 1024 * 1024 : undefined
         )
         .then((content) => {
-          if (isMounted) setFileContent(content);
+          if (isMounted) {
+            setFileContent(content);
+            setFileReadError(null);
+          }
         })
-        .catch(() => {
-          if (isMounted) setFileContent(null);
+        .catch((error) => {
+          if (isMounted) {
+            setFileContent(null);
+            setFileReadError(error instanceof Error ? error.message : String(error));
+          }
         })
     );
 
@@ -233,14 +260,21 @@ export const FilesChangesView: React.FC<FilesChangesPaneProps> = ({
         daemonClient
           .getWorkspaceFileDiff(selectedWorkspaceId, selectedPath, diffEntry.is_staged)
           .then((diff) => {
-            if (isMounted) setFileDiff(diff);
+            if (isMounted) {
+              setFileDiff(diff);
+              setFileDiffError(null);
+            }
           })
-          .catch(() => {
-            if (isMounted) setFileDiff(null);
+          .catch((error) => {
+            if (isMounted) {
+              setFileDiff(null);
+              setFileDiffError(error instanceof Error ? error.message : String(error));
+            }
           })
       );
     } else {
       setFileDiff(null);
+      setFileDiffError(null);
     }
 
     Promise.allSettled(promises).finally(() => {
@@ -251,32 +285,6 @@ export const FilesChangesView: React.FC<FilesChangesPaneProps> = ({
       isMounted = false;
     };
   }, [selectedWorkspaceId, selectedPath, diffSummary, initialViewMode]);
-
-  const filteredEntries = useMemo(() => {
-    return fileEntries.filter((entry) => {
-      if (onlyChanged) {
-        if (checkIsDir(entry)) {
-          const count = folderChangeCounts.get(entry.path) || 0;
-          if (count === 0) return false;
-        } else if (!changedFilesMap.has(entry.path)) {
-          return false;
-        }
-      }
-      if (!filterQuery) return true;
-      return entry.path.toLowerCase().includes(filterQuery.toLowerCase());
-    });
-  }, [fileEntries, onlyChanged, changedFilesMap, folderChangeCounts, filterQuery]);
-
-  const treeRoot = useMemo<TreeNode>(() => buildFileTree(filteredEntries), [filteredEntries]);
-
-  const toggleDir = (dirPath: string) => {
-    setExpandedDirs((prev) => {
-      const next = new Set(prev);
-      if (next.has(dirPath)) next.delete(dirPath);
-      else next.add(dirPath);
-      return next;
-    });
-  };
 
   const changedFileList = useMemo(() => diffSummary?.files || [], [diffSummary]);
   const currentDiffIndex = changedFileList.findIndex((f) => f.path === selectedPath);
@@ -309,7 +317,8 @@ export const FilesChangesView: React.FC<FilesChangesPaneProps> = ({
   }, [selectedPath, changedFilesMap]);
 
   const handlePrimaryAction = async () => {
-    if (!selectedWorkspaceId || !selectedPath) return;
+    if (!selectedWorkspaceId || !selectedPath || dataLoadError || fileDiffError) return;
+    const generation = treeGeneration.current;
     setActionInProgress('primary');
     try {
       if (currentDiffEntry?.is_staged) {
@@ -319,7 +328,8 @@ export const FilesChangesView: React.FC<FilesChangesPaneProps> = ({
         await daemonClient.stageWorkspaceFile(selectedWorkspaceId, selectedPath);
         onShowToast?.(`Staged ${selectedPath}`);
       }
-      await loadData();
+      if (generation === treeGeneration.current) await loadData();
+      window.dispatchEvent(new CustomEvent('custos:workspace-mutated', { detail: { workspaceId: selectedWorkspaceId } }));
     } catch (err: any) {
       onShowToast?.(`Action failed: ${err?.message || err}`);
     } finally {
@@ -328,13 +338,14 @@ export const FilesChangesView: React.FC<FilesChangesPaneProps> = ({
   };
 
   const handleDiscardCurrent = async () => {
-    if (!selectedWorkspaceId || !selectedPath) return;
-    if (!confirm(`Discard all changes in ${selectedPath}?`)) return;
+    if (!selectedWorkspaceId || !selectedPath || dataLoadError || fileDiffError) return;
+    const generation = treeGeneration.current;
     setActionInProgress('discard');
     try {
       await daemonClient.discardWorkspaceFile(selectedWorkspaceId, selectedPath);
       onShowToast?.(`Discarded changes in ${selectedPath}`);
-      await loadData();
+      if (generation === treeGeneration.current) await loadData();
+      window.dispatchEvent(new CustomEvent('custos:workspace-mutated', { detail: { workspaceId: selectedWorkspaceId } }));
     } catch (err: any) {
       onShowToast?.(`Failed to discard: ${err?.message || err}`);
     } finally {
@@ -342,57 +353,59 @@ export const FilesChangesView: React.FC<FilesChangesPaneProps> = ({
     }
   };
 
-  const handleCopyPath = () => {
+  const handleCopyPath = async () => {
     if (!selectedPath) return;
-    navigator.clipboard.writeText(selectedPath);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 2000);
-    onShowToast?.('Copied file path to clipboard');
+    try {
+      if (!navigator.clipboard?.writeText) throw new Error('Clipboard access is unavailable');
+      await navigator.clipboard.writeText(selectedPath);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
+      onShowToast?.('Copied file path to clipboard');
+    } catch (error) {
+      onShowToast?.(`Could not copy file path: ${error instanceof Error ? error.message : String(error)}`);
+    }
   };
 
   return (
-    <div className="wb-split flex h-full bg-[var(--color-canvas)] text-[var(--color-editor-fg)]">
-      {workspaces.length === 0 && !loading ? (
+    <div className="flex h-full bg-[var(--color-canvas)] text-[var(--color-editor-fg)]">
+      {workspaceLoadError && workspaces.length === 0 && !loading ? (
+        <div role="alert" className="flex flex-1 flex-col items-center justify-center gap-3 p-8 text-center">
+          <p className="text-sm text-[var(--color-editor-fg)]">Could not load workspaces</p>
+          <p className="max-w-md text-xs text-[var(--color-fg-muted)]">{workspaceLoadError}</p>
+          <button type="button" className="canvas-open-button" onClick={loadWorkspaces}>Retry</button>
+        </div>
+      ) : workspaces.length === 0 && !loading ? (
         <EmptyCanvasView
           type="no-workspace"
           onOpenFolderDirect={handleOpenFolderDirect}
         />
       ) : (
         <>
-          {/* Optional In-Canvas Mini File Navigator */}
-          {isExplorerOpen && (
-            <FileTreeNavigator
-              fileEntries={fileEntries}
-              changedFilesMap={changedFilesMap}
-              folderChangeCounts={folderChangeCounts}
-              selectedPath={selectedPath}
-              onSelectPath={setSelectedPath}
-              loading={loading}
-              onRefresh={loadData}
-              onClose={() => setIsExplorerOpen(false)}
-              onlyChanged={onlyChanged}
-              setOnlyChanged={setOnlyChanged}
-              filterQuery={filterQuery}
-              setFilterQuery={setFilterQuery}
-              expandedDirs={expandedDirs}
-              toggleDir={toggleDir}
-              treeRoot={treeRoot}
-            />
-          )}
-
           {/* Main Column: Full-width Code & Diff Canvas */}
           <div className="flex-1 flex flex-col min-w-0 bg-[var(--color-canvas)] h-full overflow-hidden">
+            {(dataLoading || dataLoadError) && <div role={dataLoadError ? 'alert' : 'status'} className="flex shrink-0 items-center justify-between gap-3 border-b border-[var(--color-border-subtle)] px-3 py-2 text-xs">
+              <span className="min-w-0 text-[var(--color-fg-muted)]">
+                {dataLoading
+                  ? 'Loading workspace files and changes…'
+                  : selectedPath || diffSummary
+                    ? `Could not refresh files and changes: ${dataLoadError}. Showing the last loaded view.`
+                    : `Could not load files and changes: ${dataLoadError}`}
+              </span>
+              {dataLoadError && <button type="button" className="canvas-open-button shrink-0" onClick={() => void loadData()}>Retry</button>}
+            </div>}
+            {!dataLoadError && fileDiffError && <div role="alert" className="flex shrink-0 items-center justify-between gap-3 border-b border-[var(--color-border-subtle)] px-3 py-2 text-xs">
+              <span className="min-w-0 text-[var(--color-fg-muted)]">Could not load this file’s diff: {fileDiffError}</span>
+              <button type="button" className="canvas-open-button shrink-0" onClick={() => void loadData()}>Retry</button>
+            </div>}
             {selectedPath ? (
               loadingContent ? (
                 <div className="flex h-full items-center justify-center text-xs text-[var(--color-fg-subtle)]">
-                  <RefreshCw className="mr-2 h-4 w-4 animate-spin text-white/60" />
+                  <RefreshCw className="mr-2 h-4 w-4 animate-spin text-fg-muted" />
                   <span>Loading file details...</span>
                 </div>
               ) : fileDiff && fileViewMode === 'diff' ? (
                 <DiffViewerCanvas
                   selectedPath={selectedPath}
-                  isExplorerOpen={isExplorerOpen}
-                  onToggleExplorer={() => setIsExplorerOpen((prev) => !prev)}
                   currentDiffEntry={currentDiffEntry}
                   fileContent={fileContent}
                   fileDiff={fileDiff}
@@ -403,7 +416,7 @@ export const FilesChangesView: React.FC<FilesChangesPaneProps> = ({
                   currentDiffIndex={currentDiffIndex}
                   onPrevDiff={handlePrevDiff}
                   onNextDiff={handleNextDiff}
-                  actionInProgress={actionInProgress}
+                  actionInProgress={dataLoadError || fileDiffError ? 'refresh-required' : actionInProgress}
                   onPrimaryAction={handlePrimaryAction}
                   onDiscardCurrent={handleDiscardCurrent}
                   onCopyPath={handleCopyPath}
@@ -450,19 +463,6 @@ export const FilesChangesView: React.FC<FilesChangesPaneProps> = ({
                   }}
                   extraHeaderActions={
                     <div className="flex items-center gap-1.5">
-                      <button
-                        type="button"
-                        onClick={() => setIsExplorerOpen((prev) => !prev)}
-                        className={`p-1 rounded transition mr-0.5 ${
-                          isExplorerOpen
-                            ? 'bg-[var(--color-surface-2)] text-[var(--color-editor-fg)]'
-                            : 'text-[var(--color-fg-muted)] hover:text-[var(--color-editor-fg)] hover:bg-[var(--color-surface-2)]'
-                        }`}
-                        title={isExplorerOpen ? 'Hide Files Navigator' : 'Show Files Navigator'}
-                      >
-                        {isExplorerOpen ? <PanelLeftClose className="h-3.5 w-3.5" /> : <PanelLeft className="h-3.5 w-3.5" />}
-                      </button>
-                      <span className="text-[var(--color-border-subtle)]">|</span>
                       {fileDiff && (
                         <div className="flex items-center rounded bg-[var(--color-surface-2)] p-0.5 border border-[var(--color-border-subtle)] text-[10px]">
                           <button
@@ -492,12 +492,12 @@ export const FilesChangesView: React.FC<FilesChangesPaneProps> = ({
                       {currentDiffEntry && (
                         <button
                           type="button"
-                          disabled={!!actionInProgress}
+                          disabled={!!actionInProgress || !!dataLoadError || !!fileDiffError}
                           onClick={handlePrimaryAction}
                           className={`flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-medium transition disabled:opacity-50 ${
                             currentDiffEntry.is_staged
-                              ? 'bg-zinc-700 hover:bg-zinc-600 text-zinc-200'
-                              : 'bg-white/10 hover:bg-white/15 text-white border border-white/10'
+                              ? 'bg-surface-3 hover:bg-surface-3 text-fg-editor'
+                              : 'bg-surface-2 hover:bg-surface-2 text-fg-editor border border-border-subtle'
                           }`}
                         >
                           {currentDiffEntry.is_staged ? 'Unstage' : 'Stage'}
@@ -508,21 +508,17 @@ export const FilesChangesView: React.FC<FilesChangesPaneProps> = ({
                 />
               ) : (
                 <div className="flex flex-col items-center justify-center h-full text-xs text-[var(--color-fg-subtle)] space-y-2 p-6 text-center">
-                  <FileCode className="w-8 h-8 opacity-40 text-white/40" />
+                  <FileCode className="w-8 h-8 opacity-40 text-fg-subtle" />
                   <p className="font-semibold text-[var(--color-editor-fg)]">{selectedPath}</p>
-                  <p className="text-[11px] text-[var(--color-fg-muted)]">
-                    File content is unavailable or unreadable.
+                    <p className="text-[11px] text-[var(--color-fg-muted)]">
+                    {fileReadError ? `Could not read this file: ${fileReadError}` : 'File content is unavailable or unreadable.'}
                   </p>
                   <button
                     type="button"
                     onClick={() => {
                       if (selectedPath) {
                         setLoadingContent(true);
-                        daemonClient
-                          .readWorkspaceFile(selectedWorkspaceId, selectedPath)
-                          .then(setFileContent)
-                          .catch(() => {})
-                          .finally(() => setLoadingContent(false));
+                      void loadData();
                       }
                     }}
                     className="px-3 py-1 rounded bg-[var(--color-surface-2)] hover:bg-[var(--color-surface-3)] text-[11px] text-[var(--color-editor-fg)] border border-[var(--color-border-subtle)] transition"
@@ -534,10 +530,10 @@ export const FilesChangesView: React.FC<FilesChangesPaneProps> = ({
             ) : (
               <EmptyCanvasView
                 type="no-file-selected"
-                onOpenExplorer={() => setIsExplorerOpen(true)}
                 onOpenTab={onOpenTab}
                 changedFileList={changedFileList}
                 onSelectPath={setSelectedPath}
+                workspaceId={selectedWorkspaceId}
               />
             )}
           </div>

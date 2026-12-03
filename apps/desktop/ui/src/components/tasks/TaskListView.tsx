@@ -2,6 +2,7 @@ import React from 'react';
 import { Task, ExecutionWorkspace } from '@/types/domain';
 import { Session } from '@/types';
 import { getPackInfo, getTaskBucket } from './types';
+import { contextMenuService } from '@/components/common/context-menu/ContextMenuService';
 import {
   ListTodo,
   AlertCircle,
@@ -55,7 +56,7 @@ export const TaskListView: React.FC<TaskListViewProps> = ({
         <button
           type="button"
           onClick={onCreateTask}
-          className="mt-4 rounded-lg bg-workbench-accent px-4 py-2 text-xs font-medium text-white shadow-sm hover:opacity-90"
+          className="mt-4 rounded-lg bg-workbench-accent px-4 py-2 text-xs font-medium text-on-accent shadow-sm hover:opacity-90"
         >
           + Create Task
         </button>
@@ -65,7 +66,7 @@ export const TaskListView: React.FC<TaskListViewProps> = ({
 
   return (
     <div className="h-full overflow-hidden rounded-xl border border-border-default/80 bg-surface-base/60 backdrop-blur-sm">
-      <div className="overflow-x-auto">
+      <div className="h-full overflow-auto">
         <table className="w-full text-left text-xs">
           <thead>
             <tr className="border-b border-border-default bg-surface-1/70 text-[11px] font-medium uppercase tracking-wider text-fg-muted select-none">
@@ -91,28 +92,62 @@ export const TaskListView: React.FC<TaskListViewProps> = ({
               return (
                 <tr
                   key={task.id}
+                  tabIndex={0}
                   onClick={() => onSelectTask(task.id)}
+                  onKeyDown={(event) => {
+                    if (event.key === 'Enter' || event.key === ' ') {
+                      event.preventDefault();
+                      onSelectTask(task.id);
+                    } else if (event.key === 'ContextMenu' || (event.shiftKey && event.key === 'F10')) {
+                      event.preventDefault();
+                      const rect = event.currentTarget.getBoundingClientRect();
+                      contextMenuService.open(rect.left, rect.bottom, [
+                        { id: 'open-task', label: 'Open Task', execute: () => onSelectTask(task.id) },
+                        {
+                          id: 'copy-task-id', label: 'Copy Task ID', separatorBefore: true,
+                          execute: async () => {
+                            if (!navigator.clipboard?.writeText) throw new Error('Clipboard access is unavailable');
+                            await navigator.clipboard.writeText(task.id);
+                          },
+                        },
+                      ], task, event.currentTarget);
+                    }
+                  }}
+                  onContextMenu={(event) => {
+                    event.preventDefault();
+                    event.stopPropagation();
+                    contextMenuService.open(event.clientX, event.clientY, [
+                      { id: 'open-task', label: 'Open Task', execute: () => onSelectTask(task.id) },
+                      {
+                        id: 'copy-task-id', label: 'Copy Task ID', separatorBefore: true,
+                        execute: async () => {
+                          if (!navigator.clipboard?.writeText) throw new Error('Clipboard access is unavailable');
+                          await navigator.clipboard.writeText(task.id);
+                        },
+                      },
+                    ], task, event.currentTarget);
+                  }}
                   className="group hover:bg-surface-2/60 cursor-pointer transition-colors duration-100"
                 >
                   {/* Status */}
                   <td className="px-4 py-3 whitespace-nowrap">
                     {bucket === 'running' && (
-                      <span className="inline-flex items-center gap-1.5 rounded-full bg-sky-500/10 px-2.5 py-1 text-[10px] font-medium text-sky-400">
+                      <span className="inline-flex items-center gap-1.5 rounded-full bg-task-done/10 px-2.5 py-1 text-[10px] font-medium text-task-done">
                         <span className="relative flex h-1.5 w-1.5">
-                          <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-sky-400 opacity-75" />
-                          <span className="relative inline-flex rounded-full h-1.5 w-1.5 bg-sky-500" />
+                          <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-task-done opacity-75" />
+                          <span className="relative inline-flex rounded-full h-1.5 w-1.5 bg-task-done" />
                         </span>
                         In Progress
                       </span>
                     )}
                     {bucket === 'attention' && (
-                      <span className="inline-flex items-center gap-1.5 rounded-full bg-amber-500/10 px-2.5 py-1 text-[10px] font-medium text-amber-400">
+                      <span className="inline-flex items-center gap-1.5 rounded-full bg-task-blocked/10 px-2.5 py-1 text-[10px] font-medium text-task-blocked">
                         <AlertCircle className="size-3" />
                         Review
                       </span>
                     )}
                     {bucket === 'done' && (
-                      <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-500/10 px-2.5 py-1 text-[10px] font-medium text-emerald-400">
+                      <span className="inline-flex items-center gap-1.5 rounded-full bg-task-active/10 px-2.5 py-1 text-[10px] font-medium text-task-active">
                         <CheckCircle2 className="size-3" />
                         Done
                       </span>

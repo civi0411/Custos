@@ -7,11 +7,11 @@ const DraftsPane = React.lazy(() =>
 const OutboxPane = React.lazy(() =>
   import('./OutboxPane').then((module) => ({ default: module.OutboxPane }))
 );
-const ContactsCalendarPane = React.lazy(() =>
-  import('./ContactsCalendarPane').then((module) => ({ default: module.ContactsCalendarPane }))
+const AutomationsPane = React.lazy(() =>
+  import('./AutomationsPane').then((module) => ({ default: module.AutomationsPane }))
 );
-const NotesWorkbenchPane = React.lazy(() =>
-  import('../shared/NotesWorkbenchPane').then((module) => ({ default: module.NotesWorkbenchPane }))
+const ConnectionsPane = React.lazy(() =>
+  import('./ConnectionsPane').then((module) => ({ default: module.ConnectionsPane }))
 );
 
 export function renderAssistantPane(ctx: DomainPaneContext): React.ReactNode | null {
@@ -19,18 +19,21 @@ export function renderAssistantPane(ctx: DomainPaneContext): React.ReactNode | n
     tab,
     tabType,
     tabResource,
-    session,
     frameTabResource,
     onShowToast,
-    onAskAgent,
     onOpenTab,
   } = ctx;
 
   if (tabType === 'drafts') {
+    const initialDraftId =
+      tab.url && tab.url.includes('?')
+        ? new URLSearchParams(tab.url.slice(tab.url.indexOf('?') + 1)).get('draft') || undefined
+        : undefined;
     return frameTabResource(
       <DraftsPane
-        taskId={tab.taskId || session?.taskId}
-        sessionId={session?.id}
+        taskId={tab.taskId}
+        sessionId={tab.sessionId}
+        initialDraftId={initialDraftId}
         onShowToast={onShowToast}
         onOpenTab={onOpenTab}
       />
@@ -38,30 +41,26 @@ export function renderAssistantPane(ctx: DomainPaneContext): React.ReactNode | n
   }
 
   if (tabType === 'outbox') {
+    const params = tab.url.includes('?') ? new URLSearchParams(tab.url.slice(tab.url.indexOf('?') + 1)) : new URLSearchParams();
     return frameTabResource(
       <OutboxPane
-        taskId={tab.taskId}
+        taskId={params.get('task') || tab.taskId}
+        initialActionId={params.get('action') || undefined}
         supportedOperations={tabResource?.supportedOperations || []}
         onShowToast={onShowToast}
       />
     );
   }
 
-  if (tabType === 'contacts') {
+  if (tabType === 'automations' || tabType === 'calendar') {
     return frameTabResource(
-      <ContactsCalendarPane type="contacts" onShowToast={onShowToast} onOpenTab={onOpenTab} />
+      <AutomationsPane onShowToast={onShowToast} />
     );
   }
 
-  if (tabType === 'calendar') {
+  if (tabType === 'connections' || tabType === 'contacts') {
     return frameTabResource(
-      <ContactsCalendarPane type="calendar" onShowToast={onShowToast} onOpenTab={onOpenTab} />
-    );
-  }
-
-  if (tabType === 'notes') {
-    return frameTabResource(
-      <NotesWorkbenchPane sessionId={session?.id} onShowToast={onShowToast} onAskAgent={onAskAgent} />
+      <ConnectionsPane onShowToast={onShowToast} onOpenTab={onOpenTab} />
     );
   }
 

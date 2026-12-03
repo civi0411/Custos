@@ -37,8 +37,8 @@ export function formatDiffAnnotationBatch(annotations: DiffLineAnnotation[]): st
 
 export interface DiffViewerCanvasProps {
   selectedPath: string;
-  isExplorerOpen: boolean;
-  onToggleExplorer: () => void;
+  isExplorerOpen?: boolean;
+  onToggleExplorer?: () => void;
   currentDiffEntry?: WorkspaceDiffEntry;
   fileContent: WorkspaceFileContent | null;
   fileDiff: WorkspaceFileDiff;
@@ -95,23 +95,27 @@ export const DiffViewerCanvas: React.FC<DiffViewerCanvasProps> = ({
       {/* Diff Header */}
       <div className="flex h-9 shrink-0 items-center justify-between border-b border-[var(--color-border-subtle)] px-3 text-xs bg-[var(--color-surface-1)]/40 font-mono">
         <div className="flex items-center gap-2 truncate text-[11px] text-[var(--color-fg-muted)]">
-          <button
-            type="button"
-            onClick={onToggleExplorer}
-            className={`p-1 rounded transition mr-0.5 ${
-              isExplorerOpen
-                ? 'bg-[var(--color-surface-2)] text-[var(--color-editor-fg)]'
-                : 'text-[var(--color-fg-muted)] hover:text-[var(--color-editor-fg)] hover:bg-[var(--color-surface-2)]'
-            }`}
-            title={isExplorerOpen ? 'Hide Files Navigator' : 'Show Files Navigator'}
-          >
-            {isExplorerOpen ? <PanelLeftClose className="h-3.5 w-3.5" /> : <PanelLeft className="h-3.5 w-3.5" />}
-          </button>
-          <span className="text-[var(--color-border-subtle)]">|</span>
+          {onToggleExplorer && (
+            <>
+              <button
+                type="button"
+                onClick={onToggleExplorer}
+                className={`p-1 rounded transition mr-0.5 ${
+                  isExplorerOpen
+                    ? 'bg-[var(--color-surface-2)] text-[var(--color-editor-fg)]'
+                    : 'text-[var(--color-fg-muted)] hover:text-[var(--color-editor-fg)] hover:bg-[var(--color-surface-2)]'
+                }`}
+                title={isExplorerOpen ? 'Hide Files Navigator' : 'Show Files Navigator'}
+              >
+                {isExplorerOpen ? <PanelLeftClose className="h-3.5 w-3.5" /> : <PanelLeft className="h-3.5 w-3.5" />}
+              </button>
+              <span className="text-[var(--color-border-subtle)]">|</span>
+            </>
+          )}
           {getFileIcon(selectedPath)}
           <span className="text-[var(--color-editor-fg)] font-semibold truncate">{selectedPath}</span>
           {currentDiffEntry && (
-            <span className="text-[10px] font-mono text-white/70">
+            <span className="text-[10px] font-mono text-fg-muted">
               {currentDiffEntry.is_staged ? '• Staged' : '• Modified'}
             </span>
           )}
@@ -140,8 +144,8 @@ export const DiffViewerCanvas: React.FC<DiffViewerCanvasProps> = ({
 
           {diffStats && (
             <span className="flex items-center gap-1 font-mono text-[10px] px-1.5 py-0.5 rounded bg-[var(--color-surface-2)] border border-[var(--color-border-subtle)] mr-0.5">
-              <span className="text-white/90 font-semibold font-mono">+{diffStats.added}</span>
-              <span className="text-white/50 font-semibold font-mono">-{diffStats.deleted}</span>
+              <span className="text-fg-editor font-semibold font-mono">+{diffStats.added}</span>
+              <span className="text-fg-muted font-semibold font-mono">-{diffStats.deleted}</span>
             </span>
           )}
 
@@ -177,8 +181,8 @@ export const DiffViewerCanvas: React.FC<DiffViewerCanvasProps> = ({
                 onClick={onPrimaryAction}
                 className={`flex items-center gap-1 px-2 py-0.5 rounded text-[10px] transition disabled:opacity-50 ${
                   currentDiffEntry.is_staged
-                    ? 'border border-white/15 bg-white/5 text-white/80 hover:bg-white/10 hover:text-white font-medium'
-                    : 'bg-white text-black hover:bg-white/90 font-semibold shadow-sm'
+                    ? 'border border-border-subtle bg-surface-2/60 text-fg-editor hover:bg-surface-2 hover:text-fg-editor font-medium'
+                    : 'bg-workbench-accent text-on-accent hover:bg-task-active font-semibold shadow-sm'
                 }`}
               >
                 {currentDiffEntry.is_staged ? (
@@ -197,7 +201,7 @@ export const DiffViewerCanvas: React.FC<DiffViewerCanvasProps> = ({
                 type="button"
                 disabled={!!actionInProgress}
                 onClick={onDiscardCurrent}
-                className="flex items-center gap-1 px-2 py-0.5 rounded text-[10px] text-white/60 hover:text-white hover:bg-white/10 transition"
+                className="flex items-center gap-1 px-2 py-0.5 rounded text-[10px] text-fg-muted hover:text-fg-editor hover:bg-surface-2 transition"
                 title="Discard changes"
               >
                 <Trash2 className="h-2.5 w-2.5" />
@@ -212,7 +216,7 @@ export const DiffViewerCanvas: React.FC<DiffViewerCanvasProps> = ({
             className="p-1 rounded text-[var(--color-fg-muted)] hover:text-[var(--color-editor-fg)] hover:bg-[var(--color-surface-2)] transition"
             title="Copy file path"
           >
-            {copied ? <Check className="h-3 w-3 text-white" /> : <Copy className="h-3 w-3" />}
+            {copied ? <Check className="h-3 w-3 text-fg-editor" /> : <Copy className="h-3 w-3" />}
           </button>
         </div>
       </div>
@@ -231,7 +235,7 @@ export const DiffViewerCanvas: React.FC<DiffViewerCanvasProps> = ({
               type="button"
               disabled={sendingAnnotations}
               onClick={onSendAnnotationBatch}
-              className="flex items-center gap-1 px-2.5 py-0.5 rounded bg-white text-black font-semibold hover:bg-white/90 transition disabled:opacity-50"
+              className="flex items-center gap-1 px-2.5 py-0.5 rounded bg-workbench-accent text-on-accent font-semibold hover:bg-task-active transition disabled:opacity-50"
             >
               <Send className="h-3 w-3" />
               <span>{sendingAnnotations ? 'Sending…' : 'Send to Agent'}</span>
@@ -254,14 +258,14 @@ export const DiffViewerCanvas: React.FC<DiffViewerCanvasProps> = ({
               let lineClass = 'text-[var(--color-fg-muted)]';
               let bgClass = '';
               if (isAdd) {
-                lineClass = 'text-emerald-400';
-                bgClass = 'bg-emerald-500/10';
+                lineClass = 'text-task-active';
+                bgClass = 'bg-task-active/10';
               } else if (isDel) {
-                lineClass = 'text-rose-400';
-                bgClass = 'bg-rose-500/10';
+                lineClass = 'text-task-failed';
+                bgClass = 'bg-task-failed/10';
               } else if (isHunk) {
-                lineClass = 'text-blue-400 font-semibold';
-                bgClass = 'bg-blue-500/5';
+                lineClass = 'text-task-done font-semibold';
+                bgClass = 'bg-task-done/5';
               }
 
               return (
@@ -276,11 +280,11 @@ export const DiffViewerCanvas: React.FC<DiffViewerCanvasProps> = ({
                         setDraftLine({ lineNum, preview: line });
                         setDraftComment('');
                       }}
-                      className="w-8 shrink-0 select-none text-[10px] text-[var(--color-fg-subtle)] hover:text-white text-right pr-2 cursor-pointer"
+                      className="w-8 shrink-0 select-none text-[10px] text-[var(--color-fg-subtle)] hover:text-fg-editor text-right pr-2 cursor-pointer"
                       title={onAddAnnotation ? `Annotate line ${lineNum}` : undefined}
                     >
                       <span className="group-hover:hidden">{lineNum}</span>
-                      <MessageSquarePlus className="hidden group-hover:inline h-3 w-3 text-white/80" />
+                      <MessageSquarePlus className="hidden group-hover:inline h-3 w-3 text-fg-editor" />
                     </button>
                     <span>{line}</span>
                   </div>
@@ -340,7 +344,7 @@ export const DiffViewerCanvas: React.FC<DiffViewerCanvasProps> = ({
                           setDraftLine(null);
                           setDraftComment('');
                         }}
-                        className="px-2 py-0.5 rounded bg-white text-black text-[11px] font-semibold disabled:opacity-40"
+                        className="px-2 py-0.5 rounded bg-workbench-accent text-on-accent text-[11px] font-semibold disabled:opacity-40"
                       >
                         Add
                       </button>

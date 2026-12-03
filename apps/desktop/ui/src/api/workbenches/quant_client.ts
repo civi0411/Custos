@@ -52,7 +52,7 @@ export class QuantClient {
     return this.transport.request('v1.quant.backtest.submit', params);
   }
 
-  async getQuantTearsheet(strategy_id: string): Promise<{
+  async getQuantTearsheet(strategy_id: string, task_id: string): Promise<{
     id: string;
     strategy_id: string;
     annualized_sharpe: number;
@@ -75,7 +75,7 @@ export class QuantClient {
     monthly_returns?: Array<{ year: number; month: number; return_pct: number }>;
     equity_curve?: Array<{ timestamp: number; equity: number; drawdown: number }>;
   }> {
-    return this.transport.request('v1.quant.tearsheet.get', { strategy_id });
+    return this.transport.request('v1.quant.tearsheet.get', { strategy_id, task_id });
   }
 
   async createQuantOrders(params: {
@@ -186,6 +186,8 @@ export class QuantClient {
     status: string;
     reason: string;
     cancelled_orders_count: number;
+    dispatchable_orders_unchanged: number;
+    broker_cancellation: 'not_dispatched';
     timestamp: string;
   }> {
     return this.transport.request('v1.quant.kill_switch', params || {});
@@ -349,6 +351,8 @@ export class QuantClient {
   }
 
   async evaluateQuantGate(params: {
+    task_id: string;
+    strategy_id: string;
     symbol: string;
     direction: 'buy' | 'sell' | 'sell_short' | 'buy_to_cover';
     quantity: number;
@@ -357,10 +361,6 @@ export class QuantClient {
     consecutive_losses?: number;
     daily_executed_notional?: number;
     is_risk_reducing?: boolean;
-    max_order_notional?: number;
-    max_daily_notional?: number;
-    max_drawdown_limit?: number;
-    max_consecutive_losses?: number;
   }): Promise<{
     is_allowed: boolean;
     outcome: {
@@ -379,6 +379,7 @@ export class QuantClient {
 
   async computeQuantReview(params: {
     strategy_id?: string;
+    task_id: string;
     symbol?: string;
     fills: Array<{
       fill_id: string;
@@ -478,9 +479,10 @@ export class QuantClient {
     return this.transport.request('v1.quant.strategies.list', {});
   }
 
-  async listQuantPositions(params?: { strategy_id?: string }): Promise<{
+  async listQuantPositions(params?: { strategy_id?: string; task_id?: string }): Promise<{
     positions: Array<{
       id: string;
+      task_id: string;
       strategy_id: string;
       symbol: string;
       market: string;
@@ -496,6 +498,7 @@ export class QuantClient {
 
   async listQuantFills(params?: {
     strategy_id?: string;
+    task_id?: string;
     symbol?: string;
     limit?: number;
   }): Promise<{

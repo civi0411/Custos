@@ -159,7 +159,7 @@ export const WebPreviewViewer: React.FC<WebPreviewViewerProps> = ({
               <button
                 type="button"
                 onClick={handleOpenInBrowserWorkbench}
-                className="flex items-center gap-1.5 px-2.5 py-1 rounded bg-[var(--color-surface-2)] border border-[var(--color-border-subtle)] hover:bg-[var(--color-surface-3)] text-xs text-sky-400 font-medium transition"
+                className="flex items-center gap-1.5 px-2.5 py-1 rounded bg-[var(--color-surface-2)] border border-[var(--color-border-subtle)] hover:bg-[var(--color-surface-3)] text-xs text-task-done font-medium transition"
                 title="Open in Browser Workbench tab"
               >
                 <Globe className="h-3.5 w-3.5" />
@@ -191,14 +191,14 @@ export const WebPreviewViewer: React.FC<WebPreviewViewerProps> = ({
             onClick={handleCopy}
             className="flex items-center gap-1 px-2 py-1 rounded text-xs text-[var(--color-fg-muted)] hover:text-[var(--color-editor-fg)] hover:bg-[var(--color-surface-2)] transition"
           >
-            {copied ? <Check className="h-3.5 w-3.5 text-emerald-400" /> : <Copy className="h-3.5 w-3.5" />}
+            {copied ? <Check className="h-3.5 w-3.5 text-task-active" /> : <Copy className="h-3.5 w-3.5" />}
             <span>{copied ? 'Copied' : 'Copy'}</span>
           </button>
         </div>
       </div>
 
       {/* Main Content Area */}
-      <div className="flex-1 overflow-auto flex justify-center bg-zinc-950/20">
+      <div className="flex-1 overflow-auto flex justify-center bg-canvas-inset">
         {viewMode === 'preview' ? (
           <div
             style={{ width: deviceWidth }}
@@ -218,7 +218,7 @@ export const WebPreviewViewer: React.FC<WebPreviewViewerProps> = ({
             readOnly={isReadOnly}
             onChange={(e) => onChangeText?.(e.target.value)}
             spellCheck={false}
-            className="w-full h-full resize-none bg-[var(--color-canvas)] p-5 font-mono text-xs leading-relaxed text-[var(--color-editor-fg)] focus:outline-none selection:bg-zinc-800"
+            className="w-full h-full resize-none bg-[var(--color-canvas)] p-5 font-mono text-xs leading-relaxed text-[var(--color-editor-fg)] focus:outline-none selection:bg-surface-2"
           />
         )}
       </div>

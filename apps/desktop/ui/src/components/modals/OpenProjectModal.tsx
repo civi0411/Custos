@@ -169,15 +169,24 @@ export const OpenProjectModal: React.FC<OpenProjectModalProps> = ({
   if (!isOpen) return null;
 
   return (
-    <div className="fixed inset-0 bg-black/60 backdrop-blur-sm z-50 flex items-center justify-center p-3 select-none">
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-label="Open Project or Repository"
+      onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}
+      onKeyDown={(e) => { if (e.key === 'Escape') onClose(); }}
+      className="fixed inset-0 bg-overlay-backdrop backdrop-blur-sm z-[80] flex items-center justify-center p-3 select-none"
+    >
       <div className="w-full max-w-lg bg-surface-1 border border-border-default rounded-2xl shadow-2xl flex flex-col overflow-hidden max-h-[90vh] animate-in fade-in zoom-in-95 duration-150">
         {/* Header */}
         <div className="h-12 border-b border-border-muted px-5 flex items-center justify-between shrink-0 bg-surface-1">
           <div className="flex items-center gap-2">
-            <FolderGit2 className="w-4 h-4 workbench-accent" />
+            <FolderGit2 className="w-4 h-4 text-workbench-accent" />
             <span className="text-sm font-semibold text-fg-editor">Open Project or Repository</span>
           </div>
           <button
+            type="button"
+            aria-label="Close"
             onClick={onClose}
             className="p-1 hover:bg-surface-2 rounded-md text-fg-muted hover:text-fg-editor transition"
           >
@@ -255,9 +264,9 @@ export const OpenProjectModal: React.FC<OpenProjectModalProps> = ({
                 <div className="flex items-center justify-between">
                   <div className="flex items-center gap-2">
                     {detection.is_git ? (
-                      <FolderGit2 className="w-4 h-4 text-emerald-400" />
+                      <FolderGit2 className="w-4 h-4 text-task-active" />
                     ) : (
-                      <Folder className="w-4 h-4 text-blue-400" />
+                      <Folder className="w-4 h-4 text-task-done" />
                     )}
                     <span className="font-semibold text-fg-editor text-[13px]">{detection.name}</span>
                     <span className="px-1.5 py-0.5 rounded text-[10px] bg-surface-2 border border-border-muted text-fg-muted font-medium">
@@ -268,13 +277,13 @@ export const OpenProjectModal: React.FC<OpenProjectModalProps> = ({
                   <span
                     className={`flex items-center gap-1 text-[11px] px-2 py-0.5 rounded-full font-medium ${
                       detection.is_dirty
-                        ? 'bg-amber-500/10 text-amber-400 border border-amber-500/20'
-                        : 'bg-emerald-500/10 text-emerald-400 border border-emerald-500/20'
+                        ? 'bg-task-blocked/10 text-task-blocked border border-task-blocked/20'
+                        : 'bg-task-active/10 text-task-active border border-task-active/20'
                     }`}
                   >
                     <span
                       className={`w-1.5 h-1.5 rounded-full ${
-                        detection.is_dirty ? 'bg-amber-400' : 'bg-emerald-400'
+                        detection.is_dirty ? 'bg-task-blocked' : 'bg-task-active'
                       }`}
                     />
                     {detection.is_dirty ? `${detection.dirty_count} changed files` : 'Clean tree'}
@@ -288,11 +297,11 @@ export const OpenProjectModal: React.FC<OpenProjectModalProps> = ({
                   {detection.is_git && (
                     <div className="flex items-center gap-3">
                       <span className="flex items-center gap-1 text-fg-editor">
-                        <GitBranch className="w-3 h-3 text-emerald-400" />
+                        <GitBranch className="w-3 h-3 text-task-active" />
                         <span>{detection.branch || 'HEAD'}</span>
                       </span>
                       {detection.is_worktree && (
-                        <span className="text-amber-400 bg-amber-400/10 px-1 rounded text-[10px]">
+                        <span className="text-task-blocked bg-task-blocked/10 px-1 rounded text-[10px]">
                           Linked worktree
                         </span>
                       )}
@@ -309,7 +318,7 @@ export const OpenProjectModal: React.FC<OpenProjectModalProps> = ({
 
             {/* Detect Error */}
             {detectError && (
-              <div className="rounded-xl border border-red-500/20 bg-red-500/10 p-3 text-red-400 text-[11.5px] flex items-center gap-2">
+              <div className="rounded-xl border border-task-failed/20 bg-task-failed/10 p-3 text-task-failed text-[11.5px] flex items-center gap-2">
                 <AlertCircle className="w-4 h-4 shrink-0" />
                 <span>{detectError}</span>
               </div>
@@ -328,7 +337,7 @@ export const OpenProjectModal: React.FC<OpenProjectModalProps> = ({
             <button
               type="submit"
               disabled={(!folderPath.trim() && !detection) || isSubmitting}
-              className="px-4 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 disabled:opacity-40 text-white transition text-xs font-medium flex items-center gap-1.5 shadow-md shadow-emerald-950/20"
+              className="px-4 py-1.5 rounded-lg bg-task-active hover:bg-task-active disabled:opacity-40 text-on-accent transition text-xs font-medium flex items-center gap-1.5 shadow-md shadow-task-active/20"
             >
               {isSubmitting ? (
                 <>

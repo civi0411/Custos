@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { createPortal } from 'react-dom';
 import { CreateTaskParams, Criterion, ExecutionWorkspace } from '@/types/domain';
 import { X, Plus, Trash2, ListChecks, FolderGit2, Sparkles } from 'lucide-react';
 
@@ -107,8 +108,15 @@ export const CreateTaskModal: React.FC<CreateTaskModalProps> = ({
     }
   };
 
-  return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4">
+  return createPortal(
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-label="Create New Task"
+      onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}
+      onKeyDown={(e) => { if (e.key === 'Escape') onClose(); }}
+      className="fixed inset-0 z-[80] flex items-center justify-center bg-overlay-backdrop backdrop-blur-xs p-4"
+    >
       <div className="relative w-full max-w-xl rounded-2xl border border-border-default bg-surface-1 shadow-2xl flex flex-col max-h-[90vh]">
         {/* Modal Header */}
         <div className="flex items-center justify-between border-b border-border-default px-6 py-4">
@@ -128,7 +136,7 @@ export const CreateTaskModal: React.FC<CreateTaskModalProps> = ({
         {/* Modal Body Form */}
         <form onSubmit={handleSubmit} className="flex-1 overflow-y-auto p-6 space-y-5 scrollbar-sleek">
           {error && (
-            <div className="rounded-lg border border-red-500/30 bg-red-500/10 p-3 text-xs text-red-400">
+            <div className="rounded-lg border border-task-failed/30 bg-task-failed/10 p-3 text-xs text-task-failed">
               {error}
             </div>
           )}
@@ -136,7 +144,7 @@ export const CreateTaskModal: React.FC<CreateTaskModalProps> = ({
           {/* Title Input */}
           <div className="space-y-1.5">
             <label className="text-xs font-medium text-fg-editor">
-              Task Title <span className="text-red-400">*</span>
+              Task Title <span className="text-task-failed">*</span>
             </label>
             <input
               type="text"
@@ -276,7 +284,7 @@ export const CreateTaskModal: React.FC<CreateTaskModalProps> = ({
                       <button
                         type="button"
                         onClick={() => handleRemoveCriterion(index)}
-                        className="text-fg-muted hover:text-red-400 p-0.5"
+                        className="text-fg-muted hover:text-task-failed p-0.5"
                         title="Remove criterion"
                       >
                         <Trash2 className="size-3" />
@@ -301,13 +309,14 @@ export const CreateTaskModal: React.FC<CreateTaskModalProps> = ({
             <button
               type="submit"
               disabled={isSubmitting}
-              className="rounded-lg bg-workbench-accent px-5 py-2 text-xs font-semibold text-white shadow-xs hover:opacity-90 active:scale-98 transition-all disabled:opacity-50"
+              className="rounded-lg bg-workbench-accent px-5 py-2 text-xs font-semibold text-on-accent shadow-xs hover:opacity-90 active:scale-98 transition-all disabled:opacity-50"
             >
               {isSubmitting ? 'Creating...' : 'Create Task'}
             </button>
           </div>
         </form>
       </div>
-    </div>
+    </div>,
+    document.body
   );
 };

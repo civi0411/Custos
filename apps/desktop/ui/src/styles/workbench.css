@@ -41,6 +41,14 @@
   --workbench-accent-glow: var(--wb-copilot-glow);
 }
 
+.custos-workspace[data-workbench="quant"],
+[data-workbench="quant"] {
+  --workbench-accent: var(--wb-quant);
+  --workbench-accent-soft: color-mix(in srgb, var(--wb-quant) 10%, transparent);
+  --workbench-accent-border: color-mix(in srgb, var(--wb-quant) 28%, transparent);
+  --workbench-accent-glow: color-mix(in srgb, var(--wb-quant) 20%, transparent);
+}
+
 .workbench-accent {
   color: var(--workbench-accent);
 }
@@ -147,7 +155,7 @@
 
 .workbench-primary-action {
   background: var(--workbench-accent);
-  color: #171717;
+  color: var(--color-on-accent);
 }
 
 .workbench-primary-action:hover {
@@ -159,7 +167,6 @@ textarea,
 select,
 button {
   font-family: inherit;
-  font-size: inherit;
 }
 
 
@@ -455,12 +462,12 @@ button {
 }
 
 .session-item:hover {
-  background: rgba(255, 255, 255, 0.03);
+  background: var(--color-surface-2);
 }
 
 .session-item.active {
-  background: rgba(88, 166, 255, 0.06);
-  border-color: rgba(88, 166, 255, 0.20);
+  background: var(--color-accent-subtle);
+  border-color: color-mix(in srgb, var(--color-accent) 28%, transparent);
 }
 
 .session-item-title {

@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo, useCallback } from 'react';
+import { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import { Shield, RotateCw, Play } from 'lucide-react';
 import { WorkbenchPane } from '@/components/common/WorkbenchPane';
 import { daemonClient } from '@/api/daemon_client';
@@ -11,13 +11,15 @@ import { OrderTicketForm } from './OrderTicketForm';
 import { PositionsTable } from './PositionsTable';
 import { OrderTicketsQueue } from './OrderTicketsQueue';
 
-export function ExecutionView({ sessionId, onShowToast }: ExecutionPaneProps) {
-  const selection = useQuantSelection();
-  const activeTaskId = sessionId || 'quant_session_active';
-  const activeStrategyId = selection.strategyId || 'strat_manual_discretionary';
+export function ExecutionView({ taskId, scopeKey, onShowToast }: ExecutionPaneProps) {
+  const selection = useQuantSelection(scopeKey);
+  const activeTaskId = taskId;
+  const activeStrategyId = selection.strategyId;
   const [loading, setLoading] = useState<boolean>(false);
+  const listRequestSequence = useRef(0);
   const [orders, setOrders] = useState<OrderTicketItem[]>([]);
   const [positions, setPositions] = useState<PositionItem[]>([]);
+  const [strategies, setStrategies] = useState<Awaited<ReturnType<typeof daemonClient.listQuantStrategies>>['strategies']>([]);
 
   // Order Ticket Form State
   const [ticketSymbol, setTicketSymbol] = useState<string>(selection.symbol || 'SPY');
@@ -116,12 +118,7 @@ export function ExecutionView({ sessionId, onShowToast }: ExecutionPaneProps) {
   useEffect(() => {
     void loadMarketBars(ticketSymbol, timeframe);
     void fetchOrderBook(ticketSymbol);
-    const interval = setInterval(() => {
-      if (!document.hidden) {
-        void fetchOrderBook(ticketSymbol);
-      }
-    }, 5000);
-    return () => clearInterval(interval);
+    void daemonClient.listQuantStrategies().then((res) => setStrategies(res?.strategies ?? [])).catch(() => {});
   }, [ticketSymbol, timeframe, loadMarketBars, fetchOrderBook]);
 
   // Order Book L2 Calculations around ticketPrice (server-authoritative with synthetic fallback)
@@ -163,12 +160,22 @@ export function ExecutionView({ sessionId, onShowToast }: ExecutionPaneProps) {
   const latestBarClose = bars.length > 0 ? bars[bars.length - 1]?.close : undefined;
 
   const fetchOrdersAndPositions = useCallback(async () => {
+    const requestId = ++listRequestSequence.current;
+    if (!activeTaskId || !activeStrategyId) {
+      setOrders([]);
+      setPositions([]);
+      setLoading(false);
+      return;
+    }
+    setOrders([]);
+    setPositions([]);
     setLoading(true);
     try {
       const [ordersRes, posRes] = await Promise.all([
-        daemonClient.listQuantOrders({}),
-        daemonClient.listQuantPositions({}),
+        daemonClient.listQuantOrders({ task_id: activeTaskId, strategy_id: activeStrategyId }),
+        daemonClient.listQuantPositions({ task_id: activeTaskId, strategy_id: activeStrategyId }),
       ]);
+      if (requestId !== listRequestSequence.current) return;
       if (ordersRes?.orders) {
         setOrders(ordersRes.orders);
       }
@@ -195,39 +202,55 @@ export function ExecutionView({ sessionId, onShowToast }: ExecutionPaneProps) {
     } catch {
       // Clean fallback if daemon has no stored orders/positions yet
     } finally {
-      setLoading(false);
+      if (requestId === listRequestSequence.current) setLoading(false);
     }
-  }, [ticketSymbol, latestBarClose]);
+  }, [ticketSymbol, latestBarClose, activeTaskId, activeStrategyId]);
 
   useEffect(() => {
     void fetchOrdersAndPositions();
   }, [fetchOrdersAndPositions, selection.revision]);
 
+  useEffect(() => {
+    setGateVerdict(null);
+  }, [ticketSymbol, ticketDirection, ticketQty, ticketPrice, activeStrategyId, activeTaskId]);
+
   const handleEvaluateGate = async () => {
+    if (!activeTaskId || !activeStrategyId) {
+      setGateVerdict(null);
+      onShowToast?.('Select a Task and strategy before checking the pre-trade gate.');
+      return;
+    }
     try {
       onShowToast?.(`Checking Pre-Trade Risk Gate for ${ticketSymbol}...`);
       const res = await daemonClient.evaluateQuantGate({
+        task_id: activeTaskId,
+        strategy_id: activeStrategyId,
         symbol: ticketSymbol,
         direction: ticketDirection,
         estimated_price: ticketPrice,
         quantity: ticketQty,
-        daily_executed_notional: 0,
-        current_drawdown: 0,
-        consecutive_losses: 0,
-        max_order_notional: 200_000,
-        max_daily_notional: 1_000_000,
-        max_drawdown_limit: 0.05,
-        max_consecutive_losses: 5,
+        daily_executed_notional: undefined,
+        current_drawdown: undefined,
+        consecutive_losses: undefined,
       });
       setGateVerdict(res.outcome.status);
       onShowToast?.(`Gate Verdict: ${res.outcome.status} (${res.outcome.details.reason})`);
     } catch (err: unknown) {
+      setGateVerdict(null);
       const msg = err instanceof Error ? err.message : String(err);
       onShowToast?.(`Gate check failed: ${msg}`);
     }
   };
 
   const handleCreateOrder = async () => {
+    if (!activeTaskId || !activeStrategyId) {
+      onShowToast?.('Select a Task and a real strategy before drafting an order.');
+      return;
+    }
+    if (gateVerdict !== 'Pass') {
+      onShowToast?.('Run a successful pre-trade gate for the current ticket before creating an order.');
+      return;
+    }
     setLoading(true);
     try {
       onShowToast?.(`Submitting ${ticketDirection.toUpperCase()} ${ticketQty} ${ticketSymbol}...`);
@@ -247,7 +270,7 @@ export function ExecutionView({ sessionId, onShowToast }: ExecutionPaneProps) {
       });
       if (res.created_orders && res.created_orders.length > 0) {
         await fetchOrdersAndPositions();
-        quantSelectionStore.notifyMutation();
+        quantSelectionStore.notifyMutation(scopeKey);
         onShowToast?.(`Order ticket drafted: ${res.created_orders[0].id}`);
       }
     } catch (err: unknown) {
@@ -259,8 +282,20 @@ export function ExecutionView({ sessionId, onShowToast }: ExecutionPaneProps) {
   };
 
   const handleApproveOrder = async (orderId: string) => {
+    if (!activeTaskId) {
+      onShowToast?.('Select the Task that owns this order before approving it.');
+      return;
+    }
+    if (gateVerdict !== 'Pass') {
+      onShowToast?.('Run a successful pre-trade gate before approving an order.');
+      return;
+    }
     try {
       const approvedOrder = orders.find((o) => o.id === orderId);
+    if (!approvedOrder || approvedOrder.strategy_id !== activeStrategyId) {
+      onShowToast?.('This order is outside the selected strategy. Refresh the scoped order list.');
+      return;
+    }
       const execPrice =
         approvedOrder && approvedOrder.symbol === ticketSymbol && typeof latestBarClose === 'number'
           ? latestBarClose
@@ -273,7 +308,7 @@ export function ExecutionView({ sessionId, onShowToast }: ExecutionPaneProps) {
         execution_price: execPrice,
       });
       await fetchOrdersAndPositions();
-      quantSelectionStore.notifyMutation();
+      quantSelectionStore.notifyMutation(scopeKey);
       onShowToast?.(`Order ${orderId} settled (${res.status}) with permit ${res.permit_id}`);
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : String(err);
@@ -282,6 +317,10 @@ export function ExecutionView({ sessionId, onShowToast }: ExecutionPaneProps) {
   };
 
   const handleClosePosition = async (pos: PositionItem) => {
+    if (!activeTaskId || !activeStrategyId) {
+      onShowToast?.('Select a Task and strategy before closing a position.');
+      return;
+    }
     try {
       onShowToast?.(`Closing position ${pos.symbol} (Exit Immunity Active)...`);
       const res = await daemonClient.closeQuantPosition({
@@ -295,7 +334,7 @@ export function ExecutionView({ sessionId, onShowToast }: ExecutionPaneProps) {
         execute_paper: true,
       });
       await fetchOrdersAndPositions();
-      quantSelectionStore.notifyMutation();
+      quantSelectionStore.notifyMutation(scopeKey);
       onShowToast?.(
         `Closed ${pos.symbol} (${res.gate_outcome?.status ?? 'BypassExitImmunity'}) — order ${res.ticket?.id ?? 'queued'} (${res.ticket?.status ?? 'filled'})`
       );
@@ -311,8 +350,10 @@ export function ExecutionView({ sessionId, onShowToast }: ExecutionPaneProps) {
         reason: 'Operator Emergency Kill-Switch Triggered via Execution Pane',
       });
       await fetchOrdersAndPositions();
-      quantSelectionStore.notifyMutation();
-      onShowToast?.(`EMERGENCY KILL-SWITCH: Cancelled ${res.cancelled_orders_count} pending orders`);
+      quantSelectionStore.notifyMutation(scopeKey);
+      onShowToast?.(
+        `Local stop: cancelled ${res.cancelled_orders_count} draft orders; ${res.dispatchable_orders_unchanged} approved/routed orders unchanged. Broker was not contacted.`
+      );
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : String(err);
       onShowToast?.(`Emergency kill-switch failed: ${msg}`);
@@ -320,9 +361,9 @@ export function ExecutionView({ sessionId, onShowToast }: ExecutionPaneProps) {
   };
 
   const circuitBreakers = [
-    { rule: 'Max Single Order Notional', threshold: '$200,000', action: 'Enforced by PreTradeDecisionGate' },
-    { rule: 'Max Daily Executed Notional', threshold: '$1,000,000', action: 'Summed from live SQLite fills' },
-    { rule: 'Portfolio Max Drawdown Stop', threshold: '5.0%', action: 'Reject new entries when breached' },
+    { rule: 'Max Single Order Notional', threshold: '$50,000', action: 'Enforced by PreTradeDecisionGate' },
+    { rule: 'Max Daily Executed Notional', threshold: '$250,000', action: 'Summed from persisted paper/live fills' },
+    { rule: 'Task Max Drawdown Stop', threshold: '20.0%', action: 'Reject new entries when breached' },
   ];
 
   return (
@@ -332,6 +373,9 @@ export function ExecutionView({ sessionId, onShowToast }: ExecutionPaneProps) {
           <div className="flex items-center gap-2">
             <Play size={14} className="text-workbench-accent" />
             <span>Algorithmic & Discretionary Execution Hub</span>
+            <span className="px-1.5 py-0.5 rounded bg-task-blocked/15 text-task-blocked border border-task-blocked/30 font-mono text-[10px]">
+              PAPER / SIMULATION
+            </span>
           </div>
           <div className="flex items-center gap-2">
             <button
@@ -346,7 +390,7 @@ export function ExecutionView({ sessionId, onShowToast }: ExecutionPaneProps) {
             <button
               type="button"
               onClick={handleKillSwitch}
-              className="px-2.5 py-1 rounded-md border border-rose-500/40 text-rose-400 text-xs font-semibold hover:bg-rose-500/20"
+              className="px-2.5 py-1 rounded-md border border-task-failed/40 text-task-failed text-xs font-semibold hover:bg-task-failed/20"
               title="Cancel all draft and pending orders immediately"
             >
               Emergency Kill-Switch
@@ -356,6 +400,42 @@ export function ExecutionView({ sessionId, onShowToast }: ExecutionPaneProps) {
       }
     >
       <div className="flex h-full min-h-0 flex-col overflow-y-auto p-4 space-y-4 bg-[var(--color-canvas)] text-[var(--color-fg)]">
+        {(!activeTaskId || !activeStrategyId) && (
+          <div role="status" className="rounded-lg border border-task-blocked/30 bg-task-blocked/10 px-3 py-2 text-xs text-[var(--color-fg-muted)]">
+            Select a real Task and strategy to load scoped orders and positions. Order actions stay unavailable until risk evidence passes.
+          </div>
+        )}
+        {strategies.length > 0 && (
+          <div className="flex items-center gap-2 overflow-x-auto pb-1 no-scrollbar">
+            <span className="text-[10px] font-mono uppercase tracking-wider text-fg-subtle shrink-0">Strategy Bots:</span>
+            {strategies.map((bot) => {
+              const isSelected = bot.id === activeStrategyId;
+              return (
+                <button
+                  key={bot.id}
+                  type="button"
+                  onClick={() => {
+                    quantSelectionStore.update({ strategyId: bot.id, symbol: bot.symbol, timeframe: bot.timeframe }, false, scopeKey);
+                    setTicketSymbol(bot.symbol);
+                    setTimeframe(bot.timeframe);
+                  }}
+                  className={`flex items-center gap-2 px-2.5 py-1 rounded-md border text-[11px] shrink-0 transition cursor-pointer ${
+                    isSelected
+                      ? 'border-border-subtle bg-surface-2 text-fg-editor'
+                      : 'border-border-subtle bg-surface-2/40 text-fg-muted hover:bg-surface-3'
+                  }`}
+                >
+                  <span className={`size-1.5 rounded-full ${bot.status === 'running' ? 'bg-task-active' : 'bg-task-unknown'}`} />
+                  <span className="font-medium">{bot.name}</span>
+                  <span className="font-mono text-[10px] text-fg-subtle">{bot.symbol} · {bot.timeframe}</span>
+                  {typeof bot.latest_sharpe === 'number' && (
+                    <span className="font-mono text-[10px] text-task-active">SR {bot.latest_sharpe.toFixed(2)}</span>
+                  )}
+                </button>
+              );
+            })}
+          </div>
+        )}
         <CandlestickChart
           ticketSymbol={ticketSymbol}
           ticketPrice={ticketPrice}
@@ -366,7 +446,7 @@ export function ExecutionView({ sessionId, onShowToast }: ExecutionPaneProps) {
           onIngestBenchmark={() => handleIngestBenchmarkData(ticketSymbol, timeframe)}
         />
 
-        <div className="grid grid-cols-12 gap-4">
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
           <OrderBookLadder
             ticketSymbol={ticketSymbol}
             orderBook={orderBook}
@@ -408,14 +488,14 @@ export function ExecutionView({ sessionId, onShowToast }: ExecutionPaneProps) {
         {/* Circuit Breakers & Kill-Switches */}
         <div className="rounded-lg border border-[var(--color-border-subtle)] bg-[var(--color-surface-1)] p-4 space-y-2">
           <div className="flex items-center gap-1.5 text-xs font-semibold text-[var(--color-fg-muted)] uppercase tracking-wider">
-            <Shield size={14} className="text-amber-400" />
+            <Shield size={14} className="text-task-blocked" />
             <span>Active Circuit Breakers & Guard Thresholds</span>
           </div>
           <div className="grid grid-cols-3 gap-3 pt-1">
             {circuitBreakers.map((cb, idx) => (
               <div key={idx} className="p-3 rounded border border-[var(--color-border-subtle)] bg-[var(--color-surface-2)]">
                 <div className="text-xs font-semibold text-[var(--color-fg)]">{cb.rule}</div>
-                <div className="mt-1 text-[11px] text-amber-400 font-mono">Limit: {cb.threshold}</div>
+                <div className="mt-1 text-[11px] text-task-blocked font-mono">Limit: {cb.threshold}</div>
                 <div className="mt-0.5 text-[10px] text-[var(--color-fg-muted)]">{cb.action}</div>
               </div>
             ))}

@@ -31,7 +31,7 @@ export function AgentWorkingSpinner({ className }: { className?: string }): Reac
       onAnimationStart={handleSpinnerAnimationStart}
       data-agent-spinner=""
       className={cn(
-        'agent-working-spinner block rounded-full border-2 border-amber-400 border-t-transparent motion-reduce:border-t-amber-400',
+        'agent-working-spinner block rounded-full border-2 border-task-blocked border-t-transparent motion-reduce:border-t-amber-400',
         className
       )}
     />

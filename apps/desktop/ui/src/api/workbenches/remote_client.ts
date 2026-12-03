@@ -188,10 +188,18 @@ export class RemoteClient {
   }
 
   async runHeadlessJob(jobId: string, permitId?: string): Promise<HeadlessAutomationJob> {
-    return this.transport.request<HeadlessAutomationJob>('v1.automation.jobs.run', {
+    const res = await this.transport.request<HeadlessAutomationJob | { job: HeadlessAutomationJob }>('v1.automation.jobs.run', {
       job_id: jobId,
       permit_id: permitId,
       force_execute: true,
+    });
+    return 'job' in res && res.job ? res.job : (res as HeadlessAutomationJob);
+  }
+
+  async toggleHeadlessJob(jobId: string, enabled: boolean): Promise<HeadlessAutomationJob> {
+    return this.transport.request<HeadlessAutomationJob>('v1.automation.jobs.toggle', {
+      job_id: jobId,
+      enabled,
     });
   }
 

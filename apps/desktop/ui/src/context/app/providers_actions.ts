@@ -31,7 +31,7 @@ export function useProvidersActions({
   providers,
   setClientKeys,
   setCombos,
-  connectedAccounts,
+  connectedAccounts: _connectedAccounts,
   selectedModel,
   setSelectedModel,
   refreshProviderState,
@@ -51,21 +51,16 @@ export function useProvidersActions({
       const contextWindow = isObj ? serviceOrParams.contextWindow : undefined;
       const fastMode = isObj ? serviceOrParams.fastMode : undefined;
 
-      const providerId = `${normalizeProviderServiceId(service)}-${crypto.randomUUID()}`;
-      const providerType =
-        service.toLowerCase().includes('claude') || service.toLowerCase().includes('anthropic') ? 'anthropic' :
-        service.toLowerCase().includes('openai') || service.toLowerCase().includes('gpt') ? 'openai' :
-        service.toLowerCase().includes('gemini') ? 'gemini' :
-        service.toLowerCase().includes('deepseek') ? 'deepseek' : 'local';
-      const normalizedService = normalizeProviderServiceId(providerType);
+      const normalizedService = normalizeProviderServiceId(service);
+      const providerId = `${normalizedService}-${crypto.randomUUID()}`;
       const resolvedEndpoint = endpointUrl?.trim() || undefined;
-      const configured = Boolean(apiKey.trim() || resolvedEndpoint || normalizedService === 'local');
+      const configured = Boolean(apiKey.trim() || resolvedEndpoint || normalizedService === 'local' || normalizedService === 'ollama' || normalizedService === 'lmstudio');
 
       await daemonClient.saveProvider({
         id: providerId,
         name: (isObj && serviceOrParams.accountName?.trim()) || `${service} Account ${providerId.slice(-6)}`,
-        service_type: providerType,
-        provider_type: providerType,
+        service_type: normalizedService,
+        provider_type: normalizedService,
         model: defaultModel || '',
         default_model: defaultModel,
         api_key: apiKey,
@@ -74,7 +69,6 @@ export function useProvidersActions({
         fast_mode: fastMode,
         status: configured ? 'primary' : 'offline',
         status_label: configured ? 'Configured & Active' : 'Offline',
-        latency_ms: 28,
         is_active: configured,
       });
 
@@ -114,10 +108,9 @@ export function useProvidersActions({
     }
   };
 
-  const handleGenerateClientKey = async () => {
+  const handleGenerateClientKey = async (customName?: string) => {
     try {
-      const name = window.prompt('Enter new Client Token name (e.g. CLI Integration, Microservice):', 'Custom API Key');
-      if (!name) return;
+      const name = customName?.trim() || `Client Key ${new Date().toLocaleTimeString()}`;
       await daemonClient.generateClientKey(name);
       const updated = await daemonClient.listClientKeys();
       if (updated) {
@@ -207,17 +200,15 @@ export function useProvidersActions({
   }, [ensureOAuthProviderRecord, refreshProviderState, showToast]);
 
   const handleDeleteAccount = useCallback(async (accountId: string) => {
-    const account = connectedAccounts.find((item) => item.id === accountId);
-    if (!account) return;
     try {
-      await daemonClient.deleteOAuthToken(account.id);
-      await daemonClient.deleteProvider(account.id);
+      await daemonClient.deleteOAuthToken(accountId).catch(() => null);
+      await daemonClient.deleteProvider(accountId);
       await refreshProviderState();
       showToast('Account disconnected');
     } catch (err) {
-      showToast(`Failed to disconnect: ${err}`);
+      showToast(`Failed to disconnect: ${err instanceof Error ? err.message : String(err)}`);
     }
-  }, [connectedAccounts, refreshProviderState, showToast]);
+  }, [refreshProviderState, showToast]);
 
   return {
     handleSaveProvider,

@@ -1,11 +1,9 @@
-export * from './AppHeader';
-export * from './Splitter';
+export type { ActiveWorkbench } from '@/types/workbench';
 export * from './Toast';
 export * from './WorkspaceSidebar';
 export * from './AppWorkspaceShell';
 export * from './CommandPalette';
 export * from './AttentionBanner';
-export * from './WorkspaceTree';
 export * from './ActivityRail';
 export * from './UserProfileMenu';
 export * from './AppTopBar';

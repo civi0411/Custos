@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Play, Square, Plus, Trash2, ChevronUp, ChevronDown, Save, RotateCcw, RefreshCw } from 'lucide-react';
+import { Play, Square, Plus, Trash2, ChevronUp, ChevronDown, Save, RotateCcw, RefreshCw, Upload, Download, Pencil } from 'lucide-react';
 import { daemonClient } from '@/api/daemon_client';
 import type { NotebookCell, NotebookKernelState, ExecutionWorkspace } from '@/types/domain';
 import type { OrcaTabId } from '@/components/workbenches/OrcaTabbedContainer';
@@ -22,6 +22,32 @@ export function editNotebookCell(cell: NotebookCell, source: string, cellType = 
   return cell.source === source && cell.cell_type === cellType ? cell : { ...cell, source, cell_type: cellType, status: 'idle', execution_count: null,
     stdout: null, stderr: null, output_image: null, wall_ms: null };
 }
+export function notebookSourceLines(source: string): string[] {
+  return source.match(/[^\n]*\n|[^\n]+$/g) || [];
+}
+export function importNotebookCells(parsed: unknown, sessionId: string): NotebookCell[] {
+  const rawCells = parsed && typeof parsed === 'object' && 'cells' in parsed && Array.isArray(parsed.cells) ? parsed.cells : null;
+  if (!rawCells) throw new Error('Invalid .ipynb file: missing cells array');
+  if (rawCells.some((cell: any) => !cell || !['code', 'markdown'].includes(cell.cell_type) ||
+    !(typeof cell.source === 'string' || (Array.isArray(cell.source) && cell.source.every((line: unknown) => typeof line === 'string'))))) {
+    throw new Error('Unsupported .ipynb cells: only code and markdown with text sources can be imported');
+  }
+  return rawCells.map((c: any, idx: number) => ({
+      id: `ipynb-${Date.now()}-${idx}`,
+      session_id: sessionId,
+      cell_index: idx,
+      epoch: 0,
+      updated_at: Math.floor(Date.now() / 1000),
+      cell_type: c.cell_type === 'markdown' ? 'markdown' : 'code',
+      source: Array.isArray(c.source) ? c.source.join('') : String(c.source ?? ''),
+      status: 'idle',
+      execution_count: null,
+      stdout: null,
+      stderr: null,
+      output_image: null,
+      wall_ms: null,
+    }));
+}
 export const NotebookWorkbenchPane: React.FC<NotebookWorkbenchPaneProps> = ({ sessionId, notebookId, workspace, onAskAgent, onShowToast, toolbarNavigation }) => {
   const [cells, setCells] = useState<NotebookCell[]>([]);
   const [kernel, setKernel] = useState<NotebookKernelState | null>(null);
@@ -34,14 +60,19 @@ export const NotebookWorkbenchPane: React.FC<NotebookWorkbenchPaneProps> = ({ se
   const [dirty, setDirty] = useState(false);
   const generation = useRef(0);
   const busy = useRef(false);
+  const saveInFlight = useRef(false);
   const key = notebookId ? `${sessionId || ''}::${notebookId}` : (sessionId || '');
   const load = useCallback(async () => {
     const epoch = ++generation.current;
+    busy.current = false;
+    saveInFlight.current = false;
+    setRunning(null); setSaving(false); setPreviewCellId(null); setError(null);
     if (!sessionId) {
       setCells([]);
       setKernel(null);
       setDirty(false);
       setLoadStatus('idle');
+      setLoading(false);
       return;
     }
     setLoading(true); setError(null); setLoadStatus('loading');
@@ -64,7 +95,7 @@ export const NotebookWorkbenchPane: React.FC<NotebookWorkbenchPaneProps> = ({ se
       }
     }
     finally { if (epoch === generation.current) setLoading(false); }
-  }, [sessionId, notebookId, key]);
+  }, [sessionId, notebookId, key, workspace?.id]);
   useEffect(() => { void load(); return () => { generation.current++; }; }, [load]);
   useEffect(() => {
     if (!sessionId) return;
@@ -72,7 +103,7 @@ export const NotebookWorkbenchPane: React.FC<NotebookWorkbenchPaneProps> = ({ se
       const ev = e as CustomEvent<{ key: string; cells: NotebookCell[] }>;
       if (ev.detail?.key === key && ev.detail.cells) {
         setCells(ev.detail.cells);
-        setDirty(true);
+        setDirty(notebookEdits.has(key));
       }
     };
     window.addEventListener('custos:notebook-cells-change', onRemoteChange);
@@ -85,7 +116,7 @@ export const NotebookWorkbenchPane: React.FC<NotebookWorkbenchPaneProps> = ({ se
     return () => window.removeEventListener('beforeunload', warn);
   }, [dirty]);
   const change = (next: NotebookCell[]) => {
-    if (loadStatus === 'failed') return;
+    if (!sessionId || loadStatus !== 'loaded' || busy.current || saveInFlight.current) return;
     const indexed = next.map((cell, index) => ({ ...cell, cell_index: index, notebook_id: notebookId }));
     notebookEdits.set(key, indexed);
     setCells(indexed);
@@ -93,32 +124,37 @@ export const NotebookWorkbenchPane: React.FC<NotebookWorkbenchPaneProps> = ({ se
     window.dispatchEvent(new CustomEvent('custos:notebook-cells-change', { detail: { key, cells: indexed } }));
   };
   const save = async () => {
-    if (!sessionId || loadStatus === 'failed') return false;
+    if (!sessionId || loadStatus !== 'loaded' || saveInFlight.current) return false;
+    const epoch = generation.current;
+    saveInFlight.current = true;
     setSaving(true);
     setError(null);
     try {
-      await daemonClient.saveNotebookCells(sessionId, cells, notebookId);
-      notebookEdits.delete(key);
-      setDirty(false);
-      return true;
+      const result = await daemonClient.saveNotebookCells(sessionId, cells, notebookId);
+      if (!result.saved) throw new Error('Notebook was not saved.');
+      if (notebookEdits.get(key) === cells) notebookEdits.delete(key);
+      const hasNewEdits = notebookEdits.has(key);
+      if (!hasNewEdits) window.dispatchEvent(new CustomEvent('custos:notebook-cells-change', { detail: { key, cells } }));
+      if (epoch === generation.current) setDirty(hasNewEdits);
+      return epoch === generation.current && !hasNewEdits;
     } catch (reason) {
-      setError(String(reason));
+      if (epoch === generation.current) setError(String(reason));
       return false;
     } finally {
-      setSaving(false);
+      if (epoch === generation.current) { saveInFlight.current = false; setSaving(false); }
     }
   };
   const add = (cellType: NotebookCell['cell_type'] = 'code') => {
-    if (!sessionId || busy.current || loadStatus === 'failed') return;
+    if (!sessionId || busy.current || saveInFlight.current || loadStatus !== 'loaded') return;
     change([...cells, { id: crypto.randomUUID(), session_id: sessionId, notebook_id: notebookId, cell_index: cells.length, cell_type: cellType, source: '', execution_count: null, status: 'idle', epoch: kernel?.epoch || 0, updated_at: Math.floor(Date.now() / 1000) }]);
   };
   const run = async () => {
     const cell = cells.find(item => item.id === previewCellId);
-    if (!sessionId || !workspace || !cell || cell.cell_type !== 'code' || busy.current) return;
+    if (!sessionId || !workspace || !cell || cell.cell_type !== 'code' || busy.current || saveInFlight.current || loadStatus !== 'loaded') return;
     busy.current = true; setPreviewCellId(null); setRunning(cell.id);
     const epoch = generation.current;
     try {
-      if (!await save()) return;
+      if (!await save() || epoch !== generation.current) return;
       const result = await daemonClient.executeNotebookCell({
         session_id: sessionId,
         notebook_id: notebookId,
@@ -131,36 +167,125 @@ export const NotebookWorkbenchPane: React.FC<NotebookWorkbenchPaneProps> = ({ se
       setCells(previous => previous.map(item => item.id === cell.id && item.source === cell.source ? { ...item,
         execution_count: result.execution_count, status: result.status, stdout: result.stdout, stderr: result.stderr,
         output_image: result.output_image, wall_ms: result.wall_ms, epoch: result.epoch } : item));
-      setKernel(await daemonClient.getNotebookKernelStatus(sessionId, notebookId));
+      const state = await daemonClient.getNotebookKernelStatus(sessionId, notebookId);
+      if (epoch !== generation.current) return;
+      setKernel(state);
       onShowToast?.(`Cell ${result.status} · ${result.wall_ms} ms`);
     } catch (reason) { if (epoch === generation.current) setError(String(reason)); }
-    finally { busy.current = false; if (epoch === generation.current) setRunning(null); }
+    finally { if (epoch === generation.current) { busy.current = false; setRunning(null); } }
   };
   const reset = async () => {
-    if (!sessionId || running || saving) return;
-    try { setKernel(await daemonClient.resetNotebookKernel(sessionId, notebookId)); setError(null); }
-    catch (reason) { setError(String(reason)); }
+    if (!sessionId || busy.current || saveInFlight.current || loadStatus !== 'loaded') return;
+    const epoch = generation.current;
+    saveInFlight.current = true; setSaving(true);
+    try {
+      const state = await daemonClient.resetNotebookKernel(sessionId, notebookId);
+      if (epoch === generation.current) { setKernel(state); setError(null); }
+    } catch (reason) { if (epoch === generation.current) setError(String(reason)); }
+    finally { if (epoch === generation.current) { saveInFlight.current = false; setSaving(false); } }
+  };
+  const [moreOpen, setMoreOpen] = useState(false);
+  const [editingMarkdownId, setEditingMarkdownId] = useState<string | null>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const moreMenuRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!moreOpen) return;
+    const onPointerDown = (e: MouseEvent) => {
+      if (moreMenuRef.current && !moreMenuRef.current.contains(e.target as Node)) setMoreOpen(false);
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setMoreOpen(false);
+    };
+    window.addEventListener('mousedown', onPointerDown);
+    window.addEventListener('keydown', onKeyDown);
+    return () => { window.removeEventListener('mousedown', onPointerDown); window.removeEventListener('keydown', onKeyDown); };
+  }, [moreOpen]);
+  const handleImportIpynb = async (event: React.ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+    event.target.value = '';
+    if (!file || !sessionId) return;
+    const epoch = generation.current;
+    try {
+      const parsed = JSON.parse(await file.text());
+      if (epoch !== generation.current || busy.current || saveInFlight.current) return;
+      const imported = importNotebookCells(parsed, sessionId);
+      change(imported);
+      onShowToast?.(`Imported ${imported.length} cell(s) from ${file.name}`);
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : String(reason));
+    }
+  };
+  const handleExportIpynb = () => {
+    const payload = {
+      nbformat: 4,
+      nbformat_minor: 5,
+      metadata: { kernelspec: { display_name: 'Python 3', language: 'python', name: 'python3' } },
+      cells: cells.map((c) => {
+        const lines = notebookSourceLines(c.source);
+        if (c.cell_type === 'markdown') return { id: c.id, cell_type: 'markdown', metadata: {}, source: lines };
+        const outputs: any[] = [];
+        if (c.stdout) outputs.push({ output_type: 'stream', name: 'stdout', text: notebookSourceLines(c.stdout) });
+        if (c.stderr) outputs.push({ output_type: 'stream', name: 'stderr', text: notebookSourceLines(c.stderr) });
+        if (c.output_image?.startsWith('data:image/png;base64,')) {
+          outputs.push({ output_type: 'display_data', data: { 'image/png': c.output_image.slice('data:image/png;base64,'.length) }, metadata: {} });
+        }
+        return { id: c.id, cell_type: 'code', execution_count: c.execution_count ?? null, metadata: {}, outputs, source: lines };
+      }),
+    };
+    const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/x-ipynb+json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `${notebookId || 'notebook'}.ipynb`;
+    a.click();
+    URL.revokeObjectURL(url);
   };
   const preview = cells.find(cell => cell.id === previewCellId);
-  const disabled = !sessionId || loading || saving || !!running || loadStatus === 'failed';
-  return <div className="h-full flex flex-col min-h-0 bg-canvas text-fg-default">
-    <header className="wb-pane-toolbar shrink-0 flex items-center gap-1.5 px-3 py-1.5 border-b border-border-default bg-surface-1 text-xs">
+  const disabled = !sessionId || loading || saving || !!running || loadStatus !== 'loaded';
+  return <div className="h-full flex flex-col min-h-0 bg-canvas text-fg-default relative">
+    {/* Colab-style slim top bar: + Code, + Text on left; runtime + ··· on right */}
+    <header className="wb-pane-toolbar">
       {toolbarNavigation}
       <button type="button" className="canvas-open-button" disabled={disabled} onClick={() => add()}><Plus size={12} />Code</button>
-      <button type="button" className="canvas-open-button" disabled={disabled} onClick={() => add('markdown')}><Plus size={12} />Markdown</button>
+      <button type="button" className="canvas-open-button" disabled={disabled} onClick={() => add('markdown')}><Plus size={12} />Text</button>
       <div className="wb-toolbar-spacer" />
-      <span className="wb-meta whitespace-nowrap">{saving ? 'Saving…' : dirty ? 'Unsaved' : 'Saved'}</span>
-      <button type="button" className="wb-icon-button" aria-label="Save notebook" title="Save notebook" disabled={disabled || !dirty} onClick={() => void save()}><Save size={13} /></button>
-      <button type="button" className="canvas-icon" aria-label="Refresh notebook" disabled={disabled || dirty} onClick={() => void load()}><RefreshCw size={13} /></button>
-      <button type="button" className="canvas-icon" aria-label="Reset Python worker" disabled={disabled} onClick={() => void reset()}><RotateCcw size={13} /></button>
-      <button type="button" className="wb-icon-button" aria-label="Interrupt notebook execution" title="Interrupt execution" disabled={!running || !sessionId} onClick={async () => { if (!sessionId) return; try { const result = await daemonClient.interruptNotebookKernel(sessionId, notebookId); onShowToast?.(result.interrupted ? 'Worker interrupted.' : 'No running worker.'); } catch (reason) { setError(String(reason)); } }}><Square size={13} /></button>
+      {kernel && (
+        <span className="inline-flex items-center gap-1.5 text-[11px] text-fg-muted whitespace-nowrap" title={workspace?.path}>
+          <span className="size-1.5 rounded-full bg-task-active" />
+          <span>Python · {kernel.status}</span>
+        </span>
+      )}
+      {dirty && (
+        <button type="button" className="wb-icon-button text-task-active" aria-label="Save notebook" title="Save notebook" disabled={disabled} onClick={() => void save()}><Save size={13} /></button>
+      )}
+      <div ref={moreMenuRef} className="relative">
+        <button
+          type="button"
+          className="wb-icon-button"
+          aria-label="Notebook options"
+          aria-expanded={moreOpen}
+          title="Notebook options"
+          onClick={() => setMoreOpen((v) => !v)}
+        >
+          <span className="text-xs leading-none tracking-widest">···</span>
+        </button>
+        {moreOpen && (
+          <div className="absolute right-0 top-full mt-1 w-44 rounded-lg border border-border-default bg-surface-overlay p-1.5 text-xs shadow-xl z-30 space-y-1">
+            <div className="px-2 py-1 text-[10.5px] text-fg-muted flex items-center justify-between border-b border-border-subtle">
+              <span>{saving ? 'Saving…' : dirty ? 'Unsaved' : 'Saved'}</span>
+              {kernel && <span>epoch {kernel.epoch}</span>}
+            </div>
+            <button type="button" className="w-full flex items-center gap-2 px-2 py-1.5 rounded hover:bg-surface-2 text-left disabled:opacity-40" disabled={disabled || !dirty} onClick={() => { setMoreOpen(false); void save(); }}><Save size={12} /> Save</button>
+            <button type="button" className="w-full flex items-center gap-2 px-2 py-1.5 rounded hover:bg-surface-2 text-left disabled:opacity-40" disabled={disabled} onClick={() => { setMoreOpen(false); fileInputRef.current?.click(); }}><Upload size={12} /> Import .ipynb</button>
+            <button type="button" className="w-full flex items-center gap-2 px-2 py-1.5 rounded hover:bg-surface-2 text-left disabled:opacity-40" disabled={cells.length === 0} onClick={() => { setMoreOpen(false); handleExportIpynb(); }}><Download size={12} /> Export .ipynb</button>
+            <button type="button" className="w-full flex items-center gap-2 px-2 py-1.5 rounded hover:bg-surface-2 text-left disabled:opacity-40" disabled={disabled || dirty} onClick={() => { setMoreOpen(false); void load(); }}><RefreshCw size={12} /> Refresh</button>
+            <button type="button" className="w-full flex items-center gap-2 px-2 py-1.5 rounded hover:bg-surface-2 text-left disabled:opacity-40" disabled={disabled} onClick={() => { setMoreOpen(false); void reset(); }}><RotateCcw size={12} /> Reset runtime</button>
+            <button type="button" className="w-full flex items-center gap-2 px-2 py-1.5 rounded hover:bg-surface-2 text-left disabled:opacity-40" disabled={!running || !sessionId} onClick={async () => { setMoreOpen(false); if (!sessionId) return; try { const result = await daemonClient.interruptNotebookKernel(sessionId, notebookId); onShowToast?.(result.interrupted ? 'Worker interrupted.' : 'No running worker.'); } catch (reason) { setError(String(reason)); } }}><Square size={12} /> Interrupt</button>
+          </div>
+        )}
+      </div>
     </header>
-    <div className="wb-context-line">
-      <span className="truncate" title={workspace?.path}>{workspace ? workspace.name : 'No execution workspace'}</span>
-      <span className="wb-toolbar-spacer" />
-      {kernel && <span className="whitespace-nowrap">Python · {kernel.status} · epoch {kernel.epoch}</span>}
-    </div>
-    {error && <div role="alert" className="p-2 text-xs text-rose-400 bg-rose-500/10 border-b border-rose-500/20 flex items-center justify-between">
+    {error && <div role="alert" className="p-2 text-xs text-task-failed bg-task-failed/10 border-b border-task-failed/20 flex items-center justify-between">
       <span className="truncate">{error}</span>
       {loadStatus === 'failed' && (
         <button type="button" className="canvas-open-button ml-2 shrink-0" onClick={() => void load()}>
@@ -168,14 +293,14 @@ export const NotebookWorkbenchPane: React.FC<NotebookWorkbenchPaneProps> = ({ se
         </button>
       )}
     </div>}
-    <div className="wb-notebook-body flex-1 min-h-0 overflow-auto">
+    <div className="wb-notebook-body flex-1 min-h-0 overflow-auto relative">
       {!sessionId ? (
         <p className="text-xs text-fg-muted p-4">Select a session to view notebook.</p>
       ) : loading ? (
         <p role="status" className="text-xs text-fg-muted p-4">Loading notebook…</p>
       ) : loadStatus === 'failed' ? (
         <div className="text-center p-6 space-y-2">
-          <p className="text-xs text-rose-400 font-medium">Notebook failed to load</p>
+          <p className="text-xs text-task-failed font-medium">Notebook failed to load</p>
           <p className="text-[11px] text-fg-muted">Edits locked to prevent overwriting server state.</p>
           <button type="button" className="canvas-open-button mx-auto" onClick={() => void load()}>
             <RefreshCw size={12} /> Reload
@@ -190,37 +315,94 @@ export const NotebookWorkbenchPane: React.FC<NotebookWorkbenchPaneProps> = ({ se
             </div>
           )}
         </div>
-      ) : cells.map((cell, index) => <section key={cell.id} className="wb-notebook-cell">
-        <div className="wb-notebook-cell-header">
-          <span className="wb-notebook-count">{running === cell.id ? 'Running…' : `In [${cell.execution_count ?? ' '}]`}</span>
-          {cell.wall_ms != null && <span className="wb-meta whitespace-nowrap">{cell.wall_ms} ms</span>}
-          <div className="wb-toolbar-spacer" />
+      ) : cells.map((cell, index) => <section key={cell.id} className="wb-notebook-cell group relative">
+        {/* Colab-style floating top-right cell toolbar (only on hover/focus) */}
+        <div className="absolute -top-3 right-3 z-10 flex items-center gap-0.5 rounded-md border border-border-default bg-surface-overlay px-1 py-0.5 shadow-md opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 transition-opacity">
+          {cell.cell_type === 'markdown' && <button type="button" className="canvas-icon" aria-label={`Edit text cell ${index + 1}`} disabled={disabled} onClick={() => setEditingMarkdownId(cell.id)}><Pencil size={12} /></button>}
+          {cell.wall_ms != null && <span className="wb-meta px-1 whitespace-nowrap">{cell.wall_ms}ms</span>}
           <select aria-label={`Cell ${index + 1} type`} value={cell.cell_type} disabled={disabled}
-            className="wb-inline-select"
+            className="bg-transparent text-[10.5px] text-fg-muted outline-none px-1 cursor-pointer"
             onChange={event => change(cells.map(item => item.id === cell.id ? editNotebookCell(item, item.source, event.target.value as NotebookCell['cell_type']) : item))}>
-            <option value="code">Python</option><option value="markdown">Markdown</option>
+            <option value="code">Code</option><option value="markdown">Text</option>
           </select>
-          <button type="button" className="wb-icon-button" aria-label={`Run cell ${index + 1}`} title="Run cell" disabled={disabled || !workspace || !cell.source.trim() || cell.cell_type !== 'code'} onClick={() => setPreviewCellId(cell.id)}><Play size={13} /></button>
-          {onAskAgent && <button type="button" className="canvas-icon" aria-label="Ask about this cell" onClick={() => onAskAgent(`Explain notebook cell ${cell.id} in session ${key}:\n\n${cell.source}`)}>?</button>}
+          {onAskAgent && (
+            <button
+              type="button"
+              className="canvas-icon"
+              title="Check code & output with Agent"
+              aria-label="Check cell and output"
+              onClick={() => {
+                const parts = [`Check notebook cell ${cell.id} in session ${key}:\n\`\`\`python\n${cell.source}\n\`\`\``];
+                if (cell.stdout) parts.push(`Output (stdout):\n\`\`\`\n${cell.stdout}\n\`\`\``);
+                if (cell.stderr) parts.push(`Error (stderr):\n\`\`\`\n${cell.stderr}\n\`\`\``);
+                onAskAgent(parts.join('\n\n'));
+              }}
+            >
+              ?
+            </button>
+          )}
           <button type="button" className="canvas-icon" aria-label="Move cell up" disabled={disabled || index === 0} onClick={() => { const next = [...cells]; [next[index-1], next[index]] = [next[index], next[index-1]]; change(next); }}><ChevronUp size={12} /></button>
           <button type="button" className="canvas-icon" aria-label="Move cell down" disabled={disabled || index === cells.length-1} onClick={() => { const next = [...cells]; [next[index+1], next[index]] = [next[index], next[index+1]]; change(next); }}><ChevronDown size={12} /></button>
           <button type="button" className="canvas-icon" aria-label="Remove cell" disabled={disabled} onClick={() => change(cells.filter(item => item.id !== cell.id))}><Trash2 size={12} /></button>
         </div>
-        <textarea aria-label={`Cell ${index+1} source`} value={cell.source} disabled={disabled} spellCheck={false} rows={Math.max(3, Math.min(18, cell.source.split('\n').length+1))} onChange={event => change(cells.map(item => item.id === cell.id ? editNotebookCell(item, event.target.value) : item))} className="w-full resize-y p-3 text-xs font-mono bg-canvas outline-none focus:ring-1 focus:ring-inset focus:ring-accent select-text" />
-        {cell.cell_type === 'markdown' && cell.source.trim() && <div className="border-t border-border-default max-h-96 overflow-auto"><MarkdownViewer content={cell.source} embedded /></div>}
-        {(cell.stdout || cell.stderr || cell.output_image) && <div className="border-t border-border-default p-3 text-xs select-text space-y-2">
-          {cell.stdout && <pre className="whitespace-pre-wrap break-words">{cell.stdout}</pre>}{cell.stderr && <pre className="text-rose-500 whitespace-pre-wrap break-words">{cell.stderr}</pre>}
-          {cell.output_image && <img src={cell.output_image} alt={`Output of cell ${index+1}`} className="max-h-96 max-w-full object-contain" />}
-          {cell.epoch !== kernel?.epoch && <p className="text-fg-muted">Output belongs to a previous worker epoch.</p>}
-        </div>}
+        <div className="flex items-stretch">
+          {/* Colab-style left gutter: circular Run button + [count] */}
+          <div className="w-12 shrink-0 flex flex-col items-center pt-2.5 gap-1 select-none border-r border-border-subtle">
+            {cell.cell_type === 'code' ? (
+              <button
+                type="button"
+                aria-label={`Run cell ${index + 1}`}
+                title="Run cell"
+                disabled={disabled || !workspace || !cell.source.trim()}
+                onClick={() => setPreviewCellId(cell.id)}
+                className="size-7 rounded-full flex items-center justify-center bg-surface-2 hover:bg-surface-3 text-fg-editor disabled:opacity-30 transition cursor-pointer"
+              >
+                <Play size={12} className="ml-0.5" />
+              </button>
+            ) : (
+              <span className="text-[10px] font-mono text-fg-subtle pt-1">Tx</span>
+            )}
+            <span className="wb-notebook-count">{running === cell.id ? '…' : `[${cell.execution_count ?? ' '}]`}</span>
+          </div>
+          <div className="flex-1 min-w-0">
+            {cell.cell_type === 'markdown' ? (
+              editingMarkdownId === cell.id ? (
+                <div className="flex flex-col">
+                  <div className="flex items-center justify-end px-2.5 py-1 border-b border-border-subtle">
+                    <button type="button" className="canvas-open-button" onClick={() => setEditingMarkdownId(null)}>Done</button>
+                  </div>
+                  <div className="grid grid-cols-1 md:grid-cols-2 divide-y md:divide-y-0 md:divide-x divide-white/[0.06]">
+                    <textarea autoFocus aria-label={`Cell ${index+1} source`} value={cell.source} disabled={disabled} spellCheck={false} rows={Math.max(4, Math.min(18, cell.source.split('\n').length))} onChange={event => change(cells.map(item => item.id === cell.id ? editNotebookCell(item, event.target.value) : item))} onKeyDown={event => { if (event.key === 'Escape') { event.preventDefault(); setEditingMarkdownId(null); } }} className="w-full resize-y p-3 text-xs font-mono bg-transparent outline-none select-text" />
+                    <div className="p-3 max-h-96 overflow-auto"><MarkdownViewer content={cell.source || '*Empty text cell*'} embedded /></div>
+                  </div>
+                </div>
+              ) : (
+                <div onDoubleClick={() => !disabled && setEditingMarkdownId(cell.id)} className="px-3 py-2.5 max-h-96 overflow-auto cursor-text" title="Double-click to edit">
+                  <MarkdownViewer content={cell.source || '*Double-click to edit text*'} embedded />
+                </div>
+              )
+            ) : (
+              <>
+                <textarea aria-label={`Cell ${index+1} source`} value={cell.source} disabled={disabled} spellCheck={false} rows={Math.max(2, Math.min(18, cell.source.split('\n').length))} onChange={event => change(cells.map(item => item.id === cell.id ? editNotebookCell(item, event.target.value) : item))} onKeyDown={event => { if ((event.shiftKey || event.metaKey || event.ctrlKey) && event.key === 'Enter') { event.preventDefault(); if (!disabled && workspace && cell.source.trim()) setPreviewCellId(cell.id); } else if (event.key === 'Tab') { event.preventDefault(); const el = event.currentTarget; const start = el.selectionStart; const end = el.selectionEnd; const next = `${cell.source.slice(0, start)}  ${cell.source.slice(end)}`; change(cells.map(item => item.id === cell.id ? editNotebookCell(item, next) : item)); requestAnimationFrame(() => { el.selectionStart = el.selectionEnd = start + 2; }); } }} className="w-full resize-y p-3 text-xs font-mono bg-transparent outline-none select-text" />
+                {(cell.stdout || cell.stderr || cell.output_image) && <div className="border-t border-border-subtle bg-canvas-inset p-3 text-xs select-text space-y-2 relative group/out">
+                  <button type="button" onClick={() => setCells(prev => prev.map(item => item.id === cell.id ? { ...item, stdout: null, stderr: null, output_image: null, execution_count: null, wall_ms: null } : item))} className="absolute top-2 right-2 px-1.5 py-0.5 rounded text-[10px] text-fg-muted hover:text-fg-editor hover:bg-surface-3 opacity-0 group-hover/out:opacity-100 transition-opacity" title="Clear output">Clear</button>
+                  {cell.stdout && <pre className="whitespace-pre-wrap break-words">{cell.stdout}</pre>}{cell.stderr && <pre className="text-task-failed whitespace-pre-wrap break-words">{cell.stderr}</pre>}
+                  {cell.output_image && <img src={cell.output_image} alt={`Output of cell ${index+1}`} className="max-h-96 max-w-full object-contain" />}
+                  {cell.epoch !== kernel?.epoch && <p className="text-fg-muted">Output belongs to a previous worker epoch.</p>}
+                </div>}
+              </>
+            )}
+          </div>
+        </div>
       </section>)}
     </div>
-    {preview && <div className="absolute inset-0 z-40 bg-canvas/95 p-5 overflow-auto" role="dialog" aria-modal="true" aria-label="Review notebook execution">
+    {preview && <div className="absolute inset-0 z-40 bg-canvas/95 p-5 overflow-auto" role="dialog" aria-modal="true" aria-label="Review notebook execution" onKeyDown={e => { if (e.key === 'Escape') setPreviewCellId(null); }}>
       <h3 className="text-sm font-medium mb-3">Run this code locally?</h3><p className="text-xs text-fg-muted mb-3 break-all">Workspace: {workspace?.name} · {workspace?.path}</p>
       <pre className="rounded border border-border-default bg-surface-1 p-3 text-xs whitespace-pre-wrap select-text">{preview.source}</pre>
       <p className="text-[11px] text-fg-muted my-2">Runs in session Python worker; can modify workspace files.</p>
       <div className="flex gap-2"><button type="button" autoFocus className="canvas-open-button" onClick={() => setPreviewCellId(null)}>Cancel</button><button type="button" className="canvas-open-button" onClick={() => void run()}>Run cell</button></div>
     </div>}
+    <input ref={fileInputRef} type="file" accept=".ipynb,application/json" className="hidden" onChange={handleImportIpynb} />
   </div>;
 };
 export const NotebookWorkspacePane = NotebookWorkbenchPane;

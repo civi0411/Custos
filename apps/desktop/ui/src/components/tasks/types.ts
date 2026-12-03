@@ -23,20 +23,20 @@ export function getPackInfo(packId?: string): { label: string; badgeClass: strin
   if (p.includes('code') || p.includes('eng')) {
     return {
       label: 'Engineering',
-      badgeClass: 'bg-emerald-500/10 text-emerald-400 border-emerald-500/30',
+      badgeClass: 'bg-task-active/10 text-task-active border-task-active/30',
       domain: 'code',
     };
   }
   if (p.includes('research') || p.includes('science')) {
     return {
       label: 'Research',
-      badgeClass: 'bg-purple-500/10 text-purple-400 border-purple-500/30',
+      badgeClass: 'bg-research/10 text-research border-research/30',
       domain: 'research',
     };
   }
   return {
     label: 'Assistant',
-    badgeClass: 'bg-sky-500/10 text-sky-400 border-sky-500/30',
+    badgeClass: 'bg-task-done/10 text-task-done border-task-done/30',
     domain: 'copilot',
   };
 }

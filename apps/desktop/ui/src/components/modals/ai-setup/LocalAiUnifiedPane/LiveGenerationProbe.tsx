@@ -88,7 +88,7 @@ export const LiveGenerationProbe: React.FC<LiveGenerationProbeProps> = ({
       </div>
 
       {testError && (
-        <div className="rounded-lg border border-rose-500/25 bg-rose-500/10 p-2.5 text-xs text-rose-300 font-mono">
+        <div className="rounded-lg border border-task-failed/25 bg-task-failed/10 p-2.5 text-xs text-task-failed font-mono">
           {testError}
         </div>
       )}

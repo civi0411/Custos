@@ -21,8 +21,10 @@ export type ResourceKind =
   | 'terminal'        // PTY terminal session scoped to workspace
   | 'draft'           // Communication draft (email, report)
   | 'outbox'          // Dispatch queue and approval gate
-  | 'contacts'        // Local contact roster
-  | 'calendar'        // Local calendar & schedule
+  | 'automations'     // Scheduled cron/webhook automations
+  | 'connections'     // MCP server connectors and companion devices
+  | 'contacts'        // Legacy alias
+  | 'calendar'        // Legacy alias
   | 'notes'           // Scratchpad notes
   | 'worktrees'       // Worktree management
   | 'fleet';          // Remote daemon nodes

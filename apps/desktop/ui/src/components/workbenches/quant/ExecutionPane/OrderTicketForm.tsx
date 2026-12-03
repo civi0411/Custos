@@ -34,7 +34,7 @@ export const OrderTicketForm: React.FC<OrderTicketFormProps> = ({
     <div className="col-span-7 p-4 rounded-lg border border-[var(--color-border-subtle)] bg-[var(--color-surface-1)] space-y-3">
       <div className="flex items-center justify-between border-b border-[var(--color-border-subtle)] pb-2">
         <div className="flex items-center gap-2">
-          <Plus size={14} className="text-emerald-400" />
+          <Plus size={14} className="text-task-active" />
           <span className="text-xs font-semibold uppercase tracking-wider text-[var(--color-fg)]">
             Order Ticket Entry (Discretionary & Algo)
           </span>
@@ -43,8 +43,8 @@ export const OrderTicketForm: React.FC<OrderTicketFormProps> = ({
           <span
             className={`text-[10px] font-mono font-semibold px-2 py-0.5 rounded border ${
               gateVerdict === 'Pass' || gateVerdict === 'BypassExitImmunity'
-                ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-400'
-                : 'border-rose-500/30 bg-rose-500/10 text-rose-400'
+                ? 'border-task-active/30 bg-task-active/10 text-task-active'
+                : 'border-task-failed/30 bg-task-failed/10 text-task-failed'
             }`}
           >
             Gate: {gateVerdict}
@@ -59,7 +59,7 @@ export const OrderTicketForm: React.FC<OrderTicketFormProps> = ({
             type="text"
             value={ticketSymbol}
             onChange={(e) => onSymbolChange(e.target.value.toUpperCase())}
-            className="w-full px-2.5 py-1.5 rounded bg-[var(--color-surface-2)] border border-[var(--color-border-subtle)] text-xs font-mono font-medium text-[var(--color-fg)] focus:outline-none focus:border-emerald-500"
+            className="w-full px-2.5 py-1.5 rounded bg-[var(--color-surface-2)] border border-[var(--color-border-subtle)] text-xs font-mono font-medium text-[var(--color-fg)] focus:outline-none focus:border-task-active"
           />
         </div>
         <div>
@@ -67,7 +67,7 @@ export const OrderTicketForm: React.FC<OrderTicketFormProps> = ({
           <select
             value={ticketDirection}
             onChange={(e) => onDirectionChange(e.target.value as any)}
-            className="w-full px-2.5 py-1.5 rounded bg-[var(--color-surface-2)] border border-[var(--color-border-subtle)] text-xs font-medium text-[var(--color-fg)] focus:outline-none focus:border-emerald-500"
+            className="w-full px-2.5 py-1.5 rounded bg-[var(--color-surface-2)] border border-[var(--color-border-subtle)] text-xs font-medium text-[var(--color-fg)] focus:outline-none focus:border-task-active"
           >
             <option value="buy">Buy (Long)</option>
             <option value="sell">Sell (Close Long)</option>
@@ -81,7 +81,7 @@ export const OrderTicketForm: React.FC<OrderTicketFormProps> = ({
             type="number"
             value={ticketQty}
             onChange={(e) => onQtyChange(Number(e.target.value))}
-            className="w-full px-2.5 py-1.5 rounded bg-[var(--color-surface-2)] border border-[var(--color-border-subtle)] text-xs font-mono font-medium text-[var(--color-fg)] focus:outline-none focus:border-emerald-500"
+            className="w-full px-2.5 py-1.5 rounded bg-[var(--color-surface-2)] border border-[var(--color-border-subtle)] text-xs font-mono font-medium text-[var(--color-fg)] focus:outline-none focus:border-task-active"
           />
         </div>
         <div>
@@ -91,7 +91,7 @@ export const OrderTicketForm: React.FC<OrderTicketFormProps> = ({
             step="0.01"
             value={ticketPrice}
             onChange={(e) => onPriceChange(Number(e.target.value))}
-            className="w-full px-2.5 py-1.5 rounded bg-[var(--color-surface-2)] border border-[var(--color-border-subtle)] text-xs font-mono font-medium text-[var(--color-fg)] focus:outline-none focus:border-emerald-500"
+            className="w-full px-2.5 py-1.5 rounded bg-[var(--color-surface-2)] border border-[var(--color-border-subtle)] text-xs font-mono font-medium text-[var(--color-fg)] focus:outline-none focus:border-task-active"
           />
         </div>
       </div>
@@ -112,7 +112,7 @@ export const OrderTicketForm: React.FC<OrderTicketFormProps> = ({
             type="button"
             disabled={loading}
             onClick={onDraftOrder}
-            className="px-3 py-1.5 rounded-md bg-emerald-500 hover:bg-emerald-600 text-white text-xs font-semibold shadow-xs"
+            className="px-3 py-1.5 rounded-md bg-task-active hover:opacity-90 text-on-accent text-xs font-semibold shadow-xs"
           >
             Draft Order Ticket
           </button>

@@ -27,12 +27,12 @@ export const WorkQueueCard: React.FC<WorkQueueCardProps> = ({
       onClick={onSelect}
       className={`block w-full rounded-lg border p-3 text-left transition ${
         isSelected
-          ? 'border-sky-500 bg-[#16181d]'
-          : 'border-white/8 bg-[#141518] hover:bg-[#18191d]'
+          ? 'border-task-done bg-surface-2'
+          : 'border-border-subtle bg-surface-1 hover:bg-surface-2'
       }`}
     >
       <div className="flex items-center justify-between gap-2">
-        <span className="truncate text-xs font-semibold text-white">{item.title}</span>
+        <span className="truncate text-xs font-semibold text-fg-editor">{item.title}</span>
         <span
           className={`rounded px-1.5 py-0.5 font-mono text-[9px] uppercase font-medium border ${strategy.badgeClass}`}
         >
@@ -40,14 +40,14 @@ export const WorkQueueCard: React.FC<WorkQueueCardProps> = ({
         </span>
       </div>
 
-      <div className="mt-1 flex items-center gap-2 font-mono text-[10px] text-white/60">
+      <div className="mt-1 flex items-center gap-2 font-mono text-[10px] text-fg-muted">
         <span
           className={`font-semibold uppercase ${
-            item.status === 'running'
-              ? 'text-amber-400'
-              : item.status === 'success' || item.status === 'completed'
-              ? 'text-emerald-400'
-              : 'text-rose-400'
+            item.status === 'running' || item.status === 'active' || item.status === 'pending' || item.status === 'queued'
+              ? 'text-task-blocked'
+              : item.status === 'success' || item.status === 'completed' || item.status === 'succeeded'
+              ? 'text-task-active'
+              : 'text-task-failed'
           }`}
         >
           {item.status}
@@ -63,11 +63,11 @@ export const WorkQueueCard: React.FC<WorkQueueCardProps> = ({
       </div>
 
       {/* 3-Tier Chip & Run ID */}
-      <div className="mt-1.5 flex items-center justify-between font-mono text-[10px] text-white/40">
+      <div className="mt-1.5 flex items-center justify-between font-mono text-[10px] text-fg-subtle">
         <span className="truncate">
           {item.project || currentProject} / {workspaceName || 'default'}
         </span>
-        <span className="shrink-0 font-mono text-[9px] text-white/30">{item.run_id.slice(0, 8)}</span>
+        <span className="shrink-0 font-mono text-[9px] text-fg-subtle">{item.run_id.slice(0, 8)}</span>
       </div>
 
       {/* Anomaly Watchdog Pills */}
@@ -78,8 +78,8 @@ export const WorkQueueCard: React.FC<WorkQueueCardProps> = ({
               key={f.id}
               className={`rounded px-1.5 py-0.5 font-mono text-[9px] uppercase font-semibold ${
                 f.severity === 'critical'
-                  ? 'bg-rose-500/20 text-rose-300 border border-rose-500/30'
-                  : 'bg-amber-500/20 text-amber-300 border border-amber-500/30'
+                  ? 'bg-task-failed/20 text-task-failed border border-task-failed/30'
+                  : 'bg-task-blocked/20 text-task-blocked border border-task-blocked/30'
               }`}
             >
               {f.kind.replace('_', ' ')}

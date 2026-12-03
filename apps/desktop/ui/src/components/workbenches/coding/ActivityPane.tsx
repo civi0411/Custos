@@ -4,6 +4,7 @@ import { daemonClient } from '@/api/daemon_client';
 import type { LiveRunSnapshot } from '@/types/domain';
 import type { OrcaTabId } from '@/components/workbenches/OrcaTabbedContainer';
 import { RunWaterfallInspector } from '../shared/run-inspector/RunWaterfallInspector';
+import { contextMenuService } from '@/components/common/context-menu/ContextMenuService';
 
 type SessionRun = { run_id: string; model?: string; status: string; journal_occurred_at?: string };
 
@@ -97,23 +98,23 @@ export const ActivityPane: React.FC<ActivityPaneProps> = ({ sessionId, initialRu
       <div className="flex min-w-0 items-center gap-2">
         <Activity className="h-4 w-4 shrink-0 text-[var(--color-fg-muted)]" />
         <span className="text-xs font-semibold">Run activity</span>
-        {selectedRun && <span className={`truncate text-[10px] ${isActive ? 'text-white/80 font-medium' : 'text-[var(--color-fg-subtle)]'}`}>{snapshot?.status ?? selectedRun.status}</span>}
+        {selectedRun && <span className={`truncate text-[10px] ${isActive ? 'text-fg-editor font-medium' : 'text-[var(--color-fg-subtle)]'}`}>{snapshot?.status ?? selectedRun.status}</span>}
       </div>
 
       <div className="flex items-center gap-2">
         {selectedRunId && (
-          <div className="flex items-center gap-0.5 rounded border border-white/10 bg-white/[0.04] p-0.5 text-[11px]">
+          <div className="flex items-center gap-0.5 rounded border border-border-subtle bg-surface-2 p-0.5 text-[11px]">
             <button
               type="button"
               onClick={() => setViewMode('waterfall')}
-              className={`rounded px-2 py-0.5 font-medium transition ${viewMode === 'waterfall' ? 'bg-white/15 text-white' : 'text-white/50 hover:text-white'}`}
+              className={`rounded px-2 py-0.5 font-medium transition ${viewMode === 'waterfall' ? 'bg-surface-2 text-fg-editor' : 'text-fg-muted hover:text-fg-editor'}`}
             >
               Waterfall & Watchdogs
             </button>
             <button
               type="button"
               onClick={() => setViewMode('events')}
-              className={`rounded px-2 py-0.5 font-medium transition ${viewMode === 'events' ? 'bg-white/15 text-white' : 'text-white/50 hover:text-white'}`}
+              className={`rounded px-2 py-0.5 font-medium transition ${viewMode === 'events' ? 'bg-surface-2 text-fg-editor' : 'text-fg-muted hover:text-fg-editor'}`}
             >
               Raw Stream
             </button>
@@ -121,16 +122,35 @@ export const ActivityPane: React.FC<ActivityPaneProps> = ({ sessionId, initialRu
         )}
 
         <button type="button" onClick={() => void refresh()} disabled={loading} aria-label="Refresh run activity" title="Refresh run activity" className="rounded border border-[var(--color-border-subtle)] p-1.5 text-[var(--color-fg-muted)] hover:bg-[var(--color-surface-2)] disabled:opacity-50"><RefreshCw className={`h-3 w-3 ${loading ? 'animate-spin' : ''}`} /></button>
-        {isActive && canCancel && <button type="button" onClick={() => void stop()} disabled={stopping || cancelRequested} className="flex items-center gap-1 rounded bg-white/10 hover:bg-white/15 px-2.5 py-1 text-[11px] font-medium text-white border border-white/20 disabled:opacity-50"><Square className="h-3 w-3 fill-current" />{stopping ? 'Requesting…' : cancelRequested ? 'Cancel requested' : 'Cancel run'}</button>}
+        {isActive && canCancel && <button type="button" onClick={() => void stop()} disabled={stopping || cancelRequested} className="flex items-center gap-1 rounded bg-surface-2 hover:bg-surface-2 px-2.5 py-1 text-[11px] font-medium text-fg-editor border border-border-subtle disabled:opacity-50"><Square className="h-3 w-3 fill-current" />{stopping ? 'Requesting…' : cancelRequested ? 'Cancel requested' : 'Cancel run'}</button>}
       </div>
     </header>
 
-    {snapshot?.reconnecting && <p role="status" className="border-b border-border-muted px-4 py-1.5 text-xs text-white/70">Reconnecting…</p>}
-    {error && <p role="alert" className="border-b border-rose-500/20 px-4 py-2 text-xs text-rose-400">Could not load live activity: {error}</p>}
+    {snapshot?.reconnecting && <p role="status" className="border-b border-border-muted px-4 py-1.5 text-xs text-fg-muted">Reconnecting…</p>}
+    {error && <p role="alert" className="border-b border-task-failed/20 px-4 py-2 text-xs text-task-failed">Could not load live activity: {error}</p>}
     <div className="wb-split flex min-h-0 flex-1">
       <nav aria-label="Session runs" className="wb-master w-64 shrink-0 space-y-1 overflow-y-auto border-r border-[var(--color-border-subtle)] p-2">
         {runs.length === 0 && !loading && !error && <p className="p-3 text-xs text-[var(--color-fg-subtle)]">{sessionId ? 'No runs recorded for this session.' : 'Select a session.'}</p>}
-        {runs.map((run) => <button key={run.run_id} type="button" onClick={() => setSelectedRunId(run.run_id)} aria-current={selectedRunId === run.run_id ? 'true' : undefined} className={`w-full rounded-lg border p-2.5 text-left ${selectedRunId === run.run_id ? 'border-[var(--color-border-focus)] bg-[var(--color-surface-2)]' : 'border-[var(--color-border-subtle)] bg-[var(--color-surface-1)] hover:bg-[var(--color-surface-2)]'}`}>
+        {runs.map((run) => <button key={run.run_id} type="button" onClick={() => setSelectedRunId(run.run_id)} aria-current={selectedRunId === run.run_id ? 'true' : undefined} onContextMenu={event => {
+          event.preventDefault(); event.stopPropagation();
+          contextMenuService.open(event.clientX, event.clientY, [
+            { id: 'inspect-run', label: 'Inspect Run', execute: () => setSelectedRunId(run.run_id) },
+            { id: 'copy-run-id', label: 'Copy Run ID', separatorBefore: true, execute: async () => {
+              if (!navigator.clipboard?.writeText) throw new Error('Clipboard access is unavailable');
+              await navigator.clipboard.writeText(run.run_id);
+            } },
+          ], run, event.currentTarget);
+        }} onKeyDown={event => {
+          if (event.key !== 'ContextMenu' && !(event.shiftKey && event.key === 'F10')) return;
+          event.preventDefault(); const rect = event.currentTarget.getBoundingClientRect();
+          contextMenuService.open(rect.left, rect.bottom, [
+            { id: 'inspect-run', label: 'Inspect Run', execute: () => setSelectedRunId(run.run_id) },
+            { id: 'copy-run-id', label: 'Copy Run ID', separatorBefore: true, execute: async () => {
+              if (!navigator.clipboard?.writeText) throw new Error('Clipboard access is unavailable');
+              await navigator.clipboard.writeText(run.run_id);
+            } },
+          ], run, event.currentTarget);
+        }} className={`w-full rounded-lg border p-2.5 text-left ${selectedRunId === run.run_id ? 'border-[var(--color-border-focus)] bg-[var(--color-surface-2)]' : 'border-[var(--color-border-subtle)] bg-[var(--color-surface-1)] hover:bg-[var(--color-surface-2)]'}`}>
           <span className="block truncate font-mono text-[10px]">{run.run_id}</span><span className="mt-1 block truncate text-[10px] text-[var(--color-fg-muted)]">{run.model || 'Runtime not reported'} · {run.status}</span>
         </button>)}
       </nav>

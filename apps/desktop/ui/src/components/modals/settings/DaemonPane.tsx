@@ -17,7 +17,7 @@ export const DaemonPane: React.FC = () => {
     <div><h2 className="text-sm font-semibold text-fg-editor">Local daemon</h2><p className="mt-1 text-xs text-fg-muted">Live health of the daemon used by this desktop.</p></div>
     <div className="flex items-center justify-between gap-4 rounded-lg border border-border-default bg-surface-1 p-4">
       <div><div className="text-xs font-medium text-fg-editor">Connection</div>
-        <div role="status" className={`mt-1 text-xs ${online === true ? 'text-emerald-500' : online === false ? 'text-rose-500' : 'text-fg-muted'}`}>
+        <div role="status" className={`mt-1 text-xs ${online === true ? 'text-task-active' : online === false ? 'text-task-failed' : 'text-fg-muted'}`}>
           {online === null ? 'Checking…' : online ? 'Connected' : 'Unavailable'}
         </div>
       </div>

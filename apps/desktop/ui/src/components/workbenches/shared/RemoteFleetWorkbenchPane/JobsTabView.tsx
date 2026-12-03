@@ -20,14 +20,14 @@ export const JobsTabView: React.FC<JobsTabViewProps> = ({
       <div className="flex items-center justify-between p-3.5 border-b border-[var(--color-border-muted)] bg-[var(--color-surface-1)]">
         <div className="flex items-center gap-2">
           <span className="font-semibold text-[var(--color-editor-fg)] text-xs">Automation Jobs</span>
-          <span className="text-[10px] font-mono px-1.5 py-0.5 bg-white/5 border border-white/10 rounded text-white/60">
+          <span className="text-[10px] font-mono px-1.5 py-0.5 bg-surface-2/60 border border-border-subtle rounded text-fg-muted">
             {jobs.length}
           </span>
         </div>
         <button
           disabled={!canCreate}
           onClick={onOpenCreateModal}
-          className="flex items-center gap-1.5 px-2.5 py-1 bg-white text-black hover:bg-white/90 disabled:opacity-40 disabled:cursor-not-allowed rounded-md text-xs font-semibold transition shadow-sm"
+          className="flex items-center gap-1.5 px-2.5 py-1 bg-workbench-accent text-on-accent hover:bg-task-active disabled:opacity-40 disabled:cursor-not-allowed rounded-md text-xs font-semibold transition shadow-sm"
         >
           <Plus size={12} className="stroke-[2.5]" />
           <span>Create Job</span>
@@ -37,12 +37,12 @@ export const JobsTabView: React.FC<JobsTabViewProps> = ({
       <div className="flex-1 overflow-y-auto p-4 space-y-3">
         {jobs.length === 0 ? (
           <div className="text-center p-12 text-[var(--color-fg-muted)] space-y-3">
-            <Layers size={28} className="text-white/20 mx-auto" />
-            <p className="text-white/80 text-xs font-medium">No automation jobs</p>
+            <Layers size={28} className="text-fg-subtle mx-auto" />
+            <p className="text-fg-editor text-xs font-medium">No automation jobs</p>
             <button
               disabled={!canCreate}
               onClick={onOpenCreateModal}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-white text-black hover:bg-white/90 disabled:opacity-40 rounded-md text-xs font-semibold transition shadow-sm"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-workbench-accent text-on-accent hover:bg-task-active disabled:opacity-40 rounded-md text-xs font-semibold transition shadow-sm"
             >
               <Plus size={12} className="stroke-[2.5]" />
               <span>Create Job</span>
@@ -63,8 +63,8 @@ export const JobsTabView: React.FC<JobsTabViewProps> = ({
                       <span
                         className={`px-1.5 py-0.5 rounded text-[10px] font-mono border ${
                           isCompleted
-                            ? 'bg-white/10 text-white border-white/20'
-                            : 'bg-white/5 text-white/70 border-white/10'
+                            ? 'bg-surface-2 text-fg-editor border-border-subtle'
+                            : 'bg-surface-2/60 text-fg-muted border-border-subtle'
                         }`}
                       >
                         {job.status}
@@ -77,7 +77,7 @@ export const JobsTabView: React.FC<JobsTabViewProps> = ({
 
                   <button
                     onClick={() => onRunJob(job.id)}
-                    className="flex items-center gap-1.5 px-2.5 py-1 bg-white/10 hover:bg-white/20 text-white border border-white/20 rounded-md text-xs font-medium transition shadow-xs"
+                    className="flex items-center gap-1.5 px-2.5 py-1 bg-surface-2 hover:bg-surface-2 text-fg-editor border border-border-subtle rounded-md text-xs font-medium transition shadow-xs"
                   >
                     <Play size={11} className="fill-white" />
                     <span>Run</span>

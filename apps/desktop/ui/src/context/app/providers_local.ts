@@ -29,7 +29,7 @@ export function useLocalAccountsPoll(
             updates = {
               status: 'active',
               statusLabel: 'Connected',
-              badgeColor: '#10b981',
+              badgeColor: 'var(--color-state-success)',
               catalogSource: 'live',
               catalogError: undefined,
               catalogFetchedAt: Date.now(),
@@ -48,7 +48,7 @@ export function useLocalAccountsPoll(
             updates = {
               status: 'offline',
               statusLabel: 'Ollama offline',
-              badgeColor: '#6b7280',
+              badgeColor: 'var(--color-fg-muted)',
               catalogSource: account.catalogModels?.length ? 'cached' : 'unavailable',
               catalogError: 'Ollama is unavailable. Start Ollama, then retry. The selected model has not changed.',
             };

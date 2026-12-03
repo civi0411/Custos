@@ -16,8 +16,8 @@ export const WORKBENCH_SUPERVISION_STRATEGIES: Record<string, WorkbenchSupervisi
   coding: {
     id: 'coding',
     name: 'Coding',
-    accentClass: 'text-sky-400 border-sky-500/40 bg-sky-500/10',
-    badgeClass: 'bg-sky-500/15 text-sky-300 border border-sky-500/30',
+    accentClass: 'text-task-done border-task-done/40 bg-task-done/10',
+    badgeClass: 'bg-task-done/15 text-task-done border border-task-done/30',
     description: 'Software engineering: fast loop detection & compiler stall tolerance',
     expectedRootAgent: 'coding-agent',
     remedyHints: {
@@ -31,8 +31,8 @@ export const WORKBENCH_SUPERVISION_STRATEGIES: Record<string, WorkbenchSupervisi
   research: {
     id: 'research',
     name: 'Research',
-    accentClass: 'text-violet-400 border-violet-500/40 bg-violet-500/10',
-    badgeClass: 'bg-violet-500/15 text-violet-300 border border-violet-500/30',
+    accentClass: 'text-research border-research/40 bg-research/10',
+    badgeClass: 'bg-research/15 text-research border border-research/30',
     description: 'Scientific research: allows extended notebook executions and literature sweeps',
     expectedRootAgent: 'research-agent',
     remedyHints: {
@@ -46,8 +46,8 @@ export const WORKBENCH_SUPERVISION_STRATEGIES: Record<string, WorkbenchSupervisi
   assistant: {
     id: 'assistant',
     name: 'Copilot',
-    accentClass: 'text-amber-400 border-amber-500/40 bg-amber-500/10',
-    badgeClass: 'bg-amber-500/15 text-amber-300 border border-amber-500/30',
+    accentClass: 'text-task-blocked border-task-blocked/40 bg-task-blocked/10',
+    badgeClass: 'bg-task-blocked/15 text-task-blocked border border-task-blocked/30',
     description: 'Copilot / Assistant: suspends stall alarms during human-in-the-loop approvals',
     expectedRootAgent: 'assistant-agent',
     remedyHints: {
@@ -55,14 +55,14 @@ export const WORKBENCH_SUPERVISION_STRATEGIES: Record<string, WorkbenchSupervisi
       possible_loop: 'Human clarification needed to break agent conversational loop.',
       repeated_error: 'Check integration tokens and outbound credential access.',
       long_running: 'Run is likely waiting for human review in the Outbox.',
-      no_activity: 'Idle session awaiting user input in the chat pane.',
+      no_activity: 'Session is waiting for user input in the chat pane.',
     },
   },
   quant: {
     id: 'quant',
     name: 'Quant',
-    accentClass: 'text-emerald-400 border-emerald-500/40 bg-emerald-500/10',
-    badgeClass: 'bg-emerald-500/15 text-emerald-300 border border-emerald-500/30',
+    accentClass: 'text-task-active border-task-active/40 bg-task-active/10',
+    badgeClass: 'bg-task-active/15 text-task-active border border-task-active/30',
     description: 'Quantitative finance: long backtest tolerance with strict repeated-error alerting',
     expectedRootAgent: 'quant-agent',
     remedyHints: {
@@ -81,8 +81,8 @@ export function resolveWorkbenchStrategy(id?: string | null): WorkbenchSupervisi
     WORKBENCH_SUPERVISION_STRATEGIES[norm] || {
       id: norm,
       name: norm.toUpperCase(),
-      accentClass: 'text-white/70 border-white/20 bg-white/5',
-      badgeClass: 'bg-white/10 text-white/80 border border-white/20',
+      accentClass: 'text-fg-muted border-border-emphasis bg-surface-2',
+      badgeClass: 'bg-surface-3 text-fg-muted border border-border-emphasis',
       description: 'Default execution supervision profile',
       expectedRootAgent: 'agent',
       remedyHints: {},

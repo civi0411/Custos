@@ -23,9 +23,11 @@ export default defineConfig(() => ({
           groups: [
             { name: 'settings', test: /\/src\/(?:features\/ai-setup|components\/modals)\//, maxSize: 250_000 },
             { name: 'syntax', test: /node_modules\/(?:highlight\.js|prism-react-renderer)\//, maxSize: 300_000 },
-            { name: 'math', test: /node_modules\/(?:katex|rehype-katex|remark-math)\//, maxSize: 300_000 },
+            // Keep the renderer's parser plugins with the app entry. Splitting
+            // remark-math/rehype-katex away from micromark creates a broken
+            // cross-chunk tokenizer in the macOS WebKit production runtime.
+            { name: 'katex', test: /node_modules\/katex\//, maxSize: 300_000 },
             { name: 'react', test: /node_modules\/(?:react|react-dom|scheduler)\//, maxSize: 300_000 },
-            { name: 'vendor', test: /node_modules\//, priority: -1, maxSize: 300_000 },
           ],
         },
       },

@@ -1,8 +1,9 @@
 import React from 'react';
 import { Columns2, X, Plus, MessageSquare, Maximize2, Minimize2, MoreHorizontal } from 'lucide-react';
 import { canvasGroups, canvasReducer, createCanvas, reconcileCanvas, restoreCanvas, type CanvasAction, type CanvasNode, type CanvasState, type CanvasGroup } from '@/types/canvas';
-import { useScreenContext } from '@/context/ScreenContext';
 import { ActionIcon } from '@/components/common';
+import { contextMenuService } from '@/components/common/context-menu/ContextMenuService';
+import { preventMiddleButtonDefault } from '@/components/common/context-menu/types';
 import { WorkbenchEmptyState } from '@/components/common/WorkbenchPane';
 import { ResourceContent, type OrcaTabbedContainerProps } from './ResourceContent';
 import { DEFAULT_RESOURCES, findScopedResourceTab, getTabIcon, getTabType, useResourceCatalog, urlFor, type OrcaTab, type OrcaTabId } from './workbenchResources';
@@ -11,33 +12,28 @@ export { ResourceContent } from './ResourceContent';
 
 export const OrcaTabbedContainer = React.memo(function OrcaTabbedContainer(props: OrcaTabbedContainerProps) {
   const { resourceTabs } = props;
-  const {
-    activeScreen,
-    updateActiveScreenLayout,
-    registerCanvasActions,
-  } = useScreenContext();
   const catalog = useResourceCatalog();
   const scope = resourceTabs.scopeKey || 'default';
   const storageKey = `custos.canvas.v1:${scope}`;
   const tabIds = resourceTabs.tabs.map(tab => tab.id);
   const tabSignature = JSON.stringify(tabIds);
+  React.useEffect(() => {
+    contextMenuService.closeAll();
+  }, [scope, tabSignature]);
   const loadFallback = React.useCallback(() => {
     try { return restoreCanvas(JSON.parse(localStorage.getItem(storageKey) || 'null'), tabIds, resourceTabs.activeTabId); }
     catch { return createCanvas(tabIds, resourceTabs.activeTabId); }
   }, [storageKey, tabSignature, resourceTabs.activeTabId]);
   const [layouts, setLayouts] = React.useState<Record<string, CanvasState>>({});
-  const activeCanvas = activeScreen?.canvasState || layouts[scope] || loadFallback();
+  const activeCanvas = layouts[scope] || loadFallback();
   const state = reconcileCanvas(activeCanvas, tabIds, resourceTabs.activeTabId);
   const stateRef = React.useRef(state);
   stateRef.current = state;
   const dispatch = React.useCallback((action: CanvasAction) => {
     const next = canvasReducer(stateRef.current, action);
-    if (activeScreen) {
-      updateActiveScreenLayout(next);
-    } else {
-      setLayouts(previous => ({ ...previous, [scope]: next }));
-    }
-  }, [activeScreen, updateActiveScreenLayout, scope]);
+    setLayouts(previous => ({ ...previous, [scope]: next }));
+    try { localStorage.setItem(storageKey, JSON.stringify(next)); } catch {}
+  }, [scope, storageKey]);
   const resize = React.useRef<{ id: string; axis: 'horizontal' | 'vertical'; rect: DOMRect } | null>(null);
   const [dragTarget, setDragTarget] = React.useState<string | null>(null);
   const rootRef = React.useRef<HTMLDivElement>(null);
@@ -105,7 +101,27 @@ export const OrcaTabbedContainer = React.memo(function OrcaTabbedContainer(props
   }
   const position = (rect: Rect) => ({ left: `${rect.x}%`, top: `${rect.y}%`, width: `${rect.w}%`, height: `${rect.h}%` });
   const isEngineeringMode = props.mode === 'code' || props.mode === 'engineering';
+  const emptyCanvas = props.mode === 'research'
+    ? {
+        title: 'Research workspace',
+        description: 'Open Sources, Notebook, Findings or Artifacts with + above. Start a conversation when you need an agent to help examine the study.',
+      }
+    : props.mode === 'quant'
+      ? {
+          title: 'Quant workspace',
+          description: 'Open Alpha Studio, Tearsheet, Risk Audit or Execution with + above. Keep strategy research and its evidence in the main canvas.',
+        }
+      : isEngineeringMode
+        ? {
+            title: 'Coding workspace',
+            description: 'Open Files or Terminal with + above, or start a conversation to direct work in the selected worktree.',
+          }
+        : {
+            title: 'Copilot workspace',
+            description: 'Start a conversation or open Tasks, Drafts, Notes or Outbox with + above.',
+          };
   const deskKinds: OrcaTabId[] = props.mode === 'research' ? ['lab', 'literature', 'findings', 'artifacts']
+    : props.mode === 'quant' ? ['alpha', 'tearsheet', 'risk_audit']
     : isEngineeringMode ? ['terminal', 'files'] : ['tasks', 'drafts'];
   const deskUnavailable = deskKinds.map(kind => catalog.resources.find(resource => resource.id === kind)).find(resource => !resource || resource.status === 'unavailable');
   const deskCapabilitiesReady = deskKinds.every(kind => catalog.resources.some(resource => resource.id === kind && resource.status !== 'unavailable'));
@@ -123,14 +139,11 @@ export const OrcaTabbedContainer = React.memo(function OrcaTabbedContainer(props
     });
     resourceTabs.setTabs(nextTabs);
     const arranged = canvasReducer(
-      reconcileCanvas(activeScreen?.canvasState || layouts[scope] || loadFallback(), nextTabs.map(tab => tab.id)),
+      reconcileCanvas(layouts[scope] || loadFallback(), nextTabs.map(tab => tab.id)),
       { type: 'arrange', tabIds: selected, layout: 'review' }
     );
-    if (activeScreen) {
-      updateActiveScreenLayout(arranged);
-    } else {
-      setLayouts(previous => ({ ...previous, [scope]: arranged }));
-    }
+    setLayouts(previous => ({ ...previous, [scope]: arranged }));
+    try { localStorage.setItem(storageKey, JSON.stringify(arranged)); } catch {}
     resourceTabs.setActiveTabId(selected[0]);
   };
   const close = (tabId: string) => {
@@ -193,27 +206,6 @@ export const OrcaTabbedContainer = React.memo(function OrcaTabbedContainer(props
     return () => root?.removeEventListener('keydown', onKey);
   }, [dispatch, resourceTabs.setActiveTabId, props.onOpenResourcePicker]);
 
-  // Expose focused pane operations to AppTopBar ScreenSwitcherBar
-  React.useEffect(() => {
-    registerCanvasActions({
-      splitRight: () => {
-        const focusedGroup = groups.find((g) => g.id === state.focusedGroupId) || groups[0];
-        if (focusedGroup) split(focusedGroup, 'horizontal');
-      },
-      splitDown: () => {
-        const focusedGroup = groups.find((g) => g.id === state.focusedGroupId) || groups[0];
-        if (focusedGroup) split(focusedGroup, 'vertical');
-      },
-      toggleZoom: () => {
-        if (state.focusedGroupId) {
-          dispatch({ type: 'zoom', groupId: state.focusedGroupId });
-        }
-      },
-      isZoomed: Boolean(state.zoomedGroupId),
-    });
-    return () => registerCanvasActions(null);
-  }, [registerCanvasActions, dispatch, scope, tabSignature, JSON.stringify(state.root), state.focusedGroupId, state.zoomedGroupId]);
-
   return (
     <div className="h-full min-h-0 flex flex-col bg-canvas">
       <div ref={rootRef} className="workspace-canvas flex-1 min-h-0 relative overflow-hidden bg-canvas" aria-label="Resource workspace">
@@ -234,7 +226,20 @@ export const OrcaTabbedContainer = React.memo(function OrcaTabbedContainer(props
               resourceTabs.setActiveTabId(id);
             }}>
             <header className="canvas-tabbar flex shrink-0 items-center gap-1 px-1">
-              <div role="tablist" aria-label="Resources" className="flex flex-1 min-w-0 items-center overflow-x-auto no-scrollbar py-0.5">
+              <div
+                role="tablist"
+                aria-label="Resources"
+                className="flex flex-1 min-w-0 items-center overflow-x-auto no-scrollbar py-0.5"
+                onDoubleClick={(e) => {
+                  if (e.target !== e.currentTarget) return;
+                  focus(group);
+                  const rect = e.currentTarget.getBoundingClientRect();
+                  props.onOpenResourcePicker?.('primary', {
+                    top: rect.bottom + 4,
+                    left: Math.max(12, Math.min(e.clientX, window.innerWidth - 316)),
+                  });
+                }}
+              >
                 {group.tabIds.map(id => {
                   const tab = resourceTabs.tabs.find(item => item.id === id);
                   if (!tab) return null;
@@ -248,6 +253,60 @@ export const OrcaTabbedContainer = React.memo(function OrcaTabbedContainer(props
                   const fullTabTitle = wsBadge ? `[${wsBadge}] ${tabTitle}` : tabTitle;
                   const isActive = group.activeTabId === id;
                   return <div key={id} className={`canvas-tab group flex items-center shrink-0 ${isActive ? 'is-active' : ''}`} draggable
+                    onMouseDown={preventMiddleButtonDefault}
+                    onMouseUp={preventMiddleButtonDefault}
+                    onAuxClick={event => {
+                      if (event.button === 1) {
+                        event.preventDefault();
+                        event.stopPropagation();
+                        close(id);
+                      }
+                    }}
+                    onDoubleClick={event => {
+                      event.stopPropagation();
+                      dispatch({ type: 'zoom', groupId: group.id });
+                    }}
+                    onContextMenu={event => {
+                      event.preventDefault();
+                      event.stopPropagation();
+                      const trigger = event.currentTarget.querySelector<HTMLButtonElement>('[role="tab"]');
+                      contextMenuService.open(event.clientX, event.clientY, [
+                        { id: 'close', label: 'Close Tab', shortcut: '⌘W', execute: () => close(id) },
+                        {
+                          id: 'close-others',
+                          label: 'Close Other Tabs',
+                          isEnabled: () => group.tabIds.length > 1,
+                          execute: () => group.tabIds.filter((tid) => tid !== id).forEach((tid) => close(tid)),
+                        },
+                        {
+                          id: 'split-right',
+                          label: 'Split Right',
+                          separatorBefore: true,
+                          execute: () => split(group, 'horizontal', id),
+                        },
+                        {
+                          id: 'split-down',
+                          label: 'Split Down',
+                          execute: () => split(group, 'vertical', id),
+                        },
+                        {
+                          id: 'copy-id',
+                          label: 'Copy Tab ID',
+                          separatorBefore: true,
+                          execute: async () => {
+                            if (!navigator.clipboard?.writeText) throw new Error('Clipboard access is unavailable');
+                            await navigator.clipboard.writeText(id);
+                          },
+                        },
+                        {
+                          id: 'close-pane',
+                          label: 'Close Split Pane',
+                          isVisible: () => groups.length > 1,
+                          danger: true,
+                          execute: () => dispatch({ type: 'removeGroup', groupId: group.id }),
+                        },
+                      ], tab, trigger);
+                    }}
                     onDragStart={event => { event.dataTransfer.setData('application/custos-tab-id', id); event.dataTransfer.effectAllowed = 'move'; }}
                     onDragEnd={() => setDragTarget(null)}
                     onDragOver={event => { if (event.dataTransfer.types.includes('application/custos-tab-id')) event.preventDefault(); }}
@@ -255,6 +314,16 @@ export const OrcaTabbedContainer = React.memo(function OrcaTabbedContainer(props
                     <button type="button" role="tab" id={`tab-${id}`} aria-selected={isActive} aria-controls={`resource-${id}`} tabIndex={isActive ? 0 : -1}
                       className="flex items-center gap-1.5 px-2.5 h-full min-w-0 select-none text-left" title={fullTabTitle} onClick={() => focus(group, id)}
                       onKeyDown={event => {
+                        if (event.key === 'ContextMenu' || (event.shiftKey && event.key === 'F10')) {
+                          event.preventDefault();
+                          const rect = event.currentTarget.getBoundingClientRect();
+                          event.currentTarget.dispatchEvent(new MouseEvent('contextmenu', {
+                            bubbles: true,
+                            clientX: rect.left,
+                            clientY: rect.bottom,
+                          }));
+                          return;
+                        }
                         if (event.altKey || event.metaKey || event.ctrlKey) return;
                         if (!['ArrowRight', 'ArrowLeft', 'Home', 'End', 'Delete'].includes(event.key)) return;
                         event.preventDefault(); event.stopPropagation();
@@ -271,9 +340,9 @@ export const OrcaTabbedContainer = React.memo(function OrcaTabbedContainer(props
                         focus(group, next); document.getElementById(`tab-${next}`)?.focus();
                       }}>
                       {getTabIcon(getTabType(tab), isActive, tab)}
-                      <span className={`truncate max-w-40 text-[11px] ${isActive ? 'font-semibold text-white' : 'font-normal text-white/60'}`}>{tabTitle}</span>
+                      <span className={`truncate max-w-40 text-[11px] ${isActive ? 'font-semibold text-fg-editor' : 'font-normal text-fg-muted'}`}>{tabTitle}</span>
                       {wsBadge && (
-                        <span className={`font-mono text-[9px] px-1 py-0.2 rounded shrink-0 ${isActive ? 'bg-white/10 text-white/80 border border-white/15' : 'bg-white/5 text-white/40 border border-white/5'}`}>
+                        <span className={`font-mono text-[9px] px-1 py-0.2 rounded shrink-0 ${isActive ? 'bg-surface-2 text-fg-editor border border-border-default' : 'bg-surface-1 text-fg-muted border border-border-subtle'}`}>
                           {wsBadge}
                         </span>
                       )}
@@ -310,17 +379,17 @@ export const OrcaTabbedContainer = React.memo(function OrcaTabbedContainer(props
               </div>
 
               {/* Pane window controls */}
-              <div className="flex items-center gap-0.5 shrink-0 pl-1 border-l border-white/5">
+              <div className="flex items-center gap-0.5 shrink-0 pl-1 border-l border-border-subtle">
                 <ActionIcon
                   icon={Columns2}
-                  tooltip="Chia ô sang phải (⌘\)"
+                  tooltip="Split right (⌘\)"
                   size="xs"
                   onClick={() => split(group, 'horizontal')}
                   ariaLabel="Split group right"
                 />
                 <ActionIcon
                   icon={state.zoomedGroupId ? Minimize2 : Maximize2}
-                  tooltip={state.zoomedGroupId ? "Thu nhỏ về kích thước cũ (⇧⌘⏎)" : "Phóng to khung này (⇧⌘⏎)"}
+                  tooltip={state.zoomedGroupId ? "Restore pane size" : "Maximize this pane"}
                   size="xs"
                   active={Boolean(state.zoomedGroupId)}
                   onClick={() => dispatch({ type: 'zoom', groupId: group.id })}
@@ -329,7 +398,7 @@ export const OrcaTabbedContainer = React.memo(function OrcaTabbedContainer(props
                 {groups.length > 1 && (
                   <ActionIcon
                     icon={X}
-                    tooltip="Đóng ô chia này (Close pane)"
+                    tooltip="Close pane"
                     size="xs"
                     onClick={() => dispatch({ type: 'removeGroup', groupId: group.id })}
                     ariaLabel="Close pane"
@@ -362,7 +431,7 @@ export const OrcaTabbedContainer = React.memo(function OrcaTabbedContainer(props
                         event.currentTarget.closest('details')?.removeAttribute('open');
                       }}
                     >
-                      Chia ô xuống dưới (Split Down)
+                      Split down
                     </button>
                     {props.onToggleExpand && (
                       <button
@@ -372,13 +441,13 @@ export const OrcaTabbedContainer = React.memo(function OrcaTabbedContainer(props
                           event.currentTarget.closest('details')?.removeAttribute('open');
                         }}
                       >
-                        {props.isExpanded ? 'Hiện hội thoại' : 'Mở rộng không gian'}
+                        {props.isExpanded ? 'Show conversation' : 'Expand workspace'}
                       </button>
                     )}
                     {groups.length > 1 && (
                       <>
                         <div className="h-px bg-border-default my-1" />
-                        {group.activeTabId && groups.filter(item => item.id !== group.id).map(item => (
+                        {group.activeTabId && groups.filter(item => item.id !== group.id).map((item, idx, arr) => (
                           <button
                             key={item.id}
                             type="button"
@@ -388,7 +457,7 @@ export const OrcaTabbedContainer = React.memo(function OrcaTabbedContainer(props
                               event.currentTarget.closest('details')?.removeAttribute('open');
                             }}
                           >
-                            Chuyển tab sang ô bên cạnh
+                            {arr.length > 1 ? `Move tab to pane ${idx + 1}` : 'Move tab to next pane'}
                           </button>
                         ))}
                         <button
@@ -398,17 +467,17 @@ export const OrcaTabbedContainer = React.memo(function OrcaTabbedContainer(props
                             event.currentTarget.closest('details')?.removeAttribute('open');
                           }}
                         >
-                          Gộp tất cả về 1 khung (Merge)
+                          Merge all into one pane
                         </button>
                         <button
                           type="button"
-                          className="text-red-400 hover:text-red-300"
+                          className="text-task-failed hover:text-task-failed"
                           onClick={(event) => {
                             dispatch({ type: 'removeGroup', groupId: group.id });
                             event.currentTarget.closest('details')?.removeAttribute('open');
                           }}
                         >
-                          Đóng ô chia này (Close Pane)
+                          Close pane
                         </button>
                       </>
                     )}
@@ -424,7 +493,7 @@ export const OrcaTabbedContainer = React.memo(function OrcaTabbedContainer(props
                             event.currentTarget.closest('details')?.removeAttribute('open');
                           }}
                         >
-                          Arrange full {props.mode === 'research' ? 'Research' : 'Copilot'} desk
+                          Arrange full {props.mode === 'research' ? 'Research' : props.mode === 'quant' ? 'Quant' : 'Copilot'} desk
                         </button>
                       </>
                     )}
@@ -433,12 +502,9 @@ export const OrcaTabbedContainer = React.memo(function OrcaTabbedContainer(props
               </div>
             </header>
             {!group.activeTabId && <WorkbenchEmptyState
-              title={props.mode === 'research' ? 'Research workspace' : isEngineeringMode ? 'Coding workspace' : 'Copilot workspace'}
-              description="Open a conversation, document or working resource here. You can split this space when you need another view."
-              action={<>
-                {props.onNewConversation && <button type="button" className="canvas-open-button" onClick={props.onNewConversation}><MessageSquare size={13} />New conversation</button>}
-                <button type="button" className="canvas-open-button" onClick={() => { focus(group); props.onOpenResourcePicker?.('primary'); }}><Plus size={13} />Open resource</button>
-              </>}
+              title={emptyCanvas.title}
+              description={emptyCanvas.description}
+              action={props.onNewConversation && <button type="button" className="canvas-open-button" onClick={props.onNewConversation}><MessageSquare size={13} />New conversation</button>}
             />}
             {dragTarget === group.id && <div className="absolute inset-x-1 bottom-1 top-9 z-40 pointer-events-none rounded border-2 border-dashed border-accent bg-accent/10 flex items-center justify-center text-xs text-fg-default">Drop to move · right edge to split · bottom edge to stack</div>}
           </section>
@@ -447,7 +513,7 @@ export const OrcaTabbedContainer = React.memo(function OrcaTabbedContainer(props
           const leaf = leaves.find(({ group }) => group.activeTabId === tab.id);
           return <div key={`${scope}:${tab.id}`} id={`resource-${tab.id}`} role="tabpanel" aria-labelledby={`tab-${tab.id}`}
             className="workbench-resource absolute overflow-hidden" hidden={!leaf}
-            style={leaf ? { left: `${leaf.rect.x}%`, top: `calc(${leaf.rect.y}% + 34px)`, width: `${leaf.rect.w}%`, height: `calc(${leaf.rect.h}% - 34px)` } : { display: 'none' }}
+            style={leaf ? { left: `${leaf.rect.x}%`, top: `calc(${leaf.rect.y}% + 36px)`, width: `${leaf.rect.w}%`, height: `calc(${leaf.rect.h}% - 36px)` } : { display: 'none' }}
             onPointerDown={() => { if (leaf) focus(leaf.group); }}
             onDragOver={event => { if (leaf && event.dataTransfer.types.includes('application/custos-tab-id')) { event.preventDefault(); setDragTarget(leaf.group.id); } }}
             onDrop={event => {
@@ -471,11 +537,13 @@ export const OrcaTabbedContainer = React.memo(function OrcaTabbedContainer(props
         {separators.map(({ node, rect }) => <div key={node.id} role="separator" tabIndex={0} aria-label="Resize resource groups"
           aria-orientation={node.axis === 'horizontal' ? 'vertical' : 'horizontal'} aria-valuenow={Math.round(node.ratio)} aria-valuemin={20} aria-valuemax={80}
           className={`canvas-separator absolute z-30 ${node.axis === 'horizontal' ? 'is-horizontal' : 'is-vertical'}`}
-          style={node.axis === 'horizontal' ? { left: `calc(${rect.x + rect.w * node.ratio / 100}% - 2px)`, top: `${rect.y}%`, width: 5, height: `${rect.h}%` } : { top: `calc(${rect.y + rect.h * node.ratio / 100}% - 2px)`, left: `${rect.x}%`, height: 5, width: `${rect.w}%` }}
+          style={node.axis === 'horizontal' ? { left: `calc(${rect.x + rect.w * node.ratio / 100}% - 3px)`, top: `${rect.y}%`, width: 6, height: `${rect.h}%` } : { top: `calc(${rect.y + rect.h * node.ratio / 100}% - 3px)`, left: `${rect.x}%`, height: 6, width: `${rect.w}%` }}
           onDoubleClick={() => dispatch({ type: 'resize', splitId: node.id, ratio: 50 })}
           onKeyDown={event => { if (!['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home'].includes(event.key)) return; event.preventDefault(); dispatch({ type: 'resize', splitId: node.id, ratio: event.key === 'Home' ? 50 : node.ratio + (['ArrowLeft', 'ArrowUp'].includes(event.key) ? -5 : 5) }); }}
           onPointerDown={event => {
-            event.preventDefault(); const bounds = rootRef.current?.getBoundingClientRect(); if (!bounds) return;
+            event.preventDefault();
+            event.currentTarget.setPointerCapture?.(event.pointerId);
+            const bounds = rootRef.current?.getBoundingClientRect(); if (!bounds) return;
             resize.current = { id: node.id, axis: node.axis, rect: new DOMRect(bounds.left + bounds.width * rect.x / 100, bounds.top + bounds.height * rect.y / 100, bounds.width * rect.w / 100, bounds.height * rect.h / 100) };
             document.body.classList.add('canvas-resizing');
           }} />)}

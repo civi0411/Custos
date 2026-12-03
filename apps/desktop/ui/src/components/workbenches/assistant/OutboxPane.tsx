@@ -1,19 +1,23 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { AlertTriangle, Check, Copy, RefreshCw, Search, Send, ShieldAlert } from 'lucide-react';
+import { AlertTriangle, Check, Copy, RefreshCw, Search, Send, ShieldAlert, X } from 'lucide-react';
 import { daemonClient } from '@/api/daemon_client';
 import { SecuritySurface } from '@/components/common/SecuritySurface';
 import { WorkbenchPane, WorkbenchEmptyState, WorkbenchError } from '@/components/common/WorkbenchPane';
 import type { OutboxActionItem } from '@/types/domain';
+import { contextMenuService } from '@/components/common/context-menu/ContextMenuService';
 
 export interface OutboxPaneProps {
   taskId?: string;
+  initialActionId?: string;
   supportedOperations?: string[];
   onShowToast?: (message: string) => void;
 }
 
 export function outboxActions(status: string, operations: string[]) {
+  const isPending = ['pending', 'pending_approval'].includes(status);
   return {
-    approve: ['pending', 'pending_approval'].includes(status) && (operations.includes('outbox.approve') || operations.includes('approve')),
+    approve: isPending && (operations.includes('outbox.approve') || operations.includes('approve')),
+    reject: isPending && (operations.includes('outbox.reject') || operations.includes('reject')),
     dispatch: status === 'approved' && (operations.includes('outbox.dispatch') || operations.includes('dispatch')),
   };
 }
@@ -25,27 +29,27 @@ function detectProtocol(recipient: string, actionType: string): { label: string;
     return {
       label: 'MCP Tool',
       tag: 'mcp',
-      badgeClass: 'bg-emerald-500/10 text-emerald-400 border border-emerald-500/25',
+      badgeClass: 'bg-task-active/10 text-task-active border border-task-active/25',
     };
   }
   if (target.includes('a2a:') || target.includes('a2a')) {
     return {
       label: 'A2A Task',
       tag: 'a2a',
-      badgeClass: 'bg-sky-500/10 text-sky-400 border border-sky-500/25',
+      badgeClass: 'bg-task-done/10 text-task-done border border-task-done/25',
     };
   }
   if (target.includes('native') || target.includes('cmd') || target.includes('shell') || target.includes('bash')) {
     return {
       label: 'Native Cmd',
       tag: 'native',
-      badgeClass: 'bg-purple-500/10 text-purple-400 border border-purple-500/25',
+      badgeClass: 'bg-research/10 text-research border border-research/25',
     };
   }
   return {
     label: 'Outbox',
     tag: 'dispatch',
-    badgeClass: 'bg-zinc-800 text-zinc-300 border border-white/10',
+    badgeClass: 'bg-surface-2 text-fg-muted border border-border-subtle',
   };
 }
 
@@ -56,37 +60,37 @@ function getStatusBadge(status: string): { label: string; className: string } {
     case 'pending_approval':
       return {
         label: 'Pending Approval',
-        className: 'bg-amber-500/15 text-amber-300 border border-amber-500/30',
+        className: 'bg-task-blocked/15 text-task-blocked border border-task-blocked/30',
       };
     case 'approved':
       return {
         label: 'Approved',
-        className: 'bg-cyan-500/15 text-cyan-300 border border-cyan-500/30',
+        className: 'bg-task-done/15 text-task-done border border-task-done/30',
       };
     case 'dispatching':
       return {
         label: 'Dispatching…',
-        className: 'bg-sky-500/15 text-sky-300 border border-sky-500/30 animate-pulse',
+        className: 'bg-task-done/15 text-task-done border border-task-done/30 animate-pulse',
       };
     case 'receipted':
       return {
         label: 'Receipted',
-        className: 'bg-emerald-500/15 text-emerald-300 border border-emerald-500/30',
+        className: 'bg-task-active/15 text-task-active border border-task-active/30',
       };
     case 'uncertain':
       return {
         label: 'Uncertain Delivery',
-        className: 'bg-orange-500/20 text-orange-300 border border-orange-500/40',
+        className: 'bg-task-blocked/15 text-task-blocked border border-task-blocked/40',
       };
     case 'failed':
       return {
         label: 'Failed',
-        className: 'bg-rose-500/15 text-rose-300 border border-rose-500/30',
+        className: 'bg-task-failed/15 text-task-failed border border-task-failed/30',
       };
     default:
       return {
         label: status.replace(/_/g, ' '),
-        className: 'bg-surface-2 text-fg-muted border border-white/5',
+        className: 'bg-surface-2 text-fg-muted border border-border-subtle',
       };
   }
 }
@@ -132,9 +136,10 @@ function extractHumanText(rawJson?: string | null): string | null {
   return null;
 }
 
-export function OutboxPane({ taskId, supportedOperations = [], onShowToast }: OutboxPaneProps) {
+export function OutboxPane({ taskId, initialActionId, supportedOperations = [], onShowToast }: OutboxPaneProps) {
   const [items, setItems] = useState<OutboxActionItem[]>([]);
-  const [selectedId, setSelectedId] = useState('');
+  const [requestedActionId, setRequestedActionId] = useState(initialActionId || '');
+  const [selectedId, setSelectedId] = useState(initialActionId || '');
   const [query, setQuery] = useState('');
   const [loading, setLoading] = useState(true);
   const [acting, setActing] = useState(false);
@@ -142,6 +147,13 @@ export function OutboxPane({ taskId, supportedOperations = [], onShowToast }: Ou
   const [viewMode, setViewMode] = useState<'extracted' | 'json'>('extracted');
   const epoch = useRef(0);
   const actionPending = useRef(false);
+  const requestedActionIdRef = useRef(initialActionId || '');
+
+  useEffect(() => {
+    requestedActionIdRef.current = initialActionId || '';
+    setRequestedActionId(initialActionId || '');
+    setSelectedId(initialActionId || '');
+  }, [initialActionId]);
 
   const refresh = useCallback(async () => {
     const current = ++epoch.current;
@@ -151,7 +163,7 @@ export function OutboxPane({ taskId, supportedOperations = [], onShowToast }: Ou
       if (current !== epoch.current) return;
       const scoped = taskId ? records.filter(item => item.task_id === taskId) : records;
       setItems(scoped);
-      setSelectedId(previous => scoped.some(item => item.id === previous) ? previous : scoped[0]?.id || '');
+      setSelectedId(previous => requestedActionIdRef.current || (scoped.some(item => item.id === previous) ? previous : scoped[0]?.id || ''));
       setError(null);
     } catch (reason) { if (current === epoch.current) setError(String(reason)); }
     finally { if (current === epoch.current) setLoading(false); }
@@ -160,11 +172,13 @@ export function OutboxPane({ taskId, supportedOperations = [], onShowToast }: Ou
   useEffect(() => { void refresh(); return () => { epoch.current++; }; }, [refresh]);
 
   const active = items.find(item => item.id === selectedId);
+  const requestedActionMissing = Boolean(requestedActionId && !loading && !error && !items.some((item) => item.id === requestedActionId));
+  const selectAction = (id: string) => { requestedActionIdRef.current = ''; setRequestedActionId(''); setSelectedId(id); };
   const filtered = items.filter(item => (item.title + ' ' + item.recipient + ' ' + item.status).toLowerCase().includes(query.toLowerCase()));
   const actions = outboxActions(active?.status || '', supportedOperations);
 
   const protocol = useMemo(() => {
-    if (!active) return { label: 'Outbox', tag: 'dispatch', badgeClass: 'bg-zinc-800 text-zinc-300 border border-white/10' };
+    if (!active) return { label: 'Outbox', tag: 'dispatch', badgeClass: 'bg-surface-2 text-fg-muted border border-border-subtle' };
     return detectProtocol(active.recipient || '', active.action_type || '');
   }, [active]);
 
@@ -176,11 +190,12 @@ export function OutboxPane({ taskId, supportedOperations = [], onShowToast }: Ou
     catch { return rawJson; }
   }, [rawJson, active?.payload_summary]);
 
-  const act = async (kind: 'approve' | 'dispatch') => {
+  const act = async (kind: 'approve' | 'reject' | 'dispatch') => {
     if (!active || actionPending.current || !actions[kind]) return;
     actionPending.current = true; setActing(true);
     try {
       if (kind === 'approve') { await daemonClient.approveOutbox(active.id); onShowToast?.('Approval recorded.'); }
+      else if (kind === 'reject') { await daemonClient.rejectOutbox(active.id); onShowToast?.('Action rejected.'); }
       else { await daemonClient.dispatchOutbox(active.id); onShowToast?.('Dispatch requested. Check the recorded outcome.'); }
       await refresh();
     } catch (reason) { setError(String(reason)); }
@@ -205,12 +220,31 @@ export function OutboxPane({ taskId, supportedOperations = [], onShowToast }: Ou
       <aside className="wb-master min-h-0 flex flex-col border-r border-border-subtle">
         <label className="wb-search"><Search size={13} aria-hidden="true" /><input aria-label="Find an outbox action" placeholder="Find an action…" value={query} onChange={event => setQuery(event.target.value)} /></label>
         <nav aria-label="Outbox actions" className="flex-1 overflow-auto">
-          {loading && !items.length ? <WorkbenchEmptyState title="Loading outbox…" busy /> : !filtered.length ? <WorkbenchEmptyState title={query ? 'No matching actions' : 'No recorded actions'} /> : filtered.map(item => {
+          {loading && !items.length ? <WorkbenchEmptyState title="Loading outbox…" busy /> : error && !items.length ? <WorkbenchEmptyState title="Outbox unavailable" description="The recorded actions could not be loaded. Retry to check the daemon." /> : !filtered.length ? <WorkbenchEmptyState title={query ? 'No matching actions' : 'No recorded actions'} /> : filtered.map(item => {
             const proto = detectProtocol(item.recipient || '', item.action_type || '');
             const statusInfo = getStatusBadge(item.status);
             return (
-              <div className={'wb-source-row ' + (selectedId === item.id ? 'is-selected' : '')} key={item.id}>
-                <button type="button" disabled={acting} aria-current={selectedId === item.id ? 'true' : undefined} onClick={() => setSelectedId(item.id)}>
+              <div className={'wb-source-row ' + (selectedId === item.id ? 'is-selected' : '')} key={item.id} onContextMenu={event => {
+                event.preventDefault(); event.stopPropagation();
+                contextMenuService.open(event.clientX, event.clientY, [
+                  { id: 'inspect-outbox-action', label: 'Inspect Action', execute: () => selectAction(item.id) },
+                  { id: 'copy-outbox-id', label: 'Copy Action ID', separatorBefore: true, execute: async () => {
+                    if (!navigator.clipboard?.writeText) throw new Error('Clipboard access is unavailable');
+                    await navigator.clipboard.writeText(item.id);
+                  } },
+                ], item, event.currentTarget);
+              }}>
+                <button type="button" disabled={acting} aria-current={selectedId === item.id ? 'true' : undefined} onClick={() => selectAction(item.id)} onKeyDown={event => {
+                  if (event.key !== 'ContextMenu' && !(event.shiftKey && event.key === 'F10')) return;
+                  event.preventDefault(); const rect = event.currentTarget.getBoundingClientRect();
+                  contextMenuService.open(rect.left, rect.bottom, [
+                    { id: 'inspect-outbox-action', label: 'Inspect Action', execute: () => selectAction(item.id) },
+                    { id: 'copy-outbox-id', label: 'Copy Action ID', separatorBefore: true, execute: async () => {
+                      if (!navigator.clipboard?.writeText) throw new Error('Clipboard access is unavailable');
+                      await navigator.clipboard.writeText(item.id);
+                    } },
+                  ], item, event.currentTarget);
+                }}>
                   <div className="flex items-center gap-1.5 w-full">
                     <span className={`font-mono text-[9px] px-1 py-0.5 rounded uppercase tracking-wider font-medium ${proto.badgeClass}`}>{proto.label}</span>
                     <span className="truncate flex-1 text-left font-medium">{item.title || item.action_type}</span>
@@ -228,8 +262,8 @@ export function OutboxPane({ taskId, supportedOperations = [], onShowToast }: Ou
         </nav>
       </aside>
       <main className="min-w-0 min-h-0 flex-1 overflow-auto">
-        {active ? <article className="wb-document select-text">
-          {(actions.approve || actions.dispatch) && (
+        {requestedActionMissing ? <WorkbenchEmptyState title="Outbox action unavailable" description="This action is not present in the linked task’s Outbox. Refresh the Outbox or open an available action from the list." /> : active ? <article className="wb-document select-text">
+          {(actions.approve || actions.reject || actions.dispatch) && (
             <div className="mb-3">
               <SecuritySurface
                 title={active.title || active.action_type}
@@ -242,7 +276,7 @@ export function OutboxPane({ taskId, supportedOperations = [], onShowToast }: Ou
                   {actions.approve && (
                     <button
                       type="button"
-                      className="canvas-open-button bg-emerald-600/20 text-emerald-300 border-emerald-500/30 hover:bg-emerald-600/30 hover:border-emerald-500/50"
+                      className="canvas-open-button bg-task-active/20 text-task-active border-task-active/30 hover:bg-task-active/30 hover:border-task-active/50"
                       disabled={acting}
                       onClick={() => void act('approve')}
                     >
@@ -250,10 +284,21 @@ export function OutboxPane({ taskId, supportedOperations = [], onShowToast }: Ou
                       Approve Action
                     </button>
                   )}
+                  {actions.reject && (
+                    <button
+                      type="button"
+                      className="canvas-open-button bg-task-failed/15 text-task-failed border-task-failed/30 hover:bg-task-failed/25 hover:border-task-failed/50"
+                      disabled={acting}
+                      onClick={() => void act('reject')}
+                    >
+                      <X size={12} />
+                      Reject Action
+                    </button>
+                  )}
                   {actions.dispatch && (
                     <button
                       type="button"
-                      className="canvas-open-button bg-sky-600/20 text-sky-300 border-sky-500/30 hover:bg-sky-600/30 hover:border-sky-500/50"
+                      className="canvas-open-button bg-task-done/20 text-task-done border-task-done/30 hover:bg-task-done/30 hover:border-task-done/50"
                       disabled={acting}
                       onClick={() => void act('dispatch')}
                     >
@@ -276,8 +321,8 @@ export function OutboxPane({ taskId, supportedOperations = [], onShowToast }: Ou
           <h1>{active.title || active.action_type}</h1>
 
           {active.status === 'uncertain' && (
-            <div className="flex items-start gap-2 p-3 my-3 rounded border border-amber-500/30 bg-amber-500/10 text-amber-300 text-xs">
-              <ShieldAlert size={16} className="shrink-0 mt-0.5 text-amber-400" />
+            <div className="flex items-start gap-2 p-3 my-3 rounded border border-task-blocked/30 bg-task-blocked/10 text-task-blocked text-xs">
+              <ShieldAlert size={16} className="shrink-0 mt-0.5 text-task-blocked" />
               <div>
                 <strong>Uncertain Delivery:</strong> Delivery has not been confirmed. Reconcile the existing attempt before sending again. Blind re-dispatch is forbidden.
               </div>
@@ -285,8 +330,8 @@ export function OutboxPane({ taskId, supportedOperations = [], onShowToast }: Ou
           )}
 
           {(active.status === 'failed' || active.error_message) && (
-            <div className="flex items-start gap-2 p-3 my-3 rounded border border-rose-500/30 bg-rose-500/10 text-rose-300 text-xs">
-              <AlertTriangle size={16} className="shrink-0 mt-0.5 text-rose-400" />
+            <div className="flex items-start gap-2 p-3 my-3 rounded border border-task-failed/30 bg-task-failed/10 text-task-failed text-xs">
+              <AlertTriangle size={16} className="shrink-0 mt-0.5 text-task-failed" />
               <div>
                 <strong>Execution Failure:</strong> {active.error_message || 'The external target rejected or failed to acknowledge execution.'}
               </div>

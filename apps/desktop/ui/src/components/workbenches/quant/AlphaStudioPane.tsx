@@ -7,9 +7,10 @@ import { VERIFIED_HISTORICAL_BENCHMARK_BARS } from './quantBenchmarkData';
 import type { OrcaTabId } from '../workbenchResources';
 
 interface AlphaStudioPaneProps {
-  sessionId?: string;
+  taskId?: string;
+  scopeKey?: string;
   onShowToast?: (message: string) => void;
-  onOpenTab?: (id: OrcaTabId) => void;
+  onOpenTab?: (id: OrcaTabId, customUrl?: string, customTitle?: string) => void;
 }
 
 interface AlphaCandidate {
@@ -26,19 +27,21 @@ interface AlphaCandidate {
   status: 'discovered' | 'verified' | 'rejected';
 }
 
-export function AlphaStudioPane({ sessionId, onShowToast, onOpenTab }: AlphaStudioPaneProps) {
-  const selection = useQuantSelection();
+export function AlphaStudioPane({ taskId, scopeKey, onShowToast, onOpenTab }: AlphaStudioPaneProps) {
+  const selection = useQuantSelection(scopeKey);
   const [symbol, setSymbol] = useState<string>(selection.symbol || 'SPY');
   const [timeframe, setTimeframe] = useState<string>(selection.timeframe || '1d');
   const [customFormula, setCustomFormula] = useState<string>('');
   const [candidates, setCandidates] = useState<AlphaCandidate[]>([]);
   const [loading, setLoading] = useState<boolean>(true);
+  const [error, setError] = useState<string | null>(null);
   const [runningBacktest, setRunningBacktest] = useState<boolean>(false);
   const [selectedId, setSelectedId] = useState<string>('');
   const activeCandidate = candidates.find((c) => c.id === selectedId) || candidates[0];
 
   const handleDiscover = useCallback(async (targetSym = symbol, targetTf = timeframe) => {
     setLoading(true);
+    setError(null);
     try {
       const formulas = customFormula.trim() ? [customFormula.trim()] : undefined;
       onShowToast?.(`Scanning ${targetSym} (${targetTf}) with Factor DSL & BH-FDR control...`);
@@ -63,13 +66,15 @@ export function AlphaStudioPane({ sessionId, onShowToast, onOpenTab }: AlphaStud
         }));
         setCandidates(mapped);
         setSelectedId(mapped[0].id);
-        quantSelectionStore.update({ symbol: targetSym, timeframe: targetTf });
+        quantSelectionStore.update({ symbol: targetSym, timeframe: targetTf }, false, scopeKey);
         onShowToast?.(`Evaluated ${res.total_evaluated} factors (${res.passed_fdr} passed BH-FDR q<=0.05)`);
       } else {
         setCandidates([]);
       }
     } catch (err) {
-      onShowToast?.(`Discovery notice: ${err instanceof Error ? err.message : String(err)}`);
+      const msg = err instanceof Error ? err.message : String(err);
+      setError(msg);
+      onShowToast?.(`Discovery notice: ${msg}`);
       setCandidates([]);
     } finally {
       setLoading(false);
@@ -100,12 +105,16 @@ export function AlphaStudioPane({ sessionId, onShowToast, onOpenTab }: AlphaStud
 
   const handleRunBacktest = async () => {
     if (!activeCandidate) return;
+    if (!taskId) {
+      onShowToast?.('Select a Task before saving a backtest.');
+      return;
+    }
     setRunningBacktest(true);
     try {
       onShowToast?.(`Running deterministic next-bar-open backtest for ${activeCandidate.name}...`);
       const sheet = await daemonClient.submitQuantBacktest({
         strategy_id: activeCandidate.id,
-        task_id: sessionId || `quant_bt_${Date.now()}`,
+        task_id: taskId,
         symbol,
         timeframe,
         formula: activeCandidate.formula,
@@ -121,12 +130,14 @@ export function AlphaStudioPane({ sessionId, onShowToast, onOpenTab }: AlphaStud
           timeframe,
           formula: activeCandidate.formula,
         },
-        true
+        true,
+        scopeKey
       );
       onShowToast?.(
         `Backtest saved (${sheet.bar_count ?? 0} bars · SR ${sheet.annualized_sharpe.toFixed(2)} · DSR ${sheet.deflated_sharpe.toFixed(2)})`
       );
-      onOpenTab?.('tearsheet');
+      const url = `custos://quant/tearsheet?task=${encodeURIComponent(taskId)}&strategy=${encodeURIComponent(sheet.strategy_id)}`;
+      onOpenTab?.('tearsheet', url, `Tearsheet · ${sheet.strategy_id}`);
     } catch (err) {
       onShowToast?.(`Backtest failed: ${err instanceof Error ? err.message : String(err)}`);
     } finally {
@@ -136,6 +147,7 @@ export function AlphaStudioPane({ sessionId, onShowToast, onOpenTab }: AlphaStud
 
   return (
     <WorkbenchPane
+      error={error}
       toolbar={
         <div className="flex items-center justify-between w-full gap-2 px-3 py-1.5 text-xs font-semibold text-[var(--color-fg)]">
           <div className="flex items-center gap-2">
@@ -170,7 +182,7 @@ export function AlphaStudioPane({ sessionId, onShowToast, onOpenTab }: AlphaStud
             <button
               type="button"
               onClick={() => void handleDiscover()}
-              className="flex items-center gap-1 px-2 py-0.5 text-[11px] rounded bg-[var(--color-primary-emphasis)] text-white hover:opacity-90"
+              className="flex items-center gap-1 px-2 py-0.5 text-[11px] rounded bg-[var(--color-primary-emphasis)] text-fg-editor hover:opacity-90"
             >
               <Sparkles size={11} />
               <span>Scan</span>
@@ -184,24 +196,56 @@ export function AlphaStudioPane({ sessionId, onShowToast, onOpenTab }: AlphaStud
           title={loading ? 'Scanning Market Factors…' : 'No Alpha Factors Evaluated'}
           description={`Ingest at least 20 closed historical bars for ${symbol} (${timeframe}) to evaluate empirical rank IC, IR, and Benjamini-Hochberg FDR without mocks.`}
           action={
-            <div className="flex items-center gap-2">
-              <button type="button" onClick={handleIngestAndDiscover} className="canvas-open-button">
-                <Sparkles size={13} />
-                <span>Ingest Verified SPY Benchmark & Scan</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => void handleDiscover()}
-                className="px-3 py-1.5 rounded-md border border-[var(--color-border-subtle)] bg-[var(--color-surface-1)] text-xs font-medium hover:bg-[var(--color-surface-2)]"
-              >
-                Scan Stored Bars
-              </button>
+            <div className="flex flex-col items-center gap-2.5">
+              <div className="flex items-center gap-2">
+                <button type="button" onClick={handleIngestAndDiscover} className="canvas-open-button">
+                  <Sparkles size={13} />
+                  <span>Ingest Verified SPY Benchmark & Scan</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void handleDiscover()}
+                  className="px-3 py-1.5 rounded-md border border-[var(--color-border-subtle)] bg-[var(--color-surface-1)] text-xs font-medium hover:bg-[var(--color-surface-2)]"
+                >
+                  Scan Stored Bars
+                </button>
+              </div>
+              <div className="flex items-center gap-1.5 text-[10.5px] text-fg-muted">
+                <span>Templates:</span>
+                {[
+                  { label: 'RSI(14)', formula: 'rsi(14)' },
+                  { label: 'Z-Score(20)', formula: 'zscore(20)' },
+                  { label: 'ROC(10)', formula: 'roc(10)' },
+                ].map((tpl) => (
+                  <button
+                    key={tpl.label}
+                    type="button"
+                    onClick={() => setCustomFormula(tpl.formula)}
+                    className="px-2 py-0.5 rounded border border-border-default bg-surface-2/40 hover:bg-surface-3 font-mono text-fg-editor cursor-pointer"
+                  >
+                    {tpl.label}
+                  </button>
+                ))}
+              </div>
             </div>
           }
           busy={loading}
         />
       ) : (
-        <div className="flex h-full min-h-0 divide-x divide-[var(--color-border-subtle)] bg-[var(--color-canvas)] text-[var(--color-fg)]">
+        <div className="flex h-full min-h-0 flex-col bg-[var(--color-canvas)] text-[var(--color-fg)]">
+          {/* Quant Bot Lifecycle Strip */}
+          <div className="flex items-center gap-1.5 px-3 py-1.5 border-b border-border-subtle text-[10.5px] font-mono text-fg-muted overflow-x-auto no-scrollbar shrink-0">
+            <span className="text-fg-editor font-medium">1. Hypothesis</span>
+            <span>→</span>
+            <span className="text-task-active">2. BH-FDR Scan ({candidates.length})</span>
+            <span>→</span>
+            <button type="button" onClick={() => onOpenTab?.('tearsheet')} className="hover:text-fg-editor underline-offset-2 hover:underline cursor-pointer">3. Tearsheet</button>
+            <span>→</span>
+            <button type="button" onClick={() => onOpenTab?.('risk_audit')} className="hover:text-fg-editor underline-offset-2 hover:underline cursor-pointer">4. Risk & PBO</button>
+            <span>→</span>
+            <button type="button" onClick={() => onOpenTab?.('execution')} className="hover:text-fg-editor underline-offset-2 hover:underline cursor-pointer">5. Paper Exec</button>
+          </div>
+          <div className="flex flex-1 min-h-0 divide-x divide-[var(--color-border-subtle)]">
           <div className="flex w-72 shrink-0 flex-col overflow-y-auto p-3 space-y-2">
             <div className="flex items-center justify-between pb-2 border-b border-[var(--color-border-subtle)]">
               <span className="text-xs font-semibold text-[var(--color-fg-muted)] uppercase tracking-wider">
@@ -222,7 +266,7 @@ export function AlphaStudioPane({ sessionId, onShowToast, onOpenTab }: AlphaStud
                   <span className="text-xs font-medium truncate">{alpha.name}</span>
                   {alpha.lookaheadClean && (
                     <span title="Lookahead bias clean">
-                      <CheckCircle2 size={12} className="text-emerald-400 shrink-0" />
+                      <CheckCircle2 size={12} className="text-task-active shrink-0" />
                     </span>
                   )}
                 </div>
@@ -248,8 +292,8 @@ export function AlphaStudioPane({ sessionId, onShowToast, onOpenTab }: AlphaStud
                       <span
                         className={`text-[10px] font-mono px-1.5 py-0.5 rounded border ${
                           activeCandidate.classification.toLowerCase().includes('reject')
-                            ? 'border-rose-500/30 bg-rose-500/10 text-rose-400'
-                            : 'border-emerald-500/30 bg-emerald-500/10 text-emerald-400'
+                            ? 'border-task-failed/30 bg-task-failed/10 text-task-failed'
+                            : 'border-task-active/30 bg-task-active/10 text-task-active'
                         }`}
                       >
                         FDR {activeCandidate.classification} (q={activeCandidate.qValue != null ? activeCandidate.qValue.toFixed(3) : '—'})
@@ -265,7 +309,7 @@ export function AlphaStudioPane({ sessionId, onShowToast, onOpenTab }: AlphaStud
                 <div className="grid grid-cols-4 gap-3">
                   <div className="p-3 rounded-lg border border-[var(--color-border-subtle)] bg-[var(--color-surface-1)]">
                     <div className="text-[10px] uppercase font-semibold text-[var(--color-fg-muted)]">Information Coeff (Mean)</div>
-                    <div className="mt-1 text-lg font-bold font-mono text-emerald-400">
+                    <div className="mt-1 text-lg font-bold font-mono text-task-active">
                       {activeCandidate.icMean >= 0 ? '+' : ''}{(activeCandidate.icMean * 100).toFixed(2)}%
                     </div>
                   </div>
@@ -277,7 +321,7 @@ export function AlphaStudioPane({ sessionId, onShowToast, onOpenTab }: AlphaStud
                   </div>
                   <div className="p-3 rounded-lg border border-[var(--color-border-subtle)] bg-[var(--color-surface-1)]">
                     <div className="text-[10px] uppercase font-semibold text-[var(--color-fg-muted)]">Information Ratio (IR)</div>
-                    <div className="mt-1 text-lg font-bold font-mono text-cyan-400">
+                    <div className="mt-1 text-lg font-bold font-mono text-task-done">
                       {activeCandidate.ir.toFixed(3)}
                     </div>
                   </div>
@@ -285,7 +329,7 @@ export function AlphaStudioPane({ sessionId, onShowToast, onOpenTab }: AlphaStud
                     <div className="text-[10px] uppercase font-semibold text-[var(--color-fg-muted)]">Lookahead Audit</div>
                     <div
                       className={`mt-1 flex items-center gap-1.5 text-sm font-semibold ${
-                        activeCandidate.lookaheadClean ? 'text-emerald-400' : 'text-rose-400'
+                        activeCandidate.lookaheadClean ? 'text-task-active' : 'text-task-failed'
                       }`}
                     >
                       {activeCandidate.lookaheadClean ? <CheckCircle2 size={16} /> : <AlertTriangle size={16} />}
@@ -297,9 +341,10 @@ export function AlphaStudioPane({ sessionId, onShowToast, onOpenTab }: AlphaStud
                 <div className="flex items-center gap-3 pt-2">
                   <button
                     type="button"
-                    disabled={runningBacktest}
+                    disabled={runningBacktest || !taskId}
                     onClick={() => void handleRunBacktest()}
-                    className="flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-[var(--color-primary-emphasis)] text-white text-xs font-medium hover:opacity-90 disabled:opacity-50"
+                    title={!taskId ? 'Select a Task before saving a backtest.' : undefined}
+                    className="flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-[var(--color-primary-emphasis)] text-fg-editor text-xs font-medium hover:opacity-90 disabled:opacity-50"
                   >
                     <Play size={12} fill="currentColor" />
                     <span>{runningBacktest ? 'Simulating…' : 'Run Zero-Lookahead Backtest'}</span>
@@ -307,7 +352,7 @@ export function AlphaStudioPane({ sessionId, onShowToast, onOpenTab }: AlphaStud
                   <button
                     type="button"
                     onClick={() => {
-                      quantSelectionStore.update({ strategyId: activeCandidate.id, symbol, timeframe });
+                      quantSelectionStore.update({ strategyId: activeCandidate.id, symbol, timeframe }, false, scopeKey);
                       onOpenTab?.('risk_audit');
                     }}
                     className="flex items-center gap-1.5 px-3 py-1.5 rounded-md border border-[var(--color-border-subtle)] bg-[var(--color-surface-1)] text-xs font-medium hover:bg-[var(--color-surface-2)]"
@@ -320,6 +365,7 @@ export function AlphaStudioPane({ sessionId, onShowToast, onOpenTab }: AlphaStud
             ) : (
               <WorkbenchEmptyState title="No signal selected" description="Select an alpha candidate or run discovery." />
             )}
+          </div>
           </div>
         </div>
       )}

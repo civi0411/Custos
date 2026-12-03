@@ -68,53 +68,53 @@ export const RunWaterfallTimeline: React.FC<RunWaterfallTimelineProps> = ({
   const kindBadge = (kind: StepSpanKind) => {
     switch (kind) {
       case 'llm':
-        return 'text-violet-300 bg-violet-500/15 border-violet-500/30';
+        return 'text-research bg-research/15 border-research/30';
       case 'tool':
-        return 'text-sky-300 bg-sky-500/15 border-sky-500/30';
+        return 'text-task-done bg-task-done/15 border-task-done/30';
       case 'agent':
-        return 'text-amber-300 bg-amber-500/15 border-amber-500/30';
+        return 'text-task-blocked bg-task-blocked/15 border-task-blocked/30';
       case 'error':
-        return 'text-rose-300 bg-rose-500/15 border-rose-500/30';
+        return 'text-task-failed bg-task-failed/15 border-task-failed/30';
       case 'verification':
-        return 'text-emerald-300 bg-emerald-500/15 border-emerald-500/30';
+        return 'text-task-active bg-task-active/15 border-task-active/30';
       case 'session':
-        return 'text-purple-300 bg-purple-500/15 border-purple-500/30';
+        return 'text-research bg-research/15 border-research/30';
       case 'harness':
       default:
-        return 'text-white/60 bg-white/5 border-white/10';
+        return 'text-fg-muted bg-surface-2/60 border-border-subtle';
     }
   };
 
   const kindBarColor = (kind: StepSpanKind, status: string) => {
-    if (status === 'error') return 'bg-rose-500';
+    if (status === 'error') return 'bg-task-failed';
     switch (kind) {
       case 'llm':
-        return 'bg-violet-500';
+        return 'bg-research';
       case 'tool':
-        return 'bg-sky-500';
+        return 'bg-task-done';
       case 'agent':
-        return 'bg-amber-500';
+        return 'bg-task-blocked';
       case 'verification':
-        return 'bg-emerald-500';
+        return 'bg-task-active';
       case 'session':
-        return 'bg-purple-500';
+        return 'bg-research';
       case 'harness':
       default:
-        return 'bg-white/40';
+        return 'bg-task-unknown';
     }
   };
 
   if (spans.length === 0) {
     return (
-      <div className="p-6 text-center text-xs text-white/50">
+      <div className="p-6 text-center text-xs text-fg-muted">
         No execution step spans recorded for this run.
       </div>
     );
   }
 
   return (
-    <div className="flex h-full min-h-0 flex-col overflow-hidden rounded-lg border border-white/10 bg-[#0d0e11]">
-      <div className="flex items-center justify-between border-b border-white/8 bg-white/[0.02] px-3 py-2 text-[10px] font-mono text-white/40">
+    <div className="flex h-full min-h-0 flex-col overflow-hidden rounded-lg border border-border-subtle bg-canvas-inset">
+      <div className="flex items-center justify-between border-b border-border-subtle bg-surface-1 px-3 py-2 text-[10px] font-mono text-fg-subtle">
         <span className="w-1/2">Step / Span Hierarchy ({spans.length})</span>
         <div className="flex w-1/2 items-center justify-between pl-4">
           <span>0ms</span>
@@ -143,8 +143,8 @@ export const RunWaterfallTimeline: React.FC<RunWaterfallTimelineProps> = ({
               onClick={() => onSelectSpan?.(isSelected ? null : span)}
               className={`group flex items-center justify-between rounded px-2 py-1.5 transition cursor-pointer text-xs ${
                 isSelected
-                  ? 'bg-white/[0.12] border border-white/20'
-                  : 'hover:bg-white/[0.04] border border-transparent'
+                  ? 'bg-surface-3 border border-border-subtle'
+                  : 'hover:bg-surface-2 border border-transparent'
               }`}
             >
               <div
@@ -159,7 +159,7 @@ export const RunWaterfallTimeline: React.FC<RunWaterfallTimelineProps> = ({
                       e.stopPropagation();
                       setCollapsed((prev) => ({ ...prev, [span.id]: !prev[span.id] }));
                     }}
-                    className="shrink-0 rounded p-0.5 text-white/50 hover:bg-white/10 hover:text-white"
+                    className="shrink-0 rounded p-0.5 text-fg-muted hover:bg-surface-2 hover:text-fg-editor"
                   >
                     {collapsed[span.id] ? <ChevronRight size={12} /> : <ChevronDown size={12} />}
                   </button>
@@ -173,18 +173,18 @@ export const RunWaterfallTimeline: React.FC<RunWaterfallTimelineProps> = ({
                 >
                   {span.kind}
                 </span>
-                <span className="truncate font-mono text-[11px] text-white/90 group-hover:text-white">
+                <span className="truncate font-mono text-[11px] text-fg-editor group-hover:text-fg-editor">
                   {span.name}
                 </span>
                 {span.status === 'error' && (
-                  <AlertCircle size={12} className="shrink-0 text-rose-400" />
+                  <AlertCircle size={12} className="shrink-0 text-task-failed" />
                 )}
-                <span className="ml-auto shrink-0 font-mono text-[10px] text-white/40">
+                <span className="ml-auto shrink-0 font-mono text-[10px] text-fg-subtle">
                   {durMs >= 1000 ? `${(durMs / 1000).toFixed(2)}s` : `${durMs}ms`}
                 </span>
               </div>
 
-              <div className="relative flex h-3 w-1/2 items-center rounded bg-white/[0.03] pl-4">
+              <div className="relative flex h-3 w-1/2 items-center rounded bg-surface-2/40 pl-4">
                 <div
                   className={`absolute h-2 rounded transition-all ${kindBarColor(
                     span.kind,

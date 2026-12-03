@@ -2,9 +2,10 @@ import React from 'react';
 import { Outlet } from 'react-router-dom';
 import { useAppContext } from '@/context/AppContext';
 import { Toast, ActivityRail, AppTopBar, AppStatusBar } from '@/components/shell';
+import { ContextMenuHost } from '@/components/common/context-menu/ContextMenuHost';
+import { DownSidebar, DownSidebarProvider } from '@/components/shell/DownSidebar';
 import {
   SettingsModal,
-  AiSetupModal,
   NewSessionModal,
   OpenProjectModal,
   PluginsModal,
@@ -23,9 +24,6 @@ export const RootLayout: React.FC = () => {
     isSettingsOpen,
     setIsSettingsOpen,
     settingsTab,
-    isAiSetupOpen,
-    setIsAiSetupOpen,
-    aiSetupTab,
     isNewSessionOpen,
     setIsNewSessionOpen,
     isOpenProjectOpen,
@@ -47,10 +45,11 @@ export const RootLayout: React.FC = () => {
     isResizingColumn,
   } = useAppContext();
 
-  const managementOpen = isSettingsOpen || isAiSetupOpen;
+  const managementOpen = isSettingsOpen;
 
   return (
-    <div className={`bg-[#18181b] text-editor-fg font-sans antialiased app-viewport overflow-hidden flex flex-col h-screen w-screen ${isResizingColumn ? 'select-none cursor-col-resize' : 'select-none'}`}>
+    <DownSidebarProvider>
+      <div className={`bg-surface-0 text-editor-fg font-sans antialiased app-viewport overflow-hidden flex flex-col h-screen w-screen ${isResizingColumn ? 'select-none cursor-col-resize' : 'select-none'}`}>
       {/* ── 1. Sovereign Fixed Top Bar Across Top ── */}
       <AppTopBar />
 
@@ -62,31 +61,32 @@ export const RootLayout: React.FC = () => {
         />
       )}
 
-      {/* ── 2. Body: Left Activity Rail + Main Workspace with curved inner corners ── */}
-      <div className="flex-1 flex flex-row overflow-hidden min-h-0 w-full relative bg-[#18181b]">
+      {/* ── 2. Body: Left Activity Rail + Main Paper Sheet ── */}
+      <div className="flex-1 flex flex-row overflow-hidden min-h-0 w-full relative bg-surface-0 pr-1.5 pb-1">
         {/* Seamless Left Activity Rail */}
         <ActivityRail />
 
-        {/* Inner Workspace Container: curved only at the junction of the left bar with top and bottom bars */}
-        <main className="flex-1 flex flex-col overflow-hidden min-w-0 min-h-0 relative bg-canvas rounded-tl-2xl rounded-bl-2xl border-t border-l border-b border-white/10 shadow-2xl">
+        {/* Main work area sits one level above app chrome; its shadow follows the active theme. */}
+        <main className="flex-1 flex flex-col overflow-hidden min-w-0 min-h-0 relative bg-canvas rounded-lg border border-border-subtle shadow-[var(--shadow-soft)]">
           {/* Dynamic Route Content */}
           <div hidden={managementOpen} style={{ display: managementOpen ? 'none' : undefined }} className="flex-1 flex flex-col overflow-hidden min-w-0 min-h-0 relative bg-transparent">
             <Outlet />
           </div>
-          {isAiSetupOpen && <AiSetupModal embedded isOpen initialTab={aiSetupTab} onClose={() => setIsAiSetupOpen(false)} onShowToast={showToast} />}
+          <DownSidebar />
           {isSettingsOpen && <SettingsModal embedded isOpen initialTab={settingsTab} onClose={() => setIsSettingsOpen(false)} onShowToast={showToast} />}
         </main>
       </div>
 
       {/* ── 3. Sovereign Status Bar (RAM, System Used, Quotas, Runs, Status) ── */}
       <AppStatusBar />
+      <ContextMenuHost />
 
       {/* ── Global Modals (Preserves session context without full-page navigation) ── */}
       <NewSessionModal
         isOpen={isNewSessionOpen}
         onClose={() => setIsNewSessionOpen(false)}
         onCreateSession={handleCreateNewSession}
-        onCreateChat={handleCreateChatSession}
+        onCreateChat={async (pack) => { await handleCreateChatSession(pack); }}
         activeWorkbench={activeWorkbench}
       />
 
@@ -121,7 +121,8 @@ export const RootLayout: React.FC = () => {
 
       {/* Floating System Toast */}
       <Toast message={toastMessage} />
-    </div>
+      </div>
+    </DownSidebarProvider>
   );
 };
 

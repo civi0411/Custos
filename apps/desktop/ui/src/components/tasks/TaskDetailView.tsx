@@ -118,7 +118,7 @@ export const TaskDetailView: React.FC<TaskDetailViewProps> = ({
           <button
             type="button"
             onClick={() => onNewSessionForTask(task.id)}
-            className="inline-flex items-center gap-1.5 rounded-lg bg-workbench-accent px-3 py-1.5 text-xs font-semibold text-white shadow-xs hover:opacity-90 active:scale-98 transition-all"
+            className="inline-flex items-center gap-1.5 rounded-lg bg-workbench-accent px-3 py-1.5 text-xs font-semibold text-on-accent shadow-xs hover:opacity-90 active:scale-98 transition-all"
           >
             <MessageSquare className="size-3.5" />
             <span>Start Conversation</span>
@@ -175,7 +175,7 @@ export const TaskDetailView: React.FC<TaskDetailViewProps> = ({
                     <div className="flex items-start gap-2.5 min-w-0">
                       <div className="mt-0.5">
                         {bucket === 'done' ? (
-                          <CheckCircle2 className="size-4 text-emerald-400" />
+                          <CheckCircle2 className="size-4 text-task-active" />
                         ) : (
                           <CircleDot className="size-4 text-fg-muted" />
                         )}
@@ -191,7 +191,7 @@ export const TaskDetailView: React.FC<TaskDetailViewProps> = ({
                     <span
                       className={`shrink-0 rounded px-1.5 py-0.5 text-[9px] font-mono uppercase tracking-wider ${
                         c.mandatory
-                          ? 'bg-amber-500/10 text-amber-400 border border-amber-500/30'
+                          ? 'bg-task-blocked/10 text-task-blocked border border-task-blocked/30'
                           : 'bg-surface-3 text-fg-muted'
                       }`}
                     >
@@ -261,7 +261,7 @@ export const TaskDetailView: React.FC<TaskDetailViewProps> = ({
                           day: 'numeric',
                         })}
                       </span>
-                      <span className="inline-flex items-center gap-1 rounded bg-surface-3 px-2 py-0.5 text-[11px] text-fg-editor group-hover:bg-workbench-accent group-hover:text-white transition-colors">
+                      <span className="inline-flex items-center gap-1 rounded bg-surface-3 px-2 py-0.5 text-[11px] text-fg-editor group-hover:bg-workbench-accent group-hover:text-on-accent transition-colors">
                         <span>Open</span>
                         <ExternalLink className="size-2.5" />
                       </span>
@@ -286,8 +286,10 @@ export const TaskDetailView: React.FC<TaskDetailViewProps> = ({
               <label className="text-[10px] uppercase tracking-wider text-fg-muted">Bound Worktree / Repo</label>
               <select
                 value={selectedWorkspaceId}
+                disabled={!onAttachWorkspace}
+                title={!onAttachWorkspace ? 'Workspace binding is read-only in this view' : undefined}
                 onChange={(e) => handleWorkspaceChange(e.target.value)}
-                className="w-full rounded-lg border border-border-default bg-surface-2 px-2.5 py-1.5 text-xs text-fg-editor focus:border-border-emphasis focus:outline-none"
+                className="w-full rounded-lg border border-border-default bg-surface-2 px-2.5 py-1.5 text-xs text-fg-editor focus:border-border-emphasis focus:outline-none disabled:opacity-60 disabled:cursor-not-allowed"
               >
                 <option value="">(No specific workspace)</option>
                 {workspaces.map((w) => {
@@ -362,7 +364,7 @@ export const TaskDetailView: React.FC<TaskDetailViewProps> = ({
               <button
                 type="button"
                 onClick={() => onCancelTask(task.id, 'User cancelled task')}
-                className="w-full rounded-lg border border-red-500/20 bg-red-500/5 px-3 py-2 text-xs font-medium text-red-400 hover:bg-red-500/10 hover:border-red-500/30 transition-colors"
+                className="w-full rounded-lg border border-task-failed/20 bg-task-failed/5 px-3 py-2 text-xs font-medium text-task-failed hover:bg-task-failed/10 hover:border-task-failed/30 transition-colors"
               >
                 Cancel This Task
               </button>

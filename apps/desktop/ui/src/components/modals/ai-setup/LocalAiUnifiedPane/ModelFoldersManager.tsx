@@ -141,7 +141,7 @@ export const ModelFoldersManager: React.FC<ModelFoldersManagerProps> = ({
               <button
                 type="button"
                 onClick={() => onRemoveFolder(f.id)}
-                className="p-0.5 rounded hover:bg-[var(--color-surface-2)] hover:text-rose-400 transition cursor-pointer"
+                className="p-0.5 rounded hover:bg-[var(--color-surface-2)] hover:text-task-failed transition cursor-pointer"
                 title="Remove directory"
               >
                 <X className="size-2.5" />
