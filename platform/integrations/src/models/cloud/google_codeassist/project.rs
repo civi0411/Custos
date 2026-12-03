@@ -2,6 +2,31 @@ use custos_contracts::DomainError;
 
 use super::transport::cloud_call;
 
+pub async fn probe_project(
+    service: &str,
+    base: &str,
+    token: &str,
+) -> Result<Option<String>, DomainError> {
+    let metadata = if service == "gemini" {
+        serde_json::json!({"ideType":"GEMINI_CLI","platform":"WINDOWS_AMD64","pluginType":"GEMINI"})
+    } else {
+        serde_json::json!({"ideType":"ANTIGRAVITY"})
+    };
+    let value = cloud_call(
+        service,
+        base,
+        token,
+        "loadCodeAssist",
+        serde_json::json!({"metadata":metadata}),
+    )
+    .await?;
+    Ok(value
+        .get("cloudaicompanionProject")
+        .and_then(|v| v.as_str().or_else(|| v.get("id").and_then(|v| v.as_str())))
+        .filter(|s| !s.is_empty())
+        .map(str::to_string))
+}
+
 pub async fn discover_project(
     service: &str,
     base: &str,

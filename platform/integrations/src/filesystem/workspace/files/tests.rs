@@ -20,6 +20,23 @@ async fn test_resolve_safe_path_rejects_traversal() {
 }
 
 #[tokio::test]
+async fn file_tree_reports_a_missing_directory() {
+    let test_dir = std::env::temp_dir().join(format!("custos_ws_tree_error_{}", std::process::id()));
+    let _ = fs::create_dir_all(&test_dir).await;
+    let ws = ExecutionWorkspace::new(
+        WorkspaceId::generate(),
+        "tree_error_ws".to_string(),
+        WorkspaceKind::Folder { path: test_dir.to_string_lossy().to_string() },
+        test_dir.to_string_lossy().to_string(),
+    );
+
+    let result = io::get_file_tree(&ws, Some("missing-subdirectory"), Some(1)).await;
+    assert!(matches!(result, Err(DomainError::Validation(_))));
+
+    let _ = fs::remove_dir_all(&test_dir).await;
+}
+
+#[tokio::test]
 async fn test_file_read_write_lifecycle() {
     let test_dir = std::env::temp_dir().join(format!("custos_ws_file_test_{}", std::process::id()));
     let _ = fs::create_dir_all(&test_dir).await;

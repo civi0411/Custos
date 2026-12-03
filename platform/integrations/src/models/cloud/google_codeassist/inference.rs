@@ -72,7 +72,7 @@ pub async fn stream_codeassist(
             .header(
                 "User-Agent",
                 if service == "antigravity" {
-                    "antigravity/1.18.3 windows/amd64"
+                    super::transport::antigravity_user_agent()
                 } else {
                     "google-api-nodejs-client/9.15.1"
                 },

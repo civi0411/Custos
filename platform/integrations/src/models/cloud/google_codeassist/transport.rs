@@ -18,6 +18,46 @@ pub(crate) async fn cloud_call(
     cloud_call_with_fallback(service, base, token, method, body, fallback).await
 }
 
+pub(crate) fn antigravity_user_agent() -> &'static str {
+    static CACHED: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    CACHED
+        .get_or_init(|| {
+            if let Ok(ua) = std::env::var("CUSTOS_ANTIGRAVITY_UA") {
+                if !ua.trim().is_empty() {
+                    return ua;
+                }
+            }
+            let version = detect_installed_antigravity_version().unwrap_or_else(|| "1.22.0".into());
+            let os = match std::env::consts::OS {
+                "macos" => "darwin",
+                other => other,
+            };
+            let arch = match std::env::consts::ARCH {
+                "aarch64" => "arm64",
+                "x86_64" => "amd64",
+                other => other,
+            };
+            format!("antigravity/{version} {os}/{arch}")
+        })
+        .as_str()
+}
+
+fn detect_installed_antigravity_version() -> Option<String> {
+    #[cfg(target_os = "macos")]
+    {
+        let plist = std::fs::read_to_string("/Applications/Antigravity.app/Contents/Info.plist").ok()?;
+        let marker = "<key>CFBundleShortVersionString</key>";
+        let after = plist.split_once(marker)?.1;
+        let start = after.find("<string>")? + "<string>".len();
+        let end = after[start..].find("</string>")?;
+        let ver = after[start..start + end].trim();
+        if !ver.is_empty() {
+            return Some(ver.to_string());
+        }
+    }
+    None
+}
+
 pub(crate) async fn cloud_call_with_fallback(
     service: &str,
     base: &str,
@@ -42,7 +82,7 @@ pub(crate) async fn cloud_call_with_fallback(
                 if service == "gemini" || method == "loadCodeAssist" {
                     "google-api-nodejs-client/9.15.1"
                 } else {
-                    "antigravity/1.18.3 windows/amd64"
+                    antigravity_user_agent()
                 },
             )
             .header(

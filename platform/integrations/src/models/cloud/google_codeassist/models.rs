@@ -1,6 +1,6 @@
 use custos_contracts::DomainError;
 
-use super::project::discover_project;
+use super::project::probe_project;
 use super::transport::cloud_call;
 
 /// Verified Antigravity transport capability, applied only to discovered IDs.
@@ -21,9 +21,15 @@ pub async fn probe_codeassist_models(
     token: &str,
 ) -> Result<Vec<custos_contracts::ProbedModel>, DomainError> {
     let body = if service == "antigravity" {
-        serde_json::json!({})
+        match probe_project(service, base, token).await {
+            Ok(Some(project)) => serde_json::json!({ "project": project }),
+            _ => serde_json::json!({}),
+        }
     } else {
-        serde_json::json!({"project":discover_project(service, base, token).await?})
+        let project = probe_project(service, base, token)
+            .await?
+            .ok_or_else(|| DomainError::Validation("Gemini account did not return a managed project".into()))?;
+        serde_json::json!({ "project": project })
     };
     let value = cloud_call(service, base, token, "fetchAvailableModels", body).await?;
     let payload = value

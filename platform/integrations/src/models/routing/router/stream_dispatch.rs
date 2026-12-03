@@ -55,19 +55,19 @@ impl RouterModelProvider {
                 )
                 .await?;
         }
-        if matches!(
-            service,
-            "google" | "antigravity" | "gemini-oauth" | "gemini"
-        ) {
+        let endpoint_url = self.resolver.get_endpoint_url(account).await?;
+        let use_codeassist = matches!(service, "google" | "antigravity" | "gemini-oauth")
+            || (service == "gemini"
+                && endpoint_url
+                    .as_deref()
+                    .is_some_and(|e| e.contains("cloudcode-pa")));
+        if use_codeassist {
             let token = self
                 .resolver
                 .get_token(account)
                 .await?
                 .ok_or_else(|| DomainError::Validation("Connect Google OAuth first".into()))?;
-            let base = self
-                .resolver
-                .get_endpoint_url(account)
-                .await?
+            let base = endpoint_url
                 .unwrap_or_else(|| "https://cloudcode-pa.googleapis.com".into());
             let codeassist_mode = if model.starts_with("gemini-oauth/") || service == "gemini" {
                 "gemini"

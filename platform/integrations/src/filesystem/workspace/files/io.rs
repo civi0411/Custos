@@ -66,14 +66,26 @@ pub async fn get_file_tree(
             break;
         }
 
-        let mut read_dir = match fs::read_dir(&curr_dir).await {
-            Ok(rd) => rd,
-            Err(_) => continue,
-        };
+        let mut read_dir = fs::read_dir(&curr_dir).await.map_err(|error| {
+            DomainError::Validation(format!(
+                "Failed to list workspace directory '{}': {error}",
+                curr_dir.display()
+            ))
+        })?;
 
         let mut dir_children = Vec::new();
 
-        while let Ok(Some(entry)) = read_dir.next_entry().await {
+        loop {
+            let entry = match read_dir.next_entry().await {
+                Ok(Some(entry)) => entry,
+                Ok(None) => break,
+                Err(error) => {
+                    return Err(DomainError::Validation(format!(
+                        "Failed while reading workspace directory '{}': {error}",
+                        curr_dir.display()
+                    )));
+                }
+            };
             let file_name = entry.file_name().to_string_lossy().to_string();
 
             if file_name.starts_with('.') && file_name != ".env" && file_name != ".gitignore" {

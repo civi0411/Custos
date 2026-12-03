@@ -4,6 +4,13 @@ use std::time::Duration;
 
 /// Fetch account quota independently of observed inference usage.
 pub async fn probe_account_quota(service: &str, token: &str) -> Result<Value, DomainError> {
+    let normalized = service.trim().to_ascii_lowercase();
+    let service = match normalized.as_str() {
+        "codex" => "openai",
+        "claude" => "anthropic",
+        "google" => "gemini",
+        other => other,
+    };
     let client = reqwest::Client::builder()
         .timeout(Duration::from_secs(8))
         .build()
@@ -12,7 +19,10 @@ pub async fn probe_account_quota(service: &str, token: &str) -> Result<Value, Do
         if let Ok(response) = client
             .post("https://cloudcode-pa.googleapis.com/v1internal:retrieveUserQuotaSummary")
             .bearer_auth(token)
-            .header("User-Agent", "antigravity")
+            .header(
+                "User-Agent",
+                crate::models::cloud::google_codeassist::transport::antigravity_user_agent(),
+            )
             .json(&serde_json::json!({}))
             .send()
             .await
@@ -75,7 +85,9 @@ pub async fn probe_account_quota(service: &str, token: &str) -> Result<Value, Do
         "openai" => {
             let mut request = client
                 .get("https://chatgpt.com/backend-api/wham/usage")
-                .bearer_auth(token);
+                .bearer_auth(token)
+                .header("User-Agent", "codex-cli/1.0.0")
+                .header("Originator", "codex_cli_rs");
             if let Some(id) = crate::cloud::transport::extract_chatgpt_account_id(token) {
                 request = request.header("ChatGPT-Account-ID", id);
             }
@@ -84,7 +96,8 @@ pub async fn probe_account_quota(service: &str, token: &str) -> Result<Value, Do
         "anthropic" => client
             .get("https://api.anthropic.com/api/oauth/usage")
             .bearer_auth(token)
-            .header("anthropic-beta", "oauth-2025-04-20"),
+            .header("anthropic-beta", "oauth-2025-04-20")
+            .header("User-Agent", "claude-cli/2.1.280 (external, cli)"),
         "copilot" => client
             .get("https://api.github.com/copilot_internal/user")
             .bearer_auth(token)
@@ -93,9 +106,16 @@ pub async fn probe_account_quota(service: &str, token: &str) -> Result<Value, Do
         "antigravity" | "gemini" => client
             .post("https://cloudcode-pa.googleapis.com/v1internal:fetchAvailableModels")
             .bearer_auth(token)
-            .header("User-Agent", "antigravity/1.15.8 windows/amd64")
+            .header(
+                "User-Agent",
+                crate::models::cloud::google_codeassist::transport::antigravity_user_agent(),
+            )
             .json(&serde_json::json!({})),
-        _ => return Ok(serde_json::json!({"status":"unsupported", "windows":[]})),
+        _ => return Ok(serde_json::json!({
+            "status":"unsupported",
+            "windows":[],
+            "message":"No compatible live quota endpoint is configured for this provider."
+        })),
     };
     let response = request
         .send()
@@ -116,9 +136,9 @@ pub async fn probe_account_quota(service: &str, token: &str) -> Result<Value, Do
 
 pub fn parse_account_quota(service: &str, body: &Value) -> Value {
     let mut windows = Vec::new();
-    let mut push = |name: &str, used: Option<f64>, reset: Value| {
+    let mut push = |name: &str, used: Option<f64>, reset: Value, unlimited: bool| {
         if let Some(used) = used.filter(|v| v.is_finite() && *v >= 0.0 && *v <= 100.0) {
-            windows.push(serde_json::json!({"name":name,"used_percent":used,"resets_at":reset}));
+            windows.push(serde_json::json!({"name":name,"used_percent":used,"resets_at":reset,"is_unlimited":unlimited}));
         }
     };
     match service {
@@ -151,6 +171,7 @@ pub fn parse_account_quota(service: &str, body: &Value) -> Value {
                                     .and_then(Value::as_f64)
                                     .map(|v| (1.0 - v) * 100.0),
                                 bucket.get("resetTime").cloned().unwrap_or(Value::Null),
+                                false,
                             );
                         }
                     }
@@ -167,6 +188,7 @@ pub fn parse_account_quota(service: &str, body: &Value) -> Value {
                         name,
                         window.get("used_percent").and_then(Value::as_f64),
                         window.get("reset_at").cloned().unwrap_or(Value::Null),
+                        false,
                     );
                 }
             }
@@ -183,23 +205,39 @@ pub fn parse_account_quota(service: &str, body: &Value) -> Value {
                         key,
                         window.get("utilization").and_then(Value::as_f64),
                         window.get("resets_at").cloned().unwrap_or(Value::Null),
+                        false,
                     );
                 }
             }
         }
         "copilot" => {
-            if let Some(snapshots) = body.get("quota_snapshots").and_then(Value::as_object) {
+            if let Some(snapshots) = body
+                .get("quota_snapshots")
+                .or_else(|| body.get("quotaSnapshots"))
+                .and_then(Value::as_object)
+            {
                 for (key, window) in snapshots {
-                    if window.get("unlimited").and_then(Value::as_bool) != Some(true) {
-                        push(
-                            key,
-                            window
-                                .get("percent_remaining")
-                                .and_then(Value::as_f64)
-                                .map(|v| 100.0 - v),
-                            body.get("quota_reset_date").cloned().unwrap_or(Value::Null),
-                        );
-                    }
+                    let unlimited = window.get("unlimited").and_then(Value::as_bool) == Some(true)
+                        || window.get("entitlementRequests").and_then(Value::as_i64) == Some(-1);
+                    let remaining = window
+                        .get("percent_remaining")
+                        .or_else(|| window.get("remainingPercentage"))
+                        .and_then(Value::as_f64);
+                    let used = if unlimited {
+                        Some(0.0)
+                    } else {
+                        remaining.map(|value| 100.0 - value)
+                    };
+                    push(
+                        key,
+                        used,
+                        window
+                            .get("resetDate")
+                            .or_else(|| body.get("quota_reset_date"))
+                            .cloned()
+                            .unwrap_or(Value::Null),
+                        unlimited,
+                    );
                 }
             }
         }
@@ -214,6 +252,7 @@ pub fn parse_account_quota(service: &str, body: &Value) -> Value {
                                 .and_then(Value::as_f64)
                                 .map(|v| (1.0 - v) * 100.0),
                             bucket.get("resetTime").cloned().unwrap_or(Value::Null),
+                            false,
                         );
                     }
                 }
@@ -230,6 +269,7 @@ pub fn parse_account_quota(service: &str, body: &Value) -> Value {
                                 .and_then(Value::as_f64)
                                 .map(|v| (1.0 - v) * 100.0),
                             quota.get("resetTime").cloned().unwrap_or(Value::Null),
+                            false,
                         );
                     }
                 }
@@ -275,9 +315,15 @@ pub fn parse_account_quota(service: &str, body: &Value) -> Value {
             }
         }
     }
+    let has_windows = !windows.is_empty();
     serde_json::json!({
-        "status": if windows.is_empty() { "unavailable" } else { "available" },
-        "source": if matches!(service, "antigravity" | "gemini") { "provider_catalog" } else { "provider" },
-        "windows": windows
+        "status": if has_windows { "available" } else { "unavailable" },
+        "source": "provider_compatibility",
+        "windows": windows,
+        "message": if !has_windows {
+            "Provider returned no recognized quota windows."
+        } else {
+            ""
+        }
     })
 }

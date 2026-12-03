@@ -27,10 +27,22 @@ pub struct CloudRuntime {
 
 impl CloudRuntime {
     pub fn new(config: CloudConfig, push_adapter: Arc<dyn ZeroPiiPushAdapter>) -> Self {
+        Self::with_push_devices(
+            config,
+            push_adapter,
+            Arc::new(push::PushDeviceRegistry::default()),
+        )
+    }
+
+    pub fn with_push_devices(
+        config: CloudConfig,
+        push_adapter: Arc<dyn ZeroPiiPushAdapter>,
+        devices: Arc<push::PushDeviceRegistry>,
+    ) -> Self {
         Self {
             config,
             relay: RelayService::new(),
-            push: PushService::new(push_adapter),
+            push: PushService::with_devices(push_adapter, devices),
             webhook: WebhookWakeRouter::new(),
         }
     }
