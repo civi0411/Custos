@@ -157,6 +157,15 @@ export class DaemonClient {
   }
 
   async checkHealth(): Promise<boolean> {
+    if (this.isTauri) {
+      try {
+        await invoke('custos_request', { method: 'v1.ping', params: {} });
+        this.daemonOnline = true;
+        return true;
+      } catch {
+        // Fall through to HTTP health probe if Tauri IPC ping fails.
+      }
+    }
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 4000);
     try {
@@ -164,7 +173,12 @@ export class DaemonClient {
         method: 'GET',
         signal: controller.signal,
       });
-      this.daemonOnline = res.ok;
+      if (!res.ok) {
+        this.daemonOnline = false;
+        return false;
+      }
+      const data = await res.json().catch(() => null);
+      this.daemonOnline = data?.status === 'ok' && data?.daemon === 'custos-daemon';
       return this.daemonOnline;
     } catch {
       this.daemonOnline = false;
@@ -175,7 +189,7 @@ export class DaemonClient {
   }
 
   get isConnected(): boolean {
-    return this.isTauri || this.daemonOnline;
+    return this.daemonOnline;
   }
 
   async request<T>(method: string, params: Record<string, any> = {}): Promise<T> {
@@ -460,7 +474,7 @@ export class DaemonClient {
   saveDraft = (draft: Parameters<AssistantClient['saveDraft']>[0]) => this.assistant.saveDraft(draft);
   deleteDraft = (id: string) => this.assistant.deleteDraft(id);
   listOutbox = (taskId?: string) => this.assistant.listOutbox(taskId);
-  approveOutbox = (id: string) => this.assistant.approveOutbox(id);
+  approveOutbox = (id: string, expectedDigest?: string) => this.assistant.approveOutbox(id, expectedDigest);
   rejectOutbox = (id: string, reason?: string) => this.assistant.rejectOutbox(id, reason);
   dispatchOutbox = (id: string) => this.assistant.dispatchOutbox(id);
   createOutbox = (params: Parameters<AssistantClient['createOutbox']>[0]) => this.assistant.createOutbox(params);
@@ -534,7 +548,9 @@ export class DaemonClient {
   // Held Permission Hooks, Memory Governance, MCP Federation & Mobile Pairing
   listPendingHooks = () => this.request<Array<{ request_id: string; tool_name: string; tool_input?: Record<string, unknown>; cwd?: string | null; session_id?: string | null; created_at: number }>>('v1.hooks.permission.pending', {});
   resolveHookPermission = (requestId: string, allow: boolean, reason?: string) =>
-    this.request<{ resolved: boolean; request_id: string; allow: boolean }>('v1.hooks.permission.resolve', { request_id: requestId, allow, ...(reason ? { reason } : {}) });
+    this.request<{ ok: boolean }>('v1.hooks.permission.resolve', { request_id: requestId, allow, ...(reason ? { reason } : {}) });
+  resumeWorkflowRun = (runId: string, checkpointId?: string) =>
+    this.request<any>('v1.workflow.resume_run', { run_id: runId, ...(checkpointId ? { checkpoint_id: checkpointId } : {}) });
   listMemoryProposals = (status?: string, limit = 50) =>
     this.request<{ proposals: Array<{ proposal_id: string; subject: string; predicate: string; object: string; confidence: number; status: string; created_at: string; persona_scope?: string }> }>('v1.memory.proposals.list', { ...(status ? { status } : {}), limit });
   resolveMemoryProposal = (proposalId: string, accept: boolean) =>
@@ -544,6 +560,14 @@ export class DaemonClient {
   deleteMemoryFact = (id: string) => this.request<{ id: string; deleted: boolean }>('v1.memory.facts.delete', { id });
   listAuthorityGrants = (taskId?: string) =>
     this.request<{ grants: Array<{ id: string; task_id: string; grantee: string; capability: string; constraints?: Record<string, unknown>; granted_at: string; expires_at?: string | null }> }>('v1.authority.grants.list', { ...(taskId ? { task_id: taskId } : {}) });
+  createAuthorityGrant = (params: {
+    task_id?: string;
+    grantee: string;
+    capability: string;
+    constraints?: Record<string, unknown>;
+    ttl_seconds?: number;
+  }) =>
+    this.request<{ grant: { id: string; task_id: string; grantee: string; capability: string; constraints?: Record<string, unknown>; granted_at: string; expires_at?: string | null } }>('v1.authority.grants.create', params);
   revokeAuthorityGrant = (id: string) => this.request<{ id: string; revoked: boolean }>('v1.authority.grants.revoke', { id });
   listMcpServers = () => this.request<{ servers: any[]; active_prefixes: string[] }>('v1.mcp.servers.list', {});
   saveMcpServer = (server: Record<string, any>) => this.request<any>('v1.mcp.servers.save', server);

@@ -34,6 +34,7 @@ export interface WorkspaceSliceDeps {
   onProjectRegistered: (projectName: string) => void;
   onModelSelect?: (model: string) => void;
   onOpenProjectFallback?: () => void;
+  activeWorkbench?: string;
   showToast: (msg: string) => void;
 }
 
@@ -42,6 +43,7 @@ export function useWorkspacesSlice({
   onProjectRegistered,
   onModelSelect,
   onOpenProjectFallback,
+  activeWorkbench = 'engineering',
   showToast,
 }: WorkspaceSliceDeps): WorkspacesSlice {
   const [workspaces, setWorkspaces] = useState<ExecutionWorkspace[]>([]);
@@ -114,22 +116,25 @@ export function useWorkspacesSlice({
 
   const activeWorkspace = workspaces.find((w) => w.id === activeWorkspaceId) || null;
 
-  // Single authoritative polling loop
+  // Poll dirty git worktrees only on engineering/quant lenses while visible; avoid 4s poll storm in Copilot/Research.
   useEffect(() => {
     void refreshWorkspaces();
-    const interval = setInterval(() => {
-      if (!document.hidden) void refreshWorkspaces();
-    }, 4000);
+    const shouldPollDirty = activeWorkbench === 'engineering' || activeWorkbench === 'quant';
+    const interval = shouldPollDirty
+      ? setInterval(() => {
+          if (!document.hidden) void refreshWorkspaces();
+        }, 4000)
+      : null;
     const onFocus = () => {
       void refreshWorkspaces();
     };
     window.addEventListener('focus', onFocus);
     return () => {
       refreshSeqRef.current++;
-      clearInterval(interval);
+      if (interval) clearInterval(interval);
       window.removeEventListener('focus', onFocus);
     };
-  }, [refreshWorkspaces]);
+  }, [refreshWorkspaces, activeWorkbench]);
 
   const refreshWorkspaceDetection = useCallback(async () => {
     const seq = ++detectionSeqRef.current;

@@ -100,7 +100,13 @@ export function useProvidersActions({
         showToast(`Provider ${providerNameOrId} not found.`);
         return;
       }
-      const probeRes = await daemonClient.probeModels(provider.endpoint || '', undefined, undefined, provider.id);
+      const serviceId = normalizeProviderServiceId(provider.name || provider.id);
+      const probeRes = await daemonClient.probeModels(
+        provider.endpoint || defaultProbeBaseUrl(serviceId) || '',
+        serviceId,
+        undefined,
+        provider.id
+      );
       await refreshProviderState();
       showToast(`✓ Successfully probed ${provider.name}; daemon detected ${probeRes.count} models.`);
     } catch (err: unknown) {
@@ -184,7 +190,7 @@ export function useProvidersActions({
       service_type: serviceId,
       provider_type: serviceId,
       api_key_masked: existing?.api_key_masked && existing.api_key_masked !== 'none' ? existing.api_key_masked : 'oauth',
-      endpoint_url: existing?.endpoint_url || defaultProbeBaseUrl(serviceId),
+      endpoint_url: existing?.endpoint_url || (serviceId === 'gemini' || serviceId === 'antigravity' ? 'https://cloudcode-pa.googleapis.com' : defaultProbeBaseUrl(serviceId)),
       status: 'active',
       status_label: 'OAuth Active',
       fast_mode: existing?.fast_mode ?? false,

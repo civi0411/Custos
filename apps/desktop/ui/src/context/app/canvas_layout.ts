@@ -58,9 +58,10 @@ export function useCanvasLayoutSlice({
     try {
       const saved = localStorage.getItem('custos.inspector-open');
       if (saved !== null) return saved === 'true';
-      return typeof window !== 'undefined' && window.innerWidth >= 1440;
+      // Default Right Dock closed on <=1679px so Center Canvas starts wide; badge on toggle surfaces pending items.
+      return typeof window !== 'undefined' && window.innerWidth >= 1680;
     } catch {
-      return true;
+      return false;
     }
   });
 
@@ -86,6 +87,13 @@ export function useCanvasLayoutSlice({
         return !!value && Array.isArray(value.tabs) && value.tabs.length <= 100 && typeof value.activeTabId === 'string'
           && new Set(value.tabs.map(tab => tab?.id)).size === value.tabs.length
           && value.tabs.every(tab => tab && typeof tab.id === 'string' && typeof tab.title === 'string' && typeof tab.url === 'string' && typeof tab.type === 'string' && ['workspaceId', 'sessionId', 'taskId', 'agentId', 'runId', 'artifactId', 'sourceId', 'revision'].every(key => tab[key as keyof OrcaTab] === undefined || typeof tab[key as keyof OrcaTab] === 'string'));
+      }).map(([scopeKey, value]) => {
+        // Migrate legacy Studio 'bots' tabs out of Studio canvas (Room 2 now lives at /bots).
+        const filtered = value.tabs.filter((tab) => tab.type !== 'bots');
+        const activeTabId = filtered.some((t) => t.id === value.activeTabId)
+          ? value.activeTabId
+          : (filtered[0]?.id || '');
+        return [scopeKey, { tabs: filtered, activeTabId }];
       }));
     } catch { return {}; }
   });
@@ -156,6 +164,11 @@ const SESSION_INDEPENDENT_TABS = new Set([
   }, [splitPercent]);
 
   const [splitTabId, setSplitTabId] = useState<string | null>(null);
+  const [pendingSplit, setPendingSplit] = useState<{ tabId: string; nonce: number } | null>(null);
+  const requestSplitTab = useCallback((tabId: string) => {
+    setSplitTabId(tabId);
+    setPendingSplit({ tabId, nonce: Date.now() + Math.random() });
+  }, []);
   const [splitRatio, setSplitRatio] = useState<number>(50);
   const [column2Width, setColumn2Width] = useState<number>(() => {
     try {
@@ -268,11 +281,13 @@ const SESSION_INDEPENDENT_TABS = new Set([
     setActiveTabId,
     splitTabId,
     setSplitTabId,
+    pendingSplit,
+    requestSplitTab,
     splitRatio,
     setSplitRatio,
     toggleSplitTab,
     closeSplitTab,
-  }), [currentTabState, tabScope, setTabs, setActiveTabId, splitTabId, splitRatio, toggleSplitTab, closeSplitTab]);
+  }), [currentTabState, tabScope, setTabs, setActiveTabId, splitTabId, pendingSplit, requestSplitTab, splitRatio, toggleSplitTab, closeSplitTab]);
 
   const handleCloseResourceTab = useCallback((e: React.MouseEvent, tabId: string) => {
     e.stopPropagation();

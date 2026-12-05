@@ -129,7 +129,11 @@ export function reconcileCanvas(state: CanvasState, tabIds: string[], activeTabI
       root = mapCanvas(root, node => node.kind === 'group' && node.id === owner.id ? { ...node, activeTabId } : node);
     }
   }
-  return { ...state, root, focusedGroupId, zoomedGroupId: state.zoomedGroupId && groups.some(g => g.id === state.zoomedGroupId) ? focusedGroupId : null };
+  const nextZoomed =
+    groups.length > 1 && state.zoomedGroupId && groups.some(g => g.id === state.zoomedGroupId)
+      ? focusedGroupId
+      : null;
+  return { ...state, root, focusedGroupId, zoomedGroupId: nextZoomed };
 }
 export function canvasReducer(state: CanvasState, action: CanvasAction): CanvasState {
   const groups = canvasGroups(state.root);
@@ -177,8 +181,11 @@ export function canvasReducer(state: CanvasState, action: CanvasAction): CanvasS
     return { ...state, root, focusedGroupId: target.id, zoomedGroupId: null };
   }
   if (action.type === 'split') {
-    if (groups.length >= 16 || !groups.some(g => g.id === action.groupId) || groups.some(g => g.id === action.newGroupId)) return state;
+    const targetGroup = groups.find(g => g.id === action.groupId);
+    if (groups.length >= 16 || !targetGroup || groups.some(g => g.id === action.newGroupId)) return state;
     if (action.tabId && !groups.some(g => g.tabIds.includes(action.tabId!))) return state;
+    // Prevent self-splitting a 1-tab group with its own sole tab (would leave an empty dead pane).
+    if (action.tabId && targetGroup.tabIds.length === 1 && targetGroup.tabIds[0] === action.tabId) return state;
     if (action.tabId) root = removeTab(root, action.tabId);
     root = mapCanvas(root, node => node.kind === 'group' && node.id === action.groupId ? {
       kind: 'split', id: `split:${action.newGroupId}`, axis: action.axis, ratio: 50, first: node,
@@ -204,8 +211,11 @@ export function canvasReducer(state: CanvasState, action: CanvasAction): CanvasS
 function removeTab(root: CanvasNode, tabId: string): CanvasNode {
   return mapCanvas(root, node => {
     if (node.kind !== 'group') return node;
+    const idx = node.tabIds.indexOf(tabId);
+    if (idx < 0) return node;
     const ids = node.tabIds.filter(id => id !== tabId);
-    return { ...node, tabIds: ids, activeTabId: node.activeTabId === tabId ? ids[0] || '' : node.activeTabId };
+    const nextActive = node.activeTabId === tabId ? (ids[idx] ?? ids[idx - 1] ?? '') : node.activeTabId;
+    return { ...node, tabIds: ids, activeTabId: nextActive };
   });
 }
 // Treat persisted UI state as untrusted. Bound tree depth and size before rendering.

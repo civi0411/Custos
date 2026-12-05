@@ -5,7 +5,10 @@ export type GlobalDaemonEvent =
   | { type: 'persona_item_updated'; persona_id: string; item_id: string; bucket: string }
   | { type: 'persona_room_message_added'; persona_id: string; room_id: string; message_id: string }
   | { type: 'outbox_updated'; id: string; status: string }
-  | { type: 'memory_proposal_resolved'; proposal_id: string; accept: boolean };
+  | { type: 'memory_proposal_resolved'; proposal_id: string; accept: boolean }
+  | { type: 'grant_updated'; id: string; action: 'created' | 'revoked' | string }
+  | { type: 'run_updated'; run_id: string; task_id: string; status: string }
+  | { type: 'lagged' };
 
 type GlobalEventListener = (event: GlobalDaemonEvent) => void;
 
@@ -21,15 +24,25 @@ async function ensureConnected(resolveHttpEndpoint: () => Promise<string>) {
     const base = await resolveHttpEndpoint();
     if (listeners.size === 0) return;
     const es = new EventSource(`${base}/api/events/global`);
+    const dispatch = (parsed: GlobalDaemonEvent) => {
+      for (const fn of listeners) {
+        try {
+          fn(parsed);
+        } catch {
+          // Isolate listener errors so other subscribers still receive events
+        }
+      }
+    };
     const handleEvent = (ev: MessageEvent) => {
       try {
         const parsed = JSON.parse(String(ev.data)) as GlobalDaemonEvent;
-        for (const fn of listeners) fn(parsed);
+        dispatch(parsed);
       } catch {
         // Ignore malformed SSE heartbeats
       }
     };
     es.addEventListener('daemon', handleEvent as EventListener);
+    es.addEventListener('lagged', (() => dispatch({ type: 'lagged' })) as EventListener);
     es.onmessage = handleEvent;
     es.onerror = () => {
       es.close();
@@ -44,6 +57,12 @@ async function ensureConnected(resolveHttpEndpoint: () => Promise<string>) {
     activeSource = es;
   } catch {
     // Daemon offline; reconnect cleanly when listeners remain active
+    if (listeners.size > 0 && reconnectTimer === null) {
+      reconnectTimer = window.setTimeout(() => {
+        reconnectTimer = null;
+        void ensureConnected(resolveHttpEndpoint);
+      }, 3000);
+    }
   } finally {
     connecting = false;
   }

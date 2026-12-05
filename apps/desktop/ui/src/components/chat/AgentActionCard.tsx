@@ -30,15 +30,17 @@ export interface AgentActivity {
 
 export interface AgentActionCardProps {
   activity: AgentActivity;
+  mode?: import('@/types/workbench').ActiveWorkbench;
   onOpenTab?: (id: OrcaTabId, customUrl?: string, customTitle?: string) => void;
-  onApproveAction?: (actionId: string) => void;
-  onRejectAction?: (actionId: string) => void;
+  onApproveAction?: (actionId: string) => Promise<void> | void;
+  onRejectAction?: (actionId: string) => Promise<void> | void;
   onHandoffToCoding?: (claimId: string, statement: string) => void;
   onSendAnswer?: (answer: string) => void;
 }
 
 export const AgentActionCard: React.FC<AgentActionCardProps> = ({
   activity,
+  mode,
   onOpenTab,
   onApproveAction,
   onRejectAction,
@@ -47,6 +49,7 @@ export const AgentActionCard: React.FC<AgentActionCardProps> = ({
 }) => {
   const [isExpanded, setIsExpanded] = useState(false);
   const [copied, setCopied] = useState(false);
+  const [approvalState, setApprovalState] = useState<'pending' | 'submitting' | 'approved' | 'rejected'>('pending');
 
   // State for interactive AskUserQuestion
   const [selectedOptions, setSelectedOptions] = useState<number[]>([]);
@@ -62,7 +65,7 @@ export const AgentActionCard: React.FC<AgentActionCardProps> = ({
   const inputObj = typeof payload?.input === 'object' && payload?.input !== null ? payload.input : {};
   const params = { ...(payload || {}), ...inputObj };
 
-  const isApproval = kind === 'approval_request' || kind === 'waiting_approval' || Boolean(params.approval_id || params.permit_id);
+  const isApproval = kind === 'approval_request' || kind === 'waiting_approval' || Boolean(params.approval_id);
   const isHandoff = kind === 'handoff_proposal' || kind === 'claim' || Boolean(params.claim_id);
 
   const toolName = String(params.name || params.tool || params.command || '').toLowerCase();
@@ -131,26 +134,53 @@ export const AgentActionCard: React.FC<AgentActionCardProps> = ({
           <div className="min-w-0 flex-1">
             <div className="font-semibold text-fg-editor text-[12px]">{actionTitle}</div>
             <p className="text-[11px] text-fg-muted mt-0.5 leading-relaxed">{actionDesc}</p>
-            <div className="flex items-center gap-2 mt-2.5">
-              {onApproveAction && (
-                <button
-                  type="button"
-                  onClick={() => onApproveAction(actionId)}
-                  className="px-2.5 py-1 rounded bg-task-active hover:opacity-90 text-on-accent font-medium text-[11px] transition shadow-xs cursor-pointer"
-                >
-                  Approve & Run
-                </button>
-              )}
-              {onRejectAction && (
-                <button
-                  type="button"
-                  onClick={() => onRejectAction(actionId)}
-                  className="px-2.5 py-1 rounded bg-surface-2 hover:bg-surface-3 text-fg-editor text-[11px] border border-border-default transition cursor-pointer"
-                >
-                  Reject
-                </button>
-              )}
-            </div>
+            {approvalState === 'approved' || approvalState === 'rejected' ? (
+              <div className={`mt-2 inline-flex items-center gap-1 rounded px-2 py-0.5 text-[10.5px] font-medium ${
+                approvalState === 'approved' ? 'bg-task-active/15 text-task-active' : 'bg-task-failed/15 text-task-failed'
+              }`}>
+                <Check className="size-3" />
+                {approvalState === 'approved' ? 'Approved' : 'Rejected'}
+              </div>
+            ) : (
+              <div className="flex items-center gap-2 mt-2.5">
+                {onApproveAction && (
+                  <button
+                    type="button"
+                    disabled={approvalState === 'submitting'}
+                    onClick={async () => {
+                      setApprovalState('submitting');
+                      try {
+                        await onApproveAction(actionId);
+                        setApprovalState('approved');
+                      } catch {
+                        setApprovalState('pending');
+                      }
+                    }}
+                    className="px-2.5 py-1 rounded bg-task-active hover:opacity-90 text-on-accent font-medium text-[11px] transition shadow-xs disabled:opacity-40 cursor-pointer"
+                  >
+                    Approve & Run
+                  </button>
+                )}
+                {onRejectAction && (
+                  <button
+                    type="button"
+                    disabled={approvalState === 'submitting'}
+                    onClick={async () => {
+                      setApprovalState('submitting');
+                      try {
+                        await onRejectAction(actionId);
+                        setApprovalState('rejected');
+                      } catch {
+                        setApprovalState('pending');
+                      }
+                    }}
+                    className="px-2.5 py-1 rounded bg-surface-2 hover:bg-surface-3 text-fg-editor text-[11px] border border-border-default transition disabled:opacity-40 cursor-pointer"
+                  >
+                    Reject
+                  </button>
+                )}
+              </div>
+            )}
           </div>
         </div>
       </div>
@@ -310,7 +340,7 @@ export const AgentActionCard: React.FC<AgentActionCardProps> = ({
               {subagentName}
             </span>
             <span
-              className={`inline-flex items-center gap-1 text-[10px] px-1.5 py-0.2 rounded font-sans font-medium ${
+              className={`inline-flex items-center gap-1 text-[10px] px-1.5 py-0.5 rounded font-sans font-medium ${
                 isDone
                   ? 'bg-task-active/10 text-task-active'
                   : isWorking
@@ -371,7 +401,7 @@ export const AgentActionCard: React.FC<AgentActionCardProps> = ({
           <button
             type="button"
             onClick={() => onHandoffToCoding(claimId, statement)}
-            className="flex items-center gap-1.5 px-2.5 py-1 rounded bg-research hover:bg-research text-fg-editor text-[11px] font-medium transition shrink-0 ml-3 cursor-pointer shadow-xs"
+            className="flex items-center gap-1.5 px-2.5 py-1 rounded bg-research hover:opacity-90 text-on-accent text-[11px] font-medium transition shrink-0 ml-3 cursor-pointer shadow-xs"
           >
             <span>Handoff to Coding</span>
             <ArrowRight className="w-3 h-3" />
@@ -507,6 +537,7 @@ export const AgentActionCard: React.FC<AgentActionCardProps> = ({
       <ActionLiteratureCard
         query={String(params.query || params.keyword || params.name || params.search_term || '')}
         resultsCount={params.results_count ?? params.count ?? (Array.isArray(params.output) ? params.output.length : undefined)}
+        isResearch={mode === 'research' || toolName.includes('pubmed') || toolName.includes('arxiv')}
         onOpenTab={onOpenTab}
       />
     );

@@ -358,7 +358,7 @@ export const ModelSelectorView: React.FC<ModelSelectorProps> = ({
               )}
               {new Set(activeUnifiedItem.routes.map((r) => r.accountId)).size > 1 && (
                 <span
-                  className="px-1 py-0.2 rounded text-[9px] bg-research/20 text-research border border-research/40 font-sans font-medium shrink-0"
+                  className="px-1 py-0.5 rounded text-[9px] bg-research/20 text-research border border-research/40 font-sans font-medium shrink-0"
                   title={`${new Set(activeUnifiedItem.routes.map((r) => r.accountId)).size} accounts pooled with 429 failover`}
                 >
                   {new Set(activeUnifiedItem.routes.map((r) => r.accountId)).size}x
@@ -384,7 +384,7 @@ export const ModelSelectorView: React.FC<ModelSelectorProps> = ({
       {isOpen && (
         <div
           ref={menuRef}
-          className="app-dropdown-menu absolute bottom-full mb-2 right-0 z-50 flex flex-col w-80 md:w-88 rounded-xl border border-border-default bg-surface-overlay/98 backdrop-blur-2xl shadow-2xl overflow-visible animate-in fade-in slide-in-from-bottom-2 duration-150"
+          className="app-dropdown-menu absolute bottom-full mb-2 right-0 z-50 flex flex-col w-80 md:w-88 rounded-xl border border-border-default bg-surface-overlay/98 backdrop-blur-2xl shadow-2xl overflow-visible duration-150"
           style={{ maxHeight: 'min(460px, 60vh)' }}
         >
           {/* Header */}

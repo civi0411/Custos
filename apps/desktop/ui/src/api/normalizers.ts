@@ -13,10 +13,11 @@ export const snakeKey = (key: string): string => key.replace(/[A-Z]/g, (char) =>
 export const mapKeysDeep = (value: unknown, transform: (key: string) => string): any => {
   if (Array.isArray(value)) return value.map((item) => mapKeysDeep(item, transform));
   if (value && typeof value === 'object') {
+    const opaqueKeys = new Set(['env', 'headers', 'parameters', 'metrics', 'dirty_files', 'dirtyFiles', 'files', 'metadata']);
     return Object.fromEntries(
       Object.entries(value as Record<string, unknown>).map(([key, entry]) => [
         transform(key),
-        mapKeysDeep(entry, transform),
+        opaqueKeys.has(key) ? entry : mapKeysDeep(entry, transform),
       ])
     );
   }

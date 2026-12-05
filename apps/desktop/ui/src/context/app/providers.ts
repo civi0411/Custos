@@ -105,22 +105,35 @@ export function useProvidersSlice({
     const updates = await Promise.all(localAccountsRef.current.filter(account => !isTransientAiLocalAccount(account)).map(async account => {
       try { return { id: account.id, endpoint: account.endpointUrl, catalog: await daemonClient.getModelCatalog(account.providerId, account.id) }; } catch { return null; }
     }));
-    setConnectedAccounts(previous => previous.map(account => {
-      const update = updates.find(value => value?.id === account.id && value.endpoint === account.endpointUrl);
-      if (!update) return account;
-      const hasModels = update.catalog.models && update.catalog.models.length > 0;
-      const blockedByAuth = account.authType === 'oauth' && account.status !== 'active' && account.catalogError?.toLowerCase().includes('oauth');
-      const status = hasModels && !blockedByAuth ? 'active' : account.status;
-      return {
-        ...account,
-        status,
-        statusLabel: status === 'active' ? 'Connected' : account.statusLabel,
-        supportedModels: update.catalog.models.map(model => model.id),
-        catalogModels: update.catalog.models,
-        unavailableModels: update.catalog.unavailable_models,
-        catalogError: Object.values(update.catalog.unavailable_models || {}).map(value => value.reason).join('; ') || (status !== 'active' ? account.catalogError : undefined)
-      };
-    }));
+    setConnectedAccounts(previous => {
+      let changed = false;
+      const next = previous.map(account => {
+        const update = updates.find(value => value?.id === account.id && value.endpoint === account.endpointUrl);
+        if (!update) return account;
+        const hasModels = update.catalog.models && update.catalog.models.length > 0;
+        const blockedByAuth = account.authType === 'oauth' && account.status !== 'active' && account.catalogError?.toLowerCase().includes('oauth');
+        const status = hasModels && !blockedByAuth ? 'active' : account.status;
+        const supportedModels = update.catalog.models.map(model => model.id);
+        const catalogError = Object.values(update.catalog.unavailable_models || {}).map(value => value.reason).join('; ') || (status !== 'active' ? account.catalogError : undefined);
+        const same =
+          account.status === status &&
+          account.catalogError === catalogError &&
+          account.supportedModels.length === supportedModels.length &&
+          account.supportedModels.every((m, idx) => m === supportedModels[idx]);
+        if (same) return account;
+        changed = true;
+        return {
+          ...account,
+          status,
+          statusLabel: status === 'active' ? 'Connected' : account.statusLabel,
+          supportedModels,
+          catalogModels: update.catalog.models,
+          unavailableModels: update.catalog.unavailable_models,
+          catalogError,
+        };
+      });
+      return changed ? next : previous;
+    });
   }, []);
 
   const refreshProviderState = useCallback(async () => {
@@ -149,9 +162,15 @@ export function useProvidersSlice({
 
         const supportsOAuth = ['antigravity', 'copilot', 'openai', 'anthropic', 'gemini', 'google'].includes(serviceId);
         if (supportsOAuth || provider.api_key_masked === 'oauth') {
-          tokenMeta = await daemonClient.getOAuthToken(provider.id).catch(() => null);
-          if (tokenMeta && !tokenMeta.connected) {
-            credentialError = 'OAuth token expired or revoked. Reconnect in Settings.';
+          try {
+            tokenMeta = await daemonClient.getOAuthToken(provider.id);
+            if (tokenMeta && !tokenMeta.connected) {
+              credentialError = 'OAuth token expired or revoked. Reconnect in Settings.';
+            }
+          } catch (err: any) {
+            if (provider.api_key_masked === 'oauth') {
+              credentialError = err?.message || 'OAuth credentials could not be read from the daemon.';
+            }
           }
         }
 
@@ -360,21 +379,36 @@ export function useProvidersSlice({
 
   useEffect(() => {
     if (!activeSessionId) return;
+    const isRawHarnessId = (id: string) =>
+      /^(claude-code|codex|gemini-cli|antigravity|opencode|aider|goose|cursor-agent)$/i.test(id.trim());
     try {
       const saved = JSON.parse(localStorage.getItem(`custos.conversation_model.${activeSessionId}`) || '{}');
-      if (saved && typeof saved.model === 'string' && saved.model.length > 0) {
+      if (saved && typeof saved.model === 'string' && saved.model.length > 0 && !isRawHarnessId(saved.model)) {
         setSelectedModel(saved.model);
         if (typeof saved.accountId === 'string') setSelectedModelAccountId(saved.accountId);
         if (typeof saved.effort === 'string') setSelectedReasoningEffort(saved.effort);
         return;
       }
     } catch {}
-    if (activeSession?.model) {
+    if (activeSession?.model && !isRawHarnessId(activeSession.model)) {
       setSelectedModel(activeSession.model);
       if (activeSession.modelAccountId) setSelectedModelAccountId(activeSession.modelAccountId);
       if (activeSession.reasoningEffort) setSelectedReasoningEffort(activeSession.reasoningEffort);
     }
   }, [activeSessionId, activeSession?.model, activeSession?.modelAccountId, activeSession?.reasoningEffort]);
+
+  // Clear stale reasoning effort if the newly selected model doesn't support it
+  useEffect(() => {
+    if (!selectedModel || !selectedReasoningEffort || selectedModel.startsWith('native:')) return;
+    const activeCatalogModels = connectedAccounts
+      .filter((a) => a.status === 'active')
+      .flatMap((a) => a.catalogModels || [])
+      .filter((m) => m.id === selectedModel);
+    if (activeCatalogModels.length > 0 && !activeCatalogModels.some((m) => m.efforts.includes(selectedReasoningEffort))) {
+      setSelectedReasoningEffort('');
+      localStorage.removeItem('custos_selected_reasoning_effort');
+    }
+  }, [selectedModel, selectedReasoningEffort, connectedAccounts]);
 
   useEffect(() => {
     const timer = window.setInterval(() => { if (!document.hidden) void refreshCatalogAvailability(); }, 5000);

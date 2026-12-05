@@ -35,7 +35,7 @@ export const ActionTerminalCard: React.FC<{
         <div className="flex items-center gap-2 shrink-0">
           {exitCode !== undefined && exitCode !== null && (
             <span
-              className={`inline-flex items-center gap-1 text-[10px] px-1.5 py-0.2 rounded font-sans font-medium ${
+              className={`inline-flex items-center gap-1 text-[10px] px-1.5 py-0.5 rounded font-sans font-medium ${
                 isSuccess ? 'bg-task-active/10 text-task-active' : 'bg-task-failed/10 text-task-failed'
               }`}
             >
@@ -73,21 +73,25 @@ export const ActionTerminalCard: React.FC<{
 export const ActionLiteratureCard: React.FC<{
   query: string;
   resultsCount: unknown;
+  isResearch?: boolean;
   onOpenTab?: (id: OrcaTabId) => void;
-}> = ({ query, resultsCount, onOpenTab }) => (
+}> = ({ query, resultsCount, isResearch = true, onOpenTab }) => (
   <div className="my-2 rounded-lg border border-border-default bg-surface-1 p-2.5 flex items-center justify-between text-xs shadow-xs">
     <div className="flex items-center gap-2 min-w-0">
       <Globe className="w-4 h-4 text-task-done shrink-0" />
       <div className="min-w-0">
         <div className="text-[11px] font-medium text-fg-editor truncate">
-          Literature Query: <span className="font-mono text-task-done">"{query}"</span>
+          {isResearch ? 'Literature Query: ' : 'Web Search: '}
+          <span className="font-mono text-task-done">"{query}"</span>
         </div>
         {resultsCount !== undefined && (
-          <div className="text-[10px] text-fg-muted">Indexed {String(resultsCount)} evidence citations</div>
+          <div className="text-[10px] text-fg-muted">
+            {isResearch ? `Indexed ${String(resultsCount)} evidence citations` : `Returned ${String(resultsCount)} results`}
+          </div>
         )}
       </div>
     </div>
-    {onOpenTab && (
+    {onOpenTab && isResearch && (
       <button
         type="button"
         onClick={() => onOpenTab('literature')}
@@ -116,7 +120,7 @@ export const ActionGenericToolCard: React.FC<{
       <div className="flex items-center gap-2 min-w-0">
         <Bot className="w-3.5 h-3.5 text-fg-subtle shrink-0" />
         <span className="font-mono text-[11px] text-fg-editor truncate">{label}</span>
-        <span className="text-[10px] font-sans px-1.5 py-0.2 rounded bg-surface-2 text-fg-muted uppercase">
+        <span className="text-[10px] font-sans px-1.5 py-0.5 rounded bg-surface-2 text-fg-muted uppercase">
           {badgeLabel}
         </span>
       </div>

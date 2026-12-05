@@ -80,7 +80,8 @@ export const isRetrySafeMethod = (method: string): boolean => {
     m.endsWith('.pricing') ||
     m.endsWith('.catalog') ||
     m.endsWith('.snapshot') ||
-    m.endsWith('.screenshot')
+    m.endsWith('.screenshot') ||
+    m.endsWith('.pending_payload')
   );
 };
 

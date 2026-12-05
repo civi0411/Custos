@@ -58,7 +58,7 @@ export const ComposerPlusMenu: React.FC<ComposerPlusMenuProps> = ({
       ref={menuRef}
       className={`absolute ${
         position === 'top' ? 'bottom-full mb-2.5' : 'top-full mt-2.5'
-      } left-0 w-64 rounded-2xl bg-surface-1 border border-border-subtle shadow-2xl p-1.5 text-xs text-fg-editor z-50 select-none animate-in fade-in zoom-in-95 duration-150 backdrop-blur-md`}
+      } left-0 w-64 rounded-2xl bg-surface-1 border border-border-subtle shadow-2xl p-1.5 text-xs text-fg-editor z-50 select-none duration-150 backdrop-blur-md`}
       role="menu"
       aria-label="Add options menu"
     >

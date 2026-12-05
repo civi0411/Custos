@@ -1,10 +1,13 @@
-import { memo, useMemo } from 'react';
+import { memo, useMemo, useState } from 'react';
+import { Check, Copy } from 'lucide-react';
 import hljs from 'highlight.js';
 
 export const HighlightedCodeBlock = memo(function HighlightedCodeBlock({
   code,
   language,
 }: { code: string; language?: string }) {
+  const [copied, setCopied] = useState(false);
+
   const highlighted = useMemo(() => {
     // Bound synchronous work while a streamed response is growing.
     if (code.length > 100_000 || /^(text|txt|plaintext|plain|nohighlight)$/i.test(language || '')) return null;
@@ -20,12 +23,27 @@ export const HighlightedCodeBlock = memo(function HighlightedCodeBlock({
     }
   }, [code, language]);
 
+  const displayLang = language || highlighted?.language || 'text';
+
   return (
-    <div className="my-3 min-w-0 rounded-xl overflow-hidden bg-surface-0 border border-border-default font-mono text-[12px]">
-      <div className="px-3 py-1.5 bg-surface-1 text-[10px] text-fg-muted">
-        {language || highlighted?.language || 'text'}
+    <div className="my-3.5 min-w-0 rounded-xl overflow-hidden bg-surface-0 border border-border-subtle shadow-xs font-mono text-[12.5px]">
+      <div className="flex items-center justify-between gap-2 border-b border-border-subtle/70 bg-surface-1/90 px-3.5 py-1.5 text-[11px] text-fg-muted select-none">
+        <span className="lowercase tracking-wide">{displayLang}</span>
+        <button
+          type="button"
+          onClick={() => {
+            void navigator.clipboard?.writeText(code);
+            setCopied(true);
+            window.setTimeout(() => setCopied(false), 1600);
+          }}
+          className="inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[10.5px] text-fg-muted hover:bg-surface-2 hover:text-fg-editor transition cursor-pointer"
+          aria-label="Copy code block"
+        >
+          {copied ? <Check className="size-3 text-task-active" /> : <Copy className="size-3" />}
+          <span>{copied ? 'Copied' : 'Copy'}</span>
+        </button>
       </div>
-      <pre className="p-3.5 overflow-x-auto text-fg-editor">
+      <pre className="p-3.5 overflow-x-auto leading-[1.6] text-fg-editor">
         {highlighted
           ? <code className="chat-highlight hljs" dangerouslySetInnerHTML={{ __html: highlighted.value }} />
           : <code>{code}</code>}

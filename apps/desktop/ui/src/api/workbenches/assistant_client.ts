@@ -40,7 +40,9 @@ export class AssistantClient {
         task_id: value.task_id ?? (value as any).taskId ?? '',
         action_type: value.action_type ?? (value as any).actionType ?? '',
         payload_summary: value.payload_summary ?? (value as any).payloadSummary ?? '',
+        payload_json: value.payload_json ?? (value as any).payloadJson,
         payload_digest: value.payload_digest ?? (value as any).payloadDigest ?? '',
+        error_message: value.error_message ?? (value as any).errorMessage,
         permit_id: value.permit_id ?? (value as any).permitId,
         receipt_id: value.receipt_id ?? (value as any).receiptId,
         created_at: value.created_at ?? (value as any).createdAt ?? '',
@@ -48,8 +50,11 @@ export class AssistantClient {
     });
   }
 
-  async approveOutbox(id: string): Promise<any> {
-    return this.transport.request<any>('v1.assistant.outbox.approve', { id });
+  async approveOutbox(id: string, expectedDigest?: string): Promise<any> {
+    return this.transport.request<any>('v1.assistant.outbox.approve', {
+      id,
+      ...(expectedDigest ? { expected_digest: expectedDigest } : {}),
+    });
   }
 
   async rejectOutbox(id: string, reason?: string): Promise<any> {
