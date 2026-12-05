@@ -275,6 +275,7 @@ export interface LiveRunSnapshot {
   status: string;
   text: string;
   activities: Array<{ kind: string; payload: Record<string, unknown> }>;
+  ui_surfaces?: import('@/architecture/chatIntelligenceRegistry').UiSurfaceEnvelope[];
   usage?: Record<string, number | null>;
   error?: string | null;
   reconnecting?: boolean;

@@ -53,8 +53,13 @@ export async function streamLiveRun(
           snapshot = { ...snapshot, cursor: value.id, reconnecting: false };
           if (value.kind === 'text_delta') snapshot.text += payload.text || '';
           if (value.kind === 'status') snapshot.status = payload.status;
-          if (['tool_input', 'tool_output', 'reasoning_summary', 'approval_request', 'waiting_approval', 'handoff_proposal', 'claim', 'question'].includes(value.kind)) {
+          if (['tool_input', 'tool_output', 'reasoning_summary', 'approval_request', 'waiting_approval', 'handoff_proposal', 'claim', 'question', 'proof_receipt'].includes(value.kind)) {
             snapshot.activities = [...snapshot.activities, { kind: value.kind, payload }].slice(-100);
+          }
+          if (value.kind === 'ui_surface' && payload?.payload?.surface_type) {
+            const existing = snapshot.ui_surfaces ?? [];
+            const next = existing.filter((s) => s.id !== payload.id);
+            snapshot.ui_surfaces = [...next, payload].slice(-32);
           }
           if (value.kind === 'usage') snapshot.usage = payload;
           if (value.kind === 'result') {
@@ -89,7 +94,9 @@ export async function streamLiveRun(
       if (signal.aborted) return;
       const msg = err instanceof Error ? err.message : String(err);
       if (/403|404|Invalid|inaccessible|Mismatched/i.test(msg)) {
-        if (snapshot) update({ ...snapshot, status: 'failed', error: msg, reconnecting: false });
+        update(snapshot
+          ? { ...snapshot, status: 'failed', error: msg, reconnecting: false }
+          : { run_id: run, task_id: '', session_id: session, turn_id: '', status: 'failed', cursor: 0, text: '', activities: [], error: msg, reconnecting: false });
         return;
       }
       if (snapshot) update({ ...snapshot, reconnecting: true });

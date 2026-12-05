@@ -79,7 +79,7 @@ export const ModelRow: React.FC<ModelRowProps> = ({
 
           {/* Leaving Soon Badge */}
           {m.isLeavingSoon && (
-            <span className="flex items-center gap-1 px-1.5 py-0.2 rounded-full text-[9px] font-sans border border-border-default bg-surface-2 text-fg-muted shrink-0">
+            <span className="flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[9px] font-sans border border-border-default bg-surface-2 text-fg-muted shrink-0">
               Leaving Soon
               <Info size={9} />
             </span>
@@ -87,7 +87,7 @@ export const ModelRow: React.FC<ModelRowProps> = ({
 
           {/* Notice Badge */}
           {m.notice && (
-            <span className="flex items-center gap-1 px-1.5 py-0.2 rounded-full text-[9px] font-sans border border-task-blocked/30 bg-task-blocked/10 text-task-blocked shrink-0">
+            <span className="flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[9px] font-sans border border-task-blocked/30 bg-task-blocked/10 text-task-blocked shrink-0">
               <AlertTriangle size={9} />
               Notice
               <Info size={9} />

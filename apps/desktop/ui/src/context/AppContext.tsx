@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useState, useEffect, useRef, useCallback } from 'react';
+import React, { createContext, useContext, useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import type { MainTab, ProjectData, Session } from '../types';
 import { daemonClient } from '../api/daemon_client';
 
@@ -32,6 +32,25 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [savedWorkAttempt, setSavedWorkAttempt] = useState(0);
   const retrySavedWork = useCallback(() => setSavedWorkAttempt((attempt) => attempt + 1), []);
   const toastTimeoutRef = useRef<number | null>(null);
+
+  // Product-grade auto-reconnect: when daemon is temporarily offline on boot, poll cleanly and hydrate automatically.
+  useEffect(() => {
+    if (!savedWorkError) return;
+    let cancelled = false;
+    let attempts = 0;
+    const timer = window.setInterval(async () => {
+      if (cancelled || document.hidden || attempts >= 20) return;
+      attempts += 1;
+      const online = await daemonClient.checkHealth().catch(() => false);
+      if (online && !cancelled) {
+        retrySavedWork();
+      }
+    }, 3000);
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+    };
+  }, [savedWorkError, retrySavedWork]);
 
   const showToast = useCallback((msg: string) => {
     if (toastTimeoutRef.current) clearTimeout(toastTimeoutRef.current);
@@ -169,6 +188,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   } = useTasksSlice(showToast);
 
   const providersSliceRef = useRef<ReturnType<typeof useProvidersSlice> | null>(null);
+  const currentProjectRef = useRef(currentProject);
+  currentProjectRef.current = currentProject;
 
   // Workspaces slice
   const {
@@ -184,6 +205,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   } = useWorkspacesSlice({
     currentProject,
     setCurrentProject,
+    activeWorkbench,
     onProjectRegistered: useCallback((projectName: string) => {
       setProjectData((prev) => {
         if (prev[projectName]) return prev;
@@ -253,37 +275,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     handleOpenFolderDirect,
   });
 
-  // Sync projects with daemon ExecutionWorkspaces on mount
-  useEffect(() => {
-    daemonClient.listWorkspaces().then((wspaces) => {
-      const active = (wspaces || []).filter((w) => {
-        const s = typeof w.status === 'string' ? w.status : (w.status as any)?.setup_failed ? 'failed' : 'unknown';
-        return s !== 'archived' && s !== 'failed';
-      });
-      if (active.length > 0) {
-        setProjectData((prev) => {
-          const next = { ...prev };
-          for (const ws of active) {
-            const wsName = ws.name || ws.path.split('/').pop() || ws.id;
-            if (!next[wsName]) {
-              next[wsName] = [];
-            }
-          }
-          return next;
-        });
-        const saved = localStorage.getItem('custos_current_project');
-        if (saved && active.some((w) => (w.name || w.path.split('/').pop()) === saved)) {
-          setCurrentProject(saved);
-        } else {
-          setCurrentProject(active[0].name || active[0].path.split('/').pop() || 'Custos Workspace');
-        }
-      }
-    }).catch((err) => {
-      console.warn('Failed to load daemon workspaces on boot:', err);
-    });
-  }, []);
-
-  // Hydrate state from Custos Daemon on Mount
+  // Hydrate workspaces, tasks, and sessions atomically from Custos Daemon on Mount
   useEffect(() => {
     handleSetUiScale(uiScale);
 
@@ -296,10 +288,32 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           return;
         }
 
-        const [fetchedTasks, fetchedSessions] = await Promise.all([
+        const [fetchedTasks, fetchedSessions, fetchedWorkspaces] = await Promise.all([
           daemonClient.listTasks(),
           daemonClient.listSessions(),
+          daemonClient.listWorkspaces().catch(() => []),
         ]);
+
+        const activeWorkspaces = (fetchedWorkspaces || []).filter((w) => {
+          const s = typeof w.status === 'string' ? w.status : (w.status as any)?.setup_failed ? 'failed' : 'unknown';
+          return s !== 'archived' && s !== 'failed';
+        });
+        const workspaceNames = activeWorkspaces.map((ws) => ws.name || ws.path.split('/').pop() || ws.id);
+        const savedProject = localStorage.getItem('custos_current_project');
+        if (workspaceNames.length > 0) {
+          const resolvedProject = savedProject && workspaceNames.includes(savedProject)
+            ? savedProject
+            : workspaceNames[0];
+          currentProjectRef.current = resolvedProject;
+          setCurrentProject(resolvedProject);
+          setProjectData((prev) => {
+            const next = { ...prev };
+            for (const wsName of workspaceNames) {
+              if (!next[wsName]) next[wsName] = [];
+            }
+            return next;
+          });
+        }
 
         void providersSlice.refreshProviderState().catch((error) => {
           showToast(`Could not load provider settings: ${error instanceof Error ? error.message : String(error)}`);
@@ -408,47 +422,44 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           });
 
           const allProjected = projectedSessions;
-          const targetProject = currentProject || 'AgentHub';
+          const targetProject = currentProjectRef.current || currentProject || 'AgentHub';
           setProjectData((prev) => ({
             ...prev,
             [targetProject]: allProjected,
           }));
 
-          for (const chat of projectedSessions) {
-            let runs;
-            try {
-              runs = await daemonClient.listSessionRuns(chat.sessionId || chat.id);
-            } catch (error) {
-              showToast(`Could not load run status: ${error instanceof Error ? error.message : String(error)}`);
-              continue;
-            }
-            for (const run of runs) {
-              if (run.journal_occurred_at) {
-                setProjectData(previous => ({
-                  ...previous,
-                  [targetProject]: (previous[targetProject] || []).map(item => item.id !== chat.id ? item : {
-                    ...item,
-                    messages: item.messages.map(message => message.recordedAt === run.journal_occurred_at ? {
-                      ...message,
-                      runId: run.run_id,
-                      runStatus: run.status,
-                      badge: run.status,
-                      author: run.model || message.author,
-                    } : message),
-                  }),
-                }));
+          // Hydrate runs only for top recent sessions in parallel instead of N+1 serial waterfall
+          await Promise.allSettled(
+            projectedSessions.slice(0, 3).map(async (chat) => {
+              const runs = await daemonClient.listSessionRuns(chat.sessionId || chat.id);
+              for (const run of runs) {
+                if (run.journal_occurred_at) {
+                  setProjectData(previous => ({
+                    ...previous,
+                    [targetProject]: (previous[targetProject] || []).map(item => item.id !== chat.id ? item : {
+                      ...item,
+                      messages: item.messages.map(message => message.recordedAt === run.journal_occurred_at ? {
+                        ...message,
+                        runId: run.run_id,
+                        runStatus: run.status,
+                        badge: run.status,
+                        author: run.model || message.author,
+                      } : message),
+                    }),
+                  }));
+                }
+                if (!['completed', 'failed', 'cancelled', 'interrupted'].includes((run.status || '').toLowerCase())) {
+                  sessionsSlice.followLiveRun(targetProject, chat.id, chat.sessionId || chat.id, run.run_id, run.model || 'Custos');
+                }
               }
-              if (!['completed', 'failed', 'cancelled', 'interrupted'].includes((run.status || '').toLowerCase())) {
-                sessionsSlice.followLiveRun(targetProject, chat.id, chat.sessionId || chat.id, run.run_id, run.model || 'Custos');
-              }
-            }
-          }
+            })
+          );
 
           setCurrentProject(targetProject);
           setActiveSessionId((previous) => allProjected.some((session) => session.id === previous)
             ? previous : (allProjected[0]?.id || ''));
         } else {
-          const targetProject = currentProject || 'AgentHub';
+          const targetProject = currentProjectRef.current || currentProject || 'AgentHub';
           setProjectData((previous) => ({ ...previous, [targetProject]: [] }));
           setActiveSessionId('');
         }
@@ -484,10 +495,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         e.preventDefault();
         handleSetUiScale(100);
       }
-      if ((e.metaKey || e.ctrlKey) && e.key === '3') {
-        e.preventDefault();
-        modalsSlice.openAiSetup('cloud');
-      }
       if (e.key === 'Escape' && !e.defaultPrevented) {
         if (modalsSlice.isNewSessionOpen) {
           modalsSlice.setIsNewSessionOpen(false);
@@ -509,60 +516,34 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [uiScale, modalsSlice, handleSetUiScale, handleStepUiScale]);
 
+  const contextValue = useMemo<AppContextType>(() => ({
+    projectData, setProjectData, currentProject, setCurrentProject,
+    activeSessionId, setActiveSessionId, activeSession, currentSessions,
+    tasks, refreshTasks, createTask, advanceTask, completeTask, cancelTask,
+    workspaces, activeWorkspaceId, setActiveWorkspaceId, activeWorkspace, refreshWorkspaces,
+    currentTab, setCurrentTab, activeWorkbench, setActiveWorkbench,
+    installedWorkbenches, workbenchStates, refreshInstalledWorkbenches,
+    isWorkbenchLibraryOpen, setIsWorkbenchLibraryOpen,
+    isRightExplorerOpen, setIsRightExplorerOpen, toggleRightExplorer,
+    ...modalsSlice, ...canvasSlice,
+    appearance, resolvedTheme, updateAppearance, uiScale, handleSetUiScale, handleStepUiScale,
+    toastMessage, showToast, savedWorkError, retrySavedWork,
+    activeDetection, refreshWorkspaceDetection, handleProjectOpened, handleOpenFolderDirect,
+    ...providersSlice, ...sessionsSlice,
+  }), [
+    projectData, currentProject, activeSessionId, activeSession, currentSessions,
+    tasks, refreshTasks, createTask, advanceTask, completeTask, cancelTask,
+    workspaces, activeWorkspaceId, activeWorkspace, refreshWorkspaces,
+    currentTab, activeWorkbench, setActiveWorkbench, installedWorkbenches, workbenchStates,
+    refreshInstalledWorkbenches, isWorkbenchLibraryOpen, isRightExplorerOpen, toggleRightExplorer,
+    modalsSlice, canvasSlice, appearance, resolvedTheme, updateAppearance, uiScale,
+    handleSetUiScale, handleStepUiScale, toastMessage, showToast, savedWorkError, retrySavedWork,
+    activeDetection, refreshWorkspaceDetection, handleProjectOpened, handleOpenFolderDirect,
+    providersSlice, sessionsSlice,
+  ]);
+
   return (
-    <AppContext.Provider
-      value={{
-        projectData,
-        setProjectData,
-        currentProject,
-        setCurrentProject,
-        activeSessionId,
-        setActiveSessionId,
-        activeSession,
-        currentSessions,
-        tasks,
-        refreshTasks,
-        createTask,
-        advanceTask,
-        completeTask,
-        cancelTask,
-        workspaces,
-        activeWorkspaceId,
-        setActiveWorkspaceId,
-        activeWorkspace,
-        refreshWorkspaces,
-        currentTab,
-        setCurrentTab,
-        activeWorkbench,
-        setActiveWorkbench,
-        installedWorkbenches,
-        workbenchStates,
-        refreshInstalledWorkbenches,
-        isWorkbenchLibraryOpen,
-        setIsWorkbenchLibraryOpen,
-        isRightExplorerOpen,
-        setIsRightExplorerOpen,
-        toggleRightExplorer,
-        ...modalsSlice,
-        ...canvasSlice,
-        appearance,
-        resolvedTheme,
-        updateAppearance,
-        uiScale,
-        handleSetUiScale,
-        handleStepUiScale,
-        toastMessage,
-        showToast,
-        savedWorkError,
-        retrySavedWork,
-        activeDetection,
-        refreshWorkspaceDetection,
-        handleProjectOpened,
-        handleOpenFolderDirect,
-        ...providersSlice,
-        ...sessionsSlice,
-      }}
-    >
+    <AppContext.Provider value={contextValue}>
       {children}
     </AppContext.Provider>
   );

@@ -31,7 +31,7 @@ export const EffortSubmenu: React.FC<EffortSubmenuProps> = ({
         left: `${hoveredEffortItem.left}px`,
         zIndex: 100,
       }}
-      className="w-32 rounded-xl border border-border-default bg-surface-overlay/98 backdrop-blur-2xl p-1 shadow-2xl animate-in fade-in-50 duration-75 select-none"
+      className="w-32 rounded-xl border border-border-default bg-surface-overlay/98 backdrop-blur-2xl p-1 shadow-2xl-50 duration-75 select-none"
       onMouseEnter={onMouseEnter}
       onMouseLeave={onMouseLeave}
     >

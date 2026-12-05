@@ -72,18 +72,18 @@ export function useLiveRunStream({
     const schedule = () => {
       if (controller.signal.aborted || frame !== undefined || timer !== undefined) return;
       if (isVisible()) frame = window.requestAnimationFrame(paint);
-      else timer = window.setTimeout(() => { timer = undefined; flush(true); }, 200);
+      else timer = window.setTimeout(() => { timer = undefined; flush(true, false); }, 200);
     };
 
     const paint = (timestamp: number) => {
       frame = undefined;
       if (controller.signal.aborted) return;
-      if (!isVisible()) { flush(true); return; }
-      if (timestamp - lastPaint >= 40) flush();
+      if (!isVisible()) { flush(true, false); return; }
+      if (timestamp - lastPaint >= 40) flush(false, false);
       else schedule();
     };
 
-    const flush = (immediate = false) => {
+    const flush = (immediate = false, commit = false) => {
       const snapshot = latest;
       if (!snapshot || controller.signal.aborted) return;
       const bypass = immediate || initialFlush || !isVisible() || streamReducedMotion.current || systemMotion.matches || !snapshot.text.startsWith(displayedText);
@@ -103,7 +103,7 @@ export function useLiveRunStream({
       });
 
       const isSettled = ['completed', 'failed', 'cancelled', 'interrupted'].includes(snapshot.status);
-      if (immediate || isSettled || wasInitial) {
+      if (commit || isSettled || wasInitial) {
         setProjectData(previous => ({
           ...previous,
           [project]: (previous[project] || []).map(chat => chat.id !== conversation ? chat : {
@@ -139,7 +139,7 @@ export function useLiveRunStream({
 
     const refresh = () => {
       cancelPending();
-      if (latest) flush(true);
+      if (latest) flush(true, true);
     };
 
     livePresentations.current.set(run, refresh);
@@ -150,14 +150,14 @@ export function useLiveRunStream({
       latest = snapshot;
       if (['completed', 'failed', 'cancelled', 'interrupted'].includes(snapshot.status)) {
         cancelPending();
-        flush(true);
+        flush(true, true);
         if (snapshot.status === 'failed') void refreshCatalogAvailability();
       } else {
         schedule();
       }
     }, controller.signal).finally(() => {
       cancelPending();
-      if (!controller.signal.aborted) flush(true);
+      if (!controller.signal.aborted) flush(true, true);
       systemMotion.removeEventListener('change', refresh);
       livePresentations.current.delete(run);
       liveConnections.current.delete(run);

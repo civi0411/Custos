@@ -299,9 +299,16 @@ export function useSessionsSlice({
           reportTurnFailure({ role: 'assistant', author: 'Custos', badge: 'Unavailable', text: 'Selected model is unavailable. Refresh models or choose another model.' });
           return false;
         }
-        const transientAccount = candidates.find(isTransientAiLocalAccount);
-        const reservation = transientAccount ? undefined : await daemonClient.reserveProviderAccount(candidates[0].providerId, chosenModel, selectedReasoningEffort || undefined);
-        modelAccount = transientAccount || candidates.find(account => account.id === reservation?.account_id);
+        const preferredAccount = selectedModelAccountId
+          ? candidates.find(account => account.id === selectedModelAccountId)
+          : undefined;
+        const transientAccount = preferredAccount && isTransientAiLocalAccount(preferredAccount)
+          ? preferredAccount
+          : candidates.find(isTransientAiLocalAccount);
+        const reservation = (transientAccount || preferredAccount)
+          ? undefined
+          : await daemonClient.reserveProviderAccount(candidates[0].providerId, chosenModel, selectedReasoningEffort || undefined);
+        modelAccount = preferredAccount || transientAccount || candidates.find(account => account.id === reservation?.account_id);
         if (!modelAccount) {
           reportTurnFailure({ role: 'assistant', author: 'Custos', badge: 'Unavailable', text: 'No available account supports this model and reasoning effort. Refresh models.' });
           return false;
@@ -347,17 +354,19 @@ export function useSessionsSlice({
         return false;
       }
 
-      const llmStatus = await daemonClient.checkLlmStatus();
-      if (!llmStatus.configured) {
-        const noLlmMsg = {
-          role: 'assistant' as const,
-          author: 'Custos Engine',
-          badge: 'No LLM Available',
-          stepName: 'LLM Gateway',
-          text: `⚠️ No LLM providers configured.\n\n${llmStatus.message || 'No active AI provider or local model is connected. Please configure an API Key, OAuth account, or local Ollama model in Settings > Providers to enable AI reasoning.'}`,
-        };
-        reportTurnFailure(noLlmMsg);
-        return false;
+      if (!chosenModel.startsWith('ollama/')) {
+        const llmStatus = await daemonClient.checkLlmStatus();
+        if (!llmStatus.configured) {
+          const noLlmMsg = {
+            role: 'assistant' as const,
+            author: 'Custos Engine',
+            badge: 'No LLM Available',
+            stepName: 'LLM Gateway',
+            text: `⚠️ No LLM providers configured.\n\n${llmStatus.message || 'No active AI provider or local model is connected. Please configure an API Key, OAuth account, or local Ollama model in Settings > Providers to enable AI reasoning.'}`,
+          };
+          reportTurnFailure(noLlmMsg);
+          return false;
+        }
       }
 
       let targetSessionId = targetChat.sessionId;
