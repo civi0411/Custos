@@ -1,6 +1,6 @@
 import { useState, useEffect, useCallback } from 'react';
 import { Activity, Play, Sparkles, Filter, CheckCircle2, AlertTriangle } from 'lucide-react';
-import { WorkbenchPane, WorkbenchEmptyState } from '@/components/common/WorkbenchPane';
+import { WorkbenchPane, WorkbenchEmptyState, WorkbenchError } from '@/components/common/WorkbenchPane';
 import { daemonClient } from '@/api/daemon_client';
 import { quantSelectionStore, useQuantSelection } from './quantSelectionStore';
 import { VERIFIED_HISTORICAL_BENCHMARK_BARS } from './quantBenchmarkData';
@@ -79,7 +79,7 @@ export function AlphaStudioPane({ taskId, scopeKey, onShowToast, onOpenTab }: Al
     } finally {
       setLoading(false);
     }
-  }, [symbol, timeframe, customFormula, onShowToast]);
+  }, [symbol, timeframe, customFormula, scopeKey, onShowToast]);
 
   const handleIngestAndDiscover = async () => {
     setLoading(true);
@@ -147,14 +147,13 @@ export function AlphaStudioPane({ taskId, scopeKey, onShowToast, onOpenTab }: Al
 
   return (
     <WorkbenchPane
-      error={error}
       toolbar={
-        <div className="flex items-center justify-between w-full gap-2 px-3 py-1.5 text-xs font-semibold text-[var(--color-fg)]">
-          <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center justify-between w-full gap-2 text-xs font-semibold text-[var(--color-fg)]">
+          <div className="flex items-center gap-2 shrink-0">
             <Activity size={14} className="text-workbench-accent" />
             <span>Alpha Studio</span>
           </div>
-          <div className="flex items-center gap-2 font-normal">
+          <div className="flex flex-wrap items-center gap-2 font-normal">
             <input
               type="text"
               value={symbol}
@@ -177,12 +176,12 @@ export function AlphaStudioPane({ taskId, scopeKey, onShowToast, onOpenTab }: Al
               value={customFormula}
               onChange={(e) => setCustomFormula(e.target.value)}
               placeholder="Optional DSL (e.g. rsi(14), zscore(20))"
-              className="w-52 px-2 py-0.5 text-[11px] font-mono rounded border border-[var(--color-border-subtle)] bg-[var(--color-surface-1)]"
+              className="w-48 max-w-full px-2 py-0.5 text-[11px] font-mono rounded border border-[var(--color-border-subtle)] bg-[var(--color-surface-1)]"
             />
             <button
               type="button"
               onClick={() => void handleDiscover()}
-              className="flex items-center gap-1 px-2 py-0.5 text-[11px] rounded bg-[var(--color-primary-emphasis)] text-fg-editor hover:opacity-90"
+              className="flex items-center gap-1 px-2 py-0.5 text-[11px] rounded bg-[var(--color-primary-emphasis)] text-on-accent hover:opacity-90"
             >
               <Sparkles size={11} />
               <span>Scan</span>
@@ -191,6 +190,7 @@ export function AlphaStudioPane({ taskId, scopeKey, onShowToast, onOpenTab }: Al
         </div>
       }
     >
+      <WorkbenchError message={error} onRetry={() => void handleDiscover()} />
       {candidates.length === 0 ? (
         <WorkbenchEmptyState
           title={loading ? 'Scanning Market Factors…' : 'No Alpha Factors Evaluated'}
@@ -232,21 +232,9 @@ export function AlphaStudioPane({ taskId, scopeKey, onShowToast, onOpenTab }: Al
           busy={loading}
         />
       ) : (
-        <div className="flex h-full min-h-0 flex-col bg-[var(--color-canvas)] text-[var(--color-fg)]">
-          {/* Quant Bot Lifecycle Strip */}
-          <div className="flex items-center gap-1.5 px-3 py-1.5 border-b border-border-subtle text-[10.5px] font-mono text-fg-muted overflow-x-auto no-scrollbar shrink-0">
-            <span className="text-fg-editor font-medium">1. Hypothesis</span>
-            <span>→</span>
-            <span className="text-task-active">2. BH-FDR Scan ({candidates.length})</span>
-            <span>→</span>
-            <button type="button" onClick={() => onOpenTab?.('tearsheet')} className="hover:text-fg-editor underline-offset-2 hover:underline cursor-pointer">3. Tearsheet</button>
-            <span>→</span>
-            <button type="button" onClick={() => onOpenTab?.('risk_audit')} className="hover:text-fg-editor underline-offset-2 hover:underline cursor-pointer">4. Risk & PBO</button>
-            <span>→</span>
-            <button type="button" onClick={() => onOpenTab?.('execution')} className="hover:text-fg-editor underline-offset-2 hover:underline cursor-pointer">5. Paper Exec</button>
-          </div>
-          <div className="flex flex-1 min-h-0 divide-x divide-[var(--color-border-subtle)]">
-          <div className="flex w-72 shrink-0 flex-col overflow-y-auto p-3 space-y-2">
+        <div className="flex h-full min-h-0 flex-col bg-canvas text-fg-editor">
+          <div className="wb-split flex flex-1 min-h-0">
+          <div className="wb-master flex flex-col overflow-y-auto p-3 space-y-2">
             <div className="flex items-center justify-between pb-2 border-b border-[var(--color-border-subtle)]">
               <span className="text-xs font-semibold text-[var(--color-fg-muted)] uppercase tracking-wider">
                 Discovered Alphas ({candidates.length})
@@ -306,7 +294,7 @@ export function AlphaStudioPane({ taskId, scopeKey, onShowToast, onOpenTab }: Al
                   </div>
                 </div>
 
-                <div className="grid grid-cols-4 gap-3">
+                <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
                   <div className="p-3 rounded-lg border border-[var(--color-border-subtle)] bg-[var(--color-surface-1)]">
                     <div className="text-[10px] uppercase font-semibold text-[var(--color-fg-muted)]">Information Coeff (Mean)</div>
                     <div className="mt-1 text-lg font-bold font-mono text-task-active">
@@ -344,7 +332,7 @@ export function AlphaStudioPane({ taskId, scopeKey, onShowToast, onOpenTab }: Al
                     disabled={runningBacktest || !taskId}
                     onClick={() => void handleRunBacktest()}
                     title={!taskId ? 'Select a Task before saving a backtest.' : undefined}
-                    className="flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-[var(--color-primary-emphasis)] text-fg-editor text-xs font-medium hover:opacity-90 disabled:opacity-50"
+                    className="flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-[var(--color-primary-emphasis)] text-on-accent text-xs font-medium hover:opacity-90 disabled:opacity-50"
                   >
                     <Play size={12} fill="currentColor" />
                     <span>{runningBacktest ? 'Simulating…' : 'Run Zero-Lookahead Backtest'}</span>

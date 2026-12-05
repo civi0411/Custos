@@ -49,10 +49,15 @@ export function renderCodingPane(ctx: DomainPaneContext): React.ReactNode | null
   if (tabType === 'files' || tabType === 'changes') {
     const isDiffExplicit = Boolean(tab.url && tab.url.startsWith('custos://diff?path='));
     const isFileExplicit = Boolean(tab.url && tab.url.startsWith('custos://file?path='));
-    const filePathFromUrl =
-      tab.url && (tab.url.startsWith('custos://file?path=') || tab.url.startsWith('custos://diff?path='))
-        ? decodeURIComponent(tab.url.replace(/^custos:\/\/(file|diff)\?path=/, ''))
-        : undefined;
+    let filePathFromUrl: string | undefined;
+    if (tab.url && (tab.url.startsWith('custos://file?') || tab.url.startsWith('custos://diff?'))) {
+      try {
+        const qs = tab.url.slice(tab.url.indexOf('?') + 1);
+        filePathFromUrl = new URLSearchParams(qs).get('path') || undefined;
+      } catch {
+        filePathFromUrl = undefined;
+      }
+    }
     const effectiveWorkspaceId = tab.workspaceId || activeWorkspaceId || initialFilesWorkspaceId;
     return frameTabResource(
       <FilesChangesPane

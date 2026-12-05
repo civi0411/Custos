@@ -4,6 +4,20 @@
    ============================================================ */
 
 .custos-workspace,
+[data-workbench] {
+  --color-workbench-accent: var(--workbench-accent);
+  --accent: var(--workbench-accent);
+  --accent-subtle: var(--workbench-accent-soft);
+  --focus-ring: var(--workbench-accent);
+  --color-accent: var(--workbench-accent);
+  --color-accent-subtle: var(--workbench-accent-soft);
+  --color-primary: var(--workbench-accent);
+  --color-primary-emphasis: var(--workbench-accent);
+  --color-border-focus: var(--workbench-accent);
+  --color-focus-ring: var(--workbench-accent);
+}
+
+.custos-workspace,
 [data-workbench="copilot"] {
   --workbench-accent: var(--wb-copilot);
   --workbench-accent-soft: var(--wb-copilot-bg);
@@ -44,9 +58,9 @@
 .custos-workspace[data-workbench="quant"],
 [data-workbench="quant"] {
   --workbench-accent: var(--wb-quant);
-  --workbench-accent-soft: color-mix(in srgb, var(--wb-quant) 10%, transparent);
-  --workbench-accent-border: color-mix(in srgb, var(--wb-quant) 28%, transparent);
-  --workbench-accent-glow: color-mix(in srgb, var(--wb-quant) 20%, transparent);
+  --workbench-accent-soft: var(--wb-quant-bg);
+  --workbench-accent-border: var(--wb-quant-border);
+  --workbench-accent-glow: var(--wb-quant-glow);
 }
 
 .workbench-accent {
@@ -129,6 +143,37 @@
   height: 2px;
   border-radius: 2px;
   background: var(--workbench-accent);
+}
+
+.workbench-switcher-pill {
+  border: 0;
+  color: var(--color-fg-muted);
+  transition: background-color 150ms ease, box-shadow 150ms ease, color 150ms ease, padding 150ms ease;
+}
+
+.workbench-switcher-pill__icon {
+  color: color-mix(in srgb, var(--wb-pill-accent, var(--workbench-accent)) 74%, var(--color-fg-muted));
+  transition: color 150ms ease;
+}
+
+.workbench-switcher-pill:hover:not(.is-active) {
+  color: var(--color-editor-fg);
+  background: var(--color-surface-2);
+}
+
+.workbench-switcher-pill:hover .workbench-switcher-pill__icon {
+  color: var(--wb-pill-accent, var(--workbench-accent));
+}
+
+.workbench-switcher-pill.is-active {
+  color: var(--wb-pill-accent, var(--workbench-accent));
+  font-weight: 600;
+  background: var(--color-surface-0);
+  box-shadow: inset 0 0 0 1px var(--color-border-subtle);
+}
+
+.workbench-switcher-pill.is-active .workbench-switcher-pill__icon {
+  color: var(--wb-pill-accent, var(--workbench-accent));
 }
 
 .workbench-kicker {

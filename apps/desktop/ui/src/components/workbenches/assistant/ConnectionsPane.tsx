@@ -6,6 +6,23 @@ import { WorkbenchPane, WorkbenchEmptyState, WorkbenchError } from '@/components
 
 const LEGACY_CONTACTS_KEY = 'custos.copilot.contacts.roster';
 
+const MCP_PRESETS: Array<{
+  label: string;
+  prefix: string;
+  displayName: string;
+  transportKind: 'stdio' | 'http';
+  command?: string;
+  args?: string;
+  url?: string;
+}> = [
+  { label: 'Filesystem', prefix: 'fs', displayName: 'Local Filesystem', transportKind: 'stdio', command: 'npx', args: '-y @modelcontextprotocol/server-filesystem .' },
+  { label: 'GitHub', prefix: 'github', displayName: 'GitHub', transportKind: 'stdio', command: 'npx', args: '-y @modelcontextprotocol/server-github' },
+  { label: 'Web Fetch', prefix: 'fetch', displayName: 'Web Fetch', transportKind: 'stdio', command: 'uvx', args: 'mcp-server-fetch' },
+  { label: 'Memory', prefix: 'memory', displayName: 'Knowledge Graph', transportKind: 'stdio', command: 'npx', args: '-y @modelcontextprotocol/server-memory' },
+  { label: 'PostgreSQL', prefix: 'postgres', displayName: 'PostgreSQL', transportKind: 'stdio', command: 'npx', args: '-y @modelcontextprotocol/server-postgres postgresql://localhost/mydb' },
+  { label: 'Remote HTTP', prefix: 'remote', displayName: 'Remote MCP Server', transportKind: 'http', url: 'https://mcp.example.com/sse' },
+];
+
 export interface ConnectionsPaneProps {
   onShowToast?: (msg: string) => void;
   onOpenTab?: (id: OrcaTabId, customUrl?: string, customTitle?: string) => void;
@@ -18,6 +35,8 @@ export const ConnectionsPane: React.FC<ConnectionsPaneProps> = ({ onShowToast })
   const [devices, setDevices] = useState<Array<{ device_id: string; device_name: string; revoked: boolean }>>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [toolsError, setToolsError] = useState<string | null>(null);
+  const [devicesError, setDevicesError] = useState<string | null>(null);
   const [showAdd, setShowAdd] = useState(false);
 
   const [prefix, setPrefix] = useState('');
@@ -40,15 +59,27 @@ export const ConnectionsPane: React.FC<ConnectionsPaneProps> = ({ onShowToast })
   const refresh = useCallback(async () => {
     setLoading(true);
     try {
-      const [srvRes, toolRes, devRes] = await Promise.all([
+      const [serverResult, toolsResult, devicesResult] = await Promise.allSettled([
         daemonClient.listMcpServers(),
-        daemonClient.listMcpTools().catch(() => ({ tools: [] })),
-        daemonClient.listMobilePairingDevices().catch(() => ({ devices: [] })),
+        daemonClient.listMcpTools(),
+        daemonClient.listMobilePairingDevices(),
       ]);
+      if (serverResult.status === 'rejected') throw serverResult.reason;
+      const srvRes = serverResult.value;
       setServers(srvRes.servers ?? []);
       setActivePrefixes(srvRes.active_prefixes ?? []);
-      setTools(toolRes.tools ?? []);
-      setDevices((devRes as any).devices ?? []);
+      if (toolsResult.status === 'fulfilled') {
+        setTools(toolsResult.value.tools ?? []);
+        setToolsError(null);
+      } else {
+        setToolsError(String(toolsResult.reason));
+      }
+      if (devicesResult.status === 'fulfilled') {
+        setDevices(devicesResult.value.devices ?? []);
+        setDevicesError(null);
+      } else {
+        setDevicesError(String(devicesResult.reason));
+      }
       setError(null);
     } catch (err) {
       setError(String(err));
@@ -121,8 +152,8 @@ export const ConnectionsPane: React.FC<ConnectionsPaneProps> = ({ onShowToast })
     <WorkbenchPane
       toolbar={
         <>
-          <span className="wb-meta">
-            {servers.length} MCP connectors · {tools.length} tools · {devices.filter((d) => !d.revoked).length} paired devices
+          <span className="wb-meta truncate">
+            {servers.length} MCP · {toolsError ? 'Tools unavailable' : `${tools.length} tools`} · {devicesError ? 'Devices unavailable' : `${devices.filter((d) => !d.revoked).length} devices`}
           </span>
           <span className="wb-toolbar-spacer" />
           <button
@@ -163,11 +194,34 @@ export const ConnectionsPane: React.FC<ConnectionsPaneProps> = ({ onShowToast })
         </div>
       )}
 
-      {showAdd && (
-        <form
-          onSubmit={(e) => void handleSaveServer(e)}
-          className="m-4 rounded-xl border border-border-default bg-surface-1 p-4 space-y-3 text-xs"
-        >
+      <div className="flex-1 overflow-y-auto p-4 space-y-5">
+        {showAdd && (
+          <form
+            onSubmit={(e) => void handleSaveServer(e)}
+            className="max-w-3xl rounded-xl border border-border-default bg-surface-1 p-4 space-y-3 text-xs"
+          >
+          <div className="space-y-1.5">
+            <span className="text-[10.5px] font-medium uppercase tracking-wider text-fg-muted">Quick Presets</span>
+            <div className="flex flex-wrap gap-1.5">
+              {MCP_PRESETS.map((preset) => (
+                <button
+                  key={preset.prefix}
+                  type="button"
+                  onClick={() => {
+                    setPrefix(preset.prefix);
+                    setDisplayName(preset.displayName);
+                    setTransportKind(preset.transportKind);
+                    setCommand(preset.command ?? '');
+                    setArgsLine(preset.args ?? '');
+                    setUrl(preset.url ?? '');
+                  }}
+                  className="rounded-md border border-border-subtle bg-surface-2 px-2 py-1 text-[11px] text-fg-editor hover:border-workbench-accent/50 cursor-pointer"
+                >
+                  {preset.label}
+                </button>
+              ))}
+            </div>
+          </div>
           <div className="grid grid-cols-3 gap-3">
             <label className="block">
               <span className="text-fg-muted">Prefix</span>
@@ -249,10 +303,9 @@ export const ConnectionsPane: React.FC<ConnectionsPaneProps> = ({ onShowToast })
               {saving ? 'Connecting…' : 'Save Connector'}
             </button>
           </div>
-        </form>
-      )}
+          </form>
+        )}
 
-      <div className="flex-1 overflow-y-auto p-4 space-y-5">
         <section className="space-y-2">
           <h2 className="text-[11px] font-semibold uppercase tracking-wider text-fg-muted">
             MCP Connectors
@@ -263,11 +316,34 @@ export const ConnectionsPane: React.FC<ConnectionsPaneProps> = ({ onShowToast })
             <WorkbenchEmptyState
               title="No MCP servers configured"
               description="Connect Slack, Gmail, Calendar, Notion, GitHub, or custom stdio/HTTP MCP servers to unlock Copilot & Outbox actions."
+              action={
+                !showAdd ? (
+                  <button type="button" onClick={() => setShowAdd(true)} className="canvas-open-button">
+                    <Plus size={12} />
+                    Add MCP Server
+                  </button>
+                ) : undefined
+              }
             />
           ) : (
             <div className="space-y-2">
               {servers.map((srv) => {
                 const isLive = activePrefixes.includes(srv.prefix);
+                const discoveredTools = tools.filter(
+                  (t) => (t.server_prefix || t.namespaced_name?.split('__')[0] || t.name?.split('__')[0]) === srv.prefix
+                ).length;
+                const statusLabel = !srv.enabled
+                  ? 'paused'
+                  : !isLive
+                    ? 'offline'
+                    : discoveredTools > 0
+                      ? `connected · ${discoveredTools} tools`
+                      : 'registered · 0 tools';
+                const statusClass = !srv.enabled || !isLive
+                  ? 'bg-surface-2 text-fg-subtle'
+                  : discoveredTools > 0
+                    ? 'bg-task-active/15 text-task-active'
+                    : 'bg-task-blocked/15 text-task-blocked';
                 return (
                   <div
                     key={srv.prefix}
@@ -280,12 +356,8 @@ export const ConnectionsPane: React.FC<ConnectionsPaneProps> = ({ onShowToast })
                         <span className="rounded bg-surface-2 px-1.5 py-0.5 font-mono text-[10px] text-fg-muted">
                           mcp://{srv.prefix}
                         </span>
-                        <span
-                          className={`rounded px-1.5 py-0.5 font-mono text-[10px] ${
-                            isLive ? 'bg-task-active/15 text-task-active' : 'bg-surface-2 text-fg-subtle'
-                          }`}
-                        >
-                          {isLive ? 'connected' : srv.enabled ? 'offline' : 'paused'}
+                        <span className={`rounded px-1.5 py-0.5 font-mono text-[10px] ${statusClass}`}>
+                          {statusLabel}
                         </span>
                       </div>
                       <p className="mt-1 font-mono text-[10.5px] text-fg-subtle truncate">
@@ -298,7 +370,10 @@ export const ConnectionsPane: React.FC<ConnectionsPaneProps> = ({ onShowToast })
                       <button
                         type="button"
                         onClick={() =>
-                          void daemonClient.toggleMcpServer(srv.prefix, !srv.enabled).then(refresh)
+                          void daemonClient
+                            .toggleMcpServer(srv.prefix, !srv.enabled)
+                            .then(refresh)
+                            .catch((err) => onShowToast?.(`Could not toggle connector: ${err instanceof Error ? err.message : String(err)}`))
                         }
                         className="rounded border border-border-subtle px-2 py-1 text-[11px] text-fg-editor hover:bg-surface-2 cursor-pointer flex items-center gap-1"
                       >
@@ -308,7 +383,13 @@ export const ConnectionsPane: React.FC<ConnectionsPaneProps> = ({ onShowToast })
                       <button
                         type="button"
                         title="Remove connector"
-                        onClick={() => void daemonClient.deleteMcpServer(srv.prefix).then(refresh)}
+                        onClick={() => {
+                          if (typeof window !== 'undefined' && !window.confirm(`Remove connector mcp://${srv.prefix}?`)) return;
+                          void daemonClient
+                            .deleteMcpServer(srv.prefix)
+                            .then(refresh)
+                            .catch((err) => onShowToast?.(`Could not remove connector: ${err instanceof Error ? err.message : String(err)}`));
+                        }}
                         className="rounded border border-border-subtle p-1.5 text-task-failed hover:bg-task-failed/15 cursor-pointer"
                       >
                         <Trash2 size={12} />
@@ -321,7 +402,7 @@ export const ConnectionsPane: React.FC<ConnectionsPaneProps> = ({ onShowToast })
           )}
         </section>
 
-        {tools.length > 0 && (
+        {toolsError ? <p className="mx-4 text-xs text-task-blocked" role="alert">Could not load federated tools: {toolsError}</p> : tools.length > 0 && (
           <section className="space-y-2">
             <h2 className="text-[11px] font-semibold uppercase tracking-wider text-fg-muted">
               Federated Tools ({tools.length})
@@ -373,7 +454,9 @@ export const ConnectionsPane: React.FC<ConnectionsPaneProps> = ({ onShowToast })
           <h2 className="text-[11px] font-semibold uppercase tracking-wider text-fg-muted">
             Paired Mobile &amp; Companion Devices
           </h2>
-          {devices.length === 0 ? (
+          {devicesError ? (
+            <p className="text-xs text-task-blocked" role="alert">Could not load paired devices: {devicesError}</p>
+          ) : devices.length === 0 ? (
             <p className="text-xs text-fg-subtle">
               No companion devices paired yet. Pair your phone from Settings to receive push alerts and approve Outbox actions remotely.
             </p>

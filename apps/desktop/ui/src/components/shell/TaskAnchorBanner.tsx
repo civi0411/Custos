@@ -43,7 +43,7 @@ export const TaskAnchorBanner: React.FC<TaskAnchorBannerProps> = ({
 
     return (
       <div
-        className="flex h-10 items-center justify-between px-3.5 border-b border-border-subtle bg-surface-1 text-xs shrink-0 select-none z-10 font-sans"
+        className="flex h-9 items-center justify-between px-3.5 border-b border-border-subtle bg-canvas-subtle text-xs shrink-0 select-none z-10 font-sans"
         role="region"
         aria-label="Bound task anchor banner"
       >
@@ -51,8 +51,8 @@ export const TaskAnchorBanner: React.FC<TaskAnchorBannerProps> = ({
         <div className="flex items-center gap-2 min-w-0 flex-1 mr-2">
           {/* Status Badge */}
           {isNeedsAttention ? (
-            <span className="flex items-center gap-1.5 px-1.5 py-0.5 rounded text-[10px] font-mono font-medium bg-surface-2 text-fg-editor border border-border-subtle shrink-0">
-              <span className="size-1.5 rounded-full bg-surface-20 animate-pulse" />
+            <span className="flex items-center gap-1.5 px-1.5 py-0.5 rounded text-[10px] font-mono font-medium bg-task-blocked/15 text-task-blocked border border-task-blocked/30 shrink-0">
+              <span className="size-1.5 rounded-full bg-task-blocked animate-pulse" />
               <span>NEEDS REVIEW{attentionCount > 0 ? ` (${attentionCount})` : ''}</span>
             </span>
           ) : isDone ? (

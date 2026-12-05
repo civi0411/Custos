@@ -77,9 +77,9 @@ export const JobsTabView: React.FC<JobsTabViewProps> = ({
 
                   <button
                     onClick={() => onRunJob(job.id)}
-                    className="flex items-center gap-1.5 px-2.5 py-1 bg-surface-2 hover:bg-surface-2 text-fg-editor border border-border-subtle rounded-md text-xs font-medium transition shadow-xs"
+                    className="flex items-center gap-1.5 px-2.5 py-1 bg-surface-2 hover:bg-surface-3 text-fg-editor border border-border-subtle rounded-md text-xs font-medium transition cursor-pointer"
                   >
-                    <Play size={11} className="fill-white" />
+                    <Play size={11} className="fill-current" />
                     <span>Run</span>
                   </button>
                 </div>

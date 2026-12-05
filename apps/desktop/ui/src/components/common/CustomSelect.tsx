@@ -139,7 +139,7 @@ export const CustomSelect: React.FC<CustomSelectProps> = ({
 
       {isOpen && (
         <div
-          className={`app-dropdown-menu absolute left-0 right-0 ${opensUp ? 'bottom-full mb-1.5' : 'top-full mt-1.5'} bg-surface-1 border border-border-default rounded-xl shadow-2xl z-[100] py-1.5 overflow-hidden animate-in fade-in zoom-in-95 duration-100 ${
+          className={`app-dropdown-menu absolute left-0 right-0 ${opensUp ? 'bottom-full mb-1.5' : 'top-full mt-1.5'} bg-surface-1 border border-border-default rounded-xl shadow-2xl z-[100] py-1.5 overflow-hidden duration-100 ${
             dropdownClassName || ''
           }`}
         >

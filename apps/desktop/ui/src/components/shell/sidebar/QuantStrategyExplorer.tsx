@@ -1,6 +1,10 @@
 import React, { useEffect, useState } from 'react';
-import { TrendingUp, ShieldCheck, Activity, BarChart2 } from 'lucide-react';
+import { useNavigate } from 'react-router-dom';
+import { buildBossRoomRoute } from '@/architecture/bossNavigation';
+import { ShieldCheck, Activity, BarChart2 } from 'lucide-react';
+import { QuantOwlIcon } from '@/components/workbenches/WorkbenchMascotIcon';
 import { Tooltip } from '@/components/common';
+import { CollapsibleSection } from '@/components/common/CollapsibleSection';
 import { contextMenuService } from '@/components/common/context-menu/ContextMenuService';
 import { daemonClient } from '@/api/daemon_client';
 import { quantSelectionStore, useQuantSelection } from '@/components/workbenches/quant/quantSelectionStore';
@@ -11,6 +15,9 @@ export interface QuantStrategyExplorerProps {
   activeWorkspaceId?: string;
   activeSessionId?: string;
   activeSessionTaskId?: string;
+  filterQuery?: string;
+  filterActiveOnly?: boolean;
+  onClearFilters?: () => void;
   onShowToast?: (message: string) => void;
   onOpenTab?: (id: OrcaTabId, customUrl?: string, customTitle?: string) => void;
   strategies?: StrategyItem[];
@@ -36,7 +43,11 @@ export const QuantStrategyExplorer: React.FC<QuantStrategyExplorerProps> = ({
   activeWorkspaceId,
   activeSessionId,
   activeSessionTaskId,
+  filterQuery = '',
+  filterActiveOnly = false,
+  onClearFilters,
 }) => {
+  const navigate = useNavigate();
   const taskScope = selectedTaskId || activeSessionTaskId;
   const scopeKey = taskScope
     ? `task:${taskScope}`
@@ -76,7 +87,17 @@ export const QuantStrategyExplorer: React.FC<QuantStrategyExplorerProps> = ({
     };
   }, [propStrategies, scopeKey]);
 
-  const strategies = propStrategies ?? loadedStrategies;
+  const allStrategies = propStrategies ?? loadedStrategies;
+  const q = filterQuery.trim().toLowerCase();
+  const strategies = allStrategies.filter((s) => {
+    if (filterActiveOnly && s.status !== 'live') return false;
+    if (!q) return true;
+    return (
+      s.name.toLowerCase().includes(q) ||
+      s.universe.toLowerCase().includes(q) ||
+      (s.symbol || '').toLowerCase().includes(q)
+    );
+  });
   const openStrategy = (strat: StrategyItem) => {
     quantSelectionStore.update({
       strategyId: strat.id,
@@ -91,6 +112,14 @@ export const QuantStrategyExplorer: React.FC<QuantStrategyExplorerProps> = ({
   const showStrategyMenu = (x: number, y: number, target: HTMLButtonElement, strat: StrategyItem) => {
     contextMenuService.open(x, y, [
       { id: 'open-tearsheet', label: 'Open Strategy Tearsheet', execute: () => openStrategy(strat) },
+      {
+        id: 'hand-strategy-boss',
+        label: 'Hand Strategy to Boss…',
+        separatorBefore: true,
+        execute: () => {
+          navigate(buildBossRoomRoute({ personaId: 'boss' }));
+        },
+      },
       { id: 'copy-strategy-id', label: 'Copy Strategy ID', separatorBefore: true, execute: async () => {
         if (!navigator.clipboard?.writeText) throw new Error('Clipboard access is unavailable');
         await navigator.clipboard.writeText(strat.id);
@@ -99,38 +128,42 @@ export const QuantStrategyExplorer: React.FC<QuantStrategyExplorerProps> = ({
   };
 
   return (
-    <div className="space-y-2">
-      <div className="p-2.5 rounded-xl border border-border-subtle bg-surface-2/40 space-y-2">
-        <div className="flex items-center justify-between">
-          <div className="flex items-center gap-2 min-w-0">
-            <TrendingUp className="size-4 text-workbench-accent shrink-0" />
-            <span className="font-bold text-xs text-fg-editor truncate">Active Strategy Portfolio</span>
-          </div>
-          <span className="text-[9px] font-mono px-1.5 py-0.5 rounded bg-research/10 text-research border border-research/20">
-            QUANT
-          </span>
-        </div>
-
-        <div className="text-[11px] text-fg-muted leading-relaxed">
-          Supervised factor models, risk parity mandates, and execution order tickets.
-        </div>
-      </div>
-
-      <div className="space-y-1.5 pt-1">
-        <div className="text-[10px] font-semibold text-fg-subtle uppercase tracking-wider px-1">
-          Strategies ({strategies.length})
-        </div>
-
-        {strategies.length === 0 ? (
-          <div className="p-3 text-center border border-dashed border-border-subtle rounded-lg text-fg-muted text-[11px] space-y-2">
-            <p>No active quantitative strategies registered in workspace.</p>
+    <div className="space-y-2.5">
+      <CollapsibleSection
+        title="Strategies"
+        count={strategies.length}
+        storageKey="custos.quant.strategies"
+        bodyClassName="space-y-1.5"
+      >
+        {allStrategies.length === 0 ? (
+          <div className="p-4 text-center rounded-2xl border border-border-subtle/80 bg-surface-1/70 text-fg-muted text-[11px] space-y-2.5">
+            <div className="mx-auto flex items-center justify-center">
+              <QuantOwlIcon className="size-12 drop-shadow-xs" />
+            </div>
+            <div className="space-y-1">
+              <div className="text-fg-editor font-semibold text-xs">No quantitative strategies yet</div>
+              <p className="text-fg-subtle text-[11px]">Discover alphas or run a backtest in Alpha Studio.</p>
+            </div>
             <button
               type="button"
               onClick={() => (onOpenTab ? onOpenTab('alpha') : onShowToast?.('Opening Alpha Studio...'))}
-              className="px-2.5 py-1 text-[11px] bg-surface-2 hover:bg-surface-2 text-fg-editor rounded transition"
+              className="px-3 py-1.5 text-xs bg-workbench-accent text-on-accent rounded-lg font-medium hover:opacity-90 transition cursor-pointer"
             >
-              Scan Strategy in Studio
+              Open Alpha Studio
             </button>
+          </div>
+        ) : strategies.length === 0 ? (
+          <div className="p-3 text-center space-y-2 rounded-xl border border-border-subtle/70 bg-surface-1/60 text-[11px] text-fg-muted">
+            <div>No strategies match the current filter.</div>
+            {onClearFilters && (
+              <button
+                type="button"
+                onClick={onClearFilters}
+                className="text-workbench-accent hover:underline font-medium cursor-pointer"
+              >
+                Clear filters
+              </button>
+            )}
           </div>
         ) : (
           strategies.map((strat) => {
@@ -152,16 +185,16 @@ export const QuantStrategyExplorer: React.FC<QuantStrategyExplorerProps> = ({
                   const rect = event.currentTarget.getBoundingClientRect();
                   showStrategyMenu(rect.left, rect.bottom, event.currentTarget, strat);
                 }}
-                className={`block w-full p-2.5 rounded-lg border text-left cursor-pointer transition space-y-1 ${
+                className={`block w-full p-2.5 rounded-xl border text-left cursor-pointer transition space-y-1 ${
                   isSelected
-                    ? 'border-workbench-accent/50 bg-surface-2'
-                    : 'border-border-subtle bg-surface-1 hover:bg-surface-2'
+                    ? 'border-border-default border-l-2 border-l-workbench-accent bg-surface-2'
+                    : 'border-border-subtle/80 bg-surface-1/70 hover:bg-surface-2/80'
                 }`}
               >
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-xs font-medium text-fg-editor truncate">{strat.name}</span>
                   <span
-                    className={`text-[9px] font-mono px-1.5 py-0.2 rounded border ${
+                    className={`text-[9px] font-mono px-1.5 py-0.5 rounded-md border ${
                       strat.status === 'live'
                         ? 'bg-task-active/10 text-task-active border-task-active/20'
                         : 'bg-task-blocked/10 text-task-blocked border-task-blocked/20'
@@ -186,7 +219,7 @@ export const QuantStrategyExplorer: React.FC<QuantStrategyExplorerProps> = ({
             );
           })
         )}
-      </div>
+      </CollapsibleSection>
 
       <div className="pt-2 border-t border-border-subtle flex items-center justify-around text-xs text-fg-muted">
         <Tooltip content="Open Alpha Factor Studio">

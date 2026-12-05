@@ -429,15 +429,16 @@ export const LocalAiUnifiedView: React.FC<LocalAiUnifiedPaneProps> = ({
         const targetPath = instances[0]?.model_path || activeModel;
         const res = await daemonClient.verifyLocalModelGeneration(targetPath);
         answer = res.test_output || `Tensor verified successfully in ${res.latency_ms}ms.`;
-        totalTok = 16;
+        totalTok = 0;
       }
 
       const latency = Math.round(performance.now() - start);
       setTestLatencyMs(latency);
       setTestResult(answer);
 
-      const tps = latency > 0 ? Math.round((totalTok / (latency / 1000)) * 10) / 10 : 0;
-      setTestTokens({ total: totalTok, tps });
+      if (totalTok > 0 && latency > 0) {
+        setTestTokens({ total: totalTok, tps: Math.round((totalTok / (latency / 1000)) * 10) / 10 });
+      }
     } catch (err: unknown) {
       setTestError(getErrorMessage(err, 'Generation test failed'));
     } finally {

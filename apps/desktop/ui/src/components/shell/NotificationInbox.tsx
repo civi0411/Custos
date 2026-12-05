@@ -1,8 +1,7 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { AlertCircle, Bell, CheckCheck, ChevronRight, CircleCheck, Clock3 } from 'lucide-react';
 import { ActionIcon } from '@/components/common/ActionIcon';
-import { daemonClient } from '@/api/daemon_client';
 import type { SupervisionRunRecord } from '@/types/workflow_telemetry';
 
 const NOTIFICATION_STATE_KEY = 'custos.notifications.read-state.v1';
@@ -10,18 +9,6 @@ const TERMINAL_RUN_STATUSES = new Set(['success', 'completed', 'succeeded', 'err
 const SUCCESS_RUN_STATUSES = new Set(['success', 'completed', 'succeeded']);
 
 type NotificationReadState = { initialized: boolean; personaInitialized: boolean; seenIds: string[]; readIds: string[] };
-type PersonaInboxItem = {
-  id: string;
-  bucket: 'needs_you' | 'handled';
-  kind: string;
-  title: string;
-  summary: string;
-  persona_id?: string;
-  task_id?: string;
-  run_id?: string;
-  created_at?: string;
-  updated_at?: string;
-};
 type InboxNotification = {
   id: string;
   title: string;
@@ -61,94 +48,51 @@ function relativeNotificationTime(timestamp: number) {
   return new Date(timestamp).toLocaleDateString();
 }
 
+import { useGovernance } from '@/context/GovernanceContext';
+
 export function NotificationInbox({ onOpen }: { onOpen: () => void }) {
   const navigate = useNavigate();
-  const [notificationRuns, setNotificationRuns] = useState<SupervisionRunRecord[]>([]);
-  const [personaItems, setPersonaItems] = useState<PersonaInboxItem[]>([]);
+  const { recentRuns, botEscalations, botHandledItems, refresh: refreshGovernance } = useGovernance();
+  const notificationRuns = useMemo(
+    () => recentRuns.filter((run) => TERMINAL_RUN_STATUSES.has(run.status)),
+    [recentRuns],
+  );
+  const personaItems = useMemo(
+    () => [...botEscalations, ...botHandledItems],
+    [botEscalations, botHandledItems],
+  );
   const [notificationReadState, setNotificationReadState] = useState(loadNotificationReadState);
   const [isOpen, setIsOpen] = useState(false);
   const [filter, setFilter] = useState<'all' | 'unread'>('all');
   const panelRef = useRef<HTMLDivElement>(null);
-  const requestInFlight = useRef(false);
 
   const refresh = useCallback(async () => {
-    if (requestInFlight.current) return;
-    requestInFlight.current = true;
-    try {
-      const results = await Promise.allSettled([
-        daemonClient.listSupervisionRuns({ limit: 50 }),
-        daemonClient.personas.listPersonaItems(undefined, 'needs_you', 50),
-        daemonClient.personas.listPersonaItems(undefined, 'handled', 50),
-      ]);
-      if (results[0].status === 'fulfilled') {
-        setNotificationRuns((results[0].value.runs || []).filter((run) => TERMINAL_RUN_STATUSES.has(run.status)));
-      }
-      const needsYouItems = results[1].status === 'fulfilled' ? results[1].value.items || [] : [];
-      const handledItems = results[2].status === 'fulfilled' ? results[2].value.items || [] : [];
-      const nextPersonaItems = [...needsYouItems, ...handledItems];
-      if (results[1].status === 'fulfilled' || results[2].status === 'fulfilled') {
-        setPersonaItems((current) => [
-          ...(results[1].status === 'fulfilled' ? needsYouItems : current.filter((item) => item.bucket === 'needs_you')),
-          ...(results[2].status === 'fulfilled' ? handledItems : current.filter((item) => item.bucket === 'handled')),
-        ]);
-      }
-      const latestIds = [
-        ...(results[0].status === 'fulfilled' ? (results[0].value.runs || []).filter((run) => TERMINAL_RUN_STATUSES.has(run.status)).map(notificationIdentity) : []),
-        ...nextPersonaItems
-          .filter((item) => item.bucket === 'needs_you' || item.run_id || item.task_id)
-          .map((item) => `persona:${item.id}`),
-      ];
-      setNotificationReadState((current) => {
-        if (!current.initialized) return {
-          ...current,
-          initialized: true,
-          personaInitialized: results[1].status === 'fulfilled' && results[2].status === 'fulfilled',
-          seenIds: latestIds,
-          readIds: latestIds,
-        };
-        const personaBaselineIds = !current.personaInitialized && results[1].status === 'fulfilled' && results[2].status === 'fulfilled'
-          ? nextPersonaItems.map((item) => `persona:${item.id}`)
-          : [];
+    await refreshGovernance();
+  }, [refreshGovernance]);
+
+  useEffect(() => {
+    const latestIds = [
+      ...notificationRuns.map(notificationIdentity),
+      ...personaItems
+        .filter((item) => item.bucket === 'needs_you' || item.run_id || item.task_id)
+        .map((item) => `persona:${item.id}`),
+    ];
+    if (latestIds.length === 0) return;
+    setNotificationReadState((current) => {
+      if (!current.initialized) {
         return {
           ...current,
           initialized: true,
-          personaInitialized: current.personaInitialized || (results[1].status === 'fulfilled' && results[2].status === 'fulfilled'),
-          seenIds: Array.from(new Set([...current.seenIds, ...latestIds])).slice(-500),
-          readIds: Array.from(new Set([...current.readIds, ...personaBaselineIds])).slice(-500),
+          personaInitialized: true,
+          seenIds: latestIds,
+          readIds: latestIds,
         };
-      });
-    } catch {
-      // Keep the last real records visible when the daemon is temporarily unavailable.
-    } finally {
-      requestInFlight.current = false;
-    }
-  }, []);
-
-  useEffect(() => {
-    void refresh();
-    const unsubscribeGlobal = daemonClient.subscribeGlobalEvents((event) => {
-      if (
-        event.type === 'persona_item_updated' ||
-        event.type === 'hook_permission_requested' ||
-        event.type === 'hook_permission_resolved' ||
-        event.type === 'automation_job_dispatched'
-      ) {
-        void refresh();
       }
+      const nextSeen = Array.from(new Set([...current.seenIds, ...latestIds])).slice(-500);
+      if (nextSeen.length === current.seenIds.length) return current;
+      return { ...current, initialized: true, personaInitialized: true, seenIds: nextSeen };
     });
-    const interval = window.setInterval(() => {
-      if (!document.hidden) void refresh();
-    }, 30_000);
-    const onVisibilityChange = () => {
-      if (!document.hidden) void refresh();
-    };
-    document.addEventListener('visibilitychange', onVisibilityChange);
-    return () => {
-      unsubscribeGlobal();
-      window.clearInterval(interval);
-      document.removeEventListener('visibilitychange', onVisibilityChange);
-    };
-  }, [refresh]);
+  }, [notificationRuns, personaItems]);
 
   useEffect(() => {
     try {
@@ -233,7 +177,7 @@ export function NotificationInbox({ onOpen }: { onOpen: () => void }) {
         }}
       />
       {unreadCount > 0 && (
-        <span aria-hidden="true" className="pointer-events-none absolute -right-0.5 -top-0.5 min-w-3.5 rounded-full border border-surface-0 bg-task-blocked px-1 text-center font-mono text-[8px] leading-3 text-white">
+        <span aria-hidden="true" className="pointer-events-none absolute -right-0.5 -top-0.5 min-w-3.5 rounded-full border border-surface-0 bg-task-blocked px-1 text-center font-mono text-[8px] leading-3 text-on-accent">
           {unreadCount > 99 ? '99+' : unreadCount}
         </span>
       )}

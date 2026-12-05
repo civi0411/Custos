@@ -85,7 +85,7 @@ const TreeNode: React.FC<TreeNodeProps> = ({ name, value, path, depth, searchFil
           type="button"
           onClick={copyPath}
           title={`Copy path: ${path}`}
-          className="opacity-0 group-hover:opacity-100 ml-auto px-1.5 py-0.2 rounded text-[10px] text-[var(--color-fg-muted)] hover:text-fg-editor bg-[var(--color-surface-3)] transition"
+          className="opacity-0 group-hover:opacity-100 ml-auto px-1.5 py-0.5 rounded text-[10px] text-[var(--color-fg-muted)] hover:text-fg-editor bg-[var(--color-surface-3)] transition"
         >
           {copiedPath ? 'Copied' : path}
         </button>
@@ -124,6 +124,15 @@ export const StructuredDataViewer: React.FC<StructuredDataViewerProps> = ({
       const parsed = JSON.parse(content);
       return { parsedJson: parsed, parseError: null };
     } catch (err: any) {
+      // Support newline-delimited JSON (.jsonl) before reporting a syntax error
+      const lines = content.split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
+      if (lines.length > 1) {
+        try {
+          return { parsedJson: lines.map((line) => JSON.parse(line)), parseError: null };
+        } catch {
+          // Fall through to standard JSON parse error
+        }
+      }
       return { parsedJson: null, parseError: err?.message || 'Invalid JSON format' };
     }
   }, [content]);

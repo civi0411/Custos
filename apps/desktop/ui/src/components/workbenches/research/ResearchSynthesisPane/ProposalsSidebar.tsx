@@ -46,7 +46,7 @@ export const ProposalsSidebar: React.FC<ProposalsSidebarProps> = ({
             className="w-full bg-[var(--color-surface-2)] border border-[var(--color-border-muted)] rounded pl-8 pr-2 py-1 text-xs text-[var(--color-editor-fg)] placeholder:text-[var(--color-fg-muted)] focus:outline-none focus:border-[var(--workbench-accent)]"
           />
         </div>
-        <div className="flex items-center gap-1 text-[10px]">
+        <div className="flex flex-wrap items-center gap-1 text-[10px]">
           <span className="text-[var(--color-fg-subtle)] uppercase tracking-wider font-semibold mr-1">
             Status:
           </span>
@@ -56,7 +56,7 @@ export const ProposalsSidebar: React.FC<ProposalsSidebarProps> = ({
               onClick={() => onStatusFilterChange(st)}
               className={`px-2 py-0.5 rounded capitalize transition ${
                 statusFilter === st
-                  ? 'bg-[var(--workbench-accent)] text-fg-editor font-semibold'
+                  ? 'bg-[var(--workbench-accent)] text-on-accent font-semibold'
                   : 'bg-[var(--color-surface-2)] text-[var(--color-fg-muted)] hover:bg-[var(--color-surface-3)]'
               }`}
             >

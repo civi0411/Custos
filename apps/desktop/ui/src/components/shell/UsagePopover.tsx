@@ -230,7 +230,7 @@ export const UsagePopover: React.FC<UsagePopoverProps> = ({
 
       {/* Floating Usage Card */}
       <div
-        className={`${positionClasses} max-h-[calc(100vh-4rem)] w-[min(420px,calc(100vw-2rem))] overflow-y-auto bg-surface-1 border border-border-subtle rounded-2xl shadow-2xl z-[100] p-4 text-fg-editor select-none animate-in fade-in zoom-in-95 duration-150`}
+        className={`${positionClasses} max-h-[calc(100vh-4rem)] w-[min(420px,calc(100vw-2rem))] overflow-y-auto bg-surface-1 border border-border-subtle rounded-2xl shadow-2xl z-[100] p-4 text-fg-editor select-none duration-150`}
         onClick={(e) => e.stopPropagation()}
         role="dialog"
         aria-label="Provider Quotas & Rate Limits"

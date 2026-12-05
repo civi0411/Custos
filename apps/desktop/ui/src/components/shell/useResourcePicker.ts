@@ -27,25 +27,16 @@ export function useResourcePicker({
   useEffect(() => {
     if (!isResourcePickerOpen) return;
     let mounted = true;
-    setPickerCapabilityState('loading');
+    if (pickerCapabilities.length === 0) setPickerCapabilityState('loading');
     daemonClient.listCapabilities()
       .then((capabilities) => {
         if (!mounted) return;
         setPickerCapabilities(capabilities);
         setPickerCapabilityState('ready');
       })
-      .catch(() => { if (mounted) setPickerCapabilityState('failed'); });
+      .catch(() => { if (mounted && pickerCapabilities.length === 0) setPickerCapabilityState('failed'); });
     return () => { mounted = false; };
   }, [isResourcePickerOpen]);
-
-  useEffect(() => {
-    if (!isResourcePickerOpen) return;
-    const dismiss = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') setIsResourcePickerOpen(false);
-    };
-    window.addEventListener('keydown', dismiss);
-    return () => window.removeEventListener('keydown', dismiss);
-  }, [isResourcePickerOpen, setIsResourcePickerOpen]);
 
   const handleOpenResourcePicker = useCallback((
     targetPane: 'primary' | 'split' = 'primary',

@@ -144,7 +144,7 @@ export const NodesTabView: React.FC<NodesTabViewProps> = ({
                     ({selectedHost.user}@{selectedHost.host}:{selectedHost.port})
                   </span>
                   <span
-                    className={`px-1.5 py-0.2 rounded text-[10px] font-mono border ${
+                    className={`px-1.5 py-0.5 rounded text-[10px] font-mono border ${
                       selectedHost.status === 'online'
                         ? 'bg-surface-2 text-fg-editor border-border-subtle'
                         : 'bg-[var(--color-surface-2)] text-[var(--color-fg-subtle)] border-[var(--color-border-muted)]'

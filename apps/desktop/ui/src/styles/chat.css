@@ -458,13 +458,23 @@
 
 .conversation-user-message {
   width: fit-content;
-  max-width: 85%;
+  max-width: 82%;
   min-width: 0;
   margin-left: auto;
   padding: 10px 16px;
-  border-radius: 18px;
-  background: color-mix(in srgb, var(--fg-editor) 8%, var(--bg-canvas));
+  border-radius: 20px;
+  border: 1px solid color-mix(in srgb, var(--fg-editor) 8%, transparent);
+  background: color-mix(in srgb, var(--fg-editor) 7%, var(--bg-canvas));
 }
+
+.conversation-markdown h1 { font-size: 1.35em; font-weight: 650; margin: 1.1em 0 0.45em; line-height: 1.35; }
+.conversation-markdown h2 { font-size: 1.18em; font-weight: 620; margin: 1em 0 0.4em; line-height: 1.38; }
+.conversation-markdown h3 { font-size: 1.05em; font-weight: 600; margin: 0.9em 0 0.35em; line-height: 1.4; }
+.conversation-markdown ul { list-style: disc; padding-left: 1.35rem; }
+.conversation-markdown ol { list-style: decimal; padding-left: 1.35rem; }
+.conversation-markdown li { margin: 0.25rem 0; }
+.conversation-markdown hr { border: 0; border-top: 1px solid var(--border-subtle); margin: 1.25rem 0; }
+.conversation-markdown a { color: var(--workbench-accent); text-decoration: underline; text-underline-offset: 2px; }
 
 
 .conversation-markdown .katex {

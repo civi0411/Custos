@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { Plus, RefreshCw, Search, ExternalLink, Copy, MessageSquare, Bookmark, GitCompare, PanelLeftClose, PanelLeft, X } from 'lucide-react';
 import { daemonClient } from '@/api/daemon_client';
+import { useAppContext } from '@/context/AppContext';
 import { JobActionButton } from '@/components/common';
 import { WorkbenchPane, WorkbenchEmptyState, WorkbenchError } from '@/components/common/WorkbenchPane';
 import type { SourceRecord, PassageAnchor } from '@/types/research';
@@ -22,9 +23,10 @@ export function LiteraturePane({ sessionId, initialSourceId, onShowToast, onOpen
   useEffect(() => {
     if (initialSourceId) setSelectedId(initialSourceId);
   }, [initialSourceId]);
+  const { isInspectorOpen } = useAppContext();
   const [query, setQuery] = useState('');
   const [checked, setChecked] = useState<Set<string>>(new Set());
-  const [showList, setShowList] = useState(() => typeof window !== 'undefined' && window.innerWidth < 1440);
+  const [showList, setShowList] = useState(() => !isInspectorOpen);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);

@@ -93,6 +93,8 @@ export const TasksPane: React.FC<TasksPaneProps> = ({
         if (filters.packId === 'code' && !p.includes('code') && !p.includes('eng')) return false;
         if (filters.packId === 'research' && !p.includes('research') && !p.includes('science'))
           return false;
+        if (filters.packId === 'quant' && !p.includes('quant') && !p.includes('alpha') && !p.includes('trading'))
+          return false;
         if (filters.packId === 'copilot' && !p.includes('copilot') && !p.includes('assist'))
           return false;
       }
@@ -113,7 +115,7 @@ export const TasksPane: React.FC<TasksPaneProps> = ({
   const selectedTask = selectedTaskId ? realTasks.find((t) => t.id === selectedTaskId) : null;
 
   return (
-    <div className="flex h-full w-full flex-col overflow-hidden bg-surface-base px-6 py-5">
+    <div className="flex h-full w-full flex-col overflow-hidden bg-canvas px-4 py-3">
       {selectedTask ? (
         <TaskDetailView
           task={selectedTask}

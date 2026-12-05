@@ -91,7 +91,7 @@ export const WorkbenchLibraryModal: React.FC = () => {
 
   return (
     <div
-      className="fixed inset-0 z-[80] flex items-center justify-center bg-overlay-backdrop backdrop-blur-xs p-4 animate-in fade-in duration-150"
+      className="fixed inset-0 z-[80] flex items-center justify-center bg-overlay-backdrop backdrop-blur-xs p-4 duration-150"
       onClick={() => setIsWorkbenchLibraryOpen(false)}
       onKeyDown={(e) => { if (e.key === 'Escape') setIsWorkbenchLibraryOpen(false); }}
     >

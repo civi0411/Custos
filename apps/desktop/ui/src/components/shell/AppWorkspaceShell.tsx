@@ -6,14 +6,16 @@ import { OrcaTabbedContainer, type ResourceTabsState } from '@/components/workbe
 import { WorkspaceSidebar, type SidebarTool } from '@/components/shell/WorkspaceSidebar';
 import type { ActiveWorkbench } from '@/types/workbench';
 import { RightSidebar } from '@/components/shell/RightSidebar';
-import { useAppContext } from '@/context/AppContext';
-import { daemonClient } from '@/api/daemon_client';
+import { useGovernance } from '@/context/GovernanceContext';
+import { workbenchRegistry } from '@/architecture/workbenchRegistry';
+import { useShellState } from './useShellState';
 import { TabQuickLaunchMenu } from '@/components/workbenches/TabQuickLaunchMenu';
 import { LENS_METADATA } from '@/components/shell/lensConfig';
 import { useWorkspaceTabRouter } from '@/components/shell/useWorkspaceTabRouter';
 import { ShellModals, type CreateTaskPrefill } from '@/components/shell/ShellModals';
 import { useResourcePicker } from '@/components/shell/useResourcePicker';
 import { useDownSidebar } from '@/components/shell/DownSidebar';
+import { useSpatialLayout } from '@/hooks/useSpatialLayout';
 
 export interface AppWorkspaceShellProps {
   mode: ActiveWorkbench;
@@ -59,109 +61,36 @@ export interface AppWorkspaceShellProps {
   refreshWorkspaces?: () => Promise<import('@/types/domain').ExecutionWorkspace[]>;
 }
 
-export const AppWorkspaceShell: React.FC<AppWorkspaceShellProps> = ({
-  mode,
-  onSwitchMode,
-  currentProject: propCurrentProject,
-  projectNames: propProjectNames,
-  onSelectProject: propOnSelectProject,
-  sessions,
-  allSessions,
-  activeSessionId,
-  onSelectSession,
-  tasks: propTasks,
-  selectedTaskId,
-  onSelectTask,
-  onClearTask,
-  sidebarView,
-  onChangeSidebarView,
-  onOpenFullChatIn,
-  onOpenSessionHere,
-  onNewSession,
-  onNewSessionForTask,
-  onSendMessage,
-  onClearHistory: _onClearHistory,
-  onDeleteConversation,
-  onAcceptAndRun,
-  onRejectDiff,
-  onCopyDiff,
-  onShowToast: propOnShowToast,
-  onOpenSettings: _onOpenSettings,
-  isSidebarCollapsed: propIsSidebarCollapsed,
-  onToggleSidebar: _onToggleSidebar,
-  resourceTabs: propResourceTabs,
-  isWebTabOpen: propIsWebTabOpen,
-  isWebTabExpanded: propIsWebTabExpanded,
-  onToggleWebTab: propOnToggleWebTab,
-  onToggleExpandWebTab: propOnToggleExpandWebTab,
-  openResources: _openResources,
-  workspaces: propWorkspaces,
-  activeWorkspaceId: propActiveWorkspaceId,
-  setActiveWorkspaceId: propSetActiveWorkspaceId,
-  onSelectWorkspace: propOnSelectWorkspace,
-  activeWorkspace: propActiveWorkspace,
-  refreshWorkspaces: propRefreshWorkspaces,
-}) => {
+export const AppWorkspaceShell: React.FC<AppWorkspaceShellProps> = (props) => {
   const {
-    openSettings,
-    workspaces: ctxWorkspaces,
-    activeWorkspaceId: ctxActiveWorkspaceId,
-    setActiveWorkspaceId: ctxSetActiveWorkspaceId,
-    activeWorkspace: ctxActiveWorkspace,
-    refreshWorkspaces: ctxRefreshWorkspaces,
-    tasks: ctxTasks,
-    currentProject: ctxCurrentProject,
-    setCurrentProject: ctxSetCurrentProject,
-    projectData: ctxProjectData,
-    isSidebarCollapsed: ctxIsSidebarCollapsed,
-    showToast: ctxShowToast,
-    isWebTabOpen: ctxIsWebTabOpen,
-    setIsWebTabOpen: ctxSetIsWebTabOpen,
-    isWebTabExpanded: ctxIsWebTabExpanded,
-    setIsWebTabExpanded: ctxSetIsWebTabExpanded,
-    resourceTabs: ctxResourceTabs,
-    createTask,
-    advanceTask,
-    completeTask,
-    cancelTask,
-    refreshTasks,
-    setProjectData,
-    isResourcePickerOpen,
-    setIsResourcePickerOpen,
-    splitPercent,
-    savedWorkError,
-    retrySavedWork,
-    isInspectorOpen,
+    mode, onSwitchMode, sessions, allSessions, activeSessionId, onSelectSession,
+    selectedTaskId, onSelectTask, onClearTask, sidebarView, onChangeSidebarView,
+    onOpenFullChatIn, onOpenSessionHere, onNewSession, onNewSessionForTask,
+    onSendMessage, onDeleteConversation, onAcceptAndRun, onRejectDiff, onCopyDiff,
+  } = props;
+  const {
+    ctx, workspaces, activeWorkspaceId, setActiveWorkspaceId, activeWorkspace, refreshWorkspaces,
+    tasks, currentProject, projectNames, onSelectProject, isSidebarCollapsed, onShowToast,
+    isWebTabOpen, isWebTabExpanded, resourceTabs, onToggleWebTab, onToggleExpandWebTab,
+  } = useShellState(props);
+  const {
+    openSettings, setIsSidebarCollapsed: ctxSetIsSidebarCollapsed, createTask, advanceTask,
+    completeTask, cancelTask, refreshTasks, setProjectData, isResourcePickerOpen,
+    setIsResourcePickerOpen, splitPercent, savedWorkError, retrySavedWork, isInspectorOpen,
     setIsInspectorOpen,
-  } = useAppContext();
-
-  const workspaces = propWorkspaces ?? ctxWorkspaces;
-  const activeWorkspaceId = propActiveWorkspaceId ?? ctxActiveWorkspaceId;
-  const setActiveWorkspaceId = propOnSelectWorkspace ?? propSetActiveWorkspaceId ?? ctxSetActiveWorkspaceId;
-  const activeWorkspace = propActiveWorkspace ?? ctxActiveWorkspace;
-  const refreshWorkspaces = propRefreshWorkspaces ?? ctxRefreshWorkspaces;
-  const tasks = propTasks ?? ctxTasks;
-  const currentProject = propCurrentProject ?? ctxCurrentProject;
-  const projectNames = propProjectNames ?? Array.from(new Set([ctxCurrentProject, 'AgentHub', ...Object.keys(ctxProjectData)].filter(Boolean)));
-  const onSelectProject = propOnSelectProject ?? ctxSetCurrentProject;
-  const isSidebarCollapsed = propIsSidebarCollapsed ?? ctxIsSidebarCollapsed;
-  const onShowToast = propOnShowToast ?? ctxShowToast;
-  const isWebTabOpen = propIsWebTabOpen ?? ctxIsWebTabOpen;
-  const isWebTabExpanded = propIsWebTabExpanded ?? ctxIsWebTabExpanded;
-  const resourceTabs = propResourceTabs ?? ctxResourceTabs;
-  const onToggleWebTab = propOnToggleWebTab ?? (() => ctxSetIsWebTabOpen((prev) => !prev));
-  const onToggleExpandWebTab = propOnToggleExpandWebTab ?? (() => ctxSetIsWebTabExpanded(!ctxIsWebTabExpanded));
+  } = ctx;
   const [isCommandPaletteOpen, setIsCommandPaletteOpen] = useState(false);
-  const [compactWorkspace, setCompactWorkspace] = useState(false);
 
   const screenResourceTabs = resourceTabs;
+  const activeTabRecord = screenResourceTabs.tabs.find((t) => t.id === screenResourceTabs.activeTabId);
 
-  useEffect(() => {
-    const query = window.matchMedia('(max-width: 1100px)');
-    const update = () => setCompactWorkspace(query.matches);
-    update(); query.addEventListener('change', update);
-    return () => query.removeEventListener('change', update);
-  }, []);
+  const { isCompact: compactWorkspace, shouldAutoCollapseRightOnSplit } = useSpatialLayout({
+    isSidebarCollapsed,
+    setIsSidebarCollapsed: ctxSetIsSidebarCollapsed,
+    isInspectorOpen,
+    setIsInspectorOpen,
+    activeTabType: activeTabRecord?.type || activeTabRecord?.id,
+  });
 
   const [isGlobalCreateTaskOpen, setIsGlobalCreateTaskOpen] = useState(false);
   const [createTaskPrefill, setCreateTaskPrefill] = useState<CreateTaskPrefill>({});
@@ -180,29 +109,8 @@ export const AppWorkspaceShell: React.FC<AppWorkspaceShellProps> = ({
     mode,
   });
 
-  const [taskAttentionCount, setTaskAttentionCount] = useState(0);
-
-  useEffect(() => {
-    let active = true;
-    const loadAttention = () => {
-      daemonClient.personas
-        .listPersonaItems(undefined, 'needs_you')
-        .then((res: any) => {
-          if (active) setTaskAttentionCount(res?.items?.length || 0);
-        })
-        .catch(() => {});
-    };
-    loadAttention();
-    const unsubGlobal = daemonClient.subscribeGlobalEvents((ev) => {
-      if (ev.type === 'persona_item_updated') loadAttention();
-    });
-    window.addEventListener('custos:workspace-mutated', loadAttention);
-    return () => {
-      active = false;
-      unsubGlobal();
-      window.removeEventListener('custos:workspace-mutated', loadAttention);
-    };
-  }, []);
+  const { botEscalations } = useGovernance();
+  const taskAttentionCount = botEscalations.length;
 
   const containerRef = useRef<HTMLDivElement>(null);
 
@@ -238,9 +146,13 @@ export const AppWorkspaceShell: React.FC<AppWorkspaceShellProps> = ({
     setIsResourcePickerOpen,
   });
 
-  // Global Keyboard Shortcuts (Cmd+K for Jump Palette, Cmd+Shift+K for Tasks)
+  const { selectRun } = useDownSidebar();
+
+  // Studio-local Keyboard Shortcuts (Cmd+K/P Jump Palette, Cmd+Shift+K Tasks, Cmd+N New Session).
+  // Global Cmd+J (DownSidebar) and Alt+I (Inspector) live in RootLayout across all 3 rooms.
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
+      if (document.querySelector('[aria-modal="true"]')) return;
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
         if (e.shiftKey && !e.altKey) {
           e.preventDefault();
@@ -249,38 +161,24 @@ export const AppWorkspaceShell: React.FC<AppWorkspaceShellProps> = ({
           e.preventDefault();
           setIsCommandPaletteOpen((prev) => !prev);
         }
-      } else if ((e.metaKey || e.ctrlKey) && e.altKey && e.key.toLowerCase() === 'k') {
-        e.preventDefault();
-        setIsInspectorOpen((prev) => !prev);
       } else if ((e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'n') {
         e.preventDefault();
         onNewSession();
       } else if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'p') {
         e.preventDefault();
         setIsCommandPaletteOpen((prev) => !prev);
-      } else if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'l') {
-        e.preventDefault();
-        onToggleExpandWebTab();
-      } else if (e.altKey && !e.metaKey && !e.ctrlKey && (e.code === 'KeyI' || e.key.toLowerCase() === 'i')) {
-        e.preventDefault();
-        setIsInspectorOpen((prev) => !prev);
       }
     };
     const onOpenPalette = () => {
       setIsCommandPaletteOpen(true);
     };
-    const onToggleChat = () => {
-      onToggleExpandWebTab();
-    };
     window.addEventListener('keydown', onKeyDown);
     window.addEventListener('custos:open-command-palette', onOpenPalette);
-    window.addEventListener('custos:toggle-chat', onToggleChat);
     return () => {
       window.removeEventListener('keydown', onKeyDown);
       window.removeEventListener('custos:open-command-palette', onOpenPalette);
-      window.removeEventListener('custos:toggle-chat', onToggleChat);
     };
-  }, [openTab, onToggleExpandWebTab]);
+  }, [openTab, onNewSession]);
 
   const handleResourceAskAgent = useCallback((draft: string, sessionId = activeSession.id) => {
     if (!sessionId || !allSessions.some(session => session.id === sessionId)) {
@@ -289,9 +187,14 @@ export const AppWorkspaceShell: React.FC<AppWorkspaceShellProps> = ({
     if (readConversationDraft(sessionId) !== draft) appendConversationDraft(sessionId, draft);
     if (sessionId !== activeSession.id) onSelectSession(sessionId);
     onChangeSidebarView('chats');
-    if (isWebTabExpanded) onToggleExpandWebTab();
-    if (compactWorkspace && isWebTabOpen) onToggleWebTab();
-  }, [activeSession.id, allSessions, onSelectSession, onChangeSidebarView, onShowToast, isWebTabExpanded, onToggleExpandWebTab, compactWorkspace, isWebTabOpen, onToggleWebTab]);
+    const existingChat = screenResourceTabs.tabs.find((t) => (t.type === 'conversation' || t.type === 'chat') && (!t.sessionId || t.sessionId === sessionId))
+      || screenResourceTabs.tabs.find((t) => t.type === 'conversation' || t.type === 'chat');
+    if (existingChat) {
+      screenResourceTabs.setActiveTabId(existingChat.id);
+    } else {
+      openTab('conversation', 'Chat', `custos://chat/${sessionId}`, undefined, activeWorkspaceId, 'primary', sessionId);
+    }
+  }, [activeSession.id, allSessions, onSelectSession, onChangeSidebarView, onShowToast, screenResourceTabs, openTab, activeWorkspaceId]);
 
   const handleSelectSessionWithScreen = useCallback((id: string) => {
     onSelectSession(id);
@@ -340,11 +243,7 @@ export const AppWorkspaceShell: React.FC<AppWorkspaceShellProps> = ({
 
   const handleNewSession = useCallback(() => {
     onNewSession();
-    const existingCount = screenResourceTabs.tabs.filter((t) => t.type === 'conversation' || t.type === 'chat').length;
-    const count = existingCount + 1;
-    const title = count > 1 ? `Chat #${count}` : 'AI Assistant';
-    openTab('conversation', title, `custos://chat/new-${Date.now()}`, undefined, activeWorkspaceId);
-  }, [onNewSession, screenResourceTabs.tabs, openTab, activeWorkspaceId]);
+  }, [onNewSession]);
 
   const lensMeta = LENS_METADATA[mode];
 
@@ -372,7 +271,6 @@ export const AppWorkspaceShell: React.FC<AppWorkspaceShellProps> = ({
         : null
     : tasks.find(task => task.id === selectedTaskId) || boundTask;
 
-  const { selectRun } = useDownSidebar();
   const lastAutoRunKeyRef = useRef<string | null>(null);
   useEffect(() => {
     const latestRunMsg = [...(activeSession.messages || [])].reverse().find((m) => Boolean(m.runId));
@@ -437,7 +335,7 @@ export const AppWorkspaceShell: React.FC<AppWorkspaceShellProps> = ({
           onRequestCreateTask={() => {
             setCreateTaskPrefill({
               workspaceId: activeWorkspaceId,
-              packId: mode === 'engineering' ? 'code' : mode === 'research' ? 'research' : mode === 'quant' ? 'quant' : 'copilot',
+              packId: workbenchRegistry.resolve(mode).taskPackId,
             });
             setIsGlobalCreateTaskOpen(true);
           }}
@@ -476,6 +374,17 @@ export const AppWorkspaceShell: React.FC<AppWorkspaceShellProps> = ({
               onShowToast={onShowToast}
               isExpanded={isWebTabExpanded}
               onToggleExpand={onToggleExpandWebTab}
+              onRequestSplitRoom={() => {
+                if (shouldAutoCollapseRightOnSplit && isInspectorOpen) {
+                  setIsInspectorOpen(false);
+                  return true;
+                }
+                if (compactWorkspace && !isSidebarCollapsed) {
+                  ctxSetIsSidebarCollapsed(true);
+                  return true;
+                }
+                return false;
+              }}
               mode={mode}
               splitPercent={splitPercent}
               onOpenTab={handleOpenTab}
@@ -489,20 +398,23 @@ export const AppWorkspaceShell: React.FC<AppWorkspaceShellProps> = ({
                   await refreshTasks();
                   if (result.workspace_id) setActiveWorkspaceId(result.workspace_id);
                   onSwitchMode('engineering');
-                  onSelectTask(targetId);
+                  window.setTimeout(() => onSelectTask(targetId), 0);
                 } catch (error) { onShowToast?.(`Handoff created Task ${targetId}; could not open it: ${String(error)}`); }
               }}
               activeWorkspaceId={activeWorkspaceId}
               onSelectWorkspace={setActiveWorkspaceId}
               activeWorkspace={activeWorkspace}
               workspaces={workspaces}
-              tasks={workbenchTasks}
+              tasks={tasks.filter(task => task.metadata?.kind !== 'conversation_chat_turn')}
               allSessions={allSessions}
               selectedTaskId={selectedTaskId}
               onSelectTask={(id) => {
                 if (id) {
                   handleSelectTaskWithScreen(id);
                 } else {
+                  screenResourceTabs.setTabs((prev) =>
+                    prev.map((t) => (t.type === 'tasks' || t.type === 'task' ? { ...t, taskId: undefined } : t))
+                  );
                   onClearTask();
                 }
               }}
@@ -512,13 +424,25 @@ export const AppWorkspaceShell: React.FC<AppWorkspaceShellProps> = ({
               onNewSessionForTask={taskId => { void onNewSessionForTask(taskId); }}
               onCreateTask={createTask}
               onAdvanceStatus={async (taskId, status) => {
-                await advanceTask(taskId, status);
+                try {
+                  await advanceTask(taskId, status);
+                } catch (err) {
+                  onShowToast?.(`Status update failed: ${err instanceof Error ? err.message : String(err)}`);
+                }
               }}
               onCompleteTask={async (taskId, summary) => {
-                await completeTask(taskId, summary);
+                try {
+                  await completeTask(taskId, summary);
+                } catch (err) {
+                  onShowToast?.(`Complete task failed: ${err instanceof Error ? err.message : String(err)}`);
+                }
               }}
               onCancelTask={async (taskId, reason) => {
-                await cancelTask(taskId, reason);
+                try {
+                  await cancelTask(taskId, reason);
+                } catch (err) {
+                  onShowToast?.(`Cancel task failed: ${err instanceof Error ? err.message : String(err)}`);
+                }
               }}
               onRefreshTasks={refreshTasks}
             />

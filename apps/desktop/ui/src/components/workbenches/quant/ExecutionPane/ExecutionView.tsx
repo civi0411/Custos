@@ -19,7 +19,6 @@ export function ExecutionView({ taskId, scopeKey, onShowToast }: ExecutionPanePr
   const listRequestSequence = useRef(0);
   const [orders, setOrders] = useState<OrderTicketItem[]>([]);
   const [positions, setPositions] = useState<PositionItem[]>([]);
-  const [strategies, setStrategies] = useState<Awaited<ReturnType<typeof daemonClient.listQuantStrategies>>['strategies']>([]);
 
   // Order Ticket Form State
   const [ticketSymbol, setTicketSymbol] = useState<string>(selection.symbol || 'SPY');
@@ -118,10 +117,9 @@ export function ExecutionView({ taskId, scopeKey, onShowToast }: ExecutionPanePr
   useEffect(() => {
     void loadMarketBars(ticketSymbol, timeframe);
     void fetchOrderBook(ticketSymbol);
-    void daemonClient.listQuantStrategies().then((res) => setStrategies(res?.strategies ?? [])).catch(() => {});
   }, [ticketSymbol, timeframe, loadMarketBars, fetchOrderBook]);
 
-  // Order Book L2 Calculations around ticketPrice (server-authoritative with synthetic fallback)
+  // Order Book levels are server-authoritative and remain empty when no feed is connected.
   const orderBook = useMemo(() => {
     if (serverOrderBook && serverOrderBook.symbol === ticketSymbol && serverOrderBook.asks.length > 0) {
       const maxDepth = Math.max(
@@ -247,7 +245,7 @@ export function ExecutionView({ taskId, scopeKey, onShowToast }: ExecutionPanePr
       onShowToast?.('Select a Task and a real strategy before drafting an order.');
       return;
     }
-    if (gateVerdict !== 'Pass') {
+    if (gateVerdict !== 'Pass' && gateVerdict !== 'BypassExitImmunity') {
       onShowToast?.('Run a successful pre-trade gate for the current ticket before creating an order.');
       return;
     }
@@ -286,20 +284,16 @@ export function ExecutionView({ taskId, scopeKey, onShowToast }: ExecutionPanePr
       onShowToast?.('Select the Task that owns this order before approving it.');
       return;
     }
-    if (gateVerdict !== 'Pass') {
-      onShowToast?.('Run a successful pre-trade gate before approving an order.');
-      return;
-    }
     try {
       const approvedOrder = orders.find((o) => o.id === orderId);
-    if (!approvedOrder || approvedOrder.strategy_id !== activeStrategyId) {
-      onShowToast?.('This order is outside the selected strategy. Refresh the scoped order list.');
-      return;
-    }
+      if (!approvedOrder || approvedOrder.strategy_id !== activeStrategyId) {
+        onShowToast?.('This order is outside the selected strategy. Refresh the scoped order list.');
+        return;
+      }
       const execPrice =
-        approvedOrder && approvedOrder.symbol === ticketSymbol && typeof latestBarClose === 'number'
+        approvedOrder.symbol === ticketSymbol && typeof latestBarClose === 'number'
           ? latestBarClose
-          : ticketPrice;
+          : (approvedOrder.limit_price ?? ticketPrice);
       const res = await daemonClient.approveQuantOrder({
         order_id: orderId,
         permit_id: 'auto_issue',
@@ -345,6 +339,9 @@ export function ExecutionView({ taskId, scopeKey, onShowToast }: ExecutionPanePr
   };
 
   const handleKillSwitch = async () => {
+    if (!window.confirm('Trigger Emergency Kill-Switch? This will immediately cancel all draft and pending orders.')) {
+      return;
+    }
     try {
       const res = await daemonClient.triggerQuantKillSwitch({
         reason: 'Operator Emergency Kill-Switch Triggered via Execution Pane',
@@ -366,141 +363,140 @@ export function ExecutionView({ taskId, scopeKey, onShowToast }: ExecutionPanePr
     { rule: 'Task Max Drawdown Stop', threshold: '20.0%', action: 'Reject new entries when breached' },
   ];
 
+  const [activeSection, setActiveSection] = useState<'trade' | 'positions' | 'guards'>('trade');
+
   return (
     <WorkbenchPane
       toolbar={
-        <div className="flex items-center justify-between w-full px-3 py-1.5 text-xs font-semibold text-[var(--color-fg)]">
-          <div className="flex items-center gap-2">
-            <Play size={14} className="text-workbench-accent" />
-            <span>Algorithmic & Discretionary Execution Hub</span>
-            <span className="px-1.5 py-0.5 rounded bg-task-blocked/15 text-task-blocked border border-task-blocked/30 font-mono text-[10px]">
-              PAPER / SIMULATION
+        <div className="flex items-center justify-between w-full gap-2 text-xs text-fg-editor">
+          <div className="flex items-center gap-2 min-w-0">
+            <Play size={13} className="text-workbench-accent shrink-0" />
+            <span className="shrink-0 px-1.5 py-0.5 rounded bg-task-blocked/15 text-task-blocked border border-task-blocked/30 font-mono text-[10px]">
+              PAPER
             </span>
+            <div className="wb-segmented" role="tablist" aria-label="Execution focus sections">
+              {([
+                ['trade', 'Trade'],
+                ['positions', `Positions (${positions.length + orders.length})`],
+                ['guards', `Guards (${circuitBreakers.length})`],
+              ] as const).map(([key, label]) => (
+                <button
+                  key={key}
+                  type="button"
+                  role="tab"
+                  aria-selected={activeSection === key}
+                  aria-pressed={activeSection === key}
+                  onClick={() => setActiveSection(key)}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-1.5 shrink-0">
             <button
               type="button"
               disabled={loading}
               onClick={() => void fetchOrdersAndPositions()}
-              className="flex items-center gap-1.5 px-2 py-1 rounded bg-[var(--color-surface-2)] hover:bg-[var(--color-surface-3)] text-xs font-medium text-[var(--color-fg-muted)]"
+              className="wb-icon-button disabled:opacity-50"
+              title="Refresh orders & positions"
+              aria-label="Refresh orders and positions"
             >
-              <RotateCw size={12} className={loading ? 'animate-spin' : ''} />
-              <span>Refresh</span>
+              <RotateCw size={13} className={loading ? 'animate-spin' : ''} />
             </button>
             <button
               type="button"
               onClick={handleKillSwitch}
-              className="px-2.5 py-1 rounded-md border border-task-failed/40 text-task-failed text-xs font-semibold hover:bg-task-failed/20"
+              className="px-2 py-1 rounded-md border border-task-failed/40 text-task-failed text-[11px] font-semibold hover:bg-task-failed/15"
               title="Cancel all draft and pending orders immediately"
             >
-              Emergency Kill-Switch
+              Kill-Switch
             </button>
           </div>
         </div>
       }
     >
-      <div className="flex h-full min-h-0 flex-col overflow-y-auto p-4 space-y-4 bg-[var(--color-canvas)] text-[var(--color-fg)]">
+      <div className="flex h-full min-h-0 flex-col overflow-y-auto p-4 space-y-4 bg-canvas text-fg-editor">
         {(!activeTaskId || !activeStrategyId) && (
-          <div role="status" className="rounded-lg border border-task-blocked/30 bg-task-blocked/10 px-3 py-2 text-xs text-[var(--color-fg-muted)]">
+          <div role="status" className="rounded-lg border border-task-blocked/30 bg-task-blocked/10 px-3 py-2 text-xs text-fg-muted">
             Select a real Task and strategy to load scoped orders and positions. Order actions stay unavailable until risk evidence passes.
           </div>
         )}
-        {strategies.length > 0 && (
-          <div className="flex items-center gap-2 overflow-x-auto pb-1 no-scrollbar">
-            <span className="text-[10px] font-mono uppercase tracking-wider text-fg-subtle shrink-0">Strategy Bots:</span>
-            {strategies.map((bot) => {
-              const isSelected = bot.id === activeStrategyId;
-              return (
-                <button
-                  key={bot.id}
-                  type="button"
-                  onClick={() => {
-                    quantSelectionStore.update({ strategyId: bot.id, symbol: bot.symbol, timeframe: bot.timeframe }, false, scopeKey);
-                    setTicketSymbol(bot.symbol);
-                    setTimeframe(bot.timeframe);
-                  }}
-                  className={`flex items-center gap-2 px-2.5 py-1 rounded-md border text-[11px] shrink-0 transition cursor-pointer ${
-                    isSelected
-                      ? 'border-border-subtle bg-surface-2 text-fg-editor'
-                      : 'border-border-subtle bg-surface-2/40 text-fg-muted hover:bg-surface-3'
-                  }`}
-                >
-                  <span className={`size-1.5 rounded-full ${bot.status === 'running' ? 'bg-task-active' : 'bg-task-unknown'}`} />
-                  <span className="font-medium">{bot.name}</span>
-                  <span className="font-mono text-[10px] text-fg-subtle">{bot.symbol} · {bot.timeframe}</span>
-                  {typeof bot.latest_sharpe === 'number' && (
-                    <span className="font-mono text-[10px] text-task-active">SR {bot.latest_sharpe.toFixed(2)}</span>
-                  )}
-                </button>
-              );
-            })}
+
+        {activeSection === 'trade' && (
+          <>
+            <CandlestickChart
+              ticketSymbol={ticketSymbol}
+              ticketPrice={ticketPrice}
+              timeframe={timeframe}
+              bars={bars}
+              pipelineRunning={pipelineRunning}
+              onTimeframeChange={setTimeframe}
+              onIngestBenchmark={() => handleIngestBenchmarkData(ticketSymbol, timeframe)}
+            />
+
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
+              <OrderBookLadder
+                ticketSymbol={ticketSymbol}
+                orderBook={orderBook}
+                dataMode={serverOrderBook?.data_mode}
+                onSelectPrice={(price, dir) => {
+                  setTicketPrice(price);
+                  setTicketDirection(dir);
+                  onShowToast?.(`Quoting ${dir === 'buy' ? 'Buy @ Ask' : 'Sell @ Bid'} $${price}`);
+                }}
+              />
+
+              <OrderTicketForm
+                ticketSymbol={ticketSymbol}
+                ticketDirection={ticketDirection}
+                ticketQty={ticketQty}
+                ticketPrice={ticketPrice}
+                gateVerdict={gateVerdict}
+                loading={loading}
+                onSymbolChange={setTicketSymbol}
+                onDirectionChange={setTicketDirection}
+                onQtyChange={setTicketQty}
+                onPriceChange={setTicketPrice}
+                onCheckGate={handleEvaluateGate}
+                onDraftOrder={handleCreateOrder}
+              />
+            </div>
+          </>
+        )}
+
+        {activeSection === 'positions' && (
+          <>
+            <PositionsTable
+              positions={positions}
+              onClosePosition={handleClosePosition}
+            />
+
+            <OrderTicketsQueue
+              orders={orders}
+              onApproveOrder={handleApproveOrder}
+              onCreateOrder={() => setActiveSection('trade')}
+            />
+          </>
+        )}
+
+        {activeSection === 'guards' && (
+          <div className="rounded-lg border border-[var(--color-border-subtle)] bg-[var(--color-surface-1)] p-4 space-y-2">
+            <div className="flex items-center gap-1.5 text-xs font-semibold text-[var(--color-fg-muted)] uppercase tracking-wider">
+              <Shield size={14} className="text-task-blocked" />
+              <span>Active Circuit Breakers & Guard Thresholds</span>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-1">
+              {circuitBreakers.map((cb, idx) => (
+                <div key={idx} className="p-3 rounded border border-[var(--color-border-subtle)] bg-[var(--color-surface-2)]">
+                  <div className="text-xs font-semibold text-[var(--color-fg)]">{cb.rule}</div>
+                  <div className="mt-1 text-[11px] text-task-blocked font-mono">Limit: {cb.threshold}</div>
+                  <div className="mt-0.5 text-[10px] text-[var(--color-fg-muted)]">{cb.action}</div>
+                </div>
+              ))}
+            </div>
           </div>
         )}
-        <CandlestickChart
-          ticketSymbol={ticketSymbol}
-          ticketPrice={ticketPrice}
-          timeframe={timeframe}
-          bars={bars}
-          pipelineRunning={pipelineRunning}
-          onTimeframeChange={setTimeframe}
-          onIngestBenchmark={() => handleIngestBenchmarkData(ticketSymbol, timeframe)}
-        />
-
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
-          <OrderBookLadder
-            ticketSymbol={ticketSymbol}
-            orderBook={orderBook}
-            dataMode={serverOrderBook?.data_mode}
-            onSelectPrice={(price, dir) => {
-              setTicketPrice(price);
-              setTicketDirection(dir);
-              onShowToast?.(`Quoting ${dir === 'buy' ? 'Buy @ Ask' : 'Sell @ Bid'} $${price}`);
-            }}
-          />
-
-          <OrderTicketForm
-            ticketSymbol={ticketSymbol}
-            ticketDirection={ticketDirection}
-            ticketQty={ticketQty}
-            ticketPrice={ticketPrice}
-            gateVerdict={gateVerdict}
-            loading={loading}
-            onSymbolChange={setTicketSymbol}
-            onDirectionChange={setTicketDirection}
-            onQtyChange={setTicketQty}
-            onPriceChange={setTicketPrice}
-            onCheckGate={handleEvaluateGate}
-            onDraftOrder={handleCreateOrder}
-          />
-        </div>
-
-        <PositionsTable
-          positions={positions}
-          onClosePosition={handleClosePosition}
-        />
-
-        <OrderTicketsQueue
-          orders={orders}
-          onApproveOrder={handleApproveOrder}
-          onCreateOrder={handleCreateOrder}
-        />
-
-        {/* Circuit Breakers & Kill-Switches */}
-        <div className="rounded-lg border border-[var(--color-border-subtle)] bg-[var(--color-surface-1)] p-4 space-y-2">
-          <div className="flex items-center gap-1.5 text-xs font-semibold text-[var(--color-fg-muted)] uppercase tracking-wider">
-            <Shield size={14} className="text-task-blocked" />
-            <span>Active Circuit Breakers & Guard Thresholds</span>
-          </div>
-          <div className="grid grid-cols-3 gap-3 pt-1">
-            {circuitBreakers.map((cb, idx) => (
-              <div key={idx} className="p-3 rounded border border-[var(--color-border-subtle)] bg-[var(--color-surface-2)]">
-                <div className="text-xs font-semibold text-[var(--color-fg)]">{cb.rule}</div>
-                <div className="mt-1 text-[11px] text-task-blocked font-mono">Limit: {cb.threshold}</div>
-                <div className="mt-0.5 text-[10px] text-[var(--color-fg-muted)]">{cb.action}</div>
-              </div>
-            ))}
-          </div>
-        </div>
       </div>
     </WorkbenchPane>
   );

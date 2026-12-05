@@ -1,6 +1,6 @@
 import { useCallback } from 'react';
 import type { ResourceTabsState, OrcaTabId, OrcaTab } from '@/components/workbenches/OrcaTabbedContainer';
-import { getTabType, findScopedResourceTab } from '@/components/workbenches/OrcaTabbedContainer';
+import { DEFAULT_RESOURCES, getTabType, findScopedResourceTab } from '@/components/workbenches/OrcaTabbedContainer';
 import type { HarnessDescriptor } from '@/types/domain';
 import type { Session } from '@/types';
 
@@ -40,10 +40,11 @@ export function useWorkspaceTabRouter({
     const urlParams = url.includes('?') ? new URLSearchParams(url.slice(url.indexOf('?') + 1)) : null;
     const urlSessionId = urlParams?.get('session') || undefined;
     const urlTaskId = urlParams?.get('task') || undefined;
+    const urlWorkspaceId = urlParams?.get('workspace') || undefined;
     const activeTab = resourceTabs.tabs.find((t) => t.id === resourceTabs.activeTabId);
     const newTabId = `${id}-${crypto.randomUUID()}`;
     const isSessionIndependent = ['bots', 'fleet', 'drafts', 'outbox', 'automations', 'connections', 'contacts', 'calendar', 'notes'].includes(id);
-    const resolvedWorkspaceId = id === 'bots' ? undefined : workspaceId || activeWorkspaceId || undefined;
+    const resolvedWorkspaceId = id === 'bots' ? urlWorkspaceId : workspaceId || activeWorkspaceId || undefined;
     const resolvedSessionId = isSessionIndependent ? undefined : targetSessionId || urlSessionId || activeSession.id || undefined;
     const resolvedTaskId = isSessionIndependent ? undefined : urlTaskId || selectedTaskId || activeSession.taskId || undefined;
     const newTab: OrcaTab = {
@@ -67,17 +68,16 @@ export function useWorkspaceTabRouter({
             if (getTabType(tab) !== 'bots') return [tab];
             if (kept || tab.id !== existing.id) return [];
             kept = true;
-            return [{ ...tab, title, url, workspaceId: undefined, sessionId: undefined, taskId: undefined }];
+            return [{ ...tab, title, url, workspaceId: resolvedWorkspaceId, sessionId: undefined, taskId: undefined }];
           });
         });
-        if (!isWebTabOpen) onToggleWebTab();
-        if (targetPane === 'split') resourceTabs.setSplitTabId?.(existing.id);
+        if (targetPane === 'split') resourceTabs.requestSplitTab?.(existing.id);
         else resourceTabs.setActiveTabId(existing.id);
         return;
       }
     }
 
-    if (activeTab && getTabType(activeTab) === 'tools') {
+    if (activeTab && getTabType(activeTab) === 'tools' && targetPane !== 'split') {
       resourceTabs.setTabs((prev) =>
         prev.map((t) => (t.id === activeTab.id ? newTab : t))
       );
@@ -95,7 +95,7 @@ export function useWorkspaceTabRouter({
         });
         if (existing) {
           if (targetPane === 'split') {
-            resourceTabs.setSplitTabId?.(existing.id);
+            resourceTabs.requestSplitTab?.(existing.id);
           } else {
             resourceTabs.setActiveTabId(existing.id);
           }
@@ -108,7 +108,7 @@ export function useWorkspaceTabRouter({
         );
         if (existingFile) {
           if (targetPane === 'split') {
-            resourceTabs.setSplitTabId?.(existingFile.id);
+            resourceTabs.requestSplitTab?.(existingFile.id);
           } else {
             resourceTabs.setActiveTabId(existingFile.id);
           }
@@ -120,7 +120,7 @@ export function useWorkspaceTabRouter({
     }
 
     if (targetPane === 'split') {
-      resourceTabs.setSplitTabId?.(newTabId);
+      resourceTabs.requestSplitTab?.(newTabId);
     } else {
       resourceTabs.setActiveTabId(newTabId);
     }
@@ -138,11 +138,13 @@ export function useWorkspaceTabRouter({
     // Full file and change workflows belong in the center work area. The Inspector only quick-opens them.
     if ((id === 'files' || id === 'changes') && !customUrl) {
       const existing = resourceTabs.tabs.find((tab) =>
-        (getTabType(tab) === 'files' || getTabType(tab) === 'changes') && tab.workspaceId === effectiveWsId
+        (getTabType(tab) === 'files' || getTabType(tab) === 'changes') &&
+        !(tab.url?.startsWith('custos://file?') || tab.url?.startsWith('custos://diff?')) &&
+        tab.workspaceId === effectiveWsId
       );
       if (existing) {
         if (!isWebTabOpen) onToggleWebTab();
-        if (targetPane === 'split') resourceTabs.setSplitTabId?.(existing.id);
+        if (targetPane === 'split') resourceTabs.requestSplitTab?.(existing.id);
         else resourceTabs.setActiveTabId(existing.id);
       } else {
         openTab(id, customTitle || (id === 'changes' ? 'Changes' : 'Files'), `custos://resource/${id}`, undefined, effectiveWsId, targetPane);
@@ -155,11 +157,18 @@ export function useWorkspaceTabRouter({
       const existingFile = resourceTabs.tabs.find(t => t.type === 'files' && t.url === customUrl && t.workspaceId === effectiveWsId);
       if (existingFile) {
         if (!isWebTabOpen) onToggleWebTab();
-        if (targetPane === 'split') resourceTabs.setSplitTabId?.(existingFile.id);
+        if (targetPane === 'split') resourceTabs.requestSplitTab?.(existingFile.id);
         else resourceTabs.setActiveTabId(existingFile.id);
         return;
       }
-      const parsedTitle = customTitle || decodeURIComponent(customUrl.replace(/^custos:\/\/(file|diff)\?path=/, '')).split('/').pop() || 'File';
+      let filePath = '';
+      try {
+        const qs = customUrl.includes('?') ? customUrl.slice(customUrl.indexOf('?') + 1) : '';
+        filePath = new URLSearchParams(qs).get('path') || '';
+      } catch {
+        filePath = '';
+      }
+      const parsedTitle = customTitle || filePath.split('/').pop() || 'File';
       openTab('files', parsedTitle, customUrl, undefined, effectiveWsId, targetPane);
       return;
     }
@@ -222,7 +231,6 @@ export function useWorkspaceTabRouter({
       workspaceId: effectiveWsId || undefined,
       sessionId: isSessionIndependent ? undefined : (activeSession.id || undefined),
       taskId: isSessionIndependent ? undefined : (selectedTaskId || activeSession.taskId),
-      ...(customUrl ? { url: customUrl } : {}),
     });
     if (existing) {
       if (customUrl && (existing.url !== customUrl || (customTitle && existing.title !== customTitle))) {
@@ -238,12 +246,13 @@ export function useWorkspaceTabRouter({
         onToggleWebTab();
       }
       if (targetPane === 'split') {
-        resourceTabs.setSplitTabId?.(existing.id);
+        resourceTabs.requestSplitTab?.(existing.id);
       } else {
         resourceTabs.setActiveTabId(existing.id);
       }
     } else {
-      openTab(id, customTitle || (id.charAt(0).toUpperCase() + id.slice(1)), customUrl || `custos://resource/${id}`, undefined, effectiveWsId, targetPane);
+      const canonicalTitle = DEFAULT_RESOURCES.find((r) => r.id === id)?.title;
+      openTab(id, customTitle || canonicalTitle || (id.charAt(0).toUpperCase() + id.slice(1)), customUrl || `custos://resource/${id}`, undefined, effectiveWsId, targetPane);
     }
   }, [resourceTabs, isWebTabOpen, onToggleWebTab, openTab, activeWorkspaceId, activeSession?.id, activeSession?.taskId, activeSession?.title, selectedTaskId]);
 

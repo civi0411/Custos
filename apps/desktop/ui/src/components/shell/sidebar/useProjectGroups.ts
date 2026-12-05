@@ -186,6 +186,47 @@ export function useProjectGroups({
       });
     }
 
+    const coveredPaths = new Set<string>();
+    const coveredIds = new Set<string>();
+    projectWorkspaces.forEach((ws) => {
+      coveredIds.add(ws.id);
+      if (ws.path) coveredPaths.add(normPath(ws.path));
+      ws.worktrees.forEach((wt) => {
+        coveredIds.add(wt.id);
+        if (wt.path) coveredPaths.add(normPath(wt.path));
+      });
+    });
+
+    workspaces.forEach((ws) => {
+      if (ws.status === 'archived') return;
+      const wsPath = ws.path || (ws.kind?.type === 'folder' ? ws.kind.path : ws.kind?.type === 'git' ? ws.kind.repo_path : '') || '';
+      const wsNorm = normPath(wsPath);
+      if (coveredIds.has(ws.id) || (wsNorm && coveredPaths.has(wsNorm))) return;
+      if (wsNorm) coveredPaths.add(wsNorm);
+      const wsBranch = ws.active_branch || 'main';
+      const dirtyCount = ws.dirty_manifest?.modified_files?.length ?? 0;
+      const wsSessions = allSessions.filter((s) => s.workspaceId === ws.id || (wsPath && s.workspaceId === wsPath));
+      otherWorkspaces.push({
+        id: ws.id,
+        name: ws.name || wsPath.split('/').pop() || ws.id,
+        path: wsPath,
+        kind: ws.kind?.type === 'git' ? 'git' : 'folder',
+        worktrees: [{
+          id: ws.id,
+          name: wsBranch,
+          branch: wsBranch,
+          path: wsPath,
+          isMain: true,
+          isDirty: Boolean(ws.dirty_manifest?.is_dirty) || dirtyCount > 0,
+          dirtyCount,
+          isRunning: wsSessions.some((s) => s.taskStatus === 'running'),
+          isBlocked: wsSessions.some((s) => s.taskStatus === 'blocked'),
+          sessionCount: wsSessions.length,
+          agentActivity: getAgentActivity(ws.id, wsPath),
+        }],
+      });
+    });
+
     const groups: ProjectGroupItem[] = [];
     if (projectWorkspaces.length > 0) {
       groups.push({

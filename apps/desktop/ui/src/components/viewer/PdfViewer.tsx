@@ -121,16 +121,18 @@ export const PdfViewer: React.FC<PdfViewerProps> = ({
             </button>
           </div>
 
-          {/* Open in Custos Browser Workbench */}
-          <button
-            type="button"
-            onClick={handleOpenInBrowserWorkbench}
-            className="flex items-center gap-1.5 px-2.5 py-1 rounded bg-[var(--color-surface-2)] border border-[var(--color-border-subtle)] hover:bg-[var(--color-surface-3)] text-xs text-task-done font-medium transition"
-            title="Open in Browser Workbench tab"
-          >
-            <Globe className="h-3.5 w-3.5" />
-            <span>Open in Browser</span>
-          </button>
+          {/* Open in Custos Browser Workbench (native Tauri browser rejects blob: URLs) */}
+          {!(typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window && blobUrl?.startsWith('blob:')) && (
+            <button
+              type="button"
+              onClick={handleOpenInBrowserWorkbench}
+              className="flex items-center gap-1.5 px-2.5 py-1 rounded bg-[var(--color-surface-2)] border border-[var(--color-border-subtle)] hover:bg-[var(--color-surface-3)] text-xs text-task-done font-medium transition"
+              title="Open in Browser Workbench tab"
+            >
+              <Globe className="h-3.5 w-3.5" />
+              <span>Open in Browser</span>
+            </button>
+          )}
 
           {/* External Window */}
           <button

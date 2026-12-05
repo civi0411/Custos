@@ -14,6 +14,7 @@ export interface OrderTicketItem {
   direction: string;
   quantity: number;
   target_weight: number;
+  limit_price?: number;
   status: string;
   permit_id?: string;
 }

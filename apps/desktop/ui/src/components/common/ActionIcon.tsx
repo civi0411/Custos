@@ -61,7 +61,7 @@ export const ActionIcon: React.FC<ActionIconProps> = ({
     <div className="flex items-center gap-1.5 font-sans pointer-events-none select-none">
       <span className="text-[11px] font-medium text-fg-editor">{content}</span>
       {shortcut && (
-        <kbd className="px-1 py-0.2 rounded bg-surface-2 text-[9.5px] font-mono text-fg-editor border border-border-subtle shadow-xs">
+        <kbd className="px-1 py-0.5 rounded bg-surface-2 text-[9.5px] font-mono text-fg-editor border border-border-subtle shadow-xs">
           {shortcut}
         </kbd>
       )}

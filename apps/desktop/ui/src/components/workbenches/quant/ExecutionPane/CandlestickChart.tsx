@@ -49,7 +49,7 @@ export const CandlestickChart: React.FC<CandlestickChartProps> = ({
     });
     ro.observe(canvas);
     return () => ro.disconnect();
-  }, []);
+  }, [bars.length > 0]);
 
   // Render Canvas Candlestick Chart
   useEffect(() => {
@@ -219,7 +219,7 @@ export const CandlestickChart: React.FC<CandlestickChartProps> = ({
                 onClick={() => onTimeframeChange(tf)}
                 className={`px-2 py-0.5 text-[10px] font-mono font-semibold rounded ${
                   timeframe === tf
-                    ? 'bg-[var(--color-primary-emphasis)] text-fg-editor'
+                    ? 'bg-[var(--color-primary-emphasis)] text-on-accent'
                     : 'text-[var(--color-fg-muted)] hover:text-[var(--color-fg)]'
                 }`}
               >
@@ -257,7 +257,7 @@ export const CandlestickChart: React.FC<CandlestickChartProps> = ({
               type="button"
               disabled={pipelineRunning}
               onClick={onIngestBenchmark}
-              className="mt-3 flex items-center gap-1.5 px-3 py-1 rounded bg-[var(--color-primary-emphasis)] hover:opacity-90 text-fg-editor text-xs font-medium"
+              className="mt-3 flex items-center gap-1.5 px-3 py-1 rounded bg-[var(--color-primary-emphasis)] hover:opacity-90 text-on-accent text-xs font-medium"
             >
               <Database size={12} />
               <span>Ingest Benchmark Market Bars</span>

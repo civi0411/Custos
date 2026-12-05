@@ -102,15 +102,22 @@ export const TaskDetailView: React.FC<TaskDetailViewProps> = ({
           <div className="flex items-center gap-1.5 rounded-lg border border-border-default bg-surface-1 px-2.5 py-1 text-xs">
             <span className="text-[11px] text-fg-muted mr-1">Status:</span>
             <select
-              value={String(task.status)}
+              value={(() => {
+                const s = String(task.status || 'draft').toLowerCase();
+                if (s === 'active') return 'running';
+                if (s === 'done') return 'succeeded';
+                return s;
+              })()}
               disabled={isUpdatingStatus}
               onChange={(e) => handleStatusChange(e.target.value)}
               className="bg-transparent font-medium text-fg-editor focus:outline-none cursor-pointer"
             >
               <option value="draft">Draft</option>
+              <option value="queued">Queued</option>
               <option value="running">In Progress (Active)</option>
               <option value="blocked">Needs Review (Blocked)</option>
               <option value="succeeded">Done (Succeeded)</option>
+              <option value="failed">Failed</option>
               <option value="cancelled">Cancelled</option>
             </select>
           </div>
@@ -359,7 +366,7 @@ export const TaskDetailView: React.FC<TaskDetailViewProps> = ({
           </div>
 
           {/* Danger zone: Cancel Task */}
-          {task.status !== 'cancelled' && task.status !== 'Cancelled' && (
+          {!['cancelled', 'succeeded', 'failed', 'completed'].includes(task.status.toLowerCase()) && (
             <div className="pt-2">
               <button
                 type="button"

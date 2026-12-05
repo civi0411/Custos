@@ -165,25 +165,25 @@ export const CompanionFileViewer: React.FC<CompanionFileViewerProps> = ({
   const { type, label, icon: TypeIcon } = useMemo(() => detectFileType(path, isBinary), [path, isBinary]);
 
   return (
-    <div className={`flex flex-col h-full bg-[var(--color-canvas)] text-[var(--color-editor-fg)] overflow-hidden ${className}`}>
-      {/* Top Header Bar */}
-      <div className="flex items-center justify-between px-4 py-2 border-b border-[var(--color-border-subtle)] bg-[var(--color-surface-1)]">
+    <div className={`flex flex-col h-full bg-canvas text-fg-editor overflow-hidden ${className}`}>
+      {/* Top Header Bar (matches DiffViewerCanvas h-9 px-3 for zero height jump) */}
+      <div className="flex h-9 shrink-0 items-center justify-between px-3 border-b border-border-subtle bg-canvas-subtle">
         {/* Left: Path, Type Badge & Dirty State */}
-        <div className="flex items-center gap-2.5 min-w-0">
-          <TypeIcon className="h-4 w-4 text-[var(--color-fg-muted)] shrink-0" />
-          <span className="font-mono text-xs font-semibold text-[var(--color-editor-fg)] truncate max-w-sm">
+        <div className="flex items-center gap-2 min-w-0">
+          <TypeIcon className="h-3.5 w-3.5 text-fg-muted shrink-0" />
+          <span className="font-mono text-xs font-medium text-fg-editor truncate max-w-sm">
             {path}
           </span>
           {isDirty && (
             <span className="h-2 w-2 rounded-full bg-task-blocked shrink-0" title="Unsaved changes" />
           )}
 
-          <span className="text-[10px] uppercase font-mono font-medium px-2 py-0.5 rounded bg-[var(--color-surface-2)] text-[var(--color-fg-muted)] border border-[var(--color-border-subtle)] shrink-0">
+          <span className="text-[10px] font-mono font-medium px-1.5 py-0.5 rounded bg-surface-2 text-fg-muted border border-border-subtle shrink-0">
             {label}
           </span>
           {lineCount > 0 && (
-            <span className="text-[10px] text-[var(--color-fg-subtle)] hidden sm:inline">
-              ({lineCount.toLocaleString()} lines)
+            <span className="text-[10px] text-fg-subtle hidden sm:inline">
+              {lineCount.toLocaleString()} lines
             </span>
           )}
         </div>
@@ -232,7 +232,7 @@ export const CompanionFileViewer: React.FC<CompanionFileViewerProps> = ({
             isReadOnly={isReadOnly}
             onChangeText={onChangeText}
           />
-        ) : type === 'json' || type === 'yaml' || type === 'toml' ? (
+        ) : type === 'json' ? (
           <StructuredDataViewer
             content={content}
             format={type}

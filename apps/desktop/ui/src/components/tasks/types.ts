@@ -6,7 +6,7 @@ export type TaskBucket = 'draft' | 'running' | 'attention' | 'done';
 
 export interface TaskFilterOptions {
   query: string;
-  packId: 'all' | 'code' | 'research' | 'copilot';
+  packId: 'all' | 'code' | 'research' | 'quant' | 'copilot';
   status: 'all' | 'draft' | 'running' | 'blocked' | 'done';
 }
 
@@ -32,6 +32,13 @@ export function getPackInfo(packId?: string): { label: string; badgeClass: strin
       label: 'Research',
       badgeClass: 'bg-research/10 text-research border-research/30',
       domain: 'research',
+    };
+  }
+  if (p.includes('quant') || p.includes('alpha') || p.includes('trading')) {
+    return {
+      label: 'Quant',
+      badgeClass: 'bg-quant-subtle text-quant border-quant/30',
+      domain: 'quant',
     };
   }
   return {

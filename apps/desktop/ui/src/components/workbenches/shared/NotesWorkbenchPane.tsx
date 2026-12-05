@@ -14,10 +14,12 @@ import {
   Trash2,
 } from 'lucide-react';
 import { daemonClient } from '@/api/daemon_client';
+import { useAppContext } from '@/context/AppContext';
 import type { NoteRecord, NoteVersionRecord } from '@/types/domain';
 import { NotesHistoryDrawer } from './NotesHistoryDrawer';
 import { NotesEditorSurface } from './NotesEditorSurface';
 import { contextMenuService } from '@/components/common/context-menu/ContextMenuService';
+import { PaneHeader } from '@/components/common/PaneHeader';
 
 // Module-level draft cache to prevent data loss on tab close or screen switch
 const noteDrafts = new Map<string, { id?: string; title: string; content: string; tagsInput: string }>();
@@ -37,16 +39,18 @@ export const NotesWorkbenchPane: React.FC<NotesWorkbenchPaneProps> = ({
 }) => {
   const [notes, setNotes] = useState<NoteRecord[]>([]);
   const [selectedNoteId, setSelectedNoteId] = useState<string | null>(initialNoteId || null);
+  const appliedInitialNoteRef = useRef<string | undefined>(undefined);
   useEffect(() => {
-    if (!initialNoteId) return;
+    if (!initialNoteId || appliedInitialNoteRef.current === initialNoteId) return;
     const found = notes.find((n) => n.id === initialNoteId);
-    if (found) selectNote(found);
+    if (found) { appliedInitialNoteRef.current = initialNoteId; selectNote(found); }
     else setSelectedNoteId(initialNoteId);
   }, [initialNoteId, notes]);
   const [title, setTitle] = useState('');
   const [content, setContent] = useState('');
   const [tagsInput, setTagsInput] = useState('');
-  const [viewMode, setViewMode] = useState<'edit' | 'preview' | 'split'>('split');
+  const { isInspectorOpen } = useAppContext();
+  const [viewMode, setViewMode] = useState<'edit' | 'preview' | 'split'>('edit');
   const [searchQuery, setSearchQuery] = useState('');
   const [showHistory, setShowHistory] = useState(false);
   const [versions, setVersions] = useState<NoteVersionRecord[]>([]);
@@ -57,6 +61,7 @@ export const NotesWorkbenchPane: React.FC<NotesWorkbenchPaneProps> = ({
   const [listError, setListError] = useState<string | null>(null);
   const [justSaved, setJustSaved] = useState(false);
   const [justInserted, setJustInserted] = useState(false);
+  const [showListOverride, setShowListOverride] = useState(false);
 
   const mounted = useRef(true);
   const saveInFlight = useRef(false);
@@ -139,7 +144,21 @@ export const NotesWorkbenchPane: React.FC<NotesWorkbenchPaneProps> = ({
     setShowHistory(false);
   };
 
+  const prevSessionIdRef = useRef<string | undefined>(sessionId);
   useEffect(() => {
+    if (prevSessionIdRef.current !== sessionId) {
+      prevSessionIdRef.current = sessionId;
+      if (autoSaveTimerRef.current) {
+        clearTimeout(autoSaveTimerRef.current);
+        autoSaveTimerRef.current = null;
+      }
+      setSelectedNoteId(null);
+      setTitle('');
+      setContent('');
+      setTagsInput('');
+      setIsDirty(false);
+      setShowHistory(false);
+    }
     fetchNotes();
   }, [sessionId]);
 
@@ -278,158 +297,117 @@ export const NotesWorkbenchPane: React.FC<NotesWorkbenchPaneProps> = ({
   }, [notes, searchQuery]);
 
   return (
-    <div className="flex h-full w-full flex-col bg-[var(--color-canvas)] text-[var(--color-editor-fg)]">
-      {/* Compact Top Bar */}
-      <div className="flex h-9 flex-shrink-0 items-center justify-between border-b border-[var(--color-border-default)] px-3 bg-[var(--color-surface-1)]">
-        <div className="flex items-center gap-3">
-          <div className="flex items-center gap-2">
-            <FileText className="h-4 w-4 text-fg-muted" />
-            <span className="text-xs font-semibold text-[var(--color-editor-fg)]">
-              Scratchpad & Notes
-            </span>
-          </div>
-
-          <div className="h-3.5 w-px bg-[var(--color-border-muted)]" />
-
-          {/* Clean Status Pill */}
-          <div className="flex items-center text-[11px]">
-            {isSaving ? (
-              <span className="flex items-center gap-1.5 text-[var(--color-fg-muted)]">
-                <RefreshCw className="h-3 w-3 animate-spin text-fg-muted" />
-                Saving...
-              </span>
-            ) : isDirty ? (
-              <span className="flex items-center gap-1.5 font-medium text-fg-editor">
-                <span className="h-1.5 w-1.5 rounded-full bg-task-blocked" />
-                Unsaved changes
-              </span>
-            ) : justSaved ? (
-              <span className="flex items-center gap-1.5 font-medium text-fg-editor">
-                <Check className="h-3 w-3 text-fg-editor" />
-                Saved
-              </span>
-            ) : (
-              <span className="flex items-center gap-1.5 text-[var(--color-fg-subtle)]">
-                <span className="h-1.5 w-1.5 rounded-full bg-task-active" />
-                {selectedNoteId ? 'Saved' : 'No note selected'}
-              </span>
+    <div className="flex h-full w-full flex-col bg-canvas text-fg-editor">
+      {/* Unified 36px PaneHeader */}
+      <PaneHeader
+        leading={
+          <>
+            <FileText className="h-3.5 w-3.5 text-fg-muted shrink-0" />
+            {isInspectorOpen && (
+              <button type="button" onClick={() => setShowListOverride((v) => !v)} className="rounded border border-border-subtle bg-surface-2 px-1.5 py-0.5 text-[10px] text-fg-muted hover:text-fg-editor cursor-pointer">{showListOverride ? 'Hide List' : 'List'}</button>
             )}
+            <div className="flex items-center text-[11px]">
+              {isSaving ? (
+                <span className="flex items-center gap-1.5 text-fg-muted">
+                  <RefreshCw className="h-3 w-3 animate-spin text-fg-muted" />
+                  Saving…
+                </span>
+              ) : isDirty ? (
+                <span className="flex items-center gap-1.5 font-medium text-fg-editor">
+                  <span className="h-1.5 w-1.5 rounded-full bg-task-blocked" />
+                  Unsaved
+                </span>
+              ) : justSaved ? (
+                <span className="flex items-center gap-1.5 font-medium text-fg-editor">
+                  <Check className="h-3 w-3 text-task-active" />
+                  Saved
+                </span>
+              ) : (
+                <span className="flex items-center gap-1.5 text-fg-subtle">
+                  <span className="h-1.5 w-1.5 rounded-full bg-task-active" />
+                  {selectedNoteId ? 'Saved' : `${notes.length} notes`}
+                </span>
+              )}
+            </div>
+          </>
+        }
+        controls={
+          <div className="wb-segmented" role="group" aria-label="Note view mode">
+            <button type="button" aria-pressed={viewMode === 'edit'} onClick={() => setViewMode('edit')} title="Edit Mode"><Edit3 className="h-3 w-3" /></button>
+            <button type="button" aria-pressed={viewMode === 'split'} onClick={() => setViewMode('split')} title="Split View"><Columns className="h-3 w-3" /></button>
+            <button type="button" aria-pressed={viewMode === 'preview'} onClick={() => setViewMode('preview')} title="Preview Mode"><Eye className="h-3 w-3" /></button>
           </div>
+        }
+        actions={
+          <>
+            <button type="button" onClick={startNewNote} className="canvas-open-button">
+              <Plus className="h-3 w-3" />
+              New
+            </button>
+            <button
+              type="button"
+              onClick={handleInsertToChat}
+              className="flex items-center gap-1 rounded-md bg-workbench-accent hover:opacity-90 px-2.5 py-1 text-[11px] font-medium text-on-accent transition"
+              title="Insert this note into prompt input"
+            >
+              {justInserted ? <Check className="h-3 w-3 stroke-[2.5]" /> : <Send className="h-3 w-3" />}
+              <span>{justInserted ? 'Inserted' : 'Insert'}</span>
+            </button>
+          </>
+        }
+        overflow={selectedNote ? [
+          {
+            id: 'history',
+            label: `Version history (v${selectedNote.version})`,
+            icon: <History className="h-3.5 w-3.5" />,
+            onClick: () => void fetchHistory(),
+          },
+          {
+            id: 'delete',
+            label: 'Delete note',
+            icon: <Trash2 className="h-3.5 w-3.5" />,
+            danger: true,
+            separatorBefore: true,
+            onClick: async () => {
+              if (!window.confirm(`Permanently delete note "${selectedNote.title || 'Untitled'}"?`)) return;
+              if (autoSaveTimerRef.current) {
+                clearTimeout(autoSaveTimerRef.current);
+                autoSaveTimerRef.current = null;
+              }
+              try {
+                await daemonClient.deleteNote(selectedNote.id);
+                noteDrafts.delete(selectedNote.id);
+                const nextNotes = notes.filter((n) => n.id !== selectedNote.id);
+                setNotes(nextNotes);
+                setSelectedNoteId(null);
+                setTitle('');
+                setContent('');
+                setTagsInput('');
+                setIsDirty(false);
+                if (nextNotes[0]) selectNote(nextNotes[0]);
+                onShowToast?.(`Deleted note "${selectedNote.title}".`);
+              } catch (err: any) {
+                onShowToast?.(`Delete failed: ${err?.message || err}`);
+              }
+            },
+          },
+        ] : undefined}
+      />
+
+      {error && (
+        <div className="border-b border-task-failed/20 bg-task-failed/10 px-3 py-1.5 text-xs text-task-failed" role="alert">
+          <AlertCircle className="inline mr-1 h-3.5 w-3.5" />{error}
         </div>
-
-        <div className="flex items-center gap-2">
-          {/* Segmented View Mode Toggle */}
-          <div className="flex rounded-lg border border-[var(--color-border-default)] bg-[var(--color-surface-2)] p-0.5">
-            <button
-              onClick={() => setViewMode('edit')}
-              className={`p-1 rounded text-xs transition ${
-                viewMode === 'edit'
-                  ? 'bg-[var(--color-surface-1)] text-[var(--color-editor-fg)] shadow-sm'
-                  : 'text-[var(--color-fg-muted)] hover:text-[var(--color-editor-fg)]'
-              }`}
-              title="Edit Mode"
-            >
-              <Edit3 className="h-3.5 w-3.5" />
-            </button>
-            <button
-              onClick={() => setViewMode('split')}
-              className={`p-1 rounded text-xs transition ${
-                viewMode === 'split'
-                  ? 'bg-[var(--color-surface-1)] text-[var(--color-editor-fg)] shadow-sm'
-                  : 'text-[var(--color-fg-muted)] hover:text-[var(--color-editor-fg)]'
-              }`}
-              title="Split View"
-            >
-              <Columns className="h-3.5 w-3.5" />
-            </button>
-            <button
-              onClick={() => setViewMode('preview')}
-              className={`p-1 rounded text-xs transition ${
-                viewMode === 'preview'
-                  ? 'bg-[var(--color-surface-1)] text-[var(--color-editor-fg)] shadow-sm'
-                  : 'text-[var(--color-fg-muted)] hover:text-[var(--color-editor-fg)]'
-              }`}
-              title="Preview Mode"
-            >
-              <Eye className="h-3.5 w-3.5" />
-            </button>
-          </div>
-
-          {selectedNote && (
-            <>
-              <button
-                type="button"
-                onClick={fetchHistory}
-                className={`flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs font-medium transition ${
-                  showHistory
-                    ? 'border-border-subtle bg-surface-2 text-fg-editor'
-                    : 'border-[var(--color-border-default)] bg-[var(--color-surface-2)] text-[var(--color-fg-muted)] hover:text-[var(--color-editor-fg)] hover:bg-[var(--color-surface-3)]'
-                }`}
-                title="Version history"
-              >
-                <History className="h-3.5 w-3.5" />
-                v{selectedNote.version}
-              </button>
-              <button
-                type="button"
-                onClick={async () => {
-                  try {
-                    await daemonClient.deleteNote(selectedNote.id);
-                    noteDrafts.delete(selectedNote.id);
-                    const nextNotes = notes.filter((n) => n.id !== selectedNote.id);
-                    setNotes(nextNotes);
-                    setSelectedNoteId(null);
-                    setTitle('');
-                    setContent('');
-                    setTagsInput('');
-                    setIsDirty(false);
-                    if (nextNotes[0]) selectNote(nextNotes[0]);
-                    onShowToast?.(`Deleted note "${selectedNote.title}".`);
-                  } catch (err: any) {
-                    onShowToast?.(`Delete failed: ${err?.message || err}`);
-                  }
-                }}
-                className="flex items-center gap-1 rounded-lg border border-border-subtle px-2 py-1 text-xs text-task-failed hover:bg-task-failed/15 transition cursor-pointer"
-                title="Delete note"
-                aria-label="Delete note"
-              >
-                <Trash2 className="h-3.5 w-3.5" />
-              </button>
-            </>
-          )}
-
-          <button
-            onClick={startNewNote}
-            className="flex items-center gap-1.5 rounded-md border border-border-subtle bg-surface-2/60 px-2.5 py-1 text-xs font-medium text-fg-editor hover:bg-surface-2 hover:text-fg-editor transition"
-          >
-            <Plus className="h-3.5 w-3.5" />
-            New Note
-          </button>
-
-          {/* Primary Action Button: Insert to Chat */}
-          <button
-            onClick={handleInsertToChat}
-            className="flex items-center gap-1.5 rounded-md bg-workbench-accent hover:opacity-90 px-3 py-1 text-xs font-semibold text-on-accent transition shadow-sm"
-            title="Insert this note into prompt input"
-          >
-            {justInserted ? (
-              <>
-                <Check className="h-3.5 w-3.5 text-on-accent stroke-[2.5]" />
-                <span>Inserted</span>
-              </>
-            ) : (
-              <>
-                <Send className="h-3.5 w-3.5 text-on-accent" />
-                <span>Insert to Chat</span>
-              </>
-            )}
-          </button>
+      )}
+      {listError && notes.length === 0 && (
+        <div className="border-b border-task-failed/20 bg-task-failed/10 px-3 py-1.5 text-xs text-task-failed" role="alert">
+          <AlertCircle className="inline mr-1 h-3.5 w-3.5" />Could not load notes: {listError}
+          <button type="button" className="ml-2 underline" onClick={() => void fetchNotes()}>Retry</button>
         </div>
-      </div>
-
+      )}
       {/* Main Container */}
       <div className="flex flex-1 overflow-hidden">
-        {/* Left Sidebar: Notes List */}
+        {(!isInspectorOpen || showListOverride) && (
         <div className="flex w-64 flex-shrink-0 flex-col border-r border-[var(--color-border-default)] bg-[var(--color-surface-1)]">
           <div className="border-b border-[var(--color-border-muted)] p-2.5">
             <div className="relative">
@@ -446,20 +424,7 @@ export const NotesWorkbenchPane: React.FC<NotesWorkbenchPaneProps> = ({
           </div>
 
           <div className="flex-1 overflow-y-auto p-2 space-y-1">
-            {error && (
-              <div className="m-2 rounded-lg border border-task-failed/20 bg-task-failed/10 p-2 text-xs text-task-failed">
-                <AlertCircle className="inline mr-1 h-3.5 w-3.5" />
-                {error}
-              </div>
-            )}
             {isLoading && notes.length === 0 && <p className="p-4 text-center text-xs text-[var(--color-fg-muted)]" role="status">Loading notes…</p>}
-            {listError && notes.length === 0 && (
-              <div className="m-2 rounded-lg border border-task-failed/20 bg-task-failed/10 p-2.5 text-xs text-task-failed" role="alert">
-                <AlertCircle className="inline mr-1 h-3.5 w-3.5" />
-                Could not load notes: {listError}
-                <button type="button" className="ml-2 underline" onClick={() => void fetchNotes()}>Retry</button>
-              </div>
-            )}
             {filteredNotes.length === 0 && !isLoading && !(listError && notes.length === 0) && (
               <div className="py-8 text-center text-xs text-[var(--color-fg-muted)]">
                 <FileText className="mx-auto mb-2 h-6 w-6 opacity-40" />
@@ -496,6 +461,11 @@ export const NotesWorkbenchPane: React.FC<NotesWorkbenchPaneProps> = ({
                         await navigator.clipboard.writeText(note.id);
                       } },
                       { id: 'delete-note', label: 'Delete Note', danger: true, separatorBefore: true, execute: async () => {
+                        if (!window.confirm(`Permanently delete note "${note.title || 'Untitled'}"?`)) return;
+                        if (autoSaveTimerRef.current) {
+                          clearTimeout(autoSaveTimerRef.current);
+                          autoSaveTimerRef.current = null;
+                        }
                         await daemonClient.deleteNote(note.id);
                         noteDrafts.delete(note.id);
                         if (selectedNoteId === note.id) {
@@ -562,6 +532,7 @@ export const NotesWorkbenchPane: React.FC<NotesWorkbenchPaneProps> = ({
             <span>Markdown</span>
           </div>
         </div>
+        )}
 
         <NotesEditorSurface
           title={title}

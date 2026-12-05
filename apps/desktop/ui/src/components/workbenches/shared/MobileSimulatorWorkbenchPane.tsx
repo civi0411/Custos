@@ -177,11 +177,8 @@ User Agent: ${mobileUserAgent || 'Default Mobile'}`;
       {/* Top Toolbar */}
       <div className="shrink-0 flex flex-wrap items-center gap-2 border-b border-border-muted bg-surface-1 px-3 py-1.5">
         <div className="flex items-center gap-1.5 font-medium">
-          <Smartphone size={14} className="text-[var(--color-accent)] shrink-0" />
-          <span className="font-semibold text-editor-fg">Mobile Simulator</span>
-          <span className="text-[10px] text-fg-muted px-1.5 py-0.5 rounded bg-surface-2 font-mono">
-            {width}×{height}
-          </span>
+          <Smartphone size={14} className="text-workbench-accent shrink-0" />
+          <span className="font-semibold text-fg-editor">Mobile Simulator</span>
         </div>
 
         <div className="ml-auto flex items-center gap-1.5">
@@ -218,7 +215,7 @@ User Agent: ${mobileUserAgent || 'Default Mobile'}`;
           <div className="h-4 w-px bg-border-muted mx-0.5" />
 
           <button
-            className="flex items-center gap-1.5 px-2 py-1 rounded bg-[var(--color-accent)] hover:opacity-90 text-fg-editor font-medium text-[11px] shadow-sm transition-all"
+            className="flex items-center gap-1.5 px-2 py-1 rounded bg-[var(--color-accent)] hover:opacity-90 text-on-accent font-medium text-[11px] transition-all cursor-pointer"
             title="Send device specs and mobile viewport to Agent Chat"
             onClick={handleSendToAgent}
           >
@@ -286,54 +283,13 @@ User Agent: ${mobileUserAgent || 'Default Mobile'}`;
           </div>
           <input
             aria-label="Phone browser address"
-            className="w-full rounded border border-border-default bg-surface-1 pl-8 pr-2 py-1 font-mono text-xs text-editor-fg focus:outline-none focus:border-[var(--color-accent)] transition-colors"
+            className="w-full rounded border border-border-default bg-surface-1 pl-8 pr-2 py-1 font-mono text-xs text-fg-editor focus:outline-none focus:border-workbench-accent transition-colors"
             value={address}
             onChange={(event) => setAddress(event.target.value)}
-            placeholder="Enter URL, :5173, :3000 or search"
+            placeholder="Enter URL, :5173, :3000 or press Enter"
           />
         </div>
-
-        <button
-          type="submit"
-          disabled={!browser.native}
-          className="rounded px-2.5 py-1 bg-surface-2 hover:bg-surface-3 text-editor-fg font-medium disabled:opacity-30 transition-colors text-xs"
-        >
-          Go
-        </button>
       </form>
-
-      {/* Dev Hosts Quick Links */}
-      <div className="shrink-0 flex items-center gap-1.5 px-3 py-1 border-b border-border-muted/50 bg-surface-1/40 text-[10px] text-fg-muted overflow-x-auto">
-        <span className="font-semibold uppercase tracking-wider text-[9px] text-fg-subtle">Hosts:</span>
-        <button
-          type="button"
-          onClick={() => navigate('http://localhost:5173')}
-          className="px-1.5 py-0.5 rounded hover:bg-surface-2 hover:text-editor-fg transition-colors font-mono"
-        >
-          :5173
-        </button>
-        <button
-          type="button"
-          onClick={() => navigate('http://localhost:3000')}
-          className="px-1.5 py-0.5 rounded hover:bg-surface-2 hover:text-editor-fg transition-colors font-mono"
-        >
-          :3000
-        </button>
-        <button
-          type="button"
-          onClick={() => navigate('http://localhost:8080')}
-          className="px-1.5 py-0.5 rounded hover:bg-surface-2 hover:text-editor-fg transition-colors font-mono"
-        >
-          :8080
-        </button>
-        <button
-          type="button"
-          onClick={() => navigate('https://duckduckgo.com')}
-          className="px-1.5 py-0.5 rounded hover:bg-surface-2 hover:text-editor-fg transition-colors"
-        >
-          DuckDuckGo
-        </button>
-      </div>
 
       {/* Progress Line */}
       <div
@@ -426,10 +382,10 @@ User Agent: ${mobileUserAgent || 'Default Mobile'}`;
                 </div>
               ) : null}
 
-              {/* Touch Pointer Simulation Overlay (Cursor Dot) */}
+              {/* Touch Pointer Simulation Overlay (Cursor Dot — keep z < 40 so native browser overlay watcher doesn't hide webview) */}
               {touchMode && touchCursor && (
                 <div
-                  className="pointer-events-none absolute z-50 -translate-x-1/2 -translate-y-1/2 transition-transform duration-75"
+                  className="pointer-events-none absolute z-30 -translate-x-1/2 -translate-y-1/2 transition-transform duration-75"
                   style={{ left: touchCursor.x, top: touchCursor.y }}
                 >
                   <div
@@ -437,7 +393,7 @@ User Agent: ${mobileUserAgent || 'Default Mobile'}`;
                       touchCursor.active ? 'scale-90 bg-accent ring-2 ring-[var(--color-accent)]' : ''
                     }`}
                   >
-                    <div className="absolute inset-0 m-auto size-1.5 rounded-full bg-surface-20" />
+                    <div className="absolute inset-0 m-auto size-1.5 rounded-full bg-surface-2" />
                   </div>
                 </div>
               )}

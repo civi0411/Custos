@@ -14,6 +14,8 @@ export const MobilePairingPane: React.FC = () => {
   const [epoch, setEpoch] = useState<number>(1);
   const [devices, setDevices] = useState<PairedDevice[]>([]);
   const [copied, setCopied] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [lanEndpoint, setLanEndpoint] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
   const refreshDevices = useCallback(async () => {
@@ -32,20 +34,28 @@ export const MobilePairingPane: React.FC = () => {
 
   const handleCreateOffer = async () => {
     setBusy(true);
+    setError(null);
     try {
-      const lan = typeof window !== 'undefined' ? `http://${window.location.hostname || '127.0.0.1'}:3000` : 'http://127.0.0.1:3000';
-      const offer = await daemonClient.createMobilePairingOffer(lan);
+      const offer = await daemonClient.createMobilePairingOffer();
       setOfferUri(offer.uri);
       setEpoch(offer.authority_epoch);
+      setLanEndpoint((offer as any).lan_endpoint ?? null);
       setCopied(false);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
     } finally {
       setBusy(false);
     }
   };
 
   const handleRevoke = async (deviceId: string) => {
-    await daemonClient.revokeMobilePairingDevice(deviceId);
-    await refreshDevices();
+    setError(null);
+    try {
+      await daemonClient.revokeMobilePairingDevice(deviceId);
+      await refreshDevices();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    }
   };
 
   const handleCopy = async () => {
@@ -74,8 +84,19 @@ export const MobilePairingPane: React.FC = () => {
         </button>
       </div>
 
+      {error && (
+        <div role="alert" className="rounded-lg border border-task-failed/30 bg-task-failed/10 px-3 py-2 text-xs text-task-failed">
+          {error}
+        </div>
+      )}
+
       {offerUri && (
-        <div className="rounded-lg border border-border-default bg-surface-1 p-3">
+        <div className="rounded-lg border border-border-default bg-surface-1 p-3 space-y-1.5">
+          {lanEndpoint && (
+            <div className="text-[11px] text-fg-muted">
+              Local Wi-Fi endpoint: <span className="font-mono text-fg-editor">{lanEndpoint}</span>
+            </div>
+          )}
           <div className="flex items-center justify-between gap-2">
             <code className="truncate font-mono text-[11px] text-task-active">{offerUri}</code>
             <button

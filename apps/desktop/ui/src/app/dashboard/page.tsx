@@ -452,7 +452,7 @@ export const DashboardPage: React.FC = () => {
               }`}
             >
               <span>{label}</span>
-              <span className="ml-1.5 rounded-full bg-surface-2 px-1.5 py-0.2 font-mono text-[10px] text-fg-editor">
+              <span className="ml-1.5 rounded-full bg-surface-2 px-1.5 py-0.5 font-mono text-[10px] text-fg-editor">
                 {count}
               </span>
             </button>

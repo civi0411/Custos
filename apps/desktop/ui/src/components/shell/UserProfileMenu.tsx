@@ -1,9 +1,8 @@
 import React, { useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { motion, AnimatePresence } from 'framer-motion';
-import { Settings, Cpu, CircleHelp, LogOut, ChevronRight, Download } from 'lucide-react';
+import { CircleHelp, LogOut, ChevronRight, Download } from 'lucide-react';
 import { useAppContext } from '@/context/AppContext';
-import { formatKeyCombo } from '@/lib/utils';
 
 export interface UserProfileMenuProps {
   isOpen: boolean;
@@ -15,7 +14,7 @@ export const UserProfileMenu: React.FC<UserProfileMenuProps> = ({
   isOpen,
   onClose,
 }) => {
-  const { openAiSetup, openSettings, openHelp, openGitHubAuth, handleGitHubLogout, userProfile } = useAppContext();
+  const { openSettings, openHelp, openGitHubAuth, handleGitHubLogout, userProfile } = useAppContext();
   const menuRef = useRef<HTMLDivElement>(null);
 
   // Click outside to close
@@ -48,16 +47,6 @@ export const UserProfileMenu: React.FC<UserProfileMenuProps> = ({
   const handleProfileHeaderClick = () => {
     onClose();
     openGitHubAuth();
-  };
-
-  const handleAiSetupClick = () => {
-    onClose();
-    openAiSetup('cloud');
-  };
-
-  const handleSettingsClick = () => {
-    onClose();
-    openSettings();
   };
 
   const handleHelpClick = () => {
@@ -138,38 +127,6 @@ export const UserProfileMenu: React.FC<UserProfileMenuProps> = ({
 
           {/* Divider */}
           <div className="my-1 h-px bg-surface-2 mx-1" />
-
-          {/* Connections & Tools Item with shortcut */}
-          <button
-            type="button"
-            onClick={handleAiSetupClick}
-            className="flex w-full items-center justify-between rounded-xl px-3 py-2 text-left text-[13px] font-medium text-fg-editor transition-colors hover:bg-surface-2 hover:text-fg-editor cursor-pointer"
-            role="menuitem"
-          >
-            <div className="flex items-center gap-3">
-              <Cpu className="size-4 text-accent" strokeWidth={1.8} />
-              <span>Connections & Tools</span>
-            </div>
-            <span className="rounded border border-border-muted bg-surface-2/60 px-1.5 py-0.5 font-mono text-[10px] text-accent/80 shadow-none">
-              {formatKeyCombo({ ctrlOrCmd: true, key: '3' })}
-            </span>
-          </button>
-
-          {/* Settings Item with shortcut */}
-          <button
-            type="button"
-            onClick={handleSettingsClick}
-            className="flex w-full items-center justify-between rounded-xl px-3 py-2 text-left text-[13px] font-medium text-fg-editor transition-colors hover:bg-surface-2 hover:text-fg-editor cursor-pointer"
-            role="menuitem"
-          >
-            <div className="flex items-center gap-3">
-              <Settings className="size-4 text-fg-muted" strokeWidth={1.8} />
-              <span>Settings</span>
-            </div>
-            <span className="rounded border border-border-muted bg-surface-2/60 px-1.5 py-0.5 font-mono text-[10px] text-fg-muted shadow-none">
-              {formatKeyCombo({ ctrlOrCmd: true, key: ',' })}
-            </span>
-          </button>
 
           {/* Help Item */}
           <button

@@ -8,6 +8,7 @@ import {
   ShieldCheck,
 } from 'lucide-react';
 import { formatKeyCombo } from '@/lib/utils';
+import { CUSTOS_SHORTCUTS } from '@/lib/shortcuts';
 
 export interface HelpModalProps {
   isOpen: boolean;
@@ -15,16 +16,10 @@ export interface HelpModalProps {
 }
 
 export const HelpModal: React.FC<HelpModalProps> = ({ isOpen, onClose }) => {
-  const shortcuts = [
-    { label: 'Home / Sovereign Studio', combo: formatKeyCombo({ ctrlOrCmd: true, key: '1' }) },
-    { label: 'Agent Fleet Dashboard', combo: formatKeyCombo({ ctrlOrCmd: true, key: '2' }) },
-    { label: 'AI Providers & Models', combo: formatKeyCombo({ ctrlOrCmd: true, key: '3' }) },
-    { label: 'Open Settings', combo: formatKeyCombo({ ctrlOrCmd: true, key: ',' }) },
-    { label: 'Command Palette', combo: formatKeyCombo({ ctrlOrCmd: true, key: 'K' }) },
-    { label: 'Toggle Workspace Sidebar', combo: formatKeyCombo({ ctrlOrCmd: true, key: 'B' }) },
-    { label: 'New Chat Session', combo: formatKeyCombo({ ctrlOrCmd: true, key: 'N' }) },
-    { label: 'Close Active Tab', combo: formatKeyCombo({ ctrlOrCmd: true, key: 'W' }) },
-  ];
+  const shortcuts = CUSTOS_SHORTCUTS.map((s) => ({
+    label: s.label,
+    combo: formatKeyCombo(s.combo),
+  }));
 
   return (
     <AnimatePresence>

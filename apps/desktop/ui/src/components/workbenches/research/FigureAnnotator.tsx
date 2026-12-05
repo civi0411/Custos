@@ -212,7 +212,7 @@ export const FigureAnnotator: React.FC<FigureAnnotatorProps> = ({
                 <div
                   className={`w-5 h-5 rounded-full flex items-center justify-center font-bold text-[10px] shadow transition-all ${
                     isPending
-                      ? 'bg-research text-fg-editor ring-2 ring-research ring-offset-2 ring-offset-[var(--color-canvas)] animate-pulse'
+                      ? 'bg-research text-on-accent ring-2 ring-research ring-offset-2 ring-offset-[var(--color-canvas)] animate-pulse'
                       : 'bg-task-active text-on-accent ring-1 ring-task-active'
                   } ${isSelected ? 'scale-125 ring-2 ring-[var(--color-editor-fg)]' : 'hover:scale-110'}`}
                 >
@@ -260,7 +260,7 @@ export const FigureAnnotator: React.FC<FigureAnnotatorProps> = ({
               onClick={(e) => e.stopPropagation()}
             >
               {/* Pulsing indicator */}
-              <div className="w-5 h-5 rounded-full bg-research text-fg-editor flex items-center justify-center text-[10px] font-bold shadow-lg ring-2 ring-[var(--color-editor-fg)]">
+              <div className="w-5 h-5 rounded-full bg-research text-on-accent flex items-center justify-center text-[10px] font-bold shadow-lg ring-2 ring-[var(--color-editor-fg)]">
                 {annotations.length + 1}
               </div>
 

@@ -1,16 +1,20 @@
 import React from 'react';
+import { useNavigate } from 'react-router-dom';
+import { buildBossRoomRoute } from '@/architecture/bossNavigation';
 import { contextMenuService } from '@/components/common/context-menu/ContextMenuService';
+import { CodingOwlIcon } from '@/components/workbenches/WorkbenchMascotIcon';
 import {
-  FolderOpen,
   FolderPlus,
   GitFork,
   FolderGit2,
   GitBranch,
+  MoreHorizontal,
+  Moon,
   Plus,
   ChevronDown,
   ChevronRight,
-  Check,
   Shield,
+  Trash2,
 } from 'lucide-react';
 import type { ExecutionWorkspace } from '@/types/domain';
 import type { ProjectGroupItem, WorktreeItem } from './types';
@@ -28,6 +32,15 @@ export interface EngineeringWorkspaceTreeProps {
   worktreeBranchInput: string;
   setWorktreeBranchInput: (v: string) => void;
   isSubmittingWorktree: boolean;
+  sleepingWorktreeIds?: Set<string>;
+  hasActiveFilter?: boolean;
+  hiddenCount?: number;
+  onClearFilters?: () => void;
+  onShowAllHidden?: () => void;
+  onHideRepo?: (repoKey: string, repoName: string) => void;
+  onRemoveProject?: (name: string, workspaceIds: string[]) => void;
+  onToggleSleepWorktree?: (wt: WorktreeItem) => void;
+  onRequestDeleteWorktree?: (wt: WorktreeItem) => void;
   handleOpenFolderDirect: () => void | Promise<void>;
   handleAddRepoToProject: () => void | Promise<void>;
   handleSelectWorkspaceItem: (wsId: string, wsPath: string) => void | Promise<void>;
@@ -48,27 +61,82 @@ export const EngineeringWorkspaceTree: React.FC<EngineeringWorkspaceTreeProps> =
   worktreeBranchInput,
   setWorktreeBranchInput,
   isSubmittingWorktree,
+  sleepingWorktreeIds,
+  hasActiveFilter = false,
+  hiddenCount = 0,
+  onClearFilters,
+  onShowAllHidden,
+  onHideRepo,
+  onRemoveProject,
+  onToggleSleepWorktree,
+  onRequestDeleteWorktree,
   handleOpenFolderDirect,
   handleAddRepoToProject,
   handleSelectWorkspaceItem,
   handleAddWorktree,
   normPath,
 }) => {
+  const navigate = useNavigate();
   React.useEffect(() => {
     contextMenuService.closeAll();
   }, [activeWorkspaceId]);
 
   if (projectGroups.length === 0) {
+    if (hasActiveFilter) {
+      return (
+        <div className="p-3 text-center space-y-2 rounded-xl border border-border-subtle/70 bg-surface-1/60 text-[11px] text-fg-muted my-1">
+          <div>No workspaces match the current filter.</div>
+          {onClearFilters && (
+            <button
+              type="button"
+              onClick={onClearFilters}
+              className="text-workbench-accent hover:underline font-medium cursor-pointer"
+            >
+              Clear filters
+            </button>
+          )}
+        </div>
+      );
+    }
+    if (hiddenCount > 0) {
+      return (
+        <div className="p-4 text-center space-y-2.5 rounded-2xl border border-border-subtle/80 bg-surface-1/70 my-1">
+          <div className="text-xs font-medium text-fg-editor">All projects are hidden</div>
+          <div className="text-[11px] text-fg-subtle">
+            Restore a project from Hidden below or open a new folder.
+          </div>
+          <div className="flex items-center justify-center gap-2">
+            {onShowAllHidden && (
+              <button
+                type="button"
+                onClick={onShowAllHidden}
+                className="px-3 py-1.5 bg-workbench-accent text-on-accent text-xs rounded-lg font-medium hover:opacity-90 transition cursor-pointer"
+              >
+                Show Hidden ({hiddenCount})
+              </button>
+            )}
+          </div>
+        </div>
+      );
+    }
     return (
-      <div className="p-4 text-center space-y-2.5 border border-dashed border-border-subtle rounded-lg my-2">
-        <FolderOpen className="size-6 text-fg-subtle mx-auto" />
-        <div className="text-fg-muted text-xs">No projects currently open</div>
+      <div className="p-4 text-center space-y-3 rounded-2xl border border-border-subtle/80 bg-surface-1/70 my-1">
+        <div className="mx-auto flex items-center justify-center">
+          <CodingOwlIcon className="size-12 drop-shadow-xs" />
+        </div>
+        <div className="space-y-1">
+          <div className="text-fg-editor font-semibold text-xs">No projects open yet</div>
+          <div className="text-fg-subtle text-[11px] leading-relaxed">
+            Open a Git repository or folder to manage worktrees and agent runs.
+          </div>
+        </div>
         <button
           type="button"
           onClick={handleOpenFolderDirect}
-          className="px-3 py-1.5 bg-surface-2 hover:bg-surface-2 text-fg-editor text-xs rounded-md transition font-medium cursor-pointer"
+          className="px-3 py-1.5 bg-workbench-accent text-on-accent text-xs rounded-lg transition font-medium cursor-pointer hover:opacity-90 inline-flex items-center gap-1.5"
         >
-          Open Project Folder
+          <FolderPlus className="size-3.5" />
+          <span>Open Project Folder (⌘O)</span>
         </button>
       </div>
     );
@@ -84,48 +152,52 @@ export const EngineeringWorkspaceTree: React.FC<EngineeringWorkspaceTreeProps> =
 
         return (
           <div key={group.id} className="space-y-1">
-            {/* ── Level 1: Project Group Header ── */}
-            {!isRootRepository && <div
-              className="flex items-center justify-between px-2 py-1.5 rounded-lg select-none cursor-pointer group/proj hover:bg-surface-2 transition"
-              onClick={() =>
-                setExpandedProjects((prev) => ({
-                  ...prev,
-                  [group.id]: !isGroupExpanded,
-                }))
-              }
-            >
-              <div className="flex items-center gap-2 min-w-0 flex-1">
-                <GitFork className="size-3.5 text-fg-muted shrink-0" />
-                <span className="font-bold text-[12.5px] text-fg-editor tracking-wide truncate">
-                  {group.name}
-                </span>
-                {group.isMultiRepo && (
-                  <span className="font-mono text-[9px] px-1.5 py-0.2 rounded bg-surface-2 text-fg-muted shrink-0 border border-border-subtle">
-                    {group.workspaces.length} repos
+            {/* ── Level 1: Project Group Header (chevron-left aligned) ── */}
+            {!isRootRepository && (
+              <div
+                className="flex items-center justify-between px-2 py-1.5 rounded-md select-none cursor-pointer group/proj hover:bg-surface-2 transition"
+                onClick={() =>
+                  setExpandedProjects((prev) => ({
+                    ...prev,
+                    [group.id]: !isGroupExpanded,
+                  }))
+                }
+              >
+                <div className="flex items-center gap-1.5 min-w-0 flex-1">
+                  <span className="text-fg-subtle group-hover/proj:text-fg-editor transition shrink-0">
+                    {isGroupExpanded ? (
+                      <ChevronDown className="size-3" />
+                    ) : (
+                      <ChevronRight className="size-3" />
+                    )}
                   </span>
-                )}
-              </div>
+                  <GitFork className="size-3.5 text-fg-muted shrink-0" />
+                  <span className="font-semibold text-[12px] text-fg-editor truncate">
+                    {group.name}
+                  </span>
+                  {group.isMultiRepo && (
+                    <span className="font-mono text-[9.5px] text-fg-subtle tabular-nums shrink-0">
+                      {group.workspaces.length}
+                    </span>
+                  )}
+                </div>
 
-              <div className="flex items-center gap-1 shrink-0 text-fg-subtle group-hover/proj:text-fg-muted">
-                <button
-                  type="button"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    void handleAddRepoToProject();
-                  }}
-                  className="p-1 rounded hover:bg-surface-2 opacity-0 group-hover/proj:opacity-100 transition cursor-pointer"
-                  title="Add repository to project"
-                  aria-label="Add repository to project"
-                >
-                  <Plus className="size-3" />
-                </button>
-                {isGroupExpanded ? (
-                  <ChevronDown className="size-3.5" />
-                ) : (
-                  <ChevronRight className="size-3.5" />
-                )}
+                <div className="flex items-center gap-0.5 shrink-0 opacity-0 group-hover/proj:opacity-100 focus-within:opacity-100 transition">
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      void handleAddRepoToProject();
+                    }}
+                    className="p-1 rounded hover:bg-surface-3 text-fg-subtle hover:text-fg-editor transition cursor-pointer"
+                    title="Add repository to project"
+                    aria-label="Add repository to project"
+                  >
+                    <Plus className="size-3" />
+                  </button>
+                </div>
               </div>
-            </div>}
+            )}
 
             {/* ── Level 2 & 3: Workspaces & Worktrees ── */}
             {isGroupExpanded && (
@@ -167,8 +239,11 @@ export const EngineeringWorkspaceTree: React.FC<EngineeringWorkspaceTreeProps> =
                         }}
                       >
                         <div className="flex items-center gap-1.5 min-w-0 flex-1">
-                          {ws.worktrees.length > 1 ? (
-                            <span
+                          {ws.worktrees.length > 0 ? (
+                            <button
+                              type="button"
+                              aria-expanded={isWsExpanded}
+                              aria-label={isWsExpanded ? `Collapse ${ws.name}` : `Expand ${ws.name}`}
                               onClick={(e) => {
                                 e.stopPropagation();
                                 setExpandedWorkspaces((prev) => ({
@@ -177,16 +252,16 @@ export const EngineeringWorkspaceTree: React.FC<EngineeringWorkspaceTreeProps> =
                                 }));
                               }}
                               className="text-fg-subtle hover:text-fg-editor transition p-0.5 rounded cursor-pointer shrink-0"
-                              title={isWsExpanded ? 'Collapse branches' : 'Expand branches'}
+                              title={isWsExpanded ? 'Collapse worktrees' : 'Expand worktrees'}
                             >
                               {isWsExpanded ? (
                                 <ChevronDown className="size-3" />
                               ) : (
                                 <ChevronRight className="size-3" />
                               )}
-                            </span>
+                            </button>
                           ) : (
-                            <span className="w-3 shrink-0" />
+                            <span className="w-4 shrink-0" />
                           )}
 
                           <FolderGit2 className={`size-3.5 shrink-0 ${isRepoActive ? 'text-fg-editor' : 'text-fg-muted'}`} />
@@ -202,21 +277,7 @@ export const EngineeringWorkspaceTree: React.FC<EngineeringWorkspaceTreeProps> =
                           )}
                         </div>
 
-                        <div className="flex items-center gap-1 opacity-0 group-hover/repo:opacity-100 transition shrink-0">
-                          {isRootRepository && (
-                            <button
-                              type="button"
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                void handleAddRepoToProject();
-                              }}
-                              className="p-1 rounded text-fg-subtle hover:text-fg-editor hover:bg-surface-2 transition cursor-pointer"
-                              title="Add repository to project"
-                              aria-label="Add repository to project"
-                            >
-                              <FolderPlus className="size-3" />
-                            </button>
-                          )}
+                        <div className="flex items-center gap-0.5 opacity-0 group-hover/repo:opacity-100 focus-within:opacity-100 transition shrink-0">
                           <button
                             type="button"
                             onClick={(e) => {
@@ -230,6 +291,45 @@ export const EngineeringWorkspaceTree: React.FC<EngineeringWorkspaceTreeProps> =
                           >
                             <Plus className="size-3" />
                           </button>
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              const rect = e.currentTarget.getBoundingClientRect();
+                              const repoKey = normPath(ws.path) || ws.id;
+                              const repoWsIds = Array.from(new Set([ws.id, ...ws.worktrees.map((wt) => wt.id)]));
+                              contextMenuService.open(
+                                rect.left,
+                                rect.bottom + 4,
+                                [
+                                  {
+                                    id: 'new-wt',
+                                    label: 'New Worktree…',
+                                    execute: () => {
+                                      setCreatingWorktreeFor(ws.id);
+                                      setExpandedWorkspaces((prev) => ({ ...prev, [ws.id]: true }));
+                                    },
+                                  },
+                                  ...(isRootRepository
+                                    ? [{ id: 'add-repo', label: 'Add Repository to Project…', execute: () => void handleAddRepoToProject() }]
+                                    : []),
+                                  ...(onHideRepo
+                                    ? [{ id: 'hide-repo', label: 'Hide from Sidebar', separatorBefore: true, execute: () => onHideRepo(repoKey, ws.name) }]
+                                    : []),
+                                  ...(onRemoveProject
+                                    ? [{ id: 'remove-project', label: 'Remove Project from Custos…', execute: () => onRemoveProject(ws.name, repoWsIds) }]
+                                    : []),
+                                ],
+                                ws,
+                                e.currentTarget,
+                              );
+                            }}
+                            className="p-1 rounded text-fg-subtle hover:text-fg-editor hover:bg-surface-2 transition cursor-pointer"
+                            title={`Actions for ${ws.name}`}
+                            aria-label={`Project actions for ${ws.name}`}
+                          >
+                            <MoreHorizontal className="size-3" />
+                          </button>
                         </div>
                       </div>
 
@@ -240,11 +340,9 @@ export const EngineeringWorkspaceTree: React.FC<EngineeringWorkspaceTreeProps> =
                             const isWtActive = activeWorkspace?.path
                               ? normPath(wt.path) === normPath(activeWorkspace.path)
                               : wt.id === activeWorkspaceId;
+                            const isSleeping = Boolean(sleepingWorktreeIds?.has(wt.id));
                             const branchLabel = wt.branch || wt.name;
-                            const pathLabel = wt.path.split('/').filter(Boolean).pop() || '';
-                            const pathRepeatsBranch = Boolean(pathLabel && (
-                              pathLabel === branchLabel || branchLabel.endsWith(`/${pathLabel}`)
-                            ));
+                            const repoWsIds = Array.from(new Set([ws.id, ...ws.worktrees.map((item) => item.id)]));
 
                             return (
                               <div
@@ -252,6 +350,7 @@ export const EngineeringWorkspaceTree: React.FC<EngineeringWorkspaceTreeProps> =
                                 role="button"
                                 tabIndex={isWtActive ? 0 : -1}
                                 aria-pressed={Boolean(isWtActive)}
+                                data-sidebar-active={isWtActive ? 'true' : undefined}
                                 onClick={() => void handleSelectWorkspaceItem(wt.id, wt.path)}
                                 onKeyDown={(e) => {
                                   if (e.target !== e.currentTarget) return;
@@ -270,8 +369,30 @@ export const EngineeringWorkspaceTree: React.FC<EngineeringWorkspaceTreeProps> =
                                   contextMenuService.open(e.clientX, e.clientY, [
                                     {
                                       id: 'activate',
-                                      label: 'Activate Worktree',
+                                      label: isSleeping ? 'Wake & Activate Worktree' : 'Activate Worktree',
                                       execute: () => void handleSelectWorkspaceItem(wt.id, wt.path),
+                                    },
+                                    ...(onToggleSleepWorktree
+                                      ? [{
+                                          id: 'sleep-wt',
+                                          label: isSleeping ? 'Wake Worktree' : 'Sleep Worktree (Close live tabs)',
+                                          execute: () => onToggleSleepWorktree(wt),
+                                        }]
+                                      : []),
+                                    {
+                                      id: 'hand-to-boss',
+                                      label: 'Hand Worktree to Boss…',
+                                      separatorBefore: true,
+                                      execute: () => {
+                                        navigate(buildBossRoomRoute({ personaId: 'boss', workspaceId: wt.id }));
+                                      },
+                                    },
+                                    {
+                                      id: 'assign-to-bot',
+                                      label: 'Assign Worktree to Bot…',
+                                      execute: () => {
+                                        navigate(buildBossRoomRoute({ workspaceId: wt.id }));
+                                      },
                                     },
                                     {
                                       id: 'copy-path',
@@ -292,77 +413,101 @@ export const EngineeringWorkspaceTree: React.FC<EngineeringWorkspaceTreeProps> =
                                         await navigator.clipboard.writeText(wt.branch);
                                       },
                                     },
+                                    ...(wt.isMain
+                                      ? [
+                                          {
+                                            id: 'delete-wt-disabled',
+                                            label: 'Delete Worktree (Primary — use Remove Project)',
+                                            separatorBefore: true,
+                                            isEnabled: () => false,
+                                            execute: () => {},
+                                          },
+                                          ...(onRemoveProject
+                                            ? [{
+                                                id: 'remove-project-wt',
+                                                label: 'Remove Project from Custos…',
+                                                execute: () => onRemoveProject(ws.name, repoWsIds),
+                                              }]
+                                            : []),
+                                        ]
+                                      : onRequestDeleteWorktree
+                                        ? [{
+                                            id: 'delete-wt',
+                                            label: 'Delete Worktree…',
+                                            separatorBefore: true,
+                                            execute: () => onRequestDeleteWorktree(wt),
+                                          }]
+                                        : []),
                                   ], wt, e.currentTarget);
                                 }}
-                                className={`relative flex flex-col cursor-pointer transition select-none ${
+                                className={`group/wt relative flex flex-col cursor-pointer transition select-none px-2 py-1.5 ${
+                                  isSleeping ? 'opacity-60' : ''
+                                } ${
                                   isWtActive
-                                    ? 'bg-surface-2 border border-border-subtle rounded-xl p-2.5 my-1 shadow-sm'
-                                    : 'hover:bg-surface-2/60 rounded-lg px-2.5 py-1.5 my-0.5 border border-transparent'
+                                    ? 'bg-surface-2 text-fg-editor rounded-r-md border-l-2 border-l-workbench-accent'
+                                    : 'hover:bg-surface-2/60 rounded-md border-l-2 border-l-transparent'
                                 }`}
                                 title={`${wt.name} (${wt.path})`}
                               >
                                 {/* Branch Header Row */}
                                 <div className="flex items-center justify-between gap-1.5 min-w-0">
                                   <div className="flex items-center gap-1.5 min-w-0 flex-1">
-                                    {/* Status Dot: green = clean, amber = dirty, pulsing = agent active */}
-                                    {wt.isRunning ? (
-                                      <span className="size-2 rounded-full bg-task-active animate-pulse shrink-0" />
+                                    {isSleeping ? (
+                                      <Moon className="size-2.5 text-fg-subtle shrink-0" />
+                                    ) : wt.isRunning ? (
+                                      <span className="size-1.5 rounded-full bg-task-active animate-pulse shrink-0" />
                                     ) : wt.isBlocked ? (
                                       <Shield className="size-2.5 text-task-blocked shrink-0" />
                                     ) : wt.isDirty ? (
-                                      <span className="size-2 rounded-full bg-task-blocked shrink-0" />
+                                      <span className="size-1.5 rounded-full bg-task-blocked shrink-0" />
                                     ) : (
-                                      <span className="size-2 rounded-full bg-task-active shrink-0" />
+                                      <span className="size-1.5 rounded-full bg-task-active/70 shrink-0" />
                                     )}
 
-                                    {/* Branch Name */}
                                     <span
                                       className={`truncate font-mono text-[11.5px] leading-tight ${
-                                        isWtActive ? 'text-fg-editor font-semibold' : 'text-fg-editor'
+                                        isWtActive ? 'text-fg-editor font-semibold' : 'text-fg-muted'
                                       }`}
                                     >
                                       {branchLabel}
                                     </span>
 
-                                    {/* Primary / Secondary Tag */}
-                                    {wt.isMain ? (
-                                      <span className="h-[15px] px-1 text-[9px] font-mono rounded shrink-0 leading-none text-fg-muted border border-border-subtle bg-surface-2">
-                                        primary
-                                      </span>
-                                    ) : (
+                                    {!wt.isMain && (
                                       <GitBranch className="size-2.5 text-fg-subtle shrink-0" />
                                     )}
                                   </div>
 
-                                  {/* Status Meta: Dirty Count & Checkmark */}
-                                  <div className="flex items-center gap-1 shrink-0 font-mono text-[9.5px]">
+                                  <div className="flex items-center gap-1 shrink-0">
                                     {wt.dirtyCount > 0 && (
-                                      <span className="text-task-blocked/80 font-semibold">
+                                      <span className="font-mono text-[9.5px] text-task-blocked/85 font-semibold tabular-nums">
                                         {wt.dirtyCount}*
                                       </span>
                                     )}
-                                    {isWtActive && (
-                                      <Check className="size-3 text-fg-editor ml-0.5" />
+                                    {!wt.isMain && onRequestDeleteWorktree && (
+                                      <button
+                                        type="button"
+                                        onClick={(e) => {
+                                          e.stopPropagation();
+                                          onRequestDeleteWorktree(wt);
+                                        }}
+                                        title={`Delete worktree ${branchLabel}`}
+                                        aria-label={`Delete worktree ${branchLabel}`}
+                                        className="p-0.5 rounded text-fg-subtle opacity-0 group-hover/wt:opacity-100 focus:opacity-100 hover:text-task-failed hover:bg-surface-3 transition cursor-pointer"
+                                      >
+                                        <Trash2 className="size-2.5" />
+                                      </button>
                                     )}
                                   </div>
                                 </div>
 
-                                {/* Relative Path Directory */}
-                                {!pathRepeatsBranch && (
-                                  <div className="flex items-center gap-1.5 pl-3.5 text-[9.5px] text-fg-subtle font-mono truncate leading-tight mt-0.5">
-                                    <span className="truncate">{pathLabel}/</span>
-                                  </div>
-                                )}
-
                                 {/* Agent Activity Line (Real Data from Session) */}
                                 {wt.agentActivity && (
-                                  <div className="flex items-center gap-1 pl-3.5 mt-1 text-[10px] text-fg-muted truncate font-sans">
-                                    <Check className="size-2.5 text-task-active shrink-0" />
-                                    <span className="truncate max-w-[125px] text-fg-muted">
+                                  <div className="flex items-center gap-1 pl-3 mt-0.5 text-[10px] text-fg-subtle truncate font-sans">
+                                    <span className="truncate max-w-[140px]">
                                       {wt.agentActivity.title}
                                     </span>
                                     {wt.agentActivity.model && (
-                                      <span className="text-fg-subtle font-mono truncate max-w-[65px]">
+                                      <span className="font-mono truncate max-w-[65px]">
                                         · {wt.agentActivity.model}
                                       </span>
                                     )}
@@ -414,18 +559,6 @@ export const EngineeringWorkspaceTree: React.FC<EngineeringWorkspaceTreeProps> =
                                 </button>
                               </div>
                             </form>
-                          )}
-
-                          {/* Inline + Worktree trigger */}
-                          {!isCreating && (
-                            <button
-                              type="button"
-                              onClick={() => setCreatingWorktreeFor(ws.id)}
-                              className="w-full flex items-center gap-1.5 px-2 py-1 text-[10.5px] text-fg-subtle hover:text-fg-editor transition font-sans cursor-pointer rounded hover:bg-surface-1"
-                            >
-                              <Plus className="size-2.5 text-fg-subtle" />
-                              <span>Create new worktree...</span>
-                            </button>
                           )}
                         </div>
                       )}

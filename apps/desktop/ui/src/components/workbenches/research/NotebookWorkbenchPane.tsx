@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Play, Square, Plus, Trash2, ChevronUp, ChevronDown, Save, RotateCcw, RefreshCw, Upload, Download, Pencil } from 'lucide-react';
+import { Play, Square, Plus, Trash2, ChevronUp, ChevronDown, Save, RotateCcw, RefreshCw, Upload, Download, Pencil, Sparkles } from 'lucide-react';
 import { daemonClient } from '@/api/daemon_client';
 import type { NotebookCell, NotebookKernelState, ExecutionWorkspace } from '@/types/domain';
 import type { OrcaTabId } from '@/components/workbenches/OrcaTabbedContainer';
@@ -338,7 +338,7 @@ export const NotebookWorkbenchPane: React.FC<NotebookWorkbenchPaneProps> = ({ se
                 onAskAgent(parts.join('\n\n'));
               }}
             >
-              ?
+              <Sparkles size={12} />
             </button>
           )}
           <button type="button" className="canvas-icon" aria-label="Move cell up" disabled={disabled || index === 0} onClick={() => { const next = [...cells]; [next[index-1], next[index]] = [next[index], next[index-1]]; change(next); }}><ChevronUp size={12} /></button>
@@ -371,7 +371,7 @@ export const NotebookWorkbenchPane: React.FC<NotebookWorkbenchPaneProps> = ({ se
                   <div className="flex items-center justify-end px-2.5 py-1 border-b border-border-subtle">
                     <button type="button" className="canvas-open-button" onClick={() => setEditingMarkdownId(null)}>Done</button>
                   </div>
-                  <div className="grid grid-cols-1 md:grid-cols-2 divide-y md:divide-y-0 md:divide-x divide-white/[0.06]">
+                  <div className="grid grid-cols-1 md:grid-cols-2 divide-y md:divide-y-0 md:divide-x divide-border-subtle">
                     <textarea autoFocus aria-label={`Cell ${index+1} source`} value={cell.source} disabled={disabled} spellCheck={false} rows={Math.max(4, Math.min(18, cell.source.split('\n').length))} onChange={event => change(cells.map(item => item.id === cell.id ? editNotebookCell(item, event.target.value) : item))} onKeyDown={event => { if (event.key === 'Escape') { event.preventDefault(); setEditingMarkdownId(null); } }} className="w-full resize-y p-3 text-xs font-mono bg-transparent outline-none select-text" />
                     <div className="p-3 max-h-96 overflow-auto"><MarkdownViewer content={cell.source || '*Empty text cell*'} embedded /></div>
                   </div>

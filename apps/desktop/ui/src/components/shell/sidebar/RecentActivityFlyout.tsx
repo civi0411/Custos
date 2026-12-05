@@ -117,13 +117,13 @@ export const RecentActivityFlyout: React.FC<RecentActivityFlyoutProps> = ({
   };
 
   return (
-    <div className="absolute inset-x-0 top-0 bottom-0 z-40 bg-surface-1/98 backdrop-blur-md flex flex-col border-b border-border-subtle shadow-2xl animate-in fade-in duration-150">
+    <div className="absolute inset-x-0 top-0 bottom-0 z-40 bg-surface-1/98 backdrop-blur-md flex flex-col border-b border-border-subtle shadow-2xl duration-150">
       {/* Header of Recent Activity */}
       <div className="p-2.5 pb-2 border-b border-border-subtle flex items-center justify-between">
         <div className="flex items-center gap-1.5">
           <Clock className="size-3.5 text-fg-muted" />
           <span className="text-[11px] font-semibold text-fg-editor">Recent Activity</span>
-          <span className="text-[9px] font-mono px-1.5 py-0.2 rounded-full bg-surface-2 text-fg-muted">
+          <span className="text-[9px] font-mono px-1.5 py-0.5 rounded-full bg-surface-2 text-fg-muted">
             {recentItems.length}
           </span>
         </div>

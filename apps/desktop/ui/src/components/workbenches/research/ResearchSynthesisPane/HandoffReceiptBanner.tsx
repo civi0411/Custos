@@ -53,7 +53,7 @@ export const HandoffReceiptBanner: React.FC<HandoffReceiptBannerProps> = ({
               <button
                 onClick={() => onNavigateToTask(tid, lastHandoffResult)}
                 className="text-fg-muted hover:text-fg-editor ml-1"
-                title="View Task in Engineering Workbench"
+                title="View Task in Coding Workbench"
               >
                 <ExternalLink size={11} />
               </button>

@@ -288,11 +288,11 @@ export const OAuthProvidersSection: React.FC<OAuthProvidersSectionProps> = ({
                       <span className="text-xs font-semibold text-[var(--color-editor-fg)] truncate">
                         {account.oauthEmail || account.accountName}
                       </span>
-                      <span className="rounded border border-task-done/30 bg-task-done/10 px-1.5 py-0.2 font-mono text-[9px] text-task-done dark:text-task-done font-medium">
+                      <span className="rounded border border-task-done/30 bg-task-done/10 px-1.5 py-0.5 font-mono text-[9px] text-task-done dark:text-task-done font-medium">
                         OAuth
                       </span>
                       <span
-                        className={`rounded border px-1.5 py-0.2 font-mono text-[9px] font-medium ${
+                        className={`rounded border px-1.5 py-0.5 font-mono text-[9px] font-medium ${
                           account.status === 'active'
                             ? 'border-task-active/30 bg-task-active/10 text-task-active dark:text-task-active'
                             : 'border-task-failed/30 bg-task-failed/10 text-task-failed dark:text-task-failed'
@@ -374,7 +374,7 @@ export const OAuthProvidersSection: React.FC<OAuthProvidersSectionProps> = ({
                   </div>
                   <div className="font-semibold text-xs text-[var(--color-editor-fg)]">{p.name}</div>
                 </div>
-                <span className={`text-[9px] font-mono px-1.5 py-0.2 rounded border shrink-0 ${p.tagColor}`}>
+                <span className={`text-[9px] font-mono px-1.5 py-0.5 rounded border shrink-0 ${p.tagColor}`}>
                   {p.tag}
                 </span>
               </div>

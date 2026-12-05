@@ -1,10 +1,12 @@
-import React from 'react';
-import { Check, FileText, ShieldAlert, ShieldCheck, Trash2, X } from 'lucide-react';
+import React, { useState } from 'react';
+import { Check, ChevronDown, ChevronUp, FileText, KeyRound, Trash2, X } from 'lucide-react';
+import { useGovernance } from '@/context/GovernanceContext';
 import { contextMenuService } from '@/components/common/context-menu/ContextMenuService';
 import type { ExecutionWorkspace, OutboxActionItem, Task } from '@/types/domain';
 import type { Session } from '@/types';
 import type { DockOpenTabFn } from '../RightSidebarDockPanels';
-import { DockCard as Card, DockHeaderBar, copyValue, openMenuFromKeyboard } from './DockPrimitives';
+import { DockCard as Card, DockHeaderBar, DockSection, copyValue, openMenuFromKeyboard } from './DockPrimitives';
+import { BotCompanionPanel } from './BotCompanionPanel';
 
 type QuantOrder = { id: string; symbol: string; direction: string; quantity: number; status: string; permit_id?: string };
 type QuantPosition = { symbol: string; direction: string; quantity: number; unrealized_pnl?: number };
@@ -16,6 +18,7 @@ type AuthorityGrantItem = { id: string; capability: string; grantee: string; tas
 
 export interface OperationalDockPanelsProps {
   tabId: 'inbox' | 'vault' | 'live_risk' | 'bot_activity';
+  inspectedTabUrl?: string;
   activeTask?: Task | null;
   activeWorkspace?: ExecutionWorkspace | null;
   activeSession?: Session;
@@ -46,15 +49,25 @@ export interface OperationalDockPanelsProps {
 
 export const OperationalDockPanels: React.FC<OperationalDockPanelsProps> = (props) => {
   const {
-    tabId, activeTask, activeWorkspace, activeSession, onOpenTab, loading, hasCurrentData = true, refresh, outbox, notes, drafts,
+    tabId, inspectedTabUrl, activeTask, activeWorkspace, activeSession, onOpenTab, loading, hasCurrentData = true, refresh, outbox, notes, drafts,
     pendingHooks = [], memoryProposals = [], memoryFacts = [], authorityGrants = [],
     orders, positions, botItems, onApproveOutbox, onRejectOutbox, onDispatchOutbox,
     onApproveQuantOrder, onResolveBotItem, onResolveHookPermission, onResolveMemoryProposal, onDeleteMemoryFact, onRevokeAuthorityGrant,
   } = props;
   const isWaitingForScope = loading && !hasCurrentData;
-  const HeaderBar = ({ title, subtitle }: { title: string; subtitle?: string }) => (
-    <DockHeaderBar title={title} subtitle={subtitle} loading={loading} onRefresh={() => { void refresh(); }} />
+  const HeaderBar = ({
+    title,
+    subtitle,
+    splitAction,
+  }: {
+    title: string;
+    subtitle?: string;
+    splitAction?: { label: string; title: string; onClick: () => void };
+  }) => (
+    <DockHeaderBar title={title} subtitle={subtitle} loading={loading} onRefresh={() => { void refresh(); }} splitAction={splitAction} />
   );
+  const { createGrant } = useGovernance();
+  const [expandedHookId, setExpandedHookId] = useState<string | null>(null);
   const openOutboxAction = (item: OutboxActionItem, placement: 'primary' | 'split' = 'primary') => {
     const url = `custos://outbox?action=${encodeURIComponent(item.id)}&task=${encodeURIComponent(item.task_id)}`;
     onOpenTab?.('outbox', url, item.title || 'Outbox', placement);
@@ -73,11 +86,19 @@ export const OperationalDockPanels: React.FC<OperationalDockPanelsProps> = (prop
     const totalCount = pendingHooks.length + uniqueBotItems.length + actionableOutbox.length + memoryProposals.length;
     return (
       <div className="space-y-2.5">
-        <HeaderBar title={`Action Inbox (${totalCount})`} subtitle={activeTask?.title || 'Hooks · Bots · Outbox · Memory'} />
+        <HeaderBar
+          title={totalCount > 0 ? `${totalCount} pending` : 'Approvals · Outbox · Memory'}
+          subtitle={activeTask?.title || 'Approvals · Outbox · Memory'}
+          splitAction={{
+            label: 'Outbox',
+            title: 'Open Outbox in split',
+            onClick: () => onOpenTab?.('outbox', undefined, 'Outbox', 'split'),
+          }}
+        />
         {isWaitingForScope ? (
-          <Card><p className="text-[11px] text-fg-muted">Loading approvals…</p></Card>
+          <Card><p>Loading approvals…</p></Card>
         ) : totalCount === 0 && outbox.length === 0 ? (
-          <Card><p className="text-[11px] text-fg-muted">No pending hooks, bot triage items, outbox actions, or memory proposals.</p></Card>
+          <Card><p>All caught up — no pending approvals or actions.</p></Card>
         ) : (
           <div className="space-y-2.5">
             {pendingHooks.length > 0 && (
@@ -85,18 +106,30 @@ export const OperationalDockPanels: React.FC<OperationalDockPanelsProps> = (prop
                 <div className="px-1 text-[10px] font-semibold uppercase tracking-wider text-task-blocked">
                   Held Tool Permissions ({pendingHooks.length})
                 </div>
-                {pendingHooks.map((hk) => (
+                {pendingHooks.map((hk) => {
+                  const isHookExpanded = expandedHookId === hk.request_id;
+                  return (
                   <div key={hk.request_id} className="rounded-md border border-task-blocked/30 bg-task-blocked/10 p-2 text-[11px] space-y-1.5">
                     <div className="flex items-center justify-between gap-2">
                       <span className="font-mono font-semibold text-fg-editor truncate">{hk.tool_name}</span>
-                      {hk.cwd && <span className="truncate font-mono text-[9.5px] text-fg-muted">{hk.cwd}</span>}
+                      {hk.tool_input && (
+                        <button
+                          type="button"
+                          onClick={() => setExpandedHookId(isHookExpanded ? null : hk.request_id)}
+                          className="shrink-0 inline-flex items-center gap-0.5 text-[10px] text-fg-muted hover:text-fg-editor cursor-pointer"
+                        >
+                          {isHookExpanded ? 'Less' : 'Inspect'}
+                          {isHookExpanded ? <ChevronUp className="size-3" /> : <ChevronDown className="size-3" />}
+                        </button>
+                      )}
                     </div>
+                    {hk.cwd && <div className="truncate font-mono text-[9.5px] text-fg-muted">{hk.cwd}</div>}
                     {hk.tool_input && (
-                      <pre className="max-h-16 overflow-hidden text-[9.5px] font-mono text-fg-muted whitespace-pre-wrap">
-                        {JSON.stringify(hk.tool_input)}
+                      <pre className={`${isHookExpanded ? 'max-h-56 overflow-auto' : 'max-h-14 overflow-hidden'} text-[9.5px] font-mono text-fg-muted whitespace-pre-wrap select-text`}>
+                        {JSON.stringify(hk.tool_input, null, isHookExpanded ? 2 : 0)}
                       </pre>
                     )}
-                    <div className="flex items-center gap-1.5">
+                    <div className="flex flex-wrap items-center gap-1.5">
                       <button
                         type="button"
                         disabled={loading}
@@ -108,6 +141,22 @@ export const OperationalDockPanels: React.FC<OperationalDockPanelsProps> = (prop
                       <button
                         type="button"
                         disabled={loading}
+                        onClick={() => {
+                          void createGrant({
+                            grantee: 'copilot',
+                            capability: `tool:${hk.tool_name}`,
+                            constraints: hk.cwd ? { target: hk.cwd } : {},
+                            ttl_seconds: 7 * 86400,
+                          }).then(() => onResolveHookPermission?.(hk.request_id, true));
+                        }}
+                        className="inline-flex items-center gap-1 rounded border border-border-subtle bg-surface-2 px-2 py-0.5 text-[10px] text-fg-editor hover:bg-surface-3 cursor-pointer"
+                        title="Allow this tool in current scope for 7 days"
+                      >
+                        <KeyRound className="size-3" /> Allow 7d
+                      </button>
+                      <button
+                        type="button"
+                        disabled={loading}
                         onClick={() => onResolveHookPermission?.(hk.request_id, false)}
                         className="inline-flex items-center gap-1 rounded bg-task-failed/15 px-2 py-0.5 text-[10px] text-task-failed hover:bg-task-failed/25 cursor-pointer"
                       >
@@ -115,7 +164,8 @@ export const OperationalDockPanels: React.FC<OperationalDockPanelsProps> = (prop
                       </button>
                     </div>
                   </div>
-                ))}
+                  );
+                })}
               </div>
             )}
 
@@ -270,31 +320,27 @@ export const OperationalDockPanels: React.FC<OperationalDockPanelsProps> = (prop
             )}
           </div>
         )}
-        <button
-          type="button"
-          onClick={() => onOpenTab?.('outbox', undefined, 'Outbox', 'split')}
-          className="flex w-full items-center justify-center gap-1.5 rounded-md border border-border-default bg-surface-2/50 py-1.5 text-[11px] text-fg-editor hover:bg-surface-2 cursor-pointer"
-        >
-          <ShieldCheck className="size-3.5" /> Open Outbox in Split
-        </button>
       </div>
     );
   }
 
   // ── COPILOT: VAULT (Notes + Drafts + Personal Memory + Grants) ──
   if (tabId === 'vault') {
+    const vaultTotal = notes.length + drafts.length + memoryFacts.length + authorityGrants.length;
     return (
-      <div className="space-y-3">
-        <HeaderBar title={`Vault (${notes.length + drafts.length + memoryFacts.length + authorityGrants.length})`} subtitle="Notes · Drafts · Memory · Grants" />
+      <div className="space-y-2.5">
+        <HeaderBar
+          title={vaultTotal > 0 ? `${vaultTotal} saved items` : 'Notes · Drafts · Memory'}
+          subtitle="Notes · Drafts · Memory · Grants"
+        />
         {isWaitingForScope ? (
-          <Card><p className="text-[11px] text-fg-muted">Loading personal vault…</p></Card>
-        ) : notes.length === 0 && drafts.length === 0 && memoryFacts.length === 0 && authorityGrants.length === 0 ? (
-          <Card><p className="text-[11px] text-fg-muted">No notes, drafts, saved memory facts, or active grants yet.</p></Card>
+          <Card><p>Loading personal vault…</p></Card>
+        ) : vaultTotal === 0 ? (
+          <Card><p>No notes, drafts, memory facts, or active grants yet.</p></Card>
         ) : (
-          <div className="space-y-2.5">
+          <div className="space-y-2">
             {notes.length > 0 && (
-              <div className="space-y-1">
-                <div className="px-1 text-[10px] font-semibold uppercase tracking-wider text-fg-subtle">Notes ({notes.length})</div>
+              <DockSection title="Notes" count={notes.length}>
                 {notes.map((n) => (
                   <button
                     key={n.id}
@@ -311,17 +357,16 @@ export const OperationalDockPanels: React.FC<OperationalDockPanelsProps> = (prop
                         { id: 'copy-note-id', label: 'Copy Note ID', separatorBefore: true, execute: copyValue(n.id) },
                       ], n, event.currentTarget);
                     }}
-                    className="flex w-full items-center gap-2 rounded-md border border-border-subtle bg-surface-2/30 px-2.5 py-2 text-left text-[11px] hover:bg-surface-2 cursor-pointer"
+                    className="flex h-7 w-full items-center gap-1.5 rounded-md px-2 text-left text-[11px] hover:bg-surface-2 transition cursor-pointer"
                   >
                     <FileText className="size-3.5 shrink-0 text-task-done" />
                     <span className="truncate text-fg-editor">{n.title || 'Untitled note'}</span>
                   </button>
                 ))}
-              </div>
+              </DockSection>
             )}
             {drafts.length > 0 && (
-              <div className="space-y-1">
-                <div className="px-1 text-[10px] font-semibold uppercase tracking-wider text-fg-subtle">Drafts ({drafts.length})</div>
+              <DockSection title="Drafts" count={drafts.length}>
                 {drafts.map((d) => (
                   <button
                     key={d.id}
@@ -338,22 +383,19 @@ export const OperationalDockPanels: React.FC<OperationalDockPanelsProps> = (prop
                         { id: 'copy-draft-id', label: 'Copy Draft ID', separatorBefore: true, execute: copyValue(d.id) },
                       ], d, event.currentTarget);
                     }}
-                    className="flex w-full items-center justify-between gap-2 rounded-md border border-border-subtle bg-surface-2/30 px-2.5 py-2 text-left text-[11px] hover:bg-surface-2 cursor-pointer"
+                    className="flex h-7 w-full items-center justify-between gap-2 rounded-md px-2 text-left text-[11px] hover:bg-surface-2 transition cursor-pointer"
                   >
                     <span className="truncate text-fg-editor">{d.title || 'Untitled draft'}</span>
-                    <span className="shrink-0 font-mono text-[9.5px] text-fg-muted">{d.kind || 'draft'}</span>
+                    <span className="shrink-0 font-mono text-[9.5px] text-fg-subtle">{d.kind || 'draft'}</span>
                   </button>
                 ))}
-              </div>
+              </DockSection>
             )}
 
             {memoryFacts.length > 0 && (
-              <div className="space-y-1">
-                <div className="px-1 text-[10px] font-semibold uppercase tracking-wider text-fg-subtle">
-                  Personal Memory ({memoryFacts.length})
-                </div>
+              <DockSection title="Personal Memory" count={memoryFacts.length}>
                 {memoryFacts.slice(0, 10).map((f) => (
-                  <div key={f.id} className="flex items-start justify-between gap-2 rounded-md border border-border-subtle bg-surface-2/30 px-2.5 py-1.5 text-[11px]">
+                  <div key={f.id} className="group flex items-start justify-between gap-2 rounded-md px-2 py-1 text-[11px] hover:bg-surface-2/70 transition">
                     <span className="text-fg-editor min-w-0">
                       <span className="font-mono text-[10px] text-fg-muted">{f.subject}</span> · {f.predicate}: <strong>{f.object}</strong>
                     </span>
@@ -362,22 +404,19 @@ export const OperationalDockPanels: React.FC<OperationalDockPanelsProps> = (prop
                       title="Delete memory fact"
                       disabled={loading}
                       onClick={() => onDeleteMemoryFact?.(f.id)}
-                      className="rounded p-0.5 text-fg-subtle hover:text-task-failed cursor-pointer shrink-0"
+                      className="rounded p-0.5 text-fg-subtle opacity-0 group-hover:opacity-100 focus-visible:opacity-100 hover:text-task-failed transition cursor-pointer shrink-0"
                     >
                       <Trash2 className="size-3" />
                     </button>
                   </div>
                 ))}
-              </div>
+              </DockSection>
             )}
 
             {authorityGrants.length > 0 && (
-              <div className="space-y-1">
-                <div className="px-1 text-[10px] font-semibold uppercase tracking-wider text-fg-subtle">
-                  Active Grants ({authorityGrants.length})
-                </div>
+              <DockSection title="Active Grants" count={authorityGrants.length}>
                 {authorityGrants.map((g) => (
-                  <div key={g.id} className="flex items-center justify-between gap-2 rounded-md border border-border-subtle bg-surface-2/30 px-2.5 py-1.5 text-[11px]">
+                  <div key={g.id} className="group flex items-center justify-between gap-2 rounded-md px-2 py-1 text-[11px] hover:bg-surface-2/70 transition">
                     <div className="min-w-0">
                       <div className="font-mono text-[10.5px] text-fg-editor truncate">{g.capability}</div>
                       <div className="font-mono text-[9.5px] text-fg-subtle truncate">{g.grantee} · {g.task_id}</div>
@@ -386,13 +425,13 @@ export const OperationalDockPanels: React.FC<OperationalDockPanelsProps> = (prop
                       type="button"
                       disabled={loading}
                       onClick={() => onRevokeAuthorityGrant?.(g.id)}
-                      className="rounded border border-task-failed/30 bg-task-failed/10 px-2 py-0.5 text-[10px] text-task-failed hover:bg-task-failed/20 cursor-pointer shrink-0"
+                      className="rounded border border-task-failed/30 bg-task-failed/10 px-1.5 py-0.5 text-[10px] text-task-failed opacity-0 group-hover:opacity-100 focus-visible:opacity-100 hover:bg-task-failed/20 transition cursor-pointer shrink-0"
                     >
                       Revoke
                     </button>
                   </div>
                 ))}
-              </div>
+              </DockSection>
             )}
           </div>
         )}
@@ -404,10 +443,17 @@ export const OperationalDockPanels: React.FC<OperationalDockPanelsProps> = (prop
   if (tabId === 'live_risk') {
     return (
       <div className="space-y-2.5">
-        <HeaderBar title={`Live Risk (${orders.length} ord · ${positions.length} pos)`} subtitle={activeTask?.title || activeWorkspace?.name || 'Orders & positions'} />
+        <HeaderBar
+          title={`${orders.length} ord · ${positions.length} pos`}
+          subtitle={activeTask?.title || activeWorkspace?.name || 'Orders & positions'}
+          splitAction={{
+            label: 'Risk Audit',
+            title: 'Open Risk Audit in split',
+            onClick: () => onOpenTab?.('risk_audit', undefined, 'Risk Audit', 'split'),
+          }}
+        />
         {orders.length > 0 && (
-          <div className="space-y-1">
-            <div className="px-1 text-[10px] font-semibold uppercase tracking-wider text-fg-subtle">Orders</div>
+          <DockSection title="Orders" count={orders.length}>
             {orders.slice(0, 6).map((o) => (
               <div
                 key={o.id}
@@ -422,7 +468,7 @@ export const OperationalDockPanels: React.FC<OperationalDockPanelsProps> = (prop
                     { id: 'copy-order-id', label: 'Copy Order ID', execute: copyValue(o.id) },
                   ], o, event.currentTarget);
                 }}
-                className="flex items-center justify-between gap-2 rounded-md border border-border-subtle bg-surface-2/30 px-2.5 py-1.5 text-[11px] font-mono"
+                className="flex h-7 items-center justify-between gap-2 rounded-md px-2 text-[11px] font-mono hover:bg-surface-2 transition"
               >
                 <span className="truncate text-fg-editor">{o.symbol} · {o.direction} {o.quantity}</span>
                 {o.status === 'pending' && o.permit_id ? (
@@ -439,11 +485,10 @@ export const OperationalDockPanels: React.FC<OperationalDockPanelsProps> = (prop
                 )}
               </div>
             ))}
-          </div>
+          </DockSection>
         )}
         {positions.length > 0 && (
-          <div className="space-y-1">
-            <div className="px-1 text-[10px] font-semibold uppercase tracking-wider text-fg-subtle">Positions</div>
+          <DockSection title="Positions" count={positions.length}>
             {positions.slice(0, 6).map((p, i) => (
               <div
                 key={`${p.symbol}-${p.direction}-${i}`}
@@ -458,104 +503,33 @@ export const OperationalDockPanels: React.FC<OperationalDockPanelsProps> = (prop
                     { id: 'copy-symbol', label: 'Copy Symbol', execute: copyValue(p.symbol) },
                   ], p, event.currentTarget);
                 }}
-                className="flex items-center justify-between rounded-md border border-border-subtle bg-surface-2/30 px-2.5 py-1.5 font-mono text-[10.5px]"
+                className="flex h-7 items-center justify-between rounded-md px-2 font-mono text-[10.5px] hover:bg-surface-2 transition"
               >
                 <span className="text-fg-editor">{p.symbol} ({p.direction})</span>
                 <span className="text-fg-muted">{p.quantity}</span>
               </div>
             ))}
-          </div>
+          </DockSection>
         )}
         {orders.length === 0 && positions.length === 0 && (
-          <Card><p className="text-[11px] text-fg-muted">No active orders or open positions.</p></Card>
+          <Card><p>No active orders or open positions.</p></Card>
         )}
-        <button
-          type="button"
-          onClick={() => onOpenTab?.('risk_audit', undefined, 'Risk Audit', 'split')}
-          className="flex w-full items-center justify-center gap-1.5 rounded-md border border-border-default bg-surface-2/50 py-1.5 text-[11px] text-fg-editor hover:bg-surface-2 cursor-pointer"
-        >
-          <ShieldAlert className="size-3.5" /> Open Risk Audit in Split
-        </button>
       </div>
     );
   }
 
-  // ── BOT MODE: ACTIVITY (Triage & Needs You) ──
+  // ── BOT MODE: ACTIVITY & INLINE SETTINGS DRILL-IN (Orca Companion) ──
   if (tabId === 'bot_activity') {
     return (
-      <div className="space-y-2.5">
-        <HeaderBar title={`Bot Activity (${botItems.length})`} subtitle="NEEDS YOU & TRIAGE" />
-        {isWaitingForScope ? (
-          <Card><p className="text-[11px] text-fg-muted">Loading bot triage…</p></Card>
-        ) : botItems.length === 0 ? (
-          <Card><p className="text-[11px] text-fg-muted">No pending bot items or approvals.</p></Card>
-        ) : (
-          <div className="space-y-1.5">
-            {botItems.slice(0, 12).map((item) => (
-              <div
-                key={item.id}
-                role="group"
-                aria-label={`Bot activity: ${item.title || item.summary || item.id}`}
-                tabIndex={0}
-                onKeyDown={openMenuFromKeyboard}
-                onContextMenu={(event) => {
-                  event.preventDefault();
-                  event.stopPropagation();
-                  contextMenuService.open(event.clientX, event.clientY, [
-                    {
-                      id: 'open-bot', label: 'Open Bot', isVisible: () => Boolean(item.persona_id),
-                      execute: () => { if (item.persona_id) onOpenTab?.('bots', `custos://bots?persona=${encodeURIComponent(item.persona_id)}`, item.title || 'Bot'); },
-                    },
-                    { id: 'copy-item-id', label: 'Copy Activity ID', separatorBefore: true, execute: copyValue(item.id) },
-                  ], item, event.currentTarget);
-                }}
-                className="rounded-md border border-border-subtle bg-surface-2/30 p-2 text-[11px] space-y-1.5"
-              >
-                <div className="font-medium text-fg-editor line-clamp-2">{item.title || item.summary || item.id}</div>
-                {item.ask_questions?.[0] ? (
-                  <div className="space-y-1">
-                    <div className="text-[10.5px] text-fg-muted">{item.ask_questions[0].prompt}</div>
-                    <div className="flex flex-wrap gap-1">
-                      {(item.ask_questions[0].options || []).map((opt: any) => (
-                        <button
-                          key={opt.id || opt.label}
-                          type="button"
-                          disabled={loading}
-                          onClick={() => onResolveBotItem(item.id, 'answer', [opt.id || opt.label])}
-                          className="rounded border border-border-subtle bg-surface-1 px-2 py-0.5 text-[10px] text-fg-editor hover:bg-surface-2 cursor-pointer"
-                        >
-                          {opt.label || opt.id}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-                ) : (
-                  <div className="flex items-center gap-1">
-                    <button
-                      type="button"
-                      disabled={loading}
-                      onClick={() => onResolveBotItem(item.id, item.bucket === 'up_next' ? 'start' : 'accept')}
-                      className="rounded bg-task-active/15 px-2 py-0.5 text-[10px] text-task-active hover:bg-task-active/25 cursor-pointer"
-                      title={item.bucket === 'up_next' ? 'Start' : 'Approve'}
-                    >
-                      {item.bucket === 'up_next' ? 'Start' : 'Approve'}
-                    </button>
-                    <button
-                      type="button"
-                      disabled={loading}
-                      onClick={() => onResolveBotItem(item.id, 'dismiss')}
-                      className="rounded bg-surface-2 p-1 text-fg-muted hover:text-fg-editor cursor-pointer"
-                      title="Dismiss"
-                    >
-                      <X className="size-3" />
-                    </button>
-                  </div>
-                )}
-              </div>
-            ))}
-          </div>
-        )}
-      </div>
+      <BotCompanionPanel
+        inspectedTabUrl={inspectedTabUrl}
+        botItems={botItems}
+        isWaitingForScope={isWaitingForScope}
+        loading={loading}
+        onRefresh={() => { void refresh(); }}
+        onResolveBotItem={onResolveBotItem}
+        onOpenTab={onOpenTab}
+      />
     );
   }
 

@@ -1,82 +1,27 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import {
-  Activity,
-  BookOpen,
-  FileDiff,
-  FileText,
-  FolderTree,
-  ListChecks,
-  Pin,
-  ShieldAlert,
-  ShieldCheck,
-  X,
-} from 'lucide-react';
+import { Pin } from 'lucide-react';
 import type { OrcaTab } from '@/components/workbenches/OrcaTabbedContainer';
 import type { ExecutionWorkspace, Task } from '@/types/domain';
 import type { Session } from '@/types';
 import { RightSidebarDockPanels, type DockOpenTabFn } from './RightSidebarDockPanels';
+import { useGovernance } from '@/context/GovernanceContext';
+import {
+  workbenchRegistry,
+  type InspectorTabDescriptor,
+  type RightSidebarTab,
+} from '@/architecture/workbenchRegistry';
 
 const DEFAULT_WIDTH = 300;
 const MIN_WIDTH = 260;
 const MAX_WIDTH = 480;
 
-export type RightSidebarTab =
-  | 'changes'
-  | 'files'
-  | 'checks'
-  | 'library'
-  | 'claims'
-  | 'inbox'
-  | 'vault'
-  | 'live_risk'
-  | 'bot_activity';
+export type { RightSidebarTab };
 
-interface TabConfig {
-  id: RightSidebarTab;
-  label: string;
-  icon: React.ElementType;
-  title: string;
-}
+export const getTabsForMode = (workbenchMode: string, isBotContext = false): InspectorTabDescriptor[] =>
+  workbenchRegistry.getInspectorTabs(workbenchMode, isBotContext);
 
-export const getTabsForMode = (workbenchMode: string, isBotContext = false): TabConfig[] => {
-  if (isBotContext) {
-    return [{ id: 'bot_activity', label: 'Activity', icon: Activity, title: 'Needs you, active items & triage' }];
-  }
-  if (workbenchMode === 'research') {
-    return [
-      { id: 'files', label: 'Files', icon: FolderTree, title: 'Files in the linked study workspace' },
-      { id: 'library', label: 'Sources', icon: BookOpen, title: 'Research literature and citations' },
-      { id: 'claims', label: 'Claims', icon: ListChecks, title: 'Claims, citations & findings' },
-    ];
-  }
-  if (workbenchMode === 'copilot') {
-    return [
-      { id: 'inbox', label: 'Inbox', icon: ShieldCheck, title: 'Unified Action Inbox (Hooks, Bots, Outbox & Memory)' },
-      { id: 'vault', label: 'Vault', icon: FileText, title: 'Notes, drafts, personal memory & active grants' },
-      { id: 'files', label: 'Files', icon: FolderTree, title: 'Files in the linked workspace' },
-    ];
-  }
-  if (workbenchMode === 'quant') {
-    return [
-      { id: 'files', label: 'Files', icon: FolderTree, title: 'Files in the linked strategy workspace' },
-      { id: 'live_risk', label: 'Live Risk', icon: ShieldAlert, title: 'Open orders, positions & risk controls' },
-    ];
-  }
-  return [
-    { id: 'changes', label: 'Changes', icon: FileDiff, title: 'Staged, working changes & commit' },
-    { id: 'files', label: 'Files', icon: FolderTree, title: 'Repository file explorer' },
-    { id: 'checks', label: 'Checks', icon: ShieldCheck, title: 'Reviews, evidence & verification' },
-  ];
-};
-
-const getPinnedWorkbench = (tab?: OrcaTab): string => {
-  const type = tab?.type || tab?.id;
-  if (['files', 'changes', 'checks', 'evidence', 'terminal', 'worktrees', 'agents', 'fleet'].includes(type || '')) return 'engineering';
-  if (['literature', 'findings', 'lab', 'knowledge', 'artifacts', 'synthesis', 'claims', 'experiments', 'runs', 'training', 'notebook'].includes(type || '')) return 'research';
-  if (['drafts', 'outbox', 'automations', 'connections', 'contacts', 'calendar', 'notes', 'conversation', 'chat', 'tasks', 'task'].includes(type || '')) return 'copilot';
-  if (['alpha', 'tearsheet', 'risk_audit', 'execution', 'alphastudio', 'riskaudit'].includes(type || '')) return 'quant';
-  return 'copilot';
-};
+const getPinnedWorkbench = (tab?: OrcaTab): string =>
+  workbenchRegistry.resolveByTabType(tab?.type || tab?.id).id;
 
 export interface RightSidebarProps {
   isOpen: boolean;
@@ -117,15 +62,15 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({
   const inspectedTab = isInspectorPinned ? pinnedInspectorTab : activeTab;
   const inspectedWorkspace = isInspectorPinned
     ? inspectedTab?.workspaceId ? workspaces.find((workspace) => workspace.id === inspectedTab.workspaceId) || null : null
-    : activeTab?.workspaceId ? workspaces.find((workspace) => workspace.id === activeTab.workspaceId) || null : activeWorkspace;
+    : (activeTab?.workspaceId ? workspaces.find((workspace) => workspace.id === activeTab.workspaceId) : null) || activeWorkspace;
   const inspectedSession = isInspectorPinned
     ? inspectedTab?.sessionId ? sessions.find((session) => session.id === inspectedTab.sessionId) : undefined
-    : activeTab?.sessionId ? sessions.find((session) => session.id === activeTab.sessionId) : activeSession;
+    : (activeTab?.sessionId ? sessions.find((session) => session.id === activeTab.sessionId) : undefined) || activeSession;
   const inspectedTask = isInspectorPinned
     ? inspectedTab?.taskId ? tasks.find((task) => task.id === inspectedTab.taskId) || null : null
-    : activeTab?.taskId ? tasks.find((task) => task.id === activeTab.taskId) || null : activeTask;
-  const isInspectorResourceUnavailable = (
-    (isInspectorPinned && (!pinnedTabStillOpen || !inspectedTab)) ||
+    : (activeTab?.taskId ? tasks.find((task) => task.id === activeTab.taskId) : null) || activeTask;
+  const isInspectorResourceUnavailable = isInspectorPinned && (
+    !pinnedTabStillOpen || !inspectedTab ||
     (!!inspectedTab?.workspaceId && !inspectedWorkspace) ||
     (!!inspectedTab?.sessionId && !inspectedSession) ||
     (!!inspectedTab?.taskId && !inspectedTask)
@@ -133,6 +78,7 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({
   const activeTabType = inspectedTab?.type || inspectedTab?.id;
   const isBotContext = activeTabType === 'bots';
   const inspectorMode = isInspectorPinned ? (pinnedSnapshot?.workbench || getPinnedWorkbench(inspectedTab)) : mode;
+  const { pendingCount } = useGovernance();
   const tabs = useMemo(() => getTabsForMode(inspectorMode, isBotContext), [inspectorMode, isBotContext]);
   const tabStorageKey = `custos.right-sidebar-tab.${isBotContext ? 'bots' : inspectorMode}`;
 
@@ -205,32 +151,7 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({
 
   if (!isOpen) return null;
 
-  const contextTitle = isInspectorResourceUnavailable
-    ? `${isInspectorPinned ? 'Pinned ' : ''}Resource unavailable`
-    : isBotContext
-    ? 'Bot Companion'
-    : inspectedTab
-      ? `${inspectedTab.type} · ${inspectedTab.title}`
-      : inspectedTask
-        ? `Task · ${inspectedTask.title}`
-        : inspectedSession
-          ? `Conversation · ${inspectedSession.title}`
-          : inspectedWorkspace?.name || 'Workspace';
-  const contextScope = inspectedTab?.workspaceId
-    ? inspectedTab.workspaceId === inspectedWorkspace?.id
-      ? [inspectedWorkspace.name, inspectedWorkspace.active_branch].filter(Boolean).join(' · ')
-      : `Workspace ${inspectedTab.workspaceId}`
-    : inspectedTask
-      ? `Task ${inspectedTask.id}`
-      : inspectedSession
-        ? `Session ${inspectedSession.id}`
-        : inspectedWorkspace
-          ? [inspectedWorkspace.name, inspectedWorkspace.active_branch].filter(Boolean).join(' · ')
-          : '';
-
-  const closeInspector = () => {
-    onClose();
-  };
+  const closeInspector = () => onClose();
   const handleSidebarKeyDown = (event: React.KeyboardEvent<HTMLElement>) => {
     if (event.key === 'Escape') {
       event.preventDefault();
@@ -245,7 +166,7 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({
       id="custos-context-inspector"
       tabIndex={-1}
       style={{ width: `min(${width}px, max(${MIN_WIDTH}px, 36vw))` }}
-      className="relative flex h-full shrink-0 flex-col overflow-hidden border-l border-border-subtle bg-surface-1 text-fg-editor shadow-xl"
+      className="relative flex h-full shrink-0 flex-col overflow-hidden border-l border-border-subtle bg-canvas-subtle text-fg-editor"
       aria-label="Right Sidebar"
       onKeyDown={handleSidebarKeyDown}
     >
@@ -278,39 +199,8 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({
         }}
       />
 
-      <header className="flex min-h-9 shrink-0 items-center justify-between gap-2 border-b border-border-subtle bg-surface-1 px-2.5 py-1">
-        <div className="flex min-w-0 flex-col gap-0.5">
-          <h2 id="inspector-title" className="truncate text-[11px] font-semibold text-fg-editor" title={inspectedTab?.id || contextTitle}>
-            {contextTitle}
-          </h2>
-          {!isBotContext && contextScope && <span className="truncate font-mono text-[9px] text-fg-subtle" title={contextScope}>{contextScope}</span>}
-        </div>
-        <div className="flex shrink-0 items-center gap-0.5">
-          <button
-            type="button"
-            disabled={!isInspectorPinned && !inspectedTab}
-            aria-pressed={isInspectorPinned}
-            onClick={() => setPinnedSnapshot(isInspectorPinned ? null : (activeTab ? { tab: activeTab, workbench: mode } : null))}
-            className={`flex size-7 items-center justify-center rounded-md transition hover:bg-surface-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-workbench-accent disabled:cursor-not-allowed disabled:opacity-35 ${isInspectorPinned ? 'text-workbench-accent' : 'text-fg-muted hover:text-fg-editor'}`}
-            aria-label={isInspectorPinned ? 'Unpin Right Sidebar resource' : 'Pin active resource in Right Sidebar'}
-            title={isInspectorPinned ? 'Unpin resource from Right Sidebar' : 'Pin active resource to Right Sidebar'}
-          >
-            <Pin aria-hidden="true" className={`size-3.5 ${isInspectorPinned ? 'rotate-45' : ''}`} />
-          </button>
-        <button
-          type="button"
-          onClick={closeInspector}
-          className="flex size-7 shrink-0 items-center justify-center rounded-md text-fg-muted transition hover:bg-surface-2 hover:text-fg-editor focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-workbench-accent cursor-pointer"
-          aria-label="Close Right Sidebar"
-          title="Close Right Sidebar (⌥I)"
-        >
-          <X aria-hidden="true" className="size-3.5" />
-        </button>
-        </div>
-      </header>
-
-      {tabs.length > 1 && <div className="shrink-0 border-b border-border-subtle px-2 py-1.5">
-        <div className="flex items-center gap-1" role="tablist" aria-orientation="horizontal" aria-label="Right Sidebar sections">
+      <header className="flex h-9 shrink-0 items-center gap-1 border-b border-border-subtle bg-canvas-subtle px-2">
+        <div className="flex h-full min-w-0 flex-1 items-stretch gap-1" role="tablist" aria-orientation="horizontal" aria-label="Right Sidebar sections">
           {tabs.map((tab) => {
             const Icon = tab.icon;
             const selected = renderedTabId === tab.id;
@@ -342,22 +232,42 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({
                   selectTab(nextTab.id);
                   event.currentTarget.parentElement?.querySelector<HTMLButtonElement>(`#inspector-tab-${nextTab.id}`)?.focus();
                 }}
-                className={`flex h-8 min-w-0 flex-1 items-center justify-center gap-1.5 rounded-md px-2 text-[10.5px] transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-workbench-accent cursor-pointer ${selected ? 'bg-surface-2 font-medium text-fg-editor' : 'text-fg-muted hover:bg-surface-2/60 hover:text-fg-editor'}`}
+                className={`relative flex min-w-0 flex-1 items-center justify-center gap-1.5 px-1.5 text-[11.5px] transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-workbench-accent cursor-pointer ${
+                  selected
+                    ? 'font-medium text-fg-editor after:absolute after:inset-x-1 after:bottom-0 after:h-[2px] after:rounded-full after:bg-workbench-accent'
+                    : 'text-fg-muted hover:text-fg-editor'
+                }`}
               >
-                <Icon aria-hidden="true" className="size-3.5 shrink-0" />
+                <Icon aria-hidden="true" className={`size-3.5 shrink-0 ${selected ? 'text-fg-editor' : 'text-fg-subtle'}`} />
                 <span className="truncate">{tab.label}</span>
+                {tab.id === 'inbox' && pendingCount > 0 && (
+                  <span className="rounded-full bg-task-blocked/20 px-1.5 font-mono text-[9.5px] font-semibold tabular-nums text-task-blocked shrink-0">
+                    {pendingCount}
+                  </span>
+                )}
               </button>
             );
           })}
         </div>
-      </div>}
+        <button
+          type="button"
+          disabled={!isInspectorPinned && !inspectedTab}
+          aria-pressed={isInspectorPinned}
+          onClick={() => setPinnedSnapshot(isInspectorPinned ? null : (activeTab ? { tab: activeTab, workbench: mode } : null))}
+          className={`flex size-6 shrink-0 items-center justify-center rounded-md transition hover:bg-surface-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-workbench-accent disabled:cursor-not-allowed disabled:opacity-35 cursor-pointer ${isInspectorPinned ? 'text-workbench-accent' : 'text-fg-subtle hover:text-fg-editor'}`}
+          aria-label={isInspectorPinned ? 'Unpin Right Sidebar resource' : 'Pin active resource in Right Sidebar'}
+          title={isInspectorPinned ? 'Unpin resource from Right Sidebar' : 'Pin active resource to Right Sidebar'}
+        >
+          <Pin aria-hidden="true" className={`size-3 ${isInspectorPinned ? 'rotate-45' : ''}`} />
+        </button>
+      </header>
 
       <div
         id="inspector-panel-body"
         role={tabs.length > 1 ? 'tabpanel' : 'region'}
         aria-label={tabs.length === 1 ? tabs[0].label : undefined}
         aria-labelledby={tabs.length > 1 ? `inspector-tab-${renderedTabId}` : undefined}
-        className="min-h-0 flex-1 overflow-y-auto p-3 text-xs"
+        className="min-h-0 flex-1 overflow-y-auto p-2 text-xs"
       >
         {isInspectorResourceUnavailable ? (
           <div className="space-y-2 rounded-md border border-border-subtle bg-surface-2/50 p-3 text-[11px] text-fg-muted">

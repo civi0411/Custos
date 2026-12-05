@@ -6,14 +6,15 @@ import {
   Trash2,
   Copy,
   Plus,
-  MoreVertical,
-  Edit3,
   Send,
 } from 'lucide-react';
 import { daemonClient } from '@/api/daemon_client';
+import { useAppContext } from '@/context/AppContext';
+import { useMasterListVisibility } from '@/hooks/useSpatialLayout';
 import type { AssistantDraft } from '@/types/domain';
 import type { OrcaTabId } from '@/components/workbenches/OrcaTabbedContainer';
 import { contextMenuService } from '@/components/common/context-menu/ContextMenuService';
+import { PaneHeader } from '@/components/common/PaneHeader';
 
 // Unsaved buffers survive tab/lens navigation for the lifetime of the desktop session.
 const draftEdits = new Map<string, { title: string; content: string; kind?: string; recipient?: string }>();
@@ -33,6 +34,8 @@ export const DraftsPane: React.FC<DraftsPaneProps> = ({
   onShowToast,
   onOpenTab,
 }) => {
+  const { isInspectorOpen } = useAppContext();
+  const { showList, autoHidden, toggleList } = useMasterListVisibility(isInspectorOpen);
   const [drafts, setDrafts] = useState<AssistantDraft[]>([]);
   const [selectedDraftId, setSelectedDraftId] = useState<string | null>(initialDraftId || null);
   useEffect(() => {
@@ -45,8 +48,8 @@ export const DraftsPane: React.FC<DraftsPaneProps> = ({
   const [editingKind, setEditingKind] = useState<string>('email');
   const [editingRecipient, setEditingRecipient] = useState<string>('');
   const [mcpToolUris, setMcpToolUris] = useState<string[]>([]);
+  const [mcpToolsError, setMcpToolsError] = useState<string | null>(null);
   const [saving, setSaving] = useState<boolean>(false);
-  const [showSecondaryMenu, setShowSecondaryMenu] = useState<boolean>(false);
 
   const loadEpoch = useRef(0);
   const loadDrafts = useCallback(async () => {
@@ -87,8 +90,9 @@ export const DraftsPane: React.FC<DraftsPaneProps> = ({
           )
           .filter(Boolean);
         setMcpToolUris(uris);
+        setMcpToolsError(null);
       })
-      .catch(() => {});
+      .catch((error: unknown) => setMcpToolsError(error instanceof Error ? error.message : String(error)));
     return () => { loadEpoch.current++; };
   }, [loadDrafts]);
 
@@ -146,7 +150,6 @@ export const DraftsPane: React.FC<DraftsPaneProps> = ({
 
   const handleSaveDraft = async () => {
     if (!activeDraft || saving || loading) return;
-    setShowSecondaryMenu(false);
     setSaving(true);
     try {
       // Invariant: Editing payload revokes any prior approval and removes lock
@@ -173,7 +176,6 @@ export const DraftsPane: React.FC<DraftsPaneProps> = ({
     if (saving || loading) return;
     const epoch = loadEpoch.current;
     setSaving(true);
-    setShowSecondaryMenu(false);
     try {
       const created = await daemonClient.saveDraft({
         title: 'New Communication Draft',
@@ -250,7 +252,6 @@ export const DraftsPane: React.FC<DraftsPaneProps> = ({
 
   const handleDeleteDraft = async () => {
     if (!activeDraft || saving || loading) return;
-    setShowSecondaryMenu(false);
     setSaving(true);
     try {
       await daemonClient.deleteDraft(activeDraft.id);
@@ -264,7 +265,6 @@ export const DraftsPane: React.FC<DraftsPaneProps> = ({
   };
 
   const handleCopyContent = () => {
-    setShowSecondaryMenu(false);
     if (editingContent) {
       navigator.clipboard.writeText(editingContent);
       onShowToast?.('Copied draft content to clipboard.');
@@ -272,100 +272,71 @@ export const DraftsPane: React.FC<DraftsPaneProps> = ({
   };
 
   return (
-    <div className="flex h-full flex-col bg-[var(--color-canvas)] text-[var(--color-editor-fg)]">
-      {/* Header */}
-      <div className="wb-pane-toolbar flex h-9 shrink-0 items-center justify-between border-b border-[var(--color-border-subtle)] px-3 bg-[var(--color-surface-1)]/50">
-        <div className="flex items-center gap-2">
-          <FileText className="h-4 w-4 text-[var(--color-fg-muted)] shrink-0" />
-          <span className="text-xs font-semibold">Drafts</span>
-          <span className="rounded bg-[var(--color-surface-2)] px-1.5 py-0.5 text-[10px] font-mono text-[var(--color-fg-subtle)]">
-            {drafts.length} items
-          </span>
-        </div>
-
-        <div className="flex items-center gap-2">
-          <button type="button" className="canvas-open-button" disabled={saving || loading} onClick={handleCreateDraft}><Plus size={12} />New draft</button>
-          {activeDraft && !isLocked && <button type="button" disabled={!isModified || saving} onClick={handleSaveDraft} className="canvas-open-button disabled:opacity-40">{saving ? 'Saving…' : isModified ? 'Save changes' : 'Saved'}</button>}
-          {activeDraft && isLocked && <button type="button" disabled={saving} onClick={handleReviseDraft} className="canvas-open-button"><Copy size={12} />Revise as New</button>}
-          {/* Local draft review; outbound action is a separate governed flow. */}
-          {!isLocked && (
+    <div className="flex h-full flex-col bg-canvas text-fg-editor">
+      {/* Unified 36px PaneHeader */}
+      <PaneHeader
+        leading={
+          <>
+            <FileText className="h-3.5 w-3.5 text-fg-muted shrink-0" />
+            <span className="wb-meta">{drafts.length} {drafts.length === 1 ? 'draft' : 'drafts'}</span>
+            {autoHidden && (
+              <button type="button" onClick={toggleList} className="rounded border border-border-subtle bg-surface-2 px-1.5 py-0.5 text-[10px] text-fg-muted hover:text-fg-editor cursor-pointer">
+                {showList ? 'Hide List' : 'List'}
+              </button>
+            )}
+          </>
+        }
+        actions={
+          <>
+            <button type="button" className="canvas-open-button" disabled={saving || loading} onClick={handleCreateDraft}><Plus size={12} />New</button>
+            {activeDraft && !isLocked && <button type="button" disabled={!isModified || saving} onClick={handleSaveDraft} className="canvas-open-button disabled:opacity-40">{saving ? 'Saving…' : isModified ? 'Save' : 'Saved'}</button>}
+            {activeDraft && isLocked && <button type="button" disabled={saving} onClick={handleReviseDraft} className="canvas-open-button"><Copy size={12} />Revise</button>}
             <button
               type="button"
               disabled={!activeDraft || saving}
-              onClick={handlePrimaryAction}
-              className="canvas-open-button"
+              onClick={() => void handleQueueOutbox()}
+              className="canvas-open-button bg-workbench-accent text-on-accent border-workbench-accent hover:opacity-90"
+              title="Queue this draft as a governed Outbox entry"
             >
-              <CheckCircle2 className="h-3.5 w-3.5" />
-              <span>Review &amp; lock</span>
+              <Send className="h-3 w-3" />
+              <span>Outbox</span>
             </button>
-          )}
-          <button
-            type="button"
-            disabled={!activeDraft || saving}
-            onClick={() => void handleQueueOutbox()}
-            className="canvas-open-button bg-workbench-accent text-on-accent border-workbench-accent hover:opacity-90"
-            title="Queue this draft as a governed Outbox entry"
-          >
-            <Send className="h-3.5 w-3.5" />
-            <span>Queue to Outbox</span>
-          </button>
+          </>
+        }
+        overflow={[
+          ...(!isLocked ? [{
+            id: 'review-lock',
+            label: 'Review & lock',
+            icon: <CheckCircle2 className="h-3.5 w-3.5" />,
+            disabled: !activeDraft || saving,
+            onClick: () => void handlePrimaryAction(),
+          }] : []),
+          {
+            id: 'copy',
+            label: 'Copy Content',
+            icon: <Copy className="h-3.5 w-3.5" />,
+            disabled: !activeDraft,
+            onClick: handleCopyContent,
+          },
+          {
+            id: 'delete',
+            label: 'Delete Draft',
+            icon: <Trash2 className="h-3.5 w-3.5" />,
+            disabled: !activeDraft || saving || loading,
+            danger: true,
+            separatorBefore: true,
+            onClick: () => void handleDeleteDraft(),
+          },
+        ]}
+      />
 
-          {/* Secondary Actions in ··· Menu */}
-          <div className="relative">
-            <button
-              type="button"
-              onClick={() => setShowSecondaryMenu(!showSecondaryMenu)}
-              className="flex h-7 w-7 items-center justify-center rounded border border-[var(--color-border-subtle)] hover:bg-[var(--color-surface-2)] text-[var(--color-fg-muted)] hover:text-[var(--color-editor-fg)] transition"
-              title="More actions"
-              aria-label="More draft actions"
-              aria-expanded={showSecondaryMenu}
-            >
-              <MoreVertical className="h-3.5 w-3.5" />
-            </button>
-
-            {showSecondaryMenu && (
-              <div
-                className="absolute right-0 top-8 z-50 w-44 rounded-lg border border-[var(--color-border-default)] bg-[var(--color-surface-1)] py-1 shadow-lg text-xs"
-                onMouseLeave={() => setShowSecondaryMenu(false)}
-              >
-                <button
-                  type="button"
-                  disabled={!activeDraft || saving || loading || isLocked || !isModified}
-                  onClick={handleSaveDraft}
-                  className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-[var(--color-fg-muted)] hover:bg-[var(--color-surface-2)] hover:text-[var(--color-editor-fg)]"
-                >
-                  <Edit3 className="h-3.5 w-3.5" />
-                  <span>Save Draft</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={handleCopyContent}
-                  className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-[var(--color-fg-muted)] hover:bg-[var(--color-surface-2)] hover:text-[var(--color-editor-fg)]"
-                >
-                  <Copy className="h-3.5 w-3.5" />
-                  <span>Copy Content</span>
-                </button>
-                <button
-                  type="button"
-                  disabled={!activeDraft || saving || loading}
-                  onClick={handleDeleteDraft}
-                  className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-task-failed hover:bg-[var(--color-surface-2)]"
-                >
-                  <Trash2 className="h-3.5 w-3.5" />
-                  <span>Delete Draft</span>
-                </button>
-              </div>
-            )}
-          </div>
-        </div>
-      </div>
+      {loadError && <div role="alert" className="border-b border-task-failed/20 bg-task-failed/10 px-3 py-1.5 text-xs text-task-failed">Could not load drafts: {loadError}</div>}
+      {requestedDraftMissing && <div role="status" className="border-b border-task-blocked/20 bg-task-blocked/10 px-3 py-1.5 text-xs text-task-blocked">This draft is not available in the tab’s bound conversation.</div>}
 
       {/* Main Content Area */}
       <div className="wb-split flex flex-1 min-h-0">
         {/* Left Column: Drafts List */}
-        <div className="wb-master w-64 shrink-0 border-r border-[var(--color-border-subtle)] overflow-y-auto p-2 space-y-1.5 bg-[var(--color-surface-1)]/20">
-          {loadError && <div role="alert" className="p-3 text-xs text-task-failed">Could not load drafts: {loadError}</div>}
-          {requestedDraftMissing && <div role="status" className="p-3 text-xs text-task-blocked">This draft is not available in the tab’s bound conversation.</div>}
+        {showList && <div className="wb-master w-64 shrink-0 border-r border-[var(--color-border-subtle)] overflow-y-auto p-2 space-y-1.5 bg-[var(--color-surface-1)]/20">
           {drafts.length === 0 && !loading && !loadError && (
             <div className="p-4 text-center text-xs text-[var(--color-fg-subtle)]">
               No drafts recorded.
@@ -418,7 +389,7 @@ export const DraftsPane: React.FC<DraftsPaneProps> = ({
                 <div className="flex items-center justify-between text-[10px] text-[var(--color-fg-subtle)]">
                   <span className="uppercase">{draft.kind}</span>
                   <span
-                    className={`rounded px-1.5 py-0.2 font-semibold ${
+                    className={`rounded px-1.5 py-0.5 font-semibold ${
                       draft.status === 'approved'
                         ? 'bg-task-active/10 text-task-active'
                         : 'bg-surface-2 text-[var(--color-fg-muted)]'
@@ -430,7 +401,7 @@ export const DraftsPane: React.FC<DraftsPaneProps> = ({
               </button>
             );
           })}
-        </div>
+        </div>}
 
         {/* Right Column: Draft Editor */}
         <div className="flex-1 overflow-y-auto p-4 flex flex-col space-y-3">
@@ -476,7 +447,7 @@ export const DraftsPane: React.FC<DraftsPaneProps> = ({
                     setEditingRecipient(nextRec);
                     draftEdits.set(activeDraft.id, { title: editingTitle, content: editingContent, kind: editingKind, recipient: nextRec });
                   }}
-                  placeholder="Recipient (e.g. alice@org or mcp://slack/post)"
+                  placeholder="Recipient (e.g. mcp://server/tool, https://..., or sandbox://draft_review)"
                   className="col-span-2 rounded-md border border-[var(--color-border-subtle)] bg-[var(--color-surface-1)] px-2.5 py-1.5 text-xs font-mono text-[var(--color-editor-fg)]"
                 />
                 {mcpToolUris.length > 0 && (
@@ -487,6 +458,7 @@ export const DraftsPane: React.FC<DraftsPaneProps> = ({
                   </datalist>
                 )}
               </div>
+              {mcpToolsError && <p className="col-span-2 -mt-1 text-[10px] text-task-blocked" role="alert">MCP tool suggestions are unavailable: {mcpToolsError}</p>}
 
               {/* Content Textarea */}
               <textarea

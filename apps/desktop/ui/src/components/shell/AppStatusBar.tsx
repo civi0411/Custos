@@ -150,14 +150,11 @@ export const AppStatusBar: React.FC = () => {
             }}
             className="flex h-full items-center gap-1.5 rounded px-1.5 text-fg-muted transition hover:bg-surface-2 hover:text-fg-editor"
             title="Provider usage and quotas"
-            aria-label="View provider usage and session costs"
+            aria-label="View provider usage, quotas, and session costs"
             aria-haspopup="dialog"
             aria-expanded={isUsageOpen}
           >
             <span className="text-[10px]">Usage</span>
-            <span className="rounded bg-surface-2 px-1 font-mono text-[9px] tabular-nums">
-              {quotas.length || connectedAccounts.length}
-            </span>
           </button>
           <UsagePopover
             isOpen={isUsageOpen}
