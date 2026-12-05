@@ -22,7 +22,8 @@ export default defineConfig(() => ({
         codeSplitting: {
           groups: [
             { name: 'settings', test: /\/src\/(?:features\/ai-setup|components\/modals)\//, maxSize: 250_000 },
-            { name: 'syntax', test: /node_modules\/(?:highlight\.js|prism-react-renderer)\//, maxSize: 300_000 },
+            { name: 'shell', test: /\/src\/components\/shell\//, maxSize: 300_000 },
+            { name: 'syntax', test: /node_modules\/highlight\.js\//, maxSize: 300_000 },
             // Keep the renderer's parser plugins with the app entry. Splitting
             // remark-math/rehype-katex away from micromark creates a broken
             // cross-chunk tokenizer in the macOS WebKit production runtime.
