@@ -17,31 +17,34 @@ const WS_MAGIC_GUID: &str = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11";
 
 #[derive(Default)]
 pub struct RelaySpliceHub {
-    host_txs: Mutex<HashMap<String, mpsc::UnboundedSender<Vec<u8>>>>,
-    mobile_txs: Mutex<HashMap<String, mpsc::UnboundedSender<Vec<u8>>>>,
+    host_txs: Mutex<HashMap<String, mpsc::Sender<(u8, Vec<u8>)>>>,
+    mobile_txs: Mutex<HashMap<String, mpsc::Sender<(u8, Vec<u8>)>>>,
 }
 
 impl RelaySpliceHub {
-    pub fn register(&self, session_id: &str, role: &str, tx: mpsc::UnboundedSender<Vec<u8>>) {
+    pub fn register(&self, session_id: &str, role: &str, tx: mpsc::Sender<(u8, Vec<u8>)>) {
         let map = if role == "host" { &self.host_txs } else { &self.mobile_txs };
         if let Ok(mut g) = map.lock() {
             g.insert(session_id.to_string(), tx);
         }
     }
 
-    pub fn forward(&self, session_id: &str, from_role: &str, frame: Vec<u8>) {
+    pub fn forward(&self, session_id: &str, from_role: &str, opcode: u8, frame: Vec<u8>) {
         let target_map = if from_role == "host" { &self.mobile_txs } else { &self.host_txs };
         if let Ok(g) = target_map.lock() {
             if let Some(tx) = g.get(session_id) {
-                let _ = tx.send(frame);
+                // Bounded backpressure: drop/signal slow consumers rather than OOMing the relay.
+                let _ = tx.try_send((opcode, frame));
             }
         }
     }
 
-    pub fn unregister(&self, session_id: &str, role: &str) {
+    pub fn unregister(&self, session_id: &str, role: &str, tx: &mpsc::Sender<(u8, Vec<u8>)>) {
         let map = if role == "host" { &self.host_txs } else { &self.mobile_txs };
         if let Ok(mut g) = map.lock() {
-            g.remove(session_id);
+            if g.get(session_id).is_some_and(|cur| cur.same_channel(tx)) {
+                g.remove(session_id);
+            }
         }
     }
 }
@@ -139,8 +142,12 @@ async fn read_ws_frame(stream: &mut tokio::net::tcp::OwnedReadHalf) -> std::io::
     Ok(Some((opcode, payload)))
 }
 
-async fn write_ws_text(stream: &mut tokio::net::tcp::OwnedWriteHalf, payload: &[u8]) -> std::io::Result<()> {
-    let mut hdr = vec![0x81u8];
+async fn write_ws_frame(
+    stream: &mut tokio::net::tcp::OwnedWriteHalf,
+    opcode: u8,
+    payload: &[u8],
+) -> std::io::Result<()> {
+    let mut hdr = vec![0x80u8 | (opcode & 0x0f)];
     if payload.len() < 126 {
         hdr.push(payload.len() as u8);
     } else if payload.len() <= u16::MAX as usize {
@@ -273,25 +280,34 @@ pub async fn handle_http_or_ws(
         stream.flush().await?;
 
         let (mut reader, mut writer) = stream.into_split();
-        let (tx, mut rx) = mpsc::unbounded_channel::<Vec<u8>>();
-        hub.register(&session_id, role, tx);
+        let (tx, mut rx) = mpsc::channel::<(u8, Vec<u8>)>(64);
+        hub.register(&session_id, role, tx.clone());
 
         let writer_task = tokio::spawn(async move {
-            while let Some(frame) = rx.recv().await {
-                if write_ws_text(&mut writer, &frame).await.is_err() {
+            while let Some((opcode, frame)) = rx.recv().await {
+                if write_ws_frame(&mut writer, opcode, &frame).await.is_err() {
                     break;
                 }
             }
         });
-        while let Ok(Some((opcode, payload))) = read_ws_frame(&mut reader).await {
+        while let Ok(Ok(Some((opcode, payload)))) = tokio::time::timeout(
+            std::time::Duration::from_secs(60),
+            read_ws_frame(&mut reader),
+        )
+        .await
+        {
             if opcode == 8 {
                 break;
             }
+            if opcode == 9 {
+                let _ = tx.try_send((0x0a, payload));
+                continue;
+            }
             if opcode == 1 || opcode == 2 {
-                hub.forward(&session_id, role, payload);
+                hub.forward(&session_id, role, opcode, payload);
             }
         }
-        hub.unregister(&session_id, role);
+        hub.unregister(&session_id, role, &tx);
         writer_task.abort();
         return Ok(());
     }
@@ -314,10 +330,16 @@ mod tests {
     #[test]
     fn splice_hub_forwards_blind_frames_between_host_and_mobile() {
         let hub = RelaySpliceHub::default();
-        let (tx_m, mut rx_m) = mpsc::unbounded_channel();
-        hub.register("sess-1", "mobile", tx_m);
-        hub.forward("sess-1", "host", b"ciphertext-frame".to_vec());
-        assert_eq!(rx_m.try_recv().unwrap(), b"ciphertext-frame");
+        let (tx_m, mut rx_m) = mpsc::channel(16);
+        hub.register("sess-1", "mobile", tx_m.clone());
+        hub.forward("sess-1", "host", 2, b"ciphertext-frame".to_vec());
+        assert_eq!(rx_m.try_recv().unwrap(), (2, b"ciphertext-frame".to_vec()));
+        // Reconnect unregister guard: old socket unregister must not remove a newer channel.
+        let (tx_m2, mut rx_m2) = mpsc::channel(16);
+        hub.register("sess-1", "mobile", tx_m2.clone());
+        hub.unregister("sess-1", "mobile", &tx_m);
+        hub.forward("sess-1", "host", 2, b"after-reconnect".to_vec());
+        assert_eq!(rx_m2.try_recv().unwrap(), (2, b"after-reconnect".to_vec()));
     }
 }
 

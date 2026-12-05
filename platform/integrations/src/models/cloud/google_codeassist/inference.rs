@@ -31,9 +31,38 @@ pub(crate) fn codeassist_payload(
         }
         generation["thinkingConfig"] = serde_json::json!({"thinkingLevel":effort});
     }
-    Ok(
-        serde_json::json!({"project":project,"model":model,"userAgent":"antigravity","requestType":"agent","requestId":req.request_id,"request":{"contents":[{"role":"user","parts":[{"text":req.prompt}]}],"generationConfig":generation}}),
-    )
+    let mut request_obj = serde_json::json!({
+        "contents": [{"role": "user", "parts": [{"text": req.prompt}]}],
+        "generationConfig": generation
+    });
+    if let Some(ref tools) = req.tools {
+        let decls: Vec<serde_json::Value> = tools
+            .iter()
+            .filter_map(|t| {
+                let f = t.get("function")?;
+                let name = f.get("name")?.as_str()?;
+                let mut decl = serde_json::json!({
+                    "name": name,
+                    "description": f.get("description").and_then(|v| v.as_str()).unwrap_or(""),
+                });
+                if let Some(params) = f.get("parameters") {
+                    decl["parameters"] = params.clone();
+                }
+                Some(decl)
+            })
+            .collect();
+        if !decls.is_empty() {
+            request_obj["tools"] = serde_json::json!([{ "functionDeclarations": decls }]);
+        }
+    }
+    Ok(serde_json::json!({
+        "project": project,
+        "model": model,
+        "userAgent": "antigravity",
+        "requestType": "agent",
+        "requestId": req.request_id,
+        "request": request_obj
+    }))
 }
 
 pub async fn stream_codeassist(
@@ -43,16 +72,11 @@ pub async fn stream_codeassist(
     req: &ModelRequest,
 ) -> Result<reqwest::Response, DomainError> {
     tracing::debug!(task_id=%req.task_id,request_id=%req.request_id,"Starting Google stream");
-    if req.tools.as_ref().is_some_and(|tools| !tools.is_empty()) {
-        return Err(DomainError::Validation(
-            "Google flat streaming does not support tool schemas".into(),
-        ));
-    }
     let mut body = codeassist_payload(service, "", req)?;
     let project = discover_project(service, base, token).await?;
     body["project"] = serde_json::json!(project);
     let client = reqwest::Client::builder()
-        .timeout(std::time::Duration::from_secs(120))
+        .connect_timeout(std::time::Duration::from_secs(30))
         .build()
         .map_err(|e| DomainError::Validation(e.to_string()))?;
     let fallback = if service == "antigravity"

@@ -113,6 +113,15 @@ impl PackVerifier for UserAcceptanceOracle {
             };
         }
 
+        if grant.task_id != ctx.task_id {
+            return VerificationResult::Fail {
+                reason: format!(
+                    "approval record '{}' belongs to task '{}', not '{}'",
+                    approval_id, grant.task_id, ctx.task_id
+                ),
+            };
+        }
+
         let status = grant
             .constraints
             .get("status")

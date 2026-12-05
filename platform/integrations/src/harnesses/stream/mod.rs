@@ -1,5 +1,6 @@
 //! Modular streaming, normalization, and sub-process supervision for AI coding harnesses.
 
+pub mod acp;
 pub mod claude;
 pub mod codex;
 pub mod intents;
@@ -30,6 +31,7 @@ pub fn normalize(
         StreamProtocol::ClaudeJson => claude::normalize_claude(value, observer, answer),
         StreamProtocol::CodexJson => codex::normalize_codex(value, observer, parts, answer),
         StreamProtocol::OpenCodeJson => opencode::normalize_opencode(value, observer),
+        StreamProtocol::AcpJsonRpc => acp::normalize_acp(value, observer),
         StreamProtocol::PlainText => None,
     };
 

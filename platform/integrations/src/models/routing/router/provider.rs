@@ -20,7 +20,7 @@ impl RouterModelProvider {
             resolver,
             codex_endpoint: "https://chatgpt.com/backend-api/codex/responses".into(),
             http_client: reqwest::Client::builder()
-                .timeout(std::time::Duration::from_secs(120))
+                .connect_timeout(std::time::Duration::from_secs(30))
                 .build()
                 .unwrap_or_default(),
             native_local: None,

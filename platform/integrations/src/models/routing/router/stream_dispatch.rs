@@ -116,15 +116,31 @@ impl RouterModelProvider {
             if let Some(v) = req.max_tokens {
                 options.insert("num_predict".into(), serde_json::json!(v));
             }
-            let request =
-                self.http_client
-                    .post(format!("{root}/api/chat"))
-                    .json(&serde_json::json!({
-                        "model": clean_model,
-                        "messages": [{"role": "user", "content": req.prompt}],
-                        "stream": true,
-                        "options": options
-                    }));
+            let mut payload = serde_json::json!({
+                "model": clean_model,
+                "messages": [{"role": "user", "content": req.prompt}],
+                "stream": true,
+                "options": options
+            });
+            if let Some(tools) = req.tools.as_ref().filter(|t| !t.is_empty()) {
+                payload["tools"] = serde_json::json!(tools);
+            }
+            if let Some(spec) = &req.response_format {
+                match spec {
+                    custos_contracts::StructuredOutputSpec::JsonObject => {
+                        payload["format"] = serde_json::json!("json");
+                    }
+                    custos_contracts::StructuredOutputSpec::JsonSchema { schema, .. } => {
+                        payload["format"] = schema.clone();
+                    }
+                }
+                // Disable repetition penalty so GBNF grammar tokens are not suppressed.
+                payload["options"]["repeat_penalty"] = serde_json::json!(1.0);
+            }
+            let request = self
+                .http_client
+                .post(format!("{root}/api/chat"))
+                .json(&payload);
             let response = self.checked_response(request.send().await, req).await?;
             if !response.status().is_success() {
                 return Err(DomainError::Validation(format!(
@@ -201,6 +217,23 @@ impl RouterModelProvider {
             });
             if let Some(temperature) = req.temperature {
                 payload["temperature"] = serde_json::json!(temperature);
+            }
+            if let Some(tools) = req.tools.as_ref().filter(|t| !t.is_empty()) {
+                let anthropic_tools: Vec<serde_json::Value> = tools
+                    .iter()
+                    .filter_map(|t| {
+                        let f = t.get("function").unwrap_or(t);
+                        let name = f.get("name")?.as_str()?;
+                        Some(serde_json::json!({
+                            "name": name,
+                            "description": f.get("description").and_then(|d| d.as_str()).unwrap_or(""),
+                            "input_schema": f.get("parameters").cloned().unwrap_or_else(|| serde_json::json!({"type": "object", "properties": {}})),
+                        }))
+                    })
+                    .collect();
+                if !anthropic_tools.is_empty() {
+                    payload["tools"] = serde_json::json!(anthropic_tools);
+                }
             }
             request = self
                 .http_client
@@ -292,11 +325,29 @@ impl RouterModelProvider {
             if let Some(effort) = &req.reasoning_effort {
                 payload["reasoning_effort"] = serde_json::json!(effort);
             }
+            if let Some(spec) = &req.response_format {
+                payload["response_format"] = match spec {
+                    custos_contracts::StructuredOutputSpec::JsonObject => {
+                        serde_json::json!({ "type": "json_object" })
+                    }
+                    custos_contracts::StructuredOutputSpec::JsonSchema {
+                        name,
+                        schema,
+                        strict,
+                    } => serde_json::json!({
+                        "type": "json_schema",
+                        "json_schema": { "name": name, "schema": schema, "strict": strict }
+                    }),
+                };
+            }
             if let Some(v) = req.temperature {
                 payload["temperature"] = serde_json::json!(v);
             }
             if let Some(v) = req.max_tokens {
                 payload["max_tokens"] = serde_json::json!(v);
+            }
+            if let Some(tools) = req.tools.as_ref().filter(|t| !t.is_empty()) {
+                payload["tools"] = serde_json::json!(tools);
             }
             request = self
                 .http_client

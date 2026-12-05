@@ -257,8 +257,8 @@ async fn drain_diagnostics<R>(
 {
     use tokio::io::{AsyncBufReadExt, BufReader};
     let mut lines = BufReader::new(reader).lines();
-    let mut remaining = 2048usize;
-    while remaining > 0 {
+    // Drain continuously until process EOF; dropping the pipe early kills llama-server with SIGPIPE.
+    loop {
         match lines.next_line().await {
             Ok(Some(line)) => {
                 let truncated: String = line.chars().take(2048).collect();
@@ -270,7 +270,6 @@ async fn drain_diagnostics<R>(
                     }
                     b.push_back(truncated);
                 }
-                remaining -= 1;
             }
             Ok(None) | Err(_) => break,
         }

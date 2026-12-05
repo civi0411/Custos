@@ -121,7 +121,13 @@ impl StdioProcess {
             "method": "initialize",
             "params": {
                 "protocolVersion": "2024-11-05",
-                "capabilities": {},
+                "capabilities": {
+                    "extensions": {
+                        "io.modelcontextprotocol/ui": {
+                            "mimeTypes": ["text/html;profile=mcp-app"]
+                        }
+                    }
+                },
                 "clientInfo": {
                     "name": host_info.client_name.as_deref().unwrap_or("custos"),
                     "version": host_info.client_version.as_deref().unwrap_or(env!("CARGO_PKG_VERSION"))
@@ -417,10 +423,23 @@ impl CustosMcpClient {
                 match first_res {
                     Ok(val) => Ok(val),
                     Err(err) => {
+                        // Never auto-retry potentially mutating `tools/call` after an error or timeout.
+                        let is_read_only_rpc = matches!(
+                            method,
+                            "initialize" | "tools/list" | "resources/list" | "prompts/list"
+                        );
+                        if !is_read_only_rpc {
+                            if err.to_string().contains("Broken pipe")
+                                || err.to_string().contains("EOF")
+                            {
+                                *lock = None;
+                            }
+                            return Err(err);
+                        }
                         tracing::warn!(
                             server = %self.server_name,
                             method = %method,
-                            "MCP stdio process request failed ({err}); respawning once"
+                            "MCP stdio read-only request failed ({err}); respawning once"
                         );
                         *lock = None;
                         let proc = self

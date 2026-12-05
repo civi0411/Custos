@@ -72,6 +72,11 @@ impl PackVerifier for PboOverfittingVerifier {
                         }
                     };
 
+                    if !pbo_res.available || pbo_res.samples == 0 {
+                        return VerificationResult::Unknown {
+                            reason: "CSCV PBO requires at least 2 strategies and 4 sub-periods (0 valid combinations evaluated)".into(),
+                        };
+                    }
                     if pbo_res.is_overfitted {
                         return VerificationResult::Fail {
                             reason: format!(

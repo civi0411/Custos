@@ -436,6 +436,7 @@ except Exception as e:\n    print(f'error:{e}')";
             return None;
         }
         let bytes = tokio::fs::read(&possible_plot).await.ok()?;
+        let _ = tokio::fs::remove_file(&possible_plot).await;
         Some(format!("data:image/png;base64,{}", encode_base64(&bytes)))
     }
 }

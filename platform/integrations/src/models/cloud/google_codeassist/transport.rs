@@ -8,7 +8,7 @@ pub(crate) async fn cloud_call(
     body: serde_json::Value,
 ) -> Result<serde_json::Value, DomainError> {
     let fallback = if service == "antigravity"
-        && method == "generateContent"
+        && matches!(method, "generateContent" | "fetchAvailableModels" | "loadCodeAssist")
         && base.trim_end_matches('/') == "https://cloudcode-pa.googleapis.com"
     {
         Some("https://daily-cloudcode-pa.googleapis.com")
