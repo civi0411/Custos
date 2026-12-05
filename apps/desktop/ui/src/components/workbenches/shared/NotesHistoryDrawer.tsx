@@ -42,7 +42,7 @@ export const NotesHistoryDrawer: React.FC<NotesHistoryDrawerProps> = ({
 
             <button
               onClick={() => onRestoreVersion(ver)}
-              className="mt-2.5 flex items-center gap-1 rounded bg-[var(--color-surface-3)] px-2 py-1 text-[10px] font-medium text-[var(--color-editor-fg)] hover:bg-[var(--color-surface-4)] transition w-full justify-center"
+              className="mt-2.5 flex items-center gap-1 rounded bg-[var(--color-surface-3)] px-2 py-1 text-[10px] font-medium text-[var(--color-editor-fg)] hover:opacity-90 transition w-full justify-center"
             >
               <RotateCcw className="h-3 w-3" />
               Restore Content

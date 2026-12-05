@@ -212,11 +212,11 @@ export const ApiKeyProvidersSection: React.FC<ApiKeyProvidersSectionProps> = ({
                       <span className="text-xs font-semibold text-[var(--color-editor-fg)] truncate">
                         {account.accountName || account.providerName}
                       </span>
-                      <span className="rounded border border-[var(--color-border-default)] bg-[var(--color-surface-2)] px-1.5 py-0.2 font-mono text-[9px] text-[var(--color-fg-muted)]">
+                      <span className="rounded border border-[var(--color-border-default)] bg-[var(--color-surface-2)] px-1.5 py-0.5 font-mono text-[9px] text-[var(--color-fg-muted)]">
                         API Key
                       </span>
                       <span
-                        className={`rounded border px-1.5 py-0.2 font-mono text-[9px] font-medium ${
+                        className={`rounded border px-1.5 py-0.5 font-mono text-[9px] font-medium ${
                           account.status === 'active'
                             ? 'border-task-active/30 bg-task-active/10 text-task-active dark:text-task-active'
                             : 'border-task-failed/30 bg-task-failed/10 text-task-failed dark:text-task-failed'

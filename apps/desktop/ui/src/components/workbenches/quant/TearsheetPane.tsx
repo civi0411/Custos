@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
 import { BarChart3, ArrowUpRight, ArrowDownRight, Sparkles, CheckCircle2, AlertTriangle } from 'lucide-react';
-import { WorkbenchPane, WorkbenchEmptyState } from '@/components/common/WorkbenchPane';
+import { WorkbenchPane, WorkbenchEmptyState, WorkbenchError } from '@/components/common/WorkbenchPane';
 import { daemonClient } from '@/api/daemon_client';
 import { useQuantSelection } from './quantSelectionStore';
 import type { OrcaTabId } from '../workbenchResources';
@@ -130,21 +130,44 @@ export function TearsheetPane({ taskId, scopeKey, initialStrategyId, onShowToast
 
   return (
     <WorkbenchPane
-      error={error}
       toolbar={
-        <div className="flex items-center justify-between w-full px-3 py-1.5 text-xs font-semibold text-[var(--color-fg)]">
-          <div className="flex items-center gap-2">
-            <BarChart3 size={14} className="text-workbench-accent" />
-            <span>Strategy Tearsheet</span>
+        <div className="flex items-center justify-between w-full gap-2 text-xs text-fg-editor">
+          <div className="flex items-center gap-2 min-w-0">
+            <BarChart3 size={14} className="text-workbench-accent shrink-0" />
+            <span className="font-semibold font-mono truncate">{metrics ? metrics.strategyId : 'Tearsheet'}</span>
+            {metrics && (
+              metrics.lookaheadClean ? (
+                <span className="inline-flex shrink-0 items-center gap-1 text-[10px] font-mono px-1.5 py-0.5 rounded bg-task-active/10 text-task-active border border-task-active/20">
+                  <CheckCircle2 size={10} /> ZERO-LOOKAHEAD
+                </span>
+              ) : (
+                <span className="inline-flex shrink-0 items-center gap-1 text-[10px] font-mono px-1.5 py-0.5 rounded bg-task-failed/10 text-task-failed border border-task-failed/20">
+                  <AlertTriangle size={10} /> UNVERIFIED
+                </span>
+              )
+            )}
           </div>
           {metrics && (
-            <span className="text-[10px] font-mono text-[var(--color-fg-muted)]">
-              {metrics.barCount > 0 ? `${metrics.barCount} bars simulated` : 'External summary'}
-            </span>
+            <div className="flex items-center gap-2 shrink-0">
+              <span className="hidden md:inline text-[10px] font-mono text-fg-muted">
+                {fmtDate(metrics.startTimestamp)} → {fmtDate(metrics.endTimestamp)} · {metrics.barCount} bars
+              </span>
+              <button
+                type="button"
+                onClick={() => {
+                  onShowToast?.('Proceeding to Risk Audit...');
+                  onOpenTab?.('risk_audit');
+                }}
+                className="px-2.5 py-1 rounded-md bg-workbench-accent text-on-accent text-[11px] font-medium hover:opacity-90"
+              >
+                Verify Risk
+              </button>
+            </div>
           )}
         </div>
       }
     >
+      <WorkbenchError message={error} />
       {!metrics ? (
         <WorkbenchEmptyState
           title={loading ? 'Loading Strategy Tearsheet…' : 'No Strategy Tearsheet Recorded'}
@@ -162,38 +185,8 @@ export function TearsheetPane({ taskId, scopeKey, initialStrategyId, onShowToast
           busy={loading}
         />
       ) : (
-        <div className="flex h-full min-h-0 flex-col overflow-y-auto p-4 space-y-4 bg-[var(--color-canvas)] text-[var(--color-fg)]">
-          <div className="flex items-center justify-between pb-3 border-b border-[var(--color-border-subtle)]">
-            <div>
-              <div className="flex items-center gap-2">
-                <h3 className="text-base font-semibold font-mono">{metrics.strategyId}</h3>
-                {metrics.lookaheadClean ? (
-                  <span className="inline-flex items-center gap-1 text-[10px] font-mono px-1.5 py-0.5 rounded bg-task-active/10 text-task-active border border-task-active/20">
-                    <CheckCircle2 size={11} /> ZERO-LOOKAHEAD
-                  </span>
-                ) : (
-                  <span className="inline-flex items-center gap-1 text-[10px] font-mono px-1.5 py-0.5 rounded bg-task-failed/10 text-task-failed border border-task-failed/20">
-                    <AlertTriangle size={11} /> UNVERIFIED
-                  </span>
-                )}
-              </div>
-              <span className="text-xs text-[var(--color-fg-muted)]">
-                Period: {fmtDate(metrics.startTimestamp)} to {fmtDate(metrics.endTimestamp)} · {metrics.barCount} Closed Bars
-              </span>
-            </div>
-            <button
-              type="button"
-              onClick={() => {
-                onShowToast?.('Proceeding to Risk Audit...');
-                onOpenTab?.('risk_audit');
-              }}
-              className="px-3 py-1.5 rounded-md bg-[var(--color-primary-emphasis)] text-fg-editor text-xs font-medium hover:opacity-90"
-            >
-              Verify Risk & FIFO Review
-            </button>
-          </div>
-
-          <div className="grid grid-cols-4 gap-3">
+        <div className="flex h-full min-h-0 flex-col overflow-y-auto p-4 space-y-4 bg-canvas text-fg-editor">
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
             <div className="p-3 rounded-lg border border-[var(--color-border-subtle)] bg-[var(--color-surface-1)]">
               <div className="text-[10px] uppercase font-semibold text-[var(--color-fg-muted)]">Total Return</div>
               <div className={`mt-1 flex items-center gap-1 text-xl font-bold font-mono ${metrics.totalReturn >= 0 ? 'text-task-active' : 'text-task-failed'}`}>
@@ -203,7 +196,7 @@ export function TearsheetPane({ taskId, scopeKey, initialStrategyId, onShowToast
             </div>
             <div className="p-3 rounded-lg border border-[var(--color-border-subtle)] bg-[var(--color-surface-1)]">
               <div className="text-[10px] uppercase font-semibold text-[var(--color-fg-muted)]">Annualized Sharpe</div>
-              <div className="mt-1 text-xl font-bold font-mono text-task-active">
+              <div className={`mt-1 text-xl font-bold font-mono ${metrics.annualizedSharpe >= 0 ? 'text-task-active' : 'text-task-failed'}`}>
                 {metrics.annualizedSharpe.toFixed(2)}
               </div>
             </div>
@@ -245,7 +238,7 @@ export function TearsheetPane({ taskId, scopeKey, initialStrategyId, onShowToast
             <h4 className="text-xs font-semibold uppercase tracking-wider text-[var(--color-fg-muted)] mb-3">
               Verified Risk & Distribution Metrics
             </h4>
-            <div className="grid grid-cols-3 gap-y-3 text-xs">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
               <div>
                 <span className="text-[var(--color-fg-muted)]">Volatility (Ann):</span>
                 <span className="ml-2 font-mono font-medium">{(metrics.annualizedVol * 100).toFixed(2)}%</span>
@@ -298,7 +291,7 @@ export function TearsheetPane({ taskId, scopeKey, initialStrategyId, onShowToast
               <h4 className="text-xs font-semibold uppercase tracking-wider text-[var(--color-fg-muted)] mb-3">
                 Monthly Returns Heatmap
               </h4>
-              <div className="grid grid-cols-6 gap-2 text-xs font-mono">
+              <div className="grid grid-cols-[repeat(auto-fill,minmax(76px,1fr))] gap-2 text-xs font-mono">
                 {metrics.monthlyReturns.map((m) => (
                   <div
                     key={`${m.year}-${m.month}`}

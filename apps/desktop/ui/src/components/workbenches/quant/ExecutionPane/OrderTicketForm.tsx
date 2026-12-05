@@ -31,7 +31,7 @@ export const OrderTicketForm: React.FC<OrderTicketFormProps> = ({
   onDraftOrder,
 }) => {
   return (
-    <div className="col-span-7 p-4 rounded-lg border border-[var(--color-border-subtle)] bg-[var(--color-surface-1)] space-y-3">
+    <div className="lg:col-span-7 p-4 rounded-lg border border-[var(--color-border-subtle)] bg-[var(--color-surface-1)] space-y-3">
       <div className="flex items-center justify-between border-b border-[var(--color-border-subtle)] pb-2">
         <div className="flex items-center gap-2">
           <Plus size={14} className="text-task-active" />

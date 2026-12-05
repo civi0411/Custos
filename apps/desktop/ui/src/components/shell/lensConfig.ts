@@ -27,8 +27,8 @@ export const LENS_METADATA: Record<ActiveWorkbench, LensMeta> = {
     placeholder: 'Ask, plan, or continue the current task…'
   },
   engineering: {
-    title: 'Engineering Sessions',
-    taskLabel: 'New Engineering Task',
+    title: 'Coding Sessions',
+    taskLabel: 'New Coding Task',
     iconColor: 'workbench-accent',
     activeColor: 'workbench-accent-bg',
     avatarText: 'CV',

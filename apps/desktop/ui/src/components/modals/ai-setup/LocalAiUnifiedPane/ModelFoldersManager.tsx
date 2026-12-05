@@ -56,7 +56,7 @@ export const ModelFoldersManager: React.FC<ModelFoldersManagerProps> = ({
             >
               <span>{f.label}</span>
               <span
-                className={`text-[10px] font-mono px-1.5 py-0.2 rounded-full ${
+                className={`text-[10px] font-mono px-1.5 py-0.5 rounded-full ${
                   filterTab === f.id
                     ? 'bg-[var(--color-surface-3)] text-[var(--color-editor-fg)]'
                     : 'bg-[var(--color-surface-2)] text-[var(--color-fg-subtle)]'

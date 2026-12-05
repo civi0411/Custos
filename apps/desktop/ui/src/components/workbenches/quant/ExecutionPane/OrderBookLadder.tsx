@@ -21,7 +21,7 @@ export const OrderBookLadder: React.FC<OrderBookLadderProps> = ({
   onSelectPrice,
 }) => {
   return (
-    <div className="col-span-5 p-4 rounded-lg border border-[var(--color-border-subtle)] bg-[var(--color-surface-1)] space-y-2.5">
+    <div className="lg:col-span-5 p-4 rounded-lg border border-[var(--color-border-subtle)] bg-[var(--color-surface-1)] space-y-2.5">
       <div className="flex items-center justify-between border-b border-[var(--color-border-subtle)] pb-2">
         <div className="flex items-center gap-1.5">
           <Layers size={13} className="text-task-done" />

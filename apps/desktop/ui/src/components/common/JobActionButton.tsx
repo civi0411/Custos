@@ -155,7 +155,7 @@ export const JobActionButton: React.FC<JobActionButtonProps> = ({
         {isRunning ? 'Running...' : label}
       </span>
       {isPlanned && (
-        <span className="ml-1 rounded bg-[var(--color-surface-3)] px-1 py-0.2 text-[9px] font-mono uppercase text-[var(--color-fg-subtle)]">
+        <span className="ml-1 rounded bg-[var(--color-surface-3)] px-1 py-0.5 text-[9px] font-mono uppercase text-[var(--color-fg-subtle)]">
           Soon
         </span>
       )}

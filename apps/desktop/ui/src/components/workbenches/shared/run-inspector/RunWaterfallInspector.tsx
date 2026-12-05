@@ -28,6 +28,8 @@ export interface RunWaterfallInspectorProps {
   onRevealSession?: (sessionId: string, taskId?: string) => void;
   onCancelRun?: (runId: string) => Promise<void>;
   onClose?: () => void;
+  /** When embedded inside ActivityPane, hides the redundant top header (status/refresh/cancel already live in ActivityPane's PaneHeader). */
+  embedded?: boolean;
 }
 
 export const RunWaterfallInspector: React.FC<RunWaterfallInspectorProps> = ({
@@ -40,6 +42,7 @@ export const RunWaterfallInspector: React.FC<RunWaterfallInspectorProps> = ({
   onRevealSession,
   onCancelRun,
   onClose,
+  embedded = false,
 }) => {
   const [detail, setDetail] = useState<RunWaterfallView | null>(null);
   const [loading, setLoading] = useState(true);
@@ -115,8 +118,9 @@ export const RunWaterfallInspector: React.FC<RunWaterfallInspectorProps> = ({
   const otherPct = Math.max(0, 100 - llmPct - toolPct - harnessPct);
 
   return (
-    <div className="flex h-full min-h-0 flex-col overflow-hidden bg-surface-0 text-fg-editor">
-      {/* Top Header */}
+    <div className="flex h-full min-h-0 flex-col overflow-hidden bg-canvas text-fg-editor">
+      {/* Top Header (hidden when embedded in ActivityPane to avoid double chrome) */}
+      {!embedded && (
       <header className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-b border-border-subtle bg-surface-1 px-4 py-3">
         <div className="flex min-w-0 items-center gap-3">
           <Activity size={18} className="shrink-0 text-task-done" />
@@ -211,9 +215,11 @@ export const RunWaterfallInspector: React.FC<RunWaterfallInspectorProps> = ({
           )}
         </div>
       </header>
+      )}
 
-      {/* Latency Breakdown Bar */}
-      <div className="flex shrink-0 items-center justify-between border-b border-border-subtle bg-surface-1/70 px-4 py-2 text-[10px] font-mono">
+      {/* Latency Breakdown Bar (only shown in standalone mode or when duration/spans exist) */}
+      {(!embedded || (detail?.spans.length ?? 0) > 0) && (
+      <div className="flex shrink-0 items-center justify-between border-b border-border-subtle bg-surface-1/70 px-4 py-1.5 text-[10px] font-mono">
         <div className="flex items-center gap-3">
           <Clock size={13} className="text-fg-subtle" />
           <span className="text-fg-muted">
@@ -239,9 +245,10 @@ export const RunWaterfallInspector: React.FC<RunWaterfallInspectorProps> = ({
           <div style={{ width: `${otherPct}%` }} className="bg-surface-2" title={`Other: ${otherPct}%`} />
         </div>
       </div>
+      )}
 
       {/* Tab Selector */}
-      <div className="flex shrink-0 items-center gap-2 border-b border-border-subtle bg-surface-0 px-4 py-1.5 text-xs">
+      <div className="flex shrink-0 items-center gap-2 border-b border-border-subtle bg-canvas px-3 py-1.5 text-xs">
         <button
           type="button"
           aria-pressed={activeTab === 'timeline'}
@@ -278,6 +285,18 @@ export const RunWaterfallInspector: React.FC<RunWaterfallInspectorProps> = ({
         >
           Errors ({detail?.errors.length ?? 0})
         </button>
+        {embedded && (
+          <button
+            type="button"
+            onClick={() => openLogs({ runId, sessionId, taskId, status: detail?.run.status })}
+            className="ml-auto inline-flex items-center gap-1 rounded border border-border-subtle bg-surface-2 px-2 py-0.5 text-[11px] font-medium text-fg-muted hover:bg-surface-3 hover:text-fg-editor"
+            aria-label="View run logs below"
+            title="View telemetry logs in the Down Sidebar"
+          >
+            <PanelBottom size={12} />
+            <span>Logs</span>
+          </button>
+        )}
       </div>
 
       {/* Error state */}

@@ -1,12 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Columns2, Eraser, Play, Plus, RefreshCw, Square } from 'lucide-react';
+import { Columns2, Eraser, MessageSquare, Play, Plus, RefreshCw, Square, Terminal } from 'lucide-react';
 import { daemonClient } from '@/api/daemon_client';
 import { useAppContext } from '@/context/AppContext';
 import { useTerminalSession } from '@/hooks/useTerminalSession';
 import { getAgentBrandIcon } from '@/components/common/AgentIcons';
 import { XTerminalView } from '@/components/common/XTerminalView';
 import { MarkdownViewer } from '@/components/viewer/MarkdownViewer';
-import { WorkbenchPane, WorkbenchEmptyState, WorkbenchError } from '@/components/common/WorkbenchPane';
+import { ImmersivePane, WorkbenchEmptyState, WorkbenchError } from '@/components/common/WorkbenchPane';
 import type { HarnessDescriptor, LiveRunSnapshot, RunHandle } from '@/types/domain';
 import type { OrcaTabId } from '../OrcaTabbedContainer';
 
@@ -99,62 +99,150 @@ export function AgentsWorkbenchPane({ sessionId, runId, tabId = 'agents', initia
   const onExit = useCallback(() => { void terminal.refresh(); }, [terminal.refresh]);
   const unavailable = !workspace ? 'Select a workspace and reopen this agent there.' : !harness?.is_available ? 'This CLI is not available on the execution host. Configure it in Settings → Agent runtimes, then refresh.' : null;
 
-  return <WorkbenchPane toolbar={<>
-    <span className="wb-scope" title={workspace?.path}>{workspace?.name || 'No workspace'}</span>
-    <select className="wb-inline-select max-w-48" aria-label="Coding agent" value={harnessId} disabled={loading || terminalRunning || runActive} onChange={event => setHarnessId(event.target.value)}>
-      {!harnesses.length && <option value="">{loading ? 'Loading agents…' : 'No agents found'}</option>}
-      {harnesses.map(item => <option key={item.id} value={item.id}>{item.name}{item.is_available ? '' : ' · unavailable'}</option>)}
-    </select>
-    <div className="wb-toolbar-spacer" />
-    <div className="wb-segmented" role="group" aria-label="Agent interaction">
-      <button type="button" aria-pressed={mode === 'terminal'} onClick={() => setMode('terminal')}>Raw PTY</button>
-      <button type="button" aria-pressed={mode === 'run'} onClick={() => setMode('run')}>Chat UI</button>
-    </div>
-    <button className="wb-icon-button" type="button" title="Refresh agents" aria-label="Refresh agent availability" disabled={loading} onClick={() => setLoadAttempt(value => value + 1)}><RefreshCw size={14} /></button>
-    {onOpenTab && <button className="wb-icon-button" type="button" title="New agent tab" aria-label="New agent tab" onClick={() => onOpenTab('agents', undefined, 'Agents', 'primary', workspaceId)}><Plus size={14} /></button>}
-  </>}>
-    <WorkbenchError message={error || (mode === 'terminal' ? terminal.error : null)} onRetry={() => { setLoadAttempt(value => value + 1); void terminal.refresh(); }} />
-    <div className="wb-context-line">
-      {harness && getAgentBrandIcon(harness.id, 13, 'shrink-0')}
-      <span>
-        {mode === 'terminal' ? 'Interactive Raw PTY · provider governed' : 'Chat UI · ' + (harness?.profile.tool_mediation?.replace(/_/g, ' ') || 'assurance unavailable')}
-        {runSessionId ? ` · Session ${runSessionId.slice(-8)}` : ''}
+  const activeError = error || (mode === 'terminal' ? terminal.error : null);
+  const canSwitchHarness = !loading && !terminalRunning && !runActive && harnesses.length > 1;
+  const overflowItems = [
+    {
+      id: 'refresh',
+      label: 'Reconnect / Refresh',
+      icon: <RefreshCw size={12} />,
+      onClick: () => { setLoadAttempt(v => v + 1); void terminal.refresh(); },
+    },
+    ...(onOpenTab ? [{
+      id: 'new-tab',
+      label: 'New agent tab',
+      icon: <Plus size={12} />,
+      onClick: () => onOpenTab('agents', undefined, 'Agents', 'primary', workspaceId),
+    }] : []),
+  ];
+
+  const overflowHeader = (
+    <div className="flex items-center gap-1.5">
+      {harness && getAgentBrandIcon(harness.id, 12, 'shrink-0')}
+      <span className="truncate font-medium text-fg-editor">{harness?.name || 'Agent'}</span>
+      <span className="ml-auto font-mono text-[10px]">
+        {mode === 'terminal' ? (terminal.session?.status.type || 'idle') : (snapshot?.status || (runActive ? 'running' : 'chat'))}
       </span>
-      <span className="wb-toolbar-spacer" />
-      {mode === 'terminal' ? <>
-        <span role="status">{terminal.busy ? 'Connecting…' : terminal.session?.status.type || 'Not started'}</span>
-        <button type="button" className="wb-icon-button" aria-label="Clear agent terminal display" title="Clear display" disabled={!terminal.session} onClick={() => setClearToken(value => value + 1)}><Eraser size={13} /></button>
-        {onOpenTab && <button type="button" className="wb-icon-button" aria-label="Open shell beside agent" title="Shell beside agent" onClick={() => onOpenTab('terminal', undefined, 'Terminal', 'split', workspaceId)}><Columns2 size={13} /></button>}
-        {terminalRunning
-          ? <button type="button" className="canvas-open-button" disabled={terminal.busy} onClick={() => void terminal.stop()}><Square size={11} />Stop</button>
-          : <button type="button" className="canvas-open-button" disabled={!!unavailable || loading || terminal.busy} onClick={() => void terminal.start()}><Play size={11} />{terminal.error ? 'Retry launch' : 'Start agent'}</button>}
-      </> : (snapshot?.reconnecting || starting || snapshot?.status || currentRunId) && <span role="status">{snapshot?.reconnecting ? 'Reconnecting…' : starting ? 'Starting…' : snapshot?.status || 'Connecting…'}</span>}
     </div>
-    {mode === 'terminal' ? terminal.session
-      ? <div className="min-h-0 flex-1 overflow-hidden"><XTerminalView sessionId={terminal.session.id} visible={isActive} clearToken={clearToken} onSessionTerminated={onExit} /></div>
-      : <WorkbenchEmptyState title={loading ? 'Finding installed agents…' : terminal.busy ? 'Connecting to agent…' : harness?.name || 'Choose a coding agent'} busy={loading || terminal.busy}
-          description={unavailable || <>Start an interactive session in <code>{workspace?.path}</code>. The agent uses its own tools and permission settings.</>}
-          action={!unavailable && !terminal.busy && !loading ? <button type="button" className="canvas-open-button" onClick={() => void terminal.start()}><Play size={13} />Start {harness?.name}</button> : undefined} />
-    : <>
-      <div className="wb-agent-output">
-        {snapshot?.text ? <MarkdownViewer content={snapshot.text} /> : <WorkbenchEmptyState title={runActive ? 'Agent is working…' : 'Delegate work to this agent'} busy={runActive} description={unavailable || 'Describe the outcome. Custos records the conversation, Task and Run in the selected workspace.'} />}
-        {!!snapshot?.activities.length && <details className="wb-disclosure">
-          <summary>{snapshot.activities.length} recorded activities</summary>
-          {snapshot.activities.map((activity, index) => <pre key={index} className="wb-code-block">{activity.kind}{'\n'}{JSON.stringify(activity.payload, null, 2)}</pre>)}
-        </details>}
-        {snapshot?.error && <WorkbenchError message={snapshot.error} />}
+  );
+
+  const overflowCustomContent = canSwitchHarness ? (
+    <div className="px-1.5 py-1">
+      <select className="wb-inline-select w-full text-[11px]" aria-label="Coding agent" value={harnessId} onChange={event => setHarnessId(event.target.value)}>
+        {harnesses.map(item => <option key={item.id} value={item.id}>{item.name}{item.is_available ? '' : ' · unavailable'}</option>)}
+      </select>
+    </div>
+  ) : undefined;
+
+  const composerForm = (
+    <form className="wb-agent-composer w-full" onSubmit={event => { event.preventDefault(); void launchRun(); }}>
+      <label className="sr-only" htmlFor={'agent-instruction-' + tabId}>Task instruction</label>
+      <textarea id={'agent-instruction-' + tabId} value={instruction} onChange={event => setInstruction(event.target.value)} placeholder={`Ask ${harness?.name || 'agent'} to work in ${workspace?.name || 'this workspace'}…`} rows={3} disabled={runActive}
+        onKeyDown={event => { if ((event.metaKey || event.ctrlKey) && event.key === 'Enter') { event.preventDefault(); void launchRun(); } }} />
+      <div className="flex items-center gap-2">
+        <span className="wb-meta min-w-0 flex-1 truncate" title={currentRunId}>{currentRunId ? 'Run ' + currentRunId.slice(-12) : '⌘ / Ctrl + Enter to start'}</span>
+        {runActive ? <button type="button" className="canvas-open-button" disabled={starting || cancelling || !harness?.profile.supports_cancel} onClick={() => void cancelRun()}><Square size={12} />{cancelling ? 'Stopping…' : 'Stop run'}</button>
+          : <button type="submit" className="canvas-open-button" disabled={!!unavailable || !instruction.trim() || loading || harness?.maturity === 'discovered_cli'}><Play size={12} />Start task</button>}
       </div>
-      <form className="wb-agent-composer" onSubmit={event => { event.preventDefault(); void launchRun(); }}>
-        <label className="sr-only" htmlFor={'agent-instruction-' + tabId}>Task instruction</label>
-        <textarea id={'agent-instruction-' + tabId} value={instruction} onChange={event => setInstruction(event.target.value)} placeholder="Describe the work to do…" rows={3} disabled={runActive}
-          onKeyDown={event => { if ((event.metaKey || event.ctrlKey) && event.key === 'Enter') { event.preventDefault(); void launchRun(); } }} />
-        <div className="flex items-center gap-2">
-          <span className="wb-meta min-w-0 flex-1 truncate" title={currentRunId}>{currentRunId ? 'Run ' + currentRunId.slice(-12) : '⌘ / Ctrl + Enter to start'}</span>
-          {runActive ? <button type="button" className="canvas-open-button" disabled={starting || cancelling || !harness?.profile.supports_cancel} onClick={() => void cancelRun()}><Square size={12} />{cancelling ? 'Stopping…' : 'Stop run'}</button>
-            : <button type="submit" className="canvas-open-button" disabled={!!unavailable || !instruction.trim() || loading || harness?.maturity === 'discovered_cli'}><Play size={12} />Start task</button>}
+      {harness?.maturity === 'discovered_cli' && <p className="wb-meta mt-1.5">This CLI supports interactive Terminal mode. Task-run integration is not available.</p>}
+    </form>
+  );
+
+  const hasChatStream = Boolean(snapshot?.text || snapshot?.activities?.length || snapshot?.error || runActive);
+
+  return (
+    <ImmersivePane
+      error={activeError}
+      onRetry={() => { setLoadAttempt(value => value + 1); void terminal.refresh(); }}
+      overlayHeader={{
+        overlayDimmed: mode === 'terminal' ? terminalRunning : !runActive,
+        leading: (
+          <span
+            role="status"
+            title={`${harness?.name || 'Agent'} · ${mode === 'terminal' ? (terminal.busy ? 'Connecting…' : terminal.session?.status.type || 'idle') : (snapshot?.status || (runActive ? 'running' : 'ready'))}`}
+            className={`mx-1 size-1.5 rounded-full shrink-0 ${
+              (mode === 'terminal' ? terminalRunning : runActive)
+                ? 'bg-task-active'
+                : (terminal.busy || starting || snapshot?.reconnecting)
+                  ? 'bg-task-blocked animate-pulse'
+                  : 'bg-fg-subtle'
+            }`}
+          />
+        ),
+        actions: mode === 'terminal' ? (
+          <>
+            <button type="button" className="wb-icon-button" title="Switch to Chat UI" aria-label="Switch to Chat UI" onClick={() => setMode('run')}>
+              <MessageSquare size={12} />
+            </button>
+            {terminal.session && (
+              <button type="button" className="wb-icon-button" aria-label="Clear agent terminal display" title="Clear display" onClick={() => setClearToken(value => value + 1)}>
+                <Eraser size={12} />
+              </button>
+            )}
+            {onOpenTab && (
+              <button type="button" className="wb-icon-button" aria-label="Open shell beside agent" title="Split shell beside agent" onClick={() => onOpenTab('terminal', undefined, 'Terminal', 'split', workspaceId)}>
+                <Columns2 size={12} />
+              </button>
+            )}
+            {terminalRunning ? (
+              <button type="button" className="wb-icon-button text-task-failed" aria-label="Stop agent" title="Stop agent" disabled={terminal.busy} onClick={() => void terminal.stop()}>
+                <Square size={11} />
+              </button>
+            ) : (
+              <button type="button" className="wb-icon-button text-task-active" aria-label="Start agent" title="Start agent" disabled={!!unavailable || loading || terminal.busy} onClick={() => void terminal.start()}>
+                <Play size={11} />
+              </button>
+            )}
+          </>
+        ) : (
+          <button type="button" className="wb-icon-button" title="Switch to Raw PTY" aria-label="Switch to Raw PTY" onClick={() => setMode('terminal')}>
+            <Terminal size={12} />
+          </button>
+        ),
+        overflowHeader,
+        overflowCustomContent,
+        overflow: overflowItems,
+      }}
+    >
+      {mode === 'terminal' ? (
+        terminal.session ? (
+          <div className="min-h-0 flex-1 overflow-hidden">
+            <XTerminalView sessionId={terminal.session.id} visible={isActive} clearToken={clearToken} onSessionTerminated={onExit} />
+          </div>
+        ) : (
+          <WorkbenchEmptyState
+            title={loading ? 'Finding installed agents…' : terminal.busy ? 'Connecting to agent…' : harness?.name || 'Choose a coding agent'}
+            busy={loading || terminal.busy}
+            description={unavailable || <>Start an interactive session in <code>{workspace?.path}</code>.</>}
+            action={!unavailable && !terminal.busy && !loading ? <button type="button" className="canvas-open-button" onClick={() => void terminal.start()}><Play size={13} />Start {harness?.name}</button> : undefined}
+          />
+        )
+      ) : hasChatStream ? (
+        <>
+          <div className="wb-agent-output">
+            {snapshot?.text ? <MarkdownViewer content={snapshot.text} /> : <WorkbenchEmptyState title="Agent is working…" busy={runActive} description={unavailable || 'Custos records the conversation, Task and Run in the selected workspace.'} />}
+            {!!snapshot?.activities.length && <details className="wb-disclosure">
+              <summary>{snapshot.activities.length} recorded activities</summary>
+              {snapshot.activities.map((activity, index) => <pre key={index} className="wb-code-block">{activity.kind}{'\n'}{JSON.stringify(activity.payload, null, 2)}</pre>)}
+            </details>}
+            {snapshot?.error && <WorkbenchError message={snapshot.error} />}
+          </div>
+          {composerForm}
+        </>
+      ) : (
+        <div className="flex flex-1 min-h-0 flex-col items-center justify-center p-6">
+          <div className="flex w-full max-w-2xl flex-col items-center gap-4">
+            <div className="flex items-center gap-2 text-sm font-medium text-fg-editor">
+              {harness && getAgentBrandIcon(harness.id, 16, 'shrink-0')}
+              <span>{harness?.name || 'Coding Agent'}</span>
+            </div>
+            <p className="text-center text-xs text-fg-muted max-w-md">
+              {unavailable || 'Describe the outcome. Custos records the conversation, Task and Run in the selected workspace.'}
+            </p>
+            {composerForm}
+          </div>
         </div>
-        {harness?.maturity === 'discovered_cli' && <p className="wb-meta">This CLI supports interactive Terminal mode. Task-run integration is not available.</p>}
-      </form>
-    </>}
-  </WorkbenchPane>;
+      )}
+    </ImmersivePane>
+  );
 }

@@ -51,6 +51,8 @@ const PRESETS = [
 
 export const BrowserWorkbenchPane: React.FC<Props> = ({ tabId, url, active, onUrlChange, onAskAgent }) => {
   const [address, setAddress] = useState(url === 'about:blank' ? '' : url);
+  const [committedUrl, setCommittedUrl] = useState(url === 'about:blank' ? '' : url);
+  const lastPropUrlRef = useRef(url);
   const [preset, setPreset] = useState(0);
   const [zoom, setZoom] = useState(100);
   const [isDevDrawerOpen, setIsDevDrawerOpen] = useState(false);
@@ -71,22 +73,26 @@ export const BrowserWorkbenchPane: React.FC<Props> = ({ tabId, url, active, onUr
     zoom: zoom / 100,
     layoutKey: preset,
     onUrlChange: (current) => {
-      setAddress(current === 'about:blank' ? '' : current);
+      const display = current === 'about:blank' ? '' : current;
+      setAddress(display);
+      setCommittedUrl(display);
       onUrlChange(current);
     },
   });
 
   const { native, ready, loading, error, command: act, setError } = browser;
 
-  // React to external URL navigation changes (e.g. from File Viewer / Presentation launcher)
+  // React to external URL prop changes without resetting user edits in the omnibox
   useEffect(() => {
-    if (url && url !== 'about:blank' && url !== address) {
-      setAddress(url);
-      if (ready) {
-        void act('navigate', { url });
-      }
+    if (url === lastPropUrlRef.current) return;
+    lastPropUrlRef.current = url;
+    const display = url === 'about:blank' ? '' : url;
+    setAddress(display);
+    setCommittedUrl(display);
+    if (ready && url && url !== 'about:blank') {
+      void act('navigate', { url });
     }
-  }, [url, ready, address, act]);
+  }, [url, ready, act]);
 
   const navigate = (customTarget?: string) => {
     const raw = typeof customTarget === 'string' ? customTarget : address;
@@ -96,7 +102,9 @@ export const BrowserWorkbenchPane: React.FC<Props> = ({ tabId, url, active, onUr
       if (!['http:', 'https:', 'blob:', 'file:', 'data:'].includes(parsed.protocol) && target !== 'about:blank') {
         throw new Error('Only HTTP, HTTPS, blob, file, data and about:blank are supported');
       }
-      setAddress(target === 'about:blank' ? '' : target);
+      const display = target === 'about:blank' ? '' : target;
+      setAddress(display);
+      setCommittedUrl(display);
       void act('navigate', { url: target });
     } catch (reason) {
       setError(String(reason));
@@ -162,15 +170,15 @@ export const BrowserWorkbenchPane: React.FC<Props> = ({ tabId, url, active, onUr
         </button>
 
         {/* Omnibox */}
-        <div className="min-w-0 flex-1 flex items-center h-7 px-2.5 bg-[var(--color-canvas)] border border-[var(--color-border-default)] rounded-md focus-within:border-[var(--color-accent)] focus-within:ring-1 focus-within:ring-[var(--color-accent)] transition">
+        <div className="min-w-0 flex-1 flex items-center h-7 px-2.5 bg-canvas border border-border-default rounded-md focus-within:border-workbench-accent focus-within:ring-1 focus-within:ring-workbench-accent transition">
           {isHttps ? (
             <Lock size={12} className="shrink-0 text-fg-editor mr-1.5" />
           ) : (
-            <Globe size={12} className="shrink-0 text-[var(--color-fg-muted)] mr-1.5" />
+            <Globe size={12} className="shrink-0 text-fg-muted mr-1.5" />
           )}
           <input
             aria-label="Browser address"
-            className="w-full bg-transparent font-mono text-[11px] text-[var(--color-editor-fg)] focus:outline-none placeholder:text-[var(--color-fg-subtle)]"
+            className="w-full bg-transparent font-mono text-[11px] text-fg-editor focus:outline-none placeholder:text-fg-subtle"
             value={address}
             onChange={(event) => setAddress(event.target.value)}
             placeholder="Enter URL (e.g. :5173, localhost:3000, or https://...)"
@@ -178,15 +186,17 @@ export const BrowserWorkbenchPane: React.FC<Props> = ({ tabId, url, active, onUr
         </div>
 
         <button
-          type="submit"
-          className="px-3 h-7 rounded-md bg-workbench-accent hover:opacity-90 text-on-accent text-[11px] font-semibold transition disabled:opacity-30 shadow-sm"
-          disabled={!ready}
+          type="button"
+          className={buttonClass}
+          aria-label="Home start page"
+          onClick={() => navigate('about:blank')}
+          title="Start Page & Dev Hosts"
         >
-          Go
+          <Home size={14} />
         </button>
 
         {/* Developer & Agent Action Cluster */}
-        <div className="h-4 w-px bg-[var(--color-border-muted)] mx-0.5" />
+        <div className="h-4 w-px bg-border-muted mx-0.5" />
 
         {/* Send to Chat Context */}
         <button
@@ -252,54 +262,13 @@ export const BrowserWorkbenchPane: React.FC<Props> = ({ tabId, url, active, onUr
         </button>
       </form>
 
-      {/* Quick Dev Server Hosts Strip */}
-      <div className="shrink-0 flex items-center gap-1.5 px-3 py-1 border-b border-[var(--color-border-muted)]/60 bg-[var(--color-surface-1)]/60 text-[10px] text-[var(--color-fg-muted)] overflow-x-auto">
-        <span className="font-semibold uppercase tracking-wider text-[9px] text-[var(--color-fg-subtle)]">Dev Hosts:</span>
-        <button
-          type="button"
-          onClick={() => navigate('http://localhost:5173')}
-          className="px-1.5 py-0.5 rounded hover:bg-[var(--color-surface-2)] hover:text-[var(--color-editor-fg)] transition"
-        >
-          Vite (:5173)
-        </button>
-        <button
-          type="button"
-          onClick={() => navigate('http://localhost:3000')}
-          className="px-1.5 py-0.5 rounded hover:bg-[var(--color-surface-2)] hover:text-[var(--color-editor-fg)] transition"
-        >
-          Next.js (:3000)
-        </button>
-        <button
-          type="button"
-          onClick={() => navigate('http://localhost:8080')}
-          className="px-1.5 py-0.5 rounded hover:bg-[var(--color-surface-2)] hover:text-[var(--color-editor-fg)] transition"
-        >
-          API (:8080)
-        </button>
-        <button
-          type="button"
-          onClick={() => navigate('https://duckduckgo.com')}
-          className="px-1.5 py-0.5 rounded hover:bg-[var(--color-surface-2)] hover:text-[var(--color-editor-fg)] transition"
-        >
-          DuckDuckGo
-        </button>
-        <button
-          type="button"
-          onClick={() => navigate('about:blank')}
-          className="ml-auto px-1.5 py-0.5 rounded hover:bg-[var(--color-surface-2)] hover:text-[var(--color-editor-fg)] text-[10px] text-[var(--color-fg-muted)] flex items-center gap-1 transition"
-        >
-          <Home size={10} />
-          <span>New Tab</span>
-        </button>
-      </div>
-
-      {/* 3. Sub-header Controls: Viewport Presets & Zoom */}
-      <div className="h-7 shrink-0 flex items-center gap-3 px-3 bg-[var(--color-surface-1)]/70 border-b border-[var(--color-border-muted)] text-[11px]">
+      {/* Compact Viewport & Zoom Bar (single slim bar — Dev Hosts live on Start Page via Home button) */}
+      <div className="h-7 shrink-0 flex items-center gap-3 px-3 bg-canvas-subtle border-b border-border-subtle text-[11px]">
         <div className="flex items-center gap-1.5">
-          <span className="text-[var(--color-fg-muted)]">Viewport:</span>
+          <span className="text-fg-muted">Viewport:</span>
           <select
             aria-label="Browser viewport"
-            className="bg-[var(--color-surface-1)] text-[var(--color-editor-fg)] rounded border border-[var(--color-border-muted)] px-1.5 py-0.5 focus:outline-none"
+            className="bg-surface-1 text-fg-editor rounded border border-border-subtle px-1.5 py-0.5 focus:outline-none"
             value={preset}
             onChange={(event) => setPreset(Number(event.target.value))}
           >
@@ -312,10 +281,10 @@ export const BrowserWorkbenchPane: React.FC<Props> = ({ tabId, url, active, onUr
         </div>
 
         <div className="flex items-center gap-1.5">
-          <span className="text-[var(--color-fg-muted)]">Zoom:</span>
+          <span className="text-fg-muted">Zoom:</span>
           <select
             aria-label="Browser zoom"
-            className="bg-[var(--color-surface-1)] text-[var(--color-editor-fg)] rounded border border-[var(--color-border-muted)] px-1.5 py-0.5 focus:outline-none"
+            className="bg-surface-1 text-fg-editor rounded border border-border-subtle px-1.5 py-0.5 focus:outline-none"
             value={zoom}
             disabled={!ready}
             onChange={(event) => setZoom(Number(event.target.value))}
@@ -328,8 +297,8 @@ export const BrowserWorkbenchPane: React.FC<Props> = ({ tabId, url, active, onUr
           </select>
         </div>
 
-        <span className="ml-auto text-[10px] text-[var(--color-fg-muted)] font-mono">
-          {selected.width ? `${selected.width} × ${selected.height}px` : 'Fluid Width'}
+        <span className="ml-auto text-[10px] text-fg-muted font-mono">
+          {selected.width ? `${selected.width} × ${selected.height}px` : 'Fluid'}
         </span>
       </div>
 
@@ -394,10 +363,10 @@ export const BrowserWorkbenchPane: React.FC<Props> = ({ tabId, url, active, onUr
         />
 
         {!native ? (
-          address && address !== 'about:blank' ? (
+          committedUrl && committedUrl !== 'about:blank' ? (
             <iframe
               ref={iframeRef}
-              src={address}
+              src={committedUrl}
               title="Browser Preview"
               className="w-full h-full border-0 bg-white"
               sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-modals"

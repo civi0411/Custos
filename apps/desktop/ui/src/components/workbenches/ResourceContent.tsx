@@ -70,6 +70,7 @@ export interface OrcaTabbedContainerProps {
   onShowToast?: (msg: string) => void;
   isExpanded?: boolean;
   onToggleExpand?: () => void;
+  onRequestSplitRoom?: () => boolean;
   mode?: 'chat' | 'code' | 'research' | 'engineering' | 'copilot' | 'quant';
   onAskAgent?: (draft: string, sessionId?: string) => void;
   onHandoffToCoding?: (claims: unknown[], result: import('@/types/domain').HandoffToCodingResult) => void;
@@ -176,7 +177,7 @@ export const ResourceContent: React.FC<OrcaTabbedContainerProps> = ({
       : session;
     const tabResource = resources.find((resource) => resource.id === tabType);
     const needsWorkspace = ['files', 'changes', 'terminal', 'agents'].includes(tabType);
-    const needsSession = ['lab', 'notebook', 'experiments', 'runs'].includes(tabType);
+    const needsSession = ['lab', 'notebook', 'experiments', 'runs', 'training'].includes(tabType);
     if (needsSession && tab.sessionId && !tabSession) {
       return <WorkbenchEmptyState
         title="Conversation unavailable"
@@ -354,7 +355,7 @@ export const ResourceContent: React.FC<OrcaTabbedContainerProps> = ({
           : undefined;
       return frameTabResource(
         <NotesWorkbenchPane
-          key={tabSession?.id || 'unbound'}
+          key={tab.id}
           sessionId={tabSession?.id}
           initialNoteId={initialNoteId}
           onShowToast={onShowToast}
@@ -364,10 +365,12 @@ export const ResourceContent: React.FC<OrcaTabbedContainerProps> = ({
     }
 
     if (tabType === 'fleet') {
+      const autoOps = resources.find((r) => r.id === 'automations')?.supportedOperations ?? [];
+      const mergedOps = Array.from(new Set([...(tabResource?.supportedOperations ?? []), ...autoOps]));
       return frameTabResource(
         <RemoteFleetWorkbenchPane
           onShowToast={onShowToast}
-          supportedOperations={tabResource?.supportedOperations ?? []}
+          supportedOperations={mergedOps}
           capabilityReason={tabResource?.reason}
         />
       );

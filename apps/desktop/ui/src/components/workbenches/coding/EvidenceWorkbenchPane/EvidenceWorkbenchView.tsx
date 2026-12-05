@@ -131,33 +131,33 @@ export const EvidenceWorkbenchView: React.FC<EvidenceWorkbenchPaneProps> = ({ in
   };
 
   return (
-    <div className="flex flex-col h-full bg-bg-canvas text-fg-default overflow-hidden">
-      {/* Top Header */}
-      <div className="flex items-center justify-between px-6 py-4 border-b border-border-subtle bg-bg-surface/50 backdrop-blur-sm">
-        <div className="flex items-center gap-3">
-          <div className="p-2 rounded-lg bg-task-active/10 text-task-active border border-task-active/20">
-            <ShieldCheck className="w-5 h-5" />
-          </div>
-          <div>
-            <h1 className="text-base font-semibold tracking-tight text-fg-default">
-              Evidence & Verifier Records
-            </h1>
-          </div>
+    <div className="flex flex-col h-full bg-canvas text-fg-default overflow-hidden">
+      {/* Single 36px Standard Header with Compact Inline Telemetry */}
+      <div className="pane-bar flex h-9 shrink-0 items-center justify-between gap-2 px-3 border-b border-border-subtle bg-canvas-subtle text-xs">
+        <div className="flex items-center gap-2 min-w-0 overflow-x-auto no-scrollbar">
+          <ShieldCheck className="w-3.5 h-3.5 text-workbench-accent shrink-0" />
+          <span className="text-[11px] font-mono text-fg-muted shrink-0">{stats.total} reviews</span>
+          <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-task-active/10 text-task-active text-[10px] font-mono shrink-0">Fresh {stats.fresh}</span>
+          {stats.stale > 0 && <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-task-blocked/10 text-task-blocked text-[10px] font-mono shrink-0">Stale {stats.stale}</span>}
+          {stats.approved > 0 && <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-task-done/10 text-task-done text-[10px] font-mono shrink-0">Approved {stats.approved}</span>}
+          {stats.rejected > 0 && <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-task-failed/10 text-task-failed text-[10px] font-mono shrink-0">Rejected {stats.rejected}</span>}
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-1.5 shrink-0">
           <button
+            type="button"
             onClick={fetchReviews}
             disabled={loading}
-            className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-md border border-border-subtle bg-bg-surface hover:bg-bg-subtle text-fg-muted hover:text-fg-default transition-colors disabled:opacity-50"
+            className="wb-icon-button disabled:opacity-50"
             title="Refresh review records"
+            aria-label="Refresh review records"
           >
             <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
-            Refresh
           </button>
           <button
+            type="button"
             onClick={() => setShowSubmitModal(true)}
-            className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-md bg-task-active hover:opacity-90 text-on-accent transition-colors shadow-sm"
+            className="flex items-center gap-1 px-2.5 py-1 text-[11px] font-medium rounded-md bg-workbench-accent hover:opacity-90 text-on-accent transition-colors"
           >
             <Plus className="w-3.5 h-3.5" />
             Record Review
@@ -165,40 +165,15 @@ export const EvidenceWorkbenchView: React.FC<EvidenceWorkbenchPaneProps> = ({ in
         </div>
       </div>
 
-      {/* Telemetry Stats Bar */}
-      <div className="grid grid-cols-5 gap-3 px-6 py-3 border-b border-border-subtle bg-bg-canvas text-xs font-mono">
-        <div className="flex items-center justify-between p-2 rounded border border-border-subtle bg-bg-surface/30">
-          <span className="text-fg-subtle">Total Records</span>
-          <span className="font-semibold text-fg-default">{stats.total}</span>
-        </div>
-        <div className="flex items-center justify-between p-2 rounded border border-task-active/20 bg-task-active/5">
-          <span className="text-task-active">Fresh (Active)</span>
-          <span className="font-semibold text-task-active">{stats.fresh}</span>
-        </div>
-        <div className="flex items-center justify-between p-2 rounded border border-task-blocked/20 bg-task-blocked/5">
-          <span className="text-task-blocked">Stale</span>
-          <span className="font-semibold text-task-blocked">{stats.stale}</span>
-        </div>
-        <div className="flex items-center justify-between p-2 rounded border border-task-done/20 bg-task-done/5">
-          <span className="text-task-done">Approved</span>
-          <span className="font-semibold text-task-done">{stats.approved}</span>
-        </div>
-        <div className="flex items-center justify-between p-2 rounded border border-task-failed/20 bg-task-failed/5">
-          <span className="text-task-failed">Rejected</span>
-          <span className="font-semibold text-task-failed">{stats.rejected}</span>
-        </div>
-      </div>
-
       {/* Error Alert */}
       {error && (
-        <div className="mx-6 my-2 p-3 rounded-lg border border-task-failed/30 bg-task-failed/10 text-task-failed text-xs flex items-center justify-between">
-          <div className="flex items-center gap-2">
-            <AlertCircle className="w-4 h-4 text-task-failed" />
-            <span>{error}</span>
-          </div>
+        <div role="alert" className="wb-error">
+          <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+          <span className="min-w-0 flex-1">{error}</span>
           <button
+            type="button"
             onClick={fetchReviews}
-            className="px-2 py-0.5 rounded border border-task-failed/30 hover:bg-task-failed/20 text-[11px]"
+            className="canvas-open-button shrink-0"
           >
             Retry
           </button>
@@ -206,7 +181,7 @@ export const EvidenceWorkbenchView: React.FC<EvidenceWorkbenchPaneProps> = ({ in
       )}
 
       {/* Main Split Body */}
-      <div className="flex flex-1 min-h-0 overflow-hidden">
+      <div className="wb-split flex flex-1 min-h-0 overflow-hidden">
         <ReviewsLedgerList
           reviews={reviews}
           filteredReviews={filteredReviews}

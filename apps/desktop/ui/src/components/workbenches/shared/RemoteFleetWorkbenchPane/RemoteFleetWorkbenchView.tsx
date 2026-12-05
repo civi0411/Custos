@@ -206,66 +206,46 @@ export const RemoteFleetWorkbenchView: React.FC<RemoteFleetWorkbenchPaneProps> =
   };
 
   return (
-    <div className="flex flex-col h-full w-full bg-[var(--color-canvas)] text-[var(--color-editor-fg)] text-xs overflow-hidden select-none font-sans relative">
-      {/* Standard Pane Header */}
-      <header className="wb-pane-toolbar flex h-11 shrink-0 items-center justify-between border-b border-[var(--color-border-muted)] bg-[var(--color-surface-1)] px-4 z-10">
+    <div className="flex flex-col h-full w-full bg-canvas text-fg-editor text-xs overflow-hidden font-sans relative">
+      {/* Standard 36px Pane Header */}
+      <div className="pane-bar flex h-9 shrink-0 items-center justify-between gap-2 border-b border-border-subtle bg-canvas-subtle px-3 z-10">
         <div className="flex items-center gap-2">
-          <Server className="w-4 h-4 text-fg-muted" />
-          <span className="text-xs font-semibold text-[var(--color-editor-fg)]">
-            Remote Fleet
-          </span>
-          <span className="text-[10px] text-fg-muted font-mono">
+          <Server className="w-3.5 h-3.5 text-fg-muted" />
+          <span className="text-[11px] text-fg-muted font-mono">
             {hosts.length} node{hosts.length === 1 ? '' : 's'}
           </span>
-        </div>
-
-        <div className="flex items-center gap-2">
           {selectedHost?.status === 'online' ? (
-            <div className="flex items-center gap-1.5 px-2 py-0.5 rounded bg-surface-2 border border-border-subtle text-fg-editor text-[10px] font-mono">
+            <div className="flex items-center gap-1.5 px-1.5 py-0.5 rounded bg-surface-2 border border-border-subtle text-fg-editor text-[10px] font-mono">
               <span className="w-1.5 h-1.5 rounded-full bg-task-active" />
               <span>Online</span>
             </div>
           ) : canPing && canExec ? (
-            <div className="flex items-center gap-1.5 px-2 py-0.5 rounded bg-surface-2/60 border border-border-subtle text-fg-editor text-[10px] font-mono">
+            <div className="flex items-center gap-1.5 px-1.5 py-0.5 rounded bg-surface-2/60 border border-border-subtle text-fg-editor text-[10px] font-mono">
               <span className="w-1.5 h-1.5 rounded-full bg-fg-muted" />
-              <span title="Transport operations are available; ping a host to check reachability.">SSH available</span>
+              <span title="Transport operations are available; ping a host to check reachability.">SSH</span>
             </div>
           ) : (
             <div
-              className="flex items-center gap-1.5 px-2 py-0.5 rounded bg-surface-2/60 border border-border-subtle text-fg-muted text-[10px] font-mono"
+              className="flex items-center gap-1.5 px-1.5 py-0.5 rounded bg-surface-2/60 border border-border-subtle text-fg-muted text-[10px] font-mono"
               title={capabilityReason || 'OpenSSH transport not connected'}
             >
               <span className="w-1.5 h-1.5 rounded-full bg-task-blocked" />
               <span>Unavailable</span>
             </div>
           )}
-
-          <div className="flex items-center gap-0.5 bg-[var(--color-surface-2)] p-0.5 rounded-lg border border-[var(--color-border-default)]">
-            <button
-              onClick={() => setActiveTab('nodes')}
-              className={`flex items-center gap-1.5 px-2.5 py-1 rounded-md text-[11px] font-medium transition ${
-                activeTab === 'nodes'
-                  ? 'bg-surface-2 text-fg-editor shadow-xs font-semibold'
-                  : 'text-[var(--color-fg-muted)] hover:text-[var(--color-editor-fg)]'
-              }`}
-            >
-              <Server size={12} />
-              <span>Nodes</span>
-            </button>
-            <button
-              onClick={() => setActiveTab('automation')}
-              className={`flex items-center gap-1.5 px-2.5 py-1 rounded-md text-[11px] font-medium transition ${
-                activeTab === 'automation'
-                  ? 'bg-surface-2 text-fg-editor shadow-xs font-semibold'
-                  : 'text-[var(--color-fg-muted)] hover:text-[var(--color-editor-fg)]'
-              }`}
-            >
-              <Layers size={12} />
-              <span>Jobs</span>
-            </button>
-          </div>
         </div>
-      </header>
+
+        <div className="wb-segmented" role="group" aria-label="Fleet view">
+          <button type="button" aria-pressed={activeTab === 'nodes'} onClick={() => setActiveTab('nodes')} className="flex items-center gap-1">
+            <Server size={11} />
+            <span>Nodes</span>
+          </button>
+          <button type="button" aria-pressed={activeTab === 'automation'} onClick={() => setActiveTab('automation')} className="flex items-center gap-1">
+            <Layers size={11} />
+            <span>Jobs</span>
+          </button>
+        </div>
+      </div>
 
       {/* Main Tab Content */}
       {activeTab === 'nodes' ? (

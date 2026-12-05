@@ -62,6 +62,7 @@ export const TaskToolbar: React.FC<TaskToolbarProps> = ({
               { id: 'all', label: 'All Packs' },
               { id: 'code', label: 'Engineering' },
               { id: 'research', label: 'Research' },
+              { id: 'quant', label: 'Quant' },
               { id: 'copilot', label: 'Assistant' },
             ] as const
           ).map((pack) => (

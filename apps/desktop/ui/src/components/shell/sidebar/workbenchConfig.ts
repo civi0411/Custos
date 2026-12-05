@@ -1,4 +1,4 @@
-import { Bot, FlaskConical, FolderGit2, TrendingUp } from 'lucide-react';
+import { FlaskConical, FolderGit2, Sparkles, TrendingUp } from 'lucide-react';
 import type { ProjectGroupItem } from './types';
 
 export interface WorkbenchSidebarConfig {
@@ -15,19 +15,20 @@ export interface WorkbenchSidebarConfig {
 export function buildWorkbenchSidebarConfig(params: {
   activeWorkbench: string;
   researchPath: string | null;
+  researchCount?: number;
   tasks: any[];
   projectGroups: ProjectGroupItem[];
 }): WorkbenchSidebarConfig {
-  const { activeWorkbench, researchPath, tasks, projectGroups } = params;
+  const { activeWorkbench, researchPath, researchCount, tasks, projectGroups } = params;
 
   switch (activeWorkbench) {
     case 'research': {
-      const studiesCount = researchPath ? 1 : 0;
+      const studiesCount = researchCount ?? (researchPath ? 1 : 0);
       return {
-        title: 'Research Study',
+        title: 'Research',
         icon: FlaskConical,
-        iconColor: 'text-task-blocked',
-        searchPlaceholder: 'Search studies, findings, claims...',
+        iconColor: 'text-workbench-accent',
+        searchPlaceholder: 'Search studies, notebooks, claims…',
         allLabel: 'All Studies',
         allCount: studiesCount,
         activeLabel: 'Active',
@@ -36,30 +37,38 @@ export function buildWorkbenchSidebarConfig(params: {
     }
     case 'copilot':
       return {
-        title: 'Autonomous Tasks',
-        icon: Bot,
-        iconColor: 'text-task-active',
-        searchPlaceholder: 'Search tasks, operations...',
+        title: 'Copilot',
+        icon: Sparkles,
+        iconColor: 'text-workbench-accent',
+        searchPlaceholder: 'Search tasks, chats, drafts…',
         allLabel: 'All Tasks',
         allCount: tasks.length,
-        activeLabel: 'Action Needed',
+        activeLabel: 'Needs Attention',
         activeCount: tasks.filter(
           (t) =>
             String(t.status).toLowerCase() === 'blocked' ||
             t.metadata?.approval_required === 'true'
         ).length,
       };
-    case 'quant':
+    case 'quant': {
+      const quantTasks = tasks.filter(
+        (t) => t.pack === 'quant' || t.metadata?.pack === 'quant'
+      );
+      const liveQuant = quantTasks.filter((t) => {
+        const s = String(t.status).toLowerCase();
+        return s === 'running' || s === 'active';
+      }).length;
       return {
-        title: 'Quant Strategies',
+        title: 'Quant',
         icon: TrendingUp,
         iconColor: 'text-workbench-accent',
-        searchPlaceholder: 'Search alphas, backtests, risk audits...',
-        allLabel: 'All Strategies',
-        allCount: 0,
-        activeLabel: 'Live Alphas',
-        activeCount: 0,
+        searchPlaceholder: 'Search strategies, alphas, symbols…',
+        allLabel: 'All',
+        allCount: quantTasks.length,
+        activeLabel: 'Live',
+        activeCount: liveQuant,
       };
+    }
     case 'engineering':
     default: {
       const totalWorktrees = projectGroups.reduce(
@@ -76,13 +85,13 @@ export function buildWorkbenchSidebarConfig(params: {
         0
       );
       return {
-        title: 'Project Workspaces',
+        title: 'Coding',
         icon: FolderGit2,
-        iconColor: 'text-fg-muted',
-        searchPlaceholder: 'Search workspaces, branches...',
-        allLabel: 'All Worktrees',
+        iconColor: 'text-workbench-accent',
+        searchPlaceholder: 'Search projects, branches…',
+        allLabel: 'All',
         allCount: totalWorktrees,
-        activeLabel: 'Active Worktrees',
+        activeLabel: 'Active',
         activeCount: activeWorktrees,
       };
     }

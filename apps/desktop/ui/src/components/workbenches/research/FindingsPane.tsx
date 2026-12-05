@@ -20,6 +20,7 @@ import {
 import type { ReviewerRecord } from '@/types/domain';
 import type { ResearchClaim, ClaimGroundingLevel } from '@/types/research';
 import { daemonClient } from '@/api/daemon_client';
+import { useAppContext } from '@/context/AppContext';
 import type { OrcaTabId } from '@/components/workbenches/OrcaTabbedContainer';
 import { contextMenuService } from '@/components/common/context-menu/ContextMenuService';
 
@@ -45,8 +46,9 @@ export const FindingsPane: React.FC<FindingsPaneProps> = ({
   const [loading, setLoading] = useState<boolean>(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [showSecondaryMenu, setShowSecondaryMenu] = useState<boolean>(false);
+  const { isInspectorOpen } = useAppContext();
   const [validating, setValidating] = useState<boolean>(false);
-  const [isSidebarOpen, setIsSidebarOpen] = useState<boolean>(() => typeof window !== 'undefined' && window.innerWidth < 1440);
+  const [isSidebarOpen, setIsSidebarOpen] = useState<boolean>(() => !isInspectorOpen);
   const [copiedProof, setCopiedProof] = useState<boolean>(false);
 
   // New claim modal state
@@ -155,6 +157,7 @@ export const FindingsPane: React.FC<FindingsPaneProps> = ({
     a.href = url;
     a.download = 'research-findings.json';
     a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
     onShowToast?.('Exported claims to research-findings.json');
   };
 
@@ -182,38 +185,41 @@ export const FindingsPane: React.FC<FindingsPaneProps> = ({
           </article>)}
         </section>
       </div>, document.body)}
-      {/* ── Surface Header ── */}
-      <div className="wb-pane-toolbar flex h-9 shrink-0 items-center justify-between border-b border-[var(--color-border-muted)] px-3 bg-[var(--color-surface-1)]">
+      {/* ── Single 36px Pane Header (toggle + Add Claim always accessible) ── */}
+      <div className="pane-bar flex h-9 shrink-0 items-center justify-between gap-2 border-b border-border-subtle px-3 bg-canvas-subtle text-xs">
         <div className="flex items-center gap-2 min-w-0">
-          {!isSidebarOpen && (
-            <button
-              type="button"
-              onClick={() => setIsSidebarOpen(true)}
-              className="p-1 rounded-md text-[var(--color-fg-muted)] hover:text-[var(--color-editor-fg)] hover:bg-[var(--color-surface-2)] transition shrink-0"
-              title="Show claims list"
-            >
-              <PanelLeft size={14} />
-            </button>
-          )}
-          <ShieldCheck className="h-4 w-4 text-workbench-accent shrink-0" />
-          <span className="text-xs font-semibold text-[var(--color-editor-fg)] truncate">
-            Findings & Evidence
-          </span>
-          <span className="rounded bg-[var(--color-surface-2)] px-1.5 py-0.2 font-mono text-[9px] text-[var(--color-fg-subtle)] border border-[var(--color-border-muted)] shrink-0">
-            {claims.length} claims
-          </span>
+          <button
+            type="button"
+            onClick={() => setIsSidebarOpen((v) => !v)}
+            className="wb-icon-button shrink-0"
+            title={isSidebarOpen ? 'Hide claims list' : 'Show claims list'}
+            aria-label={isSidebarOpen ? 'Hide claims list' : 'Show claims list'}
+          >
+            {isSidebarOpen ? <PanelLeftClose size={14} /> : <PanelLeft size={14} />}
+          </button>
+          <ShieldCheck className="h-3.5 w-3.5 text-workbench-accent shrink-0" />
+          <span className="wb-meta shrink-0">{claims.length} claims</span>
         </div>
 
-        <div className="flex items-center gap-2 shrink-0">
+        <div className="flex items-center gap-1.5 shrink-0">
+          <button
+            type="button"
+            onClick={() => setIsNewClaimOpen(true)}
+            className="canvas-open-button"
+            title="Add new claim"
+          >
+            <Plus className="h-3 w-3" />
+            <span>New claim</span>
+          </button>
           <button
             type="button"
             onClick={handleValidateClaim}
             disabled={validating || !activeClaim}
             title="Inspect saved reviews for this claim"
-            className="flex items-center gap-1.5 rounded-lg border border-task-active/30 bg-task-active/10 px-2.5 py-1 text-xs font-medium text-task-active hover:bg-task-active/20 transition disabled:opacity-50"
+            className="flex items-center gap-1 rounded-md border border-task-active/30 bg-task-active/10 px-2.5 py-1 text-[11px] font-medium text-task-active hover:bg-task-active/20 transition disabled:opacity-50"
           >
             <CheckCircle2 className="h-3.5 w-3.5" />
-            <span>{validating ? 'Loading…' : 'Inspect reviews'}</span>
+            <span>{validating ? 'Loading…' : 'Reviews'}</span>
           </button>
 
           {/* Secondary Actions in ··· Menu */}
@@ -257,35 +263,11 @@ export const FindingsPane: React.FC<FindingsPaneProps> = ({
 
       {/* ── Main Content Area: Collapsible Sidebar + Detail Canvas ── */}
       <div className="wb-split flex flex-1 min-h-0">
-        {/* Left Column: Claims List */}
+        {/* Left Column: Claims List (redundant Evidence Matrix sub-header removed) */}
         {isSidebarOpen && (
-          <div className="wb-master w-72 md:w-80 shrink-0 border-r border-[var(--color-border-muted)] flex flex-col bg-[var(--color-surface-1)]">
-            <div className="h-9 px-3 border-b border-[var(--color-border-muted)] flex items-center justify-between shrink-0">
-              <span className="text-[11px] font-semibold text-[var(--color-fg-muted)] uppercase tracking-wider">
-                Evidence Matrix
-              </span>
-              <div className="flex items-center gap-1">
-                <button
-                  type="button"
-                  onClick={() => setIsNewClaimOpen(true)}
-                  className="p-1 rounded-md text-[var(--color-fg-muted)] hover:text-[var(--color-editor-fg)] hover:bg-[var(--color-surface-2)] transition"
-                  title="Add new claim"
-                >
-                  <Plus size={14} />
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setIsSidebarOpen(false)}
-                  className="p-1 rounded-md text-[var(--color-fg-muted)] hover:text-[var(--color-editor-fg)] hover:bg-[var(--color-surface-2)] transition"
-                  title="Collapse claims panel"
-                >
-                  <PanelLeftClose size={14} />
-                </button>
-              </div>
-            </div>
-
+          <div className="wb-master shrink-0 border-r border-border-subtle flex flex-col bg-canvas-subtle">
             {/* Search */}
-            <div className="p-2 border-b border-[var(--color-border-muted)]">
+            <div className="p-2 border-b border-border-subtle">
               <div className="relative group">
                 <Search className="w-3.5 h-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 text-[var(--color-fg-subtle)]" />
                 <input
@@ -471,7 +453,7 @@ export const FindingsPane: React.FC<FindingsPaneProps> = ({
                 </div>
 
                 {activeClaim.evidenceLinks.length === 0 ? (
-                  <div className="rounded-xl border border-dashed border-[var(--color-border-muted)] p-6 text-center text-xs text-[var(--color-fg-subtle)]">
+                  <div className="rounded-xl border border-border-subtle/80 bg-surface-1/60 p-6 text-center text-xs text-[var(--color-fg-subtle)]">
                     No citation anchors attached to this claim yet. Run synthesis or cite passages from the Literature pane to ground evidence.
                   </div>
                 ) : (
@@ -568,7 +550,7 @@ export const FindingsPane: React.FC<FindingsPaneProps> = ({
                 type="button"
                 onClick={handleCreateClaim}
                 disabled={!newStatement.trim()}
-                className="rounded-lg bg-accent px-4 py-1.5 text-xs font-medium text-fg-editor hover:bg-accent disabled:opacity-50 transition"
+                className="rounded-lg bg-accent px-4 py-1.5 text-xs font-medium text-on-accent hover:opacity-90 disabled:opacity-50 transition"
               >
                 Log Claim
               </button>

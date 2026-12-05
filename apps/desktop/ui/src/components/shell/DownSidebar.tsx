@@ -4,6 +4,12 @@ import { ExternalLink, PanelBottomClose, RefreshCw, X } from 'lucide-react';
 import { daemonClient } from '@/api/daemon_client';
 import type { RunWaterfallView, SupervisionLogEntry } from '@/types/workflow_telemetry';
 import { StructuredLogStream } from '@/components/workbenches/shared/run-inspector/StructuredLogStream';
+import {
+  DOWN_SIDEBAR_DEFAULT,
+  DOWN_SIDEBAR_MAX,
+  DOWN_SIDEBAR_MIN,
+  useResizableHeight,
+} from '@/hooks/useSpatialLayout';
 
 export interface RunLogsTarget {
   runId: string;
@@ -54,6 +60,13 @@ export const useDownSidebar = (): DownSidebarContextValue => {
 export const DownSidebar: React.FC = () => {
   const navigate = useNavigate();
   const { target, isOpen, close, updateStatus } = useDownSidebar();
+  const { height, startResize, resetHeight } = useResizableHeight(
+    'custos.down-sidebar-height',
+    DOWN_SIDEBAR_DEFAULT,
+    DOWN_SIDEBAR_MIN,
+    DOWN_SIDEBAR_MAX,
+  );
+  const sectionRef = useRef<HTMLElement>(null);
   const [logs, setLogs] = useState<SupervisionLogEntry[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
@@ -97,7 +110,20 @@ export const DownSidebar: React.FC = () => {
   if (!isOpen) return null;
 
   return (
-    <section aria-label="Down Sidebar: Run Logs" className="flex h-[min(220px,30vh)] min-h-40 shrink-0 flex-col border-t border-border-default bg-surface-0 text-fg-editor">
+    <section
+      ref={sectionRef}
+      style={{ height: `min(${height}px, 42vh)` }}
+      aria-label="Down Sidebar: Run Logs"
+      className="relative flex min-h-36 shrink-0 flex-col border-t border-border-default bg-surface-0 text-fg-editor"
+    >
+      <div
+        role="separator"
+        aria-orientation="horizontal"
+        aria-label="Resize Run Logs"
+        className="absolute inset-x-0 top-0 z-20 h-1 cursor-row-resize hover:bg-workbench-accent/70"
+        onDoubleClick={resetHeight}
+        onPointerDown={(e) => startResize(e, sectionRef.current)}
+      />
       <header className="flex h-9 shrink-0 items-center justify-between gap-3 border-b border-border-subtle px-3">
         <div className="flex min-w-0 items-center gap-2">
           <PanelBottomClose className="size-3.5 shrink-0 text-fg-muted" />

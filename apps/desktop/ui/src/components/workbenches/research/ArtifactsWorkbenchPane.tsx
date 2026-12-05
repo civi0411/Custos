@@ -36,6 +36,9 @@ export const ArtifactsWorkbenchPane: React.FC<ArtifactsWorkbenchPaneProps> = ({
 }) => {
   const [artifacts, setArtifacts] = useState<ArtifactSummary[]>([]);
   const [selectedPath, setSelectedPath] = useState<string | null>(initialPath || null);
+  useEffect(() => {
+    if (initialPath) setSelectedPath(initialPath);
+  }, [initialPath]);
   const [artifactDetail, setArtifactDetail] = useState<ArtifactDetailResponse | null>(null);
   const [lineageGraph, setLineageGraph] = useState<ArtifactLineageGraph | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
@@ -171,59 +174,39 @@ export const ArtifactsWorkbenchPane: React.FC<ArtifactsWorkbenchPaneProps> = ({
   }, [artifactDetail]);
 
   return (
-    <div className="flex h-full w-full flex-col bg-[var(--color-canvas)] text-[var(--color-editor-fg)]">
-      {/* Clean 44px (h-11) Top Bar */}
-      <div className="wb-pane-toolbar justify-between">
-        <div className="flex items-center gap-3">
-          <div className="flex items-center gap-2">
-            <FileCode className="h-4 w-4 text-fg-muted" />
-            <span className="text-xs font-semibold text-[var(--color-editor-fg)]">
-              Session Artifacts
-            </span>
-          </div>
-
-          <div className="h-3.5 w-px bg-[var(--color-border-muted)]" />
-
-          <span className="text-[11px] text-[var(--color-fg-subtle)]">
-            {artifacts.length} {artifacts.length === 1 ? 'file' : 'files'} tracked
+    <div className="flex h-full w-full flex-col bg-canvas text-fg-editor">
+      {/* Single 36px Standard Header */}
+      <div className="pane-bar flex h-9 shrink-0 items-center justify-between gap-2 border-b border-border-subtle bg-canvas-subtle px-3 text-xs">
+        <div className="flex items-center gap-2 min-w-0">
+          <FileCode className="h-3.5 w-3.5 text-fg-muted shrink-0" />
+          <span className="wb-meta">
+            {artifacts.length} {artifacts.length === 1 ? 'artifact' : 'artifacts'}
           </span>
         </div>
 
-        <div className="flex items-center gap-2">
-          {/* Segmented View Mode Toggle */}
-          {artifacts.length > 0 && <div className="flex rounded-lg border border-[var(--color-border-default)] bg-[var(--color-surface-2)] p-0.5">
-            <button
-              onClick={() => setActiveView('inspector')}
-              className={`flex items-center gap-1.5 rounded px-2.5 py-1 text-xs font-medium transition ${
-                activeView === 'inspector'
-                  ? 'bg-[var(--color-surface-1)] text-[var(--color-editor-fg)] shadow-sm'
-                  : 'text-[var(--color-fg-muted)] hover:text-[var(--color-editor-fg)]'
-              }`}
-            >
-              <FileText className="h-3.5 w-3.5" />
-              <span>Inspector</span>
-            </button>
-            <button
-              onClick={() => setActiveView('lineage')}
-              className={`flex items-center gap-1.5 rounded px-2.5 py-1 text-xs font-medium transition ${
-                activeView === 'lineage'
-                  ? 'bg-[var(--color-surface-1)] text-[var(--color-editor-fg)] shadow-sm'
-                  : 'text-[var(--color-fg-muted)] hover:text-[var(--color-editor-fg)]'
-              }`}
-            >
-              <GitBranch className="h-3.5 w-3.5" />
-              <span>Lineage</span>
-            </button>
-          </div>}
+        <div className="flex items-center gap-1.5 shrink-0">
+          {artifacts.length > 0 && (
+            <div className="wb-segmented" role="group" aria-label="Artifacts view">
+              <button type="button" aria-pressed={activeView === 'inspector'} onClick={() => setActiveView('inspector')} className="flex items-center gap-1">
+                <FileText className="h-3 w-3" />
+                <span>Inspector</span>
+              </button>
+              <button type="button" aria-pressed={activeView === 'lineage'} onClick={() => setActiveView('lineage')} className="flex items-center gap-1">
+                <GitBranch className="h-3 w-3" />
+                <span>Lineage</span>
+              </button>
+            </div>
+          )}
 
           <button
+            type="button"
             onClick={fetchArtifacts}
             disabled={isLoading}
-            className="flex items-center gap-1.5 rounded-lg border border-[var(--color-border-default)] bg-[var(--color-surface-2)] px-2.5 py-1 text-xs font-medium text-[var(--color-editor-fg)] hover:bg-[var(--color-surface-3)] transition disabled:opacity-50"
-            title="Refresh Artifacts"
+            className="wb-icon-button disabled:opacity-50"
+            title="Refresh artifacts"
+            aria-label="Refresh artifacts"
           >
             <RefreshCw className={`h-3.5 w-3.5 ${isLoading ? 'animate-spin' : ''}`} />
-            Refresh
           </button>
         </div>
       </div>

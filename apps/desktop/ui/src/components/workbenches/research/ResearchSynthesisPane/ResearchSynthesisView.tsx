@@ -37,6 +37,7 @@ export const ResearchSynthesisView: React.FC<ResearchSynthesisPaneProps> = ({
   const [workspaces, setWorkspaces] = useState<ExecutionWorkspace[]>([]);
   const [loading, setLoading] = useState<boolean>(true);
   const [loadError, setLoadError] = useState<string | null>(null);
+  const [studioStep, setStudioStep] = useState<'draft' | 'evidence' | 'gate'>('draft');
   const [saving, setSaving] = useState<boolean>(false);
   const [executing, setExecuting] = useState<boolean>(false);
   const [copiedId, setCopiedId] = useState<string | null>(null);
@@ -87,6 +88,12 @@ export const ResearchSynthesisView: React.FC<ResearchSynthesisPaneProps> = ({
 
       if (proposalsList.length === 0) {
         setIsComposing(true);
+      } else if (!initialClaimId) {
+        const first = proposalsList[0];
+        setSelectedProposalId((prev) => {
+          if (prev && proposalsList.some((p) => p.id === prev)) return prev;
+          return first.id;
+        });
       }
     } catch (err) {
       console.error('Failed to load synthesis workbench data:', err);
@@ -192,7 +199,7 @@ export const ResearchSynthesisView: React.FC<ResearchSynthesisPaneProps> = ({
     if (!enforceVerification) return [];
     const selectedClaimsList = claims.filter((c) => selectedClaimIds.includes(c.id));
     return selectedClaimsList.filter(
-      (c) => c.level === 'L0_UNGROUNDED' && !c.sealedProofUri
+      (c) => (c.level === 'L0_UNGROUNDED' || c.level === 'L1_CITED') && !c.sealedProofUri
     );
   }, [enforceVerification, claims, selectedClaimIds]);
 
@@ -273,43 +280,38 @@ export const ResearchSynthesisView: React.FC<ResearchSynthesisPaneProps> = ({
   };
 
   return (
-    <div className="flex flex-col h-full bg-[var(--color-surface-0)] text-[var(--color-editor-fg)] overflow-hidden font-sans select-none">
-      {/* Top Header Toolbar */}
-      <header className="wb-pane-toolbar justify-between">
-        <div className="flex items-center gap-3">
-          <div className="p-1.5 rounded-lg bg-[var(--color-surface-2)] border border-[var(--color-border-subtle)] text-[var(--workbench-accent)]">
-            <Layers size={16} />
-          </div>
-          <div>
-            <div className="flex items-center gap-2">
-              <h2 className="text-xs font-semibold tracking-wide text-[var(--color-editor-fg)]">
-                Research handoff
-              </h2>
-              <span className="px-2 py-0.2 rounded-full text-[9px] font-mono font-medium uppercase tracking-wider border border-border-subtle text-fg-muted bg-surface-2">
-                Review before implementation
-              </span>
-            </div>
-          </div>
+    <div className="flex flex-col h-full bg-canvas text-fg-editor overflow-hidden font-sans select-none">
+      {/* Top 36px Pane Header */}
+      <div className="pane-bar flex h-9 shrink-0 items-center justify-between gap-2 border-b border-border-subtle bg-canvas-subtle px-3 text-xs">
+        <div className="flex items-center gap-2 min-w-0">
+          <Layers size={14} className="text-workbench-accent shrink-0" />
+          <span className="font-medium text-fg-editor truncate">Handoff</span>
+          <span className="px-1.5 py-0.5 rounded text-[10px] font-mono border border-border-subtle text-fg-muted bg-surface-2 shrink-0">
+            {proposals.length} proposals
+          </span>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-1.5 shrink-0">
           <button
+            type="button"
             onClick={loadData}
             disabled={loading}
-            className="p-1.5 rounded border border-[var(--color-border-muted)] bg-[var(--color-surface-2)] text-[var(--color-fg-muted)] hover:text-[var(--color-editor-fg)] hover:bg-[var(--color-surface-3)] transition disabled:opacity-50"
+            className="wb-icon-button disabled:opacity-50"
             title="Refresh Proposals & Claims"
+            aria-label="Refresh Proposals & Claims"
           >
             <RefreshCw size={13} className={loading ? 'animate-spin' : ''} />
           </button>
           <button
+            type="button"
             onClick={handleStartNewProposal}
-            className="flex items-center gap-1.5 px-2.5 py-1 rounded bg-[var(--workbench-accent)] text-fg-editor hover:opacity-90 transition text-xs font-medium shadow-xs"
+            className="flex items-center gap-1 px-2.5 py-1 rounded bg-workbench-accent text-on-accent hover:opacity-90 transition text-[11px] font-medium"
           >
-            <Plus size={13} />
+            <Plus size={12} />
             <span>New Proposal</span>
           </button>
         </div>
-      </header>
+      </div>
 
       {loadError && (
         <div role="alert" className="border-b border-task-failed/30 px-4 py-2 text-xs text-task-failed">
@@ -356,7 +358,11 @@ export const ResearchSynthesisView: React.FC<ResearchSynthesisPaneProps> = ({
                 <p className="text-xs text-[var(--color-fg-muted)] mt-1">
                   {isComposing
                     ? 'Aggregate empirical claims and reproduction recipes into a verifiable engineering handoff package.'
-                    : `Proposal ID: ${activeProposal?.id} • Last updated ${new Date(activeProposal?.updated_at || Date.now()).toLocaleString()}`}
+                    : `Proposal ID: ${activeProposal?.id} • Last updated ${new Date(
+                        activeProposal?.updated_at
+                          ? (activeProposal.updated_at < 1e12 ? activeProposal.updated_at * 1000 : activeProposal.updated_at)
+                          : Date.now()
+                      ).toLocaleString()}`}
                 </p>
               </div>
 
@@ -391,48 +397,79 @@ export const ResearchSynthesisView: React.FC<ResearchSynthesisPaneProps> = ({
               </div>
             </div>
 
-            <SynthesisStudioForm
-              isComposing={isComposing}
-              activeProposalStatus={activeProposal?.status}
-              formTitle={formTitle}
-              formSummary={formSummary}
-              selectedWorkspaceId={selectedWorkspaceId}
-              targetBranch={targetBranch}
-              workspaces={workspaces}
-              onTitleChange={setFormTitle}
-              onSummaryChange={setFormSummary}
-              onWorkspaceChange={setSelectedWorkspaceId}
-              onBranchChange={setTargetBranch}
-            />
+            <div className="flex items-center gap-1 border-b border-[var(--color-border-muted)] pb-2" role="tablist" aria-label="Synthesis steps">
+              {([
+                ['draft', '1. Draft & Context'],
+                ['evidence', `2. Claims & Recipes (${selectedClaimIds.length + selectedRecipeIds.length})`],
+                ['gate', `3. Caveats & Handoff${verificationViolations.length > 0 ? ` (${verificationViolations.length})` : ''}`],
+              ] as const).map(([step, label]) => (
+                <button
+                  key={step}
+                  type="button"
+                  role="tab"
+                  aria-selected={studioStep === step}
+                  onClick={() => setStudioStep(step)}
+                  className={`rounded-md px-2.5 py-1 text-[11px] font-medium transition cursor-pointer ${
+                    studioStep === step
+                      ? 'bg-[var(--color-surface-2)] text-[var(--color-editor-fg)]'
+                      : 'text-[var(--color-fg-muted)] hover:bg-[var(--color-surface-1)]'
+                  }`}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
 
-            <ClaimsSelectorSection
-              claims={claims}
-              selectedClaimIds={selectedClaimIds}
-              claimSearch={claimSearch}
-              isComposing={isComposing}
-              activeProposalStatus={activeProposal?.status}
-              onClaimSearchChange={setClaimSearch}
-              onToggleClaim={toggleClaim}
-            />
+            {studioStep === 'draft' && (
+              <SynthesisStudioForm
+                isComposing={isComposing}
+                activeProposalStatus={activeProposal?.status}
+                formTitle={formTitle}
+                formSummary={formSummary}
+                selectedWorkspaceId={selectedWorkspaceId}
+                targetBranch={targetBranch}
+                workspaces={workspaces}
+                onTitleChange={setFormTitle}
+                onSummaryChange={setFormSummary}
+                onWorkspaceChange={setSelectedWorkspaceId}
+                onBranchChange={setTargetBranch}
+              />
+            )}
 
-            <RecipesSelectorSection
-              recipes={recipes}
-              selectedRecipeIds={selectedRecipeIds}
-              recipeSearch={recipeSearch}
-              isComposing={isComposing}
-              activeProposalStatus={activeProposal?.status}
-              onRecipeSearchChange={setRecipeSearch}
-              onToggleRecipe={toggleRecipe}
-            />
+            {studioStep === 'evidence' && (
+              <>
+                <ClaimsSelectorSection
+                  claims={claims}
+                  selectedClaimIds={selectedClaimIds}
+                  claimSearch={claimSearch}
+                  isComposing={isComposing}
+                  activeProposalStatus={activeProposal?.status}
+                  onClaimSearchChange={setClaimSearch}
+                  onToggleClaim={toggleClaim}
+                />
 
-            <CaveatsAndGateSection
-              computedLiveCaveats={computedLiveCaveats}
-              enforceVerification={enforceVerification}
-              verificationViolations={verificationViolations}
-              executing={executing}
-              onEnforceVerificationChange={setEnforceVerification}
-              onExecuteHandoff={handleExecuteHandoff}
-            />
+                <RecipesSelectorSection
+                  recipes={recipes}
+                  selectedRecipeIds={selectedRecipeIds}
+                  recipeSearch={recipeSearch}
+                  isComposing={isComposing}
+                  activeProposalStatus={activeProposal?.status}
+                  onRecipeSearchChange={setRecipeSearch}
+                  onToggleRecipe={toggleRecipe}
+                />
+              </>
+            )}
+
+            {studioStep === 'gate' && (
+              <CaveatsAndGateSection
+                computedLiveCaveats={computedLiveCaveats}
+                enforceVerification={enforceVerification}
+                verificationViolations={verificationViolations}
+                executing={executing}
+                onEnforceVerificationChange={setEnforceVerification}
+                onExecuteHandoff={handleExecuteHandoff}
+              />
+            )}
           </div>
         </main>
       </div>

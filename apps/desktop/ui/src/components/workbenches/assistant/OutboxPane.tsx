@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AlertTriangle, Check, Copy, RefreshCw, Search, Send, ShieldAlert, X } from 'lucide-react';
 import { daemonClient } from '@/api/daemon_client';
+import { useAppContext } from '@/context/AppContext';
+import { useMasterListVisibility } from '@/hooks/useSpatialLayout';
 import { SecuritySurface } from '@/components/common/SecuritySurface';
 import { WorkbenchPane, WorkbenchEmptyState, WorkbenchError } from '@/components/common/WorkbenchPane';
 import type { OutboxActionItem } from '@/types/domain';
@@ -116,6 +118,7 @@ function extractHumanText(rawJson?: string | null): string | null {
     }
 
     // Direct message / prompt / content
+    if (typeof data.content === 'string') return data.content;
     if (typeof data.message === 'string') return data.message;
     if (typeof data.prompt === 'string') return data.prompt;
     if (typeof data.instruction === 'string') return data.instruction;
@@ -137,6 +140,8 @@ function extractHumanText(rawJson?: string | null): string | null {
 }
 
 export function OutboxPane({ taskId, initialActionId, supportedOperations = [], onShowToast }: OutboxPaneProps) {
+  const { isInspectorOpen } = useAppContext();
+  const { showList, autoHidden, toggleList } = useMasterListVisibility(isInspectorOpen);
   const [items, setItems] = useState<OutboxActionItem[]>([]);
   const [requestedActionId, setRequestedActionId] = useState(initialActionId || '');
   const [selectedId, setSelectedId] = useState(initialActionId || '');
@@ -169,7 +174,13 @@ export function OutboxPane({ taskId, initialActionId, supportedOperations = [], 
     finally { if (current === epoch.current) setLoading(false); }
   }, [taskId]);
 
-  useEffect(() => { void refresh(); return () => { epoch.current++; }; }, [refresh]);
+  useEffect(() => {
+    void refresh();
+    const unsub = daemonClient.subscribeGlobalEvents((ev) => {
+      if (ev.type === 'outbox_updated') void refresh();
+    });
+    return () => { epoch.current++; unsub(); };
+  }, [refresh]);
 
   const active = items.find(item => item.id === selectedId);
   const requestedActionMissing = Boolean(requestedActionId && !loading && !error && !items.some((item) => item.id === requestedActionId));
@@ -194,7 +205,7 @@ export function OutboxPane({ taskId, initialActionId, supportedOperations = [], 
     if (!active || actionPending.current || !actions[kind]) return;
     actionPending.current = true; setActing(true);
     try {
-      if (kind === 'approve') { await daemonClient.approveOutbox(active.id); onShowToast?.('Approval recorded.'); }
+      if (kind === 'approve') { await daemonClient.approveOutbox(active.id, active.payload_digest); onShowToast?.('Approval recorded.'); }
       else if (kind === 'reject') { await daemonClient.rejectOutbox(active.id); onShowToast?.('Action rejected.'); }
       else { await daemonClient.dispatchOutbox(active.id); onShowToast?.('Dispatch requested. Check the recorded outcome.'); }
       await refresh();
@@ -212,12 +223,17 @@ export function OutboxPane({ taskId, initialActionId, supportedOperations = [], 
 
   return <WorkbenchPane toolbar={<>
     <span className="wb-meta">{items.length} recorded actions{taskId ? ' · selected Task' : ''}</span>
+    {autoHidden && (
+      <button type="button" onClick={toggleList} className="rounded border border-border-subtle bg-surface-2 px-1.5 py-0.5 text-[10px] text-fg-muted hover:text-fg-editor cursor-pointer">
+        {showList ? 'Hide List' : 'List'}
+      </button>
+    )}
     <span className="wb-toolbar-spacer" />
-    <button type="button" className="wb-icon-button" title="Refresh" aria-label="Refresh outbox" disabled={loading || acting} onClick={() => void refresh()}><RefreshCw size={14} /></button>
+    <button type="button" className="wb-icon-button" title="Refresh" aria-label="Refresh outbox" disabled={loading || acting} onClick={() => void refresh()}><RefreshCw size={14} className={loading ? 'animate-spin' : ''} /></button>
   </>}>
     <WorkbenchError message={error} onRetry={() => void refresh()} />
     <div className="wb-split flex flex-1 min-h-0">
-      <aside className="wb-master min-h-0 flex flex-col border-r border-border-subtle">
+      {showList && <aside className="wb-master min-h-0 flex flex-col border-r border-border-subtle">
         <label className="wb-search"><Search size={13} aria-hidden="true" /><input aria-label="Find an outbox action" placeholder="Find an action…" value={query} onChange={event => setQuery(event.target.value)} /></label>
         <nav aria-label="Outbox actions" className="flex-1 overflow-auto">
           {loading && !items.length ? <WorkbenchEmptyState title="Loading outbox…" busy /> : error && !items.length ? <WorkbenchEmptyState title="Outbox unavailable" description="The recorded actions could not be loaded. Retry to check the daemon." /> : !filtered.length ? <WorkbenchEmptyState title={query ? 'No matching actions' : 'No recorded actions'} /> : filtered.map(item => {
@@ -250,7 +266,7 @@ export function OutboxPane({ taskId, initialActionId, supportedOperations = [], 
                     <span className="truncate flex-1 text-left font-medium">{item.title || item.action_type}</span>
                   </div>
                   <small className="flex items-center gap-1.5 mt-0.5">
-                    <span className={`text-[9.5px] px-1 py-0.2 rounded font-mono ${statusInfo.className}`}>
+                    <span className={`text-[10px] px-1 py-0.5 rounded font-mono ${statusInfo.className}`}>
                       {statusInfo.label}
                     </span>
                     {item.created_at ? <span className="text-fg-subtle truncate">· {new Date(item.created_at).toLocaleTimeString()}</span> : null}
@@ -260,7 +276,7 @@ export function OutboxPane({ taskId, initialActionId, supportedOperations = [], 
             );
           })}
         </nav>
-      </aside>
+      </aside>}
       <main className="min-w-0 min-h-0 flex-1 overflow-auto">
         {requestedActionMissing ? <WorkbenchEmptyState title="Outbox action unavailable" description="This action is not present in the linked task’s Outbox. Refresh the Outbox or open an available action from the list." /> : active ? <article className="wb-document select-text">
           {(actions.approve || actions.reject || actions.dispatch) && (
@@ -318,7 +334,9 @@ export function OutboxPane({ taskId, initialActionId, supportedOperations = [], 
               {getStatusBadge(active.status).label}
             </span>
           </div>
-          <h1>{active.title || active.action_type}</h1>
+          {!(actions.approve || actions.reject || actions.dispatch) && (
+            <h1>{active.title || active.action_type}</h1>
+          )}
 
           {active.status === 'uncertain' && (
             <div className="flex items-start gap-2 p-3 my-3 rounded border border-task-blocked/30 bg-task-blocked/10 text-task-blocked text-xs">

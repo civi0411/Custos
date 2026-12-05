@@ -89,7 +89,7 @@ export const CloudProvidersUnifiedView: React.FC<CloudProvidersUnifiedPaneProps>
               <Key className={`size-3 ${subTab === 'api_keys' ? 'text-task-active' : 'text-[var(--color-fg-subtle)]'}`} />
               <span>Cloud API Keys</span>
               <span
-                className={`text-[10px] font-mono px-1.5 py-0.2 rounded-full ${
+                className={`text-[10px] font-mono px-1.5 py-0.5 rounded-full ${
                   subTab === 'api_keys'
                     ? 'bg-[var(--color-surface-3)] text-[var(--color-editor-fg)]'
                     : 'bg-[var(--color-surface-2)] text-[var(--color-fg-subtle)]'
@@ -111,7 +111,7 @@ export const CloudProvidersUnifiedView: React.FC<CloudProvidersUnifiedPaneProps>
               <ShieldCheck className={`size-3 ${subTab === 'oauth' ? 'text-task-done' : 'text-[var(--color-fg-subtle)]'}`} />
               <span>OAuth Sign-In</span>
               <span
-                className={`text-[10px] font-mono px-1.5 py-0.2 rounded-full ${
+                className={`text-[10px] font-mono px-1.5 py-0.5 rounded-full ${
                   subTab === 'oauth'
                     ? 'bg-[var(--color-surface-3)] text-[var(--color-editor-fg)]'
                     : 'bg-[var(--color-surface-2)] text-[var(--color-fg-subtle)]'

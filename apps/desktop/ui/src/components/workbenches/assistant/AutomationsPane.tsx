@@ -36,6 +36,7 @@ export const AutomationsPane: React.FC<AutomationsPaneProps> = ({ onShowToast })
   const [personas, setPersonas] = useState<Array<{ id: string; name: string }>>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [personasError, setPersonasError] = useState<string | null>(null);
   const [busyJobId, setBusyJobId] = useState<string | null>(null);
   const [showCreate, setShowCreate] = useState(false);
 
@@ -58,12 +59,18 @@ export const AutomationsPane: React.FC<AutomationsPaneProps> = ({ onShowToast })
   const refresh = useCallback(async () => {
     setLoading(true);
     try {
-      const [jobList, personaRes] = await Promise.all([
+      const [jobsResult, personasResult] = await Promise.allSettled([
         daemonClient.listHeadlessJobs(),
-        daemonClient.personas.listPersonas().catch(() => ({ personas: [] })),
+        daemonClient.personas.listPersonas(),
       ]);
-      setJobs(Array.isArray(jobList) ? jobList : []);
-      setPersonas(personaRes.personas ?? []);
+      if (jobsResult.status === 'rejected') throw jobsResult.reason;
+      setJobs(Array.isArray(jobsResult.value) ? jobsResult.value : []);
+      if (personasResult.status === 'fulfilled') {
+        setPersonas(personasResult.value.personas ?? []);
+        setPersonasError(null);
+      } else {
+        setPersonasError(String(personasResult.reason));
+      }
       setError(null);
     } catch (err) {
       setError(String(err));
@@ -217,11 +224,12 @@ export const AutomationsPane: React.FC<AutomationsPaneProps> = ({ onShowToast })
         </div>
       )}
 
-      {showCreate && (
-        <form
-          onSubmit={(e) => void handleCreate(e)}
-          className="m-4 rounded-xl border border-border-default bg-surface-1 p-4 space-y-3 text-xs"
-        >
+      <div className="flex-1 overflow-y-auto p-4 space-y-3">
+        {showCreate && (
+          <form
+            onSubmit={(e) => void handleCreate(e)}
+            className="max-w-3xl rounded-xl border border-border-default bg-surface-1 p-4 space-y-3 text-xs"
+          >
           <div className="grid grid-cols-2 gap-3">
             <label className="block">
               <span className="text-fg-muted">Automation Name</span>
@@ -247,6 +255,7 @@ export const AutomationsPane: React.FC<AutomationsPaneProps> = ({ onShowToast })
                   </option>
                 ))}
               </select>
+              {personasError && <span className="mt-1 block text-[10px] text-task-blocked" role="alert">Bot targets could not be loaded: {personasError}</span>}
             </label>
           </div>
 
@@ -319,16 +328,23 @@ export const AutomationsPane: React.FC<AutomationsPaneProps> = ({ onShowToast })
               {creating ? 'Scheduling…' : 'Save Automation'}
             </button>
           </div>
-        </form>
-      )}
+          </form>
+        )}
 
-      <div className="flex-1 overflow-y-auto p-4 space-y-2.5">
         {loading && jobs.length === 0 ? (
           <WorkbenchEmptyState title="Loading automations…" busy />
         ) : jobs.length === 0 ? (
           <WorkbenchEmptyState
             title="No automations scheduled"
             description="Create a cron schedule, webhook trigger, or on-demand routine backed by Custos TaskService."
+            action={
+              !showCreate ? (
+                <button type="button" onClick={() => setShowCreate(true)} className="canvas-open-button">
+                  <Plus size={12} />
+                  New Automation
+                </button>
+              ) : undefined
+            }
           />
         ) : (
           jobs.map((job) => {
@@ -337,6 +353,8 @@ export const AutomationsPane: React.FC<AutomationsPaneProps> = ({ onShowToast })
             const triggerLabel =
               job.trigger.type === 'cron'
                 ? `cron: ${job.trigger.schedule}`
+                : job.trigger.type === 'interval'
+                ? `every ${job.trigger.interval_secs}s`
                 : job.trigger.type === 'webhook'
                 ? `webhook: /v1/webhooks/${job.id}`
                 : job.trigger.type;
@@ -374,7 +392,7 @@ export const AutomationsPane: React.FC<AutomationsPaneProps> = ({ onShowToast })
                       onClick={() => void handleToggle(job)}
                       className="rounded border border-border-subtle px-2 py-1 text-[11px] text-fg-editor hover:bg-surface-2 disabled:opacity-40 cursor-pointer flex items-center gap-1"
                     >
-                      <Pause size={11} />
+                      {isPaused ? <Play size={11} /> : <Pause size={11} />}
                       {isPaused ? 'Resume' : 'Pause'}
                     </button>
                     <button

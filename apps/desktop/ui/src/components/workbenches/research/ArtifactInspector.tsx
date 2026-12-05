@@ -135,7 +135,7 @@ export const ArtifactInspector: React.FC<ArtifactInspectorProps> = ({
       {/* 48px Standard Pane Header */}
       <header className="wb-pane-toolbar justify-between z-10">
         <div className="flex items-center gap-3 min-w-0">
-          <FileCode2 className="w-4 h-4 workbench-accent shrink-0" />
+          <FileCode2 className="w-4 h-4 text-workbench-accent shrink-0" />
           <span className="truncate text-xs font-semibold text-[var(--color-editor-fg)]">
             {data.title || data.filename}
           </span>
@@ -213,7 +213,7 @@ export const ArtifactInspector: React.FC<ArtifactInspectorProps> = ({
                   const prompt = `Reproduce artifact \`${data.filename}\` (${currentVersion.label}).${envNote} Re-run its recorded generating code below in this workspace, then compare the newly generated output with current \`${data.filename}\` and report whether they match:\n\n\`\`\`${data.language || 'python'}\n${activeCode}\n\`\`\``;
                   onAskAgent(prompt);
                 }}
-                className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-medium bg-research hover:bg-research text-fg-editor transition shadow-xs cursor-pointer"
+                className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-medium bg-workbench-accent hover:opacity-90 text-on-accent transition shadow-xs cursor-pointer"
                 title="Draft reproduction prompt into chat composer (reviewed by user before execution)"
               >
                 <RotateCcw size={12} />
@@ -275,7 +275,7 @@ export const ArtifactInspector: React.FC<ArtifactInspectorProps> = ({
       </header>
 
       {/* 5 Tabs Navigation Bar */}
-      <nav className="flex items-center gap-1 border-b border-[var(--color-border-muted)] bg-[var(--color-surface-1)] px-5 pt-2 z-10">
+      <nav className="flex items-center gap-1 overflow-x-auto no-scrollbar border-b border-[var(--color-border-muted)] bg-[var(--color-surface-1)] px-5 pt-2 z-10">
         {TABS.map((tab) => {
           const isActive = activeTab === tab;
           let Icon = Code;
@@ -294,7 +294,7 @@ export const ArtifactInspector: React.FC<ArtifactInspectorProps> = ({
                   : 'border-transparent text-[var(--color-fg-muted)] hover:text-[var(--color-editor-fg)]'
               }`}
             >
-              <Icon size={13} className={isActive ? 'workbench-accent' : 'text-[var(--color-fg-subtle)] group-hover:text-[var(--color-editor-fg)]'} />
+              <Icon size={13} className={isActive ? 'text-workbench-accent' : 'text-[var(--color-fg-subtle)] group-hover:text-[var(--color-editor-fg)]'} />
               <span>{tab}</span>
               {tab === 'Review' && reviewStatus !== undefined && (
                 <span

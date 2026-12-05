@@ -67,11 +67,20 @@ export const XTerminalView = ({ sessionId, onSessionTerminated, className = '', 
     const theme = () => {
       const style = getComputedStyle(document.documentElement);
       const token = (name: string, fallback: string) => style.getPropertyValue(name).trim() || fallback;
+      const isDark = document.documentElement.getAttribute('data-theme') === 'dark';
       term.options.theme = {
-        background: token('--color-canvas', '#101113'),
-        foreground: token('--color-fg-default', '#e7e7e7'),
-        cursor: token('--color-fg-default', '#e7e7e7'),
-        selectionBackground: token('--color-surface-3', '#45464a'),
+        background: token('--color-canvas', isDark ? '#101113' : '#fafafa'),
+        foreground: token('--color-fg-default', isDark ? '#e7e7e7' : '#18181b'),
+        cursor: token('--color-fg-default', isDark ? '#e7e7e7' : '#18181b'),
+        selectionBackground: token('--color-surface-3', isDark ? '#45464a' : '#d4d4d8'),
+        black: isDark ? '#1e2026' : '#18181b',
+        red: isDark ? '#ff8178' : '#c62828',
+        green: isDark ? '#47d7a8' : '#087452',
+        yellow: isDark ? '#f0bd59' : '#9a6700',
+        blue: isDark ? '#82b5ff' : '#245fc4',
+        magenta: isDark ? '#b6a0ff' : '#6848a4',
+        cyan: isDark ? '#56d3c8' : '#0e7490',
+        white: isDark ? '#e7e7e7' : '#71717a',
       };
     };
     theme();

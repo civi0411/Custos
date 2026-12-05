@@ -26,6 +26,7 @@ export function renderResearchPane(ctx: DomainPaneContext): React.ReactNode | nu
     tab,
     tabType,
     session,
+    activeWorkspaceId,
     workspaces,
     frameTabResource,
     onShowToast,
@@ -33,6 +34,8 @@ export function renderResearchPane(ctx: DomainPaneContext): React.ReactNode | nu
     onOpenTab,
     onHandoffToCoding,
   } = ctx;
+  const effectiveWorkspaceId = tab.workspaceId || activeWorkspaceId;
+  const resolvedWorkspace = workspaces?.find((w) => w.id === effectiveWorkspaceId) || null;
 
   if (tabType === 'literature') {
     const initialSourceId =
@@ -62,7 +65,7 @@ export function renderResearchPane(ctx: DomainPaneContext): React.ReactNode | nu
   if (tabType === 'lab' || tabType === 'notebook') {
     return frameTabResource(
       <LabPane
-        workspace={workspaces?.find((w) => w.id === tab.workspaceId) || null}
+        workspace={resolvedWorkspace}
         sessionId={session?.id}
         initialView="notebook"
         onAskAgent={onAskAgent}
@@ -75,7 +78,7 @@ export function renderResearchPane(ctx: DomainPaneContext): React.ReactNode | nu
   if (tabType === 'runs') {
     return frameTabResource(
       <LabPane
-        workspace={workspaces?.find((w) => w.id === tab.workspaceId) || null}
+        workspace={resolvedWorkspace}
         sessionId={session?.id}
         initialView="runs"
         onAskAgent={onAskAgent}
@@ -88,7 +91,7 @@ export function renderResearchPane(ctx: DomainPaneContext): React.ReactNode | nu
   if (tabType === 'experiments' || tabType === 'training') {
     return frameTabResource(
       <LabPane
-        workspace={workspaces?.find((w) => w.id === tab.workspaceId) || null}
+        workspace={resolvedWorkspace}
         sessionId={session?.id}
         initialView="training"
         onAskAgent={onAskAgent}
@@ -105,7 +108,7 @@ export function renderResearchPane(ctx: DomainPaneContext): React.ReactNode | nu
   if (tabType === 'synthesis') {
     return frameTabResource(
       <ResearchSynthesisPane
-        initialWorkspaceId={tab.workspaceId}
+        initialWorkspaceId={effectiveWorkspaceId}
         initialClaimId={synthesisClaimFromUrl(tab.url)}
         onShowToast={onShowToast}
         onNavigateToTask={
@@ -120,7 +123,7 @@ export function renderResearchPane(ctx: DomainPaneContext): React.ReactNode | nu
   if (tabType === 'artifacts') {
     return frameTabResource(
       <ArtifactsWorkbenchPane
-        workspaceId={tab.workspaceId}
+        workspaceId={effectiveWorkspaceId}
         selectedArtifactPath={tab.artifactId}
         onShowToast={onShowToast}
         onAskAgent={onAskAgent}

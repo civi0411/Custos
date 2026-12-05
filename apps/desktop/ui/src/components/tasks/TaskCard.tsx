@@ -122,7 +122,7 @@ export const TaskCard: React.FC<TaskCardProps> = ({
           </span>
           <div className="ml-auto flex items-center gap-1">
             {criteria.some((c) => c.mandatory) && (
-              <span className="text-[9px] px-1 py-0.2 rounded bg-surface-3 text-fg-muted font-mono">
+              <span className="text-[9px] px-1 py-0.5 rounded bg-surface-3 text-fg-muted font-mono">
                 Mandatory
               </span>
             )}

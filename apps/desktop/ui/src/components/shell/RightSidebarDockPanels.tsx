@@ -2,8 +2,12 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { CodingDockPanel } from './right-sidebar/CodingDockPanel';
 import { ResearchDockPanel } from './right-sidebar/ResearchDockPanel';
 import { OperationalDockPanels } from './right-sidebar/OperationalDockPanels';
+import { BotScopeMemoryPanel } from './right-sidebar/BotScopeMemoryPanel';
 import { DockHeaderBar } from './right-sidebar/DockPrimitives';
 import { daemonClient } from '@/api/daemon_client';
+import { useGovernance } from '@/context/GovernanceContext';
+import type { RightSidebarTab } from '@/architecture/workbenchRegistry';
+import { INSPECTOR_LOADERS } from './right-sidebar/inspectorLoaders';
 import { contextMenuService } from '@/components/common/context-menu/ContextMenuService';
 import type { OrcaTabId } from '@/components/workbenches/OrcaTabbedContainer';
 import type {
@@ -47,6 +51,7 @@ export const RightSidebarDockPanels: React.FC<DockProps> = ({
   onSelectWorkspace,
   onOpenTab,
 }) => {
+  const gov = useGovernance();
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [filter, setFilter] = useState('');
@@ -93,7 +98,7 @@ export const RightSidebarDockPanels: React.FC<DockProps> = ({
   const [positions, setPositions] = useState<Array<{ symbol: string; direction: string; quantity: number; unrealized_pnl?: number }>>([]);
   const [orders, setOrders] = useState<Array<{ id: string; symbol: string; direction: string; quantity: number; status: string; permit_id?: string }>>([]);
   const refreshSequence = useRef(0);
-  const scopeKey = [tabId, activeWorkspace?.id ?? '', activeWorkspace?.active_branch ?? '', activeTask?.id ?? '', activeSession?.id ?? '', relativeDir].join('\u0000');
+  const scopeKey = [tabId, activeWorkspace?.id ?? '', activeWorkspace?.active_branch ?? '', activeTask?.id ?? '', activeSession?.id ?? '', relativeDir, inspectedTab?.url ?? ''].join('\u0000');
   const currentScopeKey = useRef(scopeKey);
   currentScopeKey.current = scopeKey;
   const [loadedScopeKey, setLoadedScopeKey] = useState<string | null>(null);
@@ -113,75 +118,22 @@ export const RightSidebarDockPanels: React.FC<DockProps> = ({
     setLoading(true);
     setError(null);
     try {
-      if (tabId === 'changes') {
-        if (!activeWorkspace?.id) { setDiffFiles([]); setDiffBranch(null); setDiffStats({ add: 0, del: 0 }); setLoadedScopeKey(requestScopeKey); return; }
-        const res = await daemonClient.getWorkspaceDiff(activeWorkspace.id);
-        if (!isCurrentRequest()) return;
-        setDiffFiles(res.files || []);
-        setDiffBranch(res.branch ?? activeWorkspace.active_branch ?? null);
-        setDiffStats({ add: res.total_additions ?? 0, del: res.total_deletions ?? 0 });
-      } else if (tabId === 'files') {
-        if (!activeWorkspace?.id) { setFileEntries([]); setFileTreeTruncated(false); setLoadedScopeKey(requestScopeKey); return; }
-        const res = await daemonClient.getWorkspaceFileTree(activeWorkspace.id, relativeDir || undefined, 1);
-        if (!isCurrentRequest()) return;
-        const sorted = [...(res.entries || [])].sort(
-          (a, b) => Number(Boolean(b.is_dir ?? b.isDir)) - Number(Boolean(a.is_dir ?? a.isDir)) || a.name.localeCompare(b.name)
-        );
-        setFileEntries(sorted);
-        setFileTreeTruncated(res.truncated);
-      } else if (tabId === 'checks') {
-        const res = await daemonClient.listReviews(activeTask?.id ? { target_id: activeTask.id } : undefined);
-        if (!isCurrentRequest()) return;
-        setReviews(res || []);
-      } else if (tabId === 'library') {
-        const res = await daemonClient.listResearchSources();
-        if (!isCurrentRequest()) return;
-        setSources(res || []);
-      } else if (tabId === 'claims') {
-        const res = await daemonClient.listResearchClaims();
-        if (!isCurrentRequest()) return;
-        setClaims(res || []);
-      } else if (tabId === 'inbox') {
-        const [outboxRes, hooksRes, proposalsRes, botsRes] = await Promise.allSettled([
-          daemonClient.listOutbox(activeTask?.id),
-          daemonClient.listPendingHooks(),
-          daemonClient.listMemoryProposals('pending', 30),
-          daemonClient.personas.listPersonaItems(undefined, 'needs_you', 30),
-        ]);
-        if (!isCurrentRequest()) return;
-        setOutbox(outboxRes.status === 'fulfilled' ? (outboxRes.value || []) : []);
-        setPendingHooks(hooksRes.status === 'fulfilled' ? (hooksRes.value || []) : []);
-        setMemoryProposals(proposalsRes.status === 'fulfilled' ? (proposalsRes.value.proposals || []) : []);
-        setBotItems(botsRes.status === 'fulfilled' ? (botsRes.value.items || []) : []);
-      } else if (tabId === 'vault') {
-        const [nRes, dRes, factsRes, grantsRes] = await Promise.allSettled([
-          daemonClient.listNotes(),
-          daemonClient.listDrafts(),
-          daemonClient.listMemoryFacts(30),
-          daemonClient.listAuthorityGrants(activeTask?.id),
-        ]);
-        if (!isCurrentRequest()) return;
-        setNotes(nRes.status === 'fulfilled' ? (nRes.value || []) : []);
-        setDrafts(dRes.status === 'fulfilled' ? (dRes.value || []) : []);
-        setMemoryFacts(factsRes.status === 'fulfilled' ? (factsRes.value.facts || []) : []);
-        setAuthorityGrants(grantsRes.status === 'fulfilled' ? (grantsRes.value.grants || []) : []);
-      } else if (tabId === 'live_risk') {
-        if (!activeTask?.id) { setOrders([]); setPositions([]); setLoadedScopeKey(requestScopeKey); return; }
-        const [oRes, pRes] = await Promise.all([
-          daemonClient.listQuantOrders({ task_id: activeTask.id }),
-          daemonClient.listQuantPositions({ task_id: activeTask.id }),
-        ]);
-        if (!isCurrentRequest()) return;
-        setOrders(oRes?.orders || []);
-        setPositions(pRes?.positions || []);
-      } else if (tabId === 'bot_activity') {
-        const query = inspectedTab?.url?.includes('?')
-          ? new URLSearchParams(inspectedTab.url.slice(inspectedTab.url.indexOf('?') + 1))
-          : null;
-        const personaId = query?.get('persona') || undefined;
-        const res = await daemonClient.personas.listPersonaItems(personaId, undefined, 50);
-        if (!isCurrentRequest()) return;
-        setBotItems((res?.items || []).filter((i: any) => i.bucket === 'needs_you' || i.bucket === 'up_next'));
+      const loader = INSPECTOR_LOADERS[tabId as RightSidebarTab];
+      if (loader) {
+        await loader({
+          activeWorkspace,
+          activeTask,
+          inspectedTab,
+          relativeDir,
+          gov,
+          isCurrentRequest,
+          setters: {
+            setDiffFiles, setDiffBranch, setDiffStats, setFileEntries, setFileTreeTruncated,
+            setReviews, setSources, setClaims, setOutbox, setNotes, setDrafts,
+            setPendingHooks, setMemoryProposals, setMemoryFacts, setAuthorityGrants,
+            setPositions, setOrders, setBotItems,
+          },
+        });
       }
       if (isCurrentRequest()) setLoadedScopeKey(requestScopeKey);
     } catch (err) {
@@ -189,7 +141,7 @@ export const RightSidebarDockPanels: React.FC<DockProps> = ({
     } finally {
       if (isCurrentRequest()) setLoading(false);
     }
-  }, [tabId, activeWorkspace?.id, activeWorkspace?.active_branch, relativeDir, activeTask?.id, activeSession?.id, scopeKey]);
+  }, [tabId, activeWorkspace?.id, activeWorkspace?.active_branch, relativeDir, activeTask?.id, activeSession?.id, inspectedTab?.url, scopeKey]);
 
   const clearScopeData = useCallback(() => {
     setDiffFiles([]);
@@ -220,6 +172,14 @@ export const RightSidebarDockPanels: React.FC<DockProps> = ({
     void refresh();
     return () => { refreshSequence.current += 1; };
   }, [clearScopeData, refresh]);
+
+  useEffect(() => {
+    if (tabId !== 'inbox') return;
+    setOutbox(activeTask?.id ? gov.outboxActions.filter((o) => o.task_id === activeTask.id) : gov.outboxActions);
+    setPendingHooks(gov.pendingHooks);
+    setMemoryProposals(gov.memoryProposals);
+    setBotItems(gov.botEscalations);
+  }, [tabId, activeTask?.id, gov.outboxActions, gov.pendingHooks, gov.memoryProposals, gov.botEscalations]);
 
   useEffect(() => {
     setCommitMsg('');
@@ -264,7 +224,10 @@ export const RightSidebarDockPanels: React.FC<DockProps> = ({
       }
     }
   }, [refresh, scopeKey]);
-  const approveOutbox = useCallback((id: string) => { void runDockAction(() => daemonClient.approveOutbox(id)); }, [runDockAction]);
+  const approveOutbox = useCallback((id: string) => {
+    const item = outbox.find((entry) => entry.id === id) ?? gov.outboxActions.find((entry) => entry.id === id);
+    void runDockAction(() => daemonClient.approveOutbox(id, item?.payload_digest ?? item?.payloadDigest));
+  }, [gov.outboxActions, outbox, runDockAction]);
   const rejectOutbox = useCallback((id: string) => { void runDockAction(() => daemonClient.rejectOutbox(id)); }, [runDockAction]);
   const dispatchOutbox = useCallback((id: string) => { void runDockAction(() => daemonClient.dispatchOutbox(id)); }, [runDockAction]);
   const approveQuantOrder = useCallback((orderId: string, permitId: string) => {
@@ -393,10 +356,23 @@ export const RightSidebarDockPanels: React.FC<DockProps> = ({
     />;
   }
 
+  if (tabId === 'bot_scope') {
+    const dataIsCurrent = loadedScopeKey === scopeKey;
+    return (
+      <BotScopeMemoryPanel
+        inspectedTabUrl={inspectedTab?.url}
+        botItems={dataIsCurrent ? botItems : []}
+        loading={loading}
+        onRefresh={() => { void refresh(); }}
+      />
+    );
+  }
+
   if (tabId === 'inbox' || tabId === 'vault' || tabId === 'live_risk' || tabId === 'bot_activity') {
     const dataIsCurrent = loadedScopeKey === scopeKey;
     return <OperationalDockPanels
       tabId={tabId}
+      inspectedTabUrl={inspectedTab?.url}
       activeTask={activeTask}
       activeWorkspace={activeWorkspace}
       activeSession={activeSession}

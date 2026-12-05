@@ -413,17 +413,18 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   {[
                     { action: 'Coding workbench', key: formatKeyCombo({ alt: true, key: '1' }) },
                     { action: 'Research workbench', key: formatKeyCombo({ alt: true, key: '2' }) },
-                    { action: 'Connections & Tools', key: formatKeyCombo({ ctrlOrCmd: true, key: '3' }) },
-                    { action: 'Copilot workbench', key: formatKeyCombo({ alt: true, key: '3' }) },
+                    { action: 'Copilot workspace', key: formatKeyCombo({ alt: true, key: '3' }) },
+                    { action: 'Quant workbench', key: formatKeyCombo({ alt: true, key: '4' }) },
                     { action: 'Open Preferences & Settings', key: formatKeyCombo({ ctrlOrCmd: true, key: ',' }) },
                     { action: 'Quick Jump Command Palette', key: formatKeyCombo({ ctrlOrCmd: true, key: 'K' }) },
                     { action: 'Create New Task / Session', key: formatKeyCombo({ ctrlOrCmd: true, key: 'N' }) },
-                    { action: 'Toggle Sessions sidebar', key: formatKeyCombo({ ctrlOrCmd: true, key: 'B' }) },
-                    { action: 'Toggle Resource Canvas', key: formatKeyCombo({ ctrlOrCmd: true, shift: true, key: 'B' }) },
-                    { action: 'Maximize Resource Canvas', key: formatKeyCombo({ ctrlOrCmd: true, shift: true, key: 'F' }) },
-                    { action: 'Zoom Interface In', key: formatKeyCombo({ ctrlOrCmd: true, key: '+' }) },
-                    { action: 'Zoom Interface Out', key: formatKeyCombo({ ctrlOrCmd: true, key: '-' }) },
-                    { action: 'Reset Interface Zoom (100%)', key: formatKeyCombo({ ctrlOrCmd: true, key: '0' }) },
+                    { action: 'Toggle Left Sidebar', key: formatKeyCombo({ ctrlOrCmd: true, key: 'B' }) },
+                    { action: 'Toggle Right Dock', key: formatKeyCombo({ alt: true, key: 'I' }) },
+                    { action: 'Toggle Run Logs Drawer', key: formatKeyCombo({ ctrlOrCmd: true, key: 'J' }) },
+                    { action: 'New Resource Tab', key: formatKeyCombo({ ctrlOrCmd: true, key: 'T' }) },
+                    { action: 'Close Active Tab', key: formatKeyCombo({ ctrlOrCmd: true, key: 'W' }) },
+                    { action: 'Split Pane Right', key: formatKeyCombo({ ctrlOrCmd: true, key: '\\' }) },
+                    { action: 'Zoom Interface In / Out / Reset', key: `${formatKeyCombo({ ctrlOrCmd: true, key: '+' })} / - / 0` },
                   ].map((s) => (
                     <div key={s.action} className="flex items-center justify-between px-4 py-2.5 hover:bg-[var(--color-surface-2)] transition">
                       <span className="text-xs text-[var(--color-editor-fg)]">{s.action}</span>
@@ -475,7 +476,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                           <div key={key.id} className="flex items-center justify-between rounded-lg border border-[var(--color-border-muted)] bg-[var(--color-canvas)] p-3">
                             <div>
                               <div className="text-xs font-medium text-[var(--color-editor-fg)]">{key.name}</div>
-                              <div className="font-mono text-[10px] text-[var(--color-fg-subtle)]">{key.token}</div>
+                              <div className="font-mono text-[10px] text-[var(--color-fg-subtle)] select-text">{key.token}</div>
                             </div>
                             <button
                               type="button"

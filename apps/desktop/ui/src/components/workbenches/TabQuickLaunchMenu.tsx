@@ -130,7 +130,7 @@ export const TabQuickLaunchMenu: React.FC<TabQuickLaunchMenuProps> = ({
       const sec2 = sec2Ids
         .map((id) => pickerResources.find((r) => r.id === id))
         .filter(matchesSearch);
-      const included = new Set([...sec1Ids, ...sec2Ids]);
+      const included = new Set([...sec1Ids, ...sec2Ids, 'bots']);
       const sec3 = pickerResources.filter((resource) => !included.has(resource.id)).filter(matchesSearch);
 
       return {
@@ -145,7 +145,7 @@ export const TabQuickLaunchMenu: React.FC<TabQuickLaunchMenuProps> = ({
 
     if (mode === 'copilot') {
       const sec1Ids: OrcaTabId[] = ['conversation', 'tasks', 'drafts', 'outbox'];
-      const sec2Ids: OrcaTabId[] = ['automations', 'connections', 'notes', 'bots'];
+      const sec2Ids: OrcaTabId[] = ['automations', 'connections', 'notes'];
 
       const sec1 = sec1Ids
         .map((id) => pickerResources.find((r) => r.id === id))
@@ -154,7 +154,7 @@ export const TabQuickLaunchMenu: React.FC<TabQuickLaunchMenuProps> = ({
       const sec2 = sec2Ids
         .map((id) => pickerResources.find((r) => r.id === id))
         .filter(matchesSearch);
-      const included = new Set([...sec1Ids, ...sec2Ids]);
+      const included = new Set([...sec1Ids, ...sec2Ids, 'bots']);
       const sec3 = pickerResources.filter((resource) => !included.has(resource.id)).filter(matchesSearch);
 
       return {
@@ -178,7 +178,7 @@ export const TabQuickLaunchMenu: React.FC<TabQuickLaunchMenuProps> = ({
       const sec2 = sec2Ids
         .map((id) => pickerResources.find((r) => r.id === id))
         .filter(matchesSearch);
-      const included = new Set([...sec1Ids, ...sec2Ids]);
+      const included = new Set([...sec1Ids, ...sec2Ids, 'bots']);
       const sec3 = pickerResources.filter((resource) => !included.has(resource.id)).filter(matchesSearch);
 
       return {
@@ -192,11 +192,11 @@ export const TabQuickLaunchMenu: React.FC<TabQuickLaunchMenuProps> = ({
     }
 
     // Default: Engineering
-    const engIds: OrcaTabId[] = ['conversation', 'terminal', 'files', 'activity', 'agents', 'bots', 'browser', 'emulator', 'worktrees'];
+    const engIds: OrcaTabId[] = ['conversation', 'terminal', 'files', 'activity', 'agents', 'browser', 'emulator', 'worktrees'];
     const engResources = engIds
       .map((id) => pickerResources.find((r) => r.id === id))
       .filter(matchesSearch);
-    const included = new Set(engIds);
+    const included = new Set([...engIds, 'bots']);
     const remainingResources = pickerResources.filter((resource) => !included.has(resource.id)).filter(matchesSearch);
 
     return {
@@ -219,7 +219,7 @@ export const TabQuickLaunchMenu: React.FC<TabQuickLaunchMenuProps> = ({
   const searchPlaceholder = useMemo(() => {
     if (mode === 'quant') return 'Search alpha, tearsheet, risk audit, execution…';
     if (mode === 'research') return 'Search lab, sources, findings, methods…';
-    if (mode === 'copilot') return 'Search tasks, drafts, calendar, outbox…';
+    if (mode === 'copilot') return 'Search tasks, drafts, automations, outbox…';
     return 'Search agents, files, terminal, browser, emulator…';
   }, [mode]);
 
@@ -262,13 +262,14 @@ export const TabQuickLaunchMenu: React.FC<TabQuickLaunchMenuProps> = ({
     >
       <div
         role="dialog"
+        aria-modal="true"
         aria-label={menuTitle}
         style={anchor ? {
           position: 'fixed',
-          top: `${anchor.top}px`,
+          top: `${Math.max(12, Math.min(anchor.top, window.innerHeight - 360))}px`,
           left: `${Math.max(12, Math.min(anchor.left, window.innerWidth - 308))}px`,
         } : undefined}
-        className={`w-[296px] max-h-[75vh] flex flex-col rounded-xl border border-border-subtle bg-surface-1/95 backdrop-blur-xl shadow-2xl overflow-hidden animate-in fade-in zoom-in-95 duration-100 ${!anchor ? 'fixed right-4 top-12' : ''}`}
+        className={`w-[296px] max-h-[75vh] flex flex-col rounded-xl border border-border-subtle bg-surface-1/95 backdrop-blur-xl shadow-2xl overflow-hidden duration-100 ${!anchor ? 'fixed right-4 top-12' : ''}`}
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header & Search */}

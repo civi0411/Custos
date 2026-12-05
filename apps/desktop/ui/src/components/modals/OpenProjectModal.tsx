@@ -177,7 +177,7 @@ export const OpenProjectModal: React.FC<OpenProjectModalProps> = ({
       onKeyDown={(e) => { if (e.key === 'Escape') onClose(); }}
       className="fixed inset-0 bg-overlay-backdrop backdrop-blur-sm z-[80] flex items-center justify-center p-3 select-none"
     >
-      <div className="w-full max-w-lg bg-surface-1 border border-border-default rounded-2xl shadow-2xl flex flex-col overflow-hidden max-h-[90vh] animate-in fade-in zoom-in-95 duration-150">
+      <div className="w-full max-w-lg bg-surface-1 border border-border-default rounded-2xl shadow-2xl flex flex-col overflow-hidden max-h-[90vh] duration-150">
         {/* Header */}
         <div className="h-12 border-b border-border-muted px-5 flex items-center justify-between shrink-0 bg-surface-1">
           <div className="flex items-center gap-2">
@@ -260,7 +260,7 @@ export const OpenProjectModal: React.FC<OpenProjectModalProps> = ({
 
             {/* Detection Card */}
             {detection && (
-              <div className="rounded-xl border border-border-default bg-surface-0 p-3.5 space-y-2.5 animate-in fade-in duration-100">
+              <div className="rounded-xl border border-border-default bg-surface-0 p-3.5 space-y-2.5 duration-100">
                 <div className="flex items-center justify-between">
                   <div className="flex items-center gap-2">
                     {detection.is_git ? (

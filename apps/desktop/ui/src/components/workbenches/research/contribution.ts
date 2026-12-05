@@ -6,7 +6,7 @@ export const researchContribution: WorkbenchContribution = {
   canonicalId: 'research',
   label: 'Research',
   icon: FlaskConical,
-  shortcut: '⌥2',
+  shortcut: '⌥3',
   builtin: false,
   color: 'var(--wb-research)',
   description: 'Literature synthesis, reproducible experiments, notebooks, and citation verification.',

@@ -1,9 +1,9 @@
-import React from 'react';
+import React, { useEffect } from 'react';
 import { Outlet } from 'react-router-dom';
 import { useAppContext } from '@/context/AppContext';
 import { Toast, ActivityRail, AppTopBar, AppStatusBar } from '@/components/shell';
 import { ContextMenuHost } from '@/components/common/context-menu/ContextMenuHost';
-import { DownSidebar, DownSidebarProvider } from '@/components/shell/DownSidebar';
+import { DownSidebar, DownSidebarProvider, useDownSidebar } from '@/components/shell/DownSidebar';
 import {
   SettingsModal,
   NewSessionModal,
@@ -14,6 +14,34 @@ import {
   GitHubAuthModal,
   WorkbenchLibraryModal,
 } from '@/components/modals';
+
+/** Global OS-level shortcuts active across all 3 spatial rooms (/studio, /bots, /dashboard). */
+const GlobalShellShortcuts: React.FC = () => {
+  const { setIsInspectorOpen } = useAppContext();
+  const { toggle: toggleDownSidebar } = useDownSidebar();
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (document.querySelector('[aria-modal="true"]')) return;
+      if ((e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'j') {
+        e.preventDefault();
+        toggleDownSidebar();
+      } else if (e.altKey && !e.metaKey && !e.ctrlKey && (e.code === 'KeyI' || e.key.toLowerCase() === 'i')) {
+        const target = e.target as HTMLElement | null;
+        const isEditable = Boolean(
+          target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.tagName === 'SELECT' || target.isContentEditable || target.closest('.xterm'))
+        );
+        if (isEditable) return;
+        e.preventDefault();
+        setIsInspectorOpen((prev) => !prev);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [setIsInspectorOpen, toggleDownSidebar]);
+
+  return null;
+};
 
 /**
  * RootLayout
@@ -49,6 +77,7 @@ export const RootLayout: React.FC = () => {
 
   return (
     <DownSidebarProvider>
+      <GlobalShellShortcuts />
       <div className={`bg-surface-0 text-editor-fg font-sans antialiased app-viewport overflow-hidden flex flex-col h-screen w-screen ${isResizingColumn ? 'select-none cursor-col-resize' : 'select-none'}`}>
       {/* ── 1. Sovereign Fixed Top Bar Across Top ── */}
       <AppTopBar />

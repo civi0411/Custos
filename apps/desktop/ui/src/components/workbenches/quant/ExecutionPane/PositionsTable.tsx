@@ -12,7 +12,7 @@ export const PositionsTable: React.FC<PositionsTableProps> = ({
   onClosePosition,
 }) => {
   return (
-    <div className="rounded-lg border border-[var(--color-border-subtle)] bg-[var(--color-surface-1)] overflow-x-auto">
+    <div className="rounded-lg border border-[var(--color-border-subtle)] bg-[var(--color-surface-1)] overflow-hidden">
       <div className="px-4 py-2.5 border-b border-[var(--color-border-subtle)] flex items-center justify-between">
         <span className="text-xs font-semibold uppercase tracking-wider text-[var(--color-fg-muted)]">
           Active Positions Ledger ({positions.length})
@@ -27,6 +27,7 @@ export const PositionsTable: React.FC<PositionsTableProps> = ({
         })()}
       </div>
       {positions.length > 0 ? (
+        <div className="overflow-x-auto">
         <table className="w-full text-left text-xs">
           <thead className="border-b border-[var(--color-border-subtle)] text-[var(--color-fg-muted)]">
             <tr>
@@ -97,6 +98,7 @@ export const PositionsTable: React.FC<PositionsTableProps> = ({
             ))}
           </tbody>
         </table>
+        </div>
       ) : (
         <div className="p-4 text-center text-xs text-[var(--color-fg-muted)]">
           No open positions active.

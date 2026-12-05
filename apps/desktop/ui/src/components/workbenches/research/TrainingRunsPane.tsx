@@ -76,22 +76,25 @@ export function TrainingRunsPane({ sessionId }: { sessionId?: string }) {
         event.preventDefault(); searchRef.current?.focus();
       }
     }}>
-    <header className="wb-pane-toolbar justify-between gap-3">
-      <div><h2 className="text-sm font-medium">Training</h2><p className="text-xs text-fg-muted mt-1">Recorded attempts · refresh reads metadata, not GPU state</p></div>
-      <button type="button" className="workbench-tool" disabled={isLoading || !sessionId} onClick={() => setRevision(value => value + 1)} aria-label="Refresh training metadata"><RefreshCw size={14} aria-hidden="true" /> Refresh</button>
-    </header>
-    {!sessionId ? <p className="p-4 text-sm text-fg-muted">Open a Research conversation to inspect its training attempts.</p>
-      : isLoading ? <p role="status" className="p-4 text-sm text-fg-muted">Loading recorded attempts…</p>
-      : error ? <div role="alert" className="p-4 text-sm"><p>Unable to read training records: {error}</p><button type="button" className="workbench-tool mt-3" onClick={() => setRevision(value => value + 1)}>Retry</button></div>
-      : !attempts.length ? <div className="p-4 text-sm text-fg-muted space-y-3"><p>No training attempts recorded in this conversation.</p><p>This inspector reads saved execution records. Cloud launch, Unsloth runner and automatic GPU handoff are not connected yet. Ordinary notebook commands remain in Runs.</p></div>
-      : <>
-        <label className="m-3 flex items-center gap-2 border border-border-default rounded-md px-2 py-1.5 text-fg-muted">
-          <Search size={14} aria-hidden="true" /><span className="sr-only">Search training attempts</span>
-          <input ref={searchRef} className="w-full bg-transparent text-sm text-editor-fg" placeholder="Search attempts (/)" value={search} onChange={event => setSearch(event.target.value)} onKeyDown={event => { if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); setSearch(''); } }} />
-        </label>
-        {!filtered.length ? <p role="status" className="px-4 text-sm text-fg-muted">No matching attempts. Clear the search with Escape.</p> :
-          <div className="flex-1 min-h-0 overflow-auto px-3 pb-4 space-y-3">
-            <div aria-label="Recorded training attempts" className="flex flex-col gap-1" onKeyDown={event => {
+    <div className="pane-bar flex h-9 shrink-0 items-center justify-between gap-2 border-b border-border-subtle bg-canvas-subtle px-3 text-xs">
+      <div className="flex items-center gap-2 min-w-0">
+        <span className="font-medium text-fg-editor shrink-0">{attempts.length} attempts</span>
+        <span className="text-[11px] text-fg-muted truncate">· metadata only</span>
+      </div>
+      <button type="button" className="wb-icon-button" disabled={isLoading || !sessionId} onClick={() => setRevision(value => value + 1)} aria-label="Refresh training metadata" title="Refresh training metadata"><RefreshCw size={13} className={isLoading ? 'animate-spin' : ''} aria-hidden="true" /></button>
+    </div>
+    {!sessionId ? <p className="p-4 text-xs text-fg-muted">Open a Research conversation to inspect its training attempts.</p>
+      : isLoading ? <p role="status" className="p-4 text-xs text-fg-muted">Loading recorded attempts…</p>
+      : error ? <div role="alert" className="wb-error"><span className="flex-1">Unable to read training records: {error}</span><button type="button" className="canvas-open-button" onClick={() => setRevision(value => value + 1)}>Retry</button></div>
+      : !attempts.length ? <div className="p-6 text-xs text-fg-muted space-y-2 max-w-md mx-auto my-auto text-center"><p className="text-sm font-medium text-fg-editor">No training attempts recorded</p><p>This inspector reads saved execution records. Cloud launch, Unsloth runner and automatic GPU handoff are not connected yet. Ordinary notebook commands remain in Runs.</p></div>
+      : <div className="wb-split flex flex-1 min-h-0">
+        <aside className="wb-master flex flex-col min-h-0 border-r border-border-subtle">
+          <label className="wb-search">
+            <Search size={13} aria-hidden="true" /><span className="sr-only">Search training attempts</span>
+            <input ref={searchRef} placeholder="Search attempts (/)" value={search} onChange={event => setSearch(event.target.value)} onKeyDown={event => { if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); setSearch(''); } }} />
+          </label>
+          {!filtered.length ? <p role="status" className="p-3 text-xs text-fg-muted">No matching attempts. Clear with Escape.</p> : (
+            <div aria-label="Recorded training attempts" className="flex-1 overflow-auto p-2 flex flex-col gap-1" onKeyDown={event => {
               if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey || !['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) return;
               const buttons = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>('button'));
               const index = buttons.indexOf(event.target as HTMLButtonElement);
@@ -100,7 +103,7 @@ export function TrainingRunsPane({ sessionId }: { sessionId?: string }) {
               const next = event.key === 'Home' ? 0 : event.key === 'End' ? buttons.length - 1 : (index + (event.key === 'ArrowDown' ? 1 : -1) + buttons.length) % buttons.length;
               buttons[next]?.focus();
             }}>
-              {filtered.map(record => <button key={record.id} type="button" aria-pressed={selected?.id === record.id} className={`text-left rounded-md border px-3 py-2 ${selected?.id === record.id ? 'border-border-default bg-surface-hover' : 'border-transparent hover:bg-surface-hover'}`} onClick={() => setSelectedId(record.id)} onContextMenu={event => {
+              {filtered.map(record => <button key={record.id} type="button" aria-pressed={selected?.id === record.id} className={`text-left rounded-md border px-2.5 py-2 ${selected?.id === record.id ? 'border-border-default bg-surface-2' : 'border-transparent hover:bg-surface-2/60'}`} onClick={() => setSelectedId(record.id)} onContextMenu={event => {
                 event.preventDefault(); event.stopPropagation();
                 contextMenuService.open(event.clientX, event.clientY, [
                   { id: 'inspect-training-attempt', label: 'Inspect Attempt', execute: () => setSelectedId(record.id) },
@@ -120,30 +123,33 @@ export function TrainingRunsPane({ sessionId }: { sessionId?: string }) {
                   } },
                 ], record, event.currentTarget);
               }}>
-                <span className="block text-sm font-medium">{record.recipeName}</span>
-                <span className="block text-xs text-fg-muted break-all">{record.id} · {readable(record.backend ?? 'unknown backend')} · {record.status}</span>
+                <span className="block text-xs font-medium text-fg-editor truncate">{record.recipeName}</span>
+                <span className="block text-[11px] text-fg-muted break-all">{record.id} · {readable(record.backend ?? 'unknown backend')} · {record.status}</span>
               </button>)}
             </div>
-            {selected && <article aria-label="Selected training attempt" className="border-t border-border-default pt-3 space-y-4 text-sm">
-              <dl className="grid grid-cols-2 gap-x-4 gap-y-2">
-                <dt className="text-fg-muted">Observed step</dt><dd>{step(selected.latestObservedStep)}</dd>
-                <dt className="text-fg-muted">Local checkpoint</dt><dd>{step(selected.latestLocalCheckpointStep)}</dd>
-                <dt className="text-fg-muted">Protected step (recorded)</dt><dd>{step(selected.latestProtectedCheckpointStep)}</dd>
-              </dl>
-              <p className="text-xs text-fg-muted">Observed progress can exceed recoverable progress. Recorded protection is a declaration, not a fresh remote integrity check.</p>
-              {selected.resumeFromAttemptId && <p className="break-all">Continues {selected.resumeFromAttemptId} from checkpoint {selected.resumedFromCheckpointId ?? 'unknown'}</p>}
-              {selected.outputNamespace && <p className="break-all text-xs text-fg-muted">Output namespace: {selected.outputNamespace}</p>}
-              {selected.checkpoint && <div><h3 className="font-medium">Checkpoint inventory</h3><p className="text-xs text-fg-muted break-all mt-1">{selected.checkpoint.checkpointId} · {readable(selected.checkpoint.commitStatus)} · {readable(selected.checkpoint.resumabilityLevel)} · {selected.checkpoint.precision} · {selected.checkpoint.files.length} files</p></div>}
-              <div aria-live="polite"><h3 className="font-medium">Continuation checks</h3>
-                {assessmentError?.id === selected.id ? <p role="alert" className="mt-2">Assessment unavailable: {assessmentError.message}. Refresh to retry.</p>
-                  : !assessment || selected.id !== assessment.id ? <p className="mt-2 text-fg-muted">Checking saved metadata…</p>
-                  : <><p className="mt-2">{assessment.result.stateInventoryDeclared ? 'State inventory declared; restore is not verified.' : 'State-resume inventory is not eligible.'}</p>
-                    <ul className="list-disc pl-5 mt-2 space-y-1 text-fg-muted">{[...assessment.result.blockers, ...assessment.result.unverifiedChecks].map((reason, index) => <li key={index}>{reason}</li>)}</ul>
-                    <p className="mt-3 text-xs text-fg-muted">Read-only inspection. No compute was allocated and no training was started.</p></>}
-              </div>
-            </article>}
-          </div>}
-      </>}
+          )}
+        </aside>
+        <div className="min-w-0 flex-1 overflow-auto p-4">
+          {selected && <article aria-label="Selected training attempt" className="space-y-4 text-xs max-w-2xl">
+            <dl className="grid grid-cols-2 gap-x-4 gap-y-2">
+              <dt className="text-fg-muted">Observed step</dt><dd className="font-mono">{step(selected.latestObservedStep)}</dd>
+              <dt className="text-fg-muted">Local checkpoint</dt><dd className="font-mono">{step(selected.latestLocalCheckpointStep)}</dd>
+              <dt className="text-fg-muted">Protected step (recorded)</dt><dd className="font-mono">{step(selected.latestProtectedCheckpointStep)}</dd>
+            </dl>
+            <p className="text-xs text-fg-muted">Observed progress can exceed recoverable progress. Recorded protection is a declaration, not a fresh remote integrity check.</p>
+            {selected.resumeFromAttemptId && <p className="break-all">Continues {selected.resumeFromAttemptId} from checkpoint {selected.resumedFromCheckpointId ?? 'unknown'}</p>}
+            {selected.outputNamespace && <p className="break-all text-xs text-fg-muted">Output namespace: {selected.outputNamespace}</p>}
+            {selected.checkpoint && <div><h3 className="font-medium text-fg-editor">Checkpoint inventory</h3><p className="text-xs text-fg-muted break-all mt-1">{selected.checkpoint.checkpointId} · {readable(selected.checkpoint.commitStatus)} · {readable(selected.checkpoint.resumabilityLevel)} · {selected.checkpoint.precision} · {selected.checkpoint.files.length} files</p></div>}
+            <div aria-live="polite"><h3 className="font-medium text-fg-editor">Continuation checks</h3>
+              {assessmentError?.id === selected.id ? <p role="alert" className="mt-2 text-task-failed">Assessment unavailable: {assessmentError.message}. Refresh to retry.</p>
+                : !assessment || selected.id !== assessment.id ? <p className="mt-2 text-fg-muted">Checking saved metadata…</p>
+                : <><p className="mt-2">{assessment.result.stateInventoryDeclared ? 'State inventory declared; restore is not verified.' : 'State-resume inventory is not eligible.'}</p>
+                  <ul className="list-disc pl-5 mt-2 space-y-1 text-fg-muted">{[...assessment.result.blockers, ...assessment.result.unverifiedChecks].map((reason, index) => <li key={index}>{reason}</li>)}</ul>
+                  <p className="mt-3 text-xs text-fg-muted">Read-only inspection. No compute was allocated and no training was started.</p></>}
+            </div>
+          </article>}
+        </div>
+      </div>}
     <footer className="px-3 py-2 border-t border-border-default text-xs text-fg-muted">/ Search · ↑↓ Focus attempt · Enter Select · Esc Clear search</footer>
   </section>;
 }

@@ -19,7 +19,7 @@ function homeMode(session: Session): ActiveWorkbench {
   }
   if (session.pack === 'research') return 'research';
   if (session.pack === 'quant') return 'quant';
-  if (session.pack === 'engineering' || session.pack === 'coding') return 'engineering';
+  if (session.pack === 'engineering' || session.pack === 'coding' || session.pack === 'code') return 'engineering';
   return 'copilot';
 }
 
@@ -43,7 +43,6 @@ export function StudioPage() {
     setActiveWorkbench: setMode,
     setIsSidebarCollapsed,
     setIsWebTabOpen,
-    setIsWebTabExpanded,
   } = useAppContext();
 
   const location = useLocation();
@@ -193,8 +192,19 @@ export function StudioPage() {
   // Global Keyboard Shortcuts
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      const isEditable = Boolean(
+        target && (
+          target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.tagName === 'SELECT' ||
+          target.isContentEditable ||
+          target.closest('.xterm')
+        )
+      );
+      const hasOpenModal = Boolean(document.querySelector('[aria-modal="true"]'));
       // Option/Alt + 1/2/3/4 to switch workbench mode (use e.code for macOS Option-key safety)
-      if (e.altKey && !e.metaKey && !e.ctrlKey) {
+      if (e.altKey && !e.metaKey && !e.ctrlKey && !isEditable && !hasOpenModal) {
         if (e.code === 'Digit1' || e.key === '1') {
           e.preventDefault();
           switchMode('engineering');
@@ -211,22 +221,21 @@ export function StudioPage() {
       }
       if (e.key.toLowerCase() === 'f' && e.shiftKey && (e.metaKey || e.ctrlKey)) {
         e.preventDefault();
-        setIsWebTabOpen(true);
-        setIsWebTabExpanded(true);
-      } else if (e.key.toLowerCase() === 'b' && e.shiftKey && (e.metaKey || e.ctrlKey)) {
-        e.preventDefault();
-        setIsWebTabOpen(true);
+        setIsSidebarCollapsed(true);
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => {
       window.removeEventListener('keydown', onKeyDown);
     };
-  }, [showToast, currentProject, currentSessions, sessionLenses, lastSessionByLens, setIsWebTabOpen, setIsWebTabExpanded]);
+  }, [showToast, currentProject, currentSessions, sessionLenses, lastSessionByLens, setIsSidebarCollapsed]);
 
   const previousMode = useRef(mode);
   useEffect(() => {
-    previousMode.current = mode;
+    if (previousMode.current !== mode) {
+      setActiveTaskId(null);
+      previousMode.current = mode;
+    }
   }, [mode]);
 
   const activeModeSessions = sessionsForMode(mode);

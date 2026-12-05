@@ -144,8 +144,8 @@ export const DiffViewerCanvas: React.FC<DiffViewerCanvasProps> = ({
 
           {diffStats && (
             <span className="flex items-center gap-1 font-mono text-[10px] px-1.5 py-0.5 rounded bg-[var(--color-surface-2)] border border-[var(--color-border-subtle)] mr-0.5">
-              <span className="text-fg-editor font-semibold font-mono">+{diffStats.added}</span>
-              <span className="text-fg-muted font-semibold font-mono">-{diffStats.deleted}</span>
+              <span className="text-task-active font-semibold font-mono">+{diffStats.added}</span>
+              <span className="text-task-failed font-semibold font-mono">-{diffStats.deleted}</span>
             </span>
           )}
 
@@ -182,7 +182,7 @@ export const DiffViewerCanvas: React.FC<DiffViewerCanvasProps> = ({
                 className={`flex items-center gap-1 px-2 py-0.5 rounded text-[10px] transition disabled:opacity-50 ${
                   currentDiffEntry.is_staged
                     ? 'border border-border-subtle bg-surface-2/60 text-fg-editor hover:bg-surface-2 hover:text-fg-editor font-medium'
-                    : 'bg-workbench-accent text-on-accent hover:bg-task-active font-semibold shadow-sm'
+                    : 'bg-workbench-accent text-on-accent hover:opacity-90 font-semibold'
                 }`}
               >
                 {currentDiffEntry.is_staged ? (

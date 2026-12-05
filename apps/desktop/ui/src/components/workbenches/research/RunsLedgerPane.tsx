@@ -46,14 +46,18 @@ export const RunsLedgerPane: React.FC<RunsLedgerPaneProps> = ({
   const [inspectingRunId, setInspectingRunId] = useState<string | null>(null);
 
   useEffect(() => {
+    let active = true;
+    setLoadError(null);
     daemonClient
       .listResearchRuns()
       .then((loaded) => {
+        if (!active) return;
         const scoped = sessionId ? loaded.filter(run => run.sessionId === sessionId) : [];
         setRuns(scoped);
         setExpandedId(scoped[0]?.runId ?? null);
       })
-      .catch((err) => setLoadError(String(err)));
+      .catch((err) => { if (active) setLoadError(String(err)); });
+    return () => { active = false; };
   }, [sessionId]);
 
   const filteredRuns = runs.filter((r) => {
@@ -81,19 +85,16 @@ export const RunsLedgerPane: React.FC<RunsLedgerPaneProps> = ({
   }
 
   return (
-    <div className="flex flex-col h-full w-full bg-[var(--color-canvas)] text-[var(--color-editor-fg)] overflow-hidden select-none font-sans relative">
-      {/* 48px Standard Pane Header */}
-      <header className="wb-pane-toolbar justify-between z-10">
-        <div className="flex items-center gap-2.5">
-          <FlaskConical className="w-4 h-4 workbench-accent" />
-          <span className="text-xs font-semibold text-[var(--color-editor-fg)]">
-            Experiment Ledger
-          </span>
-          <span className="text-[10px] text-[var(--color-fg-muted)] font-mono font-medium bg-[var(--color-surface-2)] px-2 py-0.5 rounded border border-[var(--color-border-muted)] ml-1">
-            {runs.length} recorded run(s)
+    <div className="flex flex-col h-full w-full bg-canvas text-fg-editor overflow-hidden select-none font-sans relative">
+      {/* Single 36px Pane Header */}
+      <div className="pane-bar flex h-9 shrink-0 items-center justify-between gap-2 border-b border-border-subtle bg-canvas-subtle px-3 z-10 text-xs">
+        <div className="flex items-center gap-2 min-w-0">
+          <FlaskConical className="w-3.5 h-3.5 text-workbench-accent shrink-0" />
+          <span className="text-[11px] text-fg-muted font-mono shrink-0">
+            {runs.length} {runs.length === 1 ? 'run' : 'runs'}
           </span>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-2 shrink-0">
           <JobActionButton
             jobId="research__dataset_audit"
             label="Audit Dataset"
@@ -113,10 +114,11 @@ export const RunsLedgerPane: React.FC<RunsLedgerPaneProps> = ({
             size="sm"
           />
         </div>
-      </header>
+      </div>
 
-      {/* Filter Toolbar */}
-      <div className="p-3.5 border-b border-[var(--color-border-muted)] bg-[var(--color-surface-1)]/70 flex flex-wrap items-center gap-3 text-xs z-10">
+      {/* Filter Bar (only shown when runs exist) */}
+      {runs.length > 0 && (
+      <div className="px-3 py-2 border-b border-border-subtle bg-canvas flex flex-wrap items-center gap-2 text-xs z-10">
         {/* Search */}
         <div className="relative min-w-[240px] flex-1">
           <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-[var(--color-fg-subtle)]" />
@@ -156,6 +158,7 @@ export const RunsLedgerPane: React.FC<RunsLedgerPaneProps> = ({
           </button>
         </div>
       </div>
+      )}
 
       {/* Runs List Scroll Area */}
       <div className="flex-1 overflow-y-auto p-4 space-y-3 select-text max-w-5xl mx-auto w-full">
@@ -424,7 +427,7 @@ export const RunsLedgerPane: React.FC<RunsLedgerPaneProps> = ({
                   {/* Embedded Execution Waterfall */}
                   {inspectingRunId === run.runId && (
                     <div className="h-96 rounded-xl border border-border-subtle overflow-hidden">
-                      <RunWaterfallInspector runId={run.runId} sessionId={sessionId} />
+                      <RunWaterfallInspector runId={run.runId} sessionId={sessionId} embedded />
                     </div>
                   )}
 

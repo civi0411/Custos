@@ -4,22 +4,22 @@ import { Download, AlertCircle } from 'lucide-react';
 import type { WorkbenchContribution, CanonicalWorkbenchId, WorkbenchId } from '@/types/workbench';
 export type { WorkbenchContribution, CanonicalWorkbenchId, WorkbenchId };
 
+import { copilotContribution } from './assistant/contribution';
 import { engineeringContribution } from './coding/contribution';
 import { researchContribution } from './research/contribution';
-import { copilotContribution } from './assistant/contribution';
 import { quantContribution } from './quant/contribution';
 
 export {
+  copilotContribution,
   engineeringContribution,
   researchContribution,
-  copilotContribution,
   quantContribution,
 };
 
 export const BUILTIN_CONTRIBUTIONS: WorkbenchContribution[] = [
+  copilotContribution,
   engineeringContribution,
   researchContribution,
-  copilotContribution,
   quantContribution,
 ];
 
@@ -58,6 +58,11 @@ export function getActiveContributions(
   return BUILTIN_CONTRIBUTIONS.filter(
     (c) => c.builtin || installedCanonical.has(c.canonicalId)
   );
+}
+
+/** Single-source canonical IDs for all currently installed/enabled workbenches. */
+export function getActiveWorkbenchIds(installedIds: string[]): CanonicalWorkbenchId[] {
+  return getActiveContributions(installedIds).map((c) => c.canonicalId);
 }
 
 /**
@@ -120,7 +125,7 @@ export const WorkbenchNotInstalledPlaceholder: React.FC<WorkbenchNotInstalledPla
             type="button"
             disabled={activating}
             onClick={onActivate}
-            className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-md bg-task-active/85 hover:bg-task-active disabled:opacity-50 text-xs font-medium text-task-active transition cursor-pointer"
+            className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-md bg-task-active/85 hover:bg-task-active disabled:opacity-50 text-xs font-medium text-on-accent transition cursor-pointer"
           >
             <Download className="size-3.5" />
             {activating

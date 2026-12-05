@@ -176,8 +176,9 @@ export function RiskAuditPane({ taskId, scopeKey, onShowToast, onOpenTab }: Risk
           setPboResult(null);
           setPboNotice('Run at least 2 strategy backtests in Alpha Studio to compute empirical CSCV PBO (no synthetic matrices).');
         }
-      } catch {
+      } catch (err) {
         setPboResult(null);
+        setPboNotice(`CSCV PBO audit failed: ${err instanceof Error ? err.message : String(err)}`);
       }
       }
     } finally {
@@ -192,16 +193,16 @@ export function RiskAuditPane({ taskId, scopeKey, onShowToast, onOpenTab }: Risk
   return (
     <WorkbenchPane
       toolbar={
-        <div className="flex items-center justify-between w-full px-3 py-1.5 text-xs font-semibold text-[var(--color-fg)]">
-          <div className="flex items-center gap-2">
-            <ShieldCheck size={14} className="text-workbench-accent" />
-            <span>Pre-Trade Gate, CSCV PBO & FIFO Review</span>
+        <div className="flex items-center justify-between w-full gap-2 text-xs font-semibold text-[var(--color-fg)]">
+          <div className="flex items-center gap-2 min-w-0">
+            <ShieldCheck size={14} className="text-workbench-accent shrink-0" />
+            <span className="truncate">Risk &amp; PBO Audit</span>
           </div>
           <button
             type="button"
             disabled={loading}
             onClick={() => void runFullAudit()}
-            className="flex items-center gap-1.5 px-2 py-1 rounded bg-[var(--color-surface-2)] hover:bg-[var(--color-surface-3)] text-xs font-medium text-[var(--color-fg-muted)] transition-colors"
+            className="flex shrink-0 items-center gap-1.5 px-2 py-1 rounded bg-[var(--color-surface-2)] hover:bg-[var(--color-surface-3)] text-xs font-medium text-[var(--color-fg-muted)] transition-colors"
           >
             <RotateCw size={12} className={loading ? 'animate-spin' : ''} />
             <span>Re-evaluate</span>
@@ -213,7 +214,7 @@ export function RiskAuditPane({ taskId, scopeKey, onShowToast, onOpenTab }: Risk
         {!gateResult && !reviewReport && !pboResult ? (
           <WorkbenchEmptyState
             title={loading ? 'Auditing Quant Risk State…' : 'No Risk Data Recorded Yet'}
-            description="Ingest market bars and run backtests or paper fills to audit real Pre-Trade Gates, FIFO Net PnL cohorts, and CSCV Overfitting probability."
+            description={pboNotice || 'Ingest market bars and run backtests or paper fills to audit real Pre-Trade Gates, FIFO Net PnL cohorts, and CSCV Overfitting probability.'}
             action={
               <button
                 type="button"
@@ -257,7 +258,7 @@ export function RiskAuditPane({ taskId, scopeKey, onShowToast, onOpenTab }: Risk
                       onShowToast?.('Opening Execution Desk...');
                       onOpenTab?.('execution');
                     }}
-                    className="px-3 py-1.5 rounded-md bg-task-active text-on-accent text-xs font-semibold hover:bg-task-active shrink-0"
+                    className="px-3 py-1.5 rounded-md bg-task-active text-on-accent text-xs font-semibold hover:opacity-90 shrink-0"
                   >
                     Proceed to Execution
                   </button>
@@ -309,7 +310,7 @@ export function RiskAuditPane({ taskId, scopeKey, onShowToast, onOpenTab }: Risk
                   </p>
                 ) : (
                   <>
-                    <div className="grid grid-cols-4 gap-3 text-xs">
+                    <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
                       <div className="p-2.5 rounded bg-[var(--color-surface-2)]">
                         <div className="text-[10px] text-[var(--color-fg-muted)] uppercase">Gross PnL</div>
                         <div className="mt-1 font-mono font-bold">${reviewReport.gross_pnl.toFixed(2)}</div>
@@ -341,7 +342,7 @@ export function RiskAuditPane({ taskId, scopeKey, onShowToast, onOpenTab }: Risk
                         <div className="text-[10px] uppercase font-semibold text-[var(--color-fg-muted)]">
                           Exit Reason Cohorts
                         </div>
-                        <div className="grid grid-cols-3 gap-2 text-xs font-mono">
+                        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-xs font-mono">
                           {reviewReport.exit_cohorts.map((ex) => (
                             <div
                               key={ex.reason}

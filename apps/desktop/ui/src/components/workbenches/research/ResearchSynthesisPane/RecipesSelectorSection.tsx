@@ -75,6 +75,7 @@ export const RecipesSelectorSection: React.FC<RecipesSelectorSectionProps> = ({
                   <input
                     type="checkbox"
                     checked={isChecked}
+                    onClick={(e) => e.stopPropagation()}
                     onChange={() => onToggleRecipe(recipe.id)}
                     disabled={isReadOnly}
                     className="mt-0.5 rounded border-[var(--color-border-default)] accent-[var(--workbench-accent)] cursor-pointer"

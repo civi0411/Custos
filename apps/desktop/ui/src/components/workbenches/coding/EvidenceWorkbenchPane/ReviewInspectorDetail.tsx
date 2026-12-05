@@ -149,7 +149,7 @@ export const ReviewInspectorDetail: React.FC<ReviewInspectorDetailProps> = ({
           </div>
 
           {!selectedReview.findings || selectedReview.findings.length === 0 ? (
-            <div className="p-6 text-center text-xs text-fg-subtle rounded-lg border border-dashed border-border-subtle">
+            <div className="p-6 text-center text-xs text-fg-subtle rounded-xl border border-border-subtle/80 bg-surface-1/60">
               No findings recorded. Verification completed without issues.
             </div>
           ) : (

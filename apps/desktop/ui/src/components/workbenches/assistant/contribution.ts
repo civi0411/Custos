@@ -6,7 +6,7 @@ export const copilotContribution: WorkbenchContribution = {
   canonicalId: 'assistant',
   label: 'Copilot',
   icon: Bot,
-  shortcut: '⌥3',
+  shortcut: '⌥1',
   builtin: true,
   color: 'var(--wb-copilot)',
   description: 'Personal agenda triage, communication drafting, and revocable grant automation.',

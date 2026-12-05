@@ -119,6 +119,8 @@ export interface ResourceTabsState {
   setActiveTabId: React.Dispatch<React.SetStateAction<string>>;
   splitTabId?: string | null;
   setSplitTabId?: React.Dispatch<React.SetStateAction<string | null>>;
+  pendingSplit?: { tabId: string; nonce: number } | null;
+  requestSplitTab?: (tabId: string) => void;
   splitRatio?: number;
   setSplitRatio?: React.Dispatch<React.SetStateAction<number>>;
   toggleSplitTab?: (tabId: string) => void;
@@ -130,7 +132,7 @@ export type ResourceDefinition = {
   title: string;
   description: string;
   icon: React.ElementType;
-  group: 'Engineering' | 'Research' | 'Shared' | 'Quant';
+  group: 'Copilot' | 'Engineering' | 'Research' | 'Shared' | 'Quant';
   status: 'available' | 'degraded' | 'unavailable';
   reason?: string;
   supportedOperations?: string[];
@@ -209,7 +211,7 @@ export const DEFAULT_RESOURCES: ResourceDefinition[] = [
   },
   {
     id: 'bots',
-    title: 'Super-Bots',
+    title: 'Team',
     description: 'Sovereign personas, group rooms, triage inbox, and 10 starter templates.',
     icon: Bot,
     group: 'Shared',
@@ -284,7 +286,7 @@ export const DEFAULT_RESOURCES: ResourceDefinition[] = [
     title: 'Drafts',
     description: 'Communication & document drafts.',
     icon: FileText,
-    group: 'Shared',
+    group: 'Copilot',
     status: 'available',
     supportedOperations: ['drafts.list', 'drafts.save', 'drafts.delete'],
   },
@@ -293,16 +295,16 @@ export const DEFAULT_RESOURCES: ResourceDefinition[] = [
     title: 'Outbox',
     description: 'Recorded external actions and receipts.',
     icon: Send,
-    group: 'Shared',
+    group: 'Copilot',
     status: 'available',
-    supportedOperations: ['outbox.list', 'outbox.approve', 'outbox.dispatch'],
+    supportedOperations: ['outbox.list', 'outbox.approve', 'outbox.reject', 'outbox.dispatch'],
   },
   {
     id: 'automations',
     title: 'Automations',
-    description: 'Scheduled routines, cron triggers, webhooks, and Bot workflows.',
+    description: 'Scheduled routines, cron triggers, and webhooks.',
     icon: Clock,
-    group: 'Shared',
+    group: 'Copilot',
     status: 'available',
   },
   {
@@ -310,7 +312,7 @@ export const DEFAULT_RESOURCES: ResourceDefinition[] = [
     title: 'Connectors',
     description: 'MCP tool servers, federated tools, and paired companion devices.',
     icon: Plug,
-    group: 'Shared',
+    group: 'Copilot',
     status: 'available',
   },
   {
@@ -318,7 +320,7 @@ export const DEFAULT_RESOURCES: ResourceDefinition[] = [
     title: 'Notes',
     description: 'Session scratchpad & notes.',
     icon: FileCode,
-    group: 'Shared',
+    group: 'Copilot',
     status: 'available',
   },
   {
@@ -366,7 +368,7 @@ export const DEFAULT_RESOURCES: ResourceDefinition[] = [
 ];
 
 export function workbenchResourceIds(mode: string, includeShared = true): OrcaTabId[] {
-  const shared: OrcaTabId[] = includeShared ? ['conversation', 'tasks', 'notes', 'bots', 'fleet', 'browser', 'emulator'] : [];
+  const shared: OrcaTabId[] = includeShared ? ['conversation', 'tasks', 'notes', 'fleet', 'browser', 'emulator'] : [];
   return [...(mode === 'code' || mode === 'engineering'
     ? ['files', 'activity', 'terminal', 'worktrees', 'agents']
     : mode === 'research' ? ['literature', 'findings', 'lab', 'runs', 'training', 'knowledge', 'artifacts', 'synthesis', 'terminal', 'files']
@@ -527,10 +529,32 @@ export function useResourceCatalog(provided?: { resources: ResourceDefinition[];
     };
   }, [capabilityAttempt, provided]);
 
+  React.useEffect(() => {
+    if (provided || !fetchFailed) return;
+    const retryTimer = window.setTimeout(() => setCapabilityAttempt((attempt) => attempt + 1), 5000);
+    return () => window.clearTimeout(retryTimer);
+  }, [fetchFailed, provided]);
+
   const resources = React.useMemo(
     () => resolveResources(capabilities, capabilitiesLoaded, fetchFailed, '__TAURI_INTERNALS__' in window),
     [capabilities, capabilitiesLoaded, fetchFailed]
   );
 
   return provided || { resources, retry: () => setCapabilityAttempt(attempt => attempt + 1) };
+}
+
+export function releaseTabResources(tabId: string): void {
+  try {
+    const prefix = `custos.terminal.binding:[${JSON.stringify(tabId)},`;
+    const keys: string[] = [];
+    for (let i = 0; i < localStorage.length; i++) {
+      const k = localStorage.key(i);
+      if (k && k.startsWith(prefix)) keys.push(k);
+    }
+    for (const k of keys) {
+      const sessionId = localStorage.getItem(k);
+      localStorage.removeItem(k);
+      if (sessionId) void daemonClient.terminateTerminal(sessionId).catch(() => {});
+    }
+  } catch { /* ignore storage errors */ }
 }

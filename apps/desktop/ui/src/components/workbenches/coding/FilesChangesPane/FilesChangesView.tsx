@@ -127,14 +127,20 @@ export const FilesChangesView: React.FC<FilesChangesPaneProps> = ({
 
   // Synchronize when activeWorkspaceId changes externally (e.g. from Left Sidebar click)
   useEffect(() => {
-    if (!selectedWorkspaceIdRef.current && activeWorkspaceId && workspaces.some((workspace) => workspace.id === activeWorkspaceId)) {
+    if (
+      !initialWorkspaceId
+      && activeWorkspaceId
+      && activeWorkspaceId !== selectedWorkspaceIdRef.current
+      && workspaces.some((workspace) => workspace.id === activeWorkspaceId)
+    ) {
       selectedWorkspaceIdRef.current = activeWorkspaceId;
       setSelectedWorkspaceId(activeWorkspaceId);
       setSelectedPath(null);
       setFileContent(null);
       setFileDiff(null);
+      setDiffAnnotations([]);
     }
-  }, [activeWorkspaceId, workspaces]);
+  }, [activeWorkspaceId, initialWorkspaceId, workspaces]);
 
   useEffect(() => {
     if (initialWorkspaceId && appliedInitialWorkspace.current !== initialWorkspaceId && workspaces.some((workspace) => workspace.id === initialWorkspaceId)) {
@@ -339,6 +345,7 @@ export const FilesChangesView: React.FC<FilesChangesPaneProps> = ({
 
   const handleDiscardCurrent = async () => {
     if (!selectedWorkspaceId || !selectedPath || dataLoadError || fileDiffError) return;
+    if (!window.confirm(`Permanently discard all local changes in "${selectedPath}"?`)) return;
     const generation = treeGeneration.current;
     setActionInProgress('discard');
     try {

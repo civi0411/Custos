@@ -1,9 +1,35 @@
 import React, { type Dispatch, type FormEvent, type SetStateAction } from 'react';
-import { Columns2, FileCode, FileDiff, Folder, GitCommitHorizontal, Minus, Plus, ShieldCheck } from 'lucide-react';
+import {
+  ChevronRight,
+  File,
+  FileCode,
+  FileDiff,
+  FileImage,
+  FileJson,
+  FileText,
+  Folder,
+  GitCommitHorizontal,
+  Minus,
+  Plus,
+  Search,
+  X,
+} from 'lucide-react';
 import { contextMenuService } from '@/components/common/context-menu/ContextMenuService';
 import type { ExecutionWorkspace, ReviewerRecord, Task, WorkspaceDiffEntry, WorkspaceFileEntry } from '@/types/domain';
 import type { DockOpenTabFn } from '../RightSidebarDockPanels';
-import { DockCard as Card, DockHeaderBar, copyValue, openMenuFromKeyboard } from './DockPrimitives';
+import { DockCard as Card, DockHeaderBar, DockSection, copyValue, openMenuFromKeyboard } from './DockPrimitives';
+
+function renderFileIcon(name: string, isDir: boolean) {
+  if (isDir) return <Folder className="size-3.5 shrink-0 text-amber-400/90" />;
+  const ext = name.includes('.') ? name.slice(name.lastIndexOf('.') + 1).toLowerCase() : '';
+  if (ext === 'rs') return <FileCode className="size-3.5 shrink-0 text-orange-400/90" />;
+  if (ext === 'ts' || ext === 'tsx' || ext === 'js' || ext === 'jsx') return <FileCode className="size-3.5 shrink-0 text-sky-400/90" />;
+  if (ext === 'py' || ext === 'ipynb') return <FileCode className="size-3.5 shrink-0 text-emerald-400/90" />;
+  if (ext === 'json' || ext === 'toml' || ext === 'yaml' || ext === 'yml') return <FileJson className="size-3.5 shrink-0 text-violet-400/90" />;
+  if (ext === 'png' || ext === 'jpg' || ext === 'jpeg' || ext === 'svg' || ext === 'webp') return <FileImage className="size-3.5 shrink-0 text-pink-400/90" />;
+  if (ext === 'md' || ext === 'txt' || ext === 'pdf' || ext === 'tex' || ext === 'csv') return <FileText className="size-3.5 shrink-0 text-fg-muted" />;
+  return <File className="size-3.5 shrink-0 text-fg-subtle" />;
+}
 
 interface CodingDockPanelProps {
   tabId: 'changes' | 'files' | 'checks';
@@ -38,22 +64,46 @@ export const CodingDockPanel: React.FC<CodingDockPanelProps> = (props) => {
     diffFiles, diffBranch, diffStats, fileEntries, fileTreeTruncated, relativeDir,
     setRelativeDir, reviews, commitMsg, setCommitMsg, committing, handleToggleStage, handleCommit,
   } = props;
-  const HeaderBar = ({ title, subtitle }: { title: string; subtitle?: string }) => (
-    <DockHeaderBar title={title} subtitle={subtitle} loading={loading} onRefresh={() => { void refresh(); }} />
+  const HeaderBar = ({
+    title,
+    subtitle,
+    splitAction,
+  }: {
+    title: string;
+    subtitle?: string;
+    splitAction?: { label: string; title: string; onClick: () => void };
+  }) => (
+    <DockHeaderBar title={title} subtitle={subtitle} loading={loading} onRefresh={() => { void refresh(); }} splitAction={splitAction} />
   );
   // ── ENGINEERING: CHANGES (Staged + Working + Inline Commit) ──
   if (tabId === 'changes') {
     const q = filter.trim().toLowerCase();
     const visible = diffFiles.filter((f) => !q || f.path.toLowerCase().includes(q));
     const stagedCount = diffFiles.filter((f) => f.is_staged).length;
+    const repoLabel = activeWorkspace
+      ? `${activeWorkspace.name}${diffBranch ? ` · ${diffBranch}` : ''}`
+      : 'No repository selected';
     return (
       <div className="space-y-2.5">
         <HeaderBar
-          title={!hasCurrentData && loading ? 'Loading changes…' : `Changes (${diffFiles.length})`}
-          subtitle={activeWorkspace ? `${activeWorkspace.name}${diffBranch ? ` · ${diffBranch}` : ''}` : 'No repo selected'}
+          title={!hasCurrentData && loading ? 'Loading changes…' : repoLabel}
+          subtitle={repoLabel}
+          splitAction={
+            activeWorkspace && diffFiles.length > 0
+              ? {
+                  label: 'Diff',
+                  title: 'Open Diff in split',
+                  onClick: () => onOpenTab?.('files', undefined, `Changes (${activeWorkspace.name})`, 'split', activeWorkspace.id),
+                }
+              : undefined
+          }
         />
         {!activeWorkspace ? (
-          <Card><p className="text-[11px] text-fg-muted">Select a repository or focus a workspace tab to inspect Git changes.</p></Card>
+          <Card icon={FileDiff}><p>Select a repository to inspect Git changes.</p></Card>
+        ) : diffFiles.length === 0 ? (
+          <Card icon={FileDiff}><p role="status">
+            {!hasCurrentData && loading ? 'Loading Git changes…' : 'Working tree clean.'}
+          </p></Card>
         ) : (
           <>
             <form onSubmit={(e) => void handleCommit(e)} className="space-y-1.5">
@@ -62,7 +112,7 @@ export const CodingDockPanel: React.FC<CodingDockPanelProps> = (props) => {
                   type="text"
                   value={commitMsg}
                   onChange={(e) => setCommitMsg(e.target.value)}
-                  placeholder={stagedCount > 0 ? `Commit ${stagedCount} staged file(s)...` : 'Stage files to commit...'}
+                  placeholder={stagedCount > 0 ? `Commit ${stagedCount} staged file(s)…` : 'Stage files to commit…'}
                   className="flex-1 min-w-0 rounded border border-border-subtle bg-surface-2/60 px-2 py-1 text-[11px] text-fg-editor outline-none focus:border-border-emphasis"
                 />
                 <button
@@ -77,17 +127,10 @@ export const CodingDockPanel: React.FC<CodingDockPanelProps> = (props) => {
               </div>
             </form>
 
-            <div className="flex items-center justify-between text-[10.5px] font-mono text-fg-muted">
+            <div className="flex items-center gap-2 px-0.5 text-[10.5px] font-mono text-fg-muted">
               <span className="text-task-active">+{diffStats.add}</span>
               <span className="text-task-failed">-{diffStats.del}</span>
-              <button
-                type="button"
-                onClick={() => onOpenTab?.('files', undefined, `Changes (${activeWorkspace.name})`, 'split', activeWorkspace.id)}
-                className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] hover:bg-surface-2 text-fg-editor cursor-pointer"
-                title="Open Diff in split"
-              >
-                <Columns2 className="size-3" /> Split Diff
-              </button>
+              <span className="text-fg-subtle">· {diffFiles.length} {diffFiles.length === 1 ? 'file' : 'files'}</span>
             </div>
 
             {diffFiles.length > 4 && (
@@ -95,27 +138,22 @@ export const CodingDockPanel: React.FC<CodingDockPanelProps> = (props) => {
                 type="text"
                 value={filter}
                 onChange={(e) => setFilter(e.target.value)}
-                placeholder="Filter changed files..."
+                placeholder="Filter changed files…"
                 className="w-full rounded border border-border-subtle bg-surface-2/60 px-2 py-1 text-[11px] text-fg-editor outline-none focus:border-border-emphasis"
               />
             )}
 
             {visible.length === 0 ? (
-              <Card><p role="status" className="text-[11px] text-fg-muted">
-                {!hasCurrentData && loading ? 'Loading Git changes…' : filter.trim() ? 'No matching changes.' : 'Working tree clean.'}
-              </p></Card>
+              <Card><p role="status">No matching changes.</p></Card>
             ) : (
-              <div className="space-y-3">
+              <div className="space-y-2">
                 {[
-                  { label: 'Staged Changes', items: visible.filter((f) => f.is_staged) },
-                  { label: 'Working Changes', items: visible.filter((f) => !f.is_staged) },
+                  { label: 'Staged', items: visible.filter((f) => f.is_staged) },
+                  { label: 'Changes', items: visible.filter((f) => !f.is_staged) },
                 ]
                   .filter((section) => section.items.length > 0)
                   .map((section) => (
-                    <div key={section.label} className="space-y-1">
-                      <div className="px-1 text-[10px] font-semibold uppercase tracking-wider text-fg-subtle">
-                        {section.label} ({section.items.length})
-                      </div>
+                    <DockSection key={section.label} title={section.label} count={section.items.length}>
                       {section.items.map((file) => {
                         const name = file.path.split('/').pop() || file.path;
                         const statusChar = (file.status || 'M')[0].toUpperCase();
@@ -189,7 +227,7 @@ export const CodingDockPanel: React.FC<CodingDockPanelProps> = (props) => {
                           </div>
                         );
                       })}
-                    </div>
+                    </DockSection>
                   ))}
               </div>
             )}
@@ -199,22 +237,26 @@ export const CodingDockPanel: React.FC<CodingDockPanelProps> = (props) => {
     );
   }
 
-  // ── ENGINEERING: FILES ──
+  // ── UNIVERSAL: FILES (Orca-grade Explorer with Breadcrumbs, File Icons & Git Badges) ──
   if (tabId === 'files') {
     const q = filter.trim().toLowerCase();
     const visible = fileEntries.filter((e) => !q || e.name.toLowerCase().includes(q));
+    const dirSegments = relativeDir ? relativeDir.split('/').filter(Boolean) : [];
+    const diffStatusByPath = new Map(
+      diffFiles.map((f) => [f.path, (f.status || 'M')[0].toUpperCase()]),
+    );
+    const dirLabel = activeWorkspace
+      ? `${activeWorkspace.name}${relativeDir ? `/${relativeDir}` : ''}`
+      : 'No workspace linked';
     return (
-      <div className="space-y-2.5">
-        <HeaderBar
-          title="Workspace Files"
-          subtitle={activeWorkspace ? `${activeWorkspace.name}${relativeDir ? `/${relativeDir}` : ''}` : 'No workspace linked'}
-        />
+      <div className="space-y-2">
+        <HeaderBar title={activeWorkspace?.name || 'No workspace linked'} subtitle={dirLabel} />
         {!activeWorkspace ? (
-          <Card>
-            <p className="mb-2 text-[11px] text-fg-muted">Select a workspace root to browse its files.</p>
+          <Card icon={Folder}>
+            <p className="mb-2.5 text-fg-muted">Select a workspace to browse files.</p>
             {onSelectWorkspace && <select
               aria-label="Select workspace to browse files"
-              className="w-full rounded border border-border-subtle bg-surface-2/60 px-2 py-1.5 text-[11px] text-fg-editor outline-none focus:border-border-emphasis"
+              className="w-full rounded-md border border-border-subtle bg-surface-2/60 px-2 py-1.5 text-[11px] text-fg-editor outline-none focus:border-border-emphasis"
               value=""
               onChange={(event) => { if (event.target.value) onSelectWorkspace(event.target.value); }}
             >
@@ -226,28 +268,60 @@ export const CodingDockPanel: React.FC<CodingDockPanelProps> = (props) => {
           </Card>
         ) : (
           <>
-            <div className="flex items-center gap-1.5">
-              {relativeDir && (
+            {dirSegments.length > 0 && (
+              <nav aria-label="Folder path" className="flex flex-wrap items-center gap-0.5 px-1 text-[10.5px] text-fg-muted">
                 <button
                   type="button"
-                  onClick={() => setRelativeDir(relativeDir.split('/').slice(0, -1).join('/'))}
-                  className="rounded border border-border-subtle px-1.5 py-0.5 text-[10px] text-fg-muted hover:text-fg-editor cursor-pointer"
+                  onClick={() => setRelativeDir('')}
+                  className="rounded px-1 py-0.5 hover:bg-surface-2 hover:text-fg-editor transition cursor-pointer"
                 >
-                  ..
+                  {activeWorkspace.name}
                 </button>
-              )}
+                {dirSegments.map((seg, idx) => {
+                  const targetPath = dirSegments.slice(0, idx + 1).join('/');
+                  const isLast = idx === dirSegments.length - 1;
+                  return (
+                    <React.Fragment key={targetPath}>
+                      <ChevronRight className="size-2.5 shrink-0 text-fg-subtle" />
+                      <button
+                        type="button"
+                        onClick={() => setRelativeDir(targetPath)}
+                        className={`max-w-[110px] truncate rounded px-1 py-0.5 transition cursor-pointer ${
+                          isLast ? 'font-medium text-fg-editor' : 'hover:bg-surface-2 hover:text-fg-editor'
+                        }`}
+                      >
+                        {seg}
+                      </button>
+                    </React.Fragment>
+                  );
+                })}
+              </nav>
+            )}
+            <div className="relative flex items-center">
+              <Search className="pointer-events-none absolute left-2 size-3 text-fg-subtle" />
               <input
                 type="text"
                 value={filter}
                 onChange={(e) => setFilter(e.target.value)}
-                placeholder="Filter files..."
-                className="flex-1 min-w-0 rounded border border-border-subtle bg-surface-2/60 px-2 py-1 text-[11px] text-fg-editor outline-none focus:border-border-emphasis"
+                placeholder="Filter files…"
+                className="w-full rounded-md border border-border-subtle bg-surface-1/80 py-1 pl-6 pr-6 text-[11px] text-fg-editor placeholder:text-fg-subtle outline-none focus:border-border-emphasis"
               />
+              {filter && (
+                <button
+                  type="button"
+                  onClick={() => setFilter('')}
+                  aria-label="Clear file filter"
+                  className="absolute right-1.5 rounded p-0.5 text-fg-subtle hover:text-fg-editor cursor-pointer"
+                >
+                  <X className="size-3" />
+                </button>
+              )}
             </div>
-            <div className="space-y-0.5">
-              {fileTreeTruncated && <Card><p role="status">This folder contains more entries than the current listing can show. Narrow the folder or filter by name.</p></Card>}
+            <div className="flex flex-col gap-0.5">
+              {fileTreeTruncated && <Card><p role="status">Showing partial folder listing. Filter by name to narrow.</p></Card>}
               {visible.map((entry) => {
                 const isDir = Boolean(entry.is_dir ?? entry.isDir);
+                const gitStatus = !isDir ? diffStatusByPath.get(entry.path) : undefined;
                 return (
                 <button
                   key={entry.path}
@@ -299,20 +373,27 @@ export const CodingDockPanel: React.FC<CodingDockPanelProps> = (props) => {
                         ];
                     contextMenuService.open(e.clientX, e.clientY, actions, entry, e.currentTarget);
                   }}
-                  className="flex w-full items-center gap-1.5 rounded-md px-2 py-1 text-left text-[11px] hover:bg-surface-2 transition cursor-pointer"
+                  className="flex h-7 w-full items-center gap-1.5 rounded-md px-2 text-left text-[11.5px] hover:bg-surface-2 transition cursor-pointer"
                   title={entry.path}
                 >
+                  {renderFileIcon(entry.name, isDir)}
+                  <span className={`min-w-0 flex-1 truncate ${gitStatus ? 'text-fg-editor font-medium' : 'text-fg-editor'}`}>
+                    {entry.name}
+                  </span>
                   {isDir ? (
-                    <Folder className="size-3.5 shrink-0 text-task-done" />
-                  ) : (
-                    <FileCode className="size-3.5 shrink-0 text-fg-muted" />
-                  )}
-                  <span className="truncate text-fg-editor">{entry.name}</span>
+                    <ChevronRight className="size-3 shrink-0 text-fg-subtle/60" />
+                  ) : gitStatus ? (
+                    <span className={`shrink-0 font-mono text-[9.5px] font-semibold ${
+                      gitStatus === 'A' || gitStatus === 'U' ? 'text-task-active' : 'text-task-blocked'
+                    }`}>
+                      {gitStatus}
+                    </span>
+                  ) : null}
                 </button>
                 );
               })}
             {visible.length === 0 && (
-              <Card><p role="status" className="text-[11px] text-fg-muted">
+              <Card icon={Folder}><p role="status">
                 {!hasCurrentData && loading ? 'Loading workspace files…' : filter.trim() ? 'No matching files.' : 'This folder is empty.'}
               </p></Card>
               )}
@@ -327,13 +408,21 @@ export const CodingDockPanel: React.FC<CodingDockPanelProps> = (props) => {
   if (tabId === 'checks') {
     return (
       <div className="space-y-2.5">
-        <HeaderBar title={!hasCurrentData && loading ? 'Loading checks…' : `Checks (${reviews.length})`} subtitle={activeTask?.title || 'Proof & Evidence'} />
+        <HeaderBar
+          title={!hasCurrentData && loading ? 'Loading checks…' : `${reviews.length} ${reviews.length === 1 ? 'check' : 'checks'}`}
+          subtitle={activeTask?.title || 'Proof & Evidence'}
+          splitAction={{
+            label: 'Evidence',
+            title: 'Open Evidence in split',
+            onClick: () => onOpenTab?.('evidence', undefined, 'Evidence', 'split'),
+          }}
+        />
         {reviews.length === 0 ? (
-          <Card><p role="status" className="text-[11px] text-fg-muted">
+          <Card><p role="status">
             {!hasCurrentData && loading ? 'Loading verification checks…' : 'No verification checks recorded yet.'}
           </p></Card>
         ) : (
-          <div className="space-y-1.5">
+          <div className="flex flex-col gap-0.5">
             {reviews.slice(0, 10).map((r) => (
               <button
                 key={r.id}
@@ -348,25 +437,16 @@ export const CodingDockPanel: React.FC<CodingDockPanelProps> = (props) => {
                     { id: 'copy-review-id', label: 'Copy Review ID', separatorBefore: true, execute: copyValue(r.id) },
                   ], r, event.currentTarget);
                 }}
-                className="block w-full rounded-md border border-border-subtle bg-surface-2/30 p-2 text-left text-[11px] hover:bg-surface-2 cursor-pointer"
+                className="flex h-7 w-full items-center justify-between gap-2 rounded-md px-2 text-left text-[11px] hover:bg-surface-2 transition cursor-pointer"
               >
-                <div className="flex items-center justify-between gap-2">
-                  <span className="truncate font-medium text-fg-editor">{r.reviewer || r.target_id || r.id}</span>
-                  <span className={`shrink-0 font-mono text-[9.5px] ${r.status === 'approved' ? 'text-task-active' : 'text-task-blocked'}`}>
-                    {r.status}
-                  </span>
-                </div>
+                <span className="truncate font-medium text-fg-editor">{r.reviewer || r.target_id || r.id}</span>
+                <span className={`shrink-0 font-mono text-[10px] ${r.status === 'approved' ? 'text-task-active' : 'text-task-blocked'}`}>
+                  {r.status}
+                </span>
               </button>
             ))}
           </div>
         )}
-        <button
-          type="button"
-          onClick={() => onOpenTab?.('evidence', undefined, 'Evidence', 'split')}
-          className="flex w-full items-center justify-center gap-1.5 rounded-md border border-border-default bg-surface-2/50 py-1.5 text-[11px] text-fg-editor hover:bg-surface-2 cursor-pointer"
-        >
-          <ShieldCheck className="size-3.5" /> Open Evidence in Split
-        </button>
       </div>
     );
   }

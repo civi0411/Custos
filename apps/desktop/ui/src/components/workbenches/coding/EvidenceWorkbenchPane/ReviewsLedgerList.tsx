@@ -49,7 +49,7 @@ export const ReviewsLedgerList: React.FC<ReviewsLedgerListProps> = ({
   onOpenSubmitModal,
 }) => {
   return (
-    <div className="w-96 flex flex-col border-r border-border-subtle bg-bg-surface/20 min-h-0">
+    <div className="wb-master flex flex-col border-r border-border-subtle bg-canvas-subtle min-h-0">
       {/* Search & Filters */}
       <div className="p-3 border-b border-border-subtle space-y-2">
         <div className="relative">

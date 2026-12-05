@@ -4,9 +4,9 @@ import type { WorkbenchContribution } from '@/types/workbench';
 export const engineeringContribution: WorkbenchContribution = {
   id: 'engineering',
   canonicalId: 'coding',
-  label: 'Engineering',
+  label: 'Coding',
   icon: Code2,
-  shortcut: '⌥1',
+  shortcut: '⌥2',
   builtin: false,
   color: 'var(--wb-engineering)',
   description: 'Autonomous software engineering, Git worktrees, tests, and AST codebase intelligence.',

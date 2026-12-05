@@ -73,6 +73,7 @@ export const ClaimsSelectorSection: React.FC<ClaimsSelectorSectionProps> = ({
                 <input
                   type="checkbox"
                   checked={isChecked}
+                  onClick={(e) => e.stopPropagation()}
                   onChange={() => onToggleClaim(claim.id)}
                   disabled={isReadOnly}
                   className="mt-0.5 rounded border-[var(--color-border-default)] accent-[var(--workbench-accent)] cursor-pointer"

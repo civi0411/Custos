@@ -86,10 +86,13 @@ export const CreateTaskModal: React.FC<CreateTaskModalProps> = ({
       await onSubmit({
         title: title.trim(),
         contract: {
+          name: title.trim(),
           pack_id: packId,
-          description: description.trim() || undefined,
+          description: description.trim() || title.trim(),
+          required_capabilities: [],
+          evidence_requirements: [],
           criteria: validCriteria.length > 0 ? validCriteria : undefined,
-        },
+        } as any,
         metadata: {
           ...(workspaceId ? { workspace_id: workspaceId } : {}),
           ...(initialSessionId ? { session_id: initialSessionId, conversation_session_id: initialSessionId } : {}),
@@ -159,10 +162,11 @@ export const CreateTaskModal: React.FC<CreateTaskModalProps> = ({
           {/* Pack / Domain Selector */}
           <div className="space-y-1.5">
             <label className="text-xs font-medium text-fg-editor">Domain Pack</label>
-            <div className="grid grid-cols-3 gap-2">
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
               {[
                 { id: 'code', label: 'Engineering', desc: 'Coding & Worktrees' },
                 { id: 'research', label: 'Research', desc: 'Science & Papers' },
+                { id: 'quant', label: 'Quant', desc: 'Alpha & Backtests' },
                 { id: 'copilot', label: 'Assistant', desc: 'Planning & Tools' },
               ].map((p) => (
                 <button

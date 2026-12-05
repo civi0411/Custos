@@ -30,6 +30,12 @@
   /* 16px */
   --font-size-xl: 1.125rem;
 
+  /* ── Canonical Radii ─────────────────────────────────────── */
+  --radius-sm: 4px;
+  --radius-md: 6px;
+  --radius-lg: 8px;
+  --radius-xl: 12px;
+
   /* Use CSS variables defined in :root for light/dark mode support */
   --color-canvas: var(--bg-canvas);
   --color-canvas-subtle: var(--bg-canvas-subtle);
@@ -39,7 +45,7 @@
   --color-surface-base: var(--surface-0);
   --color-surface-1: var(--surface-1);
   --color-bg-canvas: var(--bg-canvas);
-  --color-bg-subtle: var(--surface-1);
+  --color-bg-subtle: var(--surface-2);
   --color-bg-surface: var(--surface-1);
   --color-surface-2: var(--surface-2);
   --color-surface-3: var(--surface-3);
@@ -50,6 +56,12 @@
   --color-border-subtle: var(--border-subtle);
   --color-border-emphasis: var(--border-emphasis);
   --color-border-focus: var(--accent);
+  --border-color-default: var(--border-default);
+  --border-color-muted: var(--border-muted);
+  --border-color-subtle: var(--border-subtle);
+  --border-color-emphasis: var(--border-emphasis);
+  --border-color-focus: var(--accent);
+  --color-primary: var(--accent);
   --color-focus-ring: var(--focus-ring);
   --color-overlay-backdrop: var(--overlay-backdrop);
   --color-state-success: var(--state-success);
@@ -79,6 +91,10 @@
   --color-research: var(--wb-research);
   --color-research-subtle: var(--wb-research-bg);
   --color-research-muted: var(--wb-research-border);
+
+  --color-quant: var(--wb-quant, var(--accent));
+  --color-quant-subtle: var(--wb-quant-bg, var(--wb-copilot-bg));
+  --color-quant-muted: var(--wb-quant-border, var(--wb-copilot-border));
 
   /* ── Task / run state colors ──────────────────────────────*/
   --color-task-active: var(--state-success);
@@ -141,32 +157,32 @@
 
 :root {
   color-scheme: light;
-  /* LIGHT: separate app chrome, work area, and inset navigation surfaces. */
-  --bg-canvas: #f7f8fa;
-  --bg-canvas-subtle: #eff2f5;
-  --bg-canvas-inset: #e7ebf0;
+  /* LIGHT: Warm Paper + Soft Precision hierarchy. */
+  --bg-canvas: #faf9f6;
+  --bg-canvas-subtle: #f3f1ec;
+  --bg-canvas-inset: #eae7e0;
 
-  --surface-0: #eceff3;
+  --surface-0: #f3f1ec;
   --surface-1: #ffffff;
-  --surface-2: #f1f2f4;
-  --surface-3: #e7e9ed;
+  --surface-2: #ebe8e1;
+  --surface-3: #e1ddd4;
   --surface-overlay: #ffffff;
 
-  --fg-editor: #0a0a0a;
-  --fg-muted: #5c626d;
-  --fg-subtle: #667085;
+  --fg-editor: #141413;
+  --fg-muted: #5f5e59;
+  --fg-subtle: #78766f;
   --fg-on-emphasis: #ffffff;
 
-  --border-default: #d7dce3;
-  --border-muted: color-mix(in srgb, var(--fg-editor) 10%, transparent);
-  --border-subtle: color-mix(in srgb, var(--fg-editor) 9%, transparent);
-  --border-emphasis: #a5adba;
-  --focus-ring: #176b5a;
-  --overlay-backdrop: rgb(17 20 26 / 42%);
-  --state-success: #087452;
-  --state-warning: #875900;
+  --border-default: #dcd7ce;
+  --border-muted: color-mix(in srgb, var(--fg-editor) 9%, transparent);
+  --border-subtle: color-mix(in srgb, var(--fg-editor) 7%, transparent);
+  --border-emphasis: #b0aa9f;
+  --focus-ring: #0f766e;
+  --overlay-backdrop: rgb(20 19 17 / 40%);
+  --state-success: #0f766e;
+  --state-warning: #9a5b08;
   --state-danger: #b42318;
-  --state-info: #245fc4;
+  --state-info: #2563eb;
 
   --syn-keyword: #d73a49;
   --syn-string: #032f62;
@@ -182,61 +198,65 @@
   --syn-deleted: #b31d28;
   --syn-inserted: #22863a;
 
-  --accent: #087452;
+  --accent: #0f766e;
   --accent-subtle: color-mix(in srgb, var(--accent) 11%, transparent);
 
   --statusbar-bg: var(--surface-2);
   --statusbar-fg: var(--fg-muted);
   --on-accent: #ffffff;
-  --shadow-soft: 0 1px 2px rgb(25 32 45 / 6%), 0 4px 14px rgb(25 32 45 / 6%);
-  --shadow-overlay: 0 18px 48px rgb(17 20 26 / 18%);
-  --wb-quant: #875900;
+  --shadow-soft: 0 1px 2px rgb(28 25 20 / 5%), 0 4px 14px rgb(28 25 20 / 5%);
+  --shadow-overlay: 0 18px 48px rgb(20 19 17 / 16%);
+  --wb-quant: #b45309;
 
   /* ── SADE Workbench Mode Tokens ───────────────────────── */
-  --wb-engineering: #087452;
+  --wb-engineering: #0f766e;
   --wb-engineering-bg: color-mix(in srgb, var(--wb-engineering) 9%, transparent);
   --wb-engineering-border: color-mix(in srgb, var(--wb-engineering) 24%, transparent);
   --wb-engineering-glow: color-mix(in srgb, var(--wb-engineering) 18%, transparent);
 
-  --wb-research: #6848a4;
+  --wb-research: #6d4aff;
   --wb-research-bg: color-mix(in srgb, var(--wb-research) 9%, transparent);
   --wb-research-border: color-mix(in srgb, var(--wb-research) 24%, transparent);
   --wb-research-glow: color-mix(in srgb, var(--wb-research) 18%, transparent);
 
-  --wb-copilot: #245fc4;
+  --wb-copilot: #2563eb;
   --wb-copilot-bg: color-mix(in srgb, var(--wb-copilot) 9%, transparent);
   --wb-copilot-border: color-mix(in srgb, var(--wb-copilot) 24%, transparent);
   --wb-copilot-glow: color-mix(in srgb, var(--wb-copilot) 18%, transparent);
+
+  --wb-quant-bg: color-mix(in srgb, var(--wb-quant) 9%, transparent);
+  --wb-quant-border: color-mix(in srgb, var(--wb-quant) 24%, transparent);
+  --wb-quant-glow: color-mix(in srgb, var(--wb-quant) 18%, transparent);
 }
 
 :root[data-theme="dark"] {
   color-scheme: dark;
-  /* DARK: keep the same chrome → work area → inset hierarchy as light mode. */
-  --bg-canvas: #17191d;
-  --bg-canvas-subtle: #1d2025;
-  --bg-canvas-inset: #111317;
+  /* DARK: Warm Obsidian + Soft Precision hierarchy. */
+  --bg-canvas: #171716;
+  --bg-canvas-subtle: #1e1e1c;
+  --bg-canvas-inset: #121211;
 
-  --surface-0: #101114;
-  --surface-1: #1a1c20;
-  --surface-2: #22252a;
-  --surface-3: #2b2f35;
-  --surface-overlay: #1c1f24;
+  --surface-0: #121211;
+  --surface-1: #1d1c1b;
+  --surface-2: #252422;
+  --surface-3: #2f2d2b;
+  --surface-overlay: #201f1e;
 
-  --fg-editor: #f0f0f0;
-  --fg-muted: #acacac;
-  --fg-subtle: #8b8c94;
-  --fg-on-emphasis: #ffffff;
+  --fg-editor: #f2f0ec;
+  --fg-muted: #adaaa3;
+  --fg-subtle: #8c8880;
+  --fg-on-emphasis: #09251d;
   --focus-ring: #66d8bd;
   --overlay-backdrop: rgb(0 0 0 / 56%);
   --state-success: #47d7a8;
-  --state-warning: #f0bd59;
+  --state-warning: #f5c156;
   --state-danger: #ff8178;
-  --state-info: #82b5ff;
+  --state-info: #7dd3fc;
 
-  --border-default: color-mix(in srgb, var(--fg-editor) 12%, transparent);
-  --border-muted: color-mix(in srgb, var(--fg-editor) 9%, transparent);
+  --border-default: color-mix(in srgb, var(--fg-editor) 11%, transparent);
+  --border-muted: color-mix(in srgb, var(--fg-editor) 8%, transparent);
   --border-subtle: color-mix(in srgb, var(--fg-editor) 6%, transparent);
-  --border-emphasis: color-mix(in srgb, var(--fg-editor) 22%, transparent);
+  --border-emphasis: color-mix(in srgb, var(--fg-editor) 20%, transparent);
 
   --syn-keyword: #ff7b72;
   --syn-string: #a5d6ff;
@@ -255,12 +275,15 @@
   --accent: #47d7a8;
   --accent-subtle: color-mix(in srgb, var(--accent) 15%, transparent);
 
-  --statusbar-bg: #111317;
-  --statusbar-fg: #9e9e9e;
+  --statusbar-bg: #121211;
+  --statusbar-fg: #9f9c95;
   --on-accent: #09251d;
   --shadow-soft: 0 1px 2px rgb(0 0 0 / 26%), 0 6px 18px rgb(0 0 0 / 20%);
   --shadow-overlay: 0 22px 60px rgb(0 0 0 / 48%);
-  --wb-quant: #f0bd59;
+  --wb-quant: #f5c156;
+  --wb-quant-bg: color-mix(in srgb, var(--wb-quant) 13%, transparent);
+  --wb-quant-border: color-mix(in srgb, var(--wb-quant) 34%, transparent);
+  --wb-quant-glow: color-mix(in srgb, var(--wb-quant) 24%, transparent);
 
   /* ── SADE Workbench Mode Tokens (Dark Mode) ───────────── */
   --wb-engineering: #47d7a8;
@@ -268,12 +291,12 @@
   --wb-engineering-border: color-mix(in srgb, var(--wb-engineering) 34%, transparent);
   --wb-engineering-glow: color-mix(in srgb, var(--wb-engineering) 24%, transparent);
 
-  --wb-research: #b6a0ff;
+  --wb-research: #c4b5fd;
   --wb-research-bg: color-mix(in srgb, var(--wb-research) 13%, transparent);
   --wb-research-border: color-mix(in srgb, var(--wb-research) 34%, transparent);
   --wb-research-glow: color-mix(in srgb, var(--wb-research) 24%, transparent);
 
-  --wb-copilot: #82b5ff;
+  --wb-copilot: #7dd3fc;
   --wb-copilot-bg: color-mix(in srgb, var(--wb-copilot) 13%, transparent);
   --wb-copilot-border: color-mix(in srgb, var(--wb-copilot) 34%, transparent);
   --wb-copilot-glow: color-mix(in srgb, var(--wb-copilot) 24%, transparent);

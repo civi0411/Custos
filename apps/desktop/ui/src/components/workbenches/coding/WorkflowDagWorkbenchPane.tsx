@@ -114,7 +114,7 @@ function groupLayers(nodes: DagNodeInfo[]): DagNodeInfo[][] {
 
 const STATUS_STYLES: Record<string, { badge: string; border: string; bg: string }> = {
   pending: {
-    badge: 'bg-muted/30 text-fg-muted border-border-subtle',
+    badge: 'bg-surface-2 text-fg-muted border-border-subtle',
     border: 'border-border-subtle',
     bg: 'bg-surface-1',
   },
@@ -240,12 +240,12 @@ export function WorkflowDagWorkbenchPane({
   const selectedRun = runs.find(r => r.run_id === selectedRunId);
   const isRunActive = selectedRun ? ['running', 'active', 'pending'].includes((snapshot?.status || selectedRun.status).toLowerCase()) : false;
 
+  const rawDagNodes = useMemo(() => parseActivitiesToDag(snapshot?.activities || []), [snapshot?.activities]);
   const dagNodes = useMemo(() => {
-    const raw = parseActivitiesToDag(snapshot?.activities || []);
-    if (!searchFilter.trim()) return raw;
+    if (!searchFilter.trim()) return rawDagNodes;
     const term = searchFilter.toLowerCase();
-    return raw.filter(n => n.agentName.toLowerCase().includes(term) || n.task.toLowerCase().includes(term) || n.nodeId.toLowerCase().includes(term));
-  }, [snapshot?.activities, searchFilter]);
+    return rawDagNodes.filter(n => n.agentName.toLowerCase().includes(term) || n.task.toLowerCase().includes(term) || n.nodeId.toLowerCase().includes(term));
+  }, [rawDagNodes, searchFilter]);
 
   const layers = useMemo(() => groupLayers(dagNodes), [dagNodes]);
 
@@ -266,48 +266,49 @@ export function WorkflowDagWorkbenchPane({
     <WorkbenchPane
       toolbar={
         <>
-          <div className="flex items-center gap-2">
-            <Layers size={14} className="text-fg-muted" />
-            <span className="font-semibold text-xs text-fg-editor">Workflow & Multi-Agent DAG</span>
-          </div>
-
-          <select
-            className="wb-inline-select max-w-44 font-mono text-xs"
-            aria-label="Workflow run"
-            value={selectedRunId}
-            disabled={loading || !runs.length}
-            onChange={e => setSelectedRunId(e.target.value)}
-          >
-            {!runs.length && <option value="">{loading ? 'Loading runs…' : 'No runs in session'}</option>}
-            {runs.map(r => (
-              <option key={r.run_id} value={r.run_id}>
-                {r.run_id.slice(-10)} · {r.status}
-              </option>
-            ))}
-          </select>
+          <Layers size={13} className="text-fg-muted shrink-0" />
+          {runs.length > 0 ? (
+            <select
+              className="wb-inline-select max-w-48 font-mono text-xs"
+              aria-label="Workflow run"
+              value={selectedRunId}
+              disabled={loading}
+              onChange={e => setSelectedRunId(e.target.value)}
+            >
+              {runs.map(r => (
+                <option key={r.run_id} value={r.run_id}>
+                  {r.run_id.slice(-10)} · {r.status}
+                </option>
+              ))}
+            </select>
+          ) : (
+            <span className="wb-meta">{loading ? 'Loading runs…' : 'No runs in session'}</span>
+          )}
 
           <div className="wb-toolbar-spacer" />
 
-          <div className="wb-segmented" role="group" aria-label="DAG view representation">
-            <button
-              type="button"
-              aria-pressed={viewMode === 'dag'}
-              onClick={() => setViewMode('dag')}
-              className="flex items-center gap-1"
-            >
-              <GitBranch size={11} />
-              DAG Layers
-            </button>
-            <button
-              type="button"
-              aria-pressed={viewMode === 'tree'}
-              onClick={() => setViewMode('tree')}
-              className="flex items-center gap-1"
-            >
-              <ListTree size={11} />
-              Call Tree
-            </button>
-          </div>
+          {rawDagNodes.length > 0 && (
+            <div className="wb-segmented" role="group" aria-label="DAG view representation">
+              <button
+                type="button"
+                aria-pressed={viewMode === 'dag'}
+                onClick={() => setViewMode('dag')}
+                className="flex items-center gap-1"
+              >
+                <GitBranch size={11} />
+                DAG
+              </button>
+              <button
+                type="button"
+                aria-pressed={viewMode === 'tree'}
+                onClick={() => setViewMode('tree')}
+                className="flex items-center gap-1"
+              >
+                <ListTree size={11} />
+                Tree
+              </button>
+            </div>
+          )}
 
           <button
             type="button"
@@ -317,7 +318,7 @@ export function WorkflowDagWorkbenchPane({
             disabled={loading}
             onClick={() => void refresh()}
           >
-            <RefreshCw size={14} />
+            <RefreshCw size={14} className={loading ? 'animate-spin' : ''} />
           </button>
 
           {isRunActive && canCancel && (
@@ -328,7 +329,7 @@ export function WorkflowDagWorkbenchPane({
               onClick={() => void stopRun()}
             >
               <Square size={11} />
-              {stopping ? 'Stopping…' : 'Stop run'}
+              {stopping ? 'Stopping…' : 'Stop'}
             </button>
           )}
         </>
@@ -336,40 +337,42 @@ export function WorkflowDagWorkbenchPane({
     >
       <WorkbenchError message={error} onRetry={() => void refresh()} />
 
-      <div className="flex flex-col flex-1 min-h-0 bg-surface-0">
-        {/* Controls strip */}
-        <div className="flex items-center justify-between border-b border-border-subtle px-4 py-2 bg-surface-1/50 text-xs">
-          <div className="flex items-center gap-3">
-            <span className="text-fg-muted font-mono">
-              Status:{' '}
-              <span className={`font-semibold ${isRunActive ? 'text-task-done animate-pulse' : 'text-fg-default'}`}>
-                {snapshot?.status || selectedRun?.status || 'No run selected'}
+      <div className="flex flex-col flex-1 min-h-0 bg-canvas">
+        {/* Controls strip (keep mounted whenever run has recorded nodes so search never traps user) */}
+        {selectedRunId && rawDagNodes.length > 0 && (
+          <div className="flex items-center justify-between border-b border-border-subtle px-3 py-1.5 bg-canvas-subtle text-xs">
+            <div className="flex items-center gap-3">
+              <span className="text-fg-muted font-mono">
+                Status:{' '}
+                <span className={`font-semibold ${isRunActive ? 'text-task-done animate-pulse' : 'text-fg-default'}`}>
+                  {snapshot?.status || selectedRun?.status}
+                </span>
               </span>
-            </span>
-            <span className="text-fg-muted">·</span>
-            <span className="text-fg-muted font-mono">
-              Nodes: <span className="text-fg-default font-semibold">{dagNodes.length}</span>
-            </span>
-            <span className="text-fg-muted">·</span>
-            <span className="text-fg-muted font-mono">
-              Layers: <span className="text-fg-default font-semibold">{layers.length}</span>
-            </span>
-          </div>
+              <span className="text-fg-muted">·</span>
+              <span className="text-fg-muted font-mono">
+                Nodes: <span className="text-fg-default font-semibold">{dagNodes.length}</span>
+              </span>
+              <span className="text-fg-muted">·</span>
+              <span className="text-fg-muted font-mono">
+                Layers: <span className="text-fg-default font-semibold">{layers.length}</span>
+              </span>
+            </div>
 
-          <div className="relative w-48">
-            <Search className="absolute left-2 top-1/2 -translate-y-1/2 size-3 text-fg-muted" />
-            <input
-              type="text"
-              placeholder="Filter nodes…"
-              value={searchFilter}
-              onChange={e => setSearchFilter(e.target.value)}
-              className="w-full bg-surface-2 border border-border-subtle rounded py-0.5 pl-6 pr-2 text-xs text-fg-default placeholder-fg-muted/60 focus:outline-none focus:border-workbench-accent"
-            />
+            <div className="relative w-44">
+              <Search className="absolute left-2 top-1/2 -translate-y-1/2 size-3 text-fg-muted" />
+              <input
+                type="text"
+                placeholder="Filter nodes…"
+                value={searchFilter}
+                onChange={e => setSearchFilter(e.target.value)}
+                className="w-full bg-surface-2 border border-border-subtle rounded py-0.5 pl-6 pr-2 text-xs text-fg-default placeholder-fg-muted/60 focus:outline-none focus:border-workbench-accent"
+              />
+            </div>
           </div>
-        </div>
+        )}
 
         {/* Visualization area */}
-        <div className="flex-1 overflow-auto p-6">
+        <div className="flex-1 flex flex-col overflow-auto p-6">
           {!selectedRunId ? (
             <WorkbenchEmptyState
               title="No run selected"
