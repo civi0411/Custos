@@ -99,3 +99,132 @@ fn test_parse_tool_with_registry_blocks_uninstalled_workbench_tool() {
         other => panic!("Expected DomainError::Unauthorized, got {other:?}"),
     }
 }
+
+#[tokio::test]
+async fn look_around_and_boss_delegation_enforce_mechanical_security_boundaries() {
+    use custos_contracts::oi::{builtin_superbot_templates, PersonaRoleTier};
+    use custos_contracts::PersonaRegistryPort;
+    use custos_engine::agent::runtime_port::{GovernedToolExecutor, InvocationContext};
+    use std::sync::Arc;
+
+    let store = Arc::new(custos_storage::SqliteTaskStore::new_in_memory().unwrap());
+    let kernel = Arc::new(custos_engine::task::TrustedKernel::new(store.clone()));
+    let sandbox = Arc::new(custos_integrations::sandbox::SovereignDeveloperAdapter::new(
+        std::env::temp_dir(),
+    ));
+    let exec = DaemonGovernedToolExecutor::new(sandbox, kernel, store.outbox().clone())
+        .with_sqlite_store(store.clone());
+
+    // Seed Boss + 1 enabled Specialist + 1 paused Specialist.
+    for tpl in builtin_superbot_templates().into_iter().take(3) {
+        let mut p = tpl.into_profile(None, None);
+        if p.id == "bug-hunter" {
+            p.enabled = false;
+        }
+        store.personas().upsert_persona(&p).await.unwrap();
+    }
+
+    // 1. LookAround actor mechanically allows read_file and blocks write_file & bash.
+    let look_ctx = InvocationContext {
+        task_id: "t-look".into(),
+        run_id: "r-look".into(),
+        actor: "look_around:job-1".into(),
+        scope: Some("s-1".into()),
+    };
+    assert!(exec
+        .authorize(&look_ctx, "read_file", &serde_json::json!({ "path": "Cargo.toml" }))
+        .await
+        .is_ok());
+    assert!(exec
+        .authorize(
+            &look_ctx,
+            "write_file",
+            &serde_json::json!({ "path": "x.txt", "content": "nope" })
+        )
+        .await
+        .is_err());
+    assert!(exec
+        .authorize(&look_ctx, "bash", &serde_json::json!({ "command": "echo hi" }))
+        .await
+        .is_err());
+
+    // 2. list_team_bots excludes Boss and paused Bots.
+    let boss_ctx = InvocationContext {
+        task_id: "t-boss".into(),
+        run_id: "r-boss".into(),
+        actor: "persona:boss".into(),
+        scope: Some("s-1".into()),
+    };
+    let team = exec
+        .execute_boss_or_verifier_tool(&boss_ctx, "list_team_bots", &serde_json::json!({}))
+        .await
+        .unwrap();
+    assert_eq!(team["count"], 1);
+    assert_eq!(team["bots"][0]["id"], "pr-guardian");
+
+    // 3. Non-Boss specialist cannot invoke delegate_to_bot.
+    let spec_ctx = InvocationContext {
+        actor: "persona:pr-guardian".into(),
+        ..boss_ctx.clone()
+    };
+    let denied = exec
+        .execute_boss_or_verifier_tool(
+            &spec_ctx,
+            "delegate_to_bot",
+            &serde_json::json!({ "persona_id": "pr-guardian", "prompt": "hi" }),
+        )
+        .await;
+    assert!(matches!(denied, Err(DomainError::Unauthorized(_))));
+
+    // 4. Depth-1 subagent actor cannot recursively invoke delegate_to_bot.
+    let sub_ctx = InvocationContext {
+        actor: "persona_sub:pr-guardian".into(),
+        ..boss_ctx
+    };
+    let rec_denied = exec
+        .execute_boss_or_verifier_tool(
+            &sub_ctx,
+            "delegate_to_bot",
+            &serde_json::json!({ "persona_id": "pr-guardian", "prompt": "loop" }),
+        )
+        .await;
+    assert!(matches!(rec_denied, Err(DomainError::Unauthorized(_))));
+
+    // 5. Memory archive + restore roundtrip works cleanly for Sleep-Time Undo.
+    let _ = PersonaRoleTier::Boss;
+    let proposal = custos_contracts::context::memory::FactProposal {
+        subject: "owner".into(),
+        predicate: "prefers".into(),
+        object: "concise diffs".into(),
+        confidence: 0.9,
+        evidence_refs: vec!["r-1".into()],
+        persona_scope: Some("persona:boss".into()),
+    };
+    let _rec = custos_contracts::MemoryPort::propose_fact(store.memory(), proposal, "r-1".into())
+        .await
+        .unwrap();
+    let active_facts = store
+        .memory()
+        .list_active_facts(10, Some("persona:boss"))
+        .unwrap();
+    assert_eq!(active_facts.len(), 1);
+    let fact_id = active_facts[0].id.clone();
+    assert!(store.memory().archive_fact(&fact_id).unwrap());
+    assert_eq!(
+        store
+            .memory()
+            .list_archived_facts(10, Some("persona:boss"))
+            .unwrap()
+            .len(),
+        1
+    );
+    assert!(store.memory().restore_fact(&fact_id).unwrap());
+    assert_eq!(
+        store
+            .memory()
+            .list_active_facts(10, Some("persona:boss"))
+            .unwrap()
+            .len(),
+        1
+    );
+}

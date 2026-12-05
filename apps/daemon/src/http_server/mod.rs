@@ -1,4 +1,5 @@
 pub mod caller_scope;
+mod endpoints;
 pub mod handler;
 pub mod security;
 pub mod server;

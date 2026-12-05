@@ -76,6 +76,20 @@ pub fn init_coordinators_and_api(
     );
 
     let kernel_grants = kernel.authority().grants.clone();
+    let model_tool_executor = Arc::new(
+        crate::tool_executor::DaemonGovernedToolExecutor::new(
+            sandbox.clone(),
+            kernel.clone(),
+            store.outbox().clone(),
+        )
+        .with_mcp_hub(mcp_hub.clone())
+        .with_pack_registry(pack_registry.clone())
+        .with_supervision(supervision.clone())
+        .with_sqlite_store(store.clone())
+        .with_event_bus(event_bus.clone())
+        .with_workspace_coordinator(workspace_coordinator.clone()),
+    );
+    mcp_hub.set_gate_sync(model_tool_executor.clone());
     let workflow = Arc::new(
         TaskRuntime::new()
             .with_live_runs(live_runs)
@@ -95,8 +109,13 @@ pub fn init_coordinators_and_api(
             .with_workspace_coordinator(workspace_coordinator.clone())
             .with_admission_coordinator(admission_coordinator.clone())
             .with_supervision(supervision.clone())
-            .with_completion_hook(completion_hook),
+            .with_completion_hook(completion_hook.clone())
+            .with_memory(Arc::new(store.memory().clone()))
+            .with_tool_executor(model_tool_executor.clone()),
     );
+    let wf_port: Arc<dyn custos_contracts::WorkflowPort> = workflow.clone();
+    model_tool_executor.attach_workflow(&wf_port);
+    completion_hook.attach_runtime(&wf_port, task_service.clone());
     workflow.validate_ready()?;
     let active_claims = store.runs().list_active_claims()?;
     workflow

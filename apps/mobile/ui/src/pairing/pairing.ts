@@ -26,7 +26,7 @@ export function extractPairingCodeFromUrl(url: string): string | null {
     return null
   }
   const trimmed = url.trim()
-  const match = /^orca:\/\/([^/?#]*)([^?#]*)?/i.exec(trimmed)
+  const match = /^(?:orca|custos):\/\/([^/?#]*)([^?#]*)?/i.exec(trimmed)
   if (!match) {
     return null
   }
@@ -45,6 +45,10 @@ export function extractPairingCodeFromUrl(url: string): string | null {
     if (code) {
       return code
     }
+    const ticket = params.get('ticket')
+    if (ticket) {
+      return ticket
+    }
   }
   const hashIndex = rest.indexOf('#')
   if (hashIndex !== -1) {
@@ -62,7 +66,26 @@ export function parsePairingCode(input: string): PairingOffer | null {
     return null
   }
   try {
-    if (/^orca:\/\//i.test(trimmed)) {
+    if (/^(?:orca|custos):\/\//i.test(trimmed)) {
+      const custMatch = /^custos:\/\/pair\?(.+)$/i.exec(trimmed)
+      if (custMatch) {
+        const params = new URLSearchParams(custMatch[1].split('#')[0] ?? '')
+        const ticket = params.get('ticket')
+        if (ticket) {
+          const lan = params.get('lan') || undefined
+          const relay = params.get('relay') || undefined
+          const host = params.get('host') || 'Custos Host'
+          const pk = params.get('pk') || ''
+          return {
+            version: 1,
+            token: ticket,
+            serverPublicKeyB64: pk,
+            daemonName: host,
+            lanUrl: lan,
+            relayUrl: relay,
+          } as unknown as PairingOffer
+        }
+      }
       return decodePairingUrl(trimmed)
     }
     return decodePairingBase64(trimmed)

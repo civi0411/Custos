@@ -143,7 +143,12 @@ pub async fn handle_global_events(
                         break;
                     }
                 }
-                Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => continue,
+                Err(tokio::sync::broadcast::error::RecvError::Lagged(missed)) => {
+                    let msg = format!("event: lagged\ndata: {{\"missed\":{missed}}}\n\n");
+                    if write_live(stream, msg.as_bytes()).await.is_err() {
+                        break;
+                    }
+                }
                 Err(tokio::sync::broadcast::error::RecvError::Closed) => break,
             },
             _ = keepalive.tick() => {

@@ -1,4 +1,5 @@
 use crate::api::contexts::DaemonBroadcastEvent;
+use custos_contracts::{MemoryPort, PersonaRegistryPort};
 use crate::api::*;
 use crate::custos_local_api::*;
 use chrono::Utc;
@@ -111,13 +112,37 @@ impl LocalApiDispatcher {
                         };
                         started_task_id = Some(task_id.clone());
                         if let Some(ref workflow) = self.kernel.workflow {
+                            let resumed_prompt = if !params.selected_options.is_empty() {
+                                format!(
+                                    "{}\n\n[Owner Answer]\n{}",
+                                    payload.prompt_snapshot,
+                                    params.selected_options.join(", ")
+                                )
+                            } else {
+                                payload.prompt_snapshot
+                            };
+                            let dm_room_id = format!("dm:{}", payload.persona_id);
+                            let dm_session_id = store
+                                .personas()
+                                .get_room_sync(&dm_room_id)
+                                .ok()
+                                .flatten()
+                                .and_then(|r| r.active_session_id);
                             let mut cmd = StartRunCommand::new(
                                 task_id,
                                 format!("persona:{}", payload.persona_id),
                             )
-                            .with_prompt(payload.prompt_snapshot)
-                            .with_workflow_revision(payload.revision_id.clone());
+                            .with_prompt(resumed_prompt)
+                            .with_workflow_revision(payload.revision_id.clone())
+                            .with_room_id(dm_room_id)
+                            .with_preferred_mode("model");
                             cmd.persona_id = Some(payload.persona_id);
+                            if let Some(sid) = dm_session_id {
+                                cmd = cmd.with_session_id(sid);
+                            }
+                            let (default_model, default_account) = self.resolve_default_model_and_account();
+                            cmd.model = default_model;
+                            cmd.provider_account_id = default_account;
                             if let Some(ws_id) = payload.workspace_id.or_else(|| {
                                 item.payload_json
                                     .get("workspace_id")
@@ -159,6 +184,74 @@ impl LocalApiDispatcher {
                             }
                         }
                         let _ = store.personas().delete_pending_payload_sync(&params.item_id);
+                    } else if decision == "answer"
+                        && item
+                            .source_ref
+                            .as_ref()
+                            .map(|s| s.source_kind == "ask_user")
+                            .unwrap_or(false)
+                    {
+                        let room_id = item
+                            .payload_json
+                            .get("room_id")
+                            .and_then(|v| v.as_str())
+                            .map(str::to_string)
+                            .unwrap_or_else(|| format!("dm:{}", item.persona_id));
+                        let session_id = store
+                            .personas()
+                            .get_room_sync(&room_id)
+                            .ok()
+                            .flatten()
+                            .and_then(|r| r.active_session_id);
+                        if let Ok(task) = self
+                            .kernel
+                            .task_service
+                            .create_task(format!("[{}] Answer: {}", item.persona_id, item.title))
+                            .await
+                        {
+                            started_task_id = Some(task.id.clone());
+                            if let Some(ref workflow) = self.kernel.workflow {
+                                let answer_prompt = format!(
+                                    "[Owner Answer to '{}']\nSelected: {}\n\nContinue your previous task using this decision.",
+                                    item.title,
+                                    params.selected_options.join(", ")
+                                );
+                                let mut cmd = StartRunCommand::new(
+                                    task.id,
+                                    format!("persona:{}", item.persona_id),
+                                )
+                                .with_prompt(answer_prompt)
+                                .with_room_id(room_id)
+                                .with_preferred_mode("model");
+                                cmd.persona_id = Some(item.persona_id.clone());
+                                if let Some(sid) = session_id {
+                                    cmd = cmd.with_session_id(sid);
+                                }
+                                if let Some(ws_id) = item
+                                    .payload_json
+                                    .get("workspace_id")
+                                    .and_then(|v| v.as_str())
+                                    .map(str::to_string)
+                                {
+                                    cmd = cmd.with_workspace_id(ws_id);
+                                }
+                                let (default_model, default_account) =
+                                    self.resolve_default_model_and_account();
+                                cmd.model = default_model;
+                                cmd.provider_account_id = default_account;
+                                let _ = workflow.start_run_background(cmd).await;
+                            }
+                        }
+                    }
+                } else if (decision == "dismiss" || decision == "reject")
+                    && item.kind == PersonaItemKind::PermitApproval
+                {
+                    if let (Some(ref run_id), Some(ref workflow)) =
+                        (&item.run_id, &self.kernel.workflow)
+                    {
+                        let _ = workflow
+                            .request_cancel(run_id, "Approval dismissed by owner")
+                            .await;
                     }
                 } else if (decision == "start" || is_accept)
                     && item.kind == PersonaItemKind::LookAroundFinding
@@ -169,6 +262,35 @@ impl LocalApiDispatcher {
                         .and_then(|v| v.as_str())
                         .unwrap_or(&item.summary)
                         .to_string();
+                    let effective_prompt = match store.personas().get_persona(&item.persona_id).await {
+                        Ok(Some(profile)) => {
+                            let recalled = store
+                                .memory()
+                                .recall_context(
+                                    &custos_contracts::RecallQuery {
+                                        text: ask_prompt.clone(),
+                                        limit: 5,
+                                        token_budget: Some(1024),
+                                    },
+                                    &custos_contracts::MemoryScope {
+                                        persona_scope: Some(profile.memory_scope.0.clone()),
+                                        ..Default::default()
+                                    },
+                                )
+                                .await
+                                .unwrap_or_default();
+                            let mem: Vec<String> = recalled.into_iter().map(|m| m.content).collect();
+                            custos_engine::orchestration::oi::PersonaContextAssembler::assemble(
+                                &profile,
+                                &mem,
+                                &[],
+                                &ask_prompt,
+                                true,
+                            )
+                            .prompt
+                        }
+                        _ => ask_prompt,
+                    };
                     if let Ok(task) = self
                         .kernel
                         .task_service
@@ -181,8 +303,12 @@ impl LocalApiDispatcher {
                                 task.id.clone(),
                                 format!("persona:{}", item.persona_id),
                             )
-                            .with_prompt(ask_prompt);
+                            .with_prompt(effective_prompt)
+                            .with_room_id(format!("dm:{}", item.persona_id));
                             cmd.persona_id = Some(item.persona_id.clone());
+                            let (default_model, default_account) = self.resolve_default_model_and_account();
+                            cmd.model = default_model;
+                            cmd.provider_account_id = default_account;
                             let _ = workflow.start_run_background(cmd).await;
                         }
                     }

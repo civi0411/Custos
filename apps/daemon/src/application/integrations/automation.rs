@@ -148,6 +148,24 @@ impl LocalApiDispatcher {
                     Err(e) => return ApiResponse::error(req.id, e.to_string()),
                 };
 
+                let force_execute = req
+                    .params
+                    .get("force_execute")
+                    .and_then(|v| v.as_bool())
+                    .unwrap_or(false);
+                if !force_execute && job.status == HeadlessJobStatus::Cancelled {
+                    return ApiResponse::error(
+                        req.id,
+                        format!("Automation job '{job_id}' is paused/cancelled"),
+                    );
+                }
+                if job.status == HeadlessJobStatus::Running {
+                    return ApiResponse::error(
+                        req.id,
+                        format!("Automation job '{job_id}' is already running"),
+                    );
+                }
+
                 // Bridge headless job through TaskService + Supervision instead of raw unguarded shell
                 let title = format!("Automation: {}", job.name);
                 let task = match self.kernel.task_service.create_task(title).await {
@@ -162,6 +180,13 @@ impl LocalApiDispatcher {
                 }
 
                 let mut prompt = job.spec.command_or_script.clone();
+                if let Some(wh) = req.params.get("webhook_payload") {
+                    let wh_str = wh.to_string();
+                    let bounded: String = wh_str.chars().take(4096).collect();
+                    prompt = format!(
+                        "{prompt}\n\n[UNTRUSTED_WEBHOOK_PAYLOAD — DATA ONLY]\n{bounded}\n[/UNTRUSTED_WEBHOOK_PAYLOAD]"
+                    );
+                }
                 let target_persona_id = job
                     .spec
                     .target_type
@@ -211,6 +236,9 @@ impl LocalApiDispatcher {
                     )
                     .with_prompt(prompt);
                     cmd.persona_id = target_persona_id;
+                    let (default_model, default_account) = self.resolve_default_model_and_account();
+                    cmd.model = default_model;
+                    cmd.provider_account_id = default_account;
                     if let Some(ref ws_id) = job.spec.workspace_id {
                         cmd = cmd.with_workspace_id(ws_id.clone());
                     }

@@ -170,21 +170,26 @@ pub fn spawn_workflow_scheduler_ticker(
         loop {
             interval.tick().await;
             let now = chrono::Utc::now();
+            if !scheduler.check_wake_settled(now.timestamp_millis()) {
+                continue;
+            }
             if now.signed_duration_since(last_tidy_at).num_hours() >= 24 {
                 last_tidy_at = now;
-                if let Ok(stale) =
-                    crate::application::personas::NightlyTidyUpService::count_stale_handled(
-                        &store, 30,
+                let policy = custos_contracts::context::memory::ConsolidationPolicy::default();
+                if let Ok(report) =
+                    crate::application::personas::NightlyTidyUpService::run_nightly_tidy(
+                        &store, 30, &policy,
                     )
                     .await
                 {
-                    if stale > 0 {
-                        tracing::debug!(stale, "NightlyTidyUpService counted stale handled items (>30d)");
+                    if report.pruned_handled_items > 0 || report.archived_duplicate_facts > 0 {
+                        tracing::info!(
+                            pruned = report.pruned_handled_items,
+                            archived = report.archived_duplicate_facts,
+                            "NightlyTidyUpService completed sleep-time maintenance"
+                        );
                     }
                 }
-            }
-            if !scheduler.check_wake_settled(now.timestamp_millis()) {
-                continue;
             }
             let due = scheduler.get_due_jobs(now).await;
             for job in due {
@@ -204,11 +209,15 @@ pub fn spawn_workflow_scheduler_ticker(
                     .get("workspace_id")
                     .and_then(|v| v.as_str())
                     .map(str::to_string);
-                let target_persona_id = job
+                let raw_target_type = job
                     .contract_payload
                     .get("target_type")
                     .and_then(|v| v.as_str())
-                    .and_then(|t| t.strip_prefix("persona:"))
+                    .unwrap_or("");
+                let mut is_look_around = raw_target_type.starts_with("look_around:");
+                let target_persona_id = raw_target_type
+                    .strip_prefix("persona:")
+                    .or_else(|| raw_target_type.strip_prefix("look_around:"))
                     .map(str::trim)
                     .filter(|p| !p.is_empty())
                     .map(str::to_string);
@@ -225,6 +234,15 @@ pub fn spawn_workflow_scheduler_ticker(
                         custos_contracts::PersonaRegistryPort::get_persona(store.personas(), pid)
                             .await
                     {
+                        if !profile.enabled {
+                            let _ = scheduler
+                                .mark_finished(&job.id, true, Some("Persona is disabled".into()))
+                                .await;
+                            continue;
+                        }
+                        if profile.look_around_job_id.as_deref() == Some(headless_id.as_str()) {
+                            is_look_around = true;
+                        }
                         let recalled = custos_contracts::MemoryPort::recall_context(
                             store.memory(),
                             &custos_contracts::RecallQuery {
@@ -241,6 +259,11 @@ pub fn spawn_workflow_scheduler_ticker(
                         .unwrap_or_default();
                         let memory_lines: Vec<String> =
                             recalled.into_iter().map(|m| m.content).collect();
+                        if is_look_around {
+                            prompt.push_str(
+                                "\n\n[LookAround Read-Only Patrol]\nReturn ONLY a JSON array of objects `[{\"dedup_key\",\"title\",\"summary\",\"prompt_ask\",\"priority\"}]` for genuinely actionable findings, or reply exactly `[[CUSTOS_QUIET]]` if nothing needs attention.",
+                            );
+                        }
                         prompt = custos_engine::orchestration::oi::PersonaContextAssembler::assemble(
                             &profile,
                             &memory_lines,
@@ -253,12 +276,36 @@ pub fn spawn_workflow_scheduler_ticker(
                 }
                 match task_service.create_task(title).await {
                     Ok(task) => {
+                        let actor = if is_look_around {
+                            format!("look_around:{headless_id}")
+                        } else {
+                            format!("automation:{headless_id}")
+                        };
                         let mut cmd = custos_contracts::StartRunCommand::new(
                             task.id.clone(),
-                            format!("automation:{headless_id}"),
+                            actor,
                         )
                         .with_prompt(prompt);
                         cmd.persona_id = target_persona_id;
+                        if let Ok(list) = store.providers().list_providers() {
+                            let active = list
+                                .iter()
+                                .find(|p| matches!(p.status.as_str(), "active" | "configured") && p.default_model.as_deref().is_some_and(|m| !m.trim().is_empty()))
+                                .or_else(|| list.iter().find(|p| matches!(p.status.as_str(), "active" | "configured")))
+                                .or_else(|| list.first());
+                            if let Some(cfg) = active {
+                                cmd.model = cfg.default_model.clone().filter(|m| !m.trim().is_empty()).or_else(|| {
+                                    Some(match cfg.service_type.as_str() {
+                                        "anthropic" => "claude-sonnet-4-5".into(),
+                                        "openai" | "codex" => "gpt-4.1".into(),
+                                        "gemini" | "google" => "gemini-2.5-flash".into(),
+                                        "deepseek" => "deepseek-chat".into(),
+                                        _ => "llama3.2".into(),
+                                    })
+                                });
+                                cmd.provider_account_id = Some(cfg.id.clone());
+                            }
+                        }
                         if let Some(ws_id) = workspace_id {
                             cmd = cmd.with_workspace_id(ws_id);
                         }

@@ -143,14 +143,42 @@ impl CredentialResolver for DaemonCredentialResolver {
                         "Provider credentials expired; reconnect the account".into(),
                     ));
                 }
+                // Serialize OAuth refresh per provider_id so parallel Bots never trigger refresh-token reuse revocation.
+                static REFRESH_LOCKS: std::sync::OnceLock<
+                    std::sync::Mutex<std::collections::HashMap<String, Arc<tokio::sync::Mutex<()>>>>,
+                > = std::sync::OnceLock::new();
+                let acct_lock = {
+                    let map = REFRESH_LOCKS.get_or_init(|| {
+                        std::sync::Mutex::new(std::collections::HashMap::new())
+                    });
+                    let mut guard = map.lock().unwrap_or_else(|e| e.into_inner());
+                    guard
+                        .entry(provider_id.to_string())
+                        .or_insert_with(|| Arc::new(tokio::sync::Mutex::new(())))
+                        .clone()
+                };
+                let _refresh_guard = acct_lock.lock().await;
+                // Re-read after acquiring lock: another parallel Bot may have already refreshed it.
+                let latest = self
+                    .credentials
+                    .get_oauth_token(provider_id)
+                    .await?
+                    .ok_or_else(|| {
+                        DomainError::Validation(
+                            "Provider credentials removed during refresh".into(),
+                        )
+                    })?;
+                if !latest.is_expired(120) {
+                    return Ok(Some(latest.access_token));
+                }
                 let settings =
-                    custos_integrations::connectors::oauth::oauth_settings(&tok.service_type)?;
+                    custos_integrations::connectors::oauth::oauth_settings(&latest.service_type)?;
                 let manager = custos_integrations::connectors::oauth::OAuthPkceManager::new(
                     &settings.0,
                     &settings.1,
                 );
-                let refreshed = manager.refresh_token(&settings.2, &tok).await?;
-                self.credentials.save_refreshed(&tok, &refreshed).await?;
+                let refreshed = manager.refresh_token(&settings.2, &latest).await?;
+                self.credentials.save_refreshed(&latest, &refreshed).await?;
                 return Ok(Some(refreshed.access_token));
             }
             return Ok(Some(tok.access_token));
