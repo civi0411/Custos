@@ -15,9 +15,14 @@ if rg -n '^name\s*=\s*"goose([_-]|"|$)' platform apps sdk workbenches --glob 'Ca
   failures=1
 fi
 
-if rg -n '"name"\s*:\s*"(@[^"/]+/)?goose([_-]|"|$)' \
-  apps/desktop/ui packages --glob 'package.json'; then
+pkg_status=0
+rg -n '"name"\s*:\s*"(@[^"/]+/)?goose([_-]|"|$)' \
+  apps/desktop/ui apps/mobile/ui --glob 'package.json' || pkg_status=$?
+if [[ "$pkg_status" -eq 0 ]]; then
   echo "ERROR: Custos-owned application packages must not use Goose product names." >&2
+  failures=1
+elif [[ "$pkg_status" -ne 1 ]]; then
+  echo "ERROR: package.json naming check failed to run (rg exit $pkg_status)." >&2
   failures=1
 fi
 

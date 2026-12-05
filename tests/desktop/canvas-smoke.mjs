@@ -822,7 +822,7 @@ test('workbench contribution registry filters active modes and isolates uninstal
       'getWorkbenchForTabType',
       'BUILTIN_CONTRIBUTIONS',
     ],
-    { Code2: mockIcon, FlaskConical: mockIcon, Bot: mockIcon, TrendingUp: mockIcon, Download: mockIcon, AlertCircle: mockIcon }
+    { CopilotOwlIcon: mockIcon, CodingOwlIcon: mockIcon, ResearchOwlIcon: mockIcon, QuantOwlIcon: mockIcon, Code2: mockIcon, FlaskConical: mockIcon, Bot: mockIcon, TrendingUp: mockIcon, Download: mockIcon, AlertCircle: mockIcon }
   );
 
   // 1. Canonical alias resolution
@@ -1247,4 +1247,70 @@ test('folder-open refresh cannot select an old checkout after a newer project is
   });
   const pending = open(); await entered.promise; detectionSeqRef.current++;
   waiting.resolve([{ id: 'old' }]); await pending; assert.deepEqual(selected, []);
+});
+
+test('Boss and Bots outfit sprite math preserves 5x4 coordinates, G1 hard-hat offset, and reviewer base replacement', () => {
+  const src = fs.readFileSync(new URL('../../apps/desktop/ui/src/components/workbenches/bots/BotAvatar.tsx', import.meta.url), 'utf8');
+  assert.match(src, /const xOffset = mascot === 'G1' && outfit === 'hard-hat' \? 0\.125 : 0;/);
+  assert.match(src, /width: '500%'/);
+  assert.match(src, /height: '400%'/);
+  assert.match(src, /const hideBaseMascot = outfit === 'reviewer';/);
+});
+
+test('Boss companion exposes 2-tab BOT_INSPECTOR_TABS and keeps bots out of masterListTabTypes', () => {
+  const reg = fs.readFileSync(new URL('../../apps/desktop/ui/src/architecture/workbenchRegistry.ts', import.meta.url), 'utf8');
+  assert.match(reg, /id: 'bot_activity', label: 'Command'/);
+  assert.match(reg, /id: 'bot_scope', label: 'Scope'/);
+  assert.doesNotMatch(reg, /masterListTabTypes:\s*\[[^\]]*'bots'/);
+  assert.doesNotMatch(reg, /Agent Activity/);
+  const cluster = fs.readFileSync(new URL('../../apps/desktop/ui/src/components/workbenches/bots/BotDelegationCluster.tsx', import.meta.url), 'utf8');
+  assert.match(cluster, /act\?\.kind === 'tool_input'/);
+  assert.match(cluster, /act\?\.kind === 'tool_output'/);
+  assert.match(cluster, /Array\.isArray\(payload\.calls\)/);
+});
+
+test('Dedicated Boss & Bots Room (/bots) separates Maker Workspaces from Manager Delegation cleanly', () => {
+  const app = fs.readFileSync(new URL('../../apps/desktop/ui/src/App.tsx', import.meta.url), 'utf8');
+  const wsSidebar = fs.readFileSync(new URL('../../apps/desktop/ui/src/components/shell/WorkspaceSidebar.tsx', import.meta.url), 'utf8');
+  const rail = fs.readFileSync(new URL('../../apps/desktop/ui/src/components/shell/ActivityRail.tsx', import.meta.url), 'utf8');
+  assert.match(app, /path="bots" element={<BotsRoomPage \/>}/);
+  assert.doesNotMatch(wsSidebar, /<SidebarBotsSection/);
+  assert.match(rail, /buildBossRoomRoute\(\{ personaId: 'boss' \}\)/);
+});
+
+test('Boss & Bots Room 7 interaction surfaces enforce SecuritySurface, room-aware companion, and @mention a11y', () => {
+  const dock = fs.readFileSync(new URL('../../apps/desktop/ui/src/components/workbenches/bots/BotApprovalDock.tsx', import.meta.url), 'utf8');
+  const composer = fs.readFileSync(new URL('../../apps/desktop/ui/src/components/workbenches/bots/BotRoomComposer.tsx', import.meta.url), 'utf8');
+  const companion = fs.readFileSync(new URL('../../apps/desktop/ui/src/components/shell/right-sidebar/BotCompanionPanel.tsx', import.meta.url), 'utf8');
+  const pane = fs.readFileSync(new URL('../../apps/desktop/ui/src/components/workbenches/bots/BotsWorkbenchPane.tsx', import.meta.url), 'utf8');
+  assert.match(dock, /<SecuritySurface/);
+  assert.match(dock, /Approve All Safe/);
+  assert.match(composer, /role="listbox"/);
+  assert.match(composer, /if \(mode !== 'room' && !isBoss\) return null;/);
+  assert.match(companion, /updatePersonaRoom/);
+  assert.match(companion, /activeRoomId/);
+  assert.match(pane, /chosen_topology/);
+  assert.match(pane, /dispatched_runs/);
+});
+
+test('UI cohesion: 1-worktree repos collapse with localStorage persistence, flush h-9 chrome, and zero py-0.2', () => {
+  const tree = fs.readFileSync(new URL('../../apps/desktop/ui/src/components/shell/sidebar/EngineeringWorkspaceTree.tsx', import.meta.url), 'utf8');
+  const ws = fs.readFileSync(new URL('../../apps/desktop/ui/src/components/shell/WorkspaceSidebar.tsx', import.meta.url), 'utf8');
+  const header = fs.readFileSync(new URL('../../apps/desktop/ui/src/components/shell/sidebar/SidebarHeaderBar.tsx', import.meta.url), 'utf8');
+  const footer = fs.readFileSync(new URL('../../apps/desktop/ui/src/components/shell/sidebar/SidebarFooterBar.tsx', import.meta.url), 'utf8');
+  const lifecycle = fs.readFileSync(new URL('../../apps/desktop/ui/src/components/shell/sidebar/useSidebarLifecycle.ts', import.meta.url), 'utf8');
+  const bots = fs.readFileSync(new URL('../../apps/desktop/ui/src/components/workbenches/bots/BotsRoomSidebar.tsx', import.meta.url), 'utf8');
+  const dock = fs.readFileSync(new URL('../../apps/desktop/ui/src/components/shell/right-sidebar/DockPrimitives.tsx', import.meta.url), 'utf8');
+  assert.match(tree, /ws\.worktrees\.length > 0/);
+  assert.doesNotMatch(tree, /Create new worktree\.\.\./);
+  assert.match(ws, /custos\.sidebar\.expanded-repos/);
+  assert.match(header, /flex h-9 shrink-0 items-center justify-between/);
+  assert.match(footer, /Reveal current workspace/);
+  assert.match(lifecycle, /archiveWorkspace/);
+  assert.match(lifecycle, /custos:sleep-workspace/);
+  assert.match(bots, /CollapsibleSection/);
+  assert.match(dock, /CollapsibleSection/);
+  assert.doesNotMatch(tree, /\bpy-0\.2\b/);
+  assert.doesNotMatch(bots, /\bpy-0\.2\b/);
+  assert.match(bots, /allow_bot_handoff/);
 });
