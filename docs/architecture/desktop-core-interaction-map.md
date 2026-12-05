@@ -1,105 +1,65 @@
 # Desktop & Backend Core Interaction Map
 
-> **Classification:** Interaction Map & Integration Specification 
-> **Source of Truth:** Authoritatively governed by [Custos Master Specification](../../Custos.md). 
-> **Directory Index:** See [Custos Architecture Overview](README.md).
+> **Source of Truth:** [`../../Custos.md`](../../Custos.md) · **Architecture Index:** [`README.md`](README.md)
 
----
+## 1. System Topology & 3 Spatial Rooms
 
-## 1. System Topology & Architectural Axis
+Custos is a Supervised Agent Development Environment (SADE) built on a single durable control plane (`custos-daemon`) and three calm desktop rooms:
 
-Custos is a Supervised Agent Development Environment (SADE) where **Assistant, Coding, Research, and Quant** serve as specialized lenses over shared resources rather than four disconnected backends:
-- **Conversation Session:** Transient interaction and chat sequence.
-- **Task:** Durable, contract-bound unit of goal, scope, and criteria.
-- **Run & WorkerRun:** Concrete execution attempts in a task graph.
-- **Resource Tab:** View or editor projection anchored to a stable Universal Resource Reference (URR).
+1. **Work (`/studio`)** — Direct maker canvas hosting four modular, on-demand Workbenches in canonical order: **Copilot · Coding · Research · Quant**.
+2. **Team (`/bots`)** — Autonomous delegation & approval workspace (**Boss · Bots · Rooms**).
+3. **Supervision (`/dashboard`)** — Cross-workbench run history, operational ledger, and audit receipts.
 
 ```mermaid
 flowchart TD
- UI[Desktop React 19 UI / Tauri v2 Host] -->|Local API JSON-RPC / SSE| SDK[custos-sdk / LocalApiClient]
- SDK -->|IPC / HTTP Loopback| DAEMON[custos-daemon: Sole Composition Root]
- DAEMON --> ENG[custos-engine: Governed Loop, OI & Verifiers]
- DAEMON --> INT[custos-integrations: Providers, Sandboxes, PTY, Relays]
- DAEMON --> STORE[custos-storage: Single-Writer SQLite WAL & CAS]
- ENG --> CONT[custos-contracts: Pure Domain Entities & Port Traits]
- STORE --> CONT
- INT --> CONT
+    UI["Desktop UI (React 19 / Tauri v2)\nWork · Team · Supervision"] -->|JSON-RPC / SSE| SDK["custos-sdk / DaemonClient"]
+    SDK -->|Loopback HTTP / IPC| DAEMON["custos-daemon (Sole Composition Root)"]
+    DAEMON --> ENG["platform/engine (Kernel, Authority, OI, Verifiers)"]
+    DAEMON --> INT["platform/integrations (Providers, Sandboxes, PTY, Relays)"]
+    DAEMON --> STORE["platform/storage (Single-Writer SQLite WAL & CAS)"]
+    DAEMON --> WB["workbenches/{assistant,coding,research,quant}"]
+    ENG --> CONT["platform/contracts (Ring 0 · Zero I/O)"]
+    STORE --> CONT
+    INT --> CONT
+    WB --> CONT
 ```
 
 ---
 
-## 2. Process, Host & Wire Transport Layer
+## 2. Desktop Shell Grammar (macOS · Windows · Web)
 
-- **Desktop Host:** Thin Tauri v2 native shell (`apps/desktop/native`), wrapping React 19 frontend (`apps/desktop/ui`).
-- **Transport Security:** High-performance loopback IPC or HTTP over `127.0.0.1:<port>/api/request`. All requests carry session authorization headers.
-- **Streaming Architecture:** Server-Sent Events (SSE) stream incremental model tokens, PTY terminal bytes, and task state transitions directly to the React canvas without whole-page re-renders.
-
----
-
-## 3. Command Lifecycle: From UI Click to Durable State
-
-Every user action in the desktop interface executes through a deterministic 7-stage pipeline:
-
-```text
-[1. User Action in UI]
- (e.g. Approve Outbox Message, Run Backtest, Commit Code Patch)
- 
-[2. DaemonClient Request]
- (v1.<domain>.<method> with idempotency command_id)
- 
-[3. LocalApiDispatcher & Admission Gate]
- (Validate actor, workspace_id, token budget, and rate limits)
- 
-[4. Two-Phase Authority Mediation]
- (authorize() -> verify policy -> issue ExecutionPermit)
- 
-[5. Platform Integrations Execution]
- (execute() inside OS sandbox Seatbelt/Bubblewrap or PTY)
- 
-[6. Transactional Outbox & CAS Commit]
- (Single-writer SQLite WAL write with EvidenceRecord)
- 
-[7. Reactive State Projection]
- (Event stream broadcast -> ScreenContext / AppContext update)
-```
+- **Titlebar (`AppTopBar.tsx`, `h-9`, 3-column true-center grid):**
+  - **Left (~300px parity across OSes):** macOS Tauri reserves `70px` for native traffic lights; Windows/Linux Tauri & Web display the **Custos Snowy Owl** emblem + `Custos` wordmark, followed by `< >` history navigation and the compact **Active-Expanding Workbench Switcher** (`Copilot · Coding · Research · Quant` — crisp Lucide icons where only the active workbench expands with its label).
+  - **Center:** Dead-center Command Center trigger (`⌘K` / `Ctrl+K`) with generous draggable titlebar whitespace on both sides.
+  - **Right:** Layout panel toggles (`Left · Bottom · Right`), notifications, and flush Windows 11 native controls (`h-9 w-9`) when `!isMac && isTauri()`.
+- **Outer Navigation Rail (`ActivityRail.tsx`):** Strictly neutral monochrome with frosted blur active state (`backdrop-blur-sm`) — never tinted by workbench colors.
+- **Per-Workbench Typography Accent:** Backgrounds remain clean neutral Obsidian/Paper; inside `[data-workbench]`, `--color-workbench-accent` tints headings, active tabs, icons, and focus rings (**Copilot** Sky Blue · **Coding** Mint Emerald · **Research** Violet · **Quant** Amber Gold), paired with cute chibi Custos Owl mascots inside welcome/empty views.
 
 ---
 
-## 4. Multi-Screen & Tab Tree Layout Mechanics
+## 3. Left Sidebar Architecture & 4-Level Workspace Lifecycle
 
-The Desktop UI implements a non-destructive multi-screen layout managed by `ScreenContext`:
-1. **Worktree-Anchored Screens:** Each screen is bound to an exact Git worktree checkout path (`workspace_id`).
-2. **Split Canvases:** Nested horizontal/vertical split ratios preserved across restarts.
-3. **Draft Preservation:** Typing a prompt in one workbench lens preserves uncommitted drafts when switching to another lens.
-4. **Zero Layout Jitter:** Canvas dimensions use strict CSS containment and `shrink-0` bounds on all status badges.
+`WorkspaceSidebar.tsx` enforces a unified 4-tier chrome across all four workbenches (`SidebarHeaderBar`, unified Search/Filter + `Clear`, `CollapsibleSection` body, and `SidebarFooterBar` with `Hidden (N)` drawer + `Current` reveal button):
 
----
-
-## 5. Physical Architecture Mapping
-
-| Subsystem | Defining Crate | Physical Path | Key Invariant |
-|---|---|---|---|
-| Desktop Native Host | `custos-desktop` | `apps/desktop/native/src/` | Thin platform wrapper |
-| Desktop UI (React 19) | Frontend Bundle | `apps/desktop/ui/src/` | Zero-Mock data integrity, 3-tier hierarchy |
-| Client SDK & Transport | `custos-sdk` & `custos-protocol` | `sdk/client-rust/`, `sdk/protocol/` | Transport-neutral wire schemas |
-| Daemon Composition Root | `custos-daemon` | `apps/daemon/src/` | Sole composition root, thin transport |
-| Platform Contracts (Ring 0) | `custos-contracts` | `platform/contracts/src/` | Zero-I/O pure domain models & ports |
-| Platform Storage (Ring 1) | `custos-storage` | `platform/storage/src/` | Single-writer SQLite WAL & CAS |
-| Platform Integrations (Ring 1) | `custos-integrations` | `platform/integrations/src/` | Model codecs, sandboxes, PTY, compute relays |
-| Platform Engine (Ring 2) | `custos-engine` | `platform/engine/src/` | Governed loop, S1/S2 OI, Completion Gate |
-| Vertical Workbenches (Ring 3) | `workbenches/*` | `workbenches/{assistant, coding, quant, research}/` | Domain-specific logic, schemas, and UI views |
+| Level | Action | Behavior & Safety Guard |
+| :--- | :--- | :--- |
+| **1. Close Tab / Split Pane** | `×`, `⌘W`, context menu `Close / Close Others / Close Right / Close Split Pane` | Closes tab/pane cleanly; prompts confirmation if a linked agent run is actively executing. |
+| **2. Sleep Worktree** | Context menu `Sleep Worktree` (`custos:sleep-workspace`) | Closes all open tabs for that worktree to free resources, dims row with Moon cue, preserves git checkout & history; clicking wakes it. |
+| **3. Hide / Remove from Custos** | `Hide from Sidebar` (localStorage + `Hidden (N)` restore) · `Remove Project` (`v1.workspaces.archive(id, delete_physical=false)`) | Non-destructive to disk files; auto-selects successor workspace if active. |
+| **4. Delete Worktree** | Hover `Trash2` or context menu `Delete Worktree…` (`WorkspaceLifecycleModal`) | Blocks deletion of Primary Worktree (directs to `Remove Project`); runs `v1.workspaces.inspect_dirty` pre-flight check, supports `Force Delete` on git refusal, and auto-selects successor worktree. |
 
 ---
 
-## 6. Automated Verification Commands
+## 4. Command Lifecycle & Physical Mapping
 
-```bash
-# 1. Compile Desktop UI
-npm --prefix apps/desktop/ui run build
+Every mutation flows through: `UI Action` → `DaemonClient (v1.<domain>.<method>)` → `LocalApiDispatcher` → `Two-Phase Authority (authorize() -> ExecutionPermit)` → `Sandboxed execute()` → `Single-Writer SQLite WAL + CAS` → `SSE Event Projection`.
 
-# 2. Run Canvas Smoke Test Suite
-node tests/desktop/canvas-smoke.mjs
-
-# 3. Verify Rust Architecture Boundaries
-cargo xtask check-boundaries
-```
+| Layer | Crate / Path | Key Invariant |
+| :--- | :--- | :--- |
+| Ring 0 Contracts | `platform/contracts/` | Zero I/O pure domain types & port traits |
+| Ring 1 Storage | `platform/storage/` | Single-writer SQLite WAL & content-addressed artifacts |
+| Ring 1 Integrations | `platform/integrations/` | Model codecs, OS sandboxes, PTY, compute relays |
+| Ring 2 Engine | `platform/engine/` | Governed loop, OI Pareto selector, Completion Gate |
+| Ring 3 Workbenches | `workbenches/{assistant,coding,research,quant}/` | Isolated vertical domain packs |
+| Composition Root | `apps/daemon/` | Sole runtime wiring & Local API dispatcher |
+| Desktop Shell | `apps/desktop/{native,ui}/` | Tauri v2 host + React 19 UI (`<= 600` LOC per file) |
