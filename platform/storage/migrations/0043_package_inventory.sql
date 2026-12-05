@@ -28,9 +28,12 @@ CREATE TABLE IF NOT EXISTS package_activation_events (
 CREATE INDEX IF NOT EXISTS idx_package_activation_events_component
     ON package_activation_events(component_id, occurred_at DESC);
 
--- Seed base builtin
+-- Seed base builtins
 INSERT OR IGNORE INTO package_inventory
     (component_id, version, channel, state, platform, updated_at)
 VALUES
-    ('assistant', 'builtin', 'stable', 'builtin', 'any', strftime('%Y-%m-%dT%H:%M:%SZ','now'));
+    ('assistant', 'builtin', 'stable', 'builtin', 'any', strftime('%Y-%m-%dT%H:%M:%SZ','now')),
+    ('coding', 'builtin', 'stable', 'builtin', 'any', strftime('%Y-%m-%dT%H:%M:%SZ','now')),
+    ('research', 'builtin', 'stable', 'builtin', 'any', strftime('%Y-%m-%dT%H:%M:%SZ','now')),
+    ('quant', 'builtin', 'stable', 'builtin', 'any', strftime('%Y-%m-%dT%H:%M:%SZ','now'));
 

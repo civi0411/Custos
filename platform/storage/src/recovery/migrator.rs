@@ -197,5 +197,48 @@ pub fn run_migrations(conn: &Connection) -> Result<()> {
              ALTER TABLE grants ADD COLUMN constraints_json TEXT NOT NULL DEFAULT '{}';",
         )?;
     }
+    let persona_columns = conn
+        .prepare("PRAGMA table_info(personas)")?
+        .query_map([], |row| row.get::<_, String>(1))?
+        .collect::<Result<Vec<_>, _>>()?;
+    if !persona_columns.iter().any(|column| column == "role_tier") {
+        conn.execute_batch(include_str!("../../migrations/0053_boss_and_bots.sql"))?;
+    }
+    conn.execute_batch(include_str!("../../migrations/0054_scale_indexes.sql"))?;
+    let room_msg_columns = conn
+        .prepare("PRAGMA table_info(persona_room_messages)")?
+        .query_map([], |row| row.get::<_, String>(1))?
+        .collect::<Result<Vec<_>, _>>()?;
+    if !room_msg_columns.iter().any(|column| column == "metadata_json") {
+        let tx = conn.unchecked_transaction()?;
+        tx.execute_batch(include_str!(
+            "../../migrations/0055_persona_room_interactions.sql"
+        ))?;
+        tx.commit()?;
+    }
+    let pending_payload_columns = conn
+        .prepare("PRAGMA table_info(persona_pending_payloads)")?
+        .query_map([], |row| row.get::<_, String>(1))?
+        .collect::<Result<Vec<_>, _>>()?;
+    if !pending_payload_columns
+        .iter()
+        .any(|column| column == "workspace_id")
+    {
+        conn.execute_batch("ALTER TABLE persona_pending_payloads ADD COLUMN workspace_id TEXT;")?;
+    }
+    let room_columns = conn
+        .prepare("PRAGMA table_info(persona_rooms)")?
+        .query_map([], |row| row.get::<_, String>(1))?
+        .collect::<Result<Vec<_>, _>>()?;
+    if !room_columns
+        .iter()
+        .any(|column| column == "allow_bot_handoff")
+    {
+        let tx = conn.unchecked_transaction()?;
+        tx.execute_batch(include_str!(
+            "../../migrations/0056_persona_room_handoff.sql"
+        ))?;
+        tx.commit()?;
+    }
     Ok(())
 }

@@ -213,6 +213,10 @@ impl RunPort for SqliteTaskStore {
         self.run_repo.list_worker_runs_for_run(run_id)
     }
 
+    async fn list_all_active_worker_runs(&self) -> Result<Vec<WorkerRun>, DomainError> {
+        self.run_repo.list_all_active_worker_runs()
+    }
+
     async fn claim_ready(&self, claim: &DispatchClaim) -> Result<(), DomainError> {
         self.run_repo.claim_ready(claim)
     }

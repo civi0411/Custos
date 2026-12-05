@@ -105,20 +105,49 @@ impl GraphRuntime {
                 }
             }
 
-            // Mark ready nodes as Running and gather node data
+            // Mark ready nodes as Running and gather node data (including completed upstream outputs)
             let mut nodes_to_run = Vec::new();
             {
                 let mut graph = self.graph.write().await;
                 for id in &ready_node_ids {
                     graph.mark_running(id)?;
-                    if let Some(node) = graph.get_node(id) {
+                    if let Some(node) = graph.get_node(id).cloned() {
+                        let mut merged_inputs = match node.inputs.clone() {
+                            serde_json::Value::Object(map) => map,
+                            serde_json::Value::Null => serde_json::Map::new(),
+                            other => {
+                                let mut map = serde_json::Map::new();
+                                map.insert("input".to_string(), other);
+                                map
+                            }
+                        };
+                        if !node.depends_on.is_empty() {
+                            let mut upstream = serde_json::Map::new();
+                            for dep_id in &node.depends_on {
+                                if let Some(dep_out) =
+                                    graph.get_node(dep_id).and_then(|d| d.output.clone())
+                                {
+                                    upstream.insert(dep_id.clone(), dep_out);
+                                }
+                            }
+                            if !upstream.is_empty() {
+                                merged_inputs.insert(
+                                    "upstream_outputs".to_string(),
+                                    serde_json::Value::Object(upstream),
+                                );
+                            }
+                        }
                         let ctx = super::contracts::ExecutionContext::new(
                             graph.task_id.clone().unwrap_or_default(),
                             graph.id.clone(),
                             node.id.clone(),
                             "worker_executor",
                         );
-                        nodes_to_run.push((ctx, node.action_type.clone(), node.inputs.clone()));
+                        nodes_to_run.push((
+                            ctx,
+                            node.action_type.clone(),
+                            serde_json::Value::Object(merged_inputs),
+                        ));
                     }
                 }
             }
@@ -461,5 +490,59 @@ mod tests {
         assert_eq!(report.completed_nodes, 1); // root
         assert_eq!(report.failed_nodes, 1); // fail_step
         assert_eq!(report.skipped_nodes, 1); // downstream
+    }
+
+    struct CaptureInputsExecutor;
+
+    #[async_trait]
+    impl StepExecutor for CaptureInputsExecutor {
+        async fn execute_step(
+            &self,
+            ctx: &ExecutionContext,
+            _action_type: &str,
+            inputs: &serde_json::Value,
+        ) -> Result<serde_json::Value, DomainError> {
+            if ctx.node_id == "parent" {
+                Ok(serde_json::json!({ "finding": "dsr_ok", "score": 0.91 }))
+            } else {
+                let upstream = inputs
+                    .get("upstream_outputs")
+                    .and_then(|u| u.get("parent"))
+                    .cloned()
+                    .unwrap_or(serde_json::Value::Null);
+                Ok(serde_json::json!({ "received_parent": upstream }))
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn graph_runtime_forwards_completed_upstream_outputs_to_dependents() {
+        let mut graph = DagGraph::new("Upstream Forward Test");
+        graph
+            .add_node(DagNode::new(
+                "parent",
+                "Parent",
+                "analyze",
+                serde_json::json!({}),
+                vec![],
+            ))
+            .unwrap();
+        graph
+            .add_node(DagNode::new(
+                "child",
+                "Child",
+                "synthesize",
+                serde_json::json!({ "static_flag": true }),
+                vec!["parent".into()],
+            ))
+            .unwrap();
+
+        let runtime = GraphRuntime::new(graph, Arc::new(CaptureInputsExecutor));
+        let report = runtime.execute_all().await.unwrap();
+        assert!(report.success);
+        let locked = runtime.graph.read().await;
+        let child_out = locked.get_node("child").unwrap().output.as_ref().unwrap();
+        assert_eq!(child_out["received_parent"]["finding"], "dsr_ok");
+        assert_eq!(child_out["received_parent"]["score"], 0.91);
     }
 }

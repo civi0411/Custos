@@ -22,6 +22,8 @@ pub struct LiveRunSnapshot {
     pub status: String,
     pub text: String,
     pub activities: Vec<serde_json::Value>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub ui_surfaces: Vec<serde_json::Value>,
     pub usage: Option<serde_json::Value>,
     pub error: Option<String>,
 }

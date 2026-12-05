@@ -83,15 +83,35 @@ impl TaskRuntime {
         let turn_result = {
             let turn_result = async {
                 if actual_mode == "native" {
-                    self.execute_native_turn(
-                        &cmd,
-                        &mut run,
-                        &mut wrun,
-                        &lease,
-                        &requested_mode,
-                        &observer,
-                    )
-                    .await
+                    let native_res = self
+                        .execute_native_turn(
+                            &cmd,
+                            &mut run,
+                            &mut wrun,
+                            &lease,
+                            &requested_mode,
+                            &observer,
+                        )
+                        .await;
+                    match native_res {
+                        Err(ref err)
+                            if cmd.preferred_mode.is_none()
+                                && self.model.is_some()
+                                && {
+                                    let msg = err.to_string().to_ascii_lowercase();
+                                    msg.contains("not found")
+                                        || msg.contains("no such file")
+                                        || msg.contains("failed to spawn")
+                                        || msg.contains("not installed")
+                                } =>
+                        {
+                            run.metadata["fallback_from_native"] = serde_json::json!(true);
+                            run.metadata["fallback_reason"] = serde_json::json!(err.to_string());
+                            self.execute_model_turn(&cmd, &mut run, &mut wrun, "model", &observer)
+                                .await
+                        }
+                        other => other,
+                    }
                 } else if actual_mode == "model" {
                     self.execute_model_turn(&cmd, &mut run, &mut wrun, &requested_mode, &observer)
                         .await
@@ -130,7 +150,11 @@ impl TaskRuntime {
             Ok(out) => out,
             Err(e) => {
                 if let Some(ref mut l) = lease {
-                    let _ = l.release();
+                    if let Some(ref lm) = self.lease_manager {
+                        let _ = lm.release_lease(l.lease_id());
+                    } else {
+                        let _ = l.release();
+                    }
                 }
                 let terminal = if token.is_cancelled() {
                     RunStatus::Cancelled
@@ -307,7 +331,11 @@ impl TaskRuntime {
 
         if run.status.is_terminal() {
             if let Some(ref mut l) = lease {
-                let _ = l.release();
+                if let Some(ref lm) = self.lease_manager {
+                    let _ = lm.release_lease(l.lease_id());
+                } else {
+                    let _ = l.release();
+                }
             }
             let _ = self.dispatcher.release_claim(&claim_id).await;
         }
@@ -377,15 +405,17 @@ impl TaskRuntime {
         };
         root_span.finish(done_ms, done_status);
         self.supervision.record_span(root_span);
-        if handle.status.is_terminal() {
-            self.supervision.notify_run_state(
-                &handle.run_id,
-                wb_id.as_deref(),
-                &cmd.actor,
-                false,
-                run_started_ms,
-                Some(done_ms),
-            );
+        if handle.status.is_terminal() || handle.status == RunStatus::Suspended {
+            if handle.status.is_terminal() {
+                self.supervision.notify_run_state(
+                    &handle.run_id,
+                    wb_id.as_deref(),
+                    &cmd.actor,
+                    false,
+                    run_started_ms,
+                    Some(done_ms),
+                );
+            }
             if let Some(ref hook) = self.completion_hook {
                 let summary = handle
                     .output

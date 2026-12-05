@@ -10,7 +10,7 @@ use super::verifier::{
 use custos_contracts::{DomainError, EvidenceRequirement, VerificationClaim};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
-use std::sync::Arc;
+use std::sync::{Arc, RwLock};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct RequirementEvaluation {
@@ -21,7 +21,7 @@ pub struct RequirementEvaluation {
 }
 
 pub struct EvidencePipeline {
-    verifiers: HashMap<String, Arc<dyn Verifier>>,
+    verifiers: RwLock<HashMap<String, Arc<dyn Verifier>>>,
 }
 
 impl Default for EvidencePipeline {
@@ -33,7 +33,7 @@ impl Default for EvidencePipeline {
 impl EvidencePipeline {
     pub fn new() -> Self {
         Self {
-            verifiers: HashMap::new(),
+            verifiers: RwLock::new(HashMap::new()),
         }
     }
 
@@ -63,8 +63,14 @@ impl EvidencePipeline {
 
     /// Registers a custom verifier.
     pub fn register_verifier(&mut self, verifier: Arc<dyn Verifier>) {
-        self.verifiers
-            .insert(verifier.verifier_id().to_string(), verifier);
+        self.register_verifier_shared(verifier);
+    }
+
+    /// Registers a custom verifier through a shared reference (used after workbench bootstrap).
+    pub fn register_verifier_shared(&self, verifier: Arc<dyn Verifier>) {
+        if let Ok(mut guard) = self.verifiers.write() {
+            guard.insert(verifier.verifier_id().to_string(), verifier);
+        }
     }
 
     /// Verifies a single evidence bundle using the appropriate registered verifier.
@@ -72,12 +78,18 @@ impl EvidencePipeline {
         &self,
         bundle: &EvidenceBundle,
     ) -> Result<VerificationClaim, DomainError> {
-        let verifier = self.verifiers.get(&bundle.verifier_type).ok_or_else(|| {
-            DomainError::Validation(format!(
-                "No verifier registered for type '{}'",
-                bundle.verifier_type
-            ))
-        })?;
+        let verifier = {
+            let guard = self
+                .verifiers
+                .read()
+                .map_err(|_| DomainError::Validation("EvidencePipeline lock poisoned".into()))?;
+            guard.get(&bundle.verifier_type).cloned().ok_or_else(|| {
+                DomainError::Validation(format!(
+                    "No verifier registered for type '{}'",
+                    bundle.verifier_type
+                ))
+            })?
+        };
 
         verifier.verify(bundle).await
     }

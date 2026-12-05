@@ -43,10 +43,40 @@ impl StepExecutor for TaskRuntimeStepExecutor {
         &self,
         ctx: &ExecutionContext,
         action_type: &str,
-        _inputs: &serde_json::Value,
+        inputs: &serde_json::Value,
     ) -> Result<serde_json::Value, DomainError> {
         let mut cmd = self.base_cmd.clone();
         cmd.node_id = Some(ctx.node_id.clone());
+        if let Some(node_persona_id) = inputs
+            .get("persona_id")
+            .and_then(|v| v.as_str())
+            .filter(|s| !s.trim().is_empty())
+        {
+            cmd.persona_id = Some(node_persona_id.to_string());
+            cmd.actor = format!("persona_sub:{node_persona_id}");
+        }
+        if let Some(step_prompt) = inputs
+            .get("step_prompt")
+            .and_then(|v| v.as_str())
+            .filter(|s| !s.trim().is_empty())
+        {
+            cmd.prompt = Some(step_prompt.to_string());
+        }
+        let has_inputs = match inputs {
+            serde_json::Value::Null => false,
+            serde_json::Value::Object(map) => !map.is_empty(),
+            serde_json::Value::Array(arr) => !arr.is_empty(),
+            serde_json::Value::String(s) => !s.trim().is_empty(),
+            _ => true,
+        };
+        if has_inputs {
+            let upstream = serde_json::to_string_pretty(inputs).unwrap_or_default();
+            let base_prompt = cmd.prompt.take().unwrap_or_default();
+            cmd.prompt = Some(format!(
+                "{base_prompt}\n\n[Upstream Step Outputs for node {} ({action_type})]\n{upstream}",
+                ctx.node_id
+            ));
+        }
         if let Some(placement) = self.placements.get(&ctx.node_id) {
             cmd.harness_id = Some(placement.backend_harness.clone());
             if let Some(ref lease_id) = placement.workspace_lease_id {
@@ -55,11 +85,12 @@ impl StepExecutor for TaskRuntimeStepExecutor {
             }
         }
         let handle = self.workflow.start_run(cmd).await?;
+        let status_str = format!("{:?}", handle.status).to_lowercase();
         Ok(serde_json::json!({
             "run_id": handle.run_id,
             "task_id": handle.task_id,
             "action_type": action_type,
-            "status": format!("{:?}", handle.status),
+            "status": status_str,
             "output": handle.output,
         }))
     }
@@ -189,6 +220,10 @@ mod tests {
             id: "persona-coding".into(),
             name: "Coding".into(),
             role: "Engineer".into(),
+            role_tier: Default::default(),
+            autonomy_level: Default::default(),
+            avatar: None,
+            default_topology: "t1_single_worker".into(),
             default_workbench: WorkbenchId::new(WorkbenchId::CODING),
             memory_scope: MemoryScopeId::new("persona:coding"),
             allowed_triggers: WhoCanAskPolicy::OwnerOnly,

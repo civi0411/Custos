@@ -79,12 +79,25 @@ pub async fn ensure_daemon_client_async(
 
 pub fn ensure_daemon_client(profile: &ProfileResolver) -> Result<Arc<LocalApiClient>, String> {
     if let Ok(handle) = tokio::runtime::Handle::try_current() {
-        tokio::task::block_in_place(|| handle.block_on(ensure_daemon_client_async(profile)))
-    } else {
-        let rt = tokio::runtime::Builder::new_current_thread()
-            .enable_all()
-            .build()
-            .map_err(|e| e.to_string())?;
-        rt.block_on(ensure_daemon_client_async(profile))
+        if handle.runtime_flavor() == tokio::runtime::RuntimeFlavor::MultiThread {
+            return tokio::task::block_in_place(|| {
+                handle.block_on(ensure_daemon_client_async(profile))
+            });
+        }
+        let profile_clone = profile.clone();
+        return std::thread::spawn(move || {
+            let rt = tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()
+                .map_err(|e| e.to_string())?;
+            rt.block_on(ensure_daemon_client_async(&profile_clone))
+        })
+        .join()
+        .map_err(|_| "Daemon bootstrap helper thread panicked".to_string())?;
     }
+    let rt = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .map_err(|e| e.to_string())?;
+    rt.block_on(ensure_daemon_client_async(profile))
 }

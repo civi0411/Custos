@@ -90,12 +90,20 @@ impl Selector {
             .max(f64::EPSILON);
 
         // Utility: U = w_q * Q - w_c * C_norm - w_t * T_norm
-        // Q is approximated by (1 - latency_norm), i.e., faster = higher quality proxy.
-        // For agents with known quality signals (e.g. benchmark scores), extend here.
+        // Q reflects topology reasoning capability minus risk penalties (not inverted latency).
         let score = |(c, _): &(Candidate, StrategyProposal)| -> f64 {
             let cost_norm = c.est_cost_usd_max as f64 / max_cost;
             let latency_norm = c.est_latency_ms as f64 / max_latency;
-            let quality_proxy = 1.0 - latency_norm;
+            let base_quality = match c.topology {
+                custos_contracts::oi::ExecutionTopology::T0Direct
+                | custos_contracts::oi::ExecutionTopology::DirectModel => 0.65,
+                custos_contracts::oi::ExecutionTopology::T1SingleWorker
+                | custos_contracts::oi::ExecutionTopology::NativeBaseline => 0.75,
+                custos_contracts::oi::ExecutionTopology::T2StagedPipeline => 0.88,
+                custos_contracts::oi::ExecutionTopology::ParallelDag => 0.94,
+                _ => 0.82,
+            };
+            let quality_proxy = (base_quality - 0.05 * c.risks.len() as f64).clamp(0.1, 1.0);
             w.quality * quality_proxy - w.cost * cost_norm - w.latency * latency_norm
         };
 

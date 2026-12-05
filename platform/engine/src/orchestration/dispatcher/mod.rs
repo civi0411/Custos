@@ -237,7 +237,12 @@ impl WorkflowDispatcher {
                 state.active_index.remove(&key);
             }
         }
-        state.claims.insert(claim.id.clone(), claim);
+        // Evict released claims from in-memory map when durable store is present to bound multi-day RSS.
+        if self.run_store.is_some() {
+            state.claims.remove(&claim.id);
+        } else {
+            state.claims.insert(claim.id.clone(), claim);
+        }
 
         Ok(())
     }

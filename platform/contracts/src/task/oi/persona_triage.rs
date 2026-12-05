@@ -83,8 +83,18 @@ pub struct PersonaRoom {
     /// Soft reference to an active streaming session; room lifetime is independent of `sessions`.
     #[serde(default)]
     pub active_session_id: Option<String>,
+    /// Opt-in bounded bot-to-bot `@mention` handoff inside this room (default false).
+    #[serde(default)]
+    pub allow_bot_handoff: bool,
+    /// Maximum bot-to-bot handoff hops per root request (default 3, clamped 1..=4).
+    #[serde(default = "default_room_handoff_depth")]
+    pub max_handoff_depth: u8,
     pub created_at: String,
     pub updated_at: String,
+}
+
+fn default_room_handoff_depth() -> u8 {
+    3
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -110,6 +120,8 @@ pub struct PersonaRoomMessage {
     pub task_id: Option<String>,
     #[serde(default)]
     pub run_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub metadata: Option<serde_json::Value>,
     pub created_at: String,
 }
 

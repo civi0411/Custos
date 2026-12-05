@@ -171,6 +171,19 @@ impl Estimator {
                 }
             };
 
+            // Scale token & latency overhead by multi-worker topology fan-out
+            let (tok_mult_num, tok_mult_den, lat_mult_num, lat_mult_den): (u64, u64, u64, u64) =
+                match cand.topology {
+                    custos_contracts::oi::ExecutionTopology::NativeBaseline
+                    | custos_contracts::oi::ExecutionTopology::T1SingleWorker => {
+                        (100, 100, 100, 100)
+                    }
+                    custos_contracts::oi::ExecutionTopology::T3ReadFanOut => (145, 100, 120, 100),
+                    _ => (160, 100, 135, 100),
+                };
+            tokens = tokens.saturating_mul(tok_mult_num) / tok_mult_den;
+            latency_ms = latency_ms.saturating_mul(lat_mult_num) / lat_mult_den;
+
             let (cost_min, cost_max) = pricing.estimate_cost(tokens, cache_hit_rate);
 
             cand.est_tokens = tokens;

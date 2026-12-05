@@ -10,14 +10,16 @@ impl PersonaRepository {
             .map_err(|e| DomainError::Validation(e.to_string()))?;
         conn.execute(
             "INSERT INTO persona_rooms
-             (id, title, member_persona_ids_json, default_workbench, active_session_id, created_at, updated_at)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+             (id, title, member_persona_ids_json, default_workbench, active_session_id, allow_bot_handoff, max_handoff_depth, created_at, updated_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
             params![
                 &room.id,
                 &room.title,
                 &members_json,
                 room.default_workbench.as_ref().map(|w| w.as_str()),
                 room.active_session_id.as_deref(),
+                if room.allow_bot_handoff { 1i64 } else { 0i64 },
+                i64::from(room.max_handoff_depth.clamp(1, 4)),
                 &room.created_at,
                 &room.updated_at,
             ],
@@ -30,7 +32,7 @@ impl PersonaRepository {
         let conn = self.db.reader()?;
         let row = conn
             .query_row(
-                "SELECT id, title, member_persona_ids_json, default_workbench, active_session_id, created_at, updated_at
+                "SELECT id, title, member_persona_ids_json, default_workbench, active_session_id, allow_bot_handoff, max_handoff_depth, created_at, updated_at
                  FROM persona_rooms WHERE id = ?1",
                 params![room_id],
                 decode_room_row,
@@ -44,7 +46,7 @@ impl PersonaRepository {
         let conn = self.db.reader()?;
         let mut stmt = conn
             .prepare(
-                "SELECT id, title, member_persona_ids_json, default_workbench, active_session_id, created_at, updated_at
+                "SELECT id, title, member_persona_ids_json, default_workbench, active_session_id, allow_bot_handoff, max_handoff_depth, created_at, updated_at
                  FROM persona_rooms ORDER BY updated_at DESC",
             )
             .map_err(|e| DomainError::Validation(format!("Failed to prepare persona rooms: {e}")))?;
@@ -63,10 +65,15 @@ impl PersonaRepository {
         let tx = conn
             .transaction()
             .map_err(|e| DomainError::Validation(e.to_string()))?;
+        let metadata_json = match &msg.metadata {
+            Some(val) => serde_json::to_string(val)
+                .map_err(|e| DomainError::Validation(e.to_string()))?,
+            None => "{}".to_string(),
+        };
         tx.execute(
             "INSERT INTO persona_room_messages
-             (id, room_id, sender, sender_kind, target_persona_id, root_request_id, content, task_id, run_id, created_at)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
+             (id, room_id, sender, sender_kind, target_persona_id, root_request_id, content, task_id, run_id, metadata_json, created_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
             params![
                 &msg.id,
                 &msg.room_id,
@@ -77,6 +84,7 @@ impl PersonaRepository {
                 &msg.content,
                 msg.task_id.as_deref(),
                 msg.run_id.as_deref(),
+                &metadata_json,
                 &msg.created_at,
             ],
         )
@@ -99,16 +107,21 @@ impl PersonaRepository {
         let limit_i64 = i64::try_from(limit.max(1)).unwrap_or(50);
         let mut stmt = conn
             .prepare(
-                "SELECT id, room_id, sender, sender_kind, target_persona_id, root_request_id, content, task_id, run_id, created_at
+                "SELECT id, room_id, sender, sender_kind, target_persona_id, root_request_id, content, task_id, run_id, metadata_json, created_at
                  FROM persona_room_messages
                  WHERE room_id = ?1
-                 ORDER BY created_at ASC
+                 ORDER BY created_at DESC
                  LIMIT ?2",
             )
             .map_err(|e| DomainError::Validation(format!("Failed to prepare room messages: {e}")))?;
         let rows = stmt
             .query_map(params![room_id, limit_i64], |r| {
                 let kind_raw: String = r.get(3)?;
+                let meta_raw: Option<String> = r.get(9)?;
+                let metadata = meta_raw
+                    .as_deref()
+                    .and_then(|s| serde_json::from_str::<serde_json::Value>(s).ok())
+                    .filter(|v| !v.is_null() && v.as_object().map_or(true, |o| !o.is_empty()));
                 Ok(PersonaRoomMessage {
                     id: r.get(0)?,
                     room_id: r.get(1)?,
@@ -119,7 +132,8 @@ impl PersonaRepository {
                     content: r.get(6)?,
                     task_id: r.get(7)?,
                     run_id: r.get(8)?,
-                    created_at: r.get(9)?,
+                    metadata,
+                    created_at: r.get(10)?,
                 })
             })
             .map_err(|e| DomainError::Validation(format!("Failed to list room messages: {e}")))?;
@@ -127,7 +141,125 @@ impl PersonaRepository {
         for row in rows {
             out.push(row.map_err(|e| DomainError::Validation(e.to_string()))?);
         }
+        out.reverse();
         Ok(out)
+    }
+
+    pub fn update_room_sync(
+        &self,
+        room_id: &str,
+        title: Option<&str>,
+        member_persona_ids: Option<&[String]>,
+        default_workbench: Option<&WorkbenchId>,
+        allow_bot_handoff: Option<bool>,
+        max_handoff_depth: Option<u8>,
+        updated_at: &str,
+    ) -> Result<Option<PersonaRoom>, DomainError> {
+        let Some(mut room) = self.get_room_sync(room_id)? else {
+            return Ok(None);
+        };
+        if let Some(t) = title {
+            let trimmed = t.trim();
+            if !trimmed.is_empty() {
+                room.title = trimmed.to_string();
+            }
+        }
+        if let Some(members) = member_persona_ids {
+            room.member_persona_ids = members.to_vec();
+        }
+        if let Some(wb) = default_workbench {
+            room.default_workbench = Some(wb.clone());
+        }
+        if let Some(allow) = allow_bot_handoff {
+            room.allow_bot_handoff = allow;
+        }
+        if let Some(depth) = max_handoff_depth {
+            room.max_handoff_depth = depth.clamp(1, 4);
+        }
+        room.updated_at = updated_at.to_string();
+        let members_json = serde_json::to_string(&room.member_persona_ids)
+            .map_err(|e| DomainError::Validation(e.to_string()))?;
+        let conn = self.db.lock()?;
+        conn.execute(
+            "UPDATE persona_rooms
+             SET title = ?1, member_persona_ids_json = ?2, default_workbench = ?3, allow_bot_handoff = ?4, max_handoff_depth = ?5, updated_at = ?6
+             WHERE id = ?7",
+            params![
+                &room.title,
+                &members_json,
+                room.default_workbench.as_ref().map(|w| w.as_str()),
+                if room.allow_bot_handoff { 1i64 } else { 0i64 },
+                i64::from(room.max_handoff_depth.clamp(1, 4)),
+                &room.updated_at,
+                &room.id,
+            ],
+        )
+        .map_err(|e| DomainError::Validation(format!("Failed to update persona room: {e}")))?;
+        Ok(Some(room))
+    }
+
+    pub fn ensure_room_sync(&self, room: &PersonaRoom) -> Result<PersonaRoom, DomainError> {
+        let members_json = serde_json::to_string(&room.member_persona_ids)
+            .map_err(|e| DomainError::Validation(e.to_string()))?;
+        let conn = self.db.lock()?;
+        conn.execute(
+            "INSERT OR IGNORE INTO persona_rooms
+             (id, title, member_persona_ids_json, default_workbench, active_session_id, allow_bot_handoff, max_handoff_depth, created_at, updated_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+            params![
+                &room.id,
+                &room.title,
+                &members_json,
+                room.default_workbench.as_ref().map(|w| w.as_str()),
+                room.active_session_id.as_deref(),
+                if room.allow_bot_handoff { 1i64 } else { 0i64 },
+                i64::from(room.max_handoff_depth.clamp(1, 4)),
+                &room.created_at,
+                &room.updated_at,
+            ],
+        )
+        .map_err(|e| DomainError::Validation(format!("Failed to ensure persona room: {e}")))?;
+        drop(conn);
+        self.get_room_sync(&room.id)?.ok_or_else(|| DomainError::NotFound {
+            kind: "persona_room".into(),
+            id: room.id.clone(),
+        })
+    }
+
+    pub fn set_room_session_if_empty_sync(
+        &self,
+        room_id: &str,
+        session_id: &str,
+    ) -> Result<Option<String>, DomainError> {
+        let conn = self.db.lock()?;
+        conn.execute(
+            "UPDATE persona_rooms SET active_session_id = ?1 WHERE id = ?2 AND (active_session_id IS NULL OR active_session_id = '')",
+            params![session_id, room_id],
+        )
+        .map_err(|e| DomainError::Validation(format!("Failed to attach room session: {e}")))?;
+        drop(conn);
+        Ok(self.get_room_sync(room_id)?.and_then(|r| r.active_session_id))
+    }
+
+    pub fn remove_persona_from_all_rooms_sync(&self, persona_id: &str) -> Result<usize, DomainError> {
+        let rooms = self.list_rooms_sync()?;
+        let mut updated = 0usize;
+        let now = chrono::Utc::now().to_rfc3339();
+        for room in rooms {
+            if room.id.starts_with("dm:") {
+                continue;
+            }
+            if room.member_persona_ids.iter().any(|id| id == persona_id) {
+                let filtered: Vec<String> = room
+                    .member_persona_ids
+                    .into_iter()
+                    .filter(|id| id != persona_id)
+                    .collect();
+                let _ = self.update_room_sync(&room.id, None, Some(&filtered), None, None, None, &now)?;
+                updated += 1;
+            }
+        }
+        Ok(updated)
     }
 
     pub fn delete_room_sync(&self, room_id: &str) -> Result<bool, DomainError> {
@@ -208,8 +340,10 @@ fn decode_room_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<Result<PersonaRo
     let members_raw: String = row.get(2)?;
     let default_wb: Option<String> = row.get(3)?;
     let active_session_id: Option<String> = row.get(4)?;
-    let created_at: String = row.get(5)?;
-    let updated_at: String = row.get(6)?;
+    let allow_handoff_raw: i64 = row.get(5)?;
+    let max_depth_raw: i64 = row.get(6)?;
+    let created_at: String = row.get(7)?;
+    let updated_at: String = row.get(8)?;
     Ok((|| {
         let member_persona_ids: Vec<String> =
             serde_json::from_str(&members_raw).unwrap_or_default();
@@ -219,6 +353,8 @@ fn decode_room_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<Result<PersonaRo
             member_persona_ids,
             default_workbench: default_wb.map(WorkbenchId::new),
             active_session_id,
+            allow_bot_handoff: allow_handoff_raw != 0,
+            max_handoff_depth: u8::try_from(max_depth_raw).unwrap_or(3).clamp(1, 4),
             created_at,
             updated_at,
         })

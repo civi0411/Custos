@@ -76,11 +76,82 @@ impl Default for ActsForTrustPolicy {
     }
 }
 
+/// Two-tier persona classification: specialist Bot vs cross-workbench Boss orchestrator.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PersonaRoleTier {
+    #[default]
+    Specialist,
+    Boss,
+}
+
+impl PersonaRoleTier {
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            Self::Specialist => "specialist",
+            Self::Boss => "boss",
+        }
+    }
+
+    pub fn from_str_lossy(raw: &str) -> Self {
+        if raw.eq_ignore_ascii_case("boss") {
+            Self::Boss
+        } else {
+            Self::Specialist
+        }
+    }
+}
+
+/// HCI Autonomy Level decoupled from model capability (Feng et al., 2025).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AutonomyLevel {
+    L2Collaborator,
+    L3Consultant,
+    #[default]
+    L4Approver,
+}
+
+impl AutonomyLevel {
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            Self::L2Collaborator => "l2_collaborator",
+            Self::L3Consultant => "l3_consultant",
+            Self::L4Approver => "l4_approver",
+        }
+    }
+
+    pub fn from_str_lossy(raw: &str) -> Self {
+        match raw.to_ascii_lowercase().as_str() {
+            "l2_collaborator" => Self::L2Collaborator,
+            "l3_consultant" => Self::L3Consultant,
+            _ => Self::L4Approver,
+        }
+    }
+}
+
+/// Synced visual identity for Desktop and Mobile bot avatars (20 mascots x 11 colors x 9 outfits).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BotAvatarSpec {
+    pub mascot: String,
+    pub color: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub outfit: Option<String>,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct AgentPersonaProfile {
     pub id: String,
     pub name: String,
     pub role: String,
+    #[serde(default)]
+    pub role_tier: PersonaRoleTier,
+    #[serde(default)]
+    pub autonomy_level: AutonomyLevel,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub avatar: Option<BotAvatarSpec>,
+    #[serde(default = "default_topology_name")]
+    pub default_topology: String,
     pub default_workbench: WorkbenchId,
     pub memory_scope: MemoryScopeId,
     pub allowed_triggers: WhoCanAskPolicy,
@@ -93,6 +164,10 @@ pub struct AgentPersonaProfile {
     pub max_up_next_items: u8,
     #[serde(default = "default_true")]
     pub enabled: bool,
+}
+
+fn default_topology_name() -> String {
+    "t1_single_worker".to_string()
 }
 
 fn default_max_up_next() -> u8 {

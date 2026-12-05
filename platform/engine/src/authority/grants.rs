@@ -124,6 +124,40 @@ impl GrantStore {
             })
             .cloned()
     }
+
+    /// Finds an active, non-expired grant authorizing an external hook tool call (e.g. "Allow 7d").
+    pub fn find_matching_tool_grant(&self, tool_name: &str, cwd: Option<&str>) -> Option<Grant> {
+        let tool = tool_name.trim();
+        if tool.is_empty() {
+            return None;
+        }
+        let prefixed = format!("tool:{tool}");
+        let guard = self.grants.read().ok()?;
+        guard
+            .values()
+            .find(|grant| {
+                if !grant.is_valid() {
+                    return false;
+                }
+                let cap_ok = grant.capability == tool
+                    || grant.capability == prefixed
+                    || grant.capability == "*";
+                if !cap_ok {
+                    return false;
+                }
+                if let Some(target_prefix) = grant
+                    .constraints
+                    .as_object()
+                    .and_then(|m| m.get("target"))
+                    .and_then(|v| v.as_str())
+                    .filter(|s| !s.is_empty() && *s != "*")
+                {
+                    return cwd.is_some_and(|c| c.starts_with(target_prefix));
+                }
+                true
+            })
+            .cloned()
+    }
 }
 
 fn constraints_match(grant: &Grant, action: &Action) -> bool {
@@ -152,4 +186,27 @@ fn constraints_match(grant: &Grant, action: &Action) -> bool {
         // An unsupported constraint must never be interpreted as unrestricted authority.
         _ => false,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn matching_tool_grant_respects_capability_and_cwd_prefix() {
+        let store = GrantStore::new();
+        let mut grant = Grant::new(
+            "global".into(),
+            "user".into(),
+            "tool:Bash".into(),
+            serde_json::json!({ "target": "/repo/app" }),
+            Some(chrono::Utc::now() + chrono::Duration::days(7)),
+        );
+        grant.id = "g1".into();
+        store.insert(grant);
+
+        assert!(store.find_matching_tool_grant("Bash", Some("/repo/app/src")).is_some());
+        assert!(store.find_matching_tool_grant("Bash", Some("/other")).is_none());
+        assert!(store.find_matching_tool_grant("Write", Some("/repo/app")).is_none());
+    }
 }

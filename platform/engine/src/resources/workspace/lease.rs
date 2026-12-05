@@ -97,7 +97,14 @@ impl WorkspaceLease {
                 continue;
             }
 
-            if path.is_dir() {
+            let file_type = entry
+                .file_type()
+                .map_err(|e| DomainError::Validation(e.to_string()))?;
+            if file_type.is_symlink() {
+                continue;
+            }
+
+            if file_type.is_dir() {
                 self.scan_dir(&path, acc)?;
             } else {
                 if let Ok(rel) = path.strip_prefix(&self.lease_path) {
@@ -261,6 +268,15 @@ impl WorkspaceLeaseManager {
 
             let src_file = lease.lease_path.join(rel_path);
             let dst_file = self.base_dir.join(rel_path);
+            if fs::symlink_metadata(&src_file)
+                .map(|m| m.file_type().is_symlink())
+                .unwrap_or(false)
+            {
+                return Err(DomainError::Validation(format!(
+                    "Refusing to merge symlink '{:?}' from worktree lease",
+                    rel_path
+                )));
+            }
 
             if let Some(parent) = dst_file.parent() {
                 fs::create_dir_all(parent).map_err(|e| {

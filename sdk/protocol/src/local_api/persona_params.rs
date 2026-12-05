@@ -51,6 +51,25 @@ pub struct CreatePersonaRoomParams {
     pub member_persona_ids: Vec<String>,
     #[serde(default)]
     pub default_workbench: Option<WorkbenchId>,
+    #[serde(default)]
+    pub allow_bot_handoff: Option<bool>,
+    #[serde(default)]
+    pub max_handoff_depth: Option<u8>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct UpdatePersonaRoomParams {
+    pub room_id: String,
+    #[serde(default)]
+    pub title: Option<String>,
+    #[serde(default)]
+    pub member_persona_ids: Option<Vec<String>>,
+    #[serde(default)]
+    pub default_workbench: Option<WorkbenchId>,
+    #[serde(default)]
+    pub allow_bot_handoff: Option<bool>,
+    #[serde(default)]
+    pub max_handoff_depth: Option<u8>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

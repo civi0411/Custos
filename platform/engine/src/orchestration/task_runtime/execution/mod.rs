@@ -155,6 +155,12 @@ impl TaskRuntime {
         if let Some(seq) = cmd.room_seq {
             run.metadata["room_seq"] = serde_json::json!(seq);
         }
+        if let Some(ref ws_id) = cmd.workspace_id {
+            run.metadata["workspace_id"] = serde_json::json!(ws_id);
+        }
+        if let Some(ref ws_root) = cmd.workspace_root {
+            run.metadata["workspace_root"] = serde_json::json!(ws_root);
+        }
         let host_name = std::env::var("HOSTNAME").unwrap_or_else(|_| "localhost".to_string());
         run.metadata["host"] = serde_json::json!(host_name);
         run.metadata["generation"] = serde_json::json!(run.attempt);
@@ -195,9 +201,8 @@ impl TaskRuntime {
             return Err(e);
         }
 
-        // Native agents normally run in the registered workspace selected by the user,
-        // unless isolated_worktree / workspace_lease_id is explicitly requested (e.g. T4Worktree).
-        let lease = if actual_mode != "native" || cmd.isolated_worktree || cmd.workspace_lease_id.is_some() {
+        // Acquire an isolated worktree lease only when explicitly requested (e.g. T4Worktree).
+        let lease = if cmd.isolated_worktree || cmd.workspace_lease_id.is_some() {
             if let Some(ref lm) = self.lease_manager {
                 lm.acquire_lease(&cmd.task_id, &wrun.id).ok()
             } else {

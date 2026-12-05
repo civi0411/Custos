@@ -144,7 +144,8 @@ impl MobilePairingRepository {
         Ok(epoch.max(1) as u64)
     }
 
-    /// Validates a per-device Bearer token against non-revoked rows matching current host epoch.
+    /// Validates a per-device Bearer token against non-revoked rows (per-device revocation
+    /// isolates revoked devices without locking out other paired devices or post-restart pairings).
     pub fn validate_device_token(&self, raw_token: &str) -> Result<bool, DomainError> {
         let token_hash = digest(raw_token.as_bytes());
         let conn = self.db.reader()?;
@@ -152,8 +153,7 @@ impl MobilePairingRepository {
             .query_row(
                 "SELECT d.authority_epoch
                  FROM mobile_paired_devices d
-                 JOIN mobile_pairing_state s ON s.id = 1
-                 WHERE d.device_token_hash = ?1 AND d.revoked = 0 AND d.authority_epoch = s.authority_epoch
+                 WHERE d.device_token_hash = ?1 AND d.revoked = 0
                  LIMIT 1",
                 params![token_hash],
                 |row| row.get(0),
