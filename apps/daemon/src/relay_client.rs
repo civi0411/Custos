@@ -78,9 +78,24 @@ pub async fn connect_and_serve_relay(
                 )
             }
             Ok(req) => {
-                let sanitized =
-                    CallerScopePolicy::sanitize_scoped_request(req, CallerScope::Mobile, true);
-                api.handle_request(sanitized).await
+                let token = req
+                    .params
+                    .get("_device_token")
+                    .or_else(|| req.params.get("token"))
+                    .and_then(|v| v.as_str());
+                let paired_mobile_valid = token
+                    .map(|tok| api.validate_mobile_device_token(tok))
+                    .unwrap_or(false);
+                if !paired_mobile_valid && req.method != "v1.pairing.exchange" {
+                    ApiResponse::error(req.id, "Unauthorized: valid paired mobile token required")
+                } else {
+                    let sanitized = CallerScopePolicy::sanitize_scoped_request(
+                        req,
+                        CallerScope::Mobile,
+                        paired_mobile_valid,
+                    );
+                    api.handle_request(sanitized).await
+                }
             }
             Err(err) => ApiResponse::error("", format!("Invalid relay JSON-RPC: {err}")),
         };

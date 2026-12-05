@@ -31,18 +31,34 @@ pub(crate) async fn dispatch_sandbox_recipient(
         };
     }
 
-    for pack_id in ["assistant", "coding", "research", "quant"] {
-        if let Some(pack) = dispatcher.workbenches.pack_registry.get_pack(pack_id) {
-            if pack.tool_declarations().iter().any(|decl| {
-                decl.get("function")
-                    .and_then(|f| f.get("name"))
-                    .and_then(|n| n.as_str())
-                    == Some(tool_name)
-            }) {
-                return pack
-                    .execute_tool(tool_name, &args)
-                    .await
-                    .map_err(|e| e.to_string());
+    if tool_name == "draft_review" {
+        return Ok(serde_json::json!({
+            "status": "reviewed",
+            "tool": "draft_review",
+            "entry_id": entry.id,
+            "approved_payload": args,
+        }));
+    }
+
+    let prefer_developer_sandbox = matches!(
+        tool_name,
+        "bash" | "edit_file" | "read_file" | "write_file" | "list_dir" | "patch_preview"
+    );
+
+    if !prefer_developer_sandbox {
+        for pack_id in ["assistant", "coding", "research", "quant"] {
+            if let Some(pack) = dispatcher.workbenches.pack_registry.get_pack(pack_id) {
+                if pack.tool_declarations().iter().any(|decl| {
+                    decl.get("function")
+                        .and_then(|f| f.get("name"))
+                        .and_then(|n| n.as_str())
+                        == Some(tool_name)
+                }) {
+                    return pack
+                        .execute_tool(tool_name, &args)
+                        .await
+                        .map_err(|e| e.to_string());
+                }
             }
         }
     }

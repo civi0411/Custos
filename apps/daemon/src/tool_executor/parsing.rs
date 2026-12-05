@@ -84,6 +84,53 @@ pub(crate) fn parse_tool_with_registry(
                     tgt.to_string(),
                 ))
             }
+            "edit_file" => {
+                let tgt = params
+                    .get("path")
+                    .or_else(|| params.get("file"))
+                    .or_else(|| params.get("target_file"))
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("workspace");
+                Ok((
+                    "edit_file".to_string(),
+                    custos_contracts::RiskLevel::Medium,
+                    tgt.to_string(),
+                ))
+            }
+            "save_note"
+            | "list_notes"
+            | "save_draft"
+            | "propose_memory"
+            | "recall_memory"
+            | "present_ui"
+            | "list_team_bots"
+            | "delegate_to_bot"
+            | "run_verifier" => {
+                let tgt = params
+                    .get("title")
+                    .or_else(|| params.get("persona_id"))
+                    .or_else(|| params.get("verifier_id"))
+                    .or_else(|| params.get("query"))
+                    .or_else(|| params.get("subject"))
+                    .and_then(|v| v.as_str())
+                    .unwrap_or(name);
+                Ok((
+                    name.to_string(),
+                    custos_contracts::RiskLevel::Low,
+                    tgt.to_string(),
+                ))
+            }
+            "queue_outbox" => {
+                let tgt = params
+                    .get("recipient")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("sandbox://draft_review");
+                Ok((
+                    "queue_outbox".to_string(),
+                    custos_contracts::RiskLevel::Low,
+                    tgt.to_string(),
+                ))
+            }
             "list_dir" | "list" | "list_files" => {
                 let tgt = params
                     .get("path")
@@ -120,6 +167,17 @@ pub(crate) fn parse_tool_with_registry(
                     .unwrap_or("workspace");
                 Ok((
                     "patch_preview".to_string(),
+                    custos_contracts::RiskLevel::Low,
+                    tgt.to_string(),
+                ))
+            }
+            "ask_user" => {
+                let tgt = params
+                    .get("title")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("Owner decision");
+                Ok((
+                    "ask_user".to_string(),
                     custos_contracts::RiskLevel::Low,
                     tgt.to_string(),
                 ))

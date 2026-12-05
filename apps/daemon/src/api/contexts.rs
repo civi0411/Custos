@@ -36,6 +36,15 @@ pub enum DaemonBroadcastEvent {
         id: String,
         status: String,
     },
+    GrantUpdated {
+        id: String,
+        action: String,
+    },
+    RunUpdated {
+        run_id: String,
+        task_id: String,
+        status: String,
+    },
 }
 
 pub type GlobalEventBus = tokio::sync::broadcast::Sender<DaemonBroadcastEvent>;

@@ -19,6 +19,32 @@ fn now_secs() -> u64 {
         .unwrap_or(0)
 }
 
+/// Detects the machine's real LAN IPv4 address (no packets sent) + active daemon HTTP port
+/// so mobile QR pairing codes work out-of-the-box on local Wi-Fi instead of embedding `localhost`.
+fn detect_lan_endpoint() -> String {
+    let port: u16 = std::env::var("CUSTOS_HTTP_PORT")
+        .ok()
+        .and_then(|v| v.trim().parse().ok())
+        .or_else(|| {
+            let home = std::env::var("HOME").ok()?;
+            let raw = std::fs::read_to_string(
+                std::path::PathBuf::from(home).join(".custos/profiles/default/daemon.http_port"),
+            )
+            .ok()?;
+            raw.trim().parse().ok()
+        })
+        .unwrap_or(3000);
+    let ip = std::net::UdpSocket::bind("0.0.0.0:0")
+        .ok()
+        .and_then(|sock| {
+            sock.connect("8.8.8.8:80").ok()?;
+            Some(sock.local_addr().ok()?.ip().to_string())
+        })
+        .filter(|addr| !addr.starts_with("127."))
+        .unwrap_or_else(|| "127.0.0.1".to_string());
+    format!("http://{ip}:{port}")
+}
+
 #[derive(Debug, Clone, Serialize)]
 pub struct PairingOfferRecord {
     pub ticket: String,
@@ -204,16 +230,30 @@ impl LocalApiDispatcher {
     pub(crate) async fn handle_pairing(&self, req: ApiRequest) -> ApiResponse {
         match req.method.as_str() {
             "v1.pairing.offer.create" => {
-                let lan = req.params.get("lan_endpoint").and_then(|v| v.as_str());
+                let raw_lan = req.params.get("lan_endpoint").and_then(|v| v.as_str()).map(str::trim);
+                let auto_lan = detect_lan_endpoint();
+                let effective_lan = match raw_lan {
+                    Some(v) if !v.is_empty() && !v.contains("localhost") && !v.contains("127.0.0.1") => v,
+                    _ => auto_lan.as_str(),
+                };
                 let relay = req.params.get("relay_url").and_then(|v| v.as_str());
-                let mut offer = self.kernel.pairing.create_offer(lan, relay);
+                let mut offer = self.kernel.pairing.create_offer(Some(effective_lan), relay);
+                offer["lan_endpoint"] = serde_json::json!(effective_lan);
                 if let Some(store) = self.kernel.sqlite_store.as_ref() {
                     if let Ok(state) = store.mobile_pairing().ensure_host_state(
                         offer["host_id"].as_str().unwrap_or("host"),
                         offer["public_key_hex"].as_str().unwrap_or(""),
                     ) {
+                        let old_host = offer["host_id"].as_str().unwrap_or("").to_string();
+                        let old_epoch = offer["authority_epoch"].as_u64().unwrap_or(1);
                         offer["host_id"] = serde_json::json!(state.host_id);
                         offer["authority_epoch"] = serde_json::json!(state.authority_epoch);
+                        if let Some(uri) = offer["uri"].as_str() {
+                            let updated = uri
+                                .replace(&format!("host={old_host}"), &format!("host={}", state.host_id))
+                                .replace(&format!("epoch={old_epoch}"), &format!("epoch={}", state.authority_epoch));
+                            offer["uri"] = serde_json::json!(updated);
+                        }
                     }
                 }
                 ApiResponse::success(req.id, offer)

@@ -10,10 +10,8 @@ use custos_engine::orchestration::oi::{
 use custos_storage::SqliteTaskStore;
 use tokio::sync::broadcast;
 
-#[allow(dead_code)]
 pub struct PersonaLookAroundService;
 
-#[allow(dead_code)]
 impl PersonaLookAroundService {
     /// Filters suggestions against existing triage items (14d/30d dedup) and
     /// caps `Up Next` items to `profile.max_up_next_items`.

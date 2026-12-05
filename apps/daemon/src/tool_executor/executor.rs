@@ -1,16 +1,24 @@
+use super::boss_delegation::boss_and_read_tool_schemas;
+use super::copilot_tools::native_copilot_tool_schemas;
 use super::parsing::{parse_tool_invocation, parse_tool_with_registry};
-use custos_contracts::DomainError;
+use custos_contracts::{DomainError, PersonaRegistryPort};
 use custos_integrations::sandbox::SovereignDeveloperAdapter;
-use std::sync::Arc;
+use std::path::PathBuf;
+use std::sync::{Arc, OnceLock, Weak};
 
-/// Concrete tool executor for GovernedAgentRuntime wiring SovereignDeveloperAdapter, McpFederationHub, and DomainPackRegistry.
+/// Concrete tool executor for GovernedAgentRuntime & TaskRuntime wiring
+/// SovereignDeveloperAdapter, McpFederationHub, DomainPackRegistry, and WorkspaceCoordinator.
 pub struct DaemonGovernedToolExecutor {
     developer_adapter: Arc<SovereignDeveloperAdapter>,
-    kernel: Arc<dyn custos_engine::contracts::kernel::KernelPort>,
-    outbox: custos_storage::repositories::outbox::OutboxRepository,
+    pub(crate) kernel: Arc<dyn custos_engine::contracts::kernel::KernelPort>,
+    pub(crate) outbox: custos_storage::repositories::outbox::OutboxRepository,
     mcp_hub: Option<Arc<custos_integrations::mcp::McpFederationHub>>,
     pack_registry: Option<Arc<custos_engine::DomainPackRegistry>>,
     supervision: Option<Arc<dyn custos_engine::contracts::supervision::SupervisionTraceSink>>,
+    pub(crate) sqlite_store: Option<Arc<custos_storage::SqliteTaskStore>>,
+    pub(crate) event_bus: Option<crate::api::contexts::GlobalEventBus>,
+    workspace_coordinator: Option<Arc<custos_engine::workspace::WorkspaceCoordinator>>,
+    pub(crate) workflow: OnceLock<Weak<dyn custos_contracts::WorkflowPort>>,
 }
 
 fn redact_sensitive_json(val: &serde_json::Value) -> serde_json::Value {
@@ -40,6 +48,15 @@ fn redact_sensitive_json(val: &serde_json::Value) -> serde_json::Value {
     }
 }
 
+fn risk_rank(r: custos_contracts::RiskLevel) -> u8 {
+    match r {
+        custos_contracts::RiskLevel::Low => 1,
+        custos_contracts::RiskLevel::Medium => 2,
+        custos_contracts::RiskLevel::High => 3,
+        custos_contracts::RiskLevel::Critical => 4,
+    }
+}
+
 impl DaemonGovernedToolExecutor {
     pub fn new(
         developer_adapter: Arc<SovereignDeveloperAdapter>,
@@ -53,7 +70,15 @@ impl DaemonGovernedToolExecutor {
             mcp_hub: None,
             pack_registry: None,
             supervision: None,
+            sqlite_store: None,
+            event_bus: None,
+            workspace_coordinator: None,
+            workflow: OnceLock::new(),
         }
+    }
+
+    pub fn attach_workflow(&self, wf: &Arc<dyn custos_contracts::WorkflowPort>) {
+        let _ = self.workflow.set(Arc::downgrade(wf));
     }
 
     pub fn with_mcp_hub(mut self, hub: Arc<custos_integrations::mcp::McpFederationHub>) -> Self {
@@ -74,8 +99,24 @@ impl DaemonGovernedToolExecutor {
         self
     }
 
-    /// Parses tool name and parameters into canonical action, risk level, and target.
-    /// Rejects unknown tools and parameter safety violations (such as directory traversal).
+    pub fn with_sqlite_store(mut self, store: Arc<custos_storage::SqliteTaskStore>) -> Self {
+        self.sqlite_store = Some(store);
+        self
+    }
+
+    pub fn with_event_bus(mut self, bus: crate::api::contexts::GlobalEventBus) -> Self {
+        self.event_bus = Some(bus);
+        self
+    }
+
+    pub fn with_workspace_coordinator(
+        mut self,
+        coord: Arc<custos_engine::workspace::WorkspaceCoordinator>,
+    ) -> Self {
+        self.workspace_coordinator = Some(coord);
+        self
+    }
+
     pub fn parse_tool_invocation(
         name: &str,
         params: &serde_json::Value,
@@ -83,14 +124,64 @@ impl DaemonGovernedToolExecutor {
         parse_tool_invocation(name, params)
     }
 
-    /// Parses tool name and parameters with optional domain pack registry awareness.
-    /// Rejects uninstalled workbench tools with DomainError::Unauthorized.
     pub fn parse_tool_with_registry(
         name: &str,
         params: &serde_json::Value,
         registry: Option<&custos_engine::DomainPackRegistry>,
     ) -> Result<(String, custos_contracts::RiskLevel, String), DomainError> {
         parse_tool_with_registry(name, params, registry)
+    }
+
+    async fn resolve_run_developer_adapter(
+        &self,
+        ctx: &custos_engine::agent::runtime_port::InvocationContext,
+    ) -> Result<Arc<SovereignDeveloperAdapter>, DomainError> {
+        let Some(ref store) = self.sqlite_store else {
+            return Ok(self.developer_adapter.clone());
+        };
+        let Some(run) = store.runs().get_run(&ctx.run_id)? else {
+            return Ok(self.developer_adapter.clone());
+        };
+        if let Some(lease_path) = run
+            .metadata
+            .get("lease_path")
+            .and_then(|v| v.as_str())
+            .filter(|s| !s.trim().is_empty())
+        {
+            return Ok(Arc::new(SovereignDeveloperAdapter::new(PathBuf::from(
+                lease_path,
+            ))));
+        }
+        if let Some(ws_root) = run
+            .metadata
+            .get("workspace_root")
+            .and_then(|v| v.as_str())
+            .filter(|s| !s.trim().is_empty())
+        {
+            return Ok(Arc::new(SovereignDeveloperAdapter::new(PathBuf::from(
+                ws_root,
+            ))));
+        }
+        if let (Some(ws_id_str), Some(ref coord)) = (
+            run.metadata
+                .get("workspace_id")
+                .and_then(|v| v.as_str())
+                .filter(|s| !s.trim().is_empty()),
+            &self.workspace_coordinator,
+        ) {
+            let ws_id = custos_contracts::WorkspaceId::new(ws_id_str);
+            let ws = coord.get_workspace(&ws_id).await?.ok_or_else(|| {
+                DomainError::Validation(format!("Workspace '{ws_id_str}' no longer exists"))
+            })?;
+            return Ok(Arc::new(SovereignDeveloperAdapter::new(PathBuf::from(
+                ws.path,
+            ))));
+        }
+        // Fail closed for live runs with no bound workspace rather than mutating daemon boot CWD.
+        Err(DomainError::Unauthorized(
+            "Developer filesystem/shell tools require an active workspace_id or worktree lease"
+                .into(),
+        ))
     }
 }
 
@@ -109,6 +200,71 @@ impl custos_engine::agent::runtime_port::GovernedToolExecutor for DaemonGoverned
             return Err(DomainError::Unauthorized(format!(
                 "Tool '{name}' is forbidden by kernel policy (critical risk)"
             )));
+        }
+
+        // Mechanical read-only enforcement for proactive LookAround patrol runs (L3 Consultant).
+        if ctx.actor.starts_with("look_around:") {
+            let cap = match action_name.as_str() {
+                "read_file" | "list_dir" => "fs_read".to_string(),
+                "list_notes" | "recall_memory" | "list_team_bots" => "read_only".to_string(),
+                other => other.to_string(),
+            };
+            custos_engine::orchestration::oi::LookAroundSandboxPolicy::enforce_read_only(
+                &[cap],
+                risk_level,
+            )?;
+        }
+
+        // Enforce persona acts_for autonomous risk ceiling when a persona executes tools.
+        if let Some(persona_id) = ctx
+            .actor
+            .strip_prefix("persona:")
+            .or_else(|| ctx.actor.strip_prefix("persona_sub:"))
+        {
+            if let Some(ref store) = self.sqlite_store {
+                if let Ok(Some(profile)) = store.personas().get_persona(persona_id).await {
+                    if !profile.enabled {
+                        return Err(DomainError::Unauthorized(format!(
+                            "Persona '{persona_id}' is disabled"
+                        )));
+                    }
+                    if risk_rank(risk_level) > risk_rank(profile.acts_for.max_autonomous_risk) {
+                        return Err(DomainError::Conflict(format!(
+                            "Tool '{name}' ({risk_level:?}) exceeds persona '{}' autonomous risk ceiling ({:?})",
+                            profile.name, profile.acts_for.max_autonomous_risk
+                        )));
+                    }
+                    if profile.acts_for.require_biometric_for_mutations
+                        && risk_rank(risk_level) >= risk_rank(custos_contracts::RiskLevel::Medium)
+                    {
+                        return Err(DomainError::Conflict(format!(
+                            "Tool '{name}' ({risk_level:?}) requires owner approval under persona '{}' mutation policy",
+                            profile.name
+                        )));
+                    }
+                    if !profile.acts_for.allowed_capabilities.is_empty() {
+                        let required_cap = match action_name.as_str() {
+                            "read_file" | "list_dir" => Some("fs_read"),
+                            "write_file" | "edit_file" => Some("fs_write"),
+                            "bash" => Some("shell"),
+                            _ => None,
+                        };
+                        if let Some(cap) = required_cap {
+                            if !profile
+                                .acts_for
+                                .allowed_capabilities
+                                .iter()
+                                .any(|c| c == cap || c == "*")
+                            {
+                                return Err(DomainError::Conflict(format!(
+                                    "Tool '{name}' requires capability '{cap}' which is not granted autonomously to persona '{}'",
+                                    profile.name
+                                )));
+                            }
+                        }
+                    }
+                }
+            }
         }
 
         if name.starts_with("dangerous_")
@@ -156,7 +312,10 @@ impl custos_engine::agent::runtime_port::GovernedToolExecutor for DaemonGoverned
                 started_at_ms: started_ms,
                 ended_at_ms: Some(ended_ms),
                 duration_ms: Some(ended_ms.saturating_sub(started_ms)),
-                metadata: serde_json::json!({ "actor": ctx.actor, "params": redact_sensitive_json(params) }),
+                metadata: serde_json::json!({
+                    "actor": ctx.actor,
+                    "params": redact_sensitive_json(params)
+                }),
             });
             let err_msg = match &res {
                 Ok(custos_engine::agent::runtime_port::ToolResult::Error(msg)) => Some(msg.clone()),
@@ -186,13 +345,24 @@ impl custos_engine::agent::runtime_port::GovernedToolExecutor for DaemonGoverned
     }
 
     async fn dynamic_tools(&self) -> Vec<serde_json::Value> {
-        let Some(ref hub) = self.mcp_hub else {
-            return Vec::new();
-        };
-        match hub.list_federated_tools().await {
-            Ok(tools) => tools
-                .into_iter()
-                .map(|t| {
+        let mut out = Vec::new();
+        if self.sqlite_store.is_some() {
+            out.extend(native_copilot_tool_schemas());
+            out.extend(boss_and_read_tool_schemas());
+        }
+        if let Some(ref registry) = self.pack_registry {
+            out.extend(registry.list_all_tools().into_iter().filter(|tool| {
+                let name = tool
+                    .get("function")
+                    .and_then(|f| f.get("name"))
+                    .and_then(|n| n.as_str())
+                    .unwrap_or("");
+                !matches!(name, "search_literature" | "schedule_task")
+            }));
+        }
+        if let Some(ref hub) = self.mcp_hub {
+            match hub.list_federated_tools().await {
+                Ok(tools) => out.extend(tools.into_iter().map(|t| {
                     serde_json::json!({
                         "type": "function",
                         "function": {
@@ -201,13 +371,16 @@ impl custos_engine::agent::runtime_port::GovernedToolExecutor for DaemonGoverned
                             "parameters": t.parameters,
                         }
                     })
-                })
-                .collect(),
-            Err(err) => {
-                tracing::warn!("Failed to list federated MCP tools: {err}");
-                Vec::new()
+                })),
+                Err(err) => tracing::warn!("Failed to list federated MCP tools: {err}"),
             }
         }
+        out
+    }
+
+    async fn dynamic_tools_for_actor(&self, actor: &str) -> Vec<serde_json::Value> {
+        let tools = self.dynamic_tools().await;
+        self.filter_tools_for_actor(actor, tools).await
     }
 }
 
@@ -232,6 +405,25 @@ impl DaemonGovernedToolExecutor {
         .with_task_id(ctx.task_id.clone());
         action_intent.assurance = custos_contracts::Assurance::CustosMediated;
 
+        // 0. Mandatory policy & sandbox authorization gate (never bypassable by direct execute()).
+        match custos_engine::agent::runtime_port::GovernedToolExecutor::authorize(
+            self, ctx, name, params,
+        )
+        .await
+        {
+            Ok(()) => {}
+            Err(DomainError::Conflict(reason)) => {
+                return self
+                    .enqueue_pending_approval(ctx, &action_id, &action_intent, params, reason)
+                    .await;
+            }
+            Err(e) => return Err(e),
+        }
+
+        if name == "ask_user" {
+            return self.enqueue_ask_user_question(ctx, params).await;
+        }
+
         // 1. Authorize action and obtain permit via Kernel
         let permit = match self
             .kernel
@@ -240,34 +432,15 @@ impl DaemonGovernedToolExecutor {
         {
             Ok(p) => p,
             Err(DomainError::Conflict(reason)) => {
-                let attempt_id = custos_contracts::new_id("att");
-                let entry = custos_engine::contracts::storage::OutboxEntry {
-                    id: attempt_id.clone(),
-                    task_id: ctx.task_id.clone(),
-                    action_id: action_id.clone(),
-                    permit_id: "".to_string(),
-                    argument_digest: action_intent.argument_digest(),
-                    idempotency_key: Some(format!("{}:{}", ctx.task_id, action_id)),
-                    status: custos_engine::contracts::storage::OutboxStatus::Pending,
-                    created_at: chrono::Utc::now(),
-                    receipt: None,
-                    recipient: Some(format!("sandbox://{}", action_intent.name)),
-                    payload_json: Some(params.to_string()),
-                    error_message: Some(reason),
-                };
-                custos_engine::contracts::storage::OutboxPort::enqueue(&self.outbox, entry).await?;
-                return Ok(
-                    custos_engine::agent::runtime_port::ToolResult::PendingApproval { attempt_id },
-                );
+                return self
+                    .enqueue_pending_approval(ctx, &action_id, &action_intent, params, reason)
+                    .await;
             }
             Err(e) => return Err(e),
         };
 
         // 2. Consume permit atomically (INV-04)
-        let permit = self
-            .kernel
-            .consume_permit(&permit.id, &action_intent)
-            .await?;
+        let permit = self.kernel.consume_permit(&permit.id, &action_intent).await?;
 
         // 3. Durable ledger admission: MUST succeed before dispatching side-effect
         let attempt_id = custos_contracts::new_id("att");
@@ -303,95 +476,66 @@ impl DaemonGovernedToolExecutor {
         };
         custos_engine::contracts::storage::OutboxPort::enqueue(&self.outbox, outbox_entry).await?;
 
-        // 4. Physical / Remote / Pack dispatch
-        if name.contains("__") {
+        // 4. Unified dispatch + settlement across all 4 tool classes
+        let receipt_res = if matches!(
+            name,
+            "save_note"
+                | "list_notes"
+                | "save_draft"
+                | "queue_outbox"
+                | "propose_memory"
+                | "recall_memory"
+                | "present_ui"
+                | "list_team_bots"
+                | "delegate_to_bot"
+                | "run_verifier"
+        ) {
+            let val_res = if matches!(name, "list_team_bots" | "delegate_to_bot" | "run_verifier") {
+                self.execute_boss_or_verifier_tool(ctx, name, params).await
+            } else {
+                self.execute_native_copilot_tool(ctx, name, params).await
+            };
+            val_res.map(|val| {
+                Self::build_receipt(
+                    &permit.id,
+                    &action_intent.id,
+                    custos_contracts::ReceiptStatus::Success,
+                    val,
+                    None,
+                )
+            })
+        } else if name.contains("__") {
             let hub = self.mcp_hub.as_ref().ok_or_else(|| {
                 DomainError::Validation(
                     "MCP federation hub is not configured on this tool executor".into(),
                 )
             })?;
-            let tool_ctx = custos_integrations::mcp::ToolCallContext::new(&permit.id, &ctx.run_id);
-            match hub
-                .dispatch_call(name, Some(params.clone()), &tool_ctx)
+            let tool_ctx = custos_integrations::mcp::ToolCallContext::new(
+                ctx.scope.as_deref().unwrap_or(&permit.id),
+                &ctx.run_id,
+            )
+            .with_sade_scope(&ctx.task_id, &ctx.run_id, Some(permit.id.clone()));
+            hub.dispatch_call(name, Some(params.clone()), &tool_ctx)
                 .await
-            {
-                Ok(res) => {
+                .map(|res| {
                     let is_error = res.is_error.unwrap_or(false);
                     let val = serde_json::to_value(&res)
                         .unwrap_or_else(|_| serde_json::json!({"success": !is_error}));
-                    let receipt = custos_contracts::ExecutionReceipt {
-                        receipt_id: custos_contracts::new_id("rcpt"),
-                        permit_id: permit.id.clone(),
-                        action_id: action_intent.id.clone(),
-                        status: if is_error {
+                    Self::build_receipt(
+                        &permit.id,
+                        &action_intent.id,
+                        if is_error {
                             custos_contracts::ReceiptStatus::Failure
                         } else {
                             custos_contracts::ReceiptStatus::Success
                         },
-                        output_digest: format!(
-                            "sha256:{}",
-                            custos_contracts::digest(val.to_string().as_bytes())
-                        ),
-                        output_data: Some(val.clone()),
-                        error_message: if is_error {
-                            Some(format!("{:?}", res.content))
-                        } else {
-                            None
-                        },
-                        duration_ms: None,
-                        executed_at: chrono::Utc::now(),
-                        assurance: custos_contracts::Assurance::CustosMediated,
-                    };
-                    let status = custos_contracts::EffectStatus::from(receipt.status);
-                    self.outbox
-                        .update_effect_status(&attempt_id, status, Some(&receipt))?;
-                    if let Err(settle_err) =
-                        custos_engine::contracts::storage::OutboxPort::mark_receipted(
-                            &self.outbox,
-                            &attempt_id,
-                            receipt.clone(),
-                        )
-                        .await
-                    {
-                        let _ = self.outbox.update_effect_status(
-                            &attempt_id,
-                            custos_contracts::EffectStatus::Uncertain,
-                            Some(&receipt),
-                        );
-                        let _ = custos_engine::contracts::storage::OutboxPort::mark_uncertain(
-                            &self.outbox,
-                            &attempt_id,
-                        )
-                        .await;
-                        return Err(DomainError::Validation(format!(
-                            "Outbox settlement failed: {settle_err}"
-                        )));
-                    }
-                    if is_error {
-                        Ok(custos_engine::agent::runtime_port::ToolResult::Error(
-                            format!("{:?}", res.content),
-                        ))
-                    } else {
-                        Ok(custos_engine::agent::runtime_port::ToolResult::Success(val))
-                    }
-                }
-                Err(err) => {
-                    let _ = self.outbox.update_effect_status(
-                        &attempt_id,
-                        custos_contracts::EffectStatus::Uncertain,
-                        None,
-                    );
-                    let _ = custos_engine::contracts::storage::OutboxPort::mark_uncertain(
-                        &self.outbox,
-                        &attempt_id,
+                        val,
+                        is_error.then(|| format!("{:?}", res.content)),
                     )
-                    .await;
-                    Err(err)
-                }
-            }
+                })
         } else if !matches!(
             name,
-            "read_file" | "write_file" | "list_dir" | "bash" | "patch_preview"
+            "read_file" | "write_file" | "edit_file" | "list_dir" | "bash" | "patch_preview"
         ) && self
             .pack_registry
             .as_ref()
@@ -402,148 +546,32 @@ impl DaemonGovernedToolExecutor {
                 .pack_registry
                 .as_ref()
                 .and_then(|r| r.find_pack_for_tool(name))
-                .expect("pack checked above");
-            // Domain pack dispatch
-            match pack.execute_tool(name, params).await {
-                Ok(val) => {
-                    let receipt = custos_contracts::ExecutionReceipt {
-                        receipt_id: custos_contracts::new_id("rcpt"),
-                        permit_id: permit.id.clone(),
-                        action_id: action_intent.id.clone(),
-                        status: custos_contracts::ReceiptStatus::Success,
-                        output_digest: format!(
-                            "sha256:{}",
-                            custos_contracts::digest(val.to_string().as_bytes())
-                        ),
-                        output_data: Some(val.clone()),
-                        error_message: None,
-                        duration_ms: None,
-                        executed_at: chrono::Utc::now(),
-                        assurance: custos_contracts::Assurance::CustosMediated,
-                    };
-                    let status = custos_contracts::EffectStatus::from(receipt.status);
-                    self.outbox
-                        .update_effect_status(&attempt_id, status, Some(&receipt))?;
-                    if let Err(settle_err) =
-                        custos_engine::contracts::storage::OutboxPort::mark_receipted(
-                            &self.outbox,
-                            &attempt_id,
-                            receipt.clone(),
-                        )
-                        .await
-                    {
-                        let _ = self.outbox.update_effect_status(
-                            &attempt_id,
-                            custos_contracts::EffectStatus::Uncertain,
-                            Some(&receipt),
-                        );
-                        let _ = custos_engine::contracts::storage::OutboxPort::mark_uncertain(
-                            &self.outbox,
-                            &attempt_id,
-                        )
-                        .await;
-                        return Err(DomainError::Validation(format!(
-                            "Outbox settlement failed: {settle_err}"
-                        )));
-                    }
-                    Ok(custos_engine::agent::runtime_port::ToolResult::Success(val))
-                }
-                Err(err) => {
-                    let _ = self.outbox.update_effect_status(
-                        &attempt_id,
-                        custos_contracts::EffectStatus::Uncertain,
-                        None,
-                    );
-                    let _ = custos_engine::contracts::storage::OutboxPort::mark_uncertain(
-                        &self.outbox,
-                        &attempt_id,
-                    )
-                    .await;
-                    Err(err)
+                .ok_or_else(|| DomainError::Validation(format!("Pack not found for '{name}'")))?;
+            let mut effective_params = params.clone();
+            if let Some(obj) = effective_params.as_object_mut() {
+                if !obj.contains_key("task_id") && !ctx.task_id.is_empty() {
+                    obj.insert("task_id".to_string(), serde_json::json!(ctx.task_id));
                 }
             }
+            pack.execute_tool(name, &effective_params).await.map(|val| {
+                Self::build_receipt(
+                    &permit.id,
+                    &action_intent.id,
+                    custos_contracts::ReceiptStatus::Success,
+                    val,
+                    None,
+                )
+            })
         } else {
-            let receipt_res = custos_engine::contracts::sandbox::SandboxPort::execute(
-                self.developer_adapter.as_ref(),
+            let adapter = self.resolve_run_developer_adapter(ctx).await?;
+            custos_engine::contracts::sandbox::SandboxPort::execute(
+                adapter.as_ref(),
                 &action_intent,
                 &permit,
             )
-            .await;
+            .await
+        };
 
-            match receipt_res {
-                Ok(receipt) => {
-                    let status = custos_contracts::EffectStatus::from(receipt.status);
-                    self.outbox
-                        .update_effect_status(&attempt_id, status, Some(&receipt))?;
-                    if let Err(settle_err) =
-                        custos_engine::contracts::storage::OutboxPort::mark_receipted(
-                            &self.outbox,
-                            &attempt_id,
-                            receipt.clone(),
-                        )
-                        .await
-                    {
-                        let _ = self.outbox.update_effect_status(
-                            &attempt_id,
-                            custos_contracts::EffectStatus::Uncertain,
-                            Some(&receipt),
-                        );
-                        let _ = custos_engine::contracts::storage::OutboxPort::mark_uncertain(
-                            &self.outbox,
-                            &attempt_id,
-                        )
-                        .await;
-                        return Err(DomainError::Validation(format!(
-                            "Outbox settlement failed: {settle_err}"
-                        )));
-                    }
-                    if receipt.status == custos_contracts::ReceiptStatus::Success {
-                        Ok(custos_engine::agent::runtime_port::ToolResult::Success(
-                            receipt
-                                .output_data
-                                .unwrap_or(serde_json::json!({ "success": true })),
-                        ))
-                    } else {
-                        Ok(custos_engine::agent::runtime_port::ToolResult::Error(
-                            receipt
-                                .error_message
-                                .unwrap_or_else(|| "Execution failed".into()),
-                        ))
-                    }
-                }
-                Err(err) => {
-                    let _ = self.outbox.update_effect_status(
-                        &attempt_id,
-                        custos_contracts::EffectStatus::Uncertain,
-                        None,
-                    );
-                    let _ = custos_engine::contracts::storage::OutboxPort::mark_uncertain(
-                        &self.outbox,
-                        &attempt_id,
-                    )
-                    .await;
-                    Err(err)
-                }
-            }
-        }
-    }
-}
-
-#[async_trait::async_trait]
-impl custos_integrations::mcp::McpToolGate for DaemonGovernedToolExecutor {
-    async fn authorize(
-        &self,
-        namespaced_tool: &str,
-        _arguments_digest: &str,
-        ctx: &custos_integrations::mcp::ToolCallContext,
-    ) -> Result<(), DomainError> {
-        if custos_integrations::mcp::security::is_dangerous_tool_pattern(namespaced_tool)
-            && ctx.permit_id.as_deref().unwrap_or("").is_empty()
-        {
-            return Err(DomainError::Unauthorized(format!(
-                "Tool '{namespaced_tool}' requires explicit permit"
-            )));
-        }
-        Ok(())
+        self.settle_attempt(&attempt_id, receipt_res).await
     }
 }

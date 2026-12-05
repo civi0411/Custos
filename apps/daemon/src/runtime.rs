@@ -129,6 +129,25 @@ impl CustosRuntime {
         // Phase 1: Storage Crash Recovery and Reconciliation (Gate 3)
         crate::bootstrap::reconcile_storage_on_startup(&store)?;
 
+        // SADE principle: seed only the canonical Boss coordinator on first boot.
+        // Specialist Bots are created on demand from installed-workbench templates (zero clutter for uninstalled domains).
+        if let Ok(existing) = store.personas().list_personas_sync() {
+            if !existing
+                .iter()
+                .any(|p| p.role_tier == custos_contracts::oi::PersonaRoleTier::Boss)
+            {
+                let templates = custos_contracts::oi::builtin_superbot_templates();
+                if let Some(boss_tpl) = templates
+                    .iter()
+                    .find(|t| t.role_tier == custos_contracts::oi::PersonaRoleTier::Boss)
+                {
+                    let _ = store
+                        .personas()
+                        .upsert_persona_sync(&boss_tpl.clone().into_profile(None, None));
+                }
+            }
+        }
+
         // Phase 2: Background OAuth Sweeper and Uncertain Runs Reconciler
         crate::bootstrap::spawn_background_sweepers(credentials.clone(), store.clone());
 
@@ -146,6 +165,12 @@ impl CustosRuntime {
             model.clone(),
             kernel_services.sandbox.clone(),
             Some(kernel_services.supervision.clone()),
+        );
+
+        // Register all enabled workbench pack verifiers into EvidencePipeline for real Proof Receipts.
+        custos_engine::components::register_pack_verifiers_shared(
+            &wb_setup.pack_registry,
+            kernel_services.kernel.evidence(),
         );
 
         // Phase 5: Coordinators, TaskRuntime, and LocalApiDispatcher

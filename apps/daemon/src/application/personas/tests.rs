@@ -23,6 +23,10 @@ async fn persona_rpc_lifecycle_ask_triage_and_rooms() {
         id: "coding".into(),
         name: "Coding".into(),
         role: "Engineer".into(),
+        role_tier: Default::default(),
+        autonomy_level: Default::default(),
+        avatar: None,
+        default_topology: "t1_single_worker".into(),
         default_workbench: WorkbenchId::new(WorkbenchId::CODING),
         memory_scope: MemoryScopeId::new("persona:coding"),
         allowed_triggers: WhoCanAskPolicy::OwnerOnly,
@@ -189,6 +193,10 @@ async fn persona_run_completes_releases_claim_and_posts_two_way_room_reply() {
         id: "coding".into(),
         name: "Coding".into(),
         role: "Engineer".into(),
+        role_tier: Default::default(),
+        autonomy_level: Default::default(),
+        avatar: None,
+        default_topology: "t1_single_worker".into(),
         default_workbench: WorkbenchId::new(WorkbenchId::CODING),
         memory_scope: MemoryScopeId::new("persona:coding"),
         allowed_triggers: WhoCanAskPolicy::OwnerOnly,
@@ -293,6 +301,10 @@ async fn caller_scope_sanitizes_spoofed_mobile_and_triage_persists_answers() {
             id: "coding".into(),
             name: "Coding".into(),
             role: "Engineer".into(),
+            role_tier: Default::default(),
+            autonomy_level: Default::default(),
+            avatar: None,
+            default_topology: "t1_single_worker".into(),
             default_workbench: WorkbenchId::new(WorkbenchId::CODING),
             memory_scope: MemoryScopeId::new("persona:coding"),
             allowed_triggers: WhoCanAskPolicy::OwnerOnly,
@@ -350,4 +362,56 @@ async fn caller_scope_sanitizes_spoofed_mobile_and_triage_persists_answers() {
     let items = store.personas().list_items(Some("coding"), Some(PersonaItemBucket::Handled)).await.unwrap();
     let answered = items.iter().find(|i| i.id == "pitem-ask-1").unwrap();
     assert_eq!(answered.payload_json["selected_options"], serde_json::json!(["canary"]));
+}
+
+#[tokio::test]
+async fn boss_template_roundtrip_and_nightly_tidy_prunes_handled_and_dedupes() {
+    use custos_contracts::context::memory::ConsolidationPolicy;
+    use custos_contracts::oi::{builtin_superbot_templates, PersonaRoleTier};
+
+    let store = Arc::new(custos_storage::SqliteTaskStore::new_in_memory().unwrap());
+    let boss_tpl = builtin_superbot_templates()
+        .into_iter()
+        .find(|t| t.role_tier == PersonaRoleTier::Boss)
+        .expect("canonical boss template");
+    let boss_profile = boss_tpl.into_profile(None, None);
+    store.personas().upsert_persona(&boss_profile).await.unwrap();
+    let fetched = store.personas().get_persona("boss").await.unwrap().unwrap();
+    assert_eq!(fetched.role_tier, PersonaRoleTier::Boss);
+    assert_eq!(fetched.acts_for.allowed_workbenches.len(), 4);
+    assert_eq!(fetched.avatar.as_ref().unwrap().outfit.as_deref(), Some("tie"));
+
+    // Seed one stale handled item (> 30d old) and one recent handled item.
+    let stale_item = PersonaItem {
+        id: "pitem-stale".into(),
+        persona_id: "boss".into(),
+        bucket: PersonaItemBucket::Handled,
+        kind: PersonaItemKind::TaskResult,
+        title: "Old item".into(),
+        summary: "Done long ago".into(),
+        ask_questions: vec![],
+        source_ref: None,
+        task_id: None,
+        run_id: None,
+        priority: 1,
+        payload_json: serde_json::json!({}),
+        created_at: "2020-01-01T00:00:00Z".into(),
+        updated_at: "2020-01-01T00:00:00Z".into(),
+        resolved_at: Some("2020-01-01T00:00:00Z".into()),
+    };
+    store.personas().upsert_item(&stale_item).await.unwrap();
+    assert_eq!(
+        super::NightlyTidyUpService::count_stale_handled(&store, 30)
+            .await
+            .unwrap(),
+        1
+    );
+    let report = super::NightlyTidyUpService::run_nightly_tidy(
+        &store,
+        30,
+        &ConsolidationPolicy::default(),
+    )
+    .await
+    .unwrap();
+    assert_eq!(report.pruned_handled_items, 1);
 }

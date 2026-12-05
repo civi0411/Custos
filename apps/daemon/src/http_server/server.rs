@@ -27,11 +27,22 @@ pub async fn start_http_server(
 
     let listener = TcpListener::bind(bind_addr).await?;
     let port = listener.local_addr()?.port();
+    let allow_public = std::env::var("CUSTOS_ALLOW_PUBLIC_HTTP").is_ok();
+    let conn_limit = Arc::new(tokio::sync::Semaphore::new(128));
 
     let task = tokio::spawn(async move {
-        while let Ok((socket, _peer)) = listener.accept().await {
+        while let Ok((socket, peer)) = listener.accept().await {
+            if !super::caller_scope::is_allowed_remote_ip(peer.ip(), allow_public) {
+                tracing::warn!(peer = %peer.ip(), "Rejected HTTP connection from disallowed remote IP");
+                continue;
+            }
+            let Ok(permit) = conn_limit.clone().try_acquire_owned() else {
+                tracing::warn!("HTTP connection limit (128) reached; dropping incoming connection");
+                continue;
+            };
             let api = api.clone();
             tokio::spawn(async move {
+                let _permit = permit;
                 let _ = handle_http_client(socket, api).await;
             });
         }

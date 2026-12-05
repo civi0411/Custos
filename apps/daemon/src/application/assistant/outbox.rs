@@ -191,6 +191,14 @@ pub async fn handle_create(dispatcher: &LocalApiDispatcher, req: ApiRequest) -> 
         created_at: chrono::Utc::now().to_rfc3339(),
     };
 
+    let _ = dispatcher
+        .kernel
+        .event_bus
+        .send(crate::api::contexts::DaemonBroadcastEvent::OutboxUpdated {
+            id: action_item.id.clone(),
+            status: action_item.status.clone(),
+        });
+
     ApiResponse::success(
         req.id,
         serde_json::to_value(&action_item).unwrap_or_default(),

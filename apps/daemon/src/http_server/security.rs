@@ -1,6 +1,6 @@
 pub fn is_allowed_origin(origin: &str) -> bool {
     let lower = origin.trim().to_lowercase();
-    if lower == "tauri://localhost" {
+    if lower == "tauri://localhost" || lower == "http://tauri.localhost" || lower == "https://tauri.localhost" {
         return true;
     }
 

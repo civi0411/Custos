@@ -82,6 +82,9 @@ impl CallerScopePolicy {
                     "v1.pairing.devices.list",
                     "v1.mobile.bundle.",
                 ];
+                if matches!(method, "v1.personas.upsert" | "v1.personas.delete") {
+                    return false;
+                }
                 ALLOWED_PREFIXES
                     .iter()
                     .any(|prefix| method == *prefix || method.starts_with(prefix))

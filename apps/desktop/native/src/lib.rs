@@ -79,10 +79,37 @@ async fn custos_request(
             r
         }
         Err(e) => {
+            static RECOVERY_LOCK: std::sync::OnceLock<tokio::sync::Mutex<()>> =
+                std::sync::OnceLock::new();
+            let _recovery_guard = RECOVERY_LOCK
+                .get_or_init(|| tokio::sync::Mutex::new(()))
+                .lock()
+                .await;
             lifecycle.set_state(DaemonLifecycleState::Recovering).await;
             let profile = ProfileResolver::from_env();
-            if let Ok(new_client) = ensure_daemon_client_async(&profile).await {
+            // Re-check whether another concurrent IPC call already recovered the daemon.
+            let latest_client = client_state.read().await.clone();
+            let recovered_client = if latest_client.ping().await.is_ok() {
+                Ok(latest_client)
+            } else {
+                ensure_daemon_client_async(&profile).await
+            };
+            if let Ok(new_client) = recovered_client {
                 *client_state.write().await = new_client.clone();
+                let is_safe_retry = req.method.contains(".list")
+                    || req.method.contains(".get")
+                    || req.method.contains(".status")
+                    || req.method.contains(".health")
+                    || req.method.contains(".inspect")
+                    || req.method.contains(".history")
+                    || req.params.get("command_id").is_some();
+                if !is_safe_retry {
+                    lifecycle.set_state(DaemonLifecycleState::Ready).await;
+                    return Err(format!(
+                        "Daemon connection lost during mutation '{}'; reconnected safely without blind retry ({e})",
+                        req.method
+                    ));
+                }
                 let retry_resp = new_client.send_request(req).await.map_err(|e2| {
                     tokio::spawn({
                         let lc = lifecycle.inner().clone();
