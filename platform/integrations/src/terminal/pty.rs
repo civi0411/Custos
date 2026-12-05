@@ -79,6 +79,7 @@ impl PtyHandle {
             };
             unsafe {
                 libc::fcntl(master, libc::F_SETFD, libc::FD_CLOEXEC);
+                libc::fcntl(slave, libc::F_SETFD, libc::FD_CLOEXEC);
             }
 
             // Determine shell binary with macOS (/bin/zsh) and Linux (/bin/bash) fallback

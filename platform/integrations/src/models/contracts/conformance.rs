@@ -71,6 +71,8 @@ pub async fn assert_legacy_bridge_rejects_lossy_turn<P: ModelProvider>(provider:
             name: "conformance_tool".to_string(),
             description: "Conformance-only tool".to_string(),
             parameters: serde_json::json!({"type": "object"}),
+            output_schema: None,
+            ui_resource_uri: None,
         }],
         required_capabilities: vec!["tools".to_string()],
         source_scope_digest: None,

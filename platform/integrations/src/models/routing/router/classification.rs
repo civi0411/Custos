@@ -79,6 +79,24 @@ pub(crate) fn responses_payload(req: &ProviderRequest, model: &str) -> serde_jso
     if let Some(effort) = &req.reasoning_effort {
         payload["reasoning"] = serde_json::json!({ "effort": effort });
     }
+    if let Some(tools) = req.tools.as_ref().filter(|t| !t.is_empty()) {
+        let responses_tools: Vec<serde_json::Value> = tools
+            .iter()
+            .filter_map(|t| {
+                let f = t.get("function").unwrap_or(t);
+                let name = f.get("name")?.as_str()?;
+                Some(serde_json::json!({
+                    "type": "function",
+                    "name": name,
+                    "description": f.get("description").and_then(|d| d.as_str()).unwrap_or(""),
+                    "parameters": f.get("parameters").cloned().unwrap_or_else(|| serde_json::json!({"type": "object", "properties": {}})),
+                }))
+            })
+            .collect();
+        if !responses_tools.is_empty() {
+            payload["tools"] = serde_json::json!(responses_tools);
+        }
+    }
     payload
 }
 

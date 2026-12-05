@@ -57,33 +57,48 @@ pub fn resolve_safe_path(base_dir: &Path, rel_path: &str) -> Result<PathBuf, Dom
     let clean_rel = trimmed.trim_start_matches('/');
     let target = base_dir.join(clean_rel);
 
-    // Verify canonical containment if base_dir exists
-    if let Ok(canonical_base) = base_dir.canonicalize() {
-        if target.exists() {
-            if let Ok(canonical_target) = target.canonicalize() {
-                if !canonical_target.starts_with(&canonical_base) {
-                    return Err(DomainError::Validation(
-                        "Access denied: resolved path escapes execution workspace boundary".into(),
-                    ));
-                }
+    // Verify canonical containment and reject dangling symlinks escaping the workspace
+    let canonical_base = base_dir.canonicalize().map_err(|e| {
+        DomainError::Validation(format!("Cannot canonicalize workspace root: {e}"))
+    })?;
+    if let Ok(meta) = std::fs::symlink_metadata(&target) {
+        if meta.file_type().is_symlink() {
+            let canonical_target = target.canonicalize().map_err(|_| {
+                DomainError::Validation(
+                    "Access denied: dangling or unresolvable symlink in workspace".into(),
+                )
+            })?;
+            if !canonical_target.starts_with(&canonical_base) {
+                return Err(DomainError::Validation(
+                    "Access denied: symlink target escapes execution workspace boundary".into(),
+                ));
             }
-        } else if let Some(parent) = target.parent() {
-            // Check closest existing ancestor
-            let mut curr = parent;
-            while !curr.exists() {
-                if let Some(p) = curr.parent() {
-                    curr = p;
-                } else {
-                    break;
-                }
+        } else {
+            let canonical_target = target.canonicalize().map_err(|e| {
+                DomainError::Validation(format!("Cannot canonicalize target path: {e}"))
+            })?;
+            if !canonical_target.starts_with(&canonical_base) {
+                return Err(DomainError::Validation(
+                    "Access denied: resolved path escapes execution workspace boundary".into(),
+                ));
             }
-            if let Ok(canonical_curr) = curr.canonicalize() {
-                if !canonical_curr.starts_with(&canonical_base) {
-                    return Err(DomainError::Validation(
-                        "Access denied: target path escapes execution workspace boundary".into(),
-                    ));
-                }
+        }
+    } else if let Some(parent) = target.parent() {
+        let mut curr = parent;
+        while !curr.exists() {
+            if let Some(p) = curr.parent() {
+                curr = p;
+            } else {
+                break;
             }
+        }
+        let canonical_curr = curr.canonicalize().map_err(|e| {
+            DomainError::Validation(format!("Cannot canonicalize target ancestor: {e}"))
+        })?;
+        if !canonical_curr.starts_with(&canonical_base) {
+            return Err(DomainError::Validation(
+                "Access denied: target path escapes execution workspace boundary".into(),
+            ));
         }
     }
 

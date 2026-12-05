@@ -10,6 +10,7 @@ pub enum StreamProtocol {
     ClaudeJson,
     CodexJson,
     OpenCodeJson,
+    AcpJsonRpc,
     PlainText,
 }
 

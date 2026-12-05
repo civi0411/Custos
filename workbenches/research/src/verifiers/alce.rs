@@ -6,11 +6,67 @@
 use crate::domain::claim::{
     AssessmentStatus, ClaimAssessmentRecord, EntailmentVerdict, PassageAnchor, ResearchClaim,
 };
+use async_trait::async_trait;
 use custos_contracts::error::DomainError;
+use custos_engine::contracts::pack::{PackVerifier, VerificationContext, VerificationResult};
 
 pub struct AlceEntailmentEngine {
     evaluator_id: String,
     confidence_threshold: f32,
+}
+
+#[async_trait]
+impl PackVerifier for AlceEntailmentEngine {
+    fn verifier_id(&self) -> &'static str {
+        "alce_lexical_signal_v1"
+    }
+
+    fn description(&self) -> &'static str {
+        "Evaluates lexical entailment between a cited premise passage and a research claim hypothesis"
+    }
+
+    async fn verify(&self, ctx: &VerificationContext) -> VerificationResult {
+        let premise = ctx
+            .metadata
+            .get("premise")
+            .or_else(|| ctx.metadata.get("quote_text"))
+            .and_then(|v| v.as_str())
+            .unwrap_or("");
+        let hypothesis = ctx
+            .metadata
+            .get("hypothesis")
+            .or_else(|| ctx.metadata.get("claim"))
+            .and_then(|v| v.as_str())
+            .unwrap_or("");
+        if premise.trim().is_empty() || hypothesis.trim().is_empty() {
+            return VerificationResult::Unknown {
+                reason: "ALCE verifier requires non-empty 'premise' and 'hypothesis' in proof metadata".into(),
+            };
+        }
+        match self.evaluate_entailment(premise, hypothesis) {
+            EntailmentVerdict::Entailed {
+                confidence,
+                rationale,
+            } if confidence >= self.confidence_threshold => VerificationResult::Pass {
+                detail: format!("ALCE entailed (confidence={confidence:.2}): {rationale}"),
+            },
+            EntailmentVerdict::Entailed {
+                confidence,
+                rationale,
+            } => VerificationResult::Unknown {
+                reason: format!(
+                    "ALCE confidence {confidence:.2} below threshold {:.2}: {rationale}",
+                    self.confidence_threshold
+                ),
+            },
+            EntailmentVerdict::Contradicted { confidence, rationale } => VerificationResult::Fail {
+                reason: format!("ALCE contradicted (confidence={confidence:.2}): {rationale}"),
+            },
+            EntailmentVerdict::Neutral { confidence, rationale } => VerificationResult::Unknown {
+                reason: format!("ALCE neutral (confidence={confidence:.2}): {rationale}"),
+            },
+        }
+    }
 }
 
 impl Default for AlceEntailmentEngine {

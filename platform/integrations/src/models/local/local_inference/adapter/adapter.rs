@@ -123,9 +123,34 @@ impl ModelProvider for NativeLocalModelAdapter {
         }
 
         let user_msg = Message::user().with_text(&req.prompt);
+        let rmcp_tools: Vec<rmcp::model::Tool> = req
+            .tools
+            .as_deref()
+            .unwrap_or(&[])
+            .iter()
+            .filter_map(|t| {
+                let func = t.get("function").unwrap_or(t);
+                let name = func.get("name")?.as_str()?.to_string();
+                let desc = func
+                    .get("description")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("")
+                    .to_string();
+                let schema_map = func
+                    .get("parameters")
+                    .and_then(|v| v.as_object())
+                    .cloned()
+                    .unwrap_or_default();
+                Some(rmcp::model::Tool::new(
+                    std::borrow::Cow::Owned(name),
+                    std::borrow::Cow::Owned(desc),
+                    std::sync::Arc::new(schema_map),
+                ))
+            })
+            .collect();
         let mut inner_stream = self
             .inner
-            .stream(&config, "", &[user_msg], &[])
+            .stream(&config, "", &[user_msg], &rmcp_tools)
             .await
             .map_err(|e| DomainError::Validation(format!("Native local inference failed: {e}")))?;
 
@@ -142,13 +167,51 @@ impl ModelProvider for NativeLocalModelAdapter {
                     Ok((maybe_msg, maybe_usage)) => {
                         if let Some(msg) = maybe_msg {
                             for block in msg.content {
-                                if let MessageContentBlock::Text(t) = block {
-                                    total_output += t.text.len();
-                                    let mut event = ProviderEvent::chunk(req_id.clone(), t.text);
-                                    event.model_id = Some(model_id.clone());
-                                    if tx.send(event).await.is_err() {
-                                        return;
+                                match block {
+                                    MessageContentBlock::Text(t) => {
+                                        total_output += t.text.len();
+                                        let mut event = ProviderEvent::chunk(req_id.clone(), t.text);
+                                        event.model_id = Some(model_id.clone());
+                                        if tx.send(event).await.is_err() {
+                                            return;
+                                        }
                                     }
+                                    MessageContentBlock::Thinking(th) => {
+                                        let mut event = ProviderEvent {
+                                            request_id: req_id.clone(),
+                                            model_id: Some(model_id.clone()),
+                                            tokens_used: None,
+                                            event_type: crate::events::ProviderEventType::Thinking,
+                                            text: Some(th.thinking),
+                                            tool_calls: None,
+                                            usage: None,
+                                            error: None,
+                                        };
+                                        event.model_id = Some(model_id.clone());
+                                        if tx.send(event).await.is_err() {
+                                            return;
+                                        }
+                                    }
+                                    MessageContentBlock::ToolRequest(tr) => {
+                                        if let Ok(call) = tr.tool_call {
+                                            let args = call
+                                                .arguments
+                                                .map(serde_json::Value::Object)
+                                                .unwrap_or_else(|| serde_json::json!({}));
+                                            let tc = crate::events::ToolCall {
+                                                call_id: tr.id,
+                                                name: call.name.to_string(),
+                                                arguments: args,
+                                            };
+                                            let mut event =
+                                                ProviderEvent::tool_call(req_id.clone(), vec![tc]);
+                                            event.model_id = Some(model_id.clone());
+                                            if tx.send(event).await.is_err() {
+                                                return;
+                                            }
+                                        }
+                                    }
+                                    _ => {}
                                 }
                             }
                         }

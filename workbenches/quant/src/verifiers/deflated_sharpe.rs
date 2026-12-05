@@ -25,36 +25,46 @@ impl PackVerifier for DeflatedSharpeVerifier {
             .and_then(|v| v.as_f64())
             .unwrap_or(0.0);
 
-        let dsr = if let Some(d) = ctx.metadata.get("dsr_value").and_then(|v| v.as_f64()) {
-            d
-        } else {
-            let trials = ctx
-                .metadata
-                .get("trials_count")
-                .and_then(|v| v.as_u64())
-                .unwrap_or(1) as usize;
-            let sample_len = ctx
-                .metadata
-                .get("sample_length")
-                .and_then(|v| v.as_u64())
-                .unwrap_or(252) as usize;
-            let skewness = ctx
-                .metadata
-                .get("skewness")
-                .and_then(|v| v.as_f64())
-                .unwrap_or(0.0);
-            let kurtosis = ctx
-                .metadata
-                .get("kurtosis")
-                .and_then(|v| v.as_f64())
-                .unwrap_or(3.0);
-            let variance = ctx
-                .metadata
-                .get("variance_of_trials")
-                .and_then(|v| v.as_f64())
-                .unwrap_or(1.0);
-            calculate_dsr(sharpe, trials, sample_len, skewness, kurtosis, variance)
-        };
+        let periods_per_year = ctx
+            .metadata
+            .get("periods_per_year")
+            .and_then(|v| v.as_f64())
+            .filter(|v| *v > 0.0)
+            .unwrap_or(252.0);
+        let per_period_sharpe = sharpe / periods_per_year.sqrt();
+        let trials = ctx
+            .metadata
+            .get("trials_count")
+            .and_then(|v| v.as_u64())
+            .unwrap_or(1) as usize;
+        let sample_len = ctx
+            .metadata
+            .get("sample_length")
+            .and_then(|v| v.as_u64())
+            .unwrap_or(252) as usize;
+        let skewness = ctx
+            .metadata
+            .get("skewness")
+            .and_then(|v| v.as_f64())
+            .unwrap_or(0.0);
+        let kurtosis = ctx
+            .metadata
+            .get("kurtosis")
+            .and_then(|v| v.as_f64())
+            .unwrap_or(3.0);
+        let variance = ctx
+            .metadata
+            .get("variance_of_trials")
+            .and_then(|v| v.as_f64())
+            .unwrap_or(1.0);
+        let dsr = calculate_dsr(
+            per_period_sharpe,
+            trials,
+            sample_len,
+            skewness,
+            kurtosis,
+            variance,
+        );
 
         // DSR threshold: must be > 0.5 (better than random luck after multiple testing)
         if dsr > 0.5 && sharpe > 0.0 {

@@ -139,10 +139,24 @@ impl McpFederationHub {
                 Ok(Ok(tools)) => {
                     for tool in tools {
                         let namespaced_name = format!("{}__{}", prefix, tool.name);
+                        let ui_resource_uri = tool.meta.as_ref().and_then(|meta| {
+                            let val = serde_json::to_value(meta).ok()?;
+                            val.pointer("/ui/resourceUri")
+                                .or_else(|| val.get("ui/resourceUri"))
+                                .and_then(|v| v.as_str())
+                                .filter(|s| s.starts_with("ui://"))
+                                .map(str::to_string)
+                        });
+                        let output_schema = tool
+                            .output_schema
+                            .as_ref()
+                            .and_then(|s| serde_json::to_value(s).ok());
                         federated_tools.push(ToolDefinition {
                             name: namespaced_name,
                             description: tool.description.unwrap_or_default().to_string(),
                             parameters: serde_json::to_value(tool.input_schema).unwrap_or_default(),
+                            output_schema,
+                            ui_resource_uri,
                         });
                     }
                 }

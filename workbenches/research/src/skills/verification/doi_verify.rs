@@ -105,6 +105,11 @@ impl Skill for DoiVerifySkill {
         };
 
         let status = response.status().as_u16();
+        if status != 200 && status != 404 {
+            return Err(SkillError::FetchError(format!(
+                "CrossRef transient/rate-limit HTTP status {status} for DOI '{doi}'"
+            )));
+        }
         let exists = status == 200;
 
         let mut title = None;

@@ -82,7 +82,10 @@ impl DomainPack for ResearchPack {
     }
 
     fn verifiers(&self) -> Vec<Arc<dyn PackVerifier>> {
-        vec![Arc::new(verifiers::CitationCoverageOracle::new())]
+        vec![
+            Arc::new(verifiers::CitationCoverageOracle::new()),
+            Arc::new(verifiers::AlceEntailmentEngine::new()),
+        ]
     }
 
     async fn initialize(&self) -> Result<(), DomainError> {

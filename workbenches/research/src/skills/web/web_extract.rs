@@ -17,10 +17,22 @@ pub struct WebExtractSkill {
 
 impl WebExtractSkill {
     pub fn new() -> Self {
+        let redirect_policy = reqwest::redirect::Policy::custom(|attempt| {
+            if attempt.previous().len() >= 5 {
+                return attempt.error("too many redirects");
+            }
+            if let Err(err) =
+                custos_contracts::execution::validate_browser_url(attempt.url().as_str())
+            {
+                return attempt.error(format!("blocked redirect target: {err}"));
+            }
+            attempt.follow()
+        });
         Self {
             http_client: reqwest::Client::builder()
                 .user_agent("CustosResearchAgent/1.0 (Custos ADE Research Engine)")
                 .timeout(std::time::Duration::from_secs(30))
+                .redirect(redirect_policy)
                 .build()
                 .unwrap_or_default(),
         }

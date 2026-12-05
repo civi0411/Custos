@@ -61,8 +61,6 @@ impl PackVerifier for CargoTestOracle {
 
         let mut proc = SandboxedProcess::new("cargo")
             .arg("test")
-            .arg("--")
-            .arg("--nocapture")
             .cwd(&workspace)
             .timeout_ms(self.timeout_ms);
 
@@ -74,13 +72,34 @@ impl PackVerifier for CargoTestOracle {
             }
             proc = proc.arg(f);
         }
+        proc = proc.arg("--").arg("--nocapture");
 
         match proc.run().await {
             Ok(output) => {
                 if output.succeeded() {
+                    let total_passed: usize = output
+                        .stdout
+                        .lines()
+                        .filter(|l| l.contains("test result: ok."))
+                        .filter_map(|l| {
+                            l.split("test result: ok.")
+                                .nth(1)?
+                                .trim()
+                                .split_whitespace()
+                                .next()?
+                                .parse::<usize>()
+                                .ok()
+                        })
+                        .sum();
+                    if total_passed == 0 {
+                        return VerificationResult::Fail {
+                            reason: "cargo test executed 0 matching tests (vacuous pass rejected)"
+                                .into(),
+                        };
+                    }
                     VerificationResult::Pass {
                         detail: format!(
-                            "cargo test passed (duration {}ms): {}",
+                            "cargo test passed ({total_passed} tests, duration {}ms): {}",
                             output.elapsed_ms,
                             output.stdout_tail(300)
                         ),

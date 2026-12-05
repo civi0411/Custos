@@ -248,6 +248,36 @@ impl Decoder {
                 {
                     events.push(event(id, ProviderEventType::Thinking, None));
                 }
+                if let Some(calls) = value
+                    .pointer("/message/tool_calls")
+                    .and_then(Value::as_array)
+                {
+                    let parsed: Vec<ToolCall> = calls
+                        .iter()
+                        .enumerate()
+                        .filter_map(|(idx, call)| {
+                            let name = call.pointer("/function/name").and_then(Value::as_str)?;
+                            let arguments = call
+                                .pointer("/function/arguments")
+                                .cloned()
+                                .unwrap_or_else(|| serde_json::json!({}));
+                            Some(ToolCall {
+                                call_id: call
+                                    .get("id")
+                                    .and_then(Value::as_str)
+                                    .map(str::to_string)
+                                    .unwrap_or_else(|| format!("ollama-{idx}")),
+                                name: name.to_string(),
+                                arguments,
+                            })
+                        })
+                        .collect();
+                    if !parsed.is_empty() {
+                        let mut e = event(id, ProviderEventType::ToolCall, None);
+                        e.tool_calls = Some(parsed);
+                        events.push(e);
+                    }
+                }
                 self.input = count(&value, "/prompt_eval_count").or(self.input);
                 self.output = count(&value, "/eval_count").or(self.output);
                 if value["done"].as_bool() == Some(true) {
@@ -263,6 +293,24 @@ impl Decoder {
                     for part in parts {
                         if part["thought"].as_bool() == Some(true) {
                             events.push(event(id, ProviderEventType::Thinking, None));
+                        } else if let Some(fc) = part.get("functionCall") {
+                            let name = fc["name"].as_str().unwrap_or_default().to_string();
+                            if !name.is_empty() {
+                                let args = fc.get("args").cloned().unwrap_or_else(|| serde_json::json!({}));
+                                let call_id = fc
+                                    .get("id")
+                                    .and_then(Value::as_str)
+                                    .map(str::to_string)
+                                    .unwrap_or_else(|| custos_contracts::new_id("gcall"));
+                                let tc = ToolCall {
+                                    call_id,
+                                    name,
+                                    arguments: args,
+                                };
+                                let mut e = event(id, ProviderEventType::ToolCall, None);
+                                e.tool_calls = Some(vec![tc]);
+                                events.push(e);
+                            }
                         } else if let Some(text) = part["text"].as_str() {
                             self.text.push_str(text);
                             events.push(ProviderEvent::chunk(id, text));
