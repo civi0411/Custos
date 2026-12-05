@@ -504,7 +504,7 @@ fn check_file_line_ceiling(sh: &Shell) -> Result<()> {
 
     let mut violations = Vec::new();
     for file in files.lines().filter(|l| !l.is_empty()) {
-        if allowlist.contains(&file) {
+        if allowlist.contains(&file) || file.ends_with(".generated.ts") {
             continue;
         }
         if let Ok(content) = std::fs::read_to_string(file) {
