@@ -74,6 +74,38 @@ impl GroupMentionParser {
         }
         RoomGuardVerdict::Allow { targets }
     }
+
+    /// Bounded peer handoff evaluation with Tabu ping-pong blocker (`A -> B -> A` prevented).
+    pub fn evaluate_handoff_guarded(
+        content: &str,
+        sender_persona_id: Option<&str>,
+        known_persona_ids: &[String],
+        current_depth: u8,
+        max_depth: u8,
+        visited_senders: &[String],
+    ) -> RoomGuardVerdict {
+        if Self::is_quiet_response(content) {
+            return RoomGuardVerdict::SuppressQuiet;
+        }
+        let effective_max = max_depth.clamp(1, DEFAULT_MAX_HANDOFF_DEPTH);
+        if current_depth >= effective_max {
+            return RoomGuardVerdict::RejectLoop("max handoff depth reached");
+        }
+        let mut targets = Self::parse_mentions(content, known_persona_ids);
+        if let Some(sender) = sender_persona_id {
+            targets.retain(|t| !t.eq_ignore_ascii_case(sender));
+        }
+        // Tabu / Ping-Pong filter: never hand back to a bot that already spoke in this root chain.
+        targets.retain(|t| {
+            !visited_senders
+                .iter()
+                .any(|visited| visited.eq_ignore_ascii_case(t))
+        });
+        if targets.is_empty() && !Self::parse_mentions(content, known_persona_ids).is_empty() {
+            return RoomGuardVerdict::RejectLoop("ping-pong handoff blocked by tabu guard");
+        }
+        RoomGuardVerdict::Allow { targets }
+    }
 }
 
 fn strip_inline_code(line: &str) -> String {
@@ -117,6 +149,28 @@ mod tests {
             RoomGuardVerdict::Allow {
                 targets: vec!["ci-watch".into()]
             }
+        );
+        assert_eq!(
+            GroupMentionParser::evaluate_handoff_guarded(
+                "@bug-hunter",
+                Some("ci-watch"),
+                &known,
+                1,
+                3,
+                &["bug-hunter".into(), "ci-watch".into()],
+            ),
+            RoomGuardVerdict::RejectLoop("ping-pong handoff blocked by tabu guard")
+        );
+        assert_eq!(
+            GroupMentionParser::evaluate_handoff_guarded(
+                "@ci-watch",
+                Some("bug-hunter"),
+                &known,
+                3,
+                3,
+                &["bug-hunter".into()],
+            ),
+            RoomGuardVerdict::RejectLoop("max handoff depth reached")
         );
     }
 }

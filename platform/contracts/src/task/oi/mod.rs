@@ -25,7 +25,8 @@ pub use evaluation::{
 };
 pub use explain::{CandidateExplanation, ExplainReport};
 pub use persona::{
-    ActsForTrustPolicy, AgentPersonaProfile, CallerIdentity, MemoryScopeId, WhoCanAskPolicy,
+    ActsForTrustPolicy, AgentPersonaProfile, AutonomyLevel, BotAvatarSpec, CallerIdentity,
+    MemoryScopeId, PersonaRoleTier, WhoCanAskPolicy,
 };
 pub use persona_triage::{
     PendingDispatchPayload, PersonaAskOption, PersonaAskQuestion, PersonaItem,

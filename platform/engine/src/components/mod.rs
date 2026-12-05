@@ -104,8 +104,16 @@ pub fn register_pack_verifiers_into_pipeline(
     pack_registry: &DomainPackRegistry,
     pipeline: &mut EvidencePipeline,
 ) {
+    register_pack_verifiers_shared(pack_registry, pipeline);
+}
+
+/// Registers all verifiers from `pack_registry` into a shared `EvidencePipeline` (post-bootstrap).
+pub fn register_pack_verifiers_shared(
+    pack_registry: &DomainPackRegistry,
+    pipeline: &EvidencePipeline,
+) {
     for verifier in pack_registry.list_all_verifiers() {
-        pipeline.register_verifier(Arc::new(verifier::PackVerifierAdapter(verifier)));
+        pipeline.register_verifier_shared(Arc::new(verifier::PackVerifierAdapter(verifier)));
     }
 }
 

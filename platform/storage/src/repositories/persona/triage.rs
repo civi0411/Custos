@@ -77,6 +77,17 @@ impl PersonaRepository {
         Ok(out)
     }
 
+    pub fn prune_handled_items_before_sync(&self, cutoff_rfc3339: &str) -> Result<usize, DomainError> {
+        let conn = self.db.lock()?;
+        let deleted = conn
+            .execute(
+                "DELETE FROM persona_items WHERE bucket = 'handled' AND updated_at < ?1",
+                params![cutoff_rfc3339],
+            )
+            .map_err(|e| DomainError::Validation(format!("Failed to prune handled items: {e}")))?;
+        Ok(deleted)
+    }
+
     pub fn upsert_item_sync(&self, item: &PersonaItem) -> Result<(), DomainError> {
         let conn = self.db.lock()?;
         let ask_json = serde_json::to_string(&item.ask_questions)
@@ -198,34 +209,20 @@ impl PersonaRepository {
         let conn = self.db.lock()?;
         let mut stmt = conn
             .prepare(
-                "SELECT id, persona_id, source_ref_json FROM persona_items
-                 WHERE bucket != 'handled' AND source_ref_json IS NOT NULL",
+                "SELECT persona_id, id FROM persona_items
+                 WHERE bucket != 'handled' AND source_kind = ?1 AND source_id = ?2",
             )
             .map_err(|e| DomainError::Validation(e.to_string()))?;
         let matches: Vec<(String, String)> = stmt
-            .query_map([], |row| {
-                Ok((
-                    row.get::<_, String>(0)?,
-                    row.get::<_, String>(1)?,
-                    row.get::<_, Option<String>>(2)?,
-                ))
+            .query_map(params![source_kind, source_id], |row| {
+                Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
             })
             .map_err(|e| DomainError::Validation(e.to_string()))?
             .flatten()
-            .filter_map(|(id, pid, raw_src)| {
-                let src = raw_src.and_then(|s| serde_json::from_str::<serde_json::Value>(&s).ok())?;
-                if src.get("source_kind").and_then(|v| v.as_str()) == Some(source_kind)
-                    && src.get("source_id").and_then(|v| v.as_str()) == Some(source_id)
-                {
-                    Some((id, pid))
-                } else {
-                    None
-                }
-            })
             .collect();
         drop(stmt);
         let now = Utc::now().to_rfc3339();
-        for (id, _) in &matches {
+        for (_, id) in &matches {
             let _ = conn.execute(
                 "UPDATE persona_items SET bucket = 'handled', resolved_at = ?1, updated_at = ?2 WHERE id = ?3",
                 params![resolved_at, &now, id],
@@ -241,16 +238,18 @@ impl PersonaRepository {
         let conn = self.db.lock()?;
         conn.execute(
             "INSERT INTO persona_pending_payloads
-             (item_id, revision_id, prompt_snapshot, persona_id, created_at)
-             VALUES (?1, ?2, ?3, ?4, ?5)
+             (item_id, revision_id, prompt_snapshot, persona_id, workspace_id, created_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6)
              ON CONFLICT(item_id) DO UPDATE SET
                revision_id = excluded.revision_id,
-               prompt_snapshot = excluded.prompt_snapshot",
+               prompt_snapshot = excluded.prompt_snapshot,
+               workspace_id = excluded.workspace_id",
             params![
                 &payload.item_id,
                 &payload.revision_id,
                 &payload.prompt_snapshot,
                 &payload.persona_id,
+                payload.workspace_id.as_deref(),
                 &payload.created_at,
             ],
         )
@@ -264,7 +263,7 @@ impl PersonaRepository {
     ) -> Result<Option<PendingDispatchPayload>, DomainError> {
         let conn = self.db.reader()?;
         conn.query_row(
-            "SELECT item_id, revision_id, prompt_snapshot, persona_id, created_at
+            "SELECT item_id, revision_id, prompt_snapshot, persona_id, workspace_id, created_at
              FROM persona_pending_payloads WHERE item_id = ?1",
             params![item_id],
             |row| {
@@ -273,8 +272,8 @@ impl PersonaRepository {
                     revision_id: row.get(1)?,
                     prompt_snapshot: row.get(2)?,
                     persona_id: row.get(3)?,
-                    workspace_id: None,
-                    created_at: row.get(4)?,
+                    workspace_id: row.get(4)?,
+                    created_at: row.get(5)?,
                 })
             },
         )

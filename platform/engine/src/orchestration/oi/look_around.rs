@@ -38,7 +38,7 @@ impl LookAroundSandboxPolicy {
     }
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, serde::Deserialize)]
 pub struct LookAroundSuggestion {
     pub dedup_key: String,
     pub title: String,

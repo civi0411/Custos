@@ -55,23 +55,43 @@ impl TaskRuntime {
             run.metadata["approved_action_receipt"] =
                 serde_json::to_value(&receipt).unwrap_or_default();
             run.metadata["completion_reason"] = serde_json::json!("approval_resumed_and_executed");
-            let _ = run.transition(RunStatus::Completed);
+            if run.status == RunStatus::Suspended {
+                let _ = run.transition(RunStatus::Active);
+                if let Some(ref store) = self.run_store {
+                    if let Err(e) = store.save_run(&mut run).await {
+                        tracing::error!(run_id = %run.id, error = %e, "Failed to reactivate suspended run before completion");
+                        return;
+                    }
+                }
+            }
+            if let Err(e) = run.transition(RunStatus::Completed) {
+                tracing::error!(run_id = %run.id, error = %e, "Invalid run transition on approval resume");
+                return;
+            }
             if let Some(ref store) = self.run_store {
                 // Receipt persistence failure must not emit completed
                 if let Err(e) = store.save_run(&mut run).await {
-                    eprintln!("[Runtime] Failed to persist completed run: {}", e);
+                    tracing::error!(run_id = %run.id, error = %e, "Failed to persist completed run");
                     return;
                 }
                 if let Ok(workers) = store.list_worker_runs_for_run(run_id).await {
                     for mut wrun in workers
                         .into_iter()
-                        .filter(|w| w.status == RunStatus::Active)
+                        .filter(|w| matches!(w.status, RunStatus::Active | RunStatus::Suspended))
                     {
+                        if wrun.status == RunStatus::Suspended {
+                            let _ = wrun.transition(RunStatus::Active);
+                            let _ = store.save_worker_run(&mut wrun).await;
+                        }
                         let _ = wrun.transition(RunStatus::Completed);
                         let _ = store.save_worker_run(&mut wrun).await;
                         self.active_workers.write().await.remove(&wrun.id);
                     }
                 }
+            }
+            let node_id = run.metadata.get("node_id").and_then(|v| v.as_str());
+            if let Some(claim) = self.dispatcher.get_active_claim(task_id, node_id).await {
+                let _ = self.dispatcher.release_claim(&claim.id).await;
             }
             if let Some(ref kernel) = self.kernel {
                 let _ = kernel.transition_task(task_id, TaskStatus::Succeeded).await;
@@ -85,6 +105,7 @@ impl TaskRuntime {
             let actor = run
                 .metadata
                 .get("actor")
+                .or_else(|| run.metadata.get("executor_id"))
                 .and_then(|v| v.as_str())
                 .unwrap_or("system")
                 .to_string();

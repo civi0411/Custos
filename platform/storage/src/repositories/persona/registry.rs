@@ -1,6 +1,9 @@
 use super::PersonaRepository;
 use chrono::Utc;
-use custos_contracts::oi::{ActsForTrustPolicy, AgentPersonaProfile, MemoryScopeId, WhoCanAskPolicy};
+use custos_contracts::oi::{
+    ActsForTrustPolicy, AgentPersonaProfile, AutonomyLevel, BotAvatarSpec, MemoryScopeId,
+    PersonaRoleTier, WhoCanAskPolicy,
+};
 use custos_contracts::{DomainError, WorkbenchId};
 use rusqlite::{params, OptionalExtension};
 
@@ -14,7 +17,8 @@ impl PersonaRepository {
             .query_row(
                 "SELECT id, name, role, default_workbench, memory_scope,
                         allowed_triggers_json, acts_for_policy_json, sovereign_instructions,
-                        look_around_job_id, max_up_next_items, enabled
+                        look_around_job_id, max_up_next_items, enabled,
+                        role_tier, autonomy_level, avatar_json, default_topology
                  FROM personas WHERE id = ?1",
                 params![persona_id],
                 decode_persona_row,
@@ -30,8 +34,10 @@ impl PersonaRepository {
             .prepare(
                 "SELECT id, name, role, default_workbench, memory_scope,
                         allowed_triggers_json, acts_for_policy_json, sovereign_instructions,
-                        look_around_job_id, max_up_next_items, enabled
-                 FROM personas ORDER BY name ASC",
+                        look_around_job_id, max_up_next_items, enabled,
+                        role_tier, autonomy_level, avatar_json, default_topology
+                 FROM personas
+                 ORDER BY CASE WHEN role_tier = 'boss' THEN 0 ELSE 1 END, name ASC",
             )
             .map_err(|e| DomainError::Validation(format!("Failed to prepare personas list: {e}")))?;
         let rows = stmt
@@ -51,12 +57,19 @@ impl PersonaRepository {
             .map_err(|e| DomainError::Validation(e.to_string()))?;
         let acts_for_json = serde_json::to_string(&profile.acts_for)
             .map_err(|e| DomainError::Validation(e.to_string()))?;
+        let avatar_json = profile
+            .avatar
+            .as_ref()
+            .map(serde_json::to_string)
+            .transpose()
+            .map_err(|e| DomainError::Validation(e.to_string()))?;
         conn.execute(
             "INSERT INTO personas
              (id, name, role, default_workbench, memory_scope, allowed_triggers_json,
               acts_for_policy_json, sovereign_instructions, look_around_job_id,
-              max_up_next_items, enabled, created_at, updated_at)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?12)
+              max_up_next_items, enabled, role_tier, autonomy_level, avatar_json,
+              default_topology, created_at, updated_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?16)
              ON CONFLICT(id) DO UPDATE SET
                name = excluded.name,
                role = excluded.role,
@@ -68,6 +81,10 @@ impl PersonaRepository {
                look_around_job_id = excluded.look_around_job_id,
                max_up_next_items = excluded.max_up_next_items,
                enabled = excluded.enabled,
+               role_tier = excluded.role_tier,
+               autonomy_level = excluded.autonomy_level,
+               avatar_json = excluded.avatar_json,
+               default_topology = excluded.default_topology,
                updated_at = excluded.updated_at",
             params![
                 &profile.id,
@@ -81,6 +98,10 @@ impl PersonaRepository {
                 profile.look_around_job_id.as_deref(),
                 i64::from(profile.max_up_next_items),
                 i32::from(profile.enabled),
+                profile.role_tier.as_str(),
+                profile.autonomy_level.as_str(),
+                avatar_json.as_deref(),
+                &profile.default_topology,
                 &now,
             ],
         )
@@ -133,16 +154,32 @@ fn decode_persona_row(
     let look_around_job_id: Option<String> = row.get(8)?;
     let max_up_next_items: i64 = row.get(9)?;
     let enabled: i32 = row.get(10)?;
+    let role_tier_raw: String = row.get(11).unwrap_or_else(|_| "specialist".to_string());
+    let autonomy_raw: String = row.get(12).unwrap_or_else(|_| "l4_approver".to_string());
+    let avatar_raw: Option<String> = row.get(13).unwrap_or(None);
+    let default_topology: String = row
+        .get(14)
+        .unwrap_or_else(|_| "t1_single_worker".to_string());
 
     Ok((|| {
         let allowed_triggers: WhoCanAskPolicy = serde_json::from_str(&triggers_raw)
             .map_err(|e| DomainError::Validation(format!("Invalid triggers json: {e}")))?;
         let acts_for: ActsForTrustPolicy = serde_json::from_str(&acts_for_raw)
             .map_err(|e| DomainError::Validation(format!("Invalid acts_for json: {e}")))?;
+        let avatar: Option<BotAvatarSpec> = avatar_raw
+            .as_deref()
+            .filter(|s| !s.trim().is_empty())
+            .map(serde_json::from_str)
+            .transpose()
+            .map_err(|e| DomainError::Validation(format!("Invalid avatar json: {e}")))?;
         Ok(AgentPersonaProfile {
             id,
             name,
             role,
+            role_tier: PersonaRoleTier::from_str_lossy(&role_tier_raw),
+            autonomy_level: AutonomyLevel::from_str_lossy(&autonomy_raw),
+            avatar,
+            default_topology,
             default_workbench: WorkbenchId::new(workbench),
             memory_scope: MemoryScopeId::new(memory_scope),
             allowed_triggers,

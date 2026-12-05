@@ -6,6 +6,7 @@ pub mod provider;
 pub mod request;
 pub mod tool;
 pub mod turn;
+pub mod ui_surface;
 
 pub use events::*;
 pub use port::*;
@@ -13,3 +14,4 @@ pub use provider::*;
 pub use request::*;
 pub use tool::*;
 pub use turn::*;
+pub use ui_surface::*;

@@ -228,6 +228,7 @@ pub const METHOD_PERSONAS_SET_ENABLED: &str = "v1.personas.set_enabled";
 pub const METHOD_PERSONAS_TEMPLATES_LIST: &str = "v1.personas.templates.list";
 pub const METHOD_PERSONAS_TEMPLATES_GET: &str = "v1.personas.templates.get";
 pub const METHOD_PERSONAS_ROOMS_DELETE: &str = "v1.personas.rooms.delete";
+pub const METHOD_PERSONAS_ROOMS_UPDATE: &str = "v1.personas.rooms.update";
 pub const METHOD_PERSONAS_ROOMS_STOP: &str = "v1.personas.rooms.stop";
 pub const METHOD_PERSONAS_ITEMS_PENDING_PAYLOAD: &str = "v1.personas.items.pending_payload";
 pub const METHOD_AUTOMATION_JOBS_TOGGLE: &str = "v1.automation.jobs.toggle";

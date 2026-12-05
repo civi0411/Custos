@@ -171,21 +171,14 @@ impl RunRepository {
         let conn = self.db.lock()?;
         let now = chrono::Utc::now().to_rfc3339();
 
-        // 1. Remote runs transition to 'uncertain' to avoid killing live cloud pods
+        // 1. Remote runs transition to 'uncertain' to avoid killing live cloud pods.
+        // Local multi-node DAG runs carry `dispatch_claims.node_id` too, so never classify by `node_id` alone.
         let updated_remote_runs = conn
             .execute(
                 "UPDATE runs SET status = 'uncertain', state_version = state_version + 1 \
                  WHERE status = 'active' AND ( \
                      json_extract(metadata_json, '$.external_job_ref') IS NOT NULL \
                      OR json_extract(metadata_json, '$.backend') IN ('colab', 'kaggle', 'runpod', 'vast_ai', 'dedicated_ssh', 'remote') \
-                     OR id IN ( \
-                         SELECT run_id FROM worker_runs WHERE id IN ( \
-                             SELECT worker_run_id FROM dispatch_claims \
-                              WHERE status IN ('pending', 'dispatched') \
-                                AND node_id IS NOT NULL AND node_id != '' \
-                                AND worker_run_id IS NOT NULL \
-                         ) \
-                     ) \
                  )",
                 [],
             )
@@ -197,12 +190,6 @@ impl RunRepository {
                  WHERE status = 'active' AND ( \
                      run_id IN (SELECT id FROM runs WHERE status = 'uncertain') \
                      OR id IN (SELECT worker_run_id FROM launch_attempts WHERE actual_mode IN ('colab', 'kaggle', 'runpod', 'vast_ai', 'dedicated_ssh', 'remote')) \
-                     OR id IN ( \
-                         SELECT worker_run_id FROM dispatch_claims \
-                          WHERE status IN ('pending', 'dispatched') \
-                            AND node_id IS NOT NULL AND node_id != '' \
-                            AND worker_run_id IS NOT NULL \
-                     ) \
                  )",
                 [],
             )
@@ -223,12 +210,19 @@ impl RunRepository {
             )
             .map_err(|e| DomainError::Validation(e.to_string()))?;
 
+        // Release all non-remote dispatch claims (including local DAG node_id claims) so restarted tasks never stay bricked.
         conn.execute(
-            "UPDATE dispatch_claims SET status = 'released', released_at = ?1 
-             WHERE status IN ('pending', 'dispatched') AND (node_id IS NULL OR node_id = '')",
+            "UPDATE dispatch_claims SET status = 'released', released_at = ?1 \
+             WHERE status IN ('pending', 'dispatched') \
+               AND (worker_run_id IS NULL OR worker_run_id NOT IN (SELECT id FROM worker_runs WHERE status = 'uncertain'))",
             params![now],
         )
         .map_err(|e| DomainError::Validation(e.to_string()))?;
+
+        let _ = conn.execute(
+            "UPDATE supervision_runs SET status = 'error', ended_at_ms = ?1 WHERE status = 'running'",
+            params![chrono::Utc::now().timestamp_millis()],
+        );
 
         conn.execute(
             "UPDATE launch_attempts SET status = 'unknown', detail = 'Daemon restart during in-flight execution; recovered fail-closed', resolved_at = ?1 WHERE status IN ('prepared')",

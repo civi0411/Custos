@@ -168,6 +168,7 @@ impl AgentRuntimePort for GovernedAgentRuntime {
                     } else {
                         Some(active_tools.clone())
                     },
+                    response_format: None,
                 };
                 let response = self.provider.generate(&request).await?;
                 let mut action_intents = Vec::new();
@@ -221,6 +222,7 @@ impl AgentRuntimePort for GovernedAgentRuntime {
                 temperature: Some(0.2),
                 max_tokens: Some(4096),
                 tools: Some(active_tools.clone()),
+                response_format: None,
             };
 
             let response = self.provider.generate(&request).await?;

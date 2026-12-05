@@ -3,6 +3,7 @@
 //! Reference schema fixture: tests/contract/fixtures/schemas/protocol/provider-request.v1.schema.json
 
 use crate::inference::events::ToolCall;
+use crate::inference::ui_surface::StructuredOutputSpec;
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -22,6 +23,8 @@ pub struct ProviderRequest {
     pub max_tokens: Option<usize>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub tools: Option<Vec<serde_json::Value>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub response_format: Option<StructuredOutputSpec>,
 }
 
 impl ProviderRequest {
@@ -38,6 +41,7 @@ impl ProviderRequest {
             temperature: Some(0.7),
             max_tokens: Some(4096),
             tools: None,
+            response_format: None,
         }
     }
 
@@ -60,6 +64,7 @@ impl ProviderRequest {
             temperature: Some(0.7),
             max_tokens: Some(4096),
             tools: None,
+            response_format: None,
         }
     }
 }

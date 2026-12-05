@@ -93,7 +93,22 @@ impl WorkflowPort for TaskRuntime {
                             .and_then(|v| v.as_str())
                             .unwrap_or("")
                             .into(),
-                        activities: vec![],
+                        activities: run
+                            .metadata
+                            .get("activities")
+                            .and_then(|v| serde_json::from_value(v.clone()).ok())
+                            .unwrap_or_default(),
+                        ui_surfaces: run
+                            .metadata
+                            .get("activities")
+                            .and_then(|v| v.as_array())
+                            .map(|arr| {
+                                arr.iter()
+                                    .filter(|a| a.get("kind").and_then(|k| k.as_str()) == Some("ui_surface"))
+                                    .filter_map(|a| a.get("payload").cloned())
+                                    .collect()
+                            })
+                            .unwrap_or_default(),
                         usage: run.metadata.get("usage").cloned(),
                         error: err_msg,
                     },
@@ -108,7 +123,14 @@ impl WorkflowPort for TaskRuntime {
         run_id: &str,
         reason: &str,
     ) -> Result<CancelReceipt, DomainError> {
-        if self.live.cancel(run_id) {
+        let is_suspended = self
+            .active_runs
+            .read()
+            .await
+            .get(run_id)
+            .map(|r| r.status == RunStatus::Suspended)
+            .unwrap_or(false);
+        if !is_suspended && self.live.cancel(run_id) {
             let task_id = self
                 .active_runs
                 .read()
@@ -163,13 +185,22 @@ impl WorkflowPort for TaskRuntime {
         };
 
         run.transition(RunStatus::Cancelled)?;
+        self.live.emit(
+            run_id,
+            "result",
+            serde_json::json!({
+                "status": "cancelled",
+                "text": run.metadata.get("output").and_then(|v| v.as_str()).unwrap_or(""),
+                "error": reason,
+            }),
+        );
         if let Some(ref store) = self.run_store {
             store.save_run(&mut run).await?;
             for mut w in store
                 .list_worker_runs_for_run(run_id)
                 .await?
                 .into_iter()
-                .filter(|w| w.status == RunStatus::Active)
+                .filter(|w| matches!(w.status, RunStatus::Active | RunStatus::Suspended))
             {
                 w.transition(RunStatus::Cancelled)?;
                 store.save_worker_run(&mut w).await?;
@@ -194,8 +225,9 @@ impl WorkflowPort for TaskRuntime {
                 .await;
         }
 
-        // Release active dispatch claim for this task
-        if let Some(claim) = self.dispatcher.get_active_claim(&run.task_id, None).await {
+        // Release active dispatch claim for this task (matching optional node_id)
+        let node_id = run.metadata.get("node_id").and_then(|v| v.as_str());
+        if let Some(claim) = self.dispatcher.get_active_claim(&run.task_id, node_id).await {
             let _ = self.dispatcher.release_claim(&claim.id).await;
         }
 
@@ -261,6 +293,12 @@ impl WorkflowPort for TaskRuntime {
                     if let Ok(Some(entry)) = outbox.get(attempt_id).await {
                         match entry.status {
                             OutboxStatus::Failed => {
+                                if run.status == RunStatus::Suspended {
+                                    let _ = run.transition(RunStatus::Active);
+                                    if let Some(ref store) = self.run_store {
+                                        let _ = store.save_run(&mut run).await;
+                                    }
+                                }
                                 run.transition(RunStatus::Failed)?;
                                 run.metadata["failure_reason"] = serde_json::json!(
                                     "Approval rejected by user or outbox execution failed"
@@ -272,7 +310,25 @@ impl WorkflowPort for TaskRuntime {
                                 }
                                 if let Some(ref store) = self.run_store {
                                     store.save_run(&mut run).await?;
+                                    if let Ok(workers) = store.list_worker_runs_for_run(&run.id).await {
+                                        for mut w in workers.into_iter().filter(|w| {
+                                            matches!(w.status, RunStatus::Active | RunStatus::Suspended)
+                                        }) {
+                                            if w.status == RunStatus::Suspended {
+                                                let _ = w.transition(RunStatus::Active);
+                                                let _ = store.save_worker_run(&mut w).await;
+                                            }
+                                            let _ = w.transition(RunStatus::Failed);
+                                            let _ = store.save_worker_run(&mut w).await;
+                                            self.active_workers.write().await.remove(&w.id);
+                                        }
+                                    }
                                 }
+                                let node_id = run.metadata.get("node_id").and_then(|v| v.as_str());
+                                if let Some(claim) = self.dispatcher.get_active_claim(&run.task_id, node_id).await {
+                                    let _ = self.dispatcher.release_claim(&claim.id).await;
+                                }
+                                self.active_runs.write().await.remove(&run.id);
                                 self.live.emit(
                                     &run.id,
                                     "result",

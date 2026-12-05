@@ -53,6 +53,10 @@ impl TrustedKernel {
         &self.authority
     }
 
+    pub fn evidence(&self) -> &EvidencePipeline {
+        &self.evidence
+    }
+
     pub fn evidence_mut(&mut self) -> &mut EvidencePipeline {
         &mut self.evidence
     }

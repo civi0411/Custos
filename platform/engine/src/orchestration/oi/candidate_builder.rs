@@ -36,6 +36,10 @@ impl CandidateFactory for TopologyCandidateFactory {
             .cloned()
             .unwrap_or_else(|| "custos-agent".to_string());
         let mut out = vec![candidate(ExecutionTopology::T0Direct, &primary)];
+        if snapshot.required_capabilities.is_empty() {
+            out.push(candidate(ExecutionTopology::T1SingleWorker, &primary));
+            return out;
+        }
         let is_read_only = snapshot
             .required_capabilities
             .iter()

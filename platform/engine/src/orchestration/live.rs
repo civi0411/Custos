@@ -37,6 +37,22 @@ impl LiveRuns {
             .map_err(|_| DomainError::Validation("Live projection lock unavailable".into()))?;
         runs.retain(|_, p| p.terminal_at.is_none_or(|time| time.elapsed() < RETENTION));
         if runs.len() >= 256 {
+            // Evict oldest terminal projection first, then oldest suspended projection so abandoned runs never brick admission.
+            let evict_key = runs
+                .iter()
+                .filter_map(|(k, p)| p.terminal_at.map(|t| (k.clone(), t)))
+                .min_by_key(|(_, t)| *t)
+                .map(|(k, _)| k)
+                .or_else(|| {
+                    runs.iter()
+                        .find(|(_, p)| p.snapshot.status == "suspended")
+                        .map(|(k, _)| k.clone())
+                });
+            if let Some(key) = evict_key {
+                runs.remove(&key);
+            }
+        }
+        if runs.len() >= 256 {
             return Err(DomainError::Validation(
                 "Too many retained live runs".into(),
             ));
@@ -63,6 +79,7 @@ impl LiveRuns {
                     status: "queued".into(),
                     text: String::new(),
                     activities: vec![],
+                    ui_surfaces: vec![],
                     usage: None,
                     error: None,
                 },
@@ -92,7 +109,16 @@ impl LiveRuns {
             return;
         }
 
-        if matches!(kind, "tool_input" | "tool_output" | "reasoning_summary") {
+        if matches!(
+            kind,
+            "tool_input"
+                | "tool_output"
+                | "reasoning_summary"
+                | "approval_request"
+                | "waiting_approval"
+                | "question"
+                | "proof_receipt"
+        ) {
             payload = sanitize_activity(payload);
             if let Ok(serialized) = serde_json::to_string(&payload) {
                 if serialized.len() > 16 * 1024 {
@@ -108,6 +134,18 @@ impl LiveRuns {
                 .push(serde_json::json!({"kind":kind,"payload":payload}));
             if p.snapshot.activities.len() > 100 {
                 p.snapshot.activities.remove(0);
+            }
+        }
+        if kind == "ui_surface" {
+            let id = payload.get("id").and_then(|v| v.as_str()).map(str::to_string);
+            if let Some(id_str) = id {
+                p.snapshot
+                    .ui_surfaces
+                    .retain(|s| s.get("id").and_then(|v| v.as_str()) != Some(id_str.as_str()));
+            }
+            p.snapshot.ui_surfaces.push(payload.clone());
+            if p.snapshot.ui_surfaces.len() > 32 {
+                p.snapshot.ui_surfaces.remove(0);
             }
         }
         if kind == "text_delta" {

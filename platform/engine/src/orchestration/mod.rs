@@ -10,6 +10,7 @@ pub mod live;
 pub mod oi;
 pub mod revision_loader;
 pub mod scheduler;
+pub mod surface_projector;
 pub use crate::supervision;
 pub mod task_runtime;
 pub mod worker_executor;

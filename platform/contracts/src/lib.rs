@@ -52,6 +52,7 @@ pub use identity::ids;
 pub use identity::types;
 pub use inference::provider::config as provider_config;
 pub use inference::provider::observation;
+pub use inference::ui_surface::*;
 pub use resources::artifact;
 pub use resources::compute;
 pub use resources::notes;

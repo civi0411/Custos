@@ -45,6 +45,11 @@ pub trait GovernedToolExecutor: Send + Sync {
     async fn dynamic_tools(&self) -> Vec<serde_json::Value> {
         Vec::new()
     }
+
+    /// Actor-scoped dynamic tools (allows filtering Boss-only delegation tools from Specialist Bots).
+    async fn dynamic_tools_for_actor(&self, _actor: &str) -> Vec<serde_json::Value> {
+        self.dynamic_tools().await
+    }
 }
 
 /// Evaluates tool name and arguments to classify deterministic risk level

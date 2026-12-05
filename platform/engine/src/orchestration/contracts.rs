@@ -90,22 +90,28 @@ impl StepObservation {
                 .to_string()
         };
         Ok(match status {
-            "pending_approval" => Self::ToolPending {
+            "pending_approval" | "suspended" => Self::ToolPending {
                 attempt_id: attempt_id
                     .filter(|id| !id.trim().is_empty())
-                    .ok_or_else(|| {
-                        DomainError::Validation("Pending approval requires an attempt ID".into())
-                    })?
+                    .or_else(|| {
+                        output
+                            .get("run_id")
+                            .and_then(|v| v.as_str())
+                            .filter(|s| !s.trim().is_empty())
+                    })
+                    .unwrap_or(node_id)
                     .to_string(),
             },
             "uncertain" | "timeout" | "timed_out" => Self::ToolUncertain {
                 attempt_id: attempt_id.unwrap_or(node_id).to_string(),
                 error: error(),
             },
-            "failure" | "failed" | "error" | "rejected" => Self::ToolFailed {
-                attempt_id: attempt_id.unwrap_or(node_id).to_string(),
-                error: error(),
-            },
+            "failure" | "failed" | "error" | "rejected" | "cancelled" | "canceled" => {
+                Self::ToolFailed {
+                    attempt_id: attempt_id.unwrap_or(node_id).to_string(),
+                    error: error(),
+                }
+            }
             _ => Self::NodeComplete {
                 node_id: node_id.to_string(),
                 output,

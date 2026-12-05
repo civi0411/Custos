@@ -32,6 +32,8 @@ pub struct TaskRuntime {
     admission_coordinator: Option<Arc<crate::compute::WorkloadAdmissionCoordinator>>,
     supervision: Arc<dyn SupervisionTraceSink>,
     completion_hook: Option<Arc<dyn custos_contracts::RunCompletionHook>>,
+    memory: Option<Arc<dyn custos_contracts::contracts::memory::MemoryPort>>,
+    tool_executor: Option<Arc<dyn crate::execution::runtime_port::GovernedToolExecutor>>,
     active_runs: Arc<RwLock<HashMap<String, Run>>>,
     active_workers: Arc<RwLock<HashMap<String, WorkerRun>>>,
 }
@@ -57,6 +59,8 @@ impl TaskRuntime {
             admission_coordinator: None,
             supervision: Arc::new(NoopSupervisionSink),
             completion_hook: None,
+            memory: None,
+            tool_executor: None,
             active_runs: Arc::new(RwLock::new(HashMap::new())),
             active_workers: Arc::new(RwLock::new(HashMap::new())),
         }
@@ -82,6 +86,8 @@ impl TaskRuntime {
             admission_coordinator: None,
             supervision: Arc::new(NoopSupervisionSink),
             completion_hook: None,
+            memory: None,
+            tool_executor: None,
             active_runs: Arc::new(RwLock::new(HashMap::new())),
             active_workers: Arc::new(RwLock::new(HashMap::new())),
         }
@@ -99,6 +105,22 @@ impl TaskRuntime {
 
     pub fn with_model(mut self, model: Arc<dyn ModelPort>) -> Self {
         self.model = Some(model);
+        self
+    }
+
+    pub fn with_memory(
+        mut self,
+        memory: Arc<dyn custos_contracts::contracts::memory::MemoryPort>,
+    ) -> Self {
+        self.memory = Some(memory);
+        self
+    }
+
+    pub fn with_tool_executor(
+        mut self,
+        executor: Arc<dyn crate::execution::runtime_port::GovernedToolExecutor>,
+    ) -> Self {
+        self.tool_executor = Some(executor);
         self
     }
 

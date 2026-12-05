@@ -109,6 +109,10 @@ mod tests {
             id: "persona-quant".into(),
             name: "Quant".into(),
             role: "Quantitative Strategist".into(),
+            role_tier: Default::default(),
+            autonomy_level: Default::default(),
+            avatar: None,
+            default_topology: "t1_single_worker".into(),
             default_workbench: WorkbenchId::new(WorkbenchId::QUANT),
             memory_scope: MemoryScopeId::new("persona:quant"),
             allowed_triggers: WhoCanAskPolicy::OwnerOnly,
@@ -184,6 +188,8 @@ mod tests {
             member_persona_ids: vec!["persona-quant".into()],
             default_workbench: Some(WorkbenchId::new(WorkbenchId::QUANT)),
             active_session_id: None,
+            allow_bot_handoff: false,
+            max_handoff_depth: 3,
             created_at: "2026-11-28T00:00:00Z".into(),
             updated_at: "2026-11-28T00:00:00Z".into(),
         };
@@ -199,6 +205,7 @@ mod tests {
                 content: "@quant check overnight drift".into(),
                 task_id: None,
                 run_id: None,
+                metadata: None,
                 created_at: "2026-11-28T00:01:00Z".into(),
             })
             .await

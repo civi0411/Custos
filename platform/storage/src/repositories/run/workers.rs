@@ -118,6 +118,28 @@ impl RunRepository {
         Ok(wruns)
     }
 
+    pub fn list_all_active_worker_runs(&self) -> Result<Vec<WorkerRun>, DomainError> {
+        let conn = self.db.reader()?;
+        let mut stmt = conn
+            .prepare(
+                "SELECT id, run_id, task_id, worker_id, attempt_id, max_attempts, status, started_at, ended_at, continuation_packet_ref, state_version, provider_session_id
+                 FROM worker_runs
+                 WHERE status IN ('pending', 'active', 'suspended', 'uncertain')
+                 ORDER BY started_at ASC",
+            )
+            .map_err(|e| DomainError::Validation(e.to_string()))?;
+
+        let rows = stmt
+            .query_map([], Self::map_worker_run)
+            .map_err(|e| DomainError::Validation(e.to_string()))?;
+
+        let mut wruns = Vec::new();
+        for row in rows {
+            wruns.push(row.map_err(|e| DomainError::Validation(e.to_string()))?);
+        }
+        Ok(wruns)
+    }
+
     pub(crate) fn map_worker_run(row: &rusqlite::Row) -> rusqlite::Result<WorkerRun> {
         let status_str: String = row.get(6)?;
         let started_at_str: String = row.get(7)?;
