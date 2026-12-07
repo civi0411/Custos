@@ -140,5 +140,185 @@ async fn test_file_read_write_lifecycle() {
     assert!(!utf8.is_binary && utf8.truncated);
     assert_eq!(utf8.content, "abc");
 
+    // 5. CRUD ops & bounded search via WorkspaceFilesPort
+    let created_dir = coord.create_dir(&ws, "src/ops").await.unwrap();
+    assert_eq!(created_dir, "src/ops");
+    assert!(test_dir.join("src/ops").is_dir());
+    assert!(coord.create_dir(&ws, "../escape").await.is_err());
+    assert!(coord.create_dir(&ws, ".git/hooks").await.is_err());
+
+    coord
+        .write_file(
+            &ws,
+            WriteWorkspaceFileParams::new(
+                ws.id.clone(),
+                "src/ops/needle.rs",
+                "pub const NEEDLE_VAL: usize = 7;\n",
+            ),
+        )
+        .await
+        .unwrap();
+    let (from_p, to_p) = coord
+        .rename_entry(&ws, "src/ops/needle.rs", "src/ops/renamed.rs")
+        .await
+        .unwrap();
+    assert_eq!(from_p, "src/ops/needle.rs");
+    assert_eq!(to_p, "src/ops/renamed.rs");
+
+    let search_res = coord.search_files(&ws, "needle_val", false, 50).await.unwrap();
+    assert!(!search_res.truncated);
+    assert_eq!(search_res.matches.len(), 1);
+    assert_eq!(search_res.matches[0].path, "src/ops/renamed.rs");
+    assert_eq!(search_res.matches[0].line, 1);
+
+    assert!(coord.delete_entry(&ws, ".").await.is_err());
+    assert!(coord.delete_entry(&ws, ".git").await.is_err());
+    let deleted = coord.delete_entry(&ws, "src/ops/renamed.rs").await.unwrap();
+    assert_eq!(deleted, "src/ops/renamed.rs");
+    assert!(!test_dir.join("src/ops/renamed.rs").exists());
+
     let _ = fs::remove_dir_all(&test_dir).await;
+}
+
+struct TempDirGuard(PathBuf);
+impl Drop for TempDirGuard {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+#[tokio::test]
+async fn test_read_contained_file_bytes_boundaries_and_limits() {
+    let ws1_dir = TempDirGuard(
+        std::env::temp_dir().join(format!("custos_contained_ws1_{}", uuid::Uuid::new_v4())),
+    );
+    let ws2_dir = TempDirGuard(
+        std::env::temp_dir().join(format!("custos_contained_ws2_{}", uuid::Uuid::new_v4())),
+    );
+    fs::create_dir_all(ws1_dir.0.join("nested")).await.unwrap();
+    fs::create_dir_all(&ws2_dir.0).await.unwrap();
+
+    let ws1 = ExecutionWorkspace::new(
+        WorkspaceId::generate(),
+        "ws1".to_string(),
+        WorkspaceKind::Folder {
+            path: ws1_dir.0.to_string_lossy().to_string(),
+        },
+        ws1_dir.0.to_string_lossy().to_string(),
+    );
+    let ws2 = ExecutionWorkspace::new(
+        WorkspaceId::generate(),
+        "ws2".to_string(),
+        WorkspaceKind::Folder {
+            path: ws2_dir.0.to_string_lossy().to_string(),
+        },
+        ws2_dir.0.to_string_lossy().to_string(),
+    );
+
+    let payload = vec![0x25, 0x50, 0x44, 0x46, 0x00, 0xff, 0x10, 0x20];
+    let file_in_ws1 = ws1_dir.0.join("nested/doc.bin");
+    fs::write(&file_in_ws1, &payload).await.unwrap();
+
+    let file_in_ws2 = ws2_dir.0.join("other.txt");
+    fs::write(&file_in_ws2, b"workspace two").await.unwrap();
+
+    let adapter = LocalWorkspaceFilesAdapter::new();
+
+    // 1. Contained relative & contained absolute reads succeed
+    let (canon_rel, bytes_rel) = adapter
+        .read_contained_file_bytes(&ws1, "nested/doc.bin", 1024)
+        .await
+        .unwrap()
+        .expect("contained relative file");
+    assert_eq!(bytes_rel, payload);
+    assert_eq!(
+        PathBuf::from(&canon_rel),
+        fs::canonicalize(&file_in_ws1).await.unwrap()
+    );
+
+    let (canon_abs, bytes_abs) = adapter
+        .read_contained_file_bytes(&ws1, &file_in_ws1.to_string_lossy(), 1024)
+        .await
+        .unwrap()
+        .expect("contained absolute file");
+    assert_eq!(canon_abs, canon_rel);
+    assert_eq!(bytes_abs, payload);
+
+    // 2. Size-limit rejection
+    let oversize_err = adapter
+        .read_contained_file_bytes(&ws1, "nested/doc.bin", 4)
+        .await
+        .unwrap_err();
+    assert!(oversize_err.to_string().contains("MiB limit"));
+
+    // 3. Parent directory '..' traversal rejection (relative and absolute)
+    for bad in [
+        "../other.txt",
+        "nested/../../other.txt",
+        &format!("{}/../other.txt", ws1_dir.0.display()),
+    ] {
+        let err = adapter
+            .read_contained_file_bytes(&ws1, bad, 1024)
+            .await
+            .unwrap_err();
+        assert!(err
+            .to_string()
+            .contains("parent directory '..' traversal is not permitted"));
+    }
+
+    // 4. Empty path & directory target rejection
+    assert!(adapter
+        .read_contained_file_bytes(&ws1, "   ", 1024)
+        .await
+        .is_err());
+    let dir_err = adapter
+        .read_contained_file_bytes(&ws1, "nested", 1024)
+        .await
+        .unwrap_err();
+    assert!(dir_err
+        .to_string()
+        .contains("Source local_path must refer to a regular file"));
+
+    // 5. Unrelated absolute path returns Ok(None) so multi-workspace callers can probe ws2
+    let probe_ws1 = adapter
+        .read_contained_file_bytes(&ws1, &file_in_ws2.to_string_lossy(), 1024)
+        .await
+        .unwrap();
+    assert!(probe_ws1.is_none());
+
+    let probe_ws2 = adapter
+        .read_contained_file_bytes(&ws2, &file_in_ws2.to_string_lossy(), 1024)
+        .await
+        .unwrap();
+    assert_eq!(probe_ws2.unwrap().1, b"workspace two");
+
+    // 6. Unresolvable workspace root returns Ok(None)
+    let missing_ws_path = ws1_dir.0.join("does_not_exist_root").to_string_lossy().to_string();
+    let missing_ws = ExecutionWorkspace::new(
+        WorkspaceId::generate(),
+        "missing".to_string(),
+        WorkspaceKind::Folder {
+            path: missing_ws_path.clone(),
+        },
+        missing_ws_path,
+    );
+    assert!(adapter
+        .read_contained_file_bytes(&missing_ws, "nested/doc.bin", 1024)
+        .await
+        .unwrap()
+        .is_none());
+
+    // 7. Relative symlink escaping workspace boundary is rejected
+    #[cfg(unix)]
+    {
+        let escape_link = ws1_dir.0.join("nested/escape_link.txt");
+        std::os::unix::fs::symlink(&file_in_ws2, &escape_link).unwrap();
+        let sym_err = adapter
+            .read_contained_file_bytes(&ws1, "nested/escape_link.txt", 1024)
+            .await
+            .unwrap_err();
+        assert!(sym_err
+            .to_string()
+            .contains("Access denied: symlink target escapes execution workspace boundary"));
+    }
 }

@@ -33,11 +33,14 @@ impl GitHubBinding {
         Ok(())
     }
 }
-fn error(message: impl Into<String>) -> DomainError {
+pub(super) fn error(message: impl Into<String>) -> DomainError {
     DomainError::Validation(message.into())
 }
 
-async fn execute(command: &mut Command) -> Result<(bool, Vec<u8>, Vec<u8>), DomainError> {
+pub(super) async fn execute_with_timeout(
+    command: &mut Command,
+    timeout_secs: u64,
+) -> Result<(bool, Vec<u8>, Vec<u8>), DomainError> {
     command
         .kill_on_drop(true)
         .stdin(std::process::Stdio::null())
@@ -70,11 +73,15 @@ async fn execute(command: &mut Command) -> Result<(bool, Vec<u8>, Vec<u8>), Doma
             .map_err(|_| error("Cannot observe Git/GitHub CLI exit"))?;
         Ok((status.success(), out, err))
     };
-    tokio::time::timeout(std::time::Duration::from_secs(10), operation)
+    tokio::time::timeout(std::time::Duration::from_secs(timeout_secs), operation)
         .await
         .map_err(|_| error("Git/GitHub command timed out; refresh state before retrying"))?
 }
-fn git_command(path: &Path, args: &[&str]) -> Command {
+
+pub(super) async fn execute(command: &mut Command) -> Result<(bool, Vec<u8>, Vec<u8>), DomainError> {
+    execute_with_timeout(command, 10).await
+}
+pub(super) fn git_command(path: &Path, args: &[&str]) -> Command {
     let mut command = Command::new("git");
     command
         .current_dir(path)
@@ -93,7 +100,7 @@ async fn git(path: &Path, args: &[&str]) -> Result<Vec<u8>, DomainError> {
     }
     Ok(stdout)
 }
-async fn text(path: &Path, args: &[&str]) -> Result<String, DomainError> {
+pub(super) async fn text(path: &Path, args: &[&str]) -> Result<String, DomainError> {
     String::from_utf8(git(path, args).await?)
         .map(|s| s.trim_end_matches('\n').to_string())
         .map_err(|_| error("Git returned a non-UTF8 path/ref; unsupported by this view"))
@@ -106,7 +113,7 @@ async fn optional(path: &Path, args: &[&str]) -> Result<Option<String>, DomainEr
     // Only use for expected absence probes after repository validation.
     Ok(None)
 }
-async fn validate_root(path: &Path) -> Result<(), DomainError> {
+pub(super) async fn validate_root(path: &Path) -> Result<(), DomainError> {
     let observed = text(path, &["rev-parse", "--show-toplevel"]).await?;
     if Path::new(&observed)
         .canonicalize()
@@ -132,7 +139,7 @@ pub async fn account_binding(path: &Path) -> Result<Option<GitHubBinding>, Domai
         })
         .transpose()
 }
-fn clean_gh(command: &mut Command) {
+pub(super) fn clean_gh(command: &mut Command) {
     for key in [
         "GH_TOKEN",
         "GITHUB_TOKEN",
@@ -146,7 +153,7 @@ fn clean_gh(command: &mut Command) {
     }
     command.env("GH_PROMPT_DISABLED", "1");
 }
-async fn account_token(gh: &Path, binding: &GitHubBinding) -> Result<String, DomainError> {
+pub(super) async fn account_token(gh: &Path, binding: &GitHubBinding) -> Result<String, DomainError> {
     binding.validate()?;
     let mut command = Command::new(gh);
     clean_gh(&mut command);
@@ -218,7 +225,24 @@ pub async fn github_accounts(gh: &Path) -> Result<Value, DomainError> {
     for (host, entries) in hosts {
         for entry in entries.as_array().into_iter().flatten() {
             if let Some(user) = entry["login"].as_str() {
-                accounts.push(json!({"host":host,"user":user,"active":entry["active"].as_bool().unwrap_or(false),"state":entry["state"],"source":entry["tokenSource"]}));
+                let scopes: Vec<String> = entry["scopes"]
+                    .as_str()
+                    .map(|raw| {
+                        raw.split(',')
+                            .map(|s| s.trim().trim_matches('\'').to_string())
+                            .filter(|s| !s.is_empty())
+                            .collect()
+                    })
+                    .unwrap_or_default();
+                accounts.push(json!({
+                    "host": host,
+                    "user": user,
+                    "active": entry["active"].as_bool().unwrap_or(false),
+                    "state": entry["state"],
+                    "source": entry["tokenSource"],
+                    "git_protocol": entry["gitProtocol"].as_str().unwrap_or("https"),
+                    "scopes": scopes,
+                }));
             }
         }
     }
@@ -379,6 +403,55 @@ pub async fn switch_branch(
     }
     Ok(actual)
 }
+pub(super) async fn attach_remote_auth(
+    command: &mut Command,
+    path: &Path,
+    gh: Option<&Path>,
+    remote: &str,
+) -> Result<(), DomainError> {
+    let binding = account_binding(path).await?;
+    if let Some(binding) = binding {
+        let remote_url = text(path, &["remote", "get-url", "--", remote]).await?;
+        let trimmed = remote_url.trim();
+        // SSH remotes authenticate via native SSH agent/key; verify host matches and skip HTTPS token injection.
+        let ssh_prefix = format!("git@{}:", binding.host);
+        if trimmed.starts_with(&ssh_prefix)
+            || trimmed.starts_with(&format!("ssh://git@{}/", binding.host))
+        {
+            return Ok(());
+        }
+        let url = url::Url::parse(trimmed).map_err(|_| {
+            error("Remote transport does not match the bound GitHub account host")
+        })?;
+        if url.scheme() != "https"
+            || !url
+                .host_str()
+                .is_some_and(|host| host.eq_ignore_ascii_case(&binding.host))
+            || !url.username().is_empty()
+            || url.password().is_some()
+        {
+            return Err(error(
+                "Remote host/protocol does not match the selected account; no credentials were sent",
+            ));
+        }
+        let token = account_token(
+            gh.ok_or_else(|| error("GitHub CLI is required for the bound account"))?,
+            &binding,
+        )
+        .await?;
+        command.args([
+            "-c",
+            "credential.helper=",
+            "-c",
+            "credential.helper=!f() { printf 'username=x-access-token\\npassword=%s\\n' \"$CUSTOS_GIT_TOKEN\"; }; f",
+            "-c",
+            "http.followRedirects=false",
+        ]);
+        command.env("CUSTOS_GIT_TOKEN", token);
+    }
+    Ok(())
+}
+
 pub async fn fetch_remote(
     path: &Path,
     gh: Option<&Path>,
@@ -389,30 +462,10 @@ pub async fn fetch_remote(
     if remote.starts_with('-') || !names.lines().any(|name| name == remote) {
         return Err(error("Select an existing remote"));
     }
-    let binding = account_binding(path).await?;
     let mut command = git_command(path, &[]);
-    if let Some(binding) = binding {
-        let remote_url = text(path, &["remote", "get-url", "--", remote]).await?;
-        let url=url::Url::parse(&remote_url).map_err(|_| error("Account-bound fetch currently requires an HTTPS remote; SSH uses separate credentials"))?;
-        if url.scheme() != "https"
-            || !url
-                .host_str()
-                .is_some_and(|host| host.eq_ignore_ascii_case(&binding.host))
-            || !url.username().is_empty()
-            || url.password().is_some()
-        {
-            return Err(error("Remote host/protocol does not match the selected account; no credentials were sent"));
-        }
-        let token = account_token(
-            gh.ok_or_else(|| error("GitHub CLI is required for the bound account"))?,
-            &binding,
-        )
-        .await?;
-        command.args(["-c","credential.helper=","-c","credential.helper=!f() { printf 'username=x-access-token\\npassword=%s\\n' \"$CUSTOS_GIT_TOKEN\"; }; f", "-c","http.followRedirects=false"]);
-        command.env("CUSTOS_GIT_TOKEN", token);
-    }
+    attach_remote_auth(&mut command, path, gh, remote).await?;
     command.args(["fetch", "--no-recurse-submodules", "--", remote]);
-    let (success, _, _) = execute(&mut command).await?;
+    let (success, _, _) = execute_with_timeout(&mut command, 30).await?;
     if !success {
         return Err(error("Fetch failed; check remote/network/account access and refresh refs. No merge or push was requested."));
     }

@@ -181,22 +181,26 @@ impl SandboxedProcess {
         let mut cmd = Command::new(&self.program);
         cmd.args(&self.args);
 
-        // Environment filtering: clear ambient env, only pass allowlisted vars + PATH
+        // Environment filtering: clear ambient env, only pass allowlisted vars + hydrated PATH
         cmd.env_clear();
-        // Always pass PATH so tools can be found
-        if let Ok(path_val) = std::env::var("PATH") {
-            cmd.env("PATH", path_val);
-        }
-        // Pass HOME for cargo/rustup to function
-        if let Ok(home) = std::env::var("HOME") {
-            cmd.env("HOME", home);
-        }
-        // CARGO_HOME and RUSTUP_HOME needed for cargo toolchain
-        if let Ok(cargo_home) = std::env::var("CARGO_HOME") {
-            cmd.env("CARGO_HOME", cargo_home);
-        }
-        if let Ok(rustup_home) = std::env::var("RUSTUP_HOME") {
-            cmd.env("RUSTUP_HOME", rustup_home);
+        cmd.env("PATH", crate::host::hydrated_path_os());
+        for key in [
+            "HOME",
+            "CARGO_HOME",
+            "RUSTUP_HOME",
+            "SystemRoot",
+            "SYSTEMDRIVE",
+            "COMSPEC",
+            "PATHEXT",
+            "USERPROFILE",
+            "APPDATA",
+            "LOCALAPPDATA",
+            "TEMP",
+            "TMP",
+        ] {
+            if let Ok(val) = std::env::var(key) {
+                cmd.env(key, val);
+            }
         }
         // Add explicitly allowed env vars
         for (key, val) in &self.allowed_env {
@@ -209,6 +213,9 @@ impl SandboxedProcess {
 
         cmd.stdout(std::process::Stdio::piped());
         cmd.stderr(std::process::Stdio::piped());
+        cmd.kill_on_drop(true);
+        #[cfg(unix)]
+        cmd.process_group(0);
 
         let duration = Duration::from_millis(self.timeout_ms);
 

@@ -34,6 +34,7 @@ impl RepositoryGitPort for LocalRepositoryGitAdapter {
                 String::from_utf8_lossy(&output.stderr).trim()
             )));
         }
+        super::git_ops::seed_cow_build_caches(repo_dir, worktree_path);
         Ok(())
     }
 
