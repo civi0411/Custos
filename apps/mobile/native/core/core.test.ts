@@ -6,6 +6,7 @@ import {
   CUSTOS_MASCOT_IDS,
   CustosDirectRpcTransport,
   DurableDraftStore,
+  mapRawPersonaItem,
   MobileCoreContainer,
   PairingService,
   resolveMobileBotAvatar,
@@ -305,5 +306,108 @@ describe('Custos Mobile 2.0 OOP Core', () => {
     expect(git.staged.length).toBe(1);
     expect(git.unstaged.length).toBe(1);
     expect(git.totalAdditions).toBe(11);
+  });
+
+  it('parses http(s) ?pair= and #pair= web pairing links alongside custos://pair URIs', () => {
+    const wrapped = `http://192.168.1.25:3001/?pair=${encodeURIComponent(
+      'custos://pair?host=host_web&pk=deadbeef&epoch=3&ticket=tkt_wrapped&lan=http://192.168.1.25:3001',
+    )}`;
+    expect(PairingService.parsePairingUri(wrapped)).toEqual({
+      endpoint: 'http://192.168.1.25:3001',
+      ticket: 'tkt_wrapped',
+      hostId: 'host_web',
+      publicKeyHex: 'deadbeef',
+      epoch: 3,
+    });
+
+    expect(PairingService.parsePairingUri('http://192.168.1.25:3001/#pair=tkt_hash')).toEqual({
+      endpoint: 'http://192.168.1.25:3001',
+      ticket: 'tkt_hash',
+      hostId: undefined,
+      publicKeyHex: undefined,
+      epoch: undefined,
+    });
+
+    expect(PairingService.parsePairingUri('https://10.0.0.8:3001/?ticket=tkt_direct')).toEqual({
+      endpoint: 'https://10.0.0.8:3001',
+      ticket: 'tkt_direct',
+      hostId: undefined,
+      publicKeyHex: undefined,
+      epoch: undefined,
+    });
+  });
+
+  it('filters unconfigured cloud models when configured providers exist while preserving local models', async () => {
+    const transport = new FakeTransport();
+    transport.on('v1.models.catalog', () => ({
+      models: [
+        { id: 'claude-3-7-sonnet', label: 'Claude 3.7 Sonnet', provider_type: 'anthropic' },
+        { id: 'qwen2.5-coder:7b', label: 'Qwen 2.5 Coder 7B', provider_type: 'local' },
+        { id: 'gpt-4.1', label: 'GPT-4.1', provider_type: 'openai' },
+      ],
+    }));
+    transport.on('v1.providers.list', () => [
+      { id: 'p_ant', service_type: 'anthropic', status: 'unconfigured', api_key_masked: 'none' },
+      { id: 'p_oai', service_type: 'openai', status: 'configured', api_key_masked: 'sk-...99' },
+    ]);
+    const core = new MobileCoreContainer(new UniversalVaultAdapter(), transport);
+    const catalog = await core.sessions.listModelCatalog();
+    expect(catalog.map((m) => m.id)).toEqual(['gpt-4.1', 'qwen2.5-coder:7b']);
+  });
+
+  it('derives informative titles for generic Completed task items and supports batch HITL resolve', async () => {
+    const genericHandled = mapRawPersonaItem({
+      id: 'it_handled_1',
+      persona_id: 'boss',
+      bucket: 'handled',
+      title: 'Completed task task_deadbeef1234',
+      summary: '**Updated the SADE Flow artifact** with clean retry guards. Verified tests.',
+    });
+    expect(genericHandled.title).toBe('Updated the SADE Flow artifact with clean retry guards');
+    expect(genericHandled.body).toContain('Updated the SADE Flow artifact');
+
+    const transport = new FakeTransport();
+    const core = new MobileCoreContainer(new UniversalVaultAdapter(), transport);
+    await core.triage.batchResolvePersonaItems(['it_1', 'it_2'], 'approve');
+    const call = transport.calls[0];
+    expect(call.method).toBe('v1.personas.items.batch_resolve');
+    expect(call.params.item_ids).toEqual(['it_1', 'it_2']);
+    expect(call.params.decision).toBe('approve');
+    expect(call.params.resolutions).toEqual([
+      { item_id: 'it_1', decision: 'approve' },
+      { item_id: 'it_2', decision: 'approve' },
+    ]);
+    expect(typeof call.params.command_id).toBe('string');
+  });
+
+  it('lists 1-level directory trees, searches/writes/discards files, and skips invalid empty quant positions', async () => {
+    const transport = new FakeTransport();
+    transport.on('v1.workspace.files.tree', () => ({
+      entries: [{ name: 'src', path: 'src', is_dir: true }],
+    }));
+    transport.on('v1.workspace.files.search', () => ({
+      matches: [{ path: 'src/App.tsx', line: 12, text: 'export const App' }],
+    }));
+    const core = new MobileCoreContainer(new UniversalVaultAdapter(), transport);
+
+    const files = await core.sourceControl.listFiles('ws_1');
+    expect(files[0].isDir).toBe(true);
+    expect(transport.calls[0].params.max_depth).toBe(1);
+
+    const matches = await core.sourceControl.searchFiles('ws_1', 'App');
+    expect(matches[0]).toEqual({ path: 'src/App.tsx', line: 12, text: 'export const App' });
+    expect(transport.calls[1].params.command_id).toBeUndefined();
+
+    await core.sourceControl.writeFile('ws_1', 'notes.md', '# Hi');
+    expect(transport.calls[2].method).toBe('v1.workspace.files.write');
+    expect(typeof transport.calls[2].params.command_id).toBe('string');
+
+    await core.sourceControl.discardFile('ws_1', 'notes.md');
+    expect(transport.calls[3].method).toBe('v1.workspace.git.discard');
+    expect(typeof transport.calls[3].params.command_id).toBe('string');
+
+    transport.calls = [];
+    await core.ops.loadOpsAndDomains();
+    expect(transport.calls.some((c) => c.method === 'v1.quant.positions.list')).toBe(false);
   });
 });

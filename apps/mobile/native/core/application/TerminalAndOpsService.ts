@@ -98,7 +98,6 @@ export class TerminalAndOpsService {
   async loadOpsAndDomains(): Promise<OpsAndDomainSnapshot> {
     const [
       stratRes,
-      posRes,
       ordRes,
       claimsRes,
       expRes,
@@ -110,7 +109,6 @@ export class TerminalAndOpsService {
       metricsRes,
     ] = await Promise.allSettled([
       this.transport.call<{ strategies?: Array<Record<string, unknown>> } | Array<Record<string, unknown>>>('v1.quant.strategies.list', {}),
-      this.transport.call<{ positions?: Array<Record<string, unknown>> } | Array<Record<string, unknown>>>('v1.quant.positions.list', {}),
       this.transport.call<{ orders?: Array<Record<string, unknown>> } | Array<Record<string, unknown>>>('v1.quant.orders.list', {}),
       this.transport.call<Array<Record<string, unknown>>>('v1.research.claims.list', {}),
       this.transport.call<{ attempts?: Array<Record<string, unknown>> }>('v1.experiment.list', {}),
@@ -141,21 +139,6 @@ export class TerminalAndOpsService {
       pbo: typeof s.latest_sharpe === 'number' ? s.latest_sharpe : typeof s.pbo === 'number' ? s.pbo : undefined,
     }));
 
-    const posArr =
-      posRes.status === 'fulfilled'
-        ? Array.isArray(posRes.value)
-          ? posRes.value
-          : Array.isArray(posRes.value?.positions)
-            ? posRes.value.positions
-            : []
-        : [];
-    const quantPositions: QuantPositionSummary[] = posArr.map((p) => ({
-      symbol: String(p.symbol ?? ''),
-      qty: Number(p.quantity ?? p.qty ?? 0),
-      side: String(p.direction ?? p.side ?? 'long'),
-      unrealizedPnl: typeof p.realized_pnl === 'number' ? p.realized_pnl : undefined,
-    }));
-
     const ordArr =
       ordRes.status === 'fulfilled'
         ? Array.isArray(ordRes.value)
@@ -164,6 +147,30 @@ export class TerminalAndOpsService {
             ? ordRes.value.orders
             : []
         : [];
+    const quantTaskId = [...ordArr, ...stratArr]
+      .map((entry) => String(entry.task_id ?? '').trim())
+      .find(Boolean);
+    const posRes = quantTaskId
+      ? await this.transport
+          .call<{ positions?: Array<Record<string, unknown>> } | Array<Record<string, unknown>>>(
+            'v1.quant.positions.list',
+            { task_id: quantTaskId },
+          )
+          .catch(() => null)
+      : null;
+    const posArr = posRes
+      ? Array.isArray(posRes)
+        ? posRes
+        : Array.isArray(posRes.positions)
+          ? posRes.positions
+          : []
+      : [];
+    const quantPositions: QuantPositionSummary[] = posArr.map((p) => ({
+      symbol: String(p.symbol ?? ''),
+      qty: Number(p.quantity ?? p.qty ?? 0),
+      side: String(p.direction ?? p.side ?? 'long'),
+      unrealizedPnl: typeof p.realized_pnl === 'number' ? p.realized_pnl : undefined,
+    }));
     const quantOrders: QuantOrderSummary[] = ordArr.slice(0, 15).map((o) => ({
       id: String(o.id ?? ''),
       symbol: String(o.symbol ?? ''),
@@ -309,5 +316,22 @@ export class TerminalAndOpsService {
 
   async toggleMcpServer(prefix: string, enabled: boolean): Promise<void> {
     await this.transport.call('v1.mcp.servers.toggle', { prefix, enabled });
+  }
+
+  getStorageQuota(): Promise<Record<string, unknown>> {
+    return this.transport.call<Record<string, unknown>>('v1.system.storage.quota.get', {});
+  }
+
+  pruneStorage(): Promise<Record<string, unknown>> {
+    return this.transport.call<Record<string, unknown>>('v1.system.storage.prune', {
+      prune_expired_commands: true,
+      prune_outbox_messages: true,
+      prune_telemetry_older_than_days: 14,
+      vacuum: true,
+    });
+  }
+
+  getSystemMetrics(): Promise<Record<string, unknown>> {
+    return this.transport.call<Record<string, unknown>>('v1.system.metrics', {});
   }
 }
