@@ -1,6 +1,20 @@
 use rusqlite::{Connection, Result};
 
+pub const CURRENT_SCHEMA_VERSION: i32 = 57;
+
 pub fn run_migrations(conn: &Connection) -> Result<()> {
+    let user_version: i32 = conn.query_row("PRAGMA user_version;", [], |row| row.get(0))?;
+    if user_version == CURRENT_SCHEMA_VERSION {
+        let sanity_tables: i64 = conn.query_row(
+            "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name IN ('tasks', 'persona_rooms')",
+            [],
+            |row| row.get(0),
+        )?;
+        if sanity_tables == 2 {
+            return Ok(());
+        }
+    }
+
     let schema_core = include_str!("../../migrations/0001_core.sql");
     conn.execute_batch(schema_core)?;
 
@@ -240,5 +254,72 @@ pub fn run_migrations(conn: &Connection) -> Result<()> {
         ))?;
         tx.commit()?;
     }
+    let persona_columns = conn
+        .prepare("PRAGMA table_info(personas)")?
+        .query_map([], |row| row.get::<_, String>(1))?
+        .collect::<Result<Vec<_>, _>>()?;
+    if !persona_columns
+        .iter()
+        .any(|column| column == "preferred_model")
+    {
+        conn.execute_batch("ALTER TABLE personas ADD COLUMN preferred_model TEXT;")?;
+    }
+    if !persona_columns
+        .iter()
+        .any(|column| column == "preferred_account_id")
+    {
+        conn.execute_batch("ALTER TABLE personas ADD COLUMN preferred_account_id TEXT;")?;
+    }
+    if !persona_columns
+        .iter()
+        .any(|column| column == "preferred_effort")
+    {
+        conn.execute_batch("ALTER TABLE personas ADD COLUMN preferred_effort TEXT;")?;
+    }
+    let room_columns_v2 = conn
+        .prepare("PRAGMA table_info(persona_rooms)")?
+        .query_map([], |row| row.get::<_, String>(1))?
+        .collect::<Result<Vec<_>, _>>()?;
+    if !room_columns_v2
+        .iter()
+        .any(|column| column == "workspace_id")
+    {
+        conn.execute_batch("ALTER TABLE persona_rooms ADD COLUMN workspace_id TEXT;")?;
+    }
+    conn.execute_batch("PRAGMA user_version = 57;")?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn migrations_set_user_version_and_take_fast_path_unless_tables_missing() {
+        let conn = Connection::open_in_memory().unwrap();
+        run_migrations(&conn).unwrap();
+
+        let ver: i32 = conn
+            .query_row("PRAGMA user_version;", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(ver, CURRENT_SCHEMA_VERSION);
+
+        // Fast-path re-entry succeeds quickly without error.
+        let t0 = std::time::Instant::now();
+        run_migrations(&conn).unwrap();
+        assert!(t0.elapsed() < std::time::Duration::from_millis(50));
+
+        // If user_version is spoofed on an empty DB without sanity tables, full migrations still run.
+        let spoofed = Connection::open_in_memory().unwrap();
+        spoofed.execute_batch("PRAGMA user_version = 57;").unwrap();
+        run_migrations(&spoofed).unwrap();
+        let tables: i64 = spoofed
+            .query_row(
+                "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name IN ('tasks', 'persona_rooms')",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(tables, 2);
+    }
 }
