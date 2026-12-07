@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import {
   FolderGit2,
   Folder,
@@ -10,7 +10,15 @@ import {
   ArrowRight,
 } from 'lucide-react';
 import { daemonClient } from '@/api/daemon_client';
+import { useAppContext } from '@/context/AppContext';
+import {
+  addRemovedProjectPaths,
+  clearRemovedProjectPath,
+  readRecentProjects,
+  removeRecentProject,
+} from '@/context/app/workspaces';
 import type { WorkspaceDetectionResult } from '@/types/domain';
+import { GitHubReposBrowser } from './setup/GitHubReposBrowser';
 
 interface OpenProjectModalProps {
   isOpen: boolean;
@@ -25,30 +33,57 @@ export const OpenProjectModal: React.FC<OpenProjectModalProps> = ({
   onProjectOpened,
   onShowToast,
 }) => {
+  const { refreshWorkspaces, setActiveWorkspaceId } = useAppContext();
   const [folderPath, setFolderPath] = useState('');
   const [isDetecting, setIsDetecting] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [detection, setDetection] = useState<WorkspaceDetectionResult | null>(null);
   const [detectError, setDetectError] = useState<string | null>(null);
-  const [recentWorkspaces, setRecentWorkspaces] = useState<{ label: string; path: string }[]>([]);
+  const [recentWorkspaces, setRecentWorkspaces] = useState<{ id: string; label: string; path: string }[]>([]);
+  const [sourceTab, setSourceTab] = useState<'local' | 'github'>('local');
+  const [defaultCloneDir, setDefaultCloneDir] = useState('~/Projects');
 
   useEffect(() => {
     if (!isOpen) {
       setFolderPath('');
       setDetection(null);
       setDetectError(null);
+      setSourceTab('local');
       return;
     }
     daemonClient
+      .getSettings()
+      .then((s) => setDefaultCloneDir(s?.['general.default_clone_dir'] || '~/Projects'))
+      .catch(() => {});
+    daemonClient
       .listWorkspaces()
       .then((list) => {
-        setRecentWorkspaces(
-          list
-            .filter((w) => w.path && w.status !== 'archived')
-            .map((w) => ({ label: w.name || w.path.split('/').pop() || w.id, path: w.path }))
-        );
+        const deduped = new Map<string, { id: string; label: string; path: string }>();
+        for (const rec of readRecentProjects()) {
+          const norm = rec.path.replace(/\/+$/, '');
+          if (norm && !deduped.has(norm)) {
+            deduped.set(norm, { id: '', label: rec.name, path: norm });
+          }
+        }
+        for (const w of list) {
+          if (!w.path || w.status === 'archived') continue;
+          const norm = w.path.replace(/\/+$/, '');
+          const existing = deduped.get(norm);
+          deduped.set(norm, {
+            id: w.id,
+            label: existing?.label || w.name || norm.split('/').pop() || 'Project',
+            path: norm,
+          });
+        }
+        setRecentWorkspaces(Array.from(deduped.values()).slice(0, 12));
       })
-      .catch(() => {});
+      .catch(() => {
+        setRecentWorkspaces(
+          readRecentProjects()
+            .slice(0, 12)
+            .map((r) => ({ id: '', label: r.name, path: r.path }))
+        );
+      });
   }, [isOpen]);
 
   const runDetection = useCallback(async (path: string) => {
@@ -72,14 +107,58 @@ export const OpenProjectModal: React.FC<OpenProjectModalProps> = ({
     }
   }, []);
 
+  const detectDebounceRef = useRef<number | null>(null);
   const handlePathChange = (val: string) => {
     setFolderPath(val);
+    if (detectDebounceRef.current !== null) window.clearTimeout(detectDebounceRef.current);
     if (val.trim().length > 2) {
-      runDetection(val);
+      detectDebounceRef.current = window.setTimeout(() => {
+        detectDebounceRef.current = null;
+        void runDetection(val);
+      }, 250);
     } else {
       setDetection(null);
       setDetectError(null);
     }
+  };
+
+  const registerAndActivatePath = async (rawPath: string, det: WorkspaceDetectionResult | null) => {
+    const targetPath = (det?.root_path || rawPath).trim();
+    clearRemovedProjectPath(targetPath);
+    const name = det?.name || targetPath.split('/').filter(Boolean).pop() || 'Project';
+    if (det?.sub_repositories && det.sub_repositories.length > 0) {
+      let firstId: string | null = null;
+      for (const sub of det.sub_repositories) {
+        clearRemovedProjectPath(sub.path);
+        const ws = await daemonClient.createWorkspace({
+          name: sub.name,
+          path: sub.path,
+          kind: { type: 'git', repo_path: sub.path, branch: sub.branch || 'main' },
+        }).catch(() => null);
+        if (!firstId && ws?.id) firstId = ws.id;
+      }
+      onProjectOpened({ name, path: targetPath, isGit: false });
+      await refreshWorkspaces();
+      if (firstId) setActiveWorkspaceId(firstId);
+      onShowToast?.(`Opened project "${name}" (${det.sub_repositories.length} repos)`);
+      onClose();
+      return;
+    }
+
+    const isGit = det?.is_git ?? false;
+    const branch = det?.branch || 'main';
+    const ws = await daemonClient.createWorkspace({
+      name,
+      path: targetPath,
+      kind: isGit
+        ? { type: 'git', repo_path: targetPath, branch }
+        : { type: 'folder', path: targetPath },
+    });
+    onProjectOpened({ name, path: targetPath, isGit, branch: isGit ? branch : undefined });
+    await refreshWorkspaces();
+    if (ws?.id) setActiveWorkspaceId(ws.id);
+    onShowToast?.(`Opened ${isGit ? 'Git repository' : 'folder'}: ${name}`);
+    onClose();
   };
 
   const handleBrowseFolder = async () => {
@@ -90,30 +169,7 @@ export const OpenProjectModal: React.FC<OpenProjectModalProps> = ({
         setFolderPath(chosen);
         const res = await daemonClient.detectWorkspace(chosen);
         setDetection(res);
-
-        // Auto open immediately without requiring a second click
-        const targetPath = (res?.root_path || chosen).trim();
-        const name = res?.name || targetPath.split('/').filter(Boolean).pop() || 'Project';
-        const isGit = res?.is_git ?? false;
-        const branch = res?.branch || 'main';
-
-        await daemonClient.createWorkspace({
-          name,
-          path: targetPath,
-          kind: isGit
-            ? { type: 'git', repo_path: targetPath, branch }
-            : { type: 'folder', path: targetPath },
-        });
-
-        onProjectOpened({
-          name,
-          path: targetPath,
-          isGit,
-          branch: isGit ? branch : undefined,
-        });
-
-        onShowToast?.(`Opened ${isGit ? 'Git repository' : 'folder'}: ${name}`);
-        onClose();
+        await registerAndActivatePath(chosen, res);
         return;
       }
     } catch (err: any) {
@@ -130,35 +186,7 @@ export const OpenProjectModal: React.FC<OpenProjectModalProps> = ({
 
     try {
       setIsSubmitting(true);
-      const name = detection?.name || targetPath.split('/').filter(Boolean).pop() || 'Project';
-      const isGit = detection?.is_git ?? false;
-      const branch = detection?.branch || 'main';
-
-      // Register ExecutionWorkspace in daemon
-      await daemonClient.createWorkspace({
-        name,
-        path: targetPath,
-        kind: isGit
-          ? {
-              type: 'git',
-              repo_path: targetPath,
-              branch,
-            }
-          : {
-              type: 'folder',
-              path: targetPath,
-            },
-      });
-
-      onProjectOpened({
-        name,
-        path: targetPath,
-        isGit,
-        branch: isGit ? branch : undefined,
-      });
-
-      onShowToast?.(`Opened ${isGit ? 'Git repository' : 'folder'}: ${name}`);
-      onClose();
+      await registerAndActivatePath(targetPath, detection);
     } catch (err: any) {
       onShowToast?.(`Failed to open project: ${err?.message || err}`);
     } finally {
@@ -177,7 +205,7 @@ export const OpenProjectModal: React.FC<OpenProjectModalProps> = ({
       onKeyDown={(e) => { if (e.key === 'Escape') onClose(); }}
       className="fixed inset-0 bg-overlay-backdrop backdrop-blur-sm z-[80] flex items-center justify-center p-3 select-none"
     >
-      <div className="w-full max-w-lg bg-surface-1 border border-border-default rounded-2xl shadow-2xl flex flex-col overflow-hidden max-h-[90vh] duration-150">
+      <div className={`w-full ${sourceTab === 'github' ? 'max-w-2xl' : 'max-w-lg'} bg-surface-1 border border-border-default rounded-2xl shadow-2xl flex flex-col overflow-hidden max-h-[90vh] duration-150`}>
         {/* Header */}
         <div className="h-12 border-b border-border-muted px-5 flex items-center justify-between shrink-0 bg-surface-1">
           <div className="flex items-center gap-2">
@@ -194,7 +222,50 @@ export const OpenProjectModal: React.FC<OpenProjectModalProps> = ({
           </button>
         </div>
 
-        {/* Form Body */}
+        {/* Source Switcher */}
+        <div className="flex items-center gap-1 border-b border-border-muted bg-surface-0/40 px-5 pt-2">
+          <button
+            type="button"
+            onClick={() => setSourceTab('local')}
+            className={`px-3 py-1.5 text-xs font-medium border-b-2 transition cursor-pointer ${
+              sourceTab === 'local'
+                ? 'border-workbench-accent text-fg-editor'
+                : 'border-transparent text-fg-muted hover:text-fg-editor'
+            }`}
+          >
+            Local Folder
+          </button>
+          <button
+            type="button"
+            onClick={() => setSourceTab('github')}
+            className={`px-3 py-1.5 text-xs font-medium border-b-2 transition cursor-pointer ${
+              sourceTab === 'github'
+                ? 'border-workbench-accent text-fg-editor'
+                : 'border-transparent text-fg-muted hover:text-fg-editor'
+            }`}
+          >
+            Clone from GitHub
+          </button>
+        </div>
+
+        {sourceTab === 'github' ? (
+          <div className="p-5 overflow-y-auto">
+            <GitHubReposBrowser
+              compact
+              defaultCloneDir={defaultCloneDir}
+              onShowToast={onShowToast}
+              onCloned={(res) => {
+                onProjectOpened({
+                  name: res.workspace?.name || res.repo.split('/').pop() || res.repo,
+                  path: res.path,
+                  isGit: true,
+                });
+                onClose();
+              }}
+            />
+          </div>
+        ) : (
+        /* Form Body */
         <form onSubmit={handleSubmit} className="flex flex-col min-h-0 flex-1">
           <div className="p-5 space-y-4 text-xs overflow-y-auto">
             <p className="text-fg-muted text-[12px] leading-relaxed">
@@ -205,7 +276,6 @@ export const OpenProjectModal: React.FC<OpenProjectModalProps> = ({
             <div className="space-y-1.5">
               <label className="font-medium text-fg-editor flex items-center justify-between">
                 <span>Directory Path on Disk</span>
-                <span className="text-[11px] text-fg-subtle">POSIX or ~ path</span>
               </label>
               <div className="flex items-center gap-2">
                 <div className="relative flex-1">
@@ -238,21 +308,53 @@ export const OpenProjectModal: React.FC<OpenProjectModalProps> = ({
                 <div className="text-[11px] text-fg-subtle font-medium">Recent Workspaces:</div>
                 <div className="flex flex-wrap gap-1.5">
                   {recentWorkspaces.map((ws) => (
-                    <button
+                    <span
                       key={ws.path}
-                      type="button"
-                      onClick={() => {
-                        setFolderPath(ws.path);
-                        runDetection(ws.path);
-                      }}
-                      className={`px-2 py-1 rounded-md text-[11px] font-mono transition border ${
+                      className={`inline-flex items-center gap-1 pl-2 pr-1 py-0.5 rounded-md text-[11px] font-mono transition border ${
                         folderPath === ws.path
                           ? 'bg-accent text-fg-on-emphasis border-accent'
                           : 'bg-surface-2 hover:bg-surface-3 text-fg-muted hover:text-fg-editor border-border-muted'
                       }`}
                     >
-                      {ws.label}
-                    </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setFolderPath(ws.path);
+                          void runDetection(ws.path);
+                        }}
+                        onDoubleClick={async () => {
+                          setFolderPath(ws.path);
+                          const det = await daemonClient.detectWorkspace(ws.path).catch(() => null);
+                          await registerAndActivatePath(ws.path, det);
+                        }}
+                        title="Click to preview · double-click to open immediately"
+                        className="cursor-pointer"
+                      >
+                        {ws.label}
+                      </button>
+                      <button
+                        type="button"
+                        title={`Remove ${ws.label} from Custos (keeps files on disk)`}
+                        aria-label={`Remove ${ws.label} from Custos`}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          removeRecentProject(ws.path);
+                          addRemovedProjectPaths([ws.path]);
+                          setRecentWorkspaces((prev) => prev.filter((item) => item.path !== ws.path));
+                          if (ws.id) {
+                            window.dispatchEvent(
+                              new CustomEvent('custos:projects-removed', {
+                                detail: { workspaceIds: [ws.id], paths: [ws.path] },
+                              })
+                            );
+                            void daemonClient.deleteWorkspace(ws.id, false, false).then(() => refreshWorkspaces()).catch(() => {});
+                          }
+                        }}
+                        className="p-0.5 rounded hover:bg-black/20 opacity-65 hover:opacity-100 cursor-pointer"
+                      >
+                        <X className="size-2.5" />
+                      </button>
+                    </span>
                   ))}
                 </div>
               </div>
@@ -353,6 +455,7 @@ export const OpenProjectModal: React.FC<OpenProjectModalProps> = ({
             </button>
           </div>
         </form>
+        )}
       </div>
     </div>
   );
