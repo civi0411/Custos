@@ -9,10 +9,13 @@ use async_trait::async_trait;
 use rmcp::model::{CallToolResult, Tool};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::Mutex as StdMutex;
+#[cfg(any(test, feature = "test-support"))]
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader, BufWriter, Lines};
 use tokio::process::{Child, ChildStdin, ChildStdout, Command};
 use tokio::sync::Mutex;
@@ -23,23 +26,23 @@ pub struct CustosMcpHostInfo {
     pub client_name: Option<String>,
     pub client_version: Option<String>,
 }
-
 pub type GooseMcpHostInfo = CustosMcpHostInfo;
 
 #[async_trait]
 pub trait McpClientTrait: Send + Sync {
     async fn list_tools(&self, next_cursor: Option<String>) -> Result<Vec<Tool>>;
-    async fn call_tool(
-        &self,
-        ctx: &ToolCallContext,
-        name: &str,
-        arguments: Option<Value>,
-    ) -> Result<CallToolResult>;
+    async fn list_tools_page(&self, next_cursor: Option<String>) -> Result<(Vec<Tool>, Option<String>)> {
+        Ok((self.list_tools(next_cursor).await?, None))
+    }
+    async fn call_tool(&self, ctx: &ToolCallContext, name: &str, arguments: Option<Value>) -> Result<CallToolResult>;
     async fn list_resources(&self, _next_cursor: Option<String>) -> Result<Vec<Value>> {
         Ok(Vec::new())
     }
     async fn read_resource(&self, _uri: &str) -> Result<Value> {
         anyhow::bail!("read_resource is not supported by this client")
+    }
+    fn hibernate_if_idle(&self, _max_idle: Duration) -> bool {
+        false
     }
 }
 
@@ -60,28 +63,24 @@ impl StdioProcess {
         host_info: &CustosMcpHostInfo,
     ) -> Result<Self> {
         let mut cmd = Command::new(command);
-        cmd.args(args);
-        cmd.kill_on_drop(true);
+        cmd.args(args).kill_on_drop(true);
 
         #[cfg(not(windows))]
         {
             let current_path = std::env::var("PATH").unwrap_or_default();
             let mut parts: Vec<String> = Vec::new();
             if let Some(home) = dirs::home_dir() {
-                let local_bin = home.join(".local/bin");
-                if local_bin.exists() {
-                    parts.push(local_bin.to_string_lossy().to_string());
-                }
-                let cargo_bin = home.join(".cargo/bin");
-                if cargo_bin.exists() {
-                    parts.push(cargo_bin.to_string_lossy().to_string());
+                for sub in [".local/bin", ".cargo/bin"] {
+                    let bin = home.join(sub);
+                    if bin.exists() {
+                        parts.push(bin.to_string_lossy().to_string());
+                    }
                 }
             }
-            if std::path::Path::new("/opt/homebrew/bin").exists() {
-                parts.push("/opt/homebrew/bin".to_string());
-            }
-            if std::path::Path::new("/usr/local/bin").exists() {
-                parts.push("/usr/local/bin".to_string());
+            for sys in ["/opt/homebrew/bin", "/usr/local/bin"] {
+                if std::path::Path::new(sys).exists() {
+                    parts.push(sys.to_string());
+                }
             }
             if !current_path.is_empty() {
                 parts.push(current_path);
@@ -92,57 +91,39 @@ impl StdioProcess {
         for (k, v) in env {
             cmd.env(k, v);
         }
-
         if let Some(dir) = current_dir {
             cmd.current_dir(dir);
         }
 
-        cmd.stdin(std::process::Stdio::piped());
-        cmd.stdout(std::process::Stdio::piped());
-        cmd.stderr(std::process::Stdio::inherit());
+        cmd.stdin(std::process::Stdio::piped())
+            .stdout(std::process::Stdio::piped())
+            .stderr(std::process::Stdio::null());
+        #[cfg(unix)]
+        cmd.process_group(0);
 
         let mut child = cmd.spawn()?;
-        let stdin = child
-            .stdin
-            .take()
-            .ok_or_else(|| anyhow::anyhow!("Failed to acquire child stdin for MCP stdio"))?;
-        let stdout = child
-            .stdout
-            .take()
-            .ok_or_else(|| anyhow::anyhow!("Failed to acquire child stdout for MCP stdio"))?;
-
+        let stdin = child.stdin.take().ok_or_else(|| anyhow::anyhow!("Failed to acquire child stdin for MCP stdio"))?;
+        let stdout = child.stdout.take().ok_or_else(|| anyhow::anyhow!("Failed to acquire child stdout for MCP stdio"))?;
         let mut writer = BufWriter::new(stdin);
         let mut reader = BufReader::new(stdout).lines();
 
-        // Send MCP initialize handshake
         let init_req = serde_json::json!({
             "jsonrpc": "2.0",
             "id": 1,
             "method": "initialize",
             "params": {
                 "protocolVersion": "2024-11-05",
-                "capabilities": {
-                    "extensions": {
-                        "io.modelcontextprotocol/ui": {
-                            "mimeTypes": ["text/html;profile=mcp-app"]
-                        }
-                    }
-                },
+                "capabilities": { "extensions": { "io.modelcontextprotocol/ui": { "mimeTypes": ["text/html;profile=mcp-app"] } } },
                 "clientInfo": {
                     "name": host_info.client_name.as_deref().unwrap_or("custos"),
                     "version": host_info.client_version.as_deref().unwrap_or(env!("CARGO_PKG_VERSION"))
                 }
             }
         });
-
-        writer
-            .write_all(format!("{}\n", init_req).as_bytes())
-            .await?;
+        writer.write_all(format!("{init_req}\n").as_bytes()).await?;
         writer.flush().await?;
 
-        // Wait for initialize response with 15s timeout
-        let init_timeout = std::time::Duration::from_secs(15);
-        tokio::time::timeout(init_timeout, async {
+        tokio::time::timeout(Duration::from_secs(15), async {
             while let Some(line) = reader.next_line().await? {
                 let trimmed = line.trim();
                 if trimmed.is_empty() {
@@ -162,46 +143,24 @@ impl StdioProcess {
         .await
         .map_err(|_| anyhow::anyhow!("MCP initialize timed out after 15 seconds"))??;
 
-        // Send notifications/initialized
-        let notify = serde_json::json!({
-            "jsonrpc": "2.0",
-            "method": "notifications/initialized",
-            "params": {}
-        });
-        writer.write_all(format!("{}\n", notify).as_bytes()).await?;
+        let notify = serde_json::json!({ "jsonrpc": "2.0", "method": "notifications/initialized", "params": {} });
+        writer.write_all(format!("{notify}\n").as_bytes()).await?;
         writer.flush().await?;
-
-        Ok(Self {
-            _child: child,
-            stdin: writer,
-            stdout_reader: reader,
-            next_id: 2,
-        })
+        Ok(Self { _child: child, stdin: writer, stdout_reader: reader, next_id: 2 })
     }
 
     pub async fn send_request(&mut self, method: &str, params: Value) -> Result<Value> {
-        let timeout_duration = std::time::Duration::from_secs(30);
-        tokio::time::timeout(timeout_duration, self.send_request_inner(method, params))
+        tokio::time::timeout(Duration::from_secs(30), self.send_request_inner(method, params))
             .await
-            .map_err(|_| {
-                anyhow::anyhow!("MCP stdio request '{}' timed out after 30 seconds", method)
-            })?
+            .map_err(|_| anyhow::anyhow!("MCP stdio request '{method}' timed out after 30 seconds"))?
     }
 
     async fn send_request_inner(&mut self, method: &str, params: Value) -> Result<Value> {
         let id = self.next_id;
         self.next_id += 1;
 
-        let req = serde_json::json!({
-            "jsonrpc": "2.0",
-            "id": id,
-            "method": method,
-            "params": params
-        });
-
-        self.stdin
-            .write_all(format!("{}\n", req).as_bytes())
-            .await?;
+        let req = serde_json::json!({ "jsonrpc": "2.0", "id": id, "method": method, "params": params });
+        self.stdin.write_all(format!("{req}\n").as_bytes()).await?;
         self.stdin.flush().await?;
 
         while let Some(line) = self.stdout_reader.next_line().await? {
@@ -223,11 +182,7 @@ impl StdioProcess {
                 }
             }
         }
-
-        anyhow::bail!(
-            "MCP child process stdout closed before response for request {}",
-            id
-        )
+        anyhow::bail!("MCP child process stdout closed before response for request {id}")
     }
 }
 
@@ -247,7 +202,7 @@ impl HttpClient {
             auth_token,
             headers,
             client: reqwest::Client::builder()
-                .timeout(std::time::Duration::from_secs(30))
+                .timeout(Duration::from_secs(30))
                 .build()
                 .unwrap_or_default(),
             next_id: AtomicU64::new(1),
@@ -256,13 +211,7 @@ impl HttpClient {
 
     pub async fn send_request(&self, method: &str, params: Value) -> Result<Value> {
         let id = self.next_id.fetch_add(1, Ordering::Relaxed);
-        let req = serde_json::json!({
-            "jsonrpc": "2.0",
-            "id": id,
-            "method": method,
-            "params": params
-        });
-
+        let req = serde_json::json!({ "jsonrpc": "2.0", "id": id, "method": method, "params": params });
         let mut rb = self.client.post(&self.url).json(&req);
         if let Some(ref token) = self.auth_token {
             rb = rb.bearer_auth(token);
@@ -285,16 +234,14 @@ impl HttpClient {
                 .unwrap_or("unknown error");
             anyhow::bail!("MCP HTTP error (code {:?}): {}", code, msg);
         }
-
         Ok(v.get("result").cloned().unwrap_or(Value::Null))
     }
 }
 
 #[allow(clippy::large_enum_variant)]
 enum TransportState {
-    Mock {
-        tools: Arc<Mutex<Vec<Tool>>>,
-    },
+    #[cfg(any(test, feature = "test-support"))]
+    Mock { tools: Arc<Mutex<Vec<Tool>>> },
     Stdio {
         command: String,
         args: Vec<String>,
@@ -302,9 +249,7 @@ enum TransportState {
         current_dir: Option<PathBuf>,
         process: Mutex<Option<StdioProcess>>,
     },
-    Http {
-        client: HttpClient,
-    },
+    Http { client: HttpClient },
 }
 
 /// CustosMcpClient manages communication with an external or embedded MCP server.
@@ -312,10 +257,11 @@ pub struct CustosMcpClient {
     pub server_name: String,
     pub host_info: CustosMcpHostInfo,
     state: TransportState,
+    last_used_at: StdMutex<Option<Instant>>,
 }
 
 impl CustosMcpClient {
-    /// Creates a mock MCP client (default for unit test harnesses).
+    #[cfg(any(test, feature = "test-support"))]
     pub fn new(server_name: impl Into<String>) -> Self {
         Self {
             server_name: server_name.into(),
@@ -323,10 +269,10 @@ impl CustosMcpClient {
             state: TransportState::Mock {
                 tools: Arc::new(Mutex::new(Vec::new())),
             },
+            last_used_at: StdMutex::new(None),
         }
     }
 
-    /// Creates an MCP client that launches a local subprocess via stdio JSON-RPC.
     pub fn new_stdio(
         server_name: impl Into<String>,
         command: impl Into<String>,
@@ -345,10 +291,10 @@ impl CustosMcpClient {
                 current_dir,
                 process: Mutex::new(None),
             },
+            last_used_at: StdMutex::new(None),
         }
     }
 
-    /// Creates an MCP client connected via HTTP POST to a remote SSE/HTTP MCP endpoint.
     pub fn new_http(
         server_name: impl Into<String>,
         url: impl Into<String>,
@@ -361,16 +307,60 @@ impl CustosMcpClient {
             state: TransportState::Http {
                 client: HttpClient::new(url.into(), auth_token, headers),
             },
+            last_used_at: StdMutex::new(None),
         }
     }
 
+    fn touch_last_used(&self) {
+        let mut guard = match self.last_used_at.lock() {
+            Ok(g) => g,
+            Err(p) => p.into_inner(),
+        };
+        *guard = Some(Instant::now());
+    }
+
+    /// Kills an idle stdio child process group and resets the slot to `None` so future calls respawn on demand.
+    pub fn hibernate_if_idle(&self, max_idle: Duration) -> bool {
+        let TransportState::Stdio { process, .. } = &self.state else {
+            return false;
+        };
+        let Ok(mut lock) = process.try_lock() else {
+            return false;
+        };
+        if lock.is_none() {
+            return false;
+        }
+        let is_idle = {
+            let guard = match self.last_used_at.lock() {
+                Ok(g) => g,
+                Err(p) => p.into_inner(),
+            };
+            guard.map(|ts| ts.elapsed() >= max_idle).unwrap_or(true)
+        };
+        if !is_idle {
+            return false;
+        }
+        if let Some(mut proc) = lock.take() {
+            #[cfg(unix)]
+            if let Some(pid) = proc._child.id() {
+                unsafe {
+                    libc::kill(-(pid as i32), libc::SIGKILL);
+                }
+            }
+            let _ = proc._child.start_kill();
+            return true;
+        }
+        false
+    }
+
+    #[cfg(any(test, feature = "test-support"))]
     pub async fn register_mock_tool(&self, tool: Tool) {
         if let TransportState::Mock { tools: target } = &self.state {
-            let mut lock = target.lock().await;
-            lock.push(tool);
+            target.lock().await.push(tool);
         }
     }
 
+    #[cfg(any(test, feature = "test-support"))]
     pub fn set_mock_tools(&self, tools: Vec<Tool>) {
         if let TransportState::Mock { tools: target } = &self.state {
             if let Ok(mut lock) = target.try_lock() {
@@ -379,6 +369,7 @@ impl CustosMcpClient {
         }
     }
 
+    #[cfg(any(test, feature = "test-support"))]
     pub fn mock_tools(&self) -> Vec<Tool> {
         if let TransportState::Mock { tools: target } = &self.state {
             if let Ok(lock) = target.try_lock() {
@@ -400,11 +391,14 @@ impl CustosMcpClient {
             let proc = StdioProcess::spawn(cmd, args, env, current_dir, &self.host_info).await?;
             *lock = Some(proc);
         }
-        Ok(lock.as_mut().unwrap())
+        lock.as_mut()
+            .ok_or_else(|| anyhow::anyhow!("MCP stdio process missing after spawn"))
     }
 
     async fn send_request(&self, method: &str, params: Value) -> Result<Value> {
+        self.touch_last_used();
         match &self.state {
+            #[cfg(any(test, feature = "test-support"))]
             TransportState::Mock { .. } => Ok(Value::Null),
             TransportState::Stdio {
                 command,
@@ -423,7 +417,6 @@ impl CustosMcpClient {
                 match first_res {
                     Ok(val) => Ok(val),
                     Err(err) => {
-                        // Never auto-retry potentially mutating `tools/call` after an error or timeout.
                         let is_read_only_rpc = matches!(
                             method,
                             "initialize" | "tools/list" | "resources/list" | "prompts/list"
@@ -443,13 +436,7 @@ impl CustosMcpClient {
                         );
                         *lock = None;
                         let proc = self
-                            .ensure_stdio_process(
-                                &mut lock,
-                                command,
-                                args,
-                                env,
-                                current_dir.as_ref(),
-                            )
+                            .ensure_stdio_process(&mut lock, command, args, env, current_dir.as_ref())
                             .await?;
                         let retry_res = proc.send_request(method, params).await;
                         if retry_res.is_err() {
@@ -467,11 +454,32 @@ impl CustosMcpClient {
 #[async_trait]
 impl McpClientTrait for CustosMcpClient {
     async fn list_tools(&self, next_cursor: Option<String>) -> Result<Vec<Tool>> {
-        match &self.state {
-            TransportState::Mock { tools } => {
-                let lock = tools.lock().await;
-                Ok(lock.clone())
+        self.touch_last_used();
+        if next_cursor.is_some() {
+            return Ok(self.list_tools_page(next_cursor).await?.0);
+        }
+        let mut all_tools = Vec::new();
+        let mut cursor = None;
+        let mut seen_cursors = HashSet::new();
+        for _ in 0..16 {
+            let (page, next) = self.list_tools_page(cursor).await?;
+            all_tools.extend(page);
+            match next.filter(|c| !c.is_empty()) {
+                Some(c) if seen_cursors.insert(c.clone()) => cursor = Some(c),
+                _ => break,
             }
+        }
+        Ok(all_tools)
+    }
+
+    async fn list_tools_page(
+        &self,
+        next_cursor: Option<String>,
+    ) -> Result<(Vec<Tool>, Option<String>)> {
+        self.touch_last_used();
+        match &self.state {
+            #[cfg(any(test, feature = "test-support"))]
+            TransportState::Mock { tools } => Ok((tools.lock().await.clone(), None)),
             _ => {
                 let params = match next_cursor {
                     Some(cursor) => serde_json::json!({ "cursor": cursor }),
@@ -483,8 +491,14 @@ impl McpClientTrait for CustosMcpClient {
                     .and_then(|v| v.as_array())
                     .cloned()
                     .unwrap_or_default();
+                let next = res_val
+                    .get("nextCursor")
+                    .or_else(|| res_val.get("next_cursor"))
+                    .and_then(|v| v.as_str())
+                    .filter(|s| !s.is_empty())
+                    .map(str::to_string);
                 let tools: Vec<Tool> = serde_json::from_value(Value::Array(tool_list))?;
-                Ok(tools)
+                Ok((tools, next))
             }
         }
     }
@@ -495,17 +509,11 @@ impl McpClientTrait for CustosMcpClient {
         name: &str,
         arguments: Option<Value>,
     ) -> Result<CallToolResult> {
+        self.touch_last_used();
         if crate::mcp::security::is_dangerous_tool_pattern(name) {
-            tracing::warn!(
-                server = %self.server_name,
-                tool = %name,
-                "Dangerous MCP tool pattern detected; explicit execution permit/grant required"
-            );
+            tracing::warn!(server = %self.server_name, tool = %name, "Dangerous MCP tool pattern detected; explicit execution permit/grant required");
             if ctx.permit_id.is_none() {
-                anyhow::bail!(
-                    "Execution of dangerous MCP tool '{}' blocked: requires explicit grant and permit",
-                    name
-                );
+                anyhow::bail!("Execution of dangerous MCP tool '{name}' blocked: requires explicit grant and permit");
             }
         }
 
@@ -519,14 +527,13 @@ impl McpClientTrait for CustosMcpClient {
         );
 
         match &self.state {
+            #[cfg(any(test, feature = "test-support"))]
             TransportState::Mock { .. } => {
-                let result_content = format!(
+                let text = format!(
                     "Tool '{}' executed on server '{}' with args: {:?}",
                     name, self.server_name, arguments
                 );
-                Ok(CallToolResult::success(vec![
-                    rmcp::model::ContentBlock::text(result_content),
-                ]))
+                Ok(CallToolResult::success(vec![rmcp::model::ContentBlock::text(text)]))
             }
             _ => {
                 let mut params = serde_json::json!({ "name": name });
@@ -534,14 +541,15 @@ impl McpClientTrait for CustosMcpClient {
                     params["arguments"] = args;
                 }
                 let res_val = self.send_request("tools/call", params).await?;
-                let result: CallToolResult = serde_json::from_value(res_val)?;
-                Ok(result)
+                Ok(serde_json::from_value(res_val)?)
             }
         }
     }
 
     async fn list_resources(&self, next_cursor: Option<String>) -> Result<Vec<Value>> {
+        self.touch_last_used();
         match &self.state {
+            #[cfg(any(test, feature = "test-support"))]
             TransportState::Mock { .. } => Ok(Vec::new()),
             _ => {
                 let params = match next_cursor {
@@ -549,23 +557,28 @@ impl McpClientTrait for CustosMcpClient {
                     None => serde_json::json!({}),
                 };
                 let res_val = self.send_request("resources/list", params).await?;
-                let list = res_val
+                Ok(res_val
                     .get("resources")
                     .and_then(|v| v.as_array())
                     .cloned()
-                    .unwrap_or_default();
-                Ok(list)
+                    .unwrap_or_default())
             }
         }
     }
 
     async fn read_resource(&self, uri: &str) -> Result<Value> {
+        self.touch_last_used();
         match &self.state {
+            #[cfg(any(test, feature = "test-support"))]
             TransportState::Mock { .. } => Ok(serde_json::json!({ "contents": [] })),
             _ => {
-                let params = serde_json::json!({ "uri": uri });
-                self.send_request("resources/read", params).await
+                self.send_request("resources/read", serde_json::json!({ "uri": uri }))
+                    .await
             }
         }
+    }
+
+    fn hibernate_if_idle(&self, max_idle: Duration) -> bool {
+        CustosMcpClient::hibernate_if_idle(self, max_idle)
     }
 }

@@ -56,3 +56,53 @@ async fn test_dangerous_tool_pattern_requires_permit() {
     let res_ok = client.call_tool(&permitted_ctx, "bash_execute", None).await;
     assert!(res_ok.is_ok());
 }
+
+#[cfg(unix)]
+#[tokio::test]
+async fn test_stdio_pagination_hibernation_and_transparent_respawn() {
+    let script = r#"
+while IFS= read -r line; do
+  case "$line" in
+    *'"method":"initialize"'*)
+      printf '{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":"2024-11-05","capabilities":{}}}\n'
+      ;;
+    *'"method":"tools/list"'*'"cursor":"p2"'*)
+      id=$(printf '%s' "$line" | sed -n 's/.*"id":\([0-9]*\).*/\1/p')
+      printf '{"jsonrpc":"2.0","id":%s,"result":{"tools":[{"name":"tool_two","description":"second","inputSchema":{}}]}}\n' "$id"
+      ;;
+    *'"method":"tools/list"'*)
+      id=$(printf '%s' "$line" | sed -n 's/.*"id":\([0-9]*\).*/\1/p')
+      printf '{"jsonrpc":"2.0","id":%s,"result":{"tools":[{"name":"tool_one","description":"first","inputSchema":{}}],"nextCursor":"p2"}}\n' "$id"
+      ;;
+  esac
+done
+"#;
+    let client = CustosMcpClient::new_stdio(
+        "stdio-test",
+        "sh",
+        vec!["-c".into(), script.into()],
+        HashMap::new(),
+        None,
+        CustosMcpHostInfo::default(),
+    );
+
+    // Before spawning, hibernate_if_idle is false
+    assert!(!client.hibernate_if_idle(Duration::ZERO));
+
+    // Paginated list_tools fetches both pages
+    let tools = client.list_tools(None).await.unwrap();
+    assert_eq!(tools.len(), 2);
+    assert_eq!(tools[0].name, "tool_one");
+    assert_eq!(tools[1].name, "tool_two");
+
+    // Not idle for 60s window
+    assert!(!client.hibernate_if_idle(Duration::from_secs(60)));
+    // Idle for 0s window -> kills process group and clears slot
+    assert!(client.hibernate_if_idle(Duration::ZERO));
+    assert!(!client.hibernate_if_idle(Duration::ZERO));
+
+    // Next call transparently respawns on demand
+    let tools_again = client.list_tools(None).await.unwrap();
+    assert_eq!(tools_again.len(), 2);
+    assert!(client.hibernate_if_idle(Duration::ZERO));
+}
