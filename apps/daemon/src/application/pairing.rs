@@ -19,7 +19,19 @@ fn now_secs() -> u64 {
         .unwrap_or(0)
 }
 
-/// Detects the machine's real LAN IPv4 address (no packets sent) + active daemon HTTP port
+/// Detects the machine's real LAN IPv4 address (no packets sent).
+pub(crate) fn detect_lan_ip() -> String {
+    std::net::UdpSocket::bind("0.0.0.0:0")
+        .ok()
+        .and_then(|sock| {
+            sock.connect("8.8.8.8:80").ok()?;
+            Some(sock.local_addr().ok()?.ip().to_string())
+        })
+        .filter(|addr| !addr.starts_with("127."))
+        .unwrap_or_else(|| "127.0.0.1".to_string())
+}
+
+/// Detects the machine's real LAN IPv4 address + active daemon HTTP port
 /// so mobile QR pairing codes work out-of-the-box on local Wi-Fi instead of embedding `localhost`.
 fn detect_lan_endpoint() -> String {
     let port: u16 = std::env::var("CUSTOS_HTTP_PORT")
@@ -34,14 +46,7 @@ fn detect_lan_endpoint() -> String {
             raw.trim().parse().ok()
         })
         .unwrap_or(3000);
-    let ip = std::net::UdpSocket::bind("0.0.0.0:0")
-        .ok()
-        .and_then(|sock| {
-            sock.connect("8.8.8.8:80").ok()?;
-            Some(sock.local_addr().ok()?.ip().to_string())
-        })
-        .filter(|addr| !addr.starts_with("127."))
-        .unwrap_or_else(|| "127.0.0.1".to_string());
+    let ip = detect_lan_ip();
     format!("http://{ip}:{port}")
 }
 
@@ -72,6 +77,13 @@ pub struct PairingRegistry {
     authority_epoch: AtomicU64,
     offers: RwLock<HashMap<String, PairingOfferRecord>>,
     devices: RwLock<HashMap<String, PairedDeviceRecord>>,
+    lan_gateway: std::sync::Mutex<Option<(u16, tokio::task::JoinHandle<()>)>>,
+}
+
+impl Drop for PairingRegistry {
+    fn drop(&mut self) {
+        self.stop_lan_gateway();
+    }
 }
 
 impl Default for PairingRegistry {
@@ -88,6 +100,34 @@ impl PairingRegistry {
             authority_epoch: AtomicU64::new(1),
             offers: RwLock::new(HashMap::new()),
             devices: RwLock::new(HashMap::new()),
+            lan_gateway: std::sync::Mutex::new(None),
+        }
+    }
+
+    pub fn lan_gateway_port(&self) -> Option<u16> {
+        self.lan_gateway
+            .lock()
+            .ok()
+            .and_then(|g| g.as_ref().filter(|(_, h)| !h.is_finished()).map(|(p, _)| *p))
+    }
+
+    pub fn set_lan_gateway(&self, port: u16, handle: tokio::task::JoinHandle<()>) {
+        if let Ok(mut guard) = self.lan_gateway.lock() {
+            if let Some((_, prev)) = guard.take() {
+                prev.abort();
+            }
+            *guard = Some((port, handle));
+        }
+    }
+
+    pub fn stop_lan_gateway(&self) {
+        if let Ok(mut guard) = self.lan_gateway.lock() {
+            if let Some((port, handle)) = guard.take() {
+                handle.abort();
+                if crate::http_server::security::active_lan_gateway_port() == Some(port) {
+                    crate::http_server::security::set_lan_gateway_port(None);
+                }
+            }
         }
     }
 
@@ -229,12 +269,21 @@ struct ExchangeParams {
 impl LocalApiDispatcher {
     pub(crate) async fn handle_pairing(&self, req: ApiRequest) -> ApiResponse {
         match req.method.as_str() {
+            METHOD_PAIRING_LAN_STATUS => self.handle_pairing_lan_status(req),
+            METHOD_PAIRING_LAN_TOGGLE => self.handle_pairing_lan_toggle(req).await,
             "v1.pairing.offer.create" => {
                 let raw_lan = req.params.get("lan_endpoint").and_then(|v| v.as_str()).map(str::trim);
+                let lan_ip = detect_lan_ip();
+                let active_lan_port = self.kernel.pairing.lan_gateway_port();
+                let gateway_lan = active_lan_port.map(|p| format!("http://{lan_ip}:{p}"));
                 let auto_lan = detect_lan_endpoint();
-                let effective_lan = match raw_lan {
-                    Some(v) if !v.is_empty() && !v.contains("localhost") && !v.contains("127.0.0.1") => v,
-                    _ => auto_lan.as_str(),
+                let effective_lan = if let Some(ref gw) = gateway_lan {
+                    gw.as_str()
+                } else {
+                    match raw_lan {
+                        Some(v) if !v.is_empty() && !v.contains("localhost") && !v.contains("127.0.0.1") => v,
+                        _ => auto_lan.as_str(),
+                    }
                 };
                 let relay = req.params.get("relay_url").and_then(|v| v.as_str());
                 let mut offer = self.kernel.pairing.create_offer(Some(effective_lan), relay);
@@ -255,6 +304,22 @@ impl LocalApiDispatcher {
                             offer["uri"] = serde_json::json!(updated);
                         }
                     }
+                }
+                let final_uri = offer["uri"].as_str().unwrap_or("").to_string();
+                if let Some(lp) = active_lan_port {
+                    let mobile_url = format!(
+                        "http://{lan_ip}:{lp}/?pair={}",
+                        super::pairing_lan::percent_encode_uri(&final_uri)
+                    );
+                    let qr_svg = super::pairing_qr::render_qr_svg(&mobile_url)
+                        .or_else(|_| super::pairing_qr::render_qr_svg(&final_uri))
+                        .unwrap_or_default();
+                    offer["mobile_web_pair_url"] = serde_json::json!(mobile_url);
+                    offer["qr_svg"] = serde_json::json!(qr_svg);
+                } else {
+                    let qr_svg = super::pairing_qr::render_qr_svg(&final_uri).unwrap_or_default();
+                    offer["mobile_web_pair_url"] = serde_json::Value::Null;
+                    offer["qr_svg"] = serde_json::json!(qr_svg);
                 }
                 ApiResponse::success(req.id, offer)
             }
@@ -282,13 +347,15 @@ impl LocalApiDispatcher {
                                 "",
                             );
                             let _ = store.mobile_pairing().insert_device(
-                                dev_id,
-                                &name,
-                                &pk,
-                                tok,
-                                push_tok.as_deref(),
-                                now_secs(),
-                                epoch,
+                                &custos_storage::NewPairedDevice {
+                                    device_id: dev_id,
+                                    device_name: &name,
+                                    public_key_hex: &pk,
+                                    raw_token: tok,
+                                    push_token: push_tok.as_deref(),
+                                    paired_at: now_secs(),
+                                    authority_epoch: epoch,
+                                },
                             );
                         }
                         ApiResponse::success(req.id, val)
@@ -366,5 +433,91 @@ mod tests {
         let next_epoch = reg.revoke_device(&dev_id).unwrap();
         assert_eq!(next_epoch, 2);
         assert_eq!(reg.current_epoch(), 2);
+    }
+
+    #[tokio::test]
+    async fn pairing_lan_gateway_toggles_and_embeds_qr_svg_and_exchanges_over_http() {
+        let store = std::sync::Arc::new(custos_storage::SqliteTaskStore::new_in_memory().unwrap());
+        let tasks = std::sync::Arc::new(custos_engine::TaskService::new(store.clone()));
+        let sessions =
+            std::sync::Arc::new(custos_engine::SessionManager::with_store(store.clone()));
+        let bridge = std::sync::Arc::new(custos_engine::bridge::BridgeService::new(
+            sessions.clone(),
+            tasks.clone(),
+        ));
+        let api = LocalApiDispatcher::new(tasks, sessions, bridge).with_sqlite_store(store);
+
+        let status0 = api
+            .handle_request(ApiRequest::new(
+                "st-0",
+                "v1.pairing.lan.status",
+                serde_json::json!({}),
+            ))
+            .await;
+        assert!(status0.is_success());
+        assert_eq!(status0.result.unwrap()["enabled"], false);
+
+        // Toggle LAN gateway ON using an ephemeral OS port so parallel tests never collide
+        let on_resp = api
+            .handle_request(ApiRequest::new(
+                "tg-on",
+                "v1.pairing.lan.toggle",
+                serde_json::json!({ "enabled": true, "port": 0 }),
+            ))
+            .await;
+        assert!(on_resp.is_success(), "{:?}", on_resp.error);
+        let on_val = on_resp.result.unwrap();
+        assert_eq!(on_val["enabled"], true);
+        let gw_port = on_val["port"].as_u64().unwrap() as u16;
+        assert!(gw_port > 0);
+
+        // Create pairing offer while LAN gateway is enabled -> must include qr_svg + mobile_web_pair_url
+        let offer_resp = api
+            .handle_request(ApiRequest::new(
+                "of-1",
+                "v1.pairing.offer.create",
+                serde_json::json!({}),
+            ))
+            .await;
+        assert!(offer_resp.is_success(), "{:?}", offer_resp.error);
+        let offer = offer_resp.result.unwrap();
+        let qr_svg = offer["qr_svg"].as_str().unwrap();
+        assert!(qr_svg.starts_with("<svg ") && qr_svg.ends_with("</svg>"));
+        let pair_url = offer["mobile_web_pair_url"].as_str().unwrap();
+        assert!(pair_url.contains(&format!(":{gw_port}/?pair=custos%3A%2F%2Fpair")));
+        let ticket = offer["ticket"].as_str().unwrap().to_string();
+
+        // Exchange pairing ticket directly over the live LAN gateway HTTP listener
+        let client = reqwest::Client::builder().no_proxy().build().unwrap();
+        let exch: serde_json::Value = client
+            .post(format!("http://127.0.0.1:{gw_port}/api/request"))
+            .json(&serde_json::json!({
+                "id": "lan-exch",
+                "method": "v1.pairing.exchange",
+                "params": {
+                    "ticket": ticket,
+                    "device_name": "LAN Test Phone",
+                    "public_key_hex": "cafe1234",
+                }
+            }))
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        let dev_token = exch["result"]["device_token"].as_str().unwrap();
+        assert!(!dev_token.is_empty());
+
+        // Toggle LAN gateway OFF and verify listener shuts down cleanly
+        let off_resp = api
+            .handle_request(ApiRequest::new(
+                "tg-off",
+                "v1.pairing.lan.toggle",
+                serde_json::json!({ "enabled": false }),
+            ))
+            .await;
+        assert!(off_resp.is_success());
+        assert_eq!(off_resp.result.unwrap()["enabled"], false);
     }
 }
