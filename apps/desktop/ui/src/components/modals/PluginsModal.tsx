@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Blocks, X, Search, ExternalLink } from 'lucide-react';
+import { useAppContext } from '@/context/AppContext';
 import { daemonClient } from '@/api/daemon_client';
 import type { CapabilityDescriptor } from '@/types/domain';
 
@@ -11,6 +12,7 @@ export interface PluginsModalProps {
 
 export const PluginsModal: React.FC<PluginsModalProps> = ({ isOpen, onClose }) => {
   const [capabilities, setCapabilities] = useState<CapabilityDescriptor[]>([]);
+  const { openSetup } = useAppContext();
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [search, setSearch] = useState('');
@@ -118,16 +120,28 @@ export const PluginsModal: React.FC<PluginsModalProps> = ({ isOpen, onClose }) =
         </div>
 
         <footer className="flex items-center justify-between border-t border-border-subtle px-5 py-2.5 text-xs text-fg-muted">
-          <span>{capabilities.length} daemon capabilities</span>
-          <a
-            href="https://modelcontextprotocol.io"
-            target="_blank"
-            rel="noreferrer"
-            className="inline-flex items-center gap-1 hover:text-editor-fg"
-          >
-            <span>MCP Spec</span>
-            <ExternalLink className="size-3" />
-          </a>
+          <span>{capabilities.length} capabilities available</span>
+          <div className="flex items-center gap-3">
+            <button
+              type="button"
+              onClick={() => {
+                onClose();
+                openSetup('extensions');
+              }}
+              className="rounded-md border border-border-subtle bg-surface-1 px-2.5 py-1 text-[11px] font-medium text-fg-editor hover:bg-surface-2 cursor-pointer"
+            >
+              Manage MCP Servers →
+            </button>
+            <a
+              href="https://modelcontextprotocol.io"
+              target="_blank"
+              rel="noreferrer"
+              className="inline-flex items-center gap-1 hover:text-editor-fg"
+            >
+              <span>MCP Spec</span>
+              <ExternalLink className="size-3" />
+            </a>
+          </div>
         </footer>
       </div>
     </dialog>,

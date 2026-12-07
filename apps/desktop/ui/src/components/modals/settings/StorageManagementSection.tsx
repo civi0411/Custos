@@ -1,0 +1,339 @@
+import React, { useCallback, useEffect, useState } from 'react';
+import { Clock, Cpu, Database, FolderGit2, HardDrive, Loader2, RefreshCw, Sliders, Trash2 } from 'lucide-react';
+import { daemonClient } from '@/api/daemon_client';
+import type { StorageQuotaPolicy } from '@/api/shared_capabilities_client';
+import { useAppContext } from '@/context/AppContext';
+
+interface StorageStats {
+  db_bytes: number;
+  freelist_bytes: number;
+  sessions: number;
+  tasks: number;
+  runs: number;
+  persona_items: number;
+  command_ledger: number;
+  command_ledger_expired: number;
+  outbox_messages: number;
+}
+
+interface StoragePruneOptions {
+  prune_expired_commands?: boolean;
+  prune_outbox_messages?: boolean;
+  prune_terminal_tasks_older_than_days?: number;
+  prune_sessions_older_than_days?: number;
+  prune_telemetry_older_than_days?: number;
+  vacuum?: boolean;
+}
+
+function formatBytes(bytes: number): string {
+  if (!Number.isFinite(bytes) || bytes <= 0) return '0 B';
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+}
+
+const CAS_QUOTA_OPTIONS = [
+  { value: 512, label: '512 MB' },
+  { value: 1024, label: '1 GB' },
+  { value: 2048, label: '2 GB (Default)' },
+  { value: 5120, label: '5 GB' },
+  { value: 10240, label: '10 GB' },
+] as const;
+
+const WORKTREE_TTL_OPTIONS = [
+  { value: 12, label: '12h' },
+  { value: 24, label: '24h (Default)' },
+  { value: 72, label: '72h' },
+  { value: 168, label: '7 Days' },
+] as const;
+
+const IDLE_HIBERNATE_OPTIONS = [
+  { value: 5, label: '5 min' },
+  { value: 10, label: '10 min (Default)' },
+  { value: 30, label: '30 min' },
+] as const;
+
+const DEFAULT_QUOTA_POLICY: StorageQuotaPolicy = {
+  cas_quota_mb: 2048,
+  worktree_ttl_hours: 24,
+  idle_hibernate_minutes: 10,
+};
+
+export const StorageManagementSection: React.FC = () => {
+  const { showToast } = useAppContext();
+  const [stats, setStats] = useState<StorageStats | null>(null);
+  const [quotaPolicy, setQuotaPolicy] = useState<StorageQuotaPolicy>(DEFAULT_QUOTA_POLICY);
+  const [savingQuota, setSavingQuota] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [busyAction, setBusyAction] = useState<string | null>(null);
+
+  const loadStats = useCallback(async () => {
+    setLoading(true);
+    try {
+      const [res, policy] = await Promise.all([
+        daemonClient.getStorageStats(),
+        daemonClient.shared.getStorageQuotaPolicy().catch(() => null),
+      ]);
+      setStats(res);
+      if (policy) setQuotaPolicy(policy);
+    } catch (err) {
+      showToast?.(`Could not load storage stats: ${err instanceof Error ? err.message : String(err)}`);
+    } finally {
+      setLoading(false);
+    }
+  }, [showToast]);
+
+  const updateQuotaPolicy = async (
+    patch: Partial<Pick<StorageQuotaPolicy, 'cas_quota_mb' | 'worktree_ttl_hours' | 'idle_hibernate_minutes'>>,
+  ) => {
+    const previous = quotaPolicy;
+    const optimistic: StorageQuotaPolicy = { ...quotaPolicy, ...patch };
+    setQuotaPolicy(optimistic);
+    setSavingQuota(true);
+    try {
+      const saved = await daemonClient.shared.setStorageQuotaPolicy({
+        cas_quota_mb: optimistic.cas_quota_mb,
+        worktree_ttl_hours: optimistic.worktree_ttl_hours,
+        idle_hibernate_minutes: optimistic.idle_hibernate_minutes,
+      });
+      setQuotaPolicy(saved);
+      showToast?.('Updated resource budget & auto-hibernation policy.');
+    } catch (err) {
+      setQuotaPolicy(previous);
+      showToast?.(`Could not save quota policy: ${err instanceof Error ? err.message : String(err)}`);
+    } finally {
+      setSavingQuota(false);
+    }
+  };
+
+  useEffect(() => {
+    void loadStats();
+  }, [loadStats]);
+
+  const runPrune = async (label: string, opts: StoragePruneOptions) => {
+    setBusyAction(label);
+    try {
+      const rep = await daemonClient.pruneStorage(opts as Record<string, unknown>);
+      const freed = Math.max(0, rep.bytes_before - rep.bytes_after);
+      const parts = [
+        rep.commands_deleted > 0 ? `${rep.commands_deleted} cached items` : null,
+        rep.outbox_messages_deleted > 0 ? `${rep.outbox_messages_deleted} queued items` : null,
+        rep.tasks_deleted > 0 ? `${rep.tasks_deleted} tasks` : null,
+        rep.sessions_deleted > 0 ? `${rep.sessions_deleted} chats` : null,
+        rep.telemetry_deleted > 0 ? `${rep.telemetry_deleted} old logs` : null,
+      ].filter(Boolean);
+      showToast?.(
+        parts.length > 0 || freed > 0
+          ? `Cleaned ${parts.join(', ') || 'storage'} (${formatBytes(freed)} freed).`
+          : 'Storage is already optimized.',
+      );
+      window.dispatchEvent(new CustomEvent('custos:workspace-mutated'));
+      await loadStats();
+    } catch (err) {
+      showToast?.(`Storage cleanup failed: ${err instanceof Error ? err.message : String(err)}`);
+    } finally {
+      setBusyAction(null);
+    }
+  };
+
+  return (
+    <div className="space-y-4">
+      <div className="flex items-center justify-between gap-2">
+        <div>
+          <h2 className="text-sm font-semibold text-[var(--color-editor-fg)]">Storage</h2>
+          <p className="mt-1 text-[11px] text-[var(--color-fg-muted)]">
+            App data footprint, temporary cache cleanup, and history management.
+          </p>
+        </div>
+        <button
+          type="button"
+          disabled={loading || Boolean(busyAction)}
+          onClick={() => void loadStats()}
+          className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--color-border-muted)] bg-[var(--color-surface-1)] px-2.5 py-1.5 text-[11px] text-[var(--color-editor-fg)] hover:bg-[var(--color-surface-2)] cursor-pointer disabled:opacity-50"
+        >
+          <RefreshCw className={`size-3.5 ${loading ? 'animate-spin' : ''}`} />
+          <span>Refresh</span>
+        </button>
+      </div>
+
+      {stats ? (
+        <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
+          {[
+            { label: 'App Data Size', value: formatBytes(stats.db_bytes), sub: `${formatBytes(stats.freelist_bytes)} reclaimable` },
+            { label: 'Chats / Tasks', value: `${stats.sessions} / ${stats.tasks}`, sub: `${stats.runs} runs · ${stats.persona_items} team updates` },
+            { label: 'Temporary Cache', value: `${stats.command_ledger + stats.outbox_messages}`, sub: `${stats.command_ledger_expired} expired items` },
+          ].map((card) => (
+            <div
+              key={card.label}
+              className="rounded-xl border border-[var(--color-border-muted)] bg-[var(--color-surface-1)] p-3 space-y-1"
+            >
+              <div className="text-[10.5px] font-medium text-[var(--color-fg-muted)]">{card.label}</div>
+              <div className="text-sm font-semibold font-mono text-[var(--color-editor-fg)]">{card.value}</div>
+              <div className="text-[10px] text-[var(--color-fg-subtle)] truncate">{card.sub}</div>
+            </div>
+          ))}
+        </div>
+      ) : (
+        <div className="rounded-xl border border-[var(--color-border-muted)] bg-[var(--color-surface-1)] p-4 text-xs text-[var(--color-fg-muted)]">
+          {loading ? 'Checking local storage…' : 'Storage details unavailable.'}
+        </div>
+      )}
+
+      <div className="rounded-xl border border-[var(--color-border-muted)] bg-[var(--color-surface-1)] p-3.5 space-y-3">
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-1.5 text-xs font-semibold text-[var(--color-editor-fg)]">
+            <Sliders className="size-3.5 text-emerald-500 shrink-0" />
+            <span>Resource Budgets &amp; Auto-Hibernation</span>
+          </div>
+          {savingQuota && (
+            <span className="inline-flex items-center gap-1 text-[10.5px] font-mono text-[var(--color-fg-muted)]">
+              <Loader2 className="size-3 animate-spin" />
+              Saving…
+            </span>
+          )}
+        </div>
+
+        <div className="divide-y divide-[var(--color-border-muted)]/60">
+          <div className="flex items-center justify-between gap-3 py-2.5 first:pt-0">
+            <div className="min-w-0">
+              <div className="flex items-center gap-1.5 text-[11.5px] font-medium text-[var(--color-editor-fg)]">
+                <HardDrive className="size-3.5 text-[var(--color-fg-muted)] shrink-0" />
+                <span>CAS &amp; Scratch Disk Quota</span>
+              </div>
+              <p className="mt-0.5 text-[10.5px] text-[var(--color-fg-muted)]">
+                Bounds content-addressed artifact cache and temporary scratch blobs on disk.
+              </p>
+            </div>
+            <select
+              aria-label="CAS & Scratch Disk Quota"
+              disabled={savingQuota}
+              value={quotaPolicy.cas_quota_mb}
+              onChange={(e) => void updateQuotaPolicy({ cas_quota_mb: Number(e.target.value) })}
+              className="shrink-0 rounded-lg border border-[var(--color-border-muted)] bg-[var(--color-surface-2)] px-2.5 py-1.5 font-mono text-[11px] text-[var(--color-editor-fg)] cursor-pointer disabled:opacity-50"
+            >
+              {CAS_QUOTA_OPTIONS.map((opt) => (
+                <option key={opt.value} value={opt.value}>
+                  {opt.label}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div className="flex items-center justify-between gap-3 py-2.5">
+            <div className="min-w-0">
+              <div className="flex items-center gap-1.5 text-[11.5px] font-medium text-[var(--color-editor-fg)]">
+                <FolderGit2 className="size-3.5 text-[var(--color-fg-muted)] shrink-0" />
+                <span>Clean Worktree Auto-Prune TTL</span>
+              </div>
+              <p className="mt-0.5 text-[10.5px] text-[var(--color-fg-muted)]">
+                Reclaims idle clean candidate worktrees automatically. Uncommitted or dirty worktrees are never deleted.
+              </p>
+            </div>
+            <select
+              aria-label="Clean Worktree Auto-Prune TTL"
+              disabled={savingQuota}
+              value={quotaPolicy.worktree_ttl_hours}
+              onChange={(e) => void updateQuotaPolicy({ worktree_ttl_hours: Number(e.target.value) })}
+              className="shrink-0 rounded-lg border border-[var(--color-border-muted)] bg-[var(--color-surface-2)] px-2.5 py-1.5 font-mono text-[11px] text-[var(--color-editor-fg)] cursor-pointer disabled:opacity-50"
+            >
+              {WORKTREE_TTL_OPTIONS.map((opt) => (
+                <option key={opt.value} value={opt.value}>
+                  {opt.label}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div className="flex items-center justify-between gap-3 pt-2.5">
+            <div className="min-w-0">
+              <div className="flex items-center gap-1.5 text-[11.5px] font-medium text-[var(--color-editor-fg)]">
+                <Cpu className="size-3.5 text-[var(--color-fg-muted)] shrink-0" />
+                <span>Idle Agent / Kernel Hibernation TTL</span>
+              </div>
+              <p className="mt-0.5 text-[10.5px] text-[var(--color-fg-muted)]">
+                Hibernates idle MCP stdio servers, Python kernels &amp; local models to free RAM.
+              </p>
+            </div>
+            <div className="flex items-center gap-1.5 shrink-0">
+              <Clock className="size-3 text-[var(--color-fg-subtle)] hidden sm:inline" />
+              <select
+                aria-label="Idle Agent / Kernel Hibernation TTL"
+                disabled={savingQuota}
+                value={quotaPolicy.idle_hibernate_minutes}
+                onChange={(e) => void updateQuotaPolicy({ idle_hibernate_minutes: Number(e.target.value) })}
+                className="shrink-0 rounded-lg border border-[var(--color-border-muted)] bg-[var(--color-surface-2)] px-2.5 py-1.5 font-mono text-[11px] text-[var(--color-editor-fg)] cursor-pointer disabled:opacity-50"
+              >
+                {IDLE_HIBERNATE_OPTIONS.map((opt) => (
+                  <option key={opt.value} value={opt.value}>
+                    {opt.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div className="space-y-2.5">
+        <div className="flex items-center justify-between gap-3 rounded-xl border border-[var(--color-border-muted)] bg-[var(--color-surface-1)] px-3.5 py-3">
+          <div className="min-w-0">
+            <div className="flex items-center gap-1.5 text-xs font-medium text-[var(--color-editor-fg)]">
+              <Database className="size-3.5 text-emerald-500" />
+              <span>Clean Temporary Cache &amp; Optimize Storage</span>
+            </div>
+            <p className="mt-0.5 text-[11px] text-[var(--color-fg-muted)]">
+              Clears expired cache entries and activity logs older than 14 days to reclaim disk space. Keeps all your chats and tasks intact.
+            </p>
+          </div>
+          <button
+            type="button"
+            disabled={Boolean(busyAction)}
+            onClick={() =>
+              void runPrune('compact', {
+                prune_expired_commands: true,
+                prune_outbox_messages: true,
+                prune_telemetry_older_than_days: 14,
+                vacuum: true,
+              })
+            }
+            className="inline-flex shrink-0 items-center gap-1.5 rounded-lg bg-emerald-600 px-3 py-1.5 text-[11px] font-medium text-white hover:bg-emerald-500 disabled:opacity-50 cursor-pointer"
+          >
+            {busyAction === 'compact' ? <Loader2 className="size-3.5 animate-spin" /> : <HardDrive className="size-3.5" />}
+            <span>Compact Now</span>
+          </button>
+        </div>
+
+        <div className="flex items-center justify-between gap-3 rounded-xl border border-[var(--color-border-muted)] bg-[var(--color-surface-1)] px-3.5 py-3">
+          <div className="min-w-0">
+            <div className="flex items-center gap-1.5 text-xs font-medium text-[var(--color-editor-fg)]">
+              <Trash2 className="size-3.5 text-task-failed" />
+              <span>Delete Completed Tasks &amp; Old Chats (&gt; 30 days)</span>
+            </div>
+            <p className="mt-0.5 text-[11px] text-[var(--color-fg-muted)]">
+              Permanently removes finished tasks and inactive chats older than 30 days to free disk space.
+            </p>
+          </div>
+          <button
+            type="button"
+            disabled={Boolean(busyAction)}
+            onClick={() => {
+              if (!window.confirm('Delete completed tasks and inactive sessions older than 30 days?')) return;
+              void runPrune('prune30', {
+                prune_expired_commands: true,
+                prune_outbox_messages: true,
+                prune_terminal_tasks_older_than_days: 30,
+                prune_sessions_older_than_days: 30,
+                prune_telemetry_older_than_days: 30,
+                vacuum: true,
+              });
+            }}
+            className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-task-failed/40 bg-task-failed/10 px-3 py-1.5 text-[11px] font-medium text-task-failed hover:bg-task-failed/20 disabled:opacity-50 cursor-pointer"
+          >
+            {busyAction === 'prune30' ? <Loader2 className="size-3.5 animate-spin" /> : <Trash2 className="size-3.5" />}
+            <span>Prune 30d+</span>
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+};

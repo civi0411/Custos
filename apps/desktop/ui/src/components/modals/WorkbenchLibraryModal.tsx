@@ -16,13 +16,14 @@ import {
   BUILTIN_CONTRIBUTIONS,
   canonicalWorkbenchId,
 } from '@/components/workbenches/registry';
+import { WorkbenchOwlIcon } from '@/components/workbenches/WorkbenchMascotIcon';
 import type { ActiveWorkbench } from '@/types/workbench';
 
 const WORKBENCH_PREREQS: Record<string, string> = {
   assistant: 'Core Runtime (Built-in)',
   coding: 'Git Workspace',
   research: 'Python Kernel (Lazy)',
-  quant: 'Market Data / SQLite',
+  quant: 'Market Data & Local Ledger',
 };
 
 export const WorkbenchLibraryModal: React.FC = () => {
@@ -145,7 +146,6 @@ export const WorkbenchLibraryModal: React.FC = () => {
           )}
 
           {BUILTIN_CONTRIBUTIONS.map((contrib) => {
-            const Icon = contrib.icon;
             const pkgState = contrib.builtin
               ? 'builtin'
               : workbenchStates?.[contrib.canonicalId] ||
@@ -167,10 +167,10 @@ export const WorkbenchLibraryModal: React.FC = () => {
                     className={`size-10 rounded-lg flex items-center justify-center shrink-0 border ${
                       isActive
                         ? 'bg-surface-2 border-border-subtle text-fg-editor'
-                        : 'bg-surface-2/60 border-border-subtle text-fg-muted'
+                        : 'bg-surface-2/60 border-border-subtle text-fg-muted opacity-75'
                     }`}
                   >
-                    <Icon className="size-5" />
+                    <WorkbenchOwlIcon workbench={contrib.canonicalId} className="size-7" />
                   </div>
                   <div className="min-w-0">
                     <div className="flex flex-wrap items-center gap-2 mb-1">
@@ -272,7 +272,7 @@ export const WorkbenchLibraryModal: React.FC = () => {
         <div className="flex items-center justify-between px-6 py-3 border-t border-border-subtle bg-surface-1/60 text-xs text-fg-muted">
           <div className="flex items-center gap-1.5">
             <Sparkles className="size-3.5 text-task-blocked" />
-            <span>Installed packages share canonical tasks and authority grants</span>
+            <span>Workbenches share your tasks and history.</span>
           </div>
           <button
             type="button"

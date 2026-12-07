@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
   CircleHelp,
@@ -7,6 +7,7 @@ import {
   Activity,
   ShieldCheck,
 } from 'lucide-react';
+import { daemonClient } from '@/api/daemon_client';
 import { formatKeyCombo } from '@/lib/utils';
 import { CUSTOS_SHORTCUTS } from '@/lib/shortcuts';
 
@@ -16,6 +17,16 @@ export interface HelpModalProps {
 }
 
 export const HelpModal: React.FC<HelpModalProps> = ({ isOpen, onClose }) => {
+  const [daemonInfo, setDaemonInfo] = useState<{ status: string; appVersion?: string; hostPlatform?: string } | null>(null);
+  useEffect(() => {
+    if (!isOpen) return;
+    let active = true;
+    daemonClient
+      .getHealthInfo()
+      .then((res) => { if (active) setDaemonInfo(res); })
+      .catch(() => { if (active) setDaemonInfo({ status: 'offline' }); });
+    return () => { active = false; };
+  }, [isOpen]);
   const shortcuts = CUSTOS_SHORTCUTS.map((s) => ({
     label: s.label,
     combo: formatKeyCombo(s.combo),
@@ -53,10 +64,7 @@ export const HelpModal: React.FC<HelpModalProps> = ({ isOpen, onClose }) => {
                 <div className="flex size-9 items-center justify-center rounded-xl bg-task-done/10 text-task-done">
                   <CircleHelp className="size-5" />
                 </div>
-                <div>
-                  <h2 className="text-base font-semibold text-fg-editor tracking-tight">Help & Sovereign Documentation</h2>
-                  <p className="text-xs text-fg-muted">Quick shortcuts, local daemon diagnostics, and architecture</p>
-                </div>
+                <h2 className="text-base font-semibold text-fg-editor tracking-tight">Help &amp; Keyboard Shortcuts</h2>
               </div>
               <button
                 type="button"
@@ -90,22 +98,18 @@ export const HelpModal: React.FC<HelpModalProps> = ({ isOpen, onClose }) => {
                 </div>
               </div>
 
-              {/* Local Daemon Status Section */}
+              {/* App Status Section */}
               <div className="space-y-3">
                 <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-fg-muted">
                   <Activity className="size-3.5" />
-                  <span>Sovereign Daemon Runtime</span>
+                  <span>Application Status</span>
                 </div>
                 <div className="rounded-xl border border-border-default/40 bg-surface-1/60 p-4 space-y-2">
                   <div className="flex items-center justify-between text-xs">
-                    <span className="text-fg-muted">Architecture Standard</span>
-                    <span className="text-fg-editor font-mono">Hexagonal · Zero-I/O Domain</span>
-                  </div>
-                  <div className="flex items-center justify-between text-xs">
-                    <span className="text-fg-muted">Security Isolation</span>
-                    <span className="flex items-center gap-1 text-workbench-accent">
+                    <span className="text-fg-muted">Connection</span>
+                    <span className="flex items-center gap-1 text-workbench-accent font-medium">
                       <ShieldCheck className="size-3.5" />
-                      Sovereign Sandbox Active
+                      {daemonInfo ? 'Connected' : 'Connecting…'}
                     </span>
                   </div>
                 </div>
@@ -114,11 +118,11 @@ export const HelpModal: React.FC<HelpModalProps> = ({ isOpen, onClose }) => {
 
             {/* Modal Footer */}
             <div className="flex items-center justify-between border-t border-border-default/40 px-6 py-3 bg-surface-1 text-xs text-fg-muted">
-              <span>Custos Sovereign Workspace v0.3.0</span>
+              <span>Custos Desktop {daemonInfo?.appVersion ? `v${daemonInfo.appVersion}` : ''}</span>
               <button
                 type="button"
                 onClick={onClose}
-                className="rounded-lg bg-surface-2 px-3 py-1 font-medium text-fg-editor hover:bg-surface-2 transition"
+                className="rounded-lg bg-surface-2 px-3 py-1 font-medium text-fg-editor hover:bg-surface-2 transition cursor-pointer"
               >
                 Done
               </button>

@@ -12,7 +12,8 @@ import { ProviderBrandIcon } from '@/components/common/AgentIcons';
 import { CustomSelect, type CustomSelectOption } from '@/components/common/CustomSelect';
 import { daemonClient } from '@/api/daemon_client';
 import type { ProbedModel, ModelCatalogOption, ProviderServiceId, ConnectedAccount } from '@/types';
-import { useAppContext, defaultProbeBaseUrl } from '@/context/AppContext';
+import { useAppContext } from '@/context/AppContext';
+import { defaultProbeBaseUrl } from '@/context/app/providers';
 import {
   providerOptions,
   defaultEndpoints,

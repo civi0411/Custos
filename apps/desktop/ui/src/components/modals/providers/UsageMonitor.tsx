@@ -126,15 +126,32 @@ export const UsageMonitor: React.FC = () => {
   const accounts = useMemo(() => {
     const ids = new Set([
       ...connectedAccounts.map(a => a.id),
-      ...(report?.quotas.map(q => q.account_id) || []),
-      ...records.map(r => r.account_id || 'unattributed'),
+      ...(report?.quotas
+        .filter(q => !`${q.message || ''} ${q.error || ''}`.toLowerCase().includes('no stored provider credential'))
+        .map(q => q.account_id) || []),
+      ...records.filter(r => !r.model?.startsWith('fake-')).map(r => r.account_id || 'unattributed'),
     ]);
-    return [...ids].map(id => {
-      const account = connectedAccounts.find(a => a.id === id);
-      const saved = providers.find(p => p.id === id);
-      const name = account?.oauthEmail || account?.accountName || saved?.name || (id === 'unattributed' ? 'Historical usage' : `Disconnected account (${id})`);
-      return { id, name, provider: account?.providerName || saved?.name || 'Unknown', iconProvider: account?.providerId || saved?.iconType || 'other', rows: records.filter(r => (r.account_id || 'unattributed') === id), quota: report?.quotas.find(q => q.account_id === id) };
-    }).filter(a => `${a.name} ${a.provider} ${a.rows.map(r => r.model).join(' ')}`.toLowerCase().includes(search.toLowerCase()));
+    return [...ids]
+      .map(id => {
+        const account = connectedAccounts.find(a => a.id === id);
+        const saved = providers.find(p => p.id === id);
+        const rows = records.filter(r => !r.model?.startsWith('fake-') && (r.account_id || 'unattributed') === id);
+        const quota = report?.quotas.find(q => q.account_id === id);
+        if ((saved as any)?.status === 'unconfigured' && rows.length === 0) return null;
+        const cleanBrand = id.replace(/-[0-9a-f]{8}-[0-9a-f-]{12,}$/i, '').replace(/^p_/, '');
+        const brandLabel = cleanBrand ? cleanBrand[0].toUpperCase() + cleanBrand.slice(1) : 'Account';
+        const name = account?.oauthEmail || account?.accountName || saved?.name || (id === 'unattributed' ? 'General / API Usage' : brandLabel);
+        return {
+          id,
+          name,
+          provider: account?.providerName || saved?.name || brandLabel,
+          iconProvider: account?.providerId || saved?.iconType || cleanBrand || 'openai',
+          rows,
+          quota,
+        };
+      })
+      .filter((a): a is NonNullable<typeof a> => Boolean(a))
+      .filter(a => `${a.name} ${a.provider} ${a.rows.map(r => r.model).join(' ')}`.toLowerCase().includes(search.toLowerCase()));
   }, [connectedAccounts, providers, records, report, search]);
 
   return <div className="space-y-5">
