@@ -97,7 +97,7 @@ impl PtyHandle {
             let (prog, args) = match command_override {
                 Some(cmd) if !cmd.trim().is_empty() => (
                     default_shell.clone(),
-                    vec!["-lc".to_string(), cmd.to_string()],
+                    vec!["-c".to_string(), cmd.to_string()],
                 ),
                 _ => (default_shell, vec!["-l".to_string()]),
             };
@@ -133,12 +133,7 @@ impl PtyHandle {
             }
 
             let mut child = match cmd.spawn() {
-                Ok(c) => {
-                    unsafe {
-                        libc::close(slave);
-                    }
-                    c
-                }
+                Ok(c) => c,
                 Err(e) => {
                     unsafe {
                         libc::close(slave);
@@ -152,8 +147,11 @@ impl PtyHandle {
             let term_flag = terminated.clone();
 
             let out_consumer = consumer.clone();
-            // Background reader thread reading raw PTY stream
+            let (reader_ready_tx, reader_ready_rx) = std::sync::mpsc::sync_channel::<()>(1);
+            // Start PTY reader before closing parent's slave fd so ultra-fast one-shot
+            // commands on Linux never trigger slave HUP/EIO before the reader attaches.
             std::thread::spawn(move || {
+                let _ = reader_ready_tx.send(());
                 let mut buf = [0u8; 4096];
                 loop {
                     let n = unsafe {
@@ -167,15 +165,20 @@ impl PtyHandle {
                     if n > 0 {
                         out_consumer.on_output(&buf[..n as usize]);
                     } else if n == 0 {
-                        // Clean EOF
                         break;
                     } else {
-                        // Error or EIO (child process exited and closed slave)
+                        if io::Error::last_os_error().kind() == io::ErrorKind::Interrupted {
+                            continue;
+                        }
                         break;
                     }
                 }
                 debug!(pid = pid, "PTY reader loop finished");
             });
+            let _ = reader_ready_rx.recv();
+            unsafe {
+                libc::close(slave);
+            }
 
             let exit_consumer = consumer;
             // Background waiter thread observing child process exit

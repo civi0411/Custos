@@ -104,19 +104,18 @@ async fn test_terminal_api_dispatch_lifecycle() {
 
     // 1. Spawn terminal session
     let spawn_resp = dispatcher
-        .handle_request(ApiRequest {
-            id: "req_t1".into(),
-            method: METHOD_TERMINAL_SPAWN.into(),
-            params: serde_json::json!({
+        .handle_request(ApiRequest::new(
+            "req_t1",
+            METHOD_TERMINAL_SPAWN,
+            serde_json::json!({
                 "workspace_id": "ws-mock",
                 "working_dir": temp.path().to_str().unwrap(),
                 "command": "echo test_terminal_stream",
                 "cols": 80,
                 "rows": 24,
             }),
-        })
+        ))
         .await;
-
     assert!(
         spawn_resp.is_success(),
         "Failed to spawn: {:?}",
@@ -126,46 +125,47 @@ async fn test_terminal_api_dispatch_lifecycle() {
         serde_json::from_value(spawn_resp.result.unwrap()).unwrap();
     assert_eq!(session.workspace_id, "ws-mock");
 
-    // 2. Poll read
-    tokio::time::sleep(tokio::time::Duration::from_millis(300)).await;
-    let read_resp = dispatcher
-        .handle_request(ApiRequest {
-            id: "req_t2".into(),
-            method: METHOD_TERMINAL_READ.into(),
-            params: serde_json::json!({
-                "session_id": session.id,
-                "from_seq": 0,
-                "max_bytes": 4096,
-            }),
-        })
-        .await;
-
-    assert!(read_resp.is_success());
-    let chunk: custos_contracts::TerminalOutputChunk =
-        serde_json::from_value(read_resp.result.unwrap()).unwrap();
-    assert!(chunk.data.contains("test_terminal_stream"));
+    // 2. Poll read until stream output arrives (avoids CI load timing flakes)
+    let mut accumulated = String::new();
+    for _ in 0..80 {
+        let read_resp = dispatcher
+            .handle_request(ApiRequest::new(
+                "req_t2",
+                METHOD_TERMINAL_READ,
+                serde_json::json!({ "session_id": session.id, "from_seq": 0, "max_bytes": 4096 }),
+            ))
+            .await;
+        assert!(read_resp.is_success());
+        let chunk: custos_contracts::TerminalOutputChunk =
+            serde_json::from_value(read_resp.result.unwrap()).unwrap();
+        accumulated = chunk.data;
+        if accumulated.contains("test_terminal_stream") {
+            break;
+        }
+        tokio::time::sleep(tokio::time::Duration::from_millis(50)).await;
+    }
+    assert!(
+        accumulated.contains("test_terminal_stream"),
+        "Terminal output missing expected token; got: {accumulated:?}"
+    );
 
     // 3. Resize
     let resize_resp = dispatcher
-        .handle_request(ApiRequest {
-            id: "req_t3".into(),
-            method: METHOD_TERMINAL_RESIZE.into(),
-            params: serde_json::json!({
-                "session_id": session.id,
-                "cols": 120,
-                "rows": 30,
-            }),
-        })
+        .handle_request(ApiRequest::new(
+            "req_t3",
+            METHOD_TERMINAL_RESIZE,
+            serde_json::json!({ "session_id": session.id, "cols": 120, "rows": 30 }),
+        ))
         .await;
     assert!(resize_resp.is_success());
 
     // 4. List terminals
     let list_resp = dispatcher
-        .handle_request(ApiRequest {
-            id: "req_t4".into(),
-            method: METHOD_TERMINAL_LIST.into(),
-            params: serde_json::json!({ "workspace_id": "ws-mock" }),
-        })
+        .handle_request(ApiRequest::new(
+            "req_t4",
+            METHOD_TERMINAL_LIST,
+            serde_json::json!({ "workspace_id": "ws-mock" }),
+        ))
         .await;
     assert!(list_resp.is_success());
     let sessions: Vec<custos_contracts::TerminalSession> =
