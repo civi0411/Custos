@@ -44,6 +44,10 @@ pub(crate) fn parse_tool_with_registry(
     }
 
     // 2. Resolve action name, risk level, and target
+    if name == "mcp_call_tool" {
+        let (inner_name, inner_args) = super::mcp_tool_search::unwrap_mcp_call_tool(name, params)?;
+        return parse_tool_with_registry(inner_name, inner_args, registry);
+    }
     if name.contains("__") {
         let risk = if custos_integrations::mcp::security::is_dangerous_tool_pattern(name) {
             custos_contracts::RiskLevel::High
@@ -103,11 +107,20 @@ pub(crate) fn parse_tool_with_registry(
             | "propose_memory"
             | "recall_memory"
             | "present_ui"
+            | "publish_artifact"
+            | "publish_blackboard_artifact"
+            | "mcp_search_tools"
+            | "list_workspaces"
+            | "spawn_worker"
+            | "spawn_candidate_race"
+            | "manage_work_item"
+            | "propose_specialist_bot"
             | "list_team_bots"
             | "delegate_to_bot"
             | "run_verifier" => {
                 let tgt = params
                     .get("title")
+                    .or_else(|| params.get("goal"))
                     .or_else(|| params.get("persona_id"))
                     .or_else(|| params.get("verifier_id"))
                     .or_else(|| params.get("query"))
@@ -139,6 +152,17 @@ pub(crate) fn parse_tool_with_registry(
                     .unwrap_or(".");
                 Ok((
                     "list_dir".to_string(),
+                    custos_contracts::RiskLevel::Low,
+                    tgt.to_string(),
+                ))
+            }
+            "grep_search" | "grep" | "search_files" => {
+                let tgt = params
+                    .get("path")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or(".");
+                Ok((
+                    "grep_search".to_string(),
                     custos_contracts::RiskLevel::Low,
                     tgt.to_string(),
                 ))

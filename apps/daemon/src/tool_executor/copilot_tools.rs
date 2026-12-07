@@ -5,13 +5,21 @@ use custos_contracts::DomainError;
 
 use super::DaemonGovernedToolExecutor;
 
-fn resolve_persona_memory_scope(actor: &str) -> Option<String> {
-    actor
+fn resolve_persona_memory_scope(
+    store: &custos_storage::SqliteTaskStore,
+    actor: &str,
+) -> Option<String> {
+    if let Some(id) = actor
         .strip_prefix("persona:")
         .or_else(|| actor.strip_prefix("persona_sub:"))
-        .or_else(|| actor.strip_prefix("look_around:"))
         .filter(|id| !id.trim().is_empty())
-        .map(|id| format!("persona:{id}"))
+    {
+        if let Ok(Some(profile)) = store.personas().get_persona_sync(id) {
+            return Some(profile.memory_scope.0);
+        }
+        return Some(format!("persona:{id}"));
+    }
+    None
 }
 
 impl DaemonGovernedToolExecutor {
@@ -187,7 +195,8 @@ impl DaemonGovernedToolExecutor {
                     .ok_or_else(|| {
                         DomainError::Validation("propose_memory requires non-empty object".into())
                     })?;
-                let persona_scope = resolve_persona_memory_scope(&ctx.actor);
+                let persona_scope = resolve_persona_memory_scope(store, &ctx.actor);
+                let default_conf = if persona_scope.is_some() { 0.90 } else { 0.80 };
                 let proposal = custos_contracts::context::memory::FactProposal {
                     subject: subject.to_string(),
                     predicate: predicate.to_string(),
@@ -195,7 +204,7 @@ impl DaemonGovernedToolExecutor {
                     confidence: params
                         .get("confidence")
                         .and_then(|v| v.as_f64())
-                        .unwrap_or(0.8) as f32,
+                        .unwrap_or(default_conf) as f32,
                     evidence_refs: vec![ctx.run_id.clone()],
                     persona_scope,
                 };
@@ -214,7 +223,7 @@ impl DaemonGovernedToolExecutor {
             "recall_memory" => {
                 let query = params.get("query").and_then(|v| v.as_str()).unwrap_or("");
                 let limit = params.get("limit").and_then(|v| v.as_u64()).unwrap_or(8) as usize;
-                let persona_scope = resolve_persona_memory_scope(&ctx.actor);
+                let persona_scope = resolve_persona_memory_scope(store, &ctx.actor);
                 let scope = custos_contracts::context::memory::MemoryScope {
                     include_personal: persona_scope.is_none(),
                     persona_scope,
@@ -265,6 +274,103 @@ impl DaemonGovernedToolExecutor {
                 serde_json::to_value(&env).map_err(|err| {
                     DomainError::Validation(format!("Failed to serialize UiSurfaceEnvelope: {err}"))
                 })
+            }
+            "publish_artifact" => {
+                let raw_id = params.get("artifact_id").and_then(|v| v.as_str()).unwrap_or("").trim();
+                let title = params.get("title").and_then(|v| v.as_str()).filter(|s| !s.trim().is_empty()).unwrap_or("Artifact").trim();
+                let kind = params.get("kind").and_then(|v| v.as_str()).unwrap_or("markdown").trim().to_ascii_lowercase();
+                if !matches!(kind.as_str(), "html" | "react" | "svg" | "mermaid" | "markdown" | "code") {
+                    return Err(DomainError::Validation(format!("Unsupported artifact kind: {kind}")));
+                }
+                let content = params.get("content").and_then(|v| v.as_str()).unwrap_or("");
+                if content.trim().is_empty() {
+                    return Err(DomainError::Validation("publish_artifact requires non-empty content".into()));
+                }
+                let artifact_id = if raw_id.is_empty() {
+                    title.to_ascii_lowercase().chars().map(|c| if c.is_ascii_alphanumeric() { c } else { '-' }).collect::<String>().trim_matches('-').to_string()
+                } else {
+                    raw_id.to_string()
+                };
+                Ok(serde_json::json!({
+                    "artifact_id": if artifact_id.is_empty() { custos_contracts::new_id("art") } else { artifact_id },
+                    "title": title,
+                    "kind": kind,
+                    "language": params.get("language").and_then(|v| v.as_str()),
+                    "content": content,
+                    "updated_at": chrono::Utc::now().to_rfc3339(),
+                }))
+            }
+            "publish_blackboard_artifact" => {
+                let run_meta = store
+                    .runs()
+                    .get_run(&ctx.run_id)
+                    .ok()
+                    .flatten()
+                    .map(|r| r.metadata)
+                    .unwrap_or(serde_json::Value::Null);
+                let author = ctx
+                    .actor
+                    .strip_prefix("persona:")
+                    .or_else(|| ctx.actor.strip_prefix("persona_sub:"))
+                    .map(String::from);
+                let room_id = params
+                    .get("room_id")
+                    .and_then(|v| v.as_str())
+                    .filter(|s| !s.trim().is_empty())
+                    .map(String::from)
+                    .or_else(|| {
+                        run_meta
+                            .get("room_id")
+                            .and_then(|v| v.as_str())
+                            .map(String::from)
+                    });
+                let workspace_id = params
+                    .get("workspace_id")
+                    .and_then(|v| v.as_str())
+                    .filter(|s| !s.trim().is_empty())
+                    .map(String::from)
+                    .or_else(|| {
+                        run_meta
+                            .get("workspace_id")
+                            .and_then(|v| v.as_str())
+                            .map(String::from)
+                    });
+                let input =
+                    crate::application::personas::blackboard::PublishBlackboardInput {
+                        artifact_id: params
+                            .get("artifact_id")
+                            .and_then(|v| v.as_str())
+                            .map(String::from),
+                        kind: params
+                            .get("kind")
+                            .and_then(|v| v.as_str())
+                            .unwrap_or("")
+                            .to_string(),
+                        title: params
+                            .get("title")
+                            .and_then(|v| v.as_str())
+                            .unwrap_or("")
+                            .to_string(),
+                        summary: params
+                            .get("summary")
+                            .and_then(|v| v.as_str())
+                            .unwrap_or("")
+                            .to_string(),
+                        content: params
+                            .get("content")
+                            .and_then(|v| v.as_str())
+                            .unwrap_or("")
+                            .to_string(),
+                        task_id: Some(ctx.task_id.clone()),
+                        room_id,
+                        author_persona_id: author,
+                        workspace_id,
+                    };
+                crate::application::personas::blackboard::publish_blackboard_artifact_record(
+                    store,
+                    self.event_bus.as_ref(),
+                    input,
+                )
             }
             other => Err(DomainError::Validation(format!(
                 "Unknown native Copilot tool: {other}"
@@ -388,6 +494,44 @@ pub(crate) fn native_copilot_tool_schemas() -> Vec<serde_json::Value> {
                         "action_label": { "type": "string" }
                     },
                     "required": ["surface_type", "title"]
+                }
+            }
+        }),
+        serde_json::json!({
+            "type": "function",
+            "function": {
+                "name": "publish_artifact",
+                "description": "Publish or update a live side-by-side Artifact (Claude-style: interactive React/TSX component, HTML/JS app, SVG graphic, Mermaid diagram, Markdown report, or syntax-highlighted Code). Reuse the same artifact_id on follow-up edits to increment versions (v1 -> v2 -> v3).",
+                "parameters": {
+                    "type": "object",
+                    "properties": {
+                        "artifact_id": { "type": "string", "description": "Stable kebab-case slug (e.g. 'pricing-calculator'); reuse when updating." },
+                        "title": { "type": "string", "description": "Short descriptive title shown in the Artifact header." },
+                        "kind": { "type": "string", "enum": ["html", "react", "svg", "mermaid", "markdown", "code"] },
+                        "content": { "type": "string", "description": "Complete self-contained content of the artifact." },
+                        "language": { "type": "string", "description": "Optional language tag when kind='code' (e.g. 'tsx', 'python', 'rust')." }
+                    },
+                    "required": ["artifact_id", "title", "kind", "content"]
+                }
+            }
+        }),
+        serde_json::json!({
+            "type": "function",
+            "function": {
+                "name": "publish_blackboard_artifact",
+                "description": "Publish a typed multi-agent Shared Blackboard artifact (plan_spec, interface_contract, code_patch, test_verdict, or research_evidence) so Boss and Specialist Bots coordinate via structured cards and compact capsules instead of re-sending bloated raw transcripts.",
+                "parameters": {
+                    "type": "object",
+                    "properties": {
+                        "artifact_id": { "type": "string", "description": "Optional stable ID to revise an existing blackboard card" },
+                        "kind": { "type": "string", "enum": ["plan_spec", "interface_contract", "code_patch", "test_verdict", "research_evidence"] },
+                        "title": { "type": "string", "description": "Concise card title" },
+                        "summary": { "type": "string", "description": "1-2 sentence handoff summary injected into teammate Blackboard spill_refs" },
+                        "content": { "type": "string", "description": "Full structured spec, interface contract, unified diff, test verdict, or citation evidence" },
+                        "room_id": { "type": "string", "description": "Optional room/thread ID override" },
+                        "workspace_id": { "type": "string", "description": "Optional workspace ID override" }
+                    },
+                    "required": ["kind", "title", "summary", "content"]
                 }
             }
         }),
