@@ -57,7 +57,7 @@
 }
 
 .canvas-group.is-focused {
-  box-shadow: inset 0 1px 0 0 var(--color-border-emphasis);
+  box-shadow: none;
 }
 
 .canvas-tabbar {
@@ -67,23 +67,34 @@
   display: flex;
   align-items: center;
   gap: 4px;
-  padding: 0 8px;
+  padding: 0 10px;
 }
 
 .canvas-tab {
   height: 26px;
-  border-radius: 7px;
+  border-radius: 9999px;
   font-size: 11px;
   color: var(--color-fg-muted);
   border: 1px solid transparent;
-  transition: all 0.12s ease;
+  transition: background-color 0.14s ease, color 0.14s ease, border-color 0.14s ease;
 }
 
 .canvas-tab.is-active {
-  color: var(--workbench-accent);
-  background: color-mix(in srgb, var(--color-fg-editor) 8%, transparent);
-  border-color: color-mix(in srgb, var(--color-fg-editor) 9%, transparent);
-  border-radius: 8px;
+  color: var(--color-fg-editor);
+  background: var(--color-surface-2);
+  border-color: var(--color-border-default);
+  box-shadow: 0 1px 2px rgb(0 0 0 / 12%);
+  border-radius: 9999px;
+}
+
+:root[data-theme='light'] .canvas-tab.is-active {
+  background: var(--color-surface-1);
+  border-color: var(--color-border-default);
+  box-shadow: var(--shadow-soft);
+}
+
+.canvas-group:not(.is-focused) .canvas-tab.is-active {
+  opacity: 0.72;
 }
 
 .canvas-tab:hover:not(.is-active) {

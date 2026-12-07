@@ -18,8 +18,8 @@
   gap: 8px;
   min-height: 36px;
   padding: 4px 12px;
-  border-bottom: 1px solid var(--color-border-subtle);
-  background: var(--color-canvas-subtle);
+  border-bottom: 1px solid color-mix(in srgb, var(--color-border-subtle) 75%, transparent);
+  background: var(--color-canvas);
   font-size: 12px;
 }
 
