@@ -117,8 +117,8 @@ pub use authority::{
     CredentialMetadata, CredentialOperation, CredentialVault, CredentialVaultError,
     CredentialsPort, CredentialsVaultPort, EffectAttempt, EffectLedgerPort, EffectStatus,
     ExecutionPermit, ExecutionReceipt, Grant, Headroom, OutboxActionItem, OutboxDeliveryState,
-    OutboxEntry, OutboxPort, OutboxStatus, Permit, PermitId, PermitV1, Receipt, ReceiptStatus,
-    ReservationToken, ResourceActionCapability, RiskClass, RiskLevel, StandingGrant,
+    OutboxEntry, OutboxPort, OutboxStatus, PathSandbox, Permit, PermitId, PermitV1, Receipt,
+    ReceiptStatus, ReservationToken, ResourceActionCapability, RiskClass, RiskLevel, StandingGrant,
 };
 
 // --- Evidence & Judgment ---
@@ -161,7 +161,8 @@ pub use resources::{
     TrainingExecutionReceipt, TrainingStepTelemetry, WorkloadAdmissionPort,
     WorkloadAdmissionRequest, WorkloadAdmissionVerdict, WorkloadLease, WorkloadLeaseStatus,
     WorkspaceDiffEntry, WorkspaceDiffSummary, WorkspaceFileContent, WorkspaceFileDiff,
-    WorkspaceFileEntry, WorkspaceFileTree, WorkspaceFilesPort, WorkspaceId, WorkspaceKind,
+    WorkspaceFileEntry, WorkspaceFileSearchMatch, WorkspaceFileSearchResult, WorkspaceFileTree,
+    WorkspaceFilesPort, WorkspaceId, WorkspaceKind,
     WorkspaceLineage, WorkspaceProvider, WorkspaceRepository, WorkspaceStatus,
     WriteWorkspaceFileParams,
 };

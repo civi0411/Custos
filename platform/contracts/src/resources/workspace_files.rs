@@ -253,6 +253,21 @@ pub struct WorkspaceFileDiff {
     pub is_staged: bool,
 }
 
+/// Single line match returned by bounded workspace text search.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WorkspaceFileSearchMatch {
+    pub path: String,
+    pub line: usize,
+    pub text: String,
+}
+
+/// Bounded workspace text search result set.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WorkspaceFileSearchResult {
+    pub matches: Vec<WorkspaceFileSearchMatch>,
+    pub truncated: bool,
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

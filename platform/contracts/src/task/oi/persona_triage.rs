@@ -8,6 +8,7 @@ use crate::conversation::session::WorkbenchId;
 #[serde(rename_all = "snake_case")]
 pub enum PersonaItemBucket {
     NeedsYou,
+    Working,
     UpNext,
     Handled,
 }
@@ -20,6 +21,29 @@ pub enum PersonaItemKind {
     MemoryProposal,
     LookAroundFinding,
     TaskResult,
+    Deliverable,
+}
+
+/// Canonical Home Chat room ID for a persona (`dm:<persona_id>`).
+pub fn persona_home_room_id(persona_id: &str) -> String {
+    format!("dm:{persona_id}")
+}
+
+/// Canonical Topic Thread room ID owned by a persona (`thread:<persona_id>:<suffix>`).
+pub fn persona_thread_room_id(persona_id: &str, suffix: &str) -> String {
+    format!("thread:{persona_id}:{suffix}")
+}
+
+/// Returns the owning `persona_id` if `room_id` is a Home Chat (`dm:<id>`) or Topic Thread (`thread:<id>:<suffix>`).
+pub fn parse_persona_thread_owner(room_id: &str) -> Option<&str> {
+    if let Some(pid) = room_id.strip_prefix("dm:") {
+        return (!pid.is_empty()).then_some(pid);
+    }
+    if let Some(rest) = room_id.strip_prefix("thread:") {
+        let (pid, suffix) = rest.split_once(':')?;
+        return (!pid.is_empty() && !suffix.is_empty()).then_some(pid);
+    }
+    None
 }
 
 /// Optional pointer to an external source-of-truth table (`outbox_entries`, `memory_fact_proposals`, etc.)
@@ -80,6 +104,8 @@ pub struct PersonaRoom {
     pub member_persona_ids: Vec<String>,
     #[serde(default)]
     pub default_workbench: Option<WorkbenchId>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub workspace_id: Option<String>,
     /// Soft reference to an active streaming session; room lifetime is independent of `sessions`.
     #[serde(default)]
     pub active_session_id: Option<String>,

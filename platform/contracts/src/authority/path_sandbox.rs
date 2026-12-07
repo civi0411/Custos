@@ -15,8 +15,39 @@ pub struct PathSandbox {
 impl PathSandbox {
     pub fn new(workspace_root: impl Into<PathBuf>) -> Result<Self, DomainError> {
         let root = workspace_root.into();
+        if root.as_os_str().is_empty() {
+            return Err(DomainError::Validation(
+                "Sandbox workspace root cannot be empty".into(),
+            ));
+        }
+        if root.to_string_lossy().contains('\0') {
+            return Err(DomainError::Unauthorized(
+                "Sandbox workspace root contains null byte".into(),
+            ));
+        }
+        if !root.is_absolute() {
+            return Err(DomainError::Validation(format!(
+                "Sandbox workspace root '{}' must be an absolute path",
+                root.display()
+            )));
+        }
+        let mut normalized_root = PathBuf::new();
+        for component in root.components() {
+            match component {
+                Component::Prefix(p) => normalized_root.push(p.as_os_str()),
+                Component::RootDir => normalized_root.push(Component::RootDir.as_os_str()),
+                Component::CurDir => {}
+                Component::ParentDir => {
+                    return Err(DomainError::Unauthorized(format!(
+                        "Sandbox workspace root '{}' cannot contain parent traversal ('..')",
+                        root.display()
+                    )));
+                }
+                Component::Normal(c) => normalized_root.push(c),
+            }
+        }
         Ok(Self {
-            workspace_root: root,
+            workspace_root: normalized_root,
         })
     }
 
@@ -137,5 +168,13 @@ mod tests {
         let res = sandbox.validate_with_observations("symlink_to_etc", observed_symlink);
         assert!(res.is_err());
         assert!(matches!(res.unwrap_err(), DomainError::Unauthorized(_)));
+    }
+
+    #[test]
+    fn test_invalid_workspace_roots_rejected() {
+        assert!(PathSandbox::new("").is_err());
+        assert!(PathSandbox::new("relative/workspace").is_err());
+        assert!(PathSandbox::new("/mock/../workspace").is_err());
+        assert!(PathSandbox::new("/mock/\0workspace").is_err());
     }
 }

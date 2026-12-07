@@ -40,6 +40,16 @@ pub trait AgentRuntimePort: Send + Sync {
         self.run_native(instruction, cwd).await
     }
 
+    async fn run_native_resumable(
+        &self,
+        instruction: &str,
+        cwd: &Path,
+        _resume_session_id: Option<&str>,
+        observer: Arc<dyn RunObserver>,
+    ) -> Result<HarnessExecutionResult, DomainError> {
+        self.run_native_observed(instruction, cwd, observer).await
+    }
+
     async fn cancel_run(&self, _run_id: &str) -> Result<(), DomainError> {
         if !self.profile().supports_cancel {
             return Err(DomainError::Validation(format!(
@@ -58,6 +68,14 @@ pub trait AgentRuntimePort: Send + Sync {
             )));
         }
         Ok(())
+    }
+
+    async fn send_protocol_response(
+        &self,
+        _run_id: &str,
+        _json_rpc_line: &str,
+    ) -> Result<bool, DomainError> {
+        Ok(false)
     }
 
     async fn run_native(
@@ -124,7 +142,7 @@ pub fn verify_permit_binding(permit: &Permit, intent: &ActionIntent) -> Result<(
             permit.id, permit.action_id, intent.id
         )));
     }
-    if !permit.argument_digest.is_empty() && permit.capability != intent.name {
+    if permit.capability != intent.name {
         return Err(DomainError::Unauthorized(format!(
             "permit {} capability '{}' does not match action '{}'",
             permit.id, permit.capability, intent.name

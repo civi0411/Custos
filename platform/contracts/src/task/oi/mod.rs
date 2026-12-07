@@ -29,9 +29,10 @@ pub use persona::{
     MemoryScopeId, PersonaRoleTier, WhoCanAskPolicy,
 };
 pub use persona_triage::{
-    PendingDispatchPayload, PersonaAskOption, PersonaAskQuestion, PersonaItem,
-    PersonaItemBucket, PersonaItemKind, PersonaItemSource, PersonaRoom, PersonaRoomMessage,
-    PersonaRoomSenderKind, PersonaTicketBinding, TicketBindingStatus, TicketChannelKind,
+    parse_persona_thread_owner, persona_home_room_id, persona_thread_room_id,
+    PendingDispatchPayload, PersonaAskOption, PersonaAskQuestion, PersonaItem, PersonaItemBucket,
+    PersonaItemKind, PersonaItemSource, PersonaRoom, PersonaRoomMessage, PersonaRoomSenderKind,
+    PersonaTicketBinding, TicketBindingStatus, TicketChannelKind,
 };
 pub use placement::NodePlacement;
 pub use proposal::StrategyProposal;
