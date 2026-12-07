@@ -20,6 +20,7 @@ pub(crate) struct ModelSlot {
     pub(crate) notify: Notify,
     pub(crate) active_requests: std::sync::atomic::AtomicUsize,
     pub(crate) lease_id: StdMutex<Option<String>>,
+    pub(crate) last_used_at: StdMutex<std::time::Instant>,
 }
 
 pub(crate) enum ModelSlotState {
@@ -42,7 +43,24 @@ impl ModelSlot {
             notify: Notify::new(),
             active_requests: std::sync::atomic::AtomicUsize::new(0),
             lease_id: StdMutex::new(None),
+            last_used_at: StdMutex::new(std::time::Instant::now()),
         }
+    }
+
+    pub(crate) fn touch(&self) {
+        let mut guard = match self.last_used_at.lock() {
+            Ok(g) => g,
+            Err(p) => p.into_inner(),
+        };
+        *guard = std::time::Instant::now();
+    }
+
+    fn idle_elapsed(&self) -> std::time::Duration {
+        let guard = match self.last_used_at.lock() {
+            Ok(g) => g,
+            Err(p) => p.into_inner(),
+        };
+        guard.elapsed()
     }
 }
 
@@ -201,14 +219,23 @@ impl InferenceRuntime {
     }
 
     pub(crate) fn get_or_create_model_slot(&self, key: ModelCacheKey) -> ModelSlotHandle {
-        let mut map = self.models.lock().expect("model cache lock poisoned");
-        map.entry(key)
+        let mut map = match self.models.lock() {
+            Ok(g) => g,
+            Err(p) => p.into_inner(),
+        };
+        let slot = map
+            .entry(key)
             .or_insert_with(|| Arc::new(ModelSlot::new()))
-            .clone()
+            .clone();
+        slot.touch();
+        slot
     }
 
     pub(crate) fn other_model_slots(&self, keep_key: &ModelCacheKey) -> Vec<ModelSlotHandle> {
-        let map = self.models.lock().expect("model cache lock poisoned");
+        let map = match self.models.lock() {
+            Ok(g) => g,
+            Err(p) => p.into_inner(),
+        };
         map.iter()
             .filter(|(key, _)| *key != keep_key)
             .map(|(_, slot)| slot.clone())
@@ -221,7 +248,10 @@ impl InferenceRuntime {
         chat_template: &ChatTemplate,
     ) -> Option<ResolvedModelPaths> {
         let slots = {
-            let map = self.models.lock().expect("model cache lock poisoned");
+            let map = match self.models.lock() {
+                Ok(g) => g,
+                Err(p) => p.into_inner(),
+            };
             map.iter()
                 .filter(|(key, _)| key.model_id == model_id && &key.chat_template == chat_template)
                 .map(|(_, slot)| slot.clone())
@@ -235,6 +265,49 @@ impl InferenceRuntime {
         }
         None
     }
+
+    /// Evicts loaded in-process model slots that have zero in-flight requests and whose
+    /// `last_used_at` exceeds `max_idle`, releasing any bound hardware admission leases.
+    pub async fn evict_idle_models(&self, max_idle: std::time::Duration) -> usize {
+        let slots: Vec<ModelSlotHandle> = {
+            let map = match self.models.lock() {
+                Ok(g) => g,
+                Err(p) => p.into_inner(),
+            };
+            map.values().cloned().collect()
+        };
+
+        let mut evicted = 0usize;
+        for slot in slots {
+            if slot.active_requests.load(std::sync::atomic::Ordering::SeqCst) > 0 {
+                continue;
+            }
+            if slot.idle_elapsed() < max_idle {
+                continue;
+            }
+            let mut state = slot.state.lock().await;
+            if slot.active_requests.load(std::sync::atomic::Ordering::SeqCst) > 0
+                || slot.idle_elapsed() < max_idle
+            {
+                continue;
+            }
+            if matches!(*state, ModelSlotState::Loaded { .. }) {
+                *state = ModelSlotState::Empty;
+                evicted += 1;
+                slot.notify.notify_waiters();
+                if let Some(ref admission) = self.get_admission_coordinator() {
+                    let lease_opt = match slot.lease_id.lock() {
+                        Ok(mut g) => g.take(),
+                        Err(p) => p.into_inner().take(),
+                    };
+                    if let Some(lease_id) = lease_opt {
+                        let _ = admission.release_lease(&lease_id).await;
+                    }
+                }
+            }
+        }
+        evicted
+    }
 }
 
 pub async fn is_model_loaded(model_name: &str) -> Result<bool, ProviderError> {
@@ -246,7 +319,10 @@ pub async fn loaded_model_ids() -> Result<HashSet<String>, ProviderError> {
         return Ok(HashSet::new());
     };
     let slots = {
-        let map = runtime.models.lock().expect("model cache lock poisoned");
+        let map = match runtime.models.lock() {
+            Ok(g) => g,
+            Err(p) => p.into_inner(),
+        };
         map.iter()
             .map(|(key, slot)| (key.model_id.clone(), slot.clone()))
             .collect::<Vec<_>>()
@@ -277,7 +353,10 @@ pub async fn evict_model(model_name: &str) -> Result<bool, ProviderError> {
         return Ok(evicted);
     };
     let slots = {
-        let map = runtime.models.lock().expect("model cache lock poisoned");
+        let map = match runtime.models.lock() {
+            Ok(g) => g,
+            Err(p) => p.into_inner(),
+        };
         map.iter()
             .filter(|(key, _)| key.model_id == model_name)
             .map(|(_, slot)| slot.clone())
@@ -304,7 +383,10 @@ pub async fn evict_model(model_name: &str) -> Result<bool, ProviderError> {
 
         // Release hardware lease if registered
         if let Some(ref admission) = runtime.get_admission_coordinator() {
-            let lease_opt = slot.lease_id.lock().unwrap().take();
+            let lease_opt = match slot.lease_id.lock() {
+                Ok(mut g) => g.take(),
+                Err(p) => p.into_inner().take(),
+            };
             if let Some(lease_id) = lease_opt {
                 let _ = admission.release_lease(&lease_id).await;
             }
@@ -324,7 +406,10 @@ pub async fn list_loaded_instances(
         return Ok(instances);
     };
     let slots = {
-        let map = runtime.models.lock().expect("model cache lock poisoned");
+        let map = match runtime.models.lock() {
+            Ok(g) => g,
+            Err(p) => p.into_inner(),
+        };
         map.iter()
             .map(|(key, slot)| (key.model_id.clone(), key.backend_id, slot.clone()))
             .collect::<Vec<_>>()
@@ -365,4 +450,92 @@ pub async fn list_loaded_instances(
         }
     }
     Ok(instances)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::any::Any;
+    use std::path::PathBuf;
+    use std::time::{Duration, Instant};
+
+    struct DummyLoaded;
+    impl BackendLoadedModel for DummyLoaded {
+        fn as_any_mut(&mut self) -> &mut dyn Any {
+            self
+        }
+    }
+
+    #[tokio::test]
+    async fn evict_idle_models_drops_only_idle_loaded_slots_without_active_requests() {
+        let runtime = InferenceRuntime {
+            models: StdMutex::new(HashMap::new()),
+            cold_load_lock: Mutex::new(()),
+            mlx: Arc::new(MlxBackend::new()),
+            #[cfg(feature = "local-inference-native")]
+            llamacpp: std::sync::OnceLock::new(),
+            admission: StdMutex::new(None),
+        };
+
+        let make_resolved = || {
+            Box::new(ResolvedModelPaths {
+                model_path: PathBuf::from("/tmp/dummy.gguf"),
+                context_limit: 4096,
+                settings: crate::model::ModelSettings::default(),
+                mmproj_path: None,
+                backend_id: Some(LLAMACPP_BACKEND_ID.to_string()),
+                draft_model_path: None,
+            })
+        };
+
+        let idle_slot = runtime.get_or_create_model_slot(ModelCacheKey::new(
+            LLAMACPP_BACKEND_ID,
+            "idle-m",
+            ChatTemplate::Embedded,
+        ));
+        *idle_slot.state.lock().await = ModelSlotState::Loaded {
+            model: Box::new(DummyLoaded),
+            resolved: make_resolved(),
+            loaded_at: 1,
+            profile_revision: 0,
+            effective_gpu_layers: None,
+        };
+        *idle_slot.last_used_at.lock().unwrap() = Instant::now() - Duration::from_secs(600);
+
+        let busy_slot = runtime.get_or_create_model_slot(ModelCacheKey::new(
+            LLAMACPP_BACKEND_ID,
+            "busy-m",
+            ChatTemplate::Embedded,
+        ));
+        *busy_slot.state.lock().await = ModelSlotState::Loaded {
+            model: Box::new(DummyLoaded),
+            resolved: make_resolved(),
+            loaded_at: 1,
+            profile_revision: 0,
+            effective_gpu_layers: None,
+        };
+        *busy_slot.last_used_at.lock().unwrap() = Instant::now() - Duration::from_secs(600);
+        busy_slot
+            .active_requests
+            .store(1, std::sync::atomic::Ordering::SeqCst);
+
+        let fresh_slot = runtime.get_or_create_model_slot(ModelCacheKey::new(
+            LLAMACPP_BACKEND_ID,
+            "fresh-m",
+            ChatTemplate::Embedded,
+        ));
+        *fresh_slot.state.lock().await = ModelSlotState::Loaded {
+            model: Box::new(DummyLoaded),
+            resolved: make_resolved(),
+            loaded_at: 1,
+            profile_revision: 0,
+            effective_gpu_layers: None,
+        };
+
+        let evicted = runtime.evict_idle_models(Duration::from_secs(300)).await;
+        assert_eq!(evicted, 1);
+        assert!(matches!(*idle_slot.state.lock().await, ModelSlotState::Empty));
+        assert!(matches!(*busy_slot.state.lock().await, ModelSlotState::Loaded { .. }));
+        assert!(matches!(*fresh_slot.state.lock().await, ModelSlotState::Loaded { .. }));
+    }
 }

@@ -148,9 +148,10 @@ impl ModelProvider for NativeLocalModelAdapter {
                 ))
             })
             .collect();
+        let sys_prompt = req.system.as_deref().unwrap_or("");
         let mut inner_stream = self
             .inner
-            .stream(&config, "", &[user_msg], &rmcp_tools)
+            .stream(&config, sys_prompt, &[user_msg], &rmcp_tools)
             .await
             .map_err(|e| DomainError::Validation(format!("Native local inference failed: {e}")))?;
 
@@ -162,7 +163,14 @@ impl ModelProvider for NativeLocalModelAdapter {
             let mut total_output = 0usize;
             let mut input_tokens = 0usize;
 
-            while let Some(item_res) = inner_stream.next().await {
+            loop {
+                let item_res = tokio::select! {
+                    _ = tx.closed() => return,
+                    maybe_item = inner_stream.next() => {
+                        let Some(item) = maybe_item else { break; };
+                        item
+                    }
+                };
                 match item_res {
                     Ok((maybe_msg, maybe_usage)) => {
                         if let Some(msg) = maybe_msg {
@@ -240,6 +248,7 @@ impl ModelProvider for NativeLocalModelAdapter {
                 Some(crate::events::TokenUsage {
                     input_tokens: Some(input_tokens),
                     output_tokens: Some(total_output),
+                    ..Default::default()
                 }),
             );
             completed.model_id = Some(model_id);

@@ -87,7 +87,7 @@ async fn ollama_native_request_and_errors() {
             serde_json::from_str(request.split_once("\r\n\r\n").unwrap().1).unwrap();
         assert_eq!(payload["model"], "gpt-custom:tag");
         assert_eq!(payload["stream"], false);
-        assert_eq!(payload["options"]["num_predict"], 4096);
+        assert_eq!(payload["options"]["num_predict"], 16384);
     }
 }
 

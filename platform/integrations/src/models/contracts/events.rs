@@ -30,6 +30,10 @@ pub struct TokenUsage {
     pub input_tokens: Option<usize>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub output_tokens: Option<usize>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cached_read_tokens: Option<usize>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cache_write_tokens: Option<usize>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

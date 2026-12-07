@@ -1,29 +1,29 @@
 //! Wire format request and response types for external model providers
 
-use serde::{Deserialize, Serialize};
+use serde::Deserialize;
 
-#[derive(Debug, Serialize)]
-pub(crate) struct OpenAiChatRequestMessage {
-    pub role: String,
-    pub content: String,
+#[derive(Debug, Deserialize)]
+pub(crate) struct OpenAiFunctionCallWire {
+    #[serde(default)]
+    pub name: Option<String>,
+    #[serde(default)]
+    pub arguments: Option<String>,
 }
 
-#[derive(Debug, Serialize)]
-pub(crate) struct OpenAiChatRequest {
-    pub model: String,
-    pub messages: Vec<OpenAiChatRequestMessage>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub temperature: Option<f64>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub max_tokens: Option<usize>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub reasoning_effort: Option<String>,
+#[derive(Debug, Deserialize)]
+pub(crate) struct OpenAiToolCallWire {
+    #[serde(default)]
+    pub id: Option<String>,
+    #[serde(default)]
+    pub function: Option<OpenAiFunctionCallWire>,
 }
 
 #[derive(Debug, Deserialize)]
 pub(crate) struct OpenAiChatChoiceMessage {
     #[serde(default)]
     pub content: Option<String>,
+    #[serde(default)]
+    pub tool_calls: Vec<OpenAiToolCallWire>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -49,25 +49,18 @@ pub(crate) struct OpenAiChatResponse {
     pub usage: Option<OpenAiChatUsage>,
 }
 
-#[derive(Debug, Serialize)]
-pub(crate) struct AnthropicMessageItem {
-    pub role: String,
-    pub content: String,
-}
-
-#[derive(Debug, Serialize)]
-pub(crate) struct AnthropicMessagesRequest {
-    pub model: String,
-    pub max_tokens: usize,
-    pub messages: Vec<AnthropicMessageItem>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub temperature: Option<f64>,
-}
-
 #[derive(Debug, Deserialize)]
 pub(crate) struct AnthropicContentBlock {
+    #[serde(default, rename = "type")]
+    pub kind: Option<String>,
     #[serde(default)]
     pub text: Option<String>,
+    #[serde(default)]
+    pub id: Option<String>,
+    #[serde(default)]
+    pub name: Option<String>,
+    #[serde(default)]
+    pub input: Option<serde_json::Value>,
 }
 
 #[derive(Debug, Deserialize)]

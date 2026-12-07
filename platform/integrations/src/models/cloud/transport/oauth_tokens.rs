@@ -31,13 +31,36 @@ pub fn extract_chatgpt_account_id(token: &str) -> Option<String> {
         .map(str::to_string)
 }
 
-/// Exchanges a GitHub OAuth token for a transient Copilot session token.
+/// Exchanges a GitHub OAuth token for a transient Copilot session token (cached up to 20 minutes).
 pub async fn copilot_session_token(token: &str) -> Result<String, DomainError> {
+    use std::collections::HashMap;
+    use std::sync::{OnceLock, RwLock};
+    use std::time::{Duration, Instant};
+
+    static CACHE: OnceLock<RwLock<HashMap<String, (String, Instant)>>> = OnceLock::new();
+    let store = CACHE.get_or_init(|| RwLock::new(HashMap::new()));
+    let now = Instant::now();
+    if let Ok(guard) = store.read() {
+        if let Some((cached, expires)) = guard.get(token) {
+            if *expires > now {
+                return Ok(cached.clone());
+            }
+        }
+    }
+
     tracing::debug!(
         provider_id = "copilot",
         "Acquiring Copilot subscription token"
     );
-    copilot_session_token_at(token, "https://api.github.com/copilot_internal/v2/token").await
+    let fresh =
+        copilot_session_token_at(token, "https://api.github.com/copilot_internal/v2/token").await?;
+    if let Ok(mut guard) = store.write() {
+        guard.insert(
+            token.to_string(),
+            (fresh.clone(), now + Duration::from_secs(20 * 60)),
+        );
+    }
+    Ok(fresh)
 }
 
 pub(crate) async fn copilot_session_token_at(

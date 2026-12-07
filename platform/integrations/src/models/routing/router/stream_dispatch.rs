@@ -2,8 +2,11 @@ use crate::ProviderRequest;
 use custos_contracts::DomainError;
 
 use super::catalog::{find_by_service, strip_model_prefix};
-use super::classification::classify_provider;
-use super::classification::responses_payload;
+use super::classification::{
+    anthropic_thinking_budget, build_anthropic_messages_and_system, build_anthropic_tools,
+    build_chat_messages, classify_provider, is_openai_reasoning_family,
+    maybe_apply_cache_breakpoints, responses_payload, supports_chat_reasoning_effort,
+};
 use super::provider::RouterModelProvider;
 use crate::routing::streaming::Wire;
 
@@ -116,12 +119,16 @@ impl RouterModelProvider {
             if let Some(v) = req.max_tokens {
                 options.insert("num_predict".into(), serde_json::json!(v));
             }
+            let messages = build_chat_messages(req);
             let mut payload = serde_json::json!({
                 "model": clean_model,
-                "messages": [{"role": "user", "content": req.prompt}],
+                "messages": messages,
                 "stream": true,
                 "options": options
             });
+            if let Some(effort) = req.reasoning_effort.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+                payload["think"] = serde_json::json!(effort != "none");
+            }
             if let Some(tools) = req.tools.as_ref().filter(|t| !t.is_empty()) {
                 payload["tools"] = serde_json::json!(tools);
             }
@@ -209,32 +216,42 @@ impl RouterModelProvider {
                 model
             };
             effective_model = target.to_string();
+            let thinking_budget =
+                anthropic_thinking_budget(target, req.reasoning_effort.as_deref());
+            let base_max = req.max_tokens.unwrap_or(16_384);
+            let max_tokens = match thinking_budget {
+                Some(budget) => base_max.max(budget + 8_192),
+                None => base_max,
+            };
+            let (messages, resolved_sys) = build_anthropic_messages_and_system(req);
             let mut payload = serde_json::json!({
                 "model": target,
-                "messages": [{"role": "user", "content": req.prompt}],
-                "max_tokens": req.max_tokens.unwrap_or(4096),
+                "messages": messages,
+                "max_tokens": max_tokens,
                 "stream": true
             });
-            if let Some(temperature) = req.temperature {
+            if let Some(sys) = resolved_sys {
+                payload["system"] = serde_json::json!([{
+                    "type": "text",
+                    "text": sys,
+                    "cache_control": { "type": "ephemeral" }
+                }]);
+            }
+            if let Some(budget) = thinking_budget {
+                payload["thinking"] = serde_json::json!({
+                    "type": "enabled",
+                    "budget_tokens": budget
+                });
+            } else if let Some(temperature) = req.temperature {
                 payload["temperature"] = serde_json::json!(temperature);
             }
             if let Some(tools) = req.tools.as_ref().filter(|t| !t.is_empty()) {
-                let anthropic_tools: Vec<serde_json::Value> = tools
-                    .iter()
-                    .filter_map(|t| {
-                        let f = t.get("function").unwrap_or(t);
-                        let name = f.get("name")?.as_str()?;
-                        Some(serde_json::json!({
-                            "name": name,
-                            "description": f.get("description").and_then(|d| d.as_str()).unwrap_or(""),
-                            "input_schema": f.get("parameters").cloned().unwrap_or_else(|| serde_json::json!({"type": "object", "properties": {}})),
-                        }))
-                    })
-                    .collect();
+                let anthropic_tools = build_anthropic_tools(tools);
                 if !anthropic_tools.is_empty() {
                     payload["tools"] = serde_json::json!(anthropic_tools);
                 }
             }
+            crate::cache_semantics::apply_chat_payload_breakpoints(&mut payload);
             request = self
                 .http_client
                 .post(format!("{}/messages", base.trim_end_matches('/')))
@@ -300,8 +317,7 @@ impl RouterModelProvider {
                     let clean = strip_model_prefix(model, endpoint);
                     (base, clean.into(), token)
                 }
-                _ if custom.is_some() => {
-                    let custom_endpoint = custom.unwrap();
+                _ if let Some(custom_endpoint) = custom => {
                     let clean_model = if let Some((_, rem)) = model.split_once('/') {
                         rem
                     } else {
@@ -316,14 +332,30 @@ impl RouterModelProvider {
                 }
             };
             effective_model = m.clone();
+            let messages = build_chat_messages(req);
+            let is_o_reasoning = is_openai_reasoning_family(&m);
             let mut payload = serde_json::json!({
                 "model": m,
-                "messages": [{"role": "user", "content": req.prompt}],
-                "stream": true,
-                "stream_options": {"include_usage": true}
+                "messages": messages,
+                "stream": true
             });
-            if let Some(effort) = &req.reasoning_effort {
-                payload["reasoning_effort"] = serde_json::json!(effort);
+            if service == "openai" {
+                if let Some(cache_key) = req
+                    .prompt_cache_key
+                    .as_deref()
+                    .map(str::trim)
+                    .filter(|k| !k.is_empty())
+                {
+                    payload["prompt_cache_key"] = serde_json::json!(cache_key);
+                }
+            }
+            if !matches!(service, "local" | "lmstudio") {
+                payload["stream_options"] = serde_json::json!({"include_usage": true});
+            }
+            if let Some(effort) = req.reasoning_effort.as_deref().filter(|s| !s.is_empty() && *s != "none") {
+                if supports_chat_reasoning_effort(service, &m) {
+                    payload["reasoning_effort"] = serde_json::json!(effort);
+                }
             }
             if let Some(spec) = &req.response_format {
                 payload["response_format"] = match spec {
@@ -340,15 +372,22 @@ impl RouterModelProvider {
                     }),
                 };
             }
-            if let Some(v) = req.temperature {
-                payload["temperature"] = serde_json::json!(v);
+            if !is_o_reasoning {
+                if let Some(v) = req.temperature {
+                    payload["temperature"] = serde_json::json!(v);
+                }
             }
             if let Some(v) = req.max_tokens {
-                payload["max_tokens"] = serde_json::json!(v);
+                if is_o_reasoning {
+                    payload["max_completion_tokens"] = serde_json::json!(v);
+                } else {
+                    payload["max_tokens"] = serde_json::json!(v);
+                }
             }
             if let Some(tools) = req.tools.as_ref().filter(|t| !t.is_empty()) {
                 payload["tools"] = serde_json::json!(tools);
             }
+            maybe_apply_cache_breakpoints(service, &m, &mut payload);
             request = self
                 .http_client
                 .post(format!("{}/chat/completions", base.trim_end_matches('/')))

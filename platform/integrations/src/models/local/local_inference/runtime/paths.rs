@@ -5,27 +5,28 @@ use std::path::PathBuf;
 pub struct Paths;
 
 impl Paths {
+    fn resolve_under_base(base: PathBuf, dir_type: DirType) -> PathBuf {
+        match dir_type {
+            DirType::Config => base.join("config"),
+            DirType::Data => base.join("data"),
+            DirType::State => base.join("state"),
+            DirType::Plugins => base.join(".agents").join("plugins"),
+            DirType::Agents => base.join(".agents").join("agents"),
+            DirType::AgentsHome => base.join(".agents"),
+        }
+    }
+
     fn get_dir(dir_type: DirType) -> PathBuf {
         if let Some(base) = Self::path_root() {
-            match dir_type {
-                DirType::Config => base.join("config"),
-                DirType::Data => base.join("data"),
-                DirType::State => base.join("state"),
-                DirType::Plugins => base.join(".agents").join("plugins"),
-                DirType::Agents => base.join(".agents").join("agents"),
-                DirType::AgentsHome => base.join(".agents"),
-            }
-        } else {
+            Self::resolve_under_base(base, dir_type)
+        } else if let Ok(strategy) = choose_app_strategy(AppStrategyArgs {
             // NOTE: "Block" is kept here for backwards compatibility with existing
             // user config/data directories (e.g. ~/Library/Application Support/Block/goose/).
             // Changing this would orphan existing installations.
-            let strategy = choose_app_strategy(AppStrategyArgs {
-                top_level_domain: "Block".to_string(),
-                author: "Block".to_string(),
-                app_name: "custos-engine".to_string(),
-            })
-            .expect("goose requires a home dir");
-
+            top_level_domain: "Block".to_string(),
+            author: "Block".to_string(),
+            app_name: "custos-engine".to_string(),
+        }) {
             match dir_type {
                 DirType::Config => strategy.config_dir(),
                 DirType::Data => strategy.data_dir(),
@@ -34,6 +35,8 @@ impl Paths {
                 DirType::Agents => strategy.home_dir().join(".agents").join("agents"),
                 DirType::AgentsHome => strategy.home_dir().join(".agents"),
             }
+        } else {
+            Self::resolve_under_base(std::env::temp_dir().join("custos-engine"), dir_type)
         }
     }
 
