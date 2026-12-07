@@ -142,6 +142,31 @@ impl NativeBacktestEngine {
                 "Insufficient bar history for backtest simulation (minimum 5 bars required)".into(),
             ));
         }
+        if !config.initial_capital.is_finite()
+            || config.initial_capital <= 0.0
+            || !config.commission_rate.is_finite()
+            || config.commission_rate < 0.0
+            || !config.slippage_bps.is_finite()
+            || config.slippage_bps < 0.0
+            || !config.leverage.is_finite()
+            || config.leverage <= 0.0
+        {
+            return Err(DomainError::Validation(
+                "BacktestConfig capital/leverage must be positive finite and costs non-negative"
+                    .into(),
+            ));
+        }
+        if bars.iter().any(|b| {
+            !b.open.is_finite()
+                || !b.high.is_finite()
+                || !b.low.is_finite()
+                || !b.close.is_finite()
+                || b.close <= 0.0
+        }) {
+            return Err(DomainError::Validation(
+                "Backtest bars must contain finite OHLC values with positive close".into(),
+            ));
+        }
 
         let mut cash = config.initial_capital;
         let mut position_qty = 0.0_f64;
@@ -203,14 +228,16 @@ impl NativeBacktestEngine {
                                 OrderDirection::SellShort
                             };
 
+                            let new_qty = position_qty + delta_qty;
                             if closing_existing {
                                 let closed_qty = position_qty.abs().min(delta_qty.abs());
                                 let close_ratio = closed_qty / position_qty.abs();
                                 let allocated_open_comm = entry_comm_total * close_ratio;
+                                let close_comm = comm * (closed_qty / delta_qty.abs());
                                 let net_pnl =
                                     (exec_price - entry_price) * closed_qty * position_qty.signum()
                                         - allocated_open_comm
-                                        - comm;
+                                        - close_comm;
                                 trades_count += 1;
                                 if net_pnl > 0.0 {
                                     winning_trades += 1;
@@ -220,12 +247,19 @@ impl NativeBacktestEngine {
                                 }
                                 entry_comm_total =
                                     (entry_comm_total - allocated_open_comm).max(0.0);
-                            }
-
-                            let new_qty = position_qty + delta_qty;
-                            if position_qty.abs() < 1e-6
-                                || position_qty.signum() != new_qty.signum()
-                            {
+                                if position_qty.signum() != new_qty.signum() && new_qty.abs() > 1e-6
+                                {
+                                    entry_price = exec_price;
+                                    entry_comm_total = (comm - close_comm).max(0.0);
+                                    favorable_extreme = entry_price;
+                                    trailing_armed = false;
+                                } else if new_qty.abs() <= 1e-6 {
+                                    entry_price = 0.0;
+                                    entry_comm_total = 0.0;
+                                    favorable_extreme = 0.0;
+                                    trailing_armed = false;
+                                }
+                            } else if position_qty.abs() < 1e-6 {
                                 entry_price = if new_qty.abs() > 1e-6 {
                                     exec_price
                                 } else {
@@ -508,13 +542,14 @@ impl NativeBacktestEngine {
             })
             .collect();
 
+        let periods_per_year = 252.0_f64;
         let dsr = super::backtest::calculate_dsr(
-            annualized_sharpe,
+            annualized_sharpe / periods_per_year.sqrt(),
             trials_count.max(1),
             period_returns.len().max(2),
             0.0,
             3.0,
-            1.0,
+            1.0 / periods_per_year,
         );
         let inst = super::metrics::compute_institutional_suite(&period_returns, None, 252.0);
 

@@ -370,7 +370,14 @@ impl DomainPack for QuantPack {
                     .get("sample_length")
                     .and_then(|v| v.as_u64())
                     .unwrap_or(252) as usize;
-                let dsr = calculate_dsr(sharpe, trials, sample, 0.0, 3.0, 1.0);
+                let dsr = calculate_dsr(
+                    sharpe / 252.0_f64.sqrt(),
+                    trials,
+                    sample,
+                    0.0,
+                    3.0,
+                    1.0 / 252.0,
+                );
                 Ok(
                     json!({ "annualized_sharpe": sharpe, "deflated_sharpe_ratio": dsr, "trials_evaluated": trials }),
                 )
@@ -444,7 +451,7 @@ impl DomainPack for QuantPack {
                     .and_then(|v| v.as_str())
                     .map(str::to_string);
                 let task_id = params.get("task_id").and_then(|v| v.as_str()).map(str::to_string);
-                if task_id.as_deref().is_none_or(str::is_empty) {
+                if matches!(task_id.as_deref(), None | Some("")) {
                     return Err(DomainError::Validation("Missing or empty 'task_id' parameter".into()));
                 }
                 let positions = MarketService::list_positions(

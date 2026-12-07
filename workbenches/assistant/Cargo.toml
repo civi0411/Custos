@@ -8,6 +8,9 @@ repository.workspace = true
 rust-version.workspace = true
 description = "Custos Sovereign Assistant Workbench (Personal productivity, agenda, drafts, user confirmation oracle)"
 
+[features]
+test-support = []
+
 [dependencies]
 custos-contracts = { workspace = true }
 custos-engine = { workspace = true }

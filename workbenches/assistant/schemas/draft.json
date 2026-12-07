@@ -2,13 +2,18 @@
   "$schema": "http://json-schema.org/draft-07/schema#",
   "title": "AssistantDraft",
   "type": "object",
-  "required": ["id", "session_id", "body_markdown"],
+  "required": ["id", "title", "kind", "content", "status", "created_at", "updated_at"],
   "properties": {
     "id": { "type": "string" },
-    "session_id": { "type": "string" },
+    "task_id": { "type": ["string", "null"] },
+    "session_id": { "type": ["string", "null"] },
+    "title": { "type": "string" },
+    "kind": { "type": "string", "enum": ["email", "document", "schedule", "note"] },
+    "content": { "type": "string" },
     "recipient": { "type": ["string", "null"] },
-    "subject": { "type": ["string", "null"] },
-    "body_markdown": { "type": "string" },
-    "status": { "type": "string", "enum": ["draft", "approved", "rejected", "sent"] }
+    "status": { "type": "string", "enum": ["draft", "approved", "archived"] },
+    "payload_lock": { "type": ["string", "null"] },
+    "created_at": { "type": "string", "format": "date-time" },
+    "updated_at": { "type": "string", "format": "date-time" }
   }
 }

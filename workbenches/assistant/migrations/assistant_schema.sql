@@ -1,5 +1,15 @@
 -- Sovereign Assistant Workbench Schema
--- Tables: assistant_drafts
+-- Tables: outbox_messages, assistant_drafts
+
+CREATE TABLE IF NOT EXISTS outbox_messages (
+    id TEXT PRIMARY KEY,
+    topic TEXT NOT NULL,
+    payload TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'pending',
+    created_at TEXT NOT NULL,
+    published_at TEXT,
+    retry_count INTEGER NOT NULL DEFAULT 0
+);
 
 CREATE TABLE IF NOT EXISTS assistant_drafts (
     id TEXT PRIMARY KEY,

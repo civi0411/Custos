@@ -276,14 +276,17 @@ impl DomainPack for EngineeringPack {
                 "type": "function",
                 "function": {
                     "name": "edit_file",
-                    "description": "Apply precise content replacement or patch to a workspace file",
+                    "description": "Surgically replace `old_str` with `new_str` in an existing workspace file (preferred), or write full `content` when creating/overwriting a file.",
                     "parameters": {
                         "type": "object",
                         "properties": {
-                            "path": { "type": "string", "description": "Relative file path" },
-                            "content": { "type": "string", "description": "New or patched file content" }
+                            "path": { "type": "string", "description": "Workspace-relative file path" },
+                            "old_str": { "type": "string", "description": "Exact existing text to replace (include enough surrounding lines to be unique)" },
+                            "new_str": { "type": "string", "description": "Replacement text for old_str" },
+                            "replace_all": { "type": "boolean", "description": "Replace all occurrences of old_str when true (default false)" },
+                            "content": { "type": "string", "description": "Full file content (use only when creating a new file or replacing the entire file)" }
                         },
-                        "required": ["path", "content"]
+                        "required": ["path"]
                     }
                 }
             }),

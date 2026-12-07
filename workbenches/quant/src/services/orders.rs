@@ -284,7 +284,6 @@ impl OrderExecutionService {
             .map_err(|e| {
                 DomainError::Validation(format!("Approval state transition failed: {e}"))
             })?;
-        quant_port.update_order_ticket(&ticket).await?;
 
         let outbox_item = ticket.to_outbox_action_item(&req.task_id);
         let idempotency_key = format!(
@@ -294,19 +293,58 @@ impl OrderExecutionService {
             &digest(outbox_item.payload_digest.as_bytes())[..16]
         );
 
-        let mut settled_fill: Option<TradeFillRecord> = None;
-        let mut receipt: Option<ExecutionReceipt> = None;
-        let outbox_status = if req.execute_paper {
-            let fill = settle_paper_fill(
+        let initial_outbox_status = if req.execute_paper {
+            OutboxStatus::Dispatching
+        } else {
+            OutboxStatus::Approved
+        };
+
+        // Stage outbox entry BEFORE mutating ticket/fill/position state so outbox failures never leave partial commits.
+        if let Some(outbox) = outbox_port {
+            let outbox_entry = OutboxEntry {
+                id: outbox_item.id.clone(),
+                task_id: req.task_id.clone(),
+                action_id: outbox_item.action_type.clone(),
+                permit_id: req.permit_id.clone(),
+                argument_digest: outbox_item.payload_digest.clone(),
+                idempotency_key: Some(idempotency_key.clone()),
+                status: initial_outbox_status,
+                created_at: chrono::Utc::now(),
+                receipt: None,
+                recipient: Some(outbox_item.recipient.clone()),
+                payload_json: outbox_item.payload_json.clone(),
+                error_message: None,
+            };
+            outbox.enqueue(outbox_entry).await?;
+        }
+
+        if let Err(err) = quant_port.update_order_ticket(&ticket).await {
+            if let Some(outbox) = outbox_port {
+                let _ = outbox.mark_failed(&outbox_item.id, &err.to_string()).await;
+            }
+            return Err(err);
+        }
+
+        let settled_fill = if req.execute_paper {
+            let fill = match settle_paper_fill(
                 &mut ticket,
                 &req.task_id,
                 req.execution_price,
                 None,
                 quant_port,
             )
-            .await?;
+            .await
+            {
+                Ok(f) => f,
+                Err(err) => {
+                    if let Some(outbox) = outbox_port {
+                        let _ = outbox.mark_failed(&outbox_item.id, &err.to_string()).await;
+                    }
+                    return Err(err);
+                }
+            };
             let fill_val = serde_json::to_value(&fill).unwrap_or_default();
-            receipt = Some(ExecutionReceipt {
+            let receipt = ExecutionReceipt {
                 receipt_id: new_id("rcpt"),
                 permit_id: req.permit_id.clone(),
                 action_id: outbox_item.action_type.clone(),
@@ -317,31 +355,14 @@ impl OrderExecutionService {
                 duration_ms: Some(1),
                 executed_at: chrono::Utc::now(),
                 assurance: Assurance::CustosMediated,
-            });
-            settled_fill = Some(fill);
-            OutboxStatus::Receipted
-        } else {
-            OutboxStatus::Approved
-        };
-
-        if let Some(outbox) = outbox_port {
-            let outbox_entry = OutboxEntry {
-                id: outbox_item.id.clone(),
-                task_id: req.task_id.clone(),
-                action_id: outbox_item.action_type.clone(),
-                permit_id: req.permit_id.clone(),
-                argument_digest: outbox_item.payload_digest.clone(),
-                idempotency_key: Some(idempotency_key.clone()),
-                status: outbox_status,
-                created_at: chrono::Utc::now(),
-                receipt: receipt.clone(),
-                recipient: Some(outbox_item.recipient.clone()),
-                payload_json: outbox_item.payload_json.clone(),
-                error_message: None,
             };
-            // Never swallow outbox persistence failures on financial orders!
-            outbox.enqueue(outbox_entry).await?;
-        }
+            if let Some(outbox) = outbox_port {
+                outbox.mark_receipted(&outbox_item.id, receipt).await?;
+            }
+            Some(fill)
+        } else {
+            None
+        };
 
         let status_label = if settled_fill.is_some() {
             "filled"
@@ -421,47 +442,72 @@ impl OrderExecutionService {
         let mut ticket =
             OrderTicket::new(&req.strategy_id, &req.symbol, close_dir, req.quantity, 0.0)?
                 .with_limit_price(req.mark_price);
-        quant_port.save_order_ticket(&ticket, &req.task_id).await?;
 
         let mut fill = None;
         if let Some(permit_id) = req.permit_id.filter(|p| !p.trim().is_empty()) {
             ticket.approve_with_permit(permit_id.clone())?;
-            quant_port.update_order_ticket(&ticket).await?;
             let outbox_item = ticket.to_outbox_action_item(&req.task_id);
             let idem = format!("quant:close:{}:{}", req.task_id, ticket.id);
-            let status = if req.execute_paper {
-                fill = Some(
-                    settle_paper_fill(
-                        &mut ticket,
-                        &req.task_id,
-                        Some(req.mark_price),
-                        Some(CloseReason::ManualClose),
-                        quant_port,
-                    )
-                    .await?,
-                );
-                OutboxStatus::Receipted
+            let initial_status = if req.execute_paper {
+                OutboxStatus::Dispatching
             } else {
                 OutboxStatus::Approved
             };
             if let Some(outbox) = outbox_port {
                 outbox
                     .enqueue(OutboxEntry {
-                        id: outbox_item.id,
-                        task_id: req.task_id,
+                        id: outbox_item.id.clone(),
+                        task_id: req.task_id.clone(),
                         action_id: "quant_position_close".into(),
-                        permit_id,
-                        argument_digest: outbox_item.payload_digest,
+                        permit_id: permit_id.clone(),
+                        argument_digest: outbox_item.payload_digest.clone(),
                         idempotency_key: Some(idem),
-                        status,
+                        status: initial_status,
                         created_at: chrono::Utc::now(),
                         receipt: None,
-                        recipient: Some(outbox_item.recipient),
-                        payload_json: outbox_item.payload_json,
+                        recipient: Some(outbox_item.recipient.clone()),
+                        payload_json: outbox_item.payload_json.clone(),
                         error_message: None,
                     })
                     .await?;
             }
+            quant_port.save_order_ticket(&ticket, &req.task_id).await?;
+            if req.execute_paper {
+                let settled = settle_paper_fill(
+                    &mut ticket,
+                    &req.task_id,
+                    Some(req.mark_price),
+                    Some(CloseReason::ManualClose),
+                    quant_port,
+                )
+                .await?;
+                let fill_val = serde_json::to_value(&settled).unwrap_or_default();
+                if let Some(outbox) = outbox_port {
+                    outbox
+                        .mark_receipted(
+                            &outbox_item.id,
+                            ExecutionReceipt {
+                                receipt_id: new_id("rcpt"),
+                                permit_id,
+                                action_id: "quant_position_close".into(),
+                                status: ReceiptStatus::Success,
+                                output_digest: format!(
+                                    "sha256:{}",
+                                    digest(fill_val.to_string().as_bytes())
+                                ),
+                                output_data: Some(fill_val),
+                                error_message: None,
+                                duration_ms: Some(1),
+                                executed_at: chrono::Utc::now(),
+                                assurance: Assurance::CustosMediated,
+                            },
+                        )
+                        .await?;
+                }
+                fill = Some(settled);
+            }
+        } else {
+            quant_port.save_order_ticket(&ticket, &req.task_id).await?;
         }
 
         Ok(serde_json::json!({

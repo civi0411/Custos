@@ -73,7 +73,16 @@ impl BacktestTearsheet {
                 "BacktestTearsheet strategy_id cannot be empty".into(),
             ));
         }
-        if max_drawdown < 0.0 || max_drawdown > 1.0 {
+        if !annualized_sharpe.is_finite()
+            || !max_drawdown.is_finite()
+            || !total_return.is_finite()
+        {
+            return Err(DomainError::Validation(
+                "BacktestTearsheet metrics (sharpe, max_drawdown, total_return) must be finite"
+                    .into(),
+            ));
+        }
+        if !(0.0..=1.0).contains(&max_drawdown) {
             return Err(DomainError::Validation(
                 "max_drawdown must be between 0.0 and 1.0".into(),
             ));
@@ -164,9 +173,11 @@ impl BacktestTearsheet {
     }
 
     pub fn is_passing_hurdle(&self, min_sharpe: f64, max_dd_limit: f64) -> bool {
-        self.annualized_sharpe >= min_sharpe
+        self.annualized_sharpe.is_finite()
+            && self.max_drawdown.is_finite()
+            && self.deflated_sharpe.is_finite()
+            && self.annualized_sharpe >= min_sharpe
             && self.max_drawdown <= max_dd_limit
-            && !self.deflated_sharpe.is_nan()
             && self.deflated_sharpe >= 0.0
     }
 }
@@ -245,6 +256,7 @@ pub fn probit(p: f64) -> f64 {
 }
 
 /// Deflated Sharpe Ratio calculation (Bailey & López de Prado, 2016).
+/// Expects non-annualized (per-period) `sharpe` and per-period `variance_of_trials`.
 /// Computes probability in [0, 1] that observed Sharpe ratio is not a false positive
 /// resulting from data snooping / multiple testing across N trials.
 #[allow(clippy::excessive_precision)]
@@ -256,16 +268,22 @@ pub fn calculate_dsr(
     kurtosis: f64,
     variance_of_trials: f64,
 ) -> f64 {
-    if sample_length <= 1 || trials_count == 0 {
+    if sample_length <= 1 || trials_count == 0 || !sharpe.is_finite() {
         return 0.0;
     }
     let n = trials_count as f64;
     let t = sample_length as f64;
     let euler = 0.57721566490153286;
-    let var = if variance_of_trials > 1e-9 {
+    let var = if variance_of_trials.is_finite() && variance_of_trials > 1e-9 {
         variance_of_trials
     } else {
-        1.0
+        1.0 / 252.0
+    };
+    let skew = if skewness.is_finite() { skewness } else { 0.0 };
+    let kurt = if kurtosis.is_finite() && kurtosis >= 1.0 {
+        kurtosis
+    } else {
+        3.0
     };
 
     let exp_max_sr = if n <= 1.0 {
@@ -276,8 +294,7 @@ pub fn calculate_dsr(
         var.sqrt() * ((1.0 - euler) * probit(p1) + euler * probit(p2))
     };
 
-    let kurt = if kurtosis >= 1.0 { kurtosis } else { 3.0 };
-    let denom_sq = 1.0 - skewness * sharpe + ((kurt - 1.0) / 4.0) * sharpe.powi(2);
+    let denom_sq = 1.0 - skew * sharpe + ((kurt - 1.0) / 4.0) * sharpe.powi(2);
     let denom = (denom_sq.max(1e-6) / (t - 1.0)).sqrt();
 
     let z = (sharpe - exp_max_sr) / denom;

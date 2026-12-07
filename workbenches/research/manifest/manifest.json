@@ -9,12 +9,13 @@
   "contributions": {
     "icon": "FlaskConical",
     "color": "#a78bfa",
-    "shortcut": "⌥2",
+    "shortcut": "⌥3",
     "supported_tab_types": [
       "literature",
       "findings",
       "claims",
       "lab",
+      "notebook",
       "runs",
       "experiments",
       "training",

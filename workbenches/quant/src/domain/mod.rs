@@ -75,20 +75,41 @@ mod tests {
 
     #[test]
     fn test_deflated_sharpe_ratio_math_and_extreme_value_theory() {
-        // Single trial, Sharpe 1.5, T=252 days -> DSR should be very high (> 0.99)
-        let dsr_single = calculate_dsr(1.5, 1, 252, 0.0, 3.0, 1.0);
+        let ppy = 252.0_f64;
+        let sr_high = 3.0 / ppy.sqrt();
+        let var_per_period = 1.0 / ppy;
+
+        // Single trial, annualized Sharpe 3.0, T=252 days -> DSR > 0.99
+        let dsr_single = calculate_dsr(sr_high, 1, 252, 0.0, 3.0, var_per_period);
         assert!(
             dsr_single > 0.99,
             "Expected high DSR for single trial, got {dsr_single}"
         );
 
-        // 100 trials with same Sharpe 1.5, T=252 -> DSR drops due to multiple testing
-        let dsr_multi = calculate_dsr(1.5, 100, 252, 0.0, 3.0, 1.0);
-        assert!(dsr_multi < dsr_single, "DSR must penalize multiple testing (DSR_multi: {dsr_multi} vs DSR_single: {dsr_single})");
+        // Regression: trials=1, T=252, annualized_sharpe=0.5 gives modest DSR (~0.69), NOT 1.0000
+        let dsr_modest = calculate_dsr(0.5 / ppy.sqrt(), 1, 252, 0.0, 3.0, var_per_period);
+        assert!(
+            (0.65..0.73).contains(&dsr_modest),
+            "Expected ~0.69 DSR for annualized Sharpe 0.5, got {dsr_modest}"
+        );
+
+        // Regression: trials=2, T=252, annualized_sharpe=3.0 passes DSR > 0.5 with consistent per-period variance
+        let dsr_two_trials = calculate_dsr(sr_high, 2, 252, 0.0, 3.0, var_per_period);
+        assert!(
+            dsr_two_trials > 0.5,
+            "Expected DSR > 0.5 for 2 trials at annualized Sharpe 3.0, got {dsr_two_trials}"
+        );
+
+        // 100 trials with annualized Sharpe 2.0, T=252 -> DSR drops due to multiple testing
+        let sr_mid = 2.0 / ppy.sqrt();
+        let dsr_mid_single = calculate_dsr(sr_mid, 1, 252, 0.0, 3.0, var_per_period);
+        let dsr_multi = calculate_dsr(sr_mid, 100, 252, 0.0, 3.0, var_per_period);
+        assert!(dsr_multi < dsr_mid_single, "DSR must penalize multiple testing (DSR_multi: {dsr_multi} vs DSR_single: {dsr_mid_single})");
 
         // Negative Sharpe -> DSR near zero
-        let dsr_neg = calculate_dsr(-0.5, 10, 252, 0.0, 3.0, 1.0);
-        assert!(dsr_neg < 0.01, "Negative Sharpe must produce near-zero DSR");
+        let dsr_neg = calculate_dsr(-0.5 / ppy.sqrt(), 10, 252, 0.0, 3.0, var_per_period);
+        assert!(dsr_neg < 0.35, "Negative Sharpe must produce low DSR");
+        assert_eq!(calculate_dsr(f64::NAN, 1, 252, 0.0, 3.0, var_per_period), 0.0);
     }
 
     #[test]
@@ -156,6 +177,7 @@ mod tests {
 
         // Validation failures
         assert!(BacktestTearsheet::new("", 1.0, 0.1, 0.2).is_err());
+        assert!(BacktestTearsheet::new("strat", f64::NAN, 0.1, 0.2).is_err());
         assert!(BacktestTearsheet::new("strat", 1.0, -0.1, 0.2).is_err());
         assert!(BacktestTearsheet::new("strat", 1.0, 1.5, 0.2).is_err());
     }

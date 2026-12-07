@@ -25,11 +25,17 @@ impl PackVerifier for DeflatedSharpeVerifier {
             .and_then(|v| v.as_f64())
             .unwrap_or(0.0);
 
+        if !sharpe.is_finite() {
+            return VerificationResult::Fail {
+                reason: "DSR verification failed: non-finite Sharpe ratio".into(),
+            };
+        }
+
         let periods_per_year = ctx
             .metadata
             .get("periods_per_year")
             .and_then(|v| v.as_f64())
-            .filter(|v| *v > 0.0)
+            .filter(|v| v.is_finite() && *v > 0.0)
             .unwrap_or(252.0);
         let per_period_sharpe = sharpe / periods_per_year.sqrt();
         let trials = ctx
@@ -52,18 +58,20 @@ impl PackVerifier for DeflatedSharpeVerifier {
             .get("kurtosis")
             .and_then(|v| v.as_f64())
             .unwrap_or(3.0);
-        let variance = ctx
+        let annualized_variance = ctx
             .metadata
             .get("variance_of_trials")
             .and_then(|v| v.as_f64())
+            .filter(|v| v.is_finite() && *v > 0.0)
             .unwrap_or(1.0);
+        let per_period_variance = annualized_variance / periods_per_year;
         let dsr = calculate_dsr(
             per_period_sharpe,
             trials,
             sample_len,
             skewness,
             kurtosis,
-            variance,
+            per_period_variance,
         );
 
         // DSR threshold: must be > 0.5 (better than random luck after multiple testing)

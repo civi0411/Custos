@@ -18,8 +18,12 @@ pub struct PboResult {
     pub status: String,
 }
 
-/// Helper to generate up to `limit` combinations of indices k out of n without OOM.
+/// Helper to generate up to `limit` symmetric `(combo, complement)` pairs of indices out of `n`
+/// without OOM, preserving CSCV train/test balance across all sub-periods even when capped.
 fn generate_combinations_bounded(n: usize, k: usize, limit: usize) -> Vec<Vec<usize>> {
+    if k == 0 || k >= n {
+        return Vec::new();
+    }
     let cap = if limit == 0 { 2_000 } else { limit.min(10_000) };
     let mut result = Vec::with_capacity(cap.min(256));
     let mut current = Vec::with_capacity(k);
@@ -37,6 +41,11 @@ fn generate_combinations_bounded(n: usize, k: usize, limit: usize) -> Vec<Vec<us
         }
         if current.len() == k {
             result.push(current.clone());
+            if result.len() < limit {
+                let complement: Vec<usize> =
+                    (0..n).filter(|idx| !current.contains(idx)).collect();
+                result.push(complement);
+            }
             return;
         }
         for i in start..n {
@@ -49,7 +58,9 @@ fn generate_combinations_bounded(n: usize, k: usize, limit: usize) -> Vec<Vec<us
         }
     }
 
-    backtrack(0, n, k, cap, &mut current, &mut result);
+    // Fix element 0 in `current` so `(current, complement)` partitions combinations without duplicates.
+    current.push(0);
+    backtrack(1, n, k, cap, &mut current, &mut result);
     result
 }
 
@@ -120,21 +131,23 @@ pub fn calculate_pbo_cscv(
             test_scores[cand_idx] = test_sum / test_len;
         }
 
-        // Find the in-sample (train) winning candidate
+        // Find the in-sample (train) winning candidate (non-finite scores never win)
+        let clean = |s: f64| if s.is_finite() { s } else { f64::NEG_INFINITY };
         let mut is_winner = 0;
-        let mut best_train_score = train_scores[0];
+        let mut best_train_score = clean(train_scores[0]);
         for (i, &score) in train_scores.iter().enumerate().skip(1) {
-            if score > best_train_score {
-                best_train_score = score;
+            let s = clean(score);
+            if s > best_train_score {
+                best_train_score = s;
                 is_winner = i;
             }
         }
 
         // Calculate rank of the IS winner in out-of-sample (test) scores
-        let winner_test_score = test_scores[is_winner];
+        let winner_test_score = clean(test_scores[is_winner]);
         let mut rank = 1;
         for (i, &score) in test_scores.iter().enumerate() {
-            if i != is_winner && score < winner_test_score {
+            if i != is_winner && clean(score) < winner_test_score {
                 rank += 1;
             }
         }
@@ -212,5 +225,22 @@ mod tests {
         assert!(result.available);
         assert_eq!(result.samples, 20); // 6 choose 3 = 20
         assert!(result.probability >= 0.0 && result.probability <= 1.0);
+    }
+
+    #[test]
+    fn test_pbo_cscv_nan_guard_and_bounded_symmetry() {
+        let combos = generate_combinations_bounded(8, 4, 10);
+        assert_eq!(combos.len(), 10);
+        let zero_in_train = combos.iter().filter(|c| c.contains(&0)).count();
+        assert_eq!(zero_in_train, 5, "sub-period 0 must appear in train and test equally");
+
+        let nan_matrix = vec![
+            vec![f64::NAN, f64::NAN, f64::NAN, f64::NAN],
+            vec![1.0, 1.2, 1.1, 1.3],
+            vec![0.2, 0.3, 0.1, 0.2],
+        ];
+        let res = calculate_pbo_cscv(&nan_matrix, 100).unwrap();
+        assert!(res.available);
+        assert!(!res.is_overfitted, "NaN candidate must not beat valid winner");
     }
 }
