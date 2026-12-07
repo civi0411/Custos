@@ -1,18 +1,22 @@
-name: Desktop UI CI
+name: Desktop & Mobile UI CI
 
 on:
   push:
     branches: [ main, dev ]
     paths:
       - 'apps/desktop/ui/**'
+      - 'apps/mobile/**'
       - 'tests/desktop/**'
+      - 'tests/mobile/**'
       - 'xtask/scripts/**'
       - '.github/workflows/ui.yml'
   pull_request:
     branches: [ main, dev ]
     paths:
       - 'apps/desktop/ui/**'
+      - 'apps/mobile/**'
       - 'tests/desktop/**'
+      - 'tests/mobile/**'
       - 'xtask/scripts/**'
       - '.github/workflows/ui.yml'
 
@@ -30,7 +34,7 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: '20.x'
+          node-version: '22.x'
           cache: 'npm'
           cache-dependency-path: apps/desktop/ui/package-lock.json
 
@@ -46,3 +50,35 @@ jobs:
 
       - name: Build Desktop Bundle
         run: npm run build
+
+  mobile-ui-check:
+    name: Typecheck, Lint, Test & Smoke (Mobile 2.0 UI)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22.x'
+          cache: 'npm'
+          cache-dependency-path: apps/mobile/ui/package-lock.json
+
+      - name: Install dependencies
+        run: npm --prefix apps/mobile/ui ci
+
+      - name: Typecheck TypeScript
+        run: npm --prefix apps/mobile/ui run typecheck
+
+      - name: Lint Mobile UI
+        run: npm --prefix apps/mobile/ui run lint
+
+      - name: Run Mobile Unit Tests
+        run: npm --prefix apps/mobile/ui run test
+
+      - name: Build Mobile Bundle
+        run: npm --prefix apps/mobile/ui run build
+
+      - name: Mobile Smoke Invariants
+        run: node --test tests/mobile/mobile-smoke.mjs
