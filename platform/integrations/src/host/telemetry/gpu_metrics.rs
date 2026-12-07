@@ -3,7 +3,9 @@
 use super::host_metrics::{GpuDeviceMetric, GpuMemoryKind, GpuTelemetry, TelemetryStatus};
 use std::collections::{HashMap, HashSet};
 use std::process::Command;
-use std::sync::{Mutex, OnceLock};
+use std::sync::Mutex;
+#[cfg(target_os = "macos")]
+use std::sync::OnceLock;
 use std::time::{Duration, Instant};
 
 const GPU_CACHE_TTL: Duration = Duration::from_secs(60);
@@ -46,7 +48,9 @@ pub fn collect_gpu_telemetry_with_options(
 
 fn collect_gpu_telemetry_uncached(
     own_pids: &HashSet<u32>,
-    system_total_memory_mb: Option<u64>,
+    #[cfg_attr(not(target_os = "macos"), allow(unused_variables))] system_total_memory_mb: Option<
+        u64,
+    >,
 ) -> GpuTelemetry {
     #[cfg(target_os = "macos")]
     if let Some(telemetry) = collect_apple_gpu_telemetry(system_total_memory_mb) {

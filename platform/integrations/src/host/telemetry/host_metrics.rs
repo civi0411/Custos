@@ -120,7 +120,7 @@ fn detect_system_total_memory_mb() -> Option<u64> {
             if let Ok(meminfo) = std::fs::read_to_string("/proc/meminfo") {
                 for line in meminfo.lines() {
                     if let Some(rest) = line.strip_prefix("MemTotal:") {
-                        let kb_str = rest.trim().split_whitespace().next().unwrap_or("");
+                        let kb_str = rest.split_whitespace().next().unwrap_or("");
                         if let Ok(kb) = kb_str.parse::<u64>() {
                             return Some(kb / 1024);
                         }
