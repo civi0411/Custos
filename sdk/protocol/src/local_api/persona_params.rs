@@ -19,6 +19,17 @@ pub struct AskPersonaParams {
     pub workbench: Option<WorkbenchId>,
     #[serde(default)]
     pub workspace_id: Option<String>,
+    /// Target conversation thread (`dm:<id>`, `thread:<id>:<slug>`, or `"new"` to open a fresh topic thread).
+    #[serde(default)]
+    pub thread_id: Option<String>,
+    #[serde(default)]
+    pub thread_title: Option<String>,
+    #[serde(default)]
+    pub model: Option<String>,
+    #[serde(default)]
+    pub provider_account_id: Option<String>,
+    #[serde(default)]
+    pub reasoning_effort: Option<String>,
     #[serde(default)]
     pub requested_risk: Option<RiskLevel>,
     #[serde(default)]
@@ -52,6 +63,8 @@ pub struct CreatePersonaRoomParams {
     #[serde(default)]
     pub default_workbench: Option<WorkbenchId>,
     #[serde(default)]
+    pub workspace_id: Option<String>,
+    #[serde(default)]
     pub allow_bot_handoff: Option<bool>,
     #[serde(default)]
     pub max_handoff_depth: Option<u8>,
@@ -66,6 +79,8 @@ pub struct UpdatePersonaRoomParams {
     pub member_persona_ids: Option<Vec<String>>,
     #[serde(default)]
     pub default_workbench: Option<WorkbenchId>,
+    #[serde(default)]
+    pub workspace_id: Option<String>,
     #[serde(default)]
     pub allow_bot_handoff: Option<bool>,
     #[serde(default)]
@@ -82,6 +97,19 @@ pub struct PostPersonaRoomMessageParams {
     pub sender_kind: Option<PersonaRoomSenderKind>,
     #[serde(default)]
     pub root_request_id: Option<String>,
+    #[serde(default)]
+    pub workspace_id: Option<String>,
+    #[serde(default)]
+    pub model: Option<String>,
+    #[serde(default)]
+    pub provider_account_id: Option<String>,
+    #[serde(default)]
+    pub reasoning_effort: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ClearPersonaRoomParams {
+    pub room_id: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -89,5 +117,11 @@ pub struct ListPersonaRoomHistoryParams {
     pub room_id: String,
     #[serde(default)]
     pub limit: Option<usize>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ListPersonaThreadsParams {
+    #[serde(default)]
+    pub persona_id: Option<String>,
 }
 
