@@ -136,8 +136,8 @@ export function NotificationInbox({ onOpen }: { onOpen: () => void }) {
       const ok = SUCCESS_RUN_STATUSES.has(run.status);
       return {
         id: notificationIdentity(run),
-        title: ok ? 'Run completed' : 'Run ended without success',
-        summary: `Run ${run.run_id.slice(0, 8)}`,
+        title: ok ? 'Task run completed' : 'Task run needs attention',
+        summary: run.workbench_id ? `${run.workbench_id} workspace` : 'Background run',
         source: run.agent || run.workbench_id || 'Agent',
         timestamp: run.ended_at_ms || run.started_at_ms,
         succeeded: ok,
@@ -171,9 +171,12 @@ export function NotificationInbox({ onOpen }: { onOpen: () => void }) {
         size="sm"
         onClick={(event) => {
           event.stopPropagation();
-          onOpen();
-          setIsOpen((open) => !open);
-          void refresh();
+          const willOpen = !isOpen;
+          if (willOpen) {
+            onOpen();
+            void refresh();
+          }
+          setIsOpen(willOpen);
         }}
       />
       {unreadCount > 0 && (
@@ -183,11 +186,8 @@ export function NotificationInbox({ onOpen }: { onOpen: () => void }) {
       )}
       {isOpen && (
         <section role="dialog" aria-label="Notifications" className="absolute right-0 top-[calc(100%+10px)] z-[100] flex max-h-[min(70vh,520px)] w-[min(380px,calc(100vw-24px))] flex-col overflow-hidden rounded-xl border border-border-subtle bg-surface-1 shadow-2xl">
-          <div className="flex items-start justify-between gap-3 border-b border-border-subtle px-4 py-3">
-            <div>
-              <h2 className="text-sm font-semibold text-fg-editor">Notifications</h2>
-              <p className="mt-0.5 text-[11px] text-fg-muted">Task outcomes and items needing attention</p>
-            </div>
+          <div className="flex items-center justify-between gap-3 border-b border-border-subtle px-4 py-3">
+            <h2 className="text-sm font-semibold text-fg-editor">Notifications</h2>
             <button type="button" disabled={unreadCount === 0} onClick={() => markRead(notifications.map((item) => item.id))} className="inline-flex shrink-0 items-center gap-1 rounded-md px-2 py-1 text-[10px] text-fg-muted hover:bg-surface-2 hover:text-fg-editor disabled:cursor-default disabled:opacity-40">
               <CheckCheck size={12} /> Mark all read
             </button>
@@ -204,7 +204,6 @@ export function NotificationInbox({ onOpen }: { onOpen: () => void }) {
               <div className="px-4 py-8 text-center">
                 <CircleCheck className="mx-auto size-5 text-task-done" />
                 <p className="mt-2 text-xs font-medium">{filter === 'unread' ? 'You are all caught up' : 'No notifications yet'}</p>
-                <p className="mt-1 text-[10px] text-fg-muted">Custos will let you know when meaningful work finishes.</p>
               </div>
             ) : shownNotifications.map((item) => {
               const isUnread = !notificationReadState.readIds.includes(item.id);
@@ -224,16 +223,16 @@ export function NotificationInbox({ onOpen }: { onOpen: () => void }) {
                       <span className="truncate text-xs font-medium">{item.title}</span>
                       {isUnread && <span className="size-1.5 shrink-0 rounded-full bg-workbench-accent" aria-label="Unread" />}
                     </span>
-                    <span className="mt-1 block truncate text-[10px] text-fg-muted">{item.source} · {item.summary || (item.runId ? `Run ${item.runId.slice(0, 8)}` : 'Task')}</span>
+                    <span className="mt-1 block truncate text-[10px] text-fg-muted">{item.source} · {item.summary || 'Completed'}</span>
                     <span className="mt-1 flex items-center gap-1 text-[10px] text-fg-subtle"><Clock3 size={10} />{relativeNotificationTime(item.timestamp)}</span>
                   </span>
-                  <span className="mt-1 text-[10px] text-fg-subtle group-hover:text-fg-editor">Inspect</span>
+                  <span className="mt-1 text-[10px] text-fg-subtle group-hover:text-fg-editor">View</span>
                 </button>
               );
             })}
           </div>
-          <button type="button" onClick={() => { setIsOpen(false); navigate('/dashboard?scope=all&bucket=history'); }} className="flex h-9 shrink-0 items-center justify-center gap-1.5 border-t border-border-subtle bg-surface-0 text-[11px] font-medium text-fg-muted hover:bg-surface-2 hover:text-fg-editor">
-            Open Supervision <ChevronRight size={13} />
+          <button type="button" onClick={() => { setIsOpen(false); navigate('/dashboard?scope=all&bucket=history'); }} className="flex h-9 shrink-0 items-center justify-center gap-1.5 border-t border-border-subtle bg-surface-0 text-[11px] font-medium text-fg-muted hover:bg-surface-2 hover:text-fg-editor cursor-pointer">
+            Open Activity <ChevronRight size={13} />
           </button>
         </section>
       )}

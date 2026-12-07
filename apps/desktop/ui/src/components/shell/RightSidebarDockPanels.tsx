@@ -1,9 +1,24 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { CodingDockPanel } from './right-sidebar/CodingDockPanel';
-import { ResearchDockPanel } from './right-sidebar/ResearchDockPanel';
-import { OperationalDockPanels } from './right-sidebar/OperationalDockPanels';
-import { BotScopeMemoryPanel } from './right-sidebar/BotScopeMemoryPanel';
 import { DockHeaderBar } from './right-sidebar/DockPrimitives';
+
+const CodingDockPanel = React.lazy(() =>
+  import('./right-sidebar/CodingDockPanel').then((m) => ({ default: m.CodingDockPanel })),
+);
+const ResearchDockPanel = React.lazy(() =>
+  import('./right-sidebar/ResearchDockPanel').then((m) => ({ default: m.ResearchDockPanel })),
+);
+const OperationalDockPanels = React.lazy(() =>
+  import('./right-sidebar/OperationalDockPanels').then((m) => ({ default: m.OperationalDockPanels })),
+);
+const BotScopeMemoryPanel = React.lazy(() =>
+  import('./right-sidebar/BotScopeMemoryPanel').then((m) => ({ default: m.BotScopeMemoryPanel })),
+);
+
+const dockLazyFallback = (
+  <div role="status" className="px-3 py-3 text-[11px] text-fg-muted">
+    Loading inspector…
+  </div>
+);
 import { daemonClient } from '@/api/daemon_client';
 import { useGovernance } from '@/context/GovernanceContext';
 import type { RightSidebarTab } from '@/architecture/workbenchRegistry';
@@ -36,9 +51,11 @@ interface DockProps {
   activeWorkspace?: ExecutionWorkspace | null;
   activeSession?: Session;
   activeTask?: Task | null;
+  tasks?: Task[];
   workspaces?: ExecutionWorkspace[];
   onSelectWorkspace?: (workspaceId: string) => void;
   onOpenTab?: DockOpenTabFn;
+  onBadgeCountsChange?: (counts: { changes: number; liveRisk: number }) => void;
 }
 
 export const RightSidebarDockPanels: React.FC<DockProps> = ({
@@ -46,11 +63,16 @@ export const RightSidebarDockPanels: React.FC<DockProps> = ({
   inspectedTab,
   activeWorkspace,
   activeSession,
-  activeTask,
+  activeTask: rawActiveTask,
+  tasks = [],
   workspaces = [],
   onSelectWorkspace,
   onOpenTab,
+  onBadgeCountsChange,
 }) => {
+  const activeTask = rawActiveTask || (tabId === 'live_risk'
+    ? tasks.find((t) => String(t.contract?.pack_id || t.metadata?.pack_id || '').toLowerCase().includes('quant')) || null
+    : null);
   const gov = useGovernance();
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -98,6 +120,7 @@ export const RightSidebarDockPanels: React.FC<DockProps> = ({
   const [positions, setPositions] = useState<Array<{ symbol: string; direction: string; quantity: number; unrealized_pnl?: number }>>([]);
   const [orders, setOrders] = useState<Array<{ id: string; symbol: string; direction: string; quantity: number; status: string; permit_id?: string }>>([]);
   const refreshSequence = useRef(0);
+  const lastRefreshAtRef = useRef(0);
   const scopeKey = [tabId, activeWorkspace?.id ?? '', activeWorkspace?.active_branch ?? '', activeTask?.id ?? '', activeSession?.id ?? '', relativeDir, inspectedTab?.url ?? ''].join('\u0000');
   const currentScopeKey = useRef(scopeKey);
   currentScopeKey.current = scopeKey;
@@ -114,6 +137,7 @@ export const RightSidebarDockPanels: React.FC<DockProps> = ({
     const requestScopeKey = scopeKey;
     if (currentScopeKey.current !== requestScopeKey) return;
     const requestId = ++refreshSequence.current;
+    lastRefreshAtRef.current = Date.now();
     const isCurrentRequest = () => requestId === refreshSequence.current && currentScopeKey.current === requestScopeKey;
     setLoading(true);
     setError(null);
@@ -182,11 +206,22 @@ export const RightSidebarDockPanels: React.FC<DockProps> = ({
   }, [tabId, activeTask?.id, gov.outboxActions, gov.pendingHooks, gov.memoryProposals, gov.botEscalations]);
 
   useEffect(() => {
+    onBadgeCountsChange?.({
+      changes: diffFiles.length,
+      liveRisk: orders.length + positions.length,
+    });
+  }, [diffFiles.length, orders.length, positions.length, onBadgeCountsChange]);
+
+  useEffect(() => {
     setCommitMsg('');
   }, [activeWorkspace?.id]);
 
   useEffect(() => {
     const onMutated = () => { void refresh(); };
+    const onFocus = () => {
+      if (document.hidden || Date.now() - lastRefreshAtRef.current < 5_000) return;
+      void refresh();
+    };
     const unsubGlobal = daemonClient.subscribeGlobalEvents((ev) => {
       if (
         (tabId === 'bot_activity' && ev.type === 'persona_item_updated') ||
@@ -201,11 +236,11 @@ export const RightSidebarDockPanels: React.FC<DockProps> = ({
       }
     });
     window.addEventListener('custos:workspace-mutated', onMutated);
-    window.addEventListener('focus', onMutated);
+    window.addEventListener('focus', onFocus);
     return () => {
       unsubGlobal();
       window.removeEventListener('custos:workspace-mutated', onMutated);
-      window.removeEventListener('focus', onMutated);
+      window.removeEventListener('focus', onFocus);
     };
   }, [refresh, tabId]);
 
@@ -230,10 +265,26 @@ export const RightSidebarDockPanels: React.FC<DockProps> = ({
   }, [gov.outboxActions, outbox, runDockAction]);
   const rejectOutbox = useCallback((id: string) => { void runDockAction(() => daemonClient.rejectOutbox(id)); }, [runDockAction]);
   const dispatchOutbox = useCallback((id: string) => { void runDockAction(() => daemonClient.dispatchOutbox(id)); }, [runDockAction]);
-  const approveQuantOrder = useCallback((orderId: string, permitId: string) => {
-    if (!activeTask?.id) { setError('Select the Task that owns this order before approving it.'); return; }
-    void runDockAction(() => daemonClient.approveQuantOrder({ order_id: orderId, permit_id: permitId, task_id: activeTask.id }));
+  const approveQuantOrder = useCallback((orderId: string, permitId: string, orderTaskId?: string) => {
+    const tid = orderTaskId || activeTask?.id;
+    if (!tid) { setError('Select the Task that owns this order before approving it.'); return; }
+    void runDockAction(() => daemonClient.approveQuantOrder({ order_id: orderId, permit_id: permitId, task_id: tid }));
   }, [activeTask?.id, runDockAction]);
+  const triggerQuantKillSwitch = useCallback(() => {
+    void runDockAction(() => daemonClient.triggerQuantKillSwitch({ reason: 'Manual Kill-Switch from Live Risk Inspector' }));
+  }, [runDockAction]);
+  const handleStageAll = useCallback(() => {
+    if (!activeWorkspace?.id) return;
+    const unstaged = diffFiles.filter((f) => !f.is_staged);
+    if (!unstaged.length) return;
+    void runDockAction(() => Promise.all(unstaged.map((f) => daemonClient.stageWorkspaceFile(activeWorkspace.id, f.path))));
+  }, [activeWorkspace?.id, diffFiles, runDockAction]);
+  const handleUnstageAll = useCallback(() => {
+    if (!activeWorkspace?.id) return;
+    const staged = diffFiles.filter((f) => f.is_staged);
+    if (!staged.length) return;
+    void runDockAction(() => Promise.all(staged.map((f) => daemonClient.unstageWorkspaceFile(activeWorkspace.id, f.path))));
+  }, [activeWorkspace?.id, diffFiles, runDockAction]);
   const resolveBotItem = useCallback((id: string, resolution: 'accept' | 'dismiss' | 'start' | 'answer', selectedOptions?: string[]) => {
     void runDockAction(() => daemonClient.personas.resolvePersonaItem(id, resolution, selectedOptions));
   }, [runDockAction]);
@@ -313,93 +364,112 @@ export const RightSidebarDockPanels: React.FC<DockProps> = ({
 
   if (tabId === 'changes' || tabId === 'files' || tabId === 'checks') {
     const dataIsCurrent = loadedScopeKey === scopeKey;
-    return <CodingDockPanel
-      tabId={tabId}
-      activeWorkspace={activeWorkspace}
-      workspaces={workspaces}
-      onSelectWorkspace={onSelectWorkspace}
-      activeTask={activeTask}
-      onOpenTab={onOpenTab}
-      loading={loading}
-      hasCurrentData={dataIsCurrent}
-      refresh={refresh}
-      filter={filter}
-      setFilter={setFilter}
-      diffFiles={dataIsCurrent ? diffFiles : []}
-      diffBranch={dataIsCurrent ? diffBranch : null}
-      diffStats={dataIsCurrent ? diffStats : { add: 0, del: 0 }}
-      fileEntries={dataIsCurrent ? fileEntries : []}
-      fileTreeTruncated={dataIsCurrent && fileTreeTruncated}
-      relativeDir={relativeDir}
-      setRelativeDir={setRelativeDir}
-      reviews={dataIsCurrent ? reviews : []}
-      commitMsg={commitMsg}
-      setCommitMsg={setCommitMsg}
-      committing={committing}
-      handleToggleStage={handleToggleStage}
-      handleCommit={handleCommit}
-    />;
+    return (
+      <React.Suspense fallback={dockLazyFallback}>
+        <CodingDockPanel
+          tabId={tabId}
+          inspectedTabUrl={inspectedTab?.url}
+          activeWorkspace={activeWorkspace}
+          workspaces={workspaces}
+          onSelectWorkspace={onSelectWorkspace}
+          activeTask={activeTask}
+          onOpenTab={onOpenTab}
+          loading={loading}
+          hasCurrentData={dataIsCurrent}
+          refresh={refresh}
+          filter={filter}
+          setFilter={setFilter}
+          diffFiles={dataIsCurrent ? diffFiles : []}
+          diffBranch={dataIsCurrent ? diffBranch : null}
+          diffStats={dataIsCurrent ? diffStats : { add: 0, del: 0 }}
+          fileEntries={dataIsCurrent ? fileEntries : []}
+          fileTreeTruncated={dataIsCurrent && fileTreeTruncated}
+          relativeDir={relativeDir}
+          setRelativeDir={setRelativeDir}
+          reviews={dataIsCurrent ? reviews : []}
+          commitMsg={commitMsg}
+          setCommitMsg={setCommitMsg}
+          committing={committing}
+          handleToggleStage={handleToggleStage}
+          onStageAll={handleStageAll}
+          onUnstageAll={handleUnstageAll}
+          handleCommit={handleCommit}
+        />
+      </React.Suspense>
+    );
   }
 
   if (tabId === 'library' || tabId === 'claims') {
     const dataIsCurrent = loadedScopeKey === scopeKey;
-    return <ResearchDockPanel
-      tabId={tabId}
-      activeTask={activeTask}
-      onOpenTab={onOpenTab}
-      loading={loading}
-      hasCurrentData={dataIsCurrent}
-      refresh={refresh}
-      sources={dataIsCurrent ? sources : []}
-      claims={dataIsCurrent ? claims : []}
-      onHandoffClaim={handoffClaim}
-    />;
+    return (
+      <React.Suspense fallback={dockLazyFallback}>
+        <ResearchDockPanel
+          tabId={tabId}
+          inspectedTabUrl={inspectedTab?.url}
+          activeTask={activeTask}
+          onOpenTab={onOpenTab}
+          loading={loading}
+          hasCurrentData={dataIsCurrent}
+          refresh={refresh}
+          sources={dataIsCurrent ? sources : []}
+          claims={dataIsCurrent ? claims : []}
+          onHandoffClaim={handoffClaim}
+        />
+      </React.Suspense>
+    );
   }
 
   if (tabId === 'bot_scope') {
     const dataIsCurrent = loadedScopeKey === scopeKey;
     return (
-      <BotScopeMemoryPanel
-        inspectedTabUrl={inspectedTab?.url}
-        botItems={dataIsCurrent ? botItems : []}
-        loading={loading}
-        onRefresh={() => { void refresh(); }}
-      />
+      <React.Suspense fallback={dockLazyFallback}>
+        <BotScopeMemoryPanel
+          inspectedTabUrl={inspectedTab?.url}
+          botItems={dataIsCurrent ? botItems : []}
+          loading={loading}
+          onRefresh={() => { void refresh(); }}
+        />
+      </React.Suspense>
     );
   }
 
   if (tabId === 'inbox' || tabId === 'vault' || tabId === 'live_risk' || tabId === 'bot_activity') {
     const dataIsCurrent = loadedScopeKey === scopeKey;
-    return <OperationalDockPanels
-      tabId={tabId}
-      inspectedTabUrl={inspectedTab?.url}
-      activeTask={activeTask}
-      activeWorkspace={activeWorkspace}
-      activeSession={activeSession}
-      onOpenTab={onOpenTab}
-      loading={loading}
-      hasCurrentData={dataIsCurrent}
-      refresh={refresh}
-      outbox={dataIsCurrent ? outbox : []}
-      notes={dataIsCurrent ? notes : []}
-      drafts={dataIsCurrent ? drafts : []}
-      pendingHooks={dataIsCurrent ? pendingHooks : []}
-      memoryProposals={dataIsCurrent ? memoryProposals : []}
-      memoryFacts={dataIsCurrent ? memoryFacts : []}
-      authorityGrants={dataIsCurrent ? authorityGrants : []}
-      orders={dataIsCurrent ? orders : []}
-      positions={dataIsCurrent ? positions : []}
-      botItems={dataIsCurrent ? botItems : []}
-      onApproveOutbox={approveOutbox}
-      onRejectOutbox={rejectOutbox}
-      onDispatchOutbox={dispatchOutbox}
-      onApproveQuantOrder={approveQuantOrder}
-      onResolveBotItem={resolveBotItem}
-      onResolveHookPermission={resolveHookPermission}
-      onResolveMemoryProposal={resolveMemoryProposal}
-      onDeleteMemoryFact={deleteMemoryFact}
-      onRevokeAuthorityGrant={revokeAuthorityGrant}
-    />;
+    return (
+      <React.Suspense fallback={dockLazyFallback}>
+        <OperationalDockPanels
+          tabId={tabId}
+          inspectedTabUrl={inspectedTab?.url}
+          activeTask={activeTask}
+          activeWorkspace={activeWorkspace}
+          activeSession={activeSession}
+          onOpenTab={onOpenTab}
+          loading={loading}
+          hasCurrentData={dataIsCurrent}
+          refresh={refresh}
+          outbox={dataIsCurrent ? outbox : []}
+          notes={dataIsCurrent ? notes : []}
+          drafts={dataIsCurrent ? drafts : []}
+          pendingHooks={dataIsCurrent ? pendingHooks : []}
+          memoryProposals={dataIsCurrent ? memoryProposals : []}
+          memoryFacts={dataIsCurrent ? memoryFacts : []}
+          authorityGrants={dataIsCurrent ? authorityGrants : []}
+          orders={dataIsCurrent ? orders : []}
+          positions={dataIsCurrent ? positions : []}
+          botItems={dataIsCurrent ? botItems : []}
+          onApproveOutbox={approveOutbox}
+          onRejectOutbox={rejectOutbox}
+          onDispatchOutbox={dispatchOutbox}
+          onApproveQuantOrder={approveQuantOrder}
+          onTriggerQuantKillSwitch={triggerQuantKillSwitch}
+          onResolveBotItem={resolveBotItem}
+          onResolveHookPermission={resolveHookPermission}
+          onResolveMemoryProposal={resolveMemoryProposal}
+          onDeleteMemoryFact={deleteMemoryFact}
+          onRevokeAuthorityGrant={revokeAuthorityGrant}
+        />
+      </React.Suspense>
+    );
   }
 
   return null;

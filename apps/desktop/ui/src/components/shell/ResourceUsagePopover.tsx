@@ -1,19 +1,23 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
+  Activity,
+  AppWindow,
+  Coffee,
+  Cpu,
+  ExternalLink,
+  HardDrive,
+  Plug,
   RotateCw,
   Server,
-  AppWindow,
   Terminal,
-  Plug,
-  HardDrive,
-  Cpu,
-  Coffee,
-  Activity,
-  ExternalLink,
 } from 'lucide-react';
 import { daemonClient } from '@/api/daemon_client';
-import type { SystemResourceMetrics } from '@/api/system_metrics';
+import {
+  formatCompactMemoryMb,
+  normalizeHostCpuPercent,
+  type SystemResourceMetrics,
+} from '@/api/system_metrics';
 
 export interface ListeningPortInfo {
   port: number;
@@ -31,13 +35,9 @@ export interface ResourceUsagePopoverProps {
   listeningPorts?: ListeningPortInfo[];
   caffeinateActive?: boolean;
   caffeinateMode?: 'off' | 'agent' | 'always';
+  onPreviewPort?: (port: number) => void;
   position?: 'top' | 'bottom';
   align?: 'left' | 'right' | 'center';
-}
-
-function formatBytesMb(mb: number): string {
-  if (mb < 1024) return `${Math.round(mb)} MB`;
-  return `${(mb / 1024).toFixed(2)} GB`;
 }
 
 export const ResourceUsagePopover: React.FC<ResourceUsagePopoverProps> = ({
@@ -49,6 +49,7 @@ export const ResourceUsagePopover: React.FC<ResourceUsagePopoverProps> = ({
   listeningPorts = [],
   caffeinateActive = false,
   caffeinateMode = 'off',
+  onPreviewPort,
   position = 'top',
   align = 'right',
 }) => {
@@ -56,6 +57,7 @@ export const ResourceUsagePopover: React.FC<ResourceUsagePopoverProps> = ({
   const [currentAwakeMode, setCurrentAwakeMode] = useState<'off' | 'agent' | 'always'>(caffeinateMode);
   const [isSwitchingAwake, setIsSwitchingAwake] = useState(false);
   React.useEffect(() => setCurrentAwakeMode(caffeinateMode), [caffeinateMode]);
+
   React.useEffect(() => {
     if (!isOpen) return;
     const onKeyDown = (event: KeyboardEvent) => {
@@ -69,12 +71,42 @@ export const ResourceUsagePopover: React.FC<ResourceUsagePopoverProps> = ({
     return () => window.removeEventListener('keydown', onKeyDown, true);
   }, [isOpen, onClose, restoreFocus]);
 
+  const groupedProcesses = useMemo(() => {
+    const raw = resources?.processes ?? [];
+    const cores = resources?.logical_cores ?? 1;
+    const map = new Map<
+      string,
+      { kind: string; label: string; count: number; memoryMb: number; cpuHostPct: number }
+    >();
+    for (const p of raw) {
+      const key = p.kind || p.id || 'worker';
+      const label =
+        key === 'daemon'
+          ? 'Background Engine'
+          : key === 'app'
+            ? 'Desktop Window'
+            : key === 'terminal'
+              ? 'Terminal Shells'
+              : 'Task Workers';
+      const cur = map.get(key) ?? { kind: key, label, count: 0, memoryMb: 0, cpuHostPct: 0 };
+      cur.count += 1;
+      cur.memoryMb += p.memory_mb ?? 0;
+      cur.cpuHostPct += normalizeHostCpuPercent(p.cpu_percent, cores) ?? 0;
+      map.set(key, cur);
+    }
+    return Array.from(map.values()).sort((a, b) => b.memoryMb - a.memoryMb);
+  }, [resources]);
+
   if (!isOpen) return null;
 
   const handleRefresh = async (e: React.MouseEvent) => {
     e.stopPropagation();
     setIsRefreshing(true);
-    try { await onRefresh?.(); } finally { setIsRefreshing(false); }
+    try {
+      await onRefresh?.();
+    } finally {
+      setIsRefreshing(false);
+    }
   };
 
   const handleAwakeChange = async (mode: 'off' | 'agent' | 'always') => {
@@ -90,61 +122,55 @@ export const ResourceUsagePopover: React.FC<ResourceUsagePopoverProps> = ({
     }
   };
 
+  const cores = resources?.logical_cores ?? 1;
+  const hostCpuPct = normalizeHostCpuPercent(resources?.cpu_percent, cores);
   const memoryResidentMb = resources?.memory_resident_mb ?? null;
   const systemTotalMemoryMb = resources?.system_total_memory_mb ?? null;
-  const processGroups = resources?.processes ?? [];
-  const cpuPercent = resources?.cpu_percent ?? null;
+  const totalRamLabel = systemTotalMemoryMb ? formatCompactMemoryMb(systemTotalMemoryMb) : null;
+  const memoryPctNum =
+    memoryResidentMb !== null && systemTotalMemoryMb && systemTotalMemoryMb > 0
+      ? Math.min(100, (memoryResidentMb / systemTotalMemoryMb) * 100)
+      : null;
+
   const gpu = resources?.gpus;
-  const primaryGpu = gpu?.status === 'available' && gpu.devices.length === 1 ? gpu.devices[0] : null;
-  const totalRamLabel = systemTotalMemoryMb ? formatBytesMb(systemTotalMemoryMb) : null;
-  const memoryPct = memoryResidentMb !== null && systemTotalMemoryMb && systemTotalMemoryMb > 0
-    ? ((memoryResidentMb / systemTotalMemoryMb) * 100).toFixed(1)
-    : null;
-  const resolvedPorts = listeningPorts;
+  const primaryGpu = gpu?.status === 'available' && gpu.devices.length > 0 ? gpu.devices[0] : null;
+  const gpuUtil = primaryGpu?.device_utilization_percent ?? null;
 
   const positionClasses =
     position === 'bottom'
       ? 'fixed bottom-10 right-4'
       : align === 'right'
-        ? 'fixed bottom-8 right-6'
+        ? 'fixed bottom-8 right-4'
         : 'fixed bottom-8 left-12';
 
-  const observedAt = resources?.collected_at_unix_ms
-    ? new Date(resources.collected_at_unix_ms).toLocaleTimeString()
-    : null;
   const awakeStatus = caffeinateActive
-    ? 'Active (-i -s)'
+    ? 'Preventing sleep'
     : currentAwakeMode === 'agent'
-      ? 'Waiting for agent'
-      : currentAwakeMode === 'off'
-        ? 'Off'
-        : 'Not active';
+      ? 'Active during tasks'
+      : 'Normal OS sleep';
 
   return createPortal(
     <>
-      {/* Transparent outside-click layer: this is a popover, not a dimming modal. */}
-      <div
-        className="fixed inset-0 z-[90] bg-transparent"
-        onClick={onClose}
-      />
+      <div className="fixed inset-0 z-[90] bg-transparent" onClick={onClose} />
 
-      {/* Floating Resource Usage Card */}
       <div
-        className={`${positionClasses} max-h-[calc(100vh-4rem)] w-[370px] sm:w-[420px] overflow-y-auto bg-surface-1 border border-border-subtle rounded-2xl shadow-2xl z-[100] p-4 text-fg-editor select-none duration-150`}
+        className={`${positionClasses} max-h-[calc(100vh-4rem)] w-[min(392px,calc(100vw-2rem))] overflow-y-auto bg-surface-1 border border-border-subtle rounded-2xl shadow-2xl z-[100] p-4 text-fg-editor select-none`}
         onClick={(e) => e.stopPropagation()}
         role="dialog"
         aria-label="Custos compute resource monitor"
       >
         {/* Header */}
         <div className="flex items-center justify-between pb-3 border-b border-border-subtle">
-          <div className="flex items-center gap-2">
-            <div className="size-7 rounded-lg bg-task-active/10 border border-task-active/20 flex items-center justify-center p-1.5 shrink-0 text-task-active">
-              <Activity className="size-4" />
+          <div className="flex items-center gap-2.5">
+            <div className="size-7 rounded-lg bg-task-active/10 border border-task-active/20 flex items-center justify-center shrink-0 text-task-active">
+              <Activity className="size-3.5" />
             </div>
             <div>
-              <h2 className="text-[14px] font-semibold text-fg-editor tracking-tight">Compute & Resources</h2>
-              <p className="text-[10.5px] text-fg-subtle">
-                Custos CPU/RAM · GPU device{observedAt ? ` · sampled ${observedAt}` : ' · waiting for first sample'}
+              <h2 className="text-[13.5px] font-semibold text-fg-editor tracking-tight leading-tight">
+                System &amp; Hardware Footprint
+              </h2>
+              <p className="text-[10.5px] text-fg-subtle mt-0.5">
+                Custos CPU &amp; RAM usage vs. device GPU capacity
               </p>
             </div>
           </div>
@@ -159,235 +185,254 @@ export const ResourceUsagePopover: React.FC<ResourceUsagePopoverProps> = ({
           </button>
         </div>
 
-        {/* Overview Stats */}
+        {/* 3 Crisp Overview Cards */}
         <div className="grid grid-cols-3 gap-2 my-3">
-          {/* Custos CPU */}
-          <div className="p-2.5 rounded-xl bg-surface-2 border border-border-subtle">
-            <div className="flex items-center text-[10px] text-fg-muted mb-1">
-              <span className="flex items-center gap-1">
-                <Cpu className="size-3 text-task-done" />
-                CPU · Custos
-              </span>
+          {/* CPU */}
+          <div className="p-2.5 rounded-xl bg-surface-2/70 border border-border-subtle">
+            <div className="flex items-center gap-1 text-[10px] font-medium text-fg-muted">
+              <Cpu className="size-3 text-task-done" />
+              <span>CPU · Custos</span>
             </div>
-            <div className="flex items-baseline gap-1">
-              <span className="font-mono text-base font-semibold text-fg-editor">
-                {cpuPercent === null ? 'Not reported' : `${cpuPercent.toFixed(1)}%`}
-              </span>
+            <div className="mt-1 font-mono text-[15px] font-semibold text-fg-editor tabular-nums">
+              {hostCpuPct === null ? '—' : `${hostCpuPct < 10 ? hostCpuPct.toFixed(1) : Math.round(hostCpuPct)}%`}
             </div>
-            <p className="mt-1 text-[9px] leading-3 text-fg-subtle">OS average over up to 1 min · may exceed 100%</p>
+            <div className="mt-1.5 h-1 w-full rounded-full bg-canvas overflow-hidden">
+              <div
+                className="h-full rounded-full bg-task-done transition-all"
+                style={{ width: `${Math.max(2, hostCpuPct ?? 0)}%` }}
+              />
+            </div>
+            <p className="mt-1 text-[9.5px] text-fg-subtle truncate">{cores} logical cores</p>
           </div>
 
-          {/* Custos resident memory */}
-          <div className="p-2.5 rounded-xl bg-surface-2 border border-border-subtle">
-            <div className="flex items-center text-[10px] text-fg-muted mb-1">
-              <span className="flex items-center gap-1">
-                <HardDrive className="size-3 text-task-active" />
-                RAM · Custos
-              </span>
+          {/* RAM */}
+          <div className="p-2.5 rounded-xl bg-surface-2/70 border border-border-subtle">
+            <div className="flex items-center gap-1 text-[10px] font-medium text-fg-muted">
+              <HardDrive className="size-3 text-task-active" />
+              <span>RAM · Custos</span>
             </div>
-            <div className="flex items-baseline gap-1">
-              <span className="font-mono text-base font-semibold text-fg-editor">
-                {memoryResidentMb === null ? 'Not reported' : formatBytesMb(memoryResidentMb)}
-              </span>
+            <div className="mt-1 font-mono text-[15px] font-semibold text-fg-editor tabular-nums">
+              {formatCompactMemoryMb(memoryResidentMb)}
             </div>
-            <p className="mt-1 text-[9px] leading-3 text-fg-subtle">{memoryPct !== null ? `Approx. ${memoryPct}% of ${totalRamLabel} host RAM` : 'Resident process memory'}</p>
+            <div className="mt-1.5 h-1 w-full rounded-full bg-canvas overflow-hidden">
+              <div
+                className="h-full rounded-full bg-task-active transition-all"
+                style={{ width: `${Math.max(2, memoryPctNum ?? 0)}%` }}
+              />
+            </div>
+            <p className="mt-1 text-[9.5px] text-fg-subtle truncate">
+              {memoryPctNum !== null && totalRamLabel
+                ? `${memoryPctNum.toFixed(1)}% of ${totalRamLabel}`
+                : 'App resident RAM'}
+            </p>
           </div>
 
-          <div className="p-2.5 rounded-xl bg-surface-2 border border-border-subtle">
-            <div className="flex items-center text-[10px] text-fg-muted mb-1">
-              <span className="flex items-center gap-1">
-                <Cpu className="size-3 text-research" />
-                GPU · Device
-              </span>
+          {/* GPU */}
+          <div className="p-2.5 rounded-xl bg-surface-2/70 border border-border-subtle">
+            <div className="flex items-center gap-1 text-[10px] font-medium text-fg-muted">
+              <Cpu className="size-3 text-research" />
+              <span>GPU · Device</span>
             </div>
-            <div className="flex items-baseline gap-1">
-              <span className="font-mono text-base font-semibold text-fg-editor">
-                {primaryGpu?.device_utilization_percent == null ? '—' : `${primaryGpu.device_utilization_percent.toFixed(0)}%`}
-              </span>
+            <div className="mt-1 font-mono text-[15px] font-semibold text-fg-editor tabular-nums">
+              {gpuUtil !== null
+                ? `${Math.round(gpuUtil)}%`
+                : primaryGpu
+                  ? 'Ready'
+                  : 'CPU'}
             </div>
-            <p className="mt-1 text-[9px] leading-3 text-fg-subtle">Whole device · all apps</p>
+            <div className="mt-1.5 h-1 w-full rounded-full bg-canvas overflow-hidden">
+              <div
+                className="h-full rounded-full bg-research transition-all"
+                style={{ width: `${Math.max(2, gpuUtil ?? (primaryGpu ? 12 : 0))}%` }}
+              />
+            </div>
+            <p className="mt-1 text-[9.5px] text-fg-subtle truncate">
+              {primaryGpu ? 'All system apps' : 'CPU inference'}
+            </p>
           </div>
         </div>
 
-        <section className="rounded-xl border border-border-subtle bg-surface-2 p-3" aria-label="GPU telemetry">
-          <div className="mb-2 flex items-center justify-between">
-            <h3 className="flex items-center gap-1.5 text-[11px] font-medium text-fg-muted"><Cpu className="size-3 text-research" />GPU devices</h3>
-            <span className="font-mono text-[10px] text-fg-subtle">{gpu?.source || 'No provider'}</span>
+        {/* GPU Hardware Detail */}
+        <section className="rounded-xl border border-border-subtle bg-surface-2/50 p-3 space-y-2" aria-label="GPU telemetry">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-[11px] font-semibold text-fg-editor truncate">
+              {primaryGpu ? primaryGpu.name : 'Graphics & Local AI Acceleration'}
+            </span>
+            <span className="shrink-0 rounded bg-canvas px-1.5 py-0.5 font-mono text-[9.5px] text-fg-subtle">
+              {gpu?.source || 'CPU Mode'}
+            </span>
           </div>
+
           {gpu?.status === 'available' && gpu.devices.length > 0 ? (
-          <div className="space-y-2">
-              {gpu.devices.map((device) => (
-                <div key={device.device_uuid} className="rounded-lg border border-border-subtle bg-surface-1 px-2.5 py-2">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="truncate text-xs font-medium text-fg-editor">{device.name}</span>
-                    <span className="shrink-0 font-mono text-[10px] text-fg-muted">
-                      Whole device {device.device_utilization_percent === null ? '—' : `${device.device_utilization_percent.toFixed(0)}%`}
-                    </span>
+            <div className="space-y-1.5">
+              {gpu.devices.map((device) => {
+                const usedMb = device.device_memory_used_mb;
+                const totalMb = device.device_memory_total_mb;
+                const memPct =
+                  usedMb !== null && totalMb && totalMb > 0
+                    ? Math.min(100, Math.round((usedMb / totalMb) * 100))
+                    : null;
+                const memKindLabel =
+                  device.device_memory_kind === 'shared'
+                    ? 'Unified memory'
+                    : device.device_memory_kind === 'dedicated'
+                      ? 'VRAM'
+                      : 'Memory';
+                return (
+                  <div key={device.device_uuid} className="space-y-1 text-[10.5px]">
+                    <div className="flex items-center justify-between text-fg-muted">
+                      <span>
+                        {memKindLabel}:{' '}
+                        <strong className="font-mono font-medium text-fg-editor">
+                          {usedMb === null ? '—' : formatCompactMemoryMb(usedMb)}
+                          {totalMb ? ` / ${formatCompactMemoryMb(totalMb)}` : ''}
+                        </strong>
+                      </span>
+                      {device.custos_compute_memory_used_mb !== null && (
+                        <span className="font-mono text-fg-subtle">
+                          Custos: {formatCompactMemoryMb(device.custos_compute_memory_used_mb)}
+                        </span>
+                      )}
+                    </div>
+                    {memPct !== null && (
+                      <div className="h-1.5 w-full rounded-full bg-canvas overflow-hidden">
+                        <div
+                          className="h-full rounded-full bg-research/80"
+                          style={{ width: `${Math.max(3, memPct)}%` }}
+                        />
+                      </div>
+                    )}
                   </div>
-                  <div className="mt-1 grid grid-cols-2 gap-2 text-[10px] text-fg-subtle">
-                    <span>{device.device_memory_kind === 'shared' ? 'Shared GPU memory' : device.device_memory_kind === 'dedicated' ? 'GPU VRAM' : 'GPU memory'} {device.device_memory_used_mb === null ? '—' : formatBytesMb(device.device_memory_used_mb)}{device.device_memory_total_mb === null ? '' : ` / ${formatBytesMb(device.device_memory_total_mb)}`}</span>
-                    <span className="text-right">Custos GPU memory {device.custos_compute_memory_used_mb === null ? 'not attributed' : formatBytesMb(device.custos_compute_memory_used_mb)}</span>
-                  </div>
-                </div>
-              ))}
-              <p className="text-[10px] text-fg-subtle">{gpu.message || 'Device load includes all applications. Custos memory is attributed only where the provider reports process ownership.'}</p>
+                );
+              })}
+              <p className="text-[10px] text-fg-subtle leading-relaxed">
+                {gpu.message || 'GPU load includes all active desktop applications.'}
+              </p>
             </div>
           ) : (
-            <p className="text-xs text-fg-subtle">
-              {gpu?.message || (gpu?.status === 'unsupported' ? 'GPU telemetry is not supported by an installed host provider.' : 'GPU telemetry has not been reported.')}
+            <p className="text-[11px] text-fg-muted leading-relaxed">
+              No dedicated GPU telemetry detected. Cloud AI providers work at full speed; local GGUF models will run on your {cores}-core CPU.
             </p>
           )}
         </section>
 
-        {/* Machine Awake (Caffeinate) Mode Switcher (Orca pattern) */}
+        {/* Keep Machine Awake */}
         <div className="p-2.5 rounded-xl bg-surface-2/40 border border-border-subtle my-2.5">
-          <div className="flex items-center justify-between text-[11px] text-fg-muted mb-2">
-            <span className="flex items-center gap-1.5 font-medium">
+          <div className="flex items-center justify-between text-[11px] text-fg-muted mb-1.5">
+            <span className="flex items-center gap-1.5 font-medium text-fg-editor">
               <Coffee className={`size-3.5 ${caffeinateActive ? 'text-task-blocked' : 'text-fg-subtle'}`} />
-              Keep Machine Awake
+              Keep Computer Awake
             </span>
-            <span className="text-[10px] text-fg-subtle">
-              {awakeStatus}
-            </span>
+            <span className="text-[10px] text-fg-subtle">{awakeStatus}</span>
           </div>
-
           <div className="grid grid-cols-3 gap-1 p-0.5 rounded-lg bg-surface-2 border border-border-subtle text-[10.5px]">
-            <button
-              type="button"
-              disabled={isSwitchingAwake}
-              onClick={() => handleAwakeChange('off')}
-              className={`py-1 rounded transition text-center cursor-pointer ${
-                currentAwakeMode === 'off'
-                  ? 'bg-surface-2 text-fg-editor font-semibold shadow-xs'
-                  : 'text-fg-subtle hover:text-fg-muted'
-              }`}
-            >
-              Off
-            </button>
-            <button
-              type="button"
-              disabled={isSwitchingAwake}
-              onClick={() => handleAwakeChange('agent')}
-              className={`py-1 rounded transition text-center cursor-pointer ${
-                currentAwakeMode === 'agent'
-                  ? 'bg-task-blocked/20 text-task-blocked font-semibold shadow-xs'
-                  : 'text-fg-subtle hover:text-fg-muted'
-              }`}
-              title="Prevent sleep only while agent is executing"
-            >
-              Auto (Agent)
-            </button>
-            <button
-              type="button"
-              disabled={isSwitchingAwake}
-              onClick={() => handleAwakeChange('always')}
-              className={`py-1 rounded transition text-center cursor-pointer ${
-                currentAwakeMode === 'always'
-                  ? 'bg-task-blocked/25 text-task-blocked font-semibold shadow-xs'
-                  : 'text-fg-subtle hover:text-fg-muted'
-              }`}
-              title="Keep machine awake always while Custos is running"
-            >
-              Always
-            </button>
+            {(
+              [
+                { id: 'off', label: 'Off' },
+                { id: 'agent', label: 'While Running' },
+                { id: 'always', label: 'Always' },
+              ] as const
+            ).map((opt) => (
+              <button
+                key={opt.id}
+                type="button"
+                disabled={isSwitchingAwake}
+                onClick={() => void handleAwakeChange(opt.id)}
+                className={`py-1 rounded-md transition text-center cursor-pointer ${
+                  currentAwakeMode === opt.id
+                    ? 'bg-canvas text-fg-editor font-semibold shadow-xs'
+                    : 'text-fg-subtle hover:text-fg-muted'
+                }`}
+              >
+                {opt.label}
+              </button>
+            ))}
           </div>
         </div>
 
-        {/* Process Breakdown List (Heaviest first, matching Orca/OpenScience tree_of) */}
-        <div className="space-y-1.5">
-          <div className="flex items-center justify-between text-[11px] font-medium text-fg-muted px-1 pt-1">
-            <span>Process Tree (Heaviest First)</span>
-              <span>RSS / CPU</span>
-          </div>
-
-          <div className="space-y-1.5 max-h-[160px] overflow-y-auto pr-0.5 scrollbar-none">
-            {processGroups.length > 0 ? (
-              processGroups.map((proc) => {
-                const isDaemon = proc.kind === 'daemon';
-                const isApp = proc.kind === 'app';
-                const isTerminal = proc.kind === 'terminal';
-                const Icon = isDaemon ? Server : isApp ? AppWindow : isTerminal ? Terminal : Cpu;
-
-                return (
-                  <div
-                    key={`${proc.id}-${proc.pid}`}
-                    className="flex items-center justify-between p-2 rounded-xl bg-surface-2 border border-border-subtle hover:bg-surface-2 transition"
-                  >
-                    <div className="flex items-center gap-2 min-w-0">
-                      <div className="size-6 rounded-md bg-surface-2 flex items-center justify-center p-1 shrink-0 text-fg-muted">
-                        <Icon className="size-3.5" />
-                      </div>
-                      <div className="min-w-0">
-                        <div className="text-[12px] font-medium text-fg-editor truncate max-w-[180px]">
-                          {proc.name}
-                        </div>
-                        <div className="text-[10px] font-mono text-fg-subtle flex items-center gap-1.5">
-                          <span>PID {proc.pid}</span>
-                          {proc.command && (
-                            <span className="truncate max-w-[120px] text-fg-subtle">· {proc.command.split('/').pop()}</span>
-                          )}
-                        </div>
-                      </div>
-                    </div>
-
-                    <div className="text-right shrink-0">
-                      <div className="font-mono text-[12px] font-medium text-fg-editor tabular-nums">
-                        {proc.memory_mb === null ? 'Not reported' : `${proc.memory_mb} MB`}
-                      </div>
-                      <div className="font-mono text-[10px] text-fg-subtle tabular-nums">
-                        {proc.cpu_percent === null ? 'Not reported' : `${proc.cpu_percent.toFixed(1)}% CPU`}
-                      </div>
-                    </div>
-                  </div>
-                );
-              })
-            ) : (
-              <div className="p-3 rounded-xl bg-surface-2 text-center text-xs text-fg-subtle font-mono">
-                No process snapshot was returned.
-              </div>
-            )}
-          </div>
-        </div>
-
-        {/* Listening Ports (Orca/OpenScience PortsSegment) */}
-        {resolvedPorts.length > 0 && (
-          <div className="mt-3 pt-2.5 border-t border-border-subtle">
-            <div className="flex items-center justify-between text-[11px] mb-1.5">
-              <span className="flex items-center gap-1.5 text-fg-muted">
-                <Plug className="size-3 text-task-done" />
-                Custos Listening Ports
-              </span>
-              <span className="text-[10px] text-fg-subtle font-mono">
-                {resolvedPorts.length} active
-              </span>
+        {/* Aggregated Custos Components */}
+        {groupedProcesses.length > 0 && (
+          <div className="space-y-1">
+            <div className="flex items-center justify-between text-[10.5px] font-medium text-fg-muted px-1">
+              <span>Custos Components</span>
+              <span>RAM · CPU</span>
             </div>
-
-            <div className="flex items-center gap-1.5 flex-wrap">
-              {resolvedPorts.map((p) => (
-                <a
-                  key={p.port}
-                  href={`http://localhost:${p.port}`}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-surface-2/60 hover:bg-surface-2 border border-border-subtle hover:border-border-subtle font-mono text-[10.5px] text-fg-editor hover:text-fg-editor transition cursor-pointer"
-                  title={`Open http://localhost:${p.port} (${p.command || 'service'}) in browser`}
+            {groupedProcesses.map((grp) => {
+              const Icon =
+                grp.kind === 'daemon'
+                  ? Server
+                  : grp.kind === 'app'
+                    ? AppWindow
+                    : grp.kind === 'terminal'
+                      ? Terminal
+                      : Cpu;
+              return (
+                <div
+                  key={grp.kind}
+                  className="flex items-center justify-between px-2.5 py-1.5 rounded-lg bg-surface-2/50 border border-border-subtle text-xs"
                 >
-                  <span>:{p.port}</span>
-                  <span className="text-[9px] text-fg-subtle">{p.command?.split('/').pop() || 'local'}</span>
-                  {p.public && (
-                    <span className="text-[8.5px] bg-task-blocked/20 text-task-blocked px-1 rounded">public</span>
-                  )}
-                  <ExternalLink className="size-2.5 text-fg-subtle" />
-                </a>
-              ))}
-            </div>
+                  <div className="flex items-center gap-2 min-w-0">
+                    <Icon className="size-3.5 shrink-0 text-fg-muted" />
+                    <span className="truncate text-[11.5px] text-fg-editor">
+                      {grp.label}
+                      {grp.count > 1 ? ` (${grp.count})` : ''}
+                    </span>
+                  </div>
+                  <span className="font-mono text-[11px] text-fg-muted tabular-nums shrink-0">
+                    {formatCompactMemoryMb(grp.memoryMb)} · {grp.cpuHostPct.toFixed(1)}%
+                  </span>
+                </div>
+              );
+            })}
           </div>
         )}
 
-        {/* Footer Note */}
-        <p className="mt-3 pt-2 border-t border-border-subtle text-[10px] text-fg-subtle text-center font-mono">
-          Scoped to processes identified as Custos and their child processes. CPU may exceed 100% across cores.
-        </p>
+        {/* Optional Listening Ports Disclosure */}
+        {listeningPorts.length > 0 && (
+          <details className="mt-2.5 pt-2 border-t border-border-subtle text-[10.5px] text-fg-subtle">
+            <summary className="flex items-center justify-between cursor-pointer hover:text-fg-muted">
+              <span className="inline-flex items-center gap-1.5">
+                <Plug className="size-3 text-task-done" />
+                Local ports ({listeningPorts.length})
+              </span>
+              <span className="font-mono text-[10px]">
+                {listeningPorts.map((p) => `:${p.port}`).slice(0, 3).join(' ')}
+              </span>
+            </summary>
+            <div className="mt-2 flex flex-wrap gap-1.5">
+              {listeningPorts.map((p) => (
+                onPreviewPort ? (
+                  <button
+                    key={p.port}
+                    type="button"
+                    onClick={() => {
+                      onPreviewPort(p.port);
+                      onClose();
+                    }}
+                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-surface-2 border border-border-subtle font-mono text-[10px] text-fg-editor hover:bg-surface-3 cursor-pointer"
+                    title={`Open localhost:${p.port} in Custos Browser`}
+                  >
+                    <span>:{p.port}</span>
+                    {p.public && <span className="text-task-blocked">(LAN)</span>}
+                    <ExternalLink className="size-2.5 text-fg-subtle" />
+                  </button>
+                ) : (
+                  <a
+                    key={p.port}
+                    href={`http://localhost:${p.port}`}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-surface-2 border border-border-subtle font-mono text-[10px] text-fg-editor hover:bg-surface-3"
+                  >
+                    <span>:{p.port}</span>
+                    {p.public && <span className="text-task-blocked">(LAN)</span>}
+                    <ExternalLink className="size-2.5 text-fg-subtle" />
+                  </a>
+                )
+              ))}
+            </div>
+          </details>
+        )}
       </div>
     </>,
     document.body

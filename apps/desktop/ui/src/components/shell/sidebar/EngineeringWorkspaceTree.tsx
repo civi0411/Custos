@@ -2,9 +2,10 @@ import React from 'react';
 import { useNavigate } from 'react-router-dom';
 import { buildBossRoomRoute } from '@/architecture/bossNavigation';
 import { contextMenuService } from '@/components/common/context-menu/ContextMenuService';
-import { CodingOwlIcon } from '@/components/workbenches/WorkbenchMascotIcon';
+import { AgentWorkingSpinner } from '@/components/common/AgentWorkingSpinner';
+import { AgentQuestionIcon } from '@/components/common/AgentQuestionIcon';
+import { EngineeringTreeEmptyState } from './EngineeringTreeEmptyState';
 import {
-  FolderPlus,
   GitFork,
   FolderGit2,
   GitBranch,
@@ -13,7 +14,6 @@ import {
   Plus,
   ChevronDown,
   ChevronRight,
-  Shield,
   Trash2,
 } from 'lucide-react';
 import type { ExecutionWorkspace } from '@/types/domain';
@@ -38,9 +38,9 @@ export interface EngineeringWorkspaceTreeProps {
   onClearFilters?: () => void;
   onShowAllHidden?: () => void;
   onHideRepo?: (repoKey: string, repoName: string) => void;
-  onRemoveProject?: (name: string, workspaceIds: string[]) => void;
+  onRemoveProject?: (name: string, workspaceIds: string[], paths?: string[]) => void;
   onToggleSleepWorktree?: (wt: WorktreeItem) => void;
-  onRequestDeleteWorktree?: (wt: WorktreeItem) => void;
+  onRequestDeleteWorktree?: (wt: WorktreeItem, repoPath?: string) => void;
   handleOpenFolderDirect: () => void | Promise<void>;
   handleAddRepoToProject: () => void | Promise<void>;
   handleSelectWorkspaceItem: (wsId: string, wsPath: string) => void | Promise<void>;
@@ -82,63 +82,14 @@ export const EngineeringWorkspaceTree: React.FC<EngineeringWorkspaceTreeProps> =
   }, [activeWorkspaceId]);
 
   if (projectGroups.length === 0) {
-    if (hasActiveFilter) {
-      return (
-        <div className="p-3 text-center space-y-2 rounded-xl border border-border-subtle/70 bg-surface-1/60 text-[11px] text-fg-muted my-1">
-          <div>No workspaces match the current filter.</div>
-          {onClearFilters && (
-            <button
-              type="button"
-              onClick={onClearFilters}
-              className="text-workbench-accent hover:underline font-medium cursor-pointer"
-            >
-              Clear filters
-            </button>
-          )}
-        </div>
-      );
-    }
-    if (hiddenCount > 0) {
-      return (
-        <div className="p-4 text-center space-y-2.5 rounded-2xl border border-border-subtle/80 bg-surface-1/70 my-1">
-          <div className="text-xs font-medium text-fg-editor">All projects are hidden</div>
-          <div className="text-[11px] text-fg-subtle">
-            Restore a project from Hidden below or open a new folder.
-          </div>
-          <div className="flex items-center justify-center gap-2">
-            {onShowAllHidden && (
-              <button
-                type="button"
-                onClick={onShowAllHidden}
-                className="px-3 py-1.5 bg-workbench-accent text-on-accent text-xs rounded-lg font-medium hover:opacity-90 transition cursor-pointer"
-              >
-                Show Hidden ({hiddenCount})
-              </button>
-            )}
-          </div>
-        </div>
-      );
-    }
     return (
-      <div className="p-4 text-center space-y-3 rounded-2xl border border-border-subtle/80 bg-surface-1/70 my-1">
-        <div className="mx-auto flex items-center justify-center">
-          <CodingOwlIcon className="size-12 drop-shadow-xs" />
-        </div>
-        <div className="space-y-1">
-          <div className="text-fg-editor font-semibold text-xs">No projects open yet</div>
-          <div className="text-fg-subtle text-[11px] leading-relaxed">
-            Open a Git repository or folder to manage worktrees and agent runs.
-          </div>
-        </div>
-        <button
-          type="button"
-          onClick={handleOpenFolderDirect}
-          className="px-3 py-1.5 bg-workbench-accent text-on-accent text-xs rounded-lg transition font-medium cursor-pointer hover:opacity-90 inline-flex items-center gap-1.5"
-        >
-          <FolderPlus className="size-3.5" />
-          <span>Open Project Folder (⌘O)</span>
-        </button>
-      </div>
+      <EngineeringTreeEmptyState
+        hasActiveFilter={hasActiveFilter}
+        hiddenCount={hiddenCount}
+        onClearFilters={onClearFilters}
+        onShowAllHidden={onShowAllHidden}
+        onOpenFolder={handleOpenFolderDirect}
+      />
     );
   }
 
@@ -149,6 +100,14 @@ export const EngineeringWorkspaceTree: React.FC<EngineeringWorkspaceTreeProps> =
           Boolean(normPath(group.path)) &&
           normPath(group.path) === normPath(group.workspaces[0].path);
         const isGroupExpanded = isRootRepository || (expandedProjects[group.id] ?? true);
+        const groupWsIds = Array.from(new Set([group.id, ...group.workspaces.flatMap((w) => [w.id, ...w.worktrees.map((wt) => wt.id)])]));
+        const groupPaths = Array.from(new Set([group.path, ...group.workspaces.flatMap((w) => [w.path, ...w.worktrees.map((wt) => wt.path)])].filter(Boolean)));
+        const openGroupMenu = (x: number, y: number, anchor?: HTMLElement) =>
+          contextMenuService.open(x, y, [
+            { id: 'switch-proj', label: 'Open / Switch Project Folder…', execute: () => void handleOpenFolderDirect() },
+            { id: 'add-repo-grp', label: 'Add Repository to Project…', execute: () => void handleAddRepoToProject() },
+            ...(onRemoveProject ? [{ id: 'remove-group', label: `Remove “${group.name}” from Custos…`, separatorBefore: true, execute: () => onRemoveProject(group.name, groupWsIds, groupPaths) }] : []),
+          ], group, anchor);
 
         return (
           <div key={group.id} className="space-y-1">
@@ -162,6 +121,11 @@ export const EngineeringWorkspaceTree: React.FC<EngineeringWorkspaceTreeProps> =
                     [group.id]: !isGroupExpanded,
                   }))
                 }
+                onContextMenu={(e) => {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  openGroupMenu(e.clientX, e.clientY, e.currentTarget);
+                }}
               >
                 <div className="flex items-center gap-1.5 min-w-0 flex-1">
                   <span className="text-fg-subtle group-hover/proj:text-fg-editor transition shrink-0">
@@ -195,16 +159,69 @@ export const EngineeringWorkspaceTree: React.FC<EngineeringWorkspaceTreeProps> =
                   >
                     <Plus className="size-3" />
                   </button>
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      const r = e.currentTarget.getBoundingClientRect();
+                      openGroupMenu(r.left, r.bottom + 4, e.currentTarget);
+                    }}
+                    className="p-1 rounded hover:bg-surface-3 text-fg-subtle hover:text-fg-editor transition cursor-pointer"
+                    title={`Actions for ${group.name}`}
+                    aria-label={`Project group actions for ${group.name}`}
+                  >
+                    <MoreHorizontal className="size-3" />
+                  </button>
                 </div>
               </div>
             )}
 
             {/* ── Level 2 & 3: Workspaces & Worktrees ── */}
             {isGroupExpanded && (
-              <div className={isRootRepository ? 'space-y-2' : 'space-y-2 border-l border-border-subtle ml-2.5 pl-2'}>
+              <div className={isRootRepository ? 'space-y-1.5' : 'space-y-1 border-l border-border-subtle ml-2.5 pl-2'}>
                 {group.workspaces.map((ws) => {
-                  const isWsExpanded = expandedWorkspaces[ws.id] ?? true;
                   const isCreating = creatingWorktreeFor === ws.id;
+                  const isWsExpanded = expandedWorkspaces[ws.id] ?? (ws.worktrees.length > 1 || isCreating);
+                  const singleWt = ws.worktrees.length === 1 ? ws.worktrees[0] : null;
+                  const repoKey = normPath(ws.path) || ws.id;
+                  const repoWsIds = Array.from(new Set([ws.id, ...ws.worktrees.map((wt) => wt.id)]));
+                  const repoPaths = Array.from(new Set([ws.path, ...(isRootRepository ? [group.path] : [])].filter(Boolean)));
+                  const openRepoMenu = (x: number, y: number, anchor?: HTMLElement) => {
+                    contextMenuService.open(
+                      x,
+                      y,
+                      [
+                        {
+                          id: 'new-wt',
+                          label: 'New Worktree…',
+                          execute: () => {
+                            setCreatingWorktreeFor(ws.id);
+                            setExpandedWorkspaces((prev) => ({ ...prev, [ws.id]: true }));
+                          },
+                        },
+                        { id: 'switch-proj', label: 'Open / Switch Project Folder…', execute: () => void handleOpenFolderDirect() },
+                        ...(isRootRepository
+                          ? [{ id: 'add-repo', label: 'Add Repository to Project…', execute: () => void handleAddRepoToProject() }]
+                          : []),
+                        ...(ws.path
+                          ? [{
+                              id: 'copy-repo-path',
+                              label: 'Copy Repository Path',
+                              separatorBefore: true,
+                              execute: async () => { await navigator.clipboard?.writeText(ws.path); },
+                            }]
+                          : []),
+                        ...(onHideRepo
+                          ? [{ id: 'hide-repo', label: 'Hide from Sidebar', separatorBefore: !ws.path, execute: () => onHideRepo(repoKey, ws.name) }]
+                          : []),
+                        ...(onRemoveProject
+                          ? [{ id: 'remove-project', label: `Remove “${ws.name}” from Custos…`, separatorBefore: true, execute: () => onRemoveProject(ws.name, repoWsIds, repoPaths) }]
+                          : []),
+                      ],
+                      ws,
+                      anchor,
+                    );
+                  };
                   const isRepoActive =
                     activeWorkspace?.path
                       ? normPath(ws.path) === normPath(activeWorkspace.path) ||
@@ -220,13 +237,12 @@ export const EngineeringWorkspaceTree: React.FC<EngineeringWorkspaceTreeProps> =
                             ? 'bg-surface-3 text-fg-editor'
                             : 'hover:bg-surface-2 text-fg-editor'
                         }`}
+                        onContextMenu={(e) => {
+                          e.preventDefault();
+                          e.stopPropagation();
+                          openRepoMenu(e.clientX, e.clientY, e.currentTarget);
+                        }}
                         onClick={() => {
-                          if (!isWsExpanded) {
-                            setExpandedWorkspaces((prev) => ({
-                              ...prev,
-                              [ws.id]: true,
-                            }));
-                          }
                           const target =
                             ws.worktrees.find((wt) => wt.id === activeWorkspaceId) ||
                             ws.worktrees.find((wt) => wt.isMain) ||
@@ -270,11 +286,25 @@ export const EngineeringWorkspaceTree: React.FC<EngineeringWorkspaceTreeProps> =
                             {ws.name}
                           </span>
 
-                          {ws.worktrees.length > 1 && (
+                          {!isWsExpanded && singleWt ? (
+                            (() => {
+                              const showBranch =
+                                Boolean(singleWt.branch) &&
+                                singleWt.branch.toLowerCase() !== ws.name.toLowerCase();
+                              if (!showBranch && singleWt.dirtyCount <= 0) return null;
+                              return (
+                                <span className="shrink-0 font-mono text-[10px] text-fg-subtle">
+                                  {showBranch ? singleWt.branch : ''}
+                                  {showBranch && singleWt.dirtyCount > 0 ? ' · ' : ''}
+                                  {singleWt.dirtyCount > 0 ? `${singleWt.dirtyCount}*` : ''}
+                                </span>
+                              );
+                            })()
+                          ) : ws.worktrees.length > 1 ? (
                             <span className="font-mono text-[9px] text-fg-subtle">
                               ({ws.worktrees.length})
                             </span>
-                          )}
+                          ) : null}
                         </div>
 
                         <div className="flex items-center gap-0.5 opacity-0 group-hover/repo:opacity-100 focus-within:opacity-100 transition shrink-0">
@@ -296,33 +326,7 @@ export const EngineeringWorkspaceTree: React.FC<EngineeringWorkspaceTreeProps> =
                             onClick={(e) => {
                               e.stopPropagation();
                               const rect = e.currentTarget.getBoundingClientRect();
-                              const repoKey = normPath(ws.path) || ws.id;
-                              const repoWsIds = Array.from(new Set([ws.id, ...ws.worktrees.map((wt) => wt.id)]));
-                              contextMenuService.open(
-                                rect.left,
-                                rect.bottom + 4,
-                                [
-                                  {
-                                    id: 'new-wt',
-                                    label: 'New Worktree…',
-                                    execute: () => {
-                                      setCreatingWorktreeFor(ws.id);
-                                      setExpandedWorkspaces((prev) => ({ ...prev, [ws.id]: true }));
-                                    },
-                                  },
-                                  ...(isRootRepository
-                                    ? [{ id: 'add-repo', label: 'Add Repository to Project…', execute: () => void handleAddRepoToProject() }]
-                                    : []),
-                                  ...(onHideRepo
-                                    ? [{ id: 'hide-repo', label: 'Hide from Sidebar', separatorBefore: true, execute: () => onHideRepo(repoKey, ws.name) }]
-                                    : []),
-                                  ...(onRemoveProject
-                                    ? [{ id: 'remove-project', label: 'Remove Project from Custos…', execute: () => onRemoveProject(ws.name, repoWsIds) }]
-                                    : []),
-                                ],
-                                ws,
-                                e.currentTarget,
-                              );
+                              openRepoMenu(rect.left, rect.bottom + 4, e.currentTarget);
                             }}
                             className="p-1 rounded text-fg-subtle hover:text-fg-editor hover:bg-surface-2 transition cursor-pointer"
                             title={`Actions for ${ws.name}`}
@@ -348,7 +352,7 @@ export const EngineeringWorkspaceTree: React.FC<EngineeringWorkspaceTreeProps> =
                               <div
                                 key={`${wt.id}:${normPath(wt.path)}`}
                                 role="button"
-                                tabIndex={isWtActive ? 0 : -1}
+                                tabIndex={0}
                                 aria-pressed={Boolean(isWtActive)}
                                 data-sidebar-active={isWtActive ? 'true' : undefined}
                                 onClick={() => void handleSelectWorkspaceItem(wt.id, wt.path)}
@@ -384,14 +388,26 @@ export const EngineeringWorkspaceTree: React.FC<EngineeringWorkspaceTreeProps> =
                                       label: 'Hand Worktree to Boss…',
                                       separatorBefore: true,
                                       execute: () => {
-                                        navigate(buildBossRoomRoute({ personaId: 'boss', workspaceId: wt.id }));
+                                        navigate(
+                                          buildBossRoomRoute({
+                                            personaId: 'boss',
+                                            threadId: 'new',
+                                            prompt: `Coordinate engineering review for worktree "${wt.name}" (${wt.branch || wt.path})`,
+                                          }),
+                                        );
                                       },
                                     },
                                     {
                                       id: 'assign-to-bot',
                                       label: 'Assign Worktree to Bot…',
                                       execute: () => {
-                                        navigate(buildBossRoomRoute({ workspaceId: wt.id }));
+                                        navigate(
+                                          buildBossRoomRoute({
+                                            personaId: 'coding',
+                                            threadId: 'new',
+                                            prompt: `Inspect and work on worktree "${wt.name}" (${wt.branch || wt.path})`,
+                                          }),
+                                        );
                                       },
                                     },
                                     {
@@ -414,28 +430,20 @@ export const EngineeringWorkspaceTree: React.FC<EngineeringWorkspaceTreeProps> =
                                       },
                                     },
                                     ...(wt.isMain
-                                      ? [
-                                          {
-                                            id: 'delete-wt-disabled',
-                                            label: 'Delete Worktree (Primary — use Remove Project)',
+                                      ? onRemoveProject
+                                        ? [{
+                                            id: 'remove-project-wt',
+                                            label: `Remove “${ws.name}” from Custos…`,
                                             separatorBefore: true,
-                                            isEnabled: () => false,
-                                            execute: () => {},
-                                          },
-                                          ...(onRemoveProject
-                                            ? [{
-                                                id: 'remove-project-wt',
-                                                label: 'Remove Project from Custos…',
-                                                execute: () => onRemoveProject(ws.name, repoWsIds),
-                                              }]
-                                            : []),
-                                        ]
+                                            execute: () => onRemoveProject(ws.name, repoWsIds, repoPaths),
+                                          }]
+                                        : []
                                       : onRequestDeleteWorktree
                                         ? [{
                                             id: 'delete-wt',
                                             label: 'Delete Worktree…',
                                             separatorBefore: true,
-                                            execute: () => onRequestDeleteWorktree(wt),
+                                            execute: () => onRequestDeleteWorktree(wt, ws.path),
                                           }]
                                         : []),
                                   ], wt, e.currentTarget);
@@ -455,9 +463,9 @@ export const EngineeringWorkspaceTree: React.FC<EngineeringWorkspaceTreeProps> =
                                     {isSleeping ? (
                                       <Moon className="size-2.5 text-fg-subtle shrink-0" />
                                     ) : wt.isRunning ? (
-                                      <span className="size-1.5 rounded-full bg-task-active animate-pulse shrink-0" />
+                                      <AgentWorkingSpinner className="size-2.5 shrink-0" />
                                     ) : wt.isBlocked ? (
-                                      <Shield className="size-2.5 text-task-blocked shrink-0" />
+                                      <AgentQuestionIcon className="size-3 text-task-blocked shrink-0" />
                                     ) : wt.isDirty ? (
                                       <span className="size-1.5 rounded-full bg-task-blocked shrink-0" />
                                     ) : (
@@ -488,7 +496,7 @@ export const EngineeringWorkspaceTree: React.FC<EngineeringWorkspaceTreeProps> =
                                         type="button"
                                         onClick={(e) => {
                                           e.stopPropagation();
-                                          onRequestDeleteWorktree(wt);
+                                          onRequestDeleteWorktree(wt, ws.path);
                                         }}
                                         title={`Delete worktree ${branchLabel}`}
                                         aria-label={`Delete worktree ${branchLabel}`}

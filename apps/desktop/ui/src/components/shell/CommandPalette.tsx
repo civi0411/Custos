@@ -65,8 +65,8 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
   onOpenWorktrees,
   currentMode
 }) => {
-  const { workspaces, setActiveWorkspaceId, activeWorkspaceId, installedWorkbenches, setIsInspectorOpen } = useAppContext();
-  const { personas, rooms } = useGovernance();
+  const { workspaces, setActiveWorkspaceId, activeWorkspaceId, installedWorkbenches, setIsInspectorOpen, setIsOpenProjectOpen, setIsWorkbenchLibraryOpen, openSetup } = useAppContext();
+  const { personas } = useGovernance();
   const activeIds = new Set(getActiveContributions(installedWorkbenches).map((c) => c.canonicalId));
   const hasCoding = activeIds.has('coding');
   const hasResearch = activeIds.has('research');
@@ -105,45 +105,45 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
   }, [isOpen, onClose]);
 
   const allItems: PaletteItem[] = [
-    // Lenses
+    // Lenses (shortcuts match BUILTIN_CONTRIBUTIONS: Alt+1 Copilot, Alt+2 Coding, Alt+3 Research, Alt+4 Quant)
     {
       id: 'mode-copilot',
       category: 'modes',
-      title: 'Switch to Copilot Lens',
-      subtitle: 'Conversational steering & architecture advisory',
+      title: 'Switch to Copilot Workbench',
+      subtitle: 'Tasks, drafts, notes, outbox & automations',
       icon: MessageSquare,
       iconColor: 'text-copilot',
       badge: currentMode === 'copilot' ? 'Current' : undefined,
-      shortcut: `${formatKeyCombo({ alt: true, key: '3' })}`,
+      shortcut: `${formatKeyCombo({ alt: true, key: '1' })}`,
       action: () => { onSwitchMode('copilot'); onClose(); }
     },
     ...(hasCoding ? [{
       id: 'mode-engineering',
       category: 'modes' as const,
-      title: 'Switch to Coding Workbench (ADE)',
-      subtitle: 'Worktrees, code editing, terminal & git diffs',
+      title: 'Switch to Coding Workbench',
+      subtitle: 'Worktrees, code editor, terminal & coding agents',
       icon: Code2,
       iconColor: 'text-task-done',
       badge: currentMode === 'engineering' ? 'Current' : undefined,
-      shortcut: `${formatKeyCombo({ alt: true, key: '1' })}`,
+      shortcut: `${formatKeyCombo({ alt: true, key: '2' })}`,
       action: () => { onSwitchMode('engineering'); onClose(); }
     }] : []),
     ...(hasResearch ? [{
       id: 'mode-research',
       category: 'modes' as const,
-      title: 'Switch to Research Lab',
-      subtitle: 'Literature corpus, claims matrix & reproducible runs',
+      title: 'Switch to Research Workbench',
+      subtitle: 'Notebook, sources, findings & reproducible runs',
       icon: FlaskConical,
       iconColor: 'text-research',
       badge: currentMode === 'research' ? 'Current' : undefined,
-      shortcut: `${formatKeyCombo({ alt: true, key: '2' })}`,
+      shortcut: `${formatKeyCombo({ alt: true, key: '3' })}`,
       action: () => { onSwitchMode('research'); onClose(); }
     }] : []),
     ...(hasQuant ? [{
       id: 'mode-quant',
       category: 'modes' as const,
       title: 'Switch to Quant Workbench',
-      subtitle: 'Alpha studio, backtesting tearsheets & paper execution',
+      subtitle: 'Alpha studio, tearsheet, risk audit & execution',
       icon: TrendingUp,
       iconColor: 'text-task-blocked',
       badge: currentMode === 'quant' ? 'Current' : undefined,
@@ -151,12 +151,31 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
       action: () => { onSwitchMode('quant'); onClose(); }
     }] : []),
 
-    // Copilot Surfaces
+    // Copilot & Project Surfaces
+    {
+      id: 'open-project-folder',
+      category: 'actions',
+      title: 'Open or Switch Project Folder…',
+      subtitle: 'Open local Git repository, folder, or clone from GitHub',
+      icon: FolderTree,
+      iconColor: 'text-workbench-accent',
+      shortcut: `${formatKeyCombo({ ctrlOrCmd: true, key: 'O' })}`,
+      action: () => { setIsOpenProjectOpen(true); onClose(); }
+    },
+    {
+      id: 'manage-workbenches',
+      category: 'actions',
+      title: 'Manage Workbenches…',
+      subtitle: 'Enable or disable Copilot, Coding, Research & Quant lenses',
+      icon: Settings2,
+      iconColor: 'text-fg-muted',
+      action: () => { setIsWorkbenchLibraryOpen(true); onClose(); }
+    },
     {
       id: 'copilot-inbox',
       category: 'actions',
-      title: 'Open Action Inbox (Right Dock)',
-      subtitle: 'Review pending hooks, bot escalations, outbox & memory proposals',
+      title: 'Open Action Inbox (Right Sidebar)',
+      subtitle: 'Review pending approvals, messages, and notes',
       icon: Inbox,
       iconColor: 'text-task-blocked',
       shortcut: `${formatKeyCombo({ alt: true, key: 'I' })}`,
@@ -166,7 +185,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
       id: 'ask-boss',
       category: 'actions',
       title: 'Ask Boss (Chief of Staff)',
-      subtitle: 'Open Team (⌃2) · cross-workbench orchestration & proofs',
+      subtitle: `Open Team (${formatKeyCombo({ ctrl: true, key: '2' })}) · delegate across workbenches`,
       icon: Sparkles,
       iconColor: 'text-emerald-500 dark:text-amber-400',
       action: () => { navigate(buildBossRoomRoute({ personaId: 'boss' })); onClose(); }
@@ -175,23 +194,15 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
       id: 'hand-workspace-boss',
       category: 'actions' as const,
       title: 'Hand Active Workspace to Boss…',
-      subtitle: 'Open Boss in Team pre-scoped to the current worktree without auto-running',
+      subtitle: 'Start a new Boss topic thread with active workspace context',
       icon: Sparkles,
       iconColor: 'text-workbench-accent',
       action: () => {
-        navigate(buildBossRoomRoute({ personaId: 'boss', workspaceId: activeWorkspaceId }));
+        const wsLabel = workspaces.find((w) => w.id === activeWorkspaceId)?.name || 'current workspace';
+        navigate(buildBossRoomRoute({ personaId: 'boss', threadId: 'new', prompt: `Review ${wsLabel} and coordinate next steps.` }));
         onClose();
       }
     }] : []),
-    {
-      id: 'tab-bots',
-      category: 'tabs',
-      title: 'Open Team (Boss, Bots & Rooms)',
-      subtitle: 'Manage Boss, specialist Bots & Rooms (⌃2)',
-      icon: Bot,
-      iconColor: 'text-workbench-accent',
-      action: () => { navigate(buildBossRoomRoute({ personaId: 'boss' })); onClose(); }
-    },
     ...personas
       .filter((p) => p.id !== 'boss' && p.role_tier !== 'boss')
       .map((p) => ({
@@ -206,18 +217,6 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
           onClose();
         },
       })),
-    ...rooms.map((r) => ({
-      id: `room-${r.id}`,
-      category: 'tabs' as const,
-      title: `Room: #${r.title}`,
-      subtitle: `${(r.member_persona_ids ?? []).length} bots`,
-      icon: MessageSquare,
-      iconColor: 'text-fg-muted',
-      action: () => {
-        navigate(buildBossRoomRoute({ roomId: r.id }));
-        onClose();
-      },
-    })),
     {
       id: 'tab-notes',
       category: 'tabs',
@@ -231,7 +230,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
       id: 'tab-drafts',
       category: 'tabs',
       title: 'Open Drafts & Outbox',
-      subtitle: 'Compose drafts and govern outbound actions',
+      subtitle: 'Draft and send messages',
       icon: Send,
       iconColor: 'text-workbench-accent',
       action: () => { onOpenTab('drafts', 'Drafts', 'custos://resource/drafts'); onClose(); }
@@ -240,7 +239,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
       id: 'tab-outbox',
       category: 'tabs',
       title: 'Open Outbox Approvals',
-      subtitle: 'Inspect digests and dispatch approved outbox actions',
+      subtitle: 'Review and send pending actions',
       icon: ShieldCheck,
       iconColor: 'text-task-blocked',
       action: () => { onOpenTab('outbox', 'Outbox', 'custos://resource/outbox'); onClose(); }
@@ -249,19 +248,19 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
       id: 'tab-automations',
       category: 'tabs',
       title: 'Open Automations',
-      subtitle: 'Scheduled Interval/Cron jobs and webhooks',
+      subtitle: 'Scheduled tasks and triggers',
       icon: Clock,
       iconColor: 'text-fg-muted',
       action: () => { onOpenTab('automations', 'Automations', 'custos://resource/automations'); onClose(); }
     },
     {
       id: 'tab-connections',
-      category: 'tabs',
-      title: 'Open Connections & Paired Devices',
-      subtitle: 'MCP tools status and mobile E2EE pairing',
+      category: 'actions',
+      title: 'Open MCP Tools & Paired Devices',
+      subtitle: 'Configure MCP servers, CLI agents, and mobile pairing',
       icon: Plug,
       iconColor: 'text-fg-muted',
-      action: () => { onOpenTab('connections', 'Connections', 'custos://resource/connections'); onClose(); }
+      action: () => { openSetup('overview'); onClose(); }
     },
 
     // Workbench Tabs
@@ -270,7 +269,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
         id: 'tab-terminal',
         category: 'tabs' as const,
         title: 'Open Terminal',
-        subtitle: 'Bounded sovereign sandbox PTY shell',
+        subtitle: 'Interactive command-line shell in the active worktree',
         icon: Terminal,
         iconColor: 'text-task-done',
         action: () => { onOpenTab('terminal', 'Terminal', 'custos://resource/terminal'); onClose(); }
@@ -278,40 +277,40 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
       {
         id: 'tab-changes',
         category: 'tabs' as const,
-        title: 'Open Git Changes & Diffs',
-        subtitle: 'Review staged and unstaged worktree patches',
+        title: 'Open Code Editor & Git Diffs',
+        subtitle: 'Browse repository files and review staged/unstaged patches',
         icon: FileDiff,
         iconColor: 'text-task-active',
-        action: () => { onOpenTab('changes', 'Changes', 'custos://resource/changes'); onClose(); }
-      },
-      {
-        id: 'tab-files',
-        category: 'tabs' as const,
-        title: 'Open Workspace Files',
-        subtitle: 'Browse repository tree and source files',
-        icon: FolderTree,
-        iconColor: 'text-fg-muted',
-        action: () => { onOpenTab('files', 'Files', 'custos://resource/files'); onClose(); }
+        action: () => { onOpenTab('files', 'Code Editor', 'custos://resource/files'); onClose(); }
       },
     ] : []),
     ...(hasResearch ? [
       {
+        id: 'tab-lab',
+        category: 'tabs' as const,
+        title: 'Open Lab & Notebook',
+        subtitle: 'Interactive Python notebook, experiment runs, training & methods',
+        icon: FlaskConical,
+        iconColor: 'text-research',
+        action: () => { onOpenTab('lab', 'Lab & Notebook', 'custos://resource/lab'); onClose(); }
+      },
+      {
         id: 'tab-literature',
         category: 'tabs' as const,
-        title: 'Open Literature Corpus',
+        title: 'Open Sources (Literature)',
         subtitle: 'Verified scientific papers, DOIs and passages',
         icon: BookOpen,
         iconColor: 'text-research',
-        action: () => { onOpenTab('literature', 'Literature', 'custos://resource/literature'); onClose(); }
+        action: () => { onOpenTab('literature', 'Sources', 'custos://resource/literature'); onClose(); }
       },
       {
         id: 'tab-claims',
         category: 'tabs' as const,
-        title: 'Open Claims Matrix',
+        title: 'Open Findings (Claims Matrix)',
         subtitle: 'Grounding levels, contradiction detection & evidence',
         icon: ShieldCheck,
         iconColor: 'text-task-done',
-        action: () => { onOpenTab('claims', 'Claims Matrix', 'custos://resource/claims'); onClose(); }
+        action: () => { onOpenTab('findings', 'Findings', 'custos://resource/findings'); onClose(); }
       },
     ] : []),
     ...(hasQuant ? [
@@ -328,8 +327,8 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
     {
       id: 'tab-kanban',
       category: 'tabs',
-      title: 'Open Supervision',
-      subtitle: 'Inspect real runs, blocked work and results across workbenches',
+      title: 'Open Activity',
+      subtitle: 'Inspect live runs, tasks, and step-by-step timelines',
       icon: Bot,
       iconColor: 'text-research',
       action: () => { navigate('/dashboard'); onClose(); }
@@ -340,7 +339,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
       {
         id: 'worktree-manager',
         category: 'worktrees' as const,
-        title: 'Manage Git Worktrees (Custos Lifecycle)',
+        title: 'Manage Worktrees',
         subtitle: 'Switch branches, inspect modified files, merge or ship',
         icon: WorktreeIcon,
         iconColor: 'text-task-done',
@@ -366,17 +365,36 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
       id: 'action-new-task',
       category: 'actions',
       title: 'Create New Task / Session',
-      subtitle: 'Start clean dialogue or bounded agent execution',
+      subtitle: 'Start a new chat or task',
       icon: Plus,
       iconColor: 'text-task-active',
       shortcut: `${formatKeyCombo({ ctrlOrCmd: true, key: 'N' })}`,
       action: () => { onNewSession(); onClose(); }
     },
     {
+      id: 'action-setup',
+      category: 'actions',
+      title: 'Open Setup & Connections',
+      subtitle: 'Link GitHub account, AI models, MCP servers, and mobile pairing',
+      icon: Settings2,
+      iconColor: 'text-workbench-accent',
+      shortcut: `${formatKeyCombo({ ctrlOrCmd: true, shift: true, key: ',' })}`,
+      action: () => { openSetup('overview'); onClose(); }
+    },
+    {
+      id: 'action-setup-github',
+      category: 'actions',
+      title: 'GitHub Account & Repositories',
+      subtitle: 'Activate GitHub bindings, PRs, Issues, and clone repositories',
+      icon: GitBranch,
+      iconColor: 'text-task-active',
+      action: () => { openSetup('github'); onClose(); }
+    },
+    {
       id: 'action-settings',
       category: 'actions',
       title: 'Open Settings',
-      subtitle: 'Configure models, API keys, and sandbox permissions',
+      subtitle: 'Appearance, startup preferences, shortcuts, storage, and approvals',
       icon: Settings2,
       iconColor: 'text-fg-muted',
       shortcut: `${formatKeyCombo({ ctrlOrCmd: true, key: ',' })}`,
@@ -500,7 +518,6 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
             <span><kbd className="px-1 py-0.5 rounded bg-surface-2 border border-border-default">↑↓</kbd> to navigate</span>
             <span><kbd className="px-1 py-0.5 rounded bg-surface-2 border border-border-default">↵</kbd> to select</span>
           </div>
-          <span className="font-mono text-[10px] text-fg-subtle">Custos Command Center</span>
         </div>
       </div>
     </div>

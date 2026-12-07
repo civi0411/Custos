@@ -65,15 +65,25 @@ export const INSPECTOR_LOADERS: Record<RightSidebarTab, InspectorLoader> = {
     if (!activeWorkspace?.id) {
       setters.setFileEntries([]);
       setters.setFileTreeTruncated(false);
+      setters.setDiffFiles([]);
       return;
     }
-    const res = await daemonClient.getWorkspaceFileTree(activeWorkspace.id, relativeDir || undefined, 1);
+    const [treeRes, diffRes] = await Promise.allSettled([
+      daemonClient.getWorkspaceFileTree(activeWorkspace.id, relativeDir || undefined, 1),
+      daemonClient.getWorkspaceDiff(activeWorkspace.id),
+    ]);
     if (!isCurrentRequest()) return;
-    const sorted = [...(res.entries || [])].sort(
+    if (treeRes.status === 'rejected') throw treeRes.reason;
+    const sorted = [...(treeRes.value.entries || [])].sort(
       (a, b) => Number(Boolean(b.is_dir ?? b.isDir)) - Number(Boolean(a.is_dir ?? a.isDir)) || a.name.localeCompare(b.name)
     );
     setters.setFileEntries(sorted);
-    setters.setFileTreeTruncated(res.truncated);
+    setters.setFileTreeTruncated(treeRes.value.truncated);
+    if (diffRes.status === 'fulfilled') {
+      setters.setDiffFiles(diffRes.value.files || []);
+      setters.setDiffBranch(diffRes.value.branch ?? activeWorkspace.active_branch ?? null);
+      setters.setDiffStats({ add: diffRes.value.total_additions ?? 0, del: diffRes.value.total_deletions ?? 0 });
+    }
   },
 
   async checks({ activeTask, isCurrentRequest, setters }) {

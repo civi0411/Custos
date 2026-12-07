@@ -1,5 +1,6 @@
 import { useState, useEffect, useMemo } from 'react';
 import { daemonClient } from '@/api/daemon_client';
+import { addRemovedProjectPaths, readRemovedProjectPaths } from '@/context/app/workspaces';
 import type { ExecutionWorkspace, WorkspaceDetectionResult } from '@/types/domain';
 import { normPath, type WorktreeItem } from './types';
 import type { ResearchStudyItem } from './ResearchStudyExplorer';
@@ -27,19 +28,43 @@ function loadInitialStudies(): ResearchStudyItem[] {
 export function useSidebarLifecycle(params: {
   workspaces: ExecutionWorkspace[];
   activeWorkspaceId?: string;
+  currentProjectPath?: string;
   onSelectWorkspace: (id: string) => void;
   refreshWorkspaces: () => Promise<ExecutionWorkspace[]>;
+  refreshWorkspaceDetection?: () => Promise<void>;
+  setActiveDetection?: React.Dispatch<React.SetStateAction<WorkspaceDetectionResult | null>>;
+  setCurrentProject?: (name: string) => void;
   onSelectWorkspaceItem: (wsId: string, wsPath: string) => Promise<void>;
   onShowToast?: (msg: string) => void;
 }) {
   const {
     workspaces,
     activeWorkspaceId,
+    currentProjectPath,
     onSelectWorkspace,
     refreshWorkspaces,
+    refreshWorkspaceDetection,
+    setActiveDetection,
+    setCurrentProject,
     onSelectWorkspaceItem,
     onShowToast,
   } = params;
+
+  const [removedPathsVersion, setRemovedPathsVersion] = useState(0);
+  const removedPaths = useMemo(() => {
+    void removedPathsVersion;
+    return readRemovedProjectPaths();
+  }, [removedPathsVersion, workspaces.length]);
+
+  useEffect(() => {
+    const syncRemoved = () => setRemovedPathsVersion((v) => v + 1);
+    window.addEventListener('custos:project-opened', syncRemoved);
+    window.addEventListener('custos:projects-removed', syncRemoved);
+    return () => {
+      window.removeEventListener('custos:project-opened', syncRemoved);
+      window.removeEventListener('custos:projects-removed', syncRemoved);
+    };
+  }, []);
 
   const [hiddenRepos, setHiddenRepos] = useState<Record<string, string>>(() => {
     try { return JSON.parse(localStorage.getItem('custos.sidebar.hidden-repos') || '{}'); }
@@ -119,6 +144,10 @@ export function useSidebarLifecycle(params: {
   };
 
   const handleCloseStudy = (path: string) => {
+    const matchedWs = workspaces.find((w) => normPath(w.path) === normPath(path));
+    if (matchedWs?.id) {
+      void daemonClient.deleteWorkspace(matchedWs.id, false, false).then(() => refreshWorkspaces()).catch(() => {});
+    }
     const next = researchStudies.filter((s) => s.path !== path);
     setResearchStudies(next);
     if (researchPath === path) {
@@ -163,29 +192,152 @@ export function useSidebarLifecycle(params: {
     }
   };
 
-  const handleConfirmRemoveProject = async (workspaceIds: string[], name: string) => {
-    for (const id of workspaceIds) {
-      await daemonClient.archiveWorkspace(id, false, false);
+  const handleConfirmRemoveProject = async (workspaceIds: string[], name: string, targetPaths: string[] = []) => {
+    const isSynthetic = (id: string) => !id || /^(sub_|wt_|ws_root$|proj_)/.test(id);
+    const seedRealIds = new Set(workspaceIds.filter((id) => !isSynthetic(id)));
+    const collectedPaths = new Set<string>(targetPaths.map((p) => normPath(p)).filter(Boolean));
+    for (const id of seedRealIds) {
+      const found = workspaces.find((w) => w.id === id);
+      if (found?.path) collectedPaths.add(normPath(found.path));
+      if (found?.kind?.type === 'git' && found.kind.repo_path) collectedPaths.add(normPath(found.kind.repo_path));
+      if (found?.kind?.type === 'folder' && found.kind.path) collectedPaths.add(normPath(found.kind.path));
     }
+
+    const matchesRemovedPath = (raw?: string | null) => {
+      const clean = normPath(raw || '');
+      if (!clean || collectedPaths.size === 0) return false;
+      if (collectedPaths.has(clean)) return true;
+      for (const rem of collectedPaths) {
+        if (rem && clean.startsWith(`${rem}/`)) return true;
+      }
+      return false;
+    };
+
+    for (const ws of workspaces) {
+      const wsPath = ws.path || (ws.kind?.type === 'folder' ? ws.kind.path : ws.kind?.type === 'git' ? ws.kind.repo_path : '');
+      const repoPath = ws.kind?.type === 'git' ? ws.kind.repo_path : '';
+      if (seedRealIds.has(ws.id) || matchesRemovedPath(wsPath) || matchesRemovedPath(repoPath)) {
+        seedRealIds.add(ws.id);
+        if (wsPath) collectedPaths.add(normPath(wsPath));
+      }
+    }
+
+    const realIds = Array.from(seedRealIds);
+    const allKnownIds = Array.from(new Set([...workspaceIds, ...realIds]));
+
+    if (collectedPaths.size > 0) {
+      addRemovedProjectPaths(Array.from(collectedPaths));
+      setRemovedPathsVersion((v) => v + 1);
+    }
+
+    // Prune activeDetection immediately so synthetic multi-repo / single-repo nodes vanish synchronously
+    let hasRemainingSubRepos = false;
+    setActiveDetection?.((prev) => {
+      if (!prev) return null;
+      const rootNorm = normPath(prev.root_path || prev.path || '');
+      if (rootNorm && matchesRemovedPath(rootNorm)) return null;
+      if (prev.sub_repositories && prev.sub_repositories.length > 0) {
+        const nextSubs = prev.sub_repositories.filter((sub) => !matchesRemovedPath(sub.path));
+        hasRemainingSubRepos = nextSubs.length > 0;
+        return nextSubs.length > 0 ? { ...prev, sub_repositories: nextSubs } : null;
+      }
+      return null;
+    });
+
+    // Close open tabs and terminate PTY sessions belonging to the removed project/worktrees
+    window.dispatchEvent(
+      new CustomEvent('custos:projects-removed', {
+        detail: { workspaceIds: allKnownIds, paths: Array.from(collectedPaths) },
+      })
+    );
+    for (const wsId of allKnownIds) {
+      window.dispatchEvent(new CustomEvent('custos:sleep-workspace', { detail: { workspaceId: wsId } }));
+    }
+
+    if (realIds.length > 0) {
+      try {
+        await daemonClient.deleteWorkspace(realIds, false, false);
+      } catch {
+        for (const id of realIds) {
+          await daemonClient.archiveWorkspace(id, false, false).catch(() => {});
+        }
+      }
+    }
+
     const updated = await refreshWorkspaces();
-    if (activeWorkspaceId && workspaceIds.includes(activeWorkspaceId)) {
-      const successor = (updated || []).find((w) => !workspaceIds.includes(w.id));
+    const remaining = (updated || []).filter((w) => !seedRealIds.has(w.id) && !matchesRemovedPath(w.path));
+    const normRoot = normPath(currentProjectPath || '');
+    const removedCurrentRoot =
+      (normRoot && matchesRemovedPath(normRoot)) ||
+      workspaceIds.includes('proj_root') ||
+      workspaceIds.includes('ws_root') ||
+      workspaceIds.includes('proj_agenthub');
+
+    if (remaining.length === 0 && !hasRemainingSubRepos) {
+      setActiveDetection?.(null);
+      try {
+        localStorage.removeItem('custos_current_project_path');
+        localStorage.removeItem('custos_current_project');
+        localStorage.setItem('custos.user_cleared_projects', '1');
+      } catch {}
+      onSelectWorkspace('');
+      setCurrentProject?.('Workspace');
+    } else if (removedCurrentRoot || (activeWorkspaceId && allKnownIds.includes(activeWorkspaceId))) {
+      const successor = remaining[0];
       onSelectWorkspace(successor?.id ?? '');
+      if (successor?.name) {
+        setCurrentProject?.(successor.name);
+        if (successor.path) {
+          try {
+            localStorage.setItem('custos_current_project', successor.name);
+            localStorage.setItem('custos_current_project_path', successor.path);
+          } catch {}
+        }
+      }
     }
-    onShowToast?.(`Removed "${name}" from Custos (files kept on disk).`);
+    onShowToast?.(`Closed "${name}" (files kept on disk).`);
   };
 
-  const handleConfirmDeleteWorktree = async (id: string, name: string, force: boolean) => {
-    await daemonClient.archiveWorkspace(id, true, force);
-    const updated = await refreshWorkspaces();
-    if (activeWorkspaceId === id) {
-      const successor = (updated || []).find((w) => w.id !== id);
+  const handleConfirmDeleteWorktree = async (id: string, name: string, force: boolean, wtPath?: string, repoPath?: string) => {
+    let targetId = id;
+    if (id.startsWith('wt_') && wtPath && repoPath) {
+      const reg = await daemonClient.createWorkspace({
+        name,
+        path: wtPath,
+        kind: { type: 'git', repo_path: repoPath, branch: name },
+      });
+      targetId = reg.id;
+    }
+    try {
+      await daemonClient.deleteWorkspace(targetId, true, force);
+    } catch {
+      await daemonClient.archiveWorkspace(targetId, true, force);
+    }
+    const closedIds = Array.from(new Set([id, targetId]));
+    window.dispatchEvent(
+      new CustomEvent('custos:projects-removed', {
+        detail: { workspaceIds: closedIds, paths: wtPath ? [normPath(wtPath)] : [] },
+      })
+    );
+    for (const cid of closedIds) {
+      window.dispatchEvent(new CustomEvent('custos:sleep-workspace', { detail: { workspaceId: cid } }));
+    }
+    const [updated] = await Promise.all([
+      refreshWorkspaces(),
+      refreshWorkspaceDetection ? refreshWorkspaceDetection() : Promise.resolve(),
+    ]);
+    if (activeWorkspaceId === id || activeWorkspaceId === targetId) {
+      const sameRepo = repoPath
+        ? (updated || []).find((w) => w.id !== targetId && w.kind?.type === 'git' && normPath(w.kind.repo_path) === normPath(repoPath))
+        : null;
+      const successor = sameRepo || (updated || []).find((w) => w.id !== targetId);
       onSelectWorkspace(successor?.id ?? '');
     }
     onShowToast?.(`Deleted worktree "${name}".`);
   };
 
   return {
+    removedPaths,
     hiddenRepos,
     setHiddenRepos,
     hiddenEntries,

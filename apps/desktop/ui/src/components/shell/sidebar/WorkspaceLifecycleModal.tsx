@@ -8,6 +8,7 @@ export type LifecycleModalTarget =
       mode: 'remove-project';
       name: string;
       workspaceIds: string[];
+      paths?: string[];
     }
   | {
       mode: 'delete-worktree';
@@ -15,14 +16,15 @@ export type LifecycleModalTarget =
       name: string;
       branch?: string;
       path: string;
+      repoPath?: string;
       isMain?: boolean;
     };
 
 export interface WorkspaceLifecycleModalProps {
   target: LifecycleModalTarget | null;
   onClose: () => void;
-  onConfirmRemoveProject: (workspaceIds: string[], name: string) => Promise<void>;
-  onConfirmDeleteWorktree: (id: string, name: string, force: boolean) => Promise<void>;
+  onConfirmRemoveProject: (workspaceIds: string[], name: string, paths?: string[]) => Promise<void>;
+  onConfirmDeleteWorktree: (id: string, name: string, force: boolean, wtPath?: string, repoPath?: string) => Promise<void>;
 }
 
 export const WorkspaceLifecycleModal: React.FC<WorkspaceLifecycleModalProps> = ({
@@ -40,7 +42,7 @@ export const WorkspaceLifecycleModal: React.FC<WorkspaceLifecycleModalProps> = (
     setError(null);
     setDirty(null);
     setSubmitting(false);
-    if (!target || target.mode !== 'delete-worktree' || target.isMain) {
+    if (!target || target.mode !== 'delete-worktree' || target.isMain || target.id.startsWith('wt_')) {
       setCheckingDirty(false);
       return;
     }
@@ -76,9 +78,9 @@ export const WorkspaceLifecycleModal: React.FC<WorkspaceLifecycleModalProps> = (
     setError(null);
     try {
       if (target.mode === 'remove-project') {
-        await onConfirmRemoveProject(target.workspaceIds, target.name);
+        await onConfirmRemoveProject(target.workspaceIds, target.name, target.paths);
       } else {
-        await onConfirmDeleteWorktree(target.id, target.name, force);
+        await onConfirmDeleteWorktree(target.id, target.name, force, target.path, target.repoPath);
       }
       onClose();
     } catch (err: any) {

@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { Brain, ShieldCheck, ShieldAlert, Cpu, RotateCcw } from 'lucide-react';
+import { Brain, ShieldCheck, ShieldAlert, Cpu, RotateCcw, Trash2 } from 'lucide-react';
 import { daemonClient } from '@/api/daemon_client';
 import { useGovernance } from '@/context/GovernanceContext';
 import { BotAvatar } from '@/components/workbenches/bots';
@@ -49,7 +49,7 @@ export const BotScopeMemoryPanel: React.FC<{
       return;
     }
     try {
-      const res: any = await daemonClient.request('v1.memory.facts.list', {
+      const res = await daemonClient.shared.listScopedMemoryFacts({
         limit: 25,
         persona_scope: `persona:${activePersonaId}`,
         include_archived: true,
@@ -69,11 +69,24 @@ export const BotScopeMemoryPanel: React.FC<{
   const handleRestoreFact = async (factId: string) => {
     setRestoringId(factId);
     try {
-      await daemonClient.request('v1.memory.facts.restore', { id: factId });
+      await daemonClient.shared.restoreMemoryFact(factId);
       await loadScopedMemory();
       window.dispatchEvent(new CustomEvent('custos:workspace-mutated'));
     } catch {
       // Keep UI responsive if restore fails
+    } finally {
+      setRestoringId(null);
+    }
+  };
+
+  const handleDeleteFact = async (factId: string) => {
+    setRestoringId(factId);
+    try {
+      await daemonClient.deleteMemoryFact(factId);
+      await loadScopedMemory();
+      window.dispatchEvent(new CustomEvent('custos:workspace-mutated'));
+    } catch {
+      // Keep UI responsive if delete fails
     } finally {
       setRestoringId(null);
     }
@@ -197,8 +210,24 @@ export const BotScopeMemoryPanel: React.FC<{
           </Card>
         ) : (
           facts.slice(0, 15).map((f) => (
-            <div key={f.id} className="rounded-md border border-border-subtle bg-surface-1 px-2.5 py-1.5 text-[11px] text-fg-editor">
-              <span className="font-mono text-[10px] text-fg-muted">{f.subject}</span> · {f.predicate}: <strong>{f.object}</strong>
+            <div
+              key={f.id}
+              className="group flex items-start justify-between gap-2 rounded-md border border-border-subtle bg-surface-1 px-2.5 py-1.5 text-[11px] text-fg-editor"
+            >
+              <span className="min-w-0 break-words">
+                <span className="font-mono text-[10px] text-fg-muted">{f.subject}</span> · {f.predicate}:{' '}
+                <strong>{f.object}</strong>
+              </span>
+              <button
+                type="button"
+                disabled={restoringId === f.id}
+                onClick={() => void handleDeleteFact(f.id)}
+                title="Forget memory fact"
+                aria-label="Forget memory fact"
+                className="rounded p-0.5 text-fg-subtle opacity-0 group-hover:opacity-100 focus:opacity-100 hover:bg-surface-2 hover:text-task-failed cursor-pointer shrink-0 transition disabled:opacity-50"
+              >
+                <Trash2 className="size-3" />
+              </button>
             </div>
           ))
         )}

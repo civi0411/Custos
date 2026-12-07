@@ -1,10 +1,20 @@
-import { useCallback } from 'react';
-import type { ResourceTabsState, OrcaTabId, OrcaTab } from '@/components/workbenches/OrcaTabbedContainer';
-import { DEFAULT_RESOURCES, getTabType, findScopedResourceTab } from '@/components/workbenches/OrcaTabbedContainer';
+import { useCallback, useEffect, useRef } from 'react';
+import {
+  DEFAULT_RESOURCES,
+  canonicalTabType,
+  getTabType,
+  type OrcaTab,
+  type OrcaTabId,
+  type ResourceTabsState,
+} from '@/components/workbenches/OrcaTabbedContainer';
+import { workbenchRegistry } from '@/architecture/workbenchRegistry';
+import type { ActiveWorkbench } from '@/types/workbench';
 import type { HarnessDescriptor } from '@/types/domain';
 import type { Session } from '@/types';
 
 interface UseWorkspaceTabRouterOptions {
+  mode: ActiveWorkbench;
+  onSwitchMode?: (mode: ActiveWorkbench) => void;
   isWebTabOpen: boolean;
   onToggleWebTab: () => void;
   resourceTabs: ResourceTabsState;
@@ -15,7 +25,31 @@ interface UseWorkspaceTabRouterOptions {
   setIsResourcePickerOpen: (open: boolean) => void;
 }
 
+const MULTI_INSTANCE_RUNTIMES = new Set<OrcaTabId>(['terminal', 'browser', 'emulator', 'agents']);
+const SESSION_INDEPENDENT_TABS = new Set<OrcaTabId>([
+  'tasks',
+  'fleet',
+  'drafts',
+  'outbox',
+  'automations',
+  'connections',
+  'contacts',
+  'calendar',
+  'notes',
+]);
+
+interface PendingCrossRoute {
+  owner: ActiveWorkbench;
+  id: OrcaTabId;
+  url?: string;
+  title?: string;
+  targetPane: 'primary' | 'split';
+  workspaceId?: string;
+}
+
 export function useWorkspaceTabRouter({
+  mode,
+  onSwitchMode,
   isWebTabOpen,
   onToggleWebTab,
   resourceTabs,
@@ -25,8 +59,16 @@ export function useWorkspaceTabRouter({
   onShowToast,
   setIsResourcePickerOpen,
 }: UseWorkspaceTabRouterOptions) {
+  const pendingRouteRef = useRef<PendingCrossRoute | null>(null);
+
+  const focusTab = useCallback((tabId: string, targetPane: 'primary' | 'split') => {
+    if (!isWebTabOpen) onToggleWebTab();
+    if (targetPane === 'split') resourceTabs.requestSplitTab?.(tabId);
+    else resourceTabs.setActiveTabId(tabId);
+  }, [isWebTabOpen, onToggleWebTab, resourceTabs]);
+
   const openTab = useCallback((
-    id: OrcaTabId,
+    rawId: OrcaTabId,
     title: string,
     url: string,
     agentId?: string,
@@ -34,19 +76,90 @@ export function useWorkspaceTabRouter({
     targetPane: 'primary' | 'split' = 'primary',
     targetSessionId?: string,
   ) => {
-    if (!isWebTabOpen) {
-      onToggleWebTab();
+    const id = canonicalTabType(rawId);
+    const owner = workbenchRegistry.resolveOwnerForTab(id);
+    const currentWorkbench = workbenchRegistry.resolve(mode).id;
+    if (owner && owner !== currentWorkbench && onSwitchMode) {
+      pendingRouteRef.current = { owner, id, url, title, targetPane, workspaceId };
+      onSwitchMode(owner);
+      return;
     }
+
+    if (!isWebTabOpen) onToggleWebTab();
     const urlParams = url.includes('?') ? new URLSearchParams(url.slice(url.indexOf('?') + 1)) : null;
     const urlSessionId = urlParams?.get('session') || undefined;
     const urlTaskId = urlParams?.get('task') || undefined;
-    const urlWorkspaceId = urlParams?.get('workspace') || undefined;
     const activeTab = resourceTabs.tabs.find((t) => t.id === resourceTabs.activeTabId);
+    const isSessionIndependent = SESSION_INDEPENDENT_TABS.has(id);
+    const resolvedWorkspaceId = workspaceId || activeWorkspaceId || undefined;
+    const resolvedSessionId = isSessionIndependent ? undefined : (targetSessionId || urlSessionId || activeSession.id || undefined);
+    const resolvedTaskId = isSessionIndependent ? undefined : (urlTaskId || selectedTaskId || activeSession.taskId || undefined);
+
+    const isSpecificFile = id === 'files' && Boolean(url && (url.startsWith('custos://file?') || url.startsWith('custos://diff?')));
+    if (isSpecificFile) {
+      const existingFile = resourceTabs.tabs.find((t) =>
+        canonicalTabType(getTabType(t)) === 'files' && t.url === url && t.workspaceId === resolvedWorkspaceId
+      );
+      if (existingFile) {
+        if (existingFile.isPreview) {
+          resourceTabs.setTabs((prev) =>
+            prev.map((t) => (t.id === existingFile.id ? { ...t, isPreview: false } : t))
+          );
+        }
+        focusTab(existingFile.id, targetPane);
+        return;
+      }
+      // VS Code / Orca single-slot preview replacement: reuse the single unpinned file/diff preview tab
+      const existingPreview = targetPane !== 'split'
+        ? resourceTabs.tabs.find(
+            (t) =>
+              t.isPreview &&
+              canonicalTabType(getTabType(t)) === 'files' &&
+              Boolean(t.url && (t.url.startsWith('custos://file?') || t.url.startsWith('custos://diff?')))
+          )
+        : undefined;
+      if (existingPreview) {
+        resourceTabs.setTabs((prev) =>
+          prev.map((t) =>
+            t.id === existingPreview.id
+              ? { ...t, title, url, workspaceId: resolvedWorkspaceId, isPreview: true }
+              : t
+          )
+        );
+        focusTab(existingPreview.id, targetPane);
+        return;
+      }
+    } else if (id === 'conversation') {
+      const existingChat = resolvedSessionId
+        ? resourceTabs.tabs.find((t) => canonicalTabType(getTabType(t)) === 'conversation' && t.sessionId === resolvedSessionId)
+        : resourceTabs.tabs.find((t) => canonicalTabType(getTabType(t)) === 'conversation' && !t.sessionId);
+      if (existingChat) { focusTab(existingChat.id, targetPane); return; }
+    } else if (!MULTI_INSTANCE_RUNTIMES.has(id)) {
+      const existing = resourceTabs.tabs.find((t) => {
+        if (canonicalTabType(getTabType(t)) !== id) return false;
+        if (id === 'files' && (t.url?.startsWith('custos://file?') || t.url?.startsWith('custos://diff?'))) return false;
+        return !agentId || t.agentId === agentId;
+      });
+      if (existing) {
+        resourceTabs.setTabs((prev) =>
+          prev.map((t) =>
+            t.id === existing.id
+              ? {
+                  ...t,
+                  ...(url && existing.url !== url ? { url } : {}),
+                  ...(title ? { title } : {}),
+                  ...(resolvedWorkspaceId ? { workspaceId: resolvedWorkspaceId } : {}),
+                  ...(resolvedTaskId ? { taskId: resolvedTaskId } : {}),
+                }
+              : t
+          )
+        );
+        focusTab(existing.id, targetPane);
+        return;
+      }
+    }
+
     const newTabId = `${id}-${crypto.randomUUID()}`;
-    const isSessionIndependent = ['bots', 'fleet', 'drafts', 'outbox', 'automations', 'connections', 'contacts', 'calendar', 'notes'].includes(id);
-    const resolvedWorkspaceId = id === 'bots' ? urlWorkspaceId : workspaceId || activeWorkspaceId || undefined;
-    const resolvedSessionId = isSessionIndependent ? undefined : targetSessionId || urlSessionId || activeSession.id || undefined;
-    const resolvedTaskId = isSessionIndependent ? undefined : urlTaskId || selectedTaskId || activeSession.taskId || undefined;
     const newTab: OrcaTab = {
       id: newTabId,
       type: id,
@@ -56,205 +169,88 @@ export function useWorkspaceTabRouter({
       workspaceId: resolvedWorkspaceId,
       sessionId: resolvedSessionId,
       taskId: resolvedTaskId,
+      ...(isSpecificFile ? { isPreview: true } : {}),
     };
 
-    if (id === 'bots') {
-      const existing = resourceTabs.tabs.find((tab) => getTabType(tab) === 'bots' && tab.url === url)
-        || resourceTabs.tabs.find((tab) => getTabType(tab) === 'bots');
-      if (existing) {
-        resourceTabs.setTabs((previous) => {
-          let kept = false;
-          return previous.flatMap((tab) => {
-            if (getTabType(tab) !== 'bots') return [tab];
-            if (kept || tab.id !== existing.id) return [];
-            kept = true;
-            return [{ ...tab, title, url, workspaceId: resolvedWorkspaceId, sessionId: undefined, taskId: undefined }];
-          });
-        });
-        if (targetPane === 'split') resourceTabs.requestSplitTab?.(existing.id);
-        else resourceTabs.setActiveTabId(existing.id);
-        return;
-      }
-    }
-
     if (activeTab && getTabType(activeTab) === 'tools' && targetPane !== 'split') {
-      resourceTabs.setTabs((prev) =>
-        prev.map((t) => (t.id === activeTab.id ? newTab : t))
-      );
+      resourceTabs.setTabs((prev) => prev.map((t) => (t.id === activeTab.id ? newTab : t)));
     } else {
-      const isMultiInstance = ['terminal', 'agents', 'browser', 'emulator', 'conversation', 'chat', 'tasks', 'task'].includes(id);
-      const isSpecificFile = id === 'files' && Boolean(url && (url.startsWith('custos://file?') || url.startsWith('custos://diff?')));
-
-      if (!isMultiInstance && !isSpecificFile) {
-        const existing = findScopedResourceTab(resourceTabs.tabs, id, {
-          agentId,
-          workspaceId: resolvedWorkspaceId,
-          sessionId: resolvedSessionId,
-          taskId: resolvedTaskId,
-          url,
-        });
-        if (existing) {
-          if (targetPane === 'split') {
-            resourceTabs.requestSplitTab?.(existing.id);
-          } else {
-            resourceTabs.setActiveTabId(existing.id);
-          }
-          return;
-        }
-      } else if (isSpecificFile) {
-        const resolvedWorkspaceId = workspaceId || activeWorkspaceId || undefined;
-        const existingFile = resourceTabs.tabs.find((t) =>
-          t.type === 'files' && t.url === url && t.workspaceId === resolvedWorkspaceId
-        );
-        if (existingFile) {
-          if (targetPane === 'split') {
-            resourceTabs.requestSplitTab?.(existingFile.id);
-          } else {
-            resourceTabs.setActiveTabId(existingFile.id);
-          }
-          return;
-        }
-      }
-
       resourceTabs.setTabs((prev) => [...prev, newTab]);
     }
-
-    if (targetPane === 'split') {
-      resourceTabs.requestSplitTab?.(newTabId);
-    } else {
-      resourceTabs.setActiveTabId(newTabId);
-    }
-  }, [isWebTabOpen, onToggleWebTab, resourceTabs, activeWorkspaceId, activeSession.id, activeSession.taskId, selectedTaskId]);
+    focusTab(newTabId, targetPane);
+  }, [mode, onSwitchMode, isWebTabOpen, onToggleWebTab, resourceTabs, activeWorkspaceId, activeSession.id, activeSession.taskId, selectedTaskId, focusTab]);
 
   const handleOpenTab = useCallback((
-    id: OrcaTabId,
+    rawId: OrcaTabId,
     customUrl?: string,
     customTitle?: string,
     targetPane: 'primary' | 'split' = 'primary',
     targetWorkspaceId?: string,
   ) => {
-    const effectiveWsId = id === 'bots' ? undefined : targetWorkspaceId || activeWorkspaceId;
-
-    // Full file and change workflows belong in the center work area. The Inspector only quick-opens them.
-    if ((id === 'files' || id === 'changes') && !customUrl) {
-      const existing = resourceTabs.tabs.find((tab) =>
-        (getTabType(tab) === 'files' || getTabType(tab) === 'changes') &&
-        !(tab.url?.startsWith('custos://file?') || tab.url?.startsWith('custos://diff?')) &&
-        tab.workspaceId === effectiveWsId
-      );
-      if (existing) {
-        if (!isWebTabOpen) onToggleWebTab();
-        if (targetPane === 'split') resourceTabs.requestSplitTab?.(existing.id);
-        else resourceTabs.setActiveTabId(existing.id);
-      } else {
-        openTab(id, customTitle || (id === 'changes' ? 'Changes' : 'Files'), `custos://resource/${id}`, undefined, effectiveWsId, targetPane);
-      }
+    const id = canonicalTabType(rawId);
+    const effectiveWsId = targetWorkspaceId || activeWorkspaceId;
+    const owner = workbenchRegistry.resolveOwnerForTab(id);
+    const currentWorkbench = workbenchRegistry.resolve(mode).id;
+    if (owner && owner !== currentWorkbench && onSwitchMode) {
+      pendingRouteRef.current = { owner, id, url: customUrl, title: customTitle, targetPane, workspaceId: effectiveWsId };
+      onSwitchMode(owner);
       return;
     }
 
     // Specific file editor or diff tab in center canvas
     if (id === 'files' && customUrl && (customUrl.startsWith('custos://file?') || customUrl.startsWith('custos://diff?'))) {
-      const existingFile = resourceTabs.tabs.find(t => t.type === 'files' && t.url === customUrl && t.workspaceId === effectiveWsId);
-      if (existingFile) {
-        if (!isWebTabOpen) onToggleWebTab();
-        if (targetPane === 'split') resourceTabs.requestSplitTab?.(existingFile.id);
-        else resourceTabs.setActiveTabId(existingFile.id);
-        return;
-      }
       let filePath = '';
       try {
         const qs = customUrl.includes('?') ? customUrl.slice(customUrl.indexOf('?') + 1) : '';
         filePath = new URLSearchParams(qs).get('path') || '';
-      } catch {
-        filePath = '';
-      }
+      } catch { filePath = ''; }
       const parsedTitle = customTitle || filePath.split('/').pop() || 'File';
       openTab('files', parsedTitle, customUrl, undefined, effectiveWsId, targetPane);
       return;
     }
 
-    // Parallel multi-instance runtimes (Terminal, Agents, Browser, Phone Simulator, Chat, Tasks)
-    if (['terminal', 'browser', 'emulator', 'agents', 'conversation', 'chat', 'tasks', 'task'].includes(id)) {
-      if (id === 'conversation' || id === 'chat') {
-        const existingCount = resourceTabs.tabs.filter(t => t.type === 'conversation' || t.type === 'chat' || t.id.startsWith('conversation')).length;
-        const count = existingCount + 1;
-        const title = customTitle || (count > 1 ? `Chat #${count}` : (activeSession?.title || 'Chat'));
-        const url = customUrl || `custos://chat/${count}`;
-        openTab('conversation', title, url, undefined, effectiveWsId, targetPane);
-        return;
-      }
-      if (id === 'tasks' || id === 'task') {
-        const existingCount = resourceTabs.tabs.filter(t => t.type === 'tasks' || t.type === 'task' || t.id.startsWith('tasks')).length;
-        const count = existingCount + 1;
-        const title = customTitle || (count > 1 ? `Tasks #${count}` : 'Tasks');
-        const url = customUrl || `custos://tasks/${count}`;
-        openTab('tasks', title, url, undefined, effectiveWsId, targetPane);
-        return;
-      }
-      if (id === 'terminal') {
-        const existingCount = resourceTabs.tabs.filter(t => t.type === 'terminal' || t.id.startsWith('terminal')).length;
-        const count = existingCount + 1;
-        const title = customTitle || (count > 1 ? `Terminal ${count}` : 'Terminal');
-        const url = customUrl || `custos://terminal/${count}`;
-        openTab('terminal', title, url, undefined, effectiveWsId, targetPane);
-        return;
-      }
-      if (id === 'browser') {
-        const existingCount = resourceTabs.tabs.filter(t => t.type === 'browser' || t.id.startsWith('browser')).length;
-        const count = existingCount + 1;
-        const title = customTitle || (count > 1 ? `Browser ${count}` : 'Web Preview');
-        const url = customUrl || `custos://browser/${count}`;
-        openTab('browser', title, url, undefined, effectiveWsId, targetPane);
-        return;
-      }
-      if (id === 'emulator') {
-        const existingCount = resourceTabs.tabs.filter(t => t.type === 'emulator' || t.id.startsWith('emulator')).length;
-        const count = existingCount + 1;
-        const title = customTitle || (count > 1 ? `Phone Simulator ${count}` : 'Phone Simulator');
-        const url = customUrl || `custos://emulator/${count}`;
-        openTab('emulator', title, url, undefined, effectiveWsId, targetPane);
-        return;
-      }
-      if (id === 'agents') {
-        const existingCount = resourceTabs.tabs.filter(t => t.type === 'agents' || t.id.startsWith('agents')).length;
-        const count = existingCount + 1;
-        const title = customTitle || (count > 1 ? `Coding Agents #${count}` : 'Coding Agents');
-        const url = customUrl || `custos://agent/session-${count}`;
-        openTab('agents', title, url, undefined, effectiveWsId, targetPane);
-        return;
-      }
+    // Conversation tab: focus active session's tab rather than duplicating identical chat panes
+    if (id === 'conversation') {
+      const title = customTitle || activeSession?.title || 'Chat';
+      const url = customUrl || (activeSession?.id ? `custos://chat/${activeSession.id}` : 'custos://chat');
+      openTab('conversation', title, url, undefined, effectiveWsId, targetPane, activeSession?.id || undefined);
+      return;
     }
 
-    // Singleton scoped lenses (worktrees, activity, lab, literature, findings, drafts, outbox, etc.)
-    const isSessionIndependent = ['bots', 'fleet', 'drafts', 'outbox', 'automations', 'connections', 'contacts', 'calendar', 'notes'].includes(id);
-    const existing = findScopedResourceTab(resourceTabs.tabs, id, {
-      workspaceId: effectiveWsId || undefined,
-      sessionId: isSessionIndependent ? undefined : (activeSession.id || undefined),
-      taskId: isSessionIndependent ? undefined : (selectedTaskId || activeSession.taskId),
-    });
-    if (existing) {
-      if (customUrl && (existing.url !== customUrl || (customTitle && existing.title !== customTitle))) {
-        resourceTabs.setTabs(previous =>
-          previous.map(tab =>
-            tab.id === existing.id
-              ? { ...tab, url: customUrl, ...(customTitle ? { title: customTitle } : {}) }
-              : tab
-          )
-        );
-      }
-      if (!isWebTabOpen) {
-        onToggleWebTab();
-      }
-      if (targetPane === 'split') {
-        resourceTabs.requestSplitTab?.(existing.id);
-      } else {
-        resourceTabs.setActiveTabId(existing.id);
-      }
-    } else {
-      const canonicalTitle = DEFAULT_RESOURCES.find((r) => r.id === id)?.title;
-      openTab(id, customTitle || canonicalTitle || (id.charAt(0).toUpperCase() + id.slice(1)), customUrl || `custos://resource/${id}`, undefined, effectiveWsId, targetPane);
+    // True multi-instance runtimes (Terminal, Browser, Phone Simulator, Coding Agents)
+    if (MULTI_INSTANCE_RUNTIMES.has(id)) {
+      const existingCount = resourceTabs.tabs.filter((t) => canonicalTabType(getTabType(t)) === id).length;
+      const count = existingCount + 1;
+      const baseTitle = id === 'terminal' ? 'Terminal'
+        : id === 'browser' ? 'Browser Preview'
+        : id === 'emulator' ? 'Phone Simulator'
+        : 'Coding Agents';
+      const title = customTitle || (count > 1 ? `${baseTitle} ${count}` : baseTitle);
+      const url = customUrl || `custos://${id === 'agents' ? `agent/session-${count}` : `${id}/${count}`}`;
+      openTab(id, title, url, undefined, effectiveWsId, targetPane);
+      return;
     }
-  }, [resourceTabs, isWebTabOpen, onToggleWebTab, openTab, activeWorkspaceId, activeSession?.id, activeSession?.taskId, activeSession?.title, selectedTaskId]);
+
+    // Singleton workbench surfaces (Tasks, Files, Activity, Worktrees, Lab, Sources, Alpha, Drafts, etc.)
+    const canonicalTitle = DEFAULT_RESOURCES.find((r) => r.id === id)?.title;
+    openTab(
+      id,
+      customTitle || canonicalTitle || (id.charAt(0).toUpperCase() + id.slice(1)),
+      customUrl || `custos://resource/${id}`,
+      undefined,
+      effectiveWsId,
+      targetPane,
+    );
+  }, [mode, onSwitchMode, resourceTabs.tabs, openTab, activeWorkspaceId, activeSession?.id, activeSession?.title]);
+
+  // Complete cross-workbench tab open once mode switches to the owning workbench's tab scope.
+  useEffect(() => {
+    const pending = pendingRouteRef.current;
+    if (!pending) return;
+    if (workbenchRegistry.resolve(mode).id !== pending.owner) return;
+    pendingRouteRef.current = null;
+    handleOpenTab(pending.id, pending.url, pending.title, pending.targetPane, pending.workspaceId);
+  }, [mode, handleOpenTab]);
 
   const handleLaunchAgentTab = useCallback((harness: HarnessDescriptor, targetPane: 'primary' | 'split' = 'primary') => {
     const existingAgentTabs = resourceTabs.tabs.filter((t) => t.type === 'agents' || t.agentId);
@@ -262,7 +258,7 @@ export function useWorkspaceTabRouter({
     const title = count > 1 ? `${harness.name} #${count}` : harness.name;
     openTab('agents', title, `custos://agent/${harness.id}`, harness.id, activeWorkspaceId, targetPane);
     setIsResourcePickerOpen(false);
-    onShowToast?.(`Opened ${harness.name}. Choose a Task and start the agent when ready.`);
+    onShowToast?.(`Launched ${harness.name}.`);
   }, [openTab, resourceTabs.tabs, activeWorkspaceId, onShowToast, setIsResourcePickerOpen]);
 
   return {

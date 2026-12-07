@@ -2,7 +2,7 @@ import React, { useState, useRef, useEffect, useCallback } from 'react';
 import { Plus } from 'lucide-react';
 import { appendConversationDraft, readConversationDraft } from '@/components/chat/ConversationPane';
 import { Session } from '@/types';
-import { OrcaTabbedContainer, type ResourceTabsState } from '@/components/workbenches/OrcaTabbedContainer';
+import { OrcaTabbedContainer, canonicalTabType, getTabType, type OrcaTabId, type ResourceTabsState } from '@/components/workbenches/OrcaTabbedContainer';
 import { WorkspaceSidebar, type SidebarTool } from '@/components/shell/WorkspaceSidebar';
 import type { ActiveWorkbench } from '@/types/workbench';
 import { RightSidebar } from '@/components/shell/RightSidebar';
@@ -14,8 +14,14 @@ import { LENS_METADATA } from '@/components/shell/lensConfig';
 import { useWorkspaceTabRouter } from '@/components/shell/useWorkspaceTabRouter';
 import { ShellModals, type CreateTaskPrefill } from '@/components/shell/ShellModals';
 import { useResourcePicker } from '@/components/shell/useResourcePicker';
-import { useDownSidebar } from '@/components/shell/DownSidebar';
+import { DownSidebar, useDownSidebar } from '@/components/shell/DownSidebar';
 import { useSpatialLayout } from '@/hooks/useSpatialLayout';
+import { isPrimaryMod, isTerminalTarget } from '@/lib/utils';
+const CodingWelcomeStage = React.lazy(() =>
+  import('@/components/workbenches/coding/CodingWelcomeStage').then((m) => ({
+    default: m.CodingWelcomeStage,
+  })),
+);
 
 export interface AppWorkspaceShellProps {
   mode: ActiveWorkbench;
@@ -74,12 +80,11 @@ export const AppWorkspaceShell: React.FC<AppWorkspaceShellProps> = (props) => {
     isWebTabOpen, isWebTabExpanded, resourceTabs, onToggleWebTab, onToggleExpandWebTab,
   } = useShellState(props);
   const {
-    openSettings, setIsSidebarCollapsed: ctxSetIsSidebarCollapsed, createTask, advanceTask,
-    completeTask, cancelTask, refreshTasks, setProjectData, isResourcePickerOpen,
+    openSettings, setIsSidebarCollapsed: ctxSetIsSidebarCollapsed, createTask, updateTask, advanceTask,
+    completeTask, cancelTask, deleteTask, refreshTasks, setProjectData, isResourcePickerOpen,
     setIsResourcePickerOpen, splitPercent, savedWorkError, retrySavedWork, isInspectorOpen,
     setIsInspectorOpen,
   } = ctx;
-  const [isCommandPaletteOpen, setIsCommandPaletteOpen] = useState(false);
 
   const screenResourceTabs = resourceTabs;
   const activeTabRecord = screenResourceTabs.tabs.find((t) => t.id === screenResourceTabs.activeTabId);
@@ -136,6 +141,8 @@ export const AppWorkspaceShell: React.FC<AppWorkspaceShellProps> = (props) => {
   const boundWorkspace = workspaces.find((w) => w.id === (boundTask?.metadata?.workspace_id || activeWorkspaceId));
 
   const { openTab, handleOpenTab, handleLaunchAgentTab } = useWorkspaceTabRouter({
+    mode,
+    onSwitchMode,
     isWebTabOpen,
     onToggleWebTab,
     resourceTabs: screenResourceTabs,
@@ -148,37 +155,32 @@ export const AppWorkspaceShell: React.FC<AppWorkspaceShellProps> = (props) => {
 
   const { selectRun } = useDownSidebar();
 
-  // Studio-local Keyboard Shortcuts (Cmd+K/P Jump Palette, Cmd+Shift+K Tasks, Cmd+N New Session).
-  // Global Cmd+J (DownSidebar) and Alt+I (Inspector) live in RootLayout across all 3 rooms.
+  // Studio-local Keyboard Shortcuts (Cmd+Shift+K Tasks, Cmd+N New Session) & palette resource opener.
+  // Global Cmd+K/P (Command Palette), Cmd+J (DownSidebar), and Alt+I (Inspector) live in RootLayout across all 3 rooms.
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if (document.querySelector('[aria-modal="true"]')) return;
-      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
-        if (e.shiftKey && !e.altKey) {
-          e.preventDefault();
-          openTab('tasks', 'Tasks', 'custos://resource/tasks');
-        } else if (!e.altKey) {
-          e.preventDefault();
-          setIsCommandPaletteOpen((prev) => !prev);
-        }
-      } else if ((e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'n') {
+      if (document.querySelector('[aria-modal="true"]') || isTerminalTarget(e.target)) return;
+      if (isPrimaryMod(e) && e.shiftKey && !e.altKey && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        handleOpenTab('tasks', 'custos://resource/tasks', 'Tasks');
+      } else if (isPrimaryMod(e) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'n') {
         e.preventDefault();
         onNewSession();
-      } else if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'p') {
-        e.preventDefault();
-        setIsCommandPaletteOpen((prev) => !prev);
       }
     };
-    const onOpenPalette = () => {
-      setIsCommandPaletteOpen(true);
+    const onOpenResource = (ev: Event) => {
+      const detail = (ev as CustomEvent<{ id?: OrcaTabId; title?: string; url?: string }>).detail;
+      if (detail?.id) {
+        handleOpenTab(detail.id, detail.url, detail.title);
+      }
     };
     window.addEventListener('keydown', onKeyDown);
-    window.addEventListener('custos:open-command-palette', onOpenPalette);
+    window.addEventListener('custos:open-resource-tab', onOpenResource);
     return () => {
       window.removeEventListener('keydown', onKeyDown);
-      window.removeEventListener('custos:open-command-palette', onOpenPalette);
+      window.removeEventListener('custos:open-resource-tab', onOpenResource);
     };
-  }, [openTab, onNewSession]);
+  }, [handleOpenTab, onNewSession]);
 
   const handleResourceAskAgent = useCallback((draft: string, sessionId = activeSession.id) => {
     if (!sessionId || !allSessions.some(session => session.id === sessionId)) {
@@ -215,31 +217,28 @@ export const AppWorkspaceShell: React.FC<AppWorkspaceShellProps> = (props) => {
 
   const handleSelectTaskWithScreen = useCallback((id: string) => {
     onSelectTask(id);
-    const existing = screenResourceTabs.tabs.find((t) => t.type === 'tasks' || t.type === 'task');
-    if (existing) {
-      screenResourceTabs.setTabs((prev) => prev.map((t) => (t.id === existing.id ? { ...t, taskId: id } : t)));
-      screenResourceTabs.setActiveTabId(existing.id);
-    } else {
-      openTab('tasks', 'Tasks & Timeline', 'custos://resource/tasks', undefined, activeWorkspaceId);
+    if (mode === 'copilot') {
+      const existing = screenResourceTabs.tabs.find((t) => t.type === 'tasks' || t.type === 'task');
+      if (existing) {
+        screenResourceTabs.setTabs((prev) => prev.map((t) => (t.id === existing.id ? { ...t, taskId: id } : t)));
+        screenResourceTabs.setActiveTabId(existing.id);
+        return;
+      }
     }
-  }, [onSelectTask, screenResourceTabs, openTab, activeWorkspaceId]);
+    handleOpenTab('tasks', `custos://resource/tasks?task=${encodeURIComponent(id)}`, 'Tasks');
+  }, [mode, onSelectTask, screenResourceTabs, handleOpenTab]);
 
   const handleChangeSidebarViewWithScreen = useCallback((view: 'chats' | 'tasks') => {
     onChangeSidebarView(view);
     if (view === 'tasks') {
-      const existing = screenResourceTabs.tabs.find((t) => t.type === 'tasks' || t.type === 'task');
-      if (existing) {
-        screenResourceTabs.setActiveTabId(existing.id);
-      } else {
-        openTab('tasks', 'Tasks & Timeline', 'custos://resource/tasks', undefined, activeWorkspaceId);
-      }
+      handleOpenTab('tasks', 'custos://resource/tasks', 'Tasks');
     } else {
       const existing = screenResourceTabs.tabs.find((t) => t.type === 'conversation' || t.type === 'chat');
       if (existing) {
         screenResourceTabs.setActiveTabId(existing.id);
       }
     }
-  }, [onChangeSidebarView, screenResourceTabs, openTab, activeWorkspaceId]);
+  }, [onChangeSidebarView, screenResourceTabs, handleOpenTab]);
 
   const handleNewSession = useCallback(() => {
     onNewSession();
@@ -248,7 +247,12 @@ export const AppWorkspaceShell: React.FC<AppWorkspaceShellProps> = (props) => {
   const lensMeta = LENS_METADATA[mode];
 
   const workbenchTasks = tasks.filter(task => {
-    if (task.metadata?.kind === 'conversation_chat_turn') return false;
+    if (
+      task.metadata?.kind === 'conversation_chat_turn' ||
+      task.metadata?.persona_id ||
+      /^\[(Boss|Morning|Alpha|Deep|PR)\b/i.test(task.title || '') ||
+      /^Delegated to\s+/i.test(task.title || '')
+    ) return false;
     const pack = String(task.contract?.pack_id || task.metadata?.pack_id || '').toLowerCase();
     if (!pack) return true;
     return mode === 'engineering' ? ['engineering', 'coding', 'code'].includes(pack)
@@ -357,9 +361,21 @@ export const AppWorkspaceShell: React.FC<AppWorkspaceShellProps> = (props) => {
           refreshWorkspaces={refreshWorkspaces}
         />
 
-        {/* Central Workspace Canvas: Tiling Canvas containing all Panes (Chat, Tasks, Terminal, Editor, Research) */}
+        {/* Central Workspace Canvas: Tiling Canvas containing all Panes (or Coding Welcome Stage when no folder is open) */}
         <div ref={containerRef} className="flex-1 flex flex-col overflow-hidden min-w-0 relative bg-canvas">
           <div className="flex-1 min-h-0 overflow-hidden relative">
+            {mode === 'engineering' && workspaces.length === 0 && !ctx.activeDetection ? (
+              <React.Suspense fallback={null}>
+                <CodingWelcomeStage
+                  onOpenFolderDirect={ctx.handleOpenFolderDirect}
+                  onOpenProjectModal={() => ctx.setIsOpenProjectOpen(true)}
+                  onProjectOpened={ctx.handleProjectOpened}
+                  refreshWorkspaces={refreshWorkspaces}
+                  setActiveWorkspaceId={setActiveWorkspaceId}
+                  onShowToast={onShowToast}
+                />
+              </React.Suspense>
+            ) : (
             <OrcaTabbedContainer
               resourceTabs={screenResourceTabs}
               isPaneOpen={true}
@@ -444,9 +460,26 @@ export const AppWorkspaceShell: React.FC<AppWorkspaceShellProps> = (props) => {
                   onShowToast?.(`Cancel task failed: ${err instanceof Error ? err.message : String(err)}`);
                 }
               }}
+              onAttachWorkspace={async (taskId, wsId) => {
+                try {
+                  await updateTask(taskId, { workspace_id: wsId || null });
+                } catch (err) {
+                  onShowToast?.(`Workspace binding failed: ${err instanceof Error ? err.message : String(err)}`);
+                }
+              }}
+              onDeleteTask={async (taskId) => {
+                try {
+                  await deleteTask(taskId);
+                  if (selectedTaskId === taskId) onClearTask();
+                } catch (err) {
+                  onShowToast?.(`Delete task failed: ${err instanceof Error ? err.message : String(err)}`);
+                }
+              }}
               onRefreshTasks={refreshTasks}
             />
+            )}
           </div>
+          <DownSidebar />
           <TabQuickLaunchMenu
             isOpen={isResourcePickerOpen}
             onClose={() => {
@@ -455,6 +488,7 @@ export const AppWorkspaceShell: React.FC<AppWorkspaceShellProps> = (props) => {
             }}
             anchor={pickerAnchor}
             pickerResources={pickerResources}
+            openTabTypes={new Set(screenResourceTabs.tabs.map((t) => canonicalTabType(getTabType(t))))}
             onOpenResource={(resId) => {
               handleOpenTab(resId, undefined, undefined, pickerTargetPane);
               setIsResourcePickerOpen(false);
@@ -475,7 +509,6 @@ export const AppWorkspaceShell: React.FC<AppWorkspaceShellProps> = (props) => {
           activeSession={inspectedSession}
           activeTask={inspectedTask}
           activeTab={inspectedTab}
-          allTabs={screenResourceTabs.tabs}
           workspaces={workspaces}
           onSelectWorkspace={setActiveWorkspaceId}
           sessions={allSessions}
@@ -488,13 +521,6 @@ export const AppWorkspaceShell: React.FC<AppWorkspaceShellProps> = (props) => {
 
       {/* ── 5. MODALS & POPUPS ── */}
       <ShellModals
-        isCommandPaletteOpen={isCommandPaletteOpen}
-        onCloseCommandPalette={() => setIsCommandPaletteOpen(false)}
-        onSwitchMode={onSwitchMode}
-        openTab={openTab}
-        onNewSession={handleNewSession}
-        onOpenSettings={() => openSettings('general')}
-        mode={mode}
         isGlobalCreateTaskOpen={isGlobalCreateTaskOpen}
         onCloseCreateTask={() => setIsGlobalCreateTaskOpen(false)}
         createTaskPrefill={createTaskPrefill}

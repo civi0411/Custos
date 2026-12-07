@@ -1,5 +1,6 @@
 import React from 'react';
-import { Bot, Plus } from 'lucide-react';
+import { Bot, Plus, Trash2 } from 'lucide-react';
+import { daemonClient } from '@/api/daemon_client';
 import { CopilotOwlIcon } from '@/components/workbenches/WorkbenchMascotIcon';
 import { CollapsibleSection } from '@/components/common/CollapsibleSection';
 import { contextMenuService } from '@/components/common/context-menu/ContextMenuService';
@@ -18,6 +19,7 @@ export interface CopilotTaskHubProps {
   onRequestCreateTask?: () => void;
   onNewChat?: () => void;
   onCancelTask?: (id: string) => void;
+  onDeleteTask?: (id: string) => void;
   filterActiveOnly: boolean;
   filterQuery?: string;
   onClearFilters?: () => void;
@@ -31,6 +33,7 @@ export const CopilotTaskHub: React.FC<CopilotTaskHubProps> = ({
   onRequestCreateTask,
   onNewChat,
   onCancelTask,
+  onDeleteTask,
   filterActiveOnly,
   filterQuery = '',
   onClearFilters,
@@ -64,6 +67,15 @@ export const CopilotTaskHub: React.FC<CopilotTaskHubProps> = ({
     return { needsApproval, inProgress, standbyCompleted };
   }, [tasks, filterQuery]);
 
+  const runDeleteTask = async (taskId: string) => {
+    if (onDeleteTask) {
+      onDeleteTask(taskId);
+      return;
+    }
+    await daemonClient.deleteTask(taskId);
+    window.dispatchEvent(new CustomEvent('custos:workspace-mutated'));
+  };
+
   const openTaskMenu = (e: React.MouseEvent, task: Task) => {
     e.preventDefault();
     e.stopPropagation();
@@ -82,6 +94,13 @@ export const CopilotTaskHub: React.FC<CopilotTaskHubProps> = ({
               },
             ]
           : []),
+        {
+          id: 'delete',
+          label: 'Delete Task',
+          danger: true,
+          separatorBefore: !onCancelTask,
+          execute: () => void runDeleteTask(task.id),
+        },
       ],
       task,
       e.currentTarget as HTMLElement,
@@ -163,8 +182,14 @@ export const CopilotTaskHub: React.FC<CopilotTaskHubProps> = ({
             return (
               <div
                 key={task.id}
+                role="button"
+                tabIndex={0}
                 data-sidebar-active={isSelected ? 'true' : undefined}
                 onClick={() => onSelectTask?.(task.id)}
+                onKeyDown={(e) => {
+                  if (e.target !== e.currentTarget) return;
+                  if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onSelectTask?.(task.id); }
+                }}
                 onContextMenu={(e) => openTaskMenu(e, task)}
                 className={`p-2.5 rounded-xl border transition cursor-pointer space-y-1.5 ${
                   isSelected
@@ -174,13 +199,17 @@ export const CopilotTaskHub: React.FC<CopilotTaskHubProps> = ({
               >
                 <div className="flex items-center justify-between gap-1 text-[10px]">
                   <span className="font-mono px-1.5 py-0.5 rounded-md bg-task-blocked/20 text-task-blocked font-semibold uppercase tracking-wider text-[9px]">
-                    {task.contract?.pack_id || 'approval'}
+                    {task.contract?.pack_id === 'engineering'
+                      ? 'Coding'
+                      : task.contract?.pack_id === 'assistant'
+                        ? 'Copilot'
+                        : task.contract?.pack_id || 'Review'}
                   </span>
                   <span className="text-task-blocked font-mono text-[9px]">Action Needed</span>
                 </div>
-                <div className="text-xs font-medium line-clamp-2">{task.title || task.id}</div>
+                <div className="text-xs font-medium line-clamp-2">{task.title || 'Untitled task'}</div>
                 <div className="flex items-center justify-between text-[10px] text-fg-subtle pt-1 border-t border-border-subtle/70 font-mono">
-                  <span>{task.id.slice(0, 8)}</span>
+                  <span>{formatRelativeTime(task.updated_at || task.created_at)}</span>
                   <span className="text-task-blocked font-sans font-medium hover:underline">Review ➔</span>
                 </div>
               </div>
@@ -202,8 +231,14 @@ export const CopilotTaskHub: React.FC<CopilotTaskHubProps> = ({
             return (
               <div
                 key={task.id}
+                role="button"
+                tabIndex={0}
                 data-sidebar-active={isSelected ? 'true' : undefined}
                 onClick={() => onSelectTask?.(task.id)}
+                onKeyDown={(e) => {
+                  if (e.target !== e.currentTarget) return;
+                  if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onSelectTask?.(task.id); }
+                }}
                 onContextMenu={(e) => openTaskMenu(e, task)}
                 className={`p-2.5 rounded-xl border transition cursor-pointer space-y-1.5 ${
                   isSelected
@@ -212,17 +247,20 @@ export const CopilotTaskHub: React.FC<CopilotTaskHubProps> = ({
                 }`}
               >
                 <div className="flex items-center justify-between gap-1 text-[10px]">
-                  <span className="font-mono px-1.5 py-0.5 rounded-md bg-surface-2 text-fg-muted text-[9px]">
-                    {task.contract?.pack_id || 'task'}
+                  <span className="font-mono px-1.5 py-0.5 rounded-md bg-surface-2 text-fg-muted text-[9px] capitalize">
+                    {task.contract?.pack_id === 'engineering'
+                      ? 'Coding'
+                      : task.contract?.pack_id === 'assistant'
+                        ? 'Copilot'
+                        : task.contract?.pack_id || 'Task'}
                   </span>
                   <span className="flex items-center gap-1 text-task-active text-[10px] font-mono">
                     <span className="size-1.5 rounded-full bg-task-active animate-pulse" />
                     {String(task.status).toLowerCase()}
                   </span>
                 </div>
-                <div className="text-xs font-medium line-clamp-2 text-fg-editor">{task.title || task.id}</div>
-                <div className="flex items-center justify-between text-[10px] text-fg-subtle pt-0.5 font-mono">
-                  <span>{task.id.slice(0, 8)}</span>
+                <div className="text-xs font-medium line-clamp-2 text-fg-editor">{task.title || 'Untitled task'}</div>
+                <div className="flex items-center justify-end text-[10px] text-fg-subtle pt-0.5 font-mono">
                   <span>{formatRelativeTime(task.updated_at || task.created_at)}</span>
                 </div>
               </div>
@@ -244,12 +282,33 @@ export const CopilotTaskHub: React.FC<CopilotTaskHubProps> = ({
             const isSelected = selectedTaskId === task.id;
             const isDone =
               String(task.status).toLowerCase() === 'done' ||
-              String(task.status).toLowerCase() === 'succeeded';
+              String(task.status).toLowerCase() === 'succeeded' ||
+              String(task.status).toLowerCase() === 'completed';
             return (
               <div
                 key={task.id}
+                role="button"
+                tabIndex={0}
                 onClick={() => onSelectTask?.(task.id)}
-                className={`px-2.5 py-1.5 rounded-xl border transition cursor-pointer flex items-center justify-between text-xs ${
+                onKeyDown={(e) => {
+                  if (e.target !== e.currentTarget) return;
+                  if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onSelectTask?.(task.id); }
+                }}
+                onContextMenu={(e) => {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  contextMenuService.open(e.clientX, e.clientY, [
+                    { id: 'open-task', label: 'Open Task', execute: () => onSelectTask?.(task.id) },
+                    {
+                      id: 'delete-task',
+                      label: 'Delete Task',
+                      danger: true,
+                      separatorBefore: true,
+                      execute: () => void runDeleteTask(task.id),
+                    },
+                  ], task, e.currentTarget);
+                }}
+                className={`group px-2.5 py-1.5 rounded-xl border transition cursor-pointer flex items-center justify-between text-xs ${
                   isSelected
                     ? 'bg-surface-2 border-border-subtle border-l-2 border-l-workbench-accent text-fg-editor'
                     : 'hover:bg-surface-2/50 border-transparent text-fg-muted'
@@ -259,11 +318,25 @@ export const CopilotTaskHub: React.FC<CopilotTaskHubProps> = ({
                   <span
                     className={`size-1.5 rounded-full shrink-0 ${isDone ? 'bg-task-active' : 'bg-task-failed/60'}`}
                   />
-                  <span className="truncate">{task.title || task.id}</span>
+                  <span className="truncate">{task.title || 'Untitled task'}</span>
                 </div>
-                <span className="text-[10px] text-fg-subtle font-mono shrink-0">
-                  {formatRelativeTime(task.updated_at || task.created_at)}
-                </span>
+                <div className="flex items-center gap-1 shrink-0">
+                  <span className="text-[10px] text-fg-subtle font-mono group-hover:hidden">
+                    {formatRelativeTime(task.updated_at || task.created_at)}
+                  </span>
+                  <button
+                    type="button"
+                    title="Delete task"
+                    aria-label={`Delete task ${task.title || task.id}`}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      void runDeleteTask(task.id);
+                    }}
+                    className="hidden group-hover:inline-flex rounded p-0.5 text-fg-subtle hover:bg-surface-3 hover:text-task-failed cursor-pointer"
+                  >
+                    <Trash2 className="size-3" />
+                  </button>
+                </div>
               </div>
             );
           })}
