@@ -90,7 +90,15 @@ impl StepObservation {
                 .to_string()
         };
         Ok(match status {
-            "pending_approval" | "suspended" => Self::ToolPending {
+            "pending_approval" => Self::ToolPending {
+                attempt_id: attempt_id
+                    .filter(|id| !id.trim().is_empty())
+                    .ok_or_else(|| {
+                        DomainError::Validation("Missing approval attempt identity".into())
+                    })?
+                    .to_string(),
+            },
+            "suspended" => Self::ToolPending {
                 attempt_id: attempt_id
                     .filter(|id| !id.trim().is_empty())
                     .or_else(|| {

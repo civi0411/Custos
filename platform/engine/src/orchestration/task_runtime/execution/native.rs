@@ -14,6 +14,17 @@ impl TaskRuntime {
         requested_mode: &str,
         observer: &Arc<dyn RunObserver>,
     ) -> Result<Option<String>, DomainError> {
+        if let Some(raw_prompt) = cmd.prompt.as_deref() {
+            if let Some(response) =
+                super::model_helpers::try_fast_path_turn(cmd, raw_prompt, run, observer)
+            {
+                if let Some(ref store) = self.run_store {
+                    store.save_run(run).await?;
+                    store.save_worker_run(wrun).await?;
+                }
+                return Ok(Some(response));
+            }
+        }
         let mut turn_output: Option<String> = None;
         let harness = self.resolve_harness(cmd.harness_id.as_deref())?;
         let profile = harness.profile();
@@ -78,8 +89,26 @@ impl TaskRuntime {
         }
 
         let intents = if let Some(prompt_text) = cmd.prompt.as_deref() {
+            let mut effective_prompt = prompt_text.to_string();
+            if cmd.external_session_id.is_none() {
+                if let (Some(session_id_str), Some(session_store)) =
+                    (cmd.session_id.as_ref(), self.session_store.as_ref())
+                {
+                    let session_id = custos_contracts::SessionId::new(session_id_str.clone());
+                    if let Ok(journal) = session_store.get_journal(&session_id).await {
+                        let compiled =
+                            crate::context::compile_session_history(&journal, prompt_text, 24_000);
+                        effective_prompt = compiled.prompt;
+                    }
+                }
+            }
             let native_result = harness
-                .run_native_observed(prompt_text, &effective_dir, observer.clone())
+                .run_native_resumable(
+                    &effective_prompt,
+                    &effective_dir,
+                    cmd.external_session_id.as_deref(),
+                    observer.clone(),
+                )
                 .await;
             let execution = match native_result {
                 Ok(result) => {
@@ -100,6 +129,10 @@ impl TaskRuntime {
 
             for intent in &execution.observed_effects {
                 profile.validate_intent_assurance(intent)?;
+            }
+
+            if let Some(ref ext_id) = execution.external_session_id {
+                run.metadata["external_session_id"] = serde_json::json!(ext_id);
             }
 
             run.metadata["exit_code"] = serde_json::json!(execution.exit_code);

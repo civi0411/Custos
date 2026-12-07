@@ -195,8 +195,20 @@ impl WorkspaceCoordinator {
                     id: id.to_string(),
                 })?;
         let dirty = self.provider.inspect_dirty(&ws).await?;
-        ws = ws.with_dirty_manifest(dirty.clone());
-        let _ = self.repository.save_workspace(&ws).await;
+        let changed = match ws.dirty_manifest.as_ref() {
+            None => true,
+            Some(prev) => {
+                prev.is_dirty != dirty.is_dirty
+                    || prev.head_commit != dirty.head_commit
+                    || prev.modified_files != dirty.modified_files
+                    || prev.untracked_files != dirty.untracked_files
+                    || prev.deleted_files != dirty.deleted_files
+            }
+        };
+        if changed {
+            ws = ws.with_dirty_manifest(dirty.clone());
+            let _ = self.repository.save_workspace(&ws).await;
+        }
         Ok(dirty)
     }
 
@@ -329,7 +341,7 @@ impl WorkspaceCoordinator {
                 }
             }
 
-            self.provider.teardown(&ws).await?;
+            self.provider.teardown_with_force(&ws, force).await?;
         }
 
         self.repository
@@ -337,6 +349,68 @@ impl WorkspaceCoordinator {
             .await?;
 
         Ok(())
+    }
+
+    /// Permanently removes a workspace record from Custos (with optional secondary-worktree git teardown).
+    /// Primary repositories and user folders on disk are never deleted.
+    pub async fn delete_workspace_with_force(
+        &self,
+        id: &WorkspaceId,
+        delete_physical: bool,
+        force: bool,
+    ) -> Result<bool, DomainError> {
+        let Some(ws) = self.repository.get_workspace(id).await? else {
+            return Ok(false);
+        };
+        if delete_physical {
+            if !force {
+                let dirty = self.provider.inspect_dirty(&ws).await?;
+                if dirty.is_dirty {
+                    return Err(DomainError::Conflict(format!(
+                        "Workspace '{}' contains uncommitted changes ({} modified, {} untracked, {} deleted). Set force=true to discard.",
+                        ws.name,
+                        dirty.modified_files.len(),
+                        dirty.untracked_files.len(),
+                        dirty.deleted_files.len()
+                    )));
+                }
+            }
+            self.provider.teardown_with_force(&ws, force).await?;
+        }
+        self.repository.delete_workspace(id).await?;
+        Ok(true)
+    }
+
+    /// Renames or patches metadata on an existing workspace.
+    pub async fn rename_workspace(
+        &self,
+        id: &WorkspaceId,
+        name: Option<&str>,
+        metadata_patch: Option<serde_json::Value>,
+    ) -> Result<ExecutionWorkspace, DomainError> {
+        let mut ws = self
+            .repository
+            .get_workspace(id)
+            .await?
+            .ok_or_else(|| DomainError::NotFound {
+                kind: "ExecutionWorkspace".into(),
+                id: id.to_string(),
+            })?;
+        if let Some(n) = name.map(str::trim).filter(|s| !s.is_empty()) {
+            ws.name = n.to_string();
+        }
+        if let Some(serde_json::Value::Object(patch)) = metadata_patch {
+            let mut base = match std::mem::take(&mut ws.metadata) {
+                serde_json::Value::Object(m) => m,
+                _ => serde_json::Map::new(),
+            };
+            for (k, v) in patch {
+                base.insert(k, v);
+            }
+            ws.metadata = serde_json::Value::Object(base);
+        }
+        self.repository.save_workspace(&ws).await?;
+        Ok(ws)
     }
 }
 

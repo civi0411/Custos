@@ -26,11 +26,18 @@ impl PersonaContextAssembler {
         let mut blocks = Vec::with_capacity(4);
 
         // Block 1: Cacheable Sovereign Instructions prefix
+        let is_boss = profile.role_tier == custos_contracts::oi::PersonaRoleTier::Boss;
+        let operational_rules = if is_boss {
+            "Operating Rules:\n- Answer quick questions directly.\n- You operate across all projects; call `list_workspaces` before spawning workers when a project is named or implied (ask 1 short question only if ambiguous).\n- Use `delegate_to_bot` (in parallel when independent) for specialist domain tasks and link their results together.\n- Use `spawn_worker` (with `isolate_worktree=true` for Git code edits) to dispatch isolated repo workers.\n- Use `publish_artifact` for substantial deliverables (interactive HTML widgets/demos, SVG/Mermaid diagrams, structured reports, or standalone code); reuse the same `artifact_id` when revising.\n- Track deliverables with `manage_work_item`; keep lasting preferences in `propose_memory`."
+        } else {
+            "Operating Rules:\n- Answer quick questions directly.\n- You are a domain specialist able to run multiple independent issues/features concurrently across projects.\n- Call `list_workspaces` to locate the target project/study/strategy, then use `spawn_worker` (set `isolate_worktree=true` for Git code edits) rather than assuming a single fixed repo. Ask 1 short question only if the target project is ambiguous.\n- Use `publish_artifact` for substantial standalone deliverables (interactive HTML prototypes, SVG/Mermaid diagrams, Markdown reports, or code); reuse the same `artifact_id` on revisions.\n- Track deliverables with `manage_work_item` (never store live task status in memory); store lasting preferences via `propose_memory`."
+        };
         let mut sys = format!(
-            "[SOVEREIGN_INSTRUCTIONS]\nPersona: {} ({})\nDefault Workbench: {}\n",
+            "[SOVEREIGN_INSTRUCTIONS]\nPersona: {} ({})\nDefault Workbench: {}\n{}\n",
             profile.name,
             profile.role,
-            profile.default_workbench.as_str()
+            profile.default_workbench.as_str(),
+            operational_rules
         );
         if !profile.sovereign_instructions.trim().is_empty() {
             sys.push_str(profile.sovereign_instructions.trim());
@@ -91,6 +98,9 @@ mod tests {
             acts_for: ActsForTrustPolicy::default(),
             sovereign_instructions: "Always run cargo test before approving.".into(),
             look_around_job_id: None,
+            preferred_model: None,
+            preferred_account_id: None,
+            preferred_effort: None,
             max_up_next_items: 5,
             enabled: true,
         }

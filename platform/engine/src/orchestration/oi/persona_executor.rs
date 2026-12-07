@@ -236,6 +236,9 @@ mod tests {
             },
             sovereign_instructions: String::new(),
             look_around_job_id: None,
+            preferred_model: None,
+            preferred_account_id: None,
+            preferred_effort: None,
             max_up_next_items: 5,
             enabled: true,
         };

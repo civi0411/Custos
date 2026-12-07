@@ -7,7 +7,9 @@
 //! - Handles dynamic resizing, stdin writes, and clean termination
 
 use super::buffer::BoundedTerminalBuffer;
-use super::osc_scanner::{Osc7501StatefulScanner, Osc7501Status};
+use super::osc_scanner::{
+    Osc7501Event, Osc7501StatefulScanner, Osc7501Status, OSC_7501_PROBE_REPLY,
+};
 use async_trait::async_trait;
 use custos_contracts::contracts::terminal::{
     TerminalDriverPort, TerminalOutputConsumer, TerminalPort, TerminalProcessHandle,
@@ -18,6 +20,7 @@ use custos_contracts::{
 use std::collections::HashMap;
 use std::path::Path;
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 use tokio::sync::RwLock;
 use tracing::info;
 
@@ -27,6 +30,8 @@ struct TerminalSessionInstance {
     pty: Arc<RwLock<Option<Box<dyn TerminalProcessHandle>>>>,
     buffer: Arc<std::sync::Mutex<BoundedTerminalBuffer>>,
     osc_status: Arc<std::sync::Mutex<Option<Osc7501Status>>>,
+    last_activity_at: Arc<std::sync::Mutex<Instant>>,
+    exited_at: Arc<std::sync::Mutex<Option<Instant>>>,
 }
 
 struct SessionConsumer {
@@ -34,15 +39,41 @@ struct SessionConsumer {
     buffer: Arc<std::sync::Mutex<BoundedTerminalBuffer>>,
     scanner: Arc<std::sync::Mutex<Osc7501StatefulScanner>>,
     osc_status: Arc<std::sync::Mutex<Option<Osc7501Status>>>,
+    last_activity_at: Arc<std::sync::Mutex<Instant>>,
+    exited_at: Arc<std::sync::Mutex<Option<Instant>>>,
     pty: Arc<RwLock<Option<Box<dyn TerminalProcessHandle>>>>,
     session_id: String,
+    runtime_handle: Option<tokio::runtime::Handle>,
+}
+
+impl SessionConsumer {
+    fn write_probe_reply(&self) {
+        if let Ok(guard) = self.pty.try_read() {
+            if let Some(pty) = guard.as_ref() {
+                let _ = pty.write_all(OSC_7501_PROBE_REPLY);
+                return;
+            }
+        }
+        if let Some(ref rt) = self.runtime_handle {
+            let pty = self.pty.clone();
+            rt.spawn(async move {
+                if let Some(handle) = pty.read().await.as_ref() {
+                    let _ = handle.write_all(OSC_7501_PROBE_REPLY);
+                }
+            });
+        }
+    }
 }
 
 impl TerminalOutputConsumer for SessionConsumer {
     fn on_output(&self, chunk: &[u8]) {
+        if let Ok(mut ts) = self.last_activity_at.lock() {
+            *ts = Instant::now();
+        }
         if let Ok(mut buf) = self.buffer.lock() {
             buf.push(chunk);
         }
+        let mut saw_probe = false;
         if let Ok(mut scanner) = self.scanner.lock() {
             let events = scanner.scan_chunk(chunk);
             if !events.is_empty() {
@@ -51,34 +82,49 @@ impl TerminalOutputConsumer for SessionConsumer {
                 }
             }
             for ev in events {
+                if matches!(ev, Osc7501Event::Probe) {
+                    saw_probe = true;
+                }
                 tracing::debug!(session_id = %self.session_id, ?ev, "OSC 7501 terminal event");
             }
+        }
+        if saw_probe {
+            self.write_probe_reply();
         }
     }
 
     fn on_exit(&self, exit_code: Option<i32>) {
+        if let Ok(mut ex) = self.exited_at.lock() {
+            *ex = Some(Instant::now());
+        }
         if let Ok(mut buf) = self.buffer.lock() {
             buf.mark_eof();
+        }
+        if let Ok(mut status) = self.osc_status.lock() {
+            *status = None;
         }
         let session = self.session.clone();
         let pty = self.pty.clone();
         let sid = self.session_id.clone();
-        tokio::spawn(async move {
-            info!(session_id = %sid, ?exit_code, "Terminal process exited");
+        if let Some(ref rt) = self.runtime_handle {
+            rt.spawn(async move {
+                info!(session_id = %sid, ?exit_code, "Terminal process exited");
 
-            {
-                let mut sess = session.write().await;
-                if matches!(sess.status, TerminalSessionStatus::Active) {
-                    sess.status = TerminalSessionStatus::Exited { exit_code };
+                {
+                    let mut sess = session.write().await;
+                    if matches!(sess.status, TerminalSessionStatus::Active) {
+                        sess.status = TerminalSessionStatus::Exited { exit_code };
+                    }
+                    sess.closed_at = Some(chrono::Utc::now().timestamp());
+                    sess.agent_status = None;
                 }
-                sess.closed_at = Some(chrono::Utc::now().timestamp());
-            }
 
-            {
-                let mut pty_guard = pty.write().await;
-                pty_guard.take();
-            }
-        });
+                {
+                    let mut pty_guard = pty.write().await;
+                    pty_guard.take();
+                }
+            });
+        }
     }
 }
 
@@ -107,6 +153,72 @@ impl TerminalCoordinator {
     pub async fn osc_status(&self, session_id: &str) -> Option<Osc7501Status> {
         let instance = self.sessions.read().await.get(session_id).cloned()?;
         instance.osc_status.lock().ok().and_then(|g| g.clone())
+    }
+
+    /// Evicts exited (`EOF` / terminated) sessions older than `min(max_idle, 60s)` and terminates
+    /// orphaned idle sessions (`> max_idle`, or `> max_idle * 6` for interactive `$SHELL`).
+    pub fn reap_exited_and_idle(&self, max_idle: Duration) -> usize {
+        let Ok(mut sessions) = self.sessions.try_write() else {
+            return 0;
+        };
+        let exited_ttl = max_idle.min(Duration::from_secs(60));
+        let mut to_reap = Vec::new();
+        for (id, inst) in sessions.iter() {
+            let is_eof = inst.buffer.lock().map(|b| b.is_eof()).unwrap_or(false);
+            let exited_age = inst.exited_at.lock().ok().and_then(|g| *g).map(|t| t.elapsed());
+            let idle_age = inst
+                .last_activity_at
+                .lock()
+                .ok()
+                .map(|t| t.elapsed())
+                .unwrap_or_default();
+            let meta = inst
+                .session
+                .try_read()
+                .ok()
+                .map(|s| (s.status.clone(), s.command.clone()));
+            let pty_exited = inst
+                .pty
+                .try_read()
+                .ok()
+                .and_then(|g| g.as_ref().map(|p| p.has_exited()))
+                .unwrap_or(false);
+            let is_exited = is_eof
+                || exited_age.is_some()
+                || pty_exited
+                || meta
+                    .as_ref()
+                    .is_some_and(|(st, _)| !matches!(st, TerminalSessionStatus::Active));
+            if is_exited {
+                if exited_age.unwrap_or(idle_age) >= exited_ttl {
+                    to_reap.push((id.clone(), false));
+                }
+            } else {
+                let limit = if meta.as_ref().is_some_and(|(_, cmd)| cmd == "$SHELL") {
+                    max_idle.saturating_mul(6)
+                } else {
+                    max_idle
+                };
+                if idle_age > limit {
+                    to_reap.push((id.clone(), true));
+                }
+            }
+        }
+        for (id, kill_live) in &to_reap {
+            if let Some(inst) = sessions.remove(id) {
+                if *kill_live {
+                    if let Ok(mut pty_guard) = inst.pty.try_write() {
+                        if let Some(pty) = pty_guard.take() {
+                            let _ = pty.terminate();
+                            if !pty.has_exited() {
+                                let _ = pty.force_terminate();
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        to_reap.len()
     }
 }
 
@@ -182,6 +294,7 @@ impl TerminalPort for TerminalCoordinator {
             status: TerminalSessionStatus::Active,
             created_at: chrono::Utc::now().timestamp(),
             closed_at: None,
+            agent_status: None,
         };
 
         let session_arc = Arc::new(RwLock::new(initial_session.clone()));
@@ -191,14 +304,19 @@ impl TerminalPort for TerminalCoordinator {
         )));
 
         let osc_status_arc = Arc::new(std::sync::Mutex::new(None));
+        let last_activity_arc = Arc::new(std::sync::Mutex::new(Instant::now()));
+        let exited_at_arc = Arc::new(std::sync::Mutex::new(None));
 
         let consumer = Arc::new(SessionConsumer {
             session: session_arc.clone(),
             buffer: buffer_arc.clone(),
             scanner: Arc::new(std::sync::Mutex::new(Osc7501StatefulScanner::new())),
             osc_status: osc_status_arc.clone(),
+            last_activity_at: last_activity_arc.clone(),
+            exited_at: exited_at_arc.clone(),
             pty: pty_arc.clone(),
             session_id: session_id.clone(),
+            runtime_handle: tokio::runtime::Handle::try_current().ok(),
         });
 
         let pty_handle = self
@@ -220,6 +338,8 @@ impl TerminalPort for TerminalCoordinator {
             pty: pty_arc,
             buffer: buffer_arc,
             osc_status: osc_status_arc,
+            last_activity_at: last_activity_arc,
+            exited_at: exited_at_arc,
         });
 
         // Register session
@@ -240,6 +360,9 @@ impl TerminalPort for TerminalCoordinator {
                 })?
         };
 
+        if let Ok(mut ts) = instance.last_activity_at.lock() {
+            *ts = Instant::now();
+        }
         let pty_guard = instance.pty.read().await;
         if let Some(pty) = pty_guard.as_ref() {
             pty.write_all(data).map_err(|e| {
@@ -269,6 +392,9 @@ impl TerminalPort for TerminalCoordinator {
             sess.rows = rows;
         }
 
+        if let Ok(mut ts) = instance.last_activity_at.lock() {
+            *ts = Instant::now();
+        }
         let pty_guard = instance.pty.read().await;
         if let Some(pty) = pty_guard.as_ref() {
             pty.resize(cols, rows)
@@ -293,12 +419,17 @@ impl TerminalPort for TerminalCoordinator {
                 })?
         };
 
-        let chunk = {
+        let mut chunk = {
             let buf = instance.buffer.lock().map_err(|_| {
                 DomainError::Validation("Failed to acquire terminal buffer lock".into())
             })?;
             buf.read_from(session_id, from_seq, max_bytes)
         };
+        chunk.agent_status = instance
+            .osc_status
+            .lock()
+            .ok()
+            .and_then(|g| g.as_ref().and_then(Osc7501Status::as_wire_str).map(str::to_string));
         Ok(chunk)
     }
 
@@ -345,6 +476,9 @@ impl TerminalPort for TerminalCoordinator {
             pty_guard.take();
         }
 
+        if let Ok(mut ex) = instance.exited_at.lock() {
+            *ex = Some(Instant::now());
+        }
         {
             let mut sess = instance.session.write().await;
             sess.status = TerminalSessionStatus::Terminated;
@@ -362,7 +496,12 @@ impl TerminalPort for TerminalCoordinator {
         let mut result = Vec::new();
 
         for inst in lock.values() {
-            let sess = inst.session.read().await.clone();
+            let mut sess = inst.session.read().await.clone();
+            sess.agent_status = inst
+                .osc_status
+                .lock()
+                .ok()
+                .and_then(|g| g.as_ref().and_then(Osc7501Status::as_wire_str).map(str::to_string));
             if let Some(wid) = workspace_id {
                 if sess.workspace_id == wid {
                     result.push(sess);
@@ -388,105 +527,16 @@ impl TerminalPort for TerminalCoordinator {
                 })?
         };
 
-        let sess = inst.session.read().await.clone();
+        let mut sess = inst.session.read().await.clone();
+        sess.agent_status = inst
+            .osc_status
+            .lock()
+            .ok()
+            .and_then(|g| g.as_ref().and_then(Osc7501Status::as_wire_str).map(str::to_string));
         Ok(sess)
     }
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[tokio::test]
-    #[cfg(unix)]
-    async fn test_terminal_coordinator_lifecycle() {
-        let temp = tempfile::tempdir().unwrap();
-        let coord =
-            TerminalCoordinator::new(Arc::new(custos_integrations::terminal::NativePtyDriver));
-
-        // 1. Spawn echo command
-        let session = coord
-            .spawn("ws-test", temp.path(), Some("echo hello_world"), 80, 24)
-            .await
-            .unwrap();
-
-        assert_eq!(session.workspace_id, "ws-test");
-        assert_eq!(session.cols, 80);
-
-        // 2. Poll output
-        tokio::time::sleep(tokio::time::Duration::from_millis(300)).await;
-        let chunk = coord.read_output(&session.id, 0, 4096).await.unwrap();
-        assert!(chunk.data.contains("hello_world"));
-
-        // 3. List sessions
-        let list = coord.list_sessions(Some("ws-test")).await.unwrap();
-        assert_eq!(list.len(), 1);
-        assert_eq!(list[0].id, session.id);
-
-        // 4. Terminate
-        coord.terminate(&session.id).await.unwrap();
-        let updated = coord.get_session(&session.id).await.unwrap();
-        assert_eq!(updated.status, TerminalSessionStatus::Terminated);
-    }
-
-    #[tokio::test]
-    async fn test_terminal_coordinator_rejects_missing_directory() {
-        let coord =
-            TerminalCoordinator::new(Arc::new(custos_integrations::terminal::NativePtyDriver));
-        let res = coord
-            .spawn(
-                "ws-test",
-                Path::new("/nonexistent/directory/that/does/not/exist"),
-                None,
-                80,
-                24,
-            )
-            .await;
-
-        assert!(matches!(res, Err(DomainError::NotFound { .. })));
-    }
-
-    #[tokio::test]
-    #[cfg(unix)]
-    async fn terminal_eof_preserves_trailing_output() {
-        let directory = tempfile::tempdir().unwrap();
-        let coordinator =
-            TerminalCoordinator::new(Arc::new(custos_integrations::terminal::NativePtyDriver));
-        let session = coordinator
-            .spawn(
-                "output-drain",
-                directory.path(),
-                Some("printf 'start\\n'; printf 'final-marker\\n'"),
-                80,
-                24,
-            )
-            .await
-            .unwrap();
-        let output = tokio::time::timeout(std::time::Duration::from_secs(5), async {
-            let mut cursor = 0;
-            let mut output = String::new();
-            loop {
-                let chunk = coordinator
-                    .read_output(&session.id, cursor, 4096)
-                    .await
-                    .unwrap();
-                output.push_str(&chunk.data);
-                cursor = chunk.next_seq;
-                if chunk.is_eof {
-                    return output;
-                }
-                tokio::time::sleep(std::time::Duration::from_millis(10)).await;
-            }
-        })
-        .await
-        .unwrap();
-        assert!(output.contains("start"));
-        assert!(output.contains("final-marker"));
-        coordinator.terminate(&session.id).await.unwrap();
-        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
-        assert_eq!(
-            coordinator.get_session(&session.id).await.unwrap().status,
-            TerminalSessionStatus::Terminated
-        );
-    }
-}
+#[path = "coordinator_tests.rs"]
+mod tests;

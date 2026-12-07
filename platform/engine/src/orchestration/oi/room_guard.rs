@@ -75,7 +75,10 @@ impl GroupMentionParser {
         RoomGuardVerdict::Allow { targets }
     }
 
-    /// Bounded peer handoff evaluation with Tabu ping-pong blocker (`A -> B -> A` prevented).
+    /// Bounded peer handoff evaluation with Bounded Repair Cycle:
+    /// allows up to `2` visits per bot (`count < 2`) when `max_depth >= 2` so `Coder -> Reviewer -> Coder`
+    /// iterative repair works naturally, while halting infinite ping-pong deterministically at `count >= 2`
+    /// or `current_depth >= effective_max`.
     pub fn evaluate_handoff_guarded(
         content: &str,
         sender_persona_id: Option<&str>,
@@ -95,13 +98,16 @@ impl GroupMentionParser {
         if let Some(sender) = sender_persona_id {
             targets.retain(|t| !t.eq_ignore_ascii_case(sender));
         }
-        // Tabu / Ping-Pong filter: never hand back to a bot that already spoke in this root chain.
+        let max_visits_per_bot = if effective_max >= 2 { 2usize } else { 1usize };
+        let had_peer_targets = !targets.is_empty();
         targets.retain(|t| {
-            !visited_senders
+            let visit_count = visited_senders
                 .iter()
-                .any(|visited| visited.eq_ignore_ascii_case(t))
+                .filter(|visited| visited.eq_ignore_ascii_case(t))
+                .count();
+            visit_count < max_visits_per_bot
         });
-        if targets.is_empty() && !Self::parse_mentions(content, known_persona_ids).is_empty() {
+        if targets.is_empty() && had_peer_targets {
             return RoomGuardVerdict::RejectLoop("ping-pong handoff blocked by tabu guard");
         }
         RoomGuardVerdict::Allow { targets }
@@ -150,14 +156,34 @@ mod tests {
                 targets: vec!["ci-watch".into()]
             }
         );
+        // Bounded repair cycle: 1st return visit (`Coder -> Reviewer -> Coder`, count == 1) is allowed when max_depth >= 2.
         assert_eq!(
             GroupMentionParser::evaluate_handoff_guarded(
-                "@bug-hunter",
+                "@bug-hunter please fix the failing assertion",
                 Some("ci-watch"),
                 &known,
                 1,
-                3,
+                4,
                 &["bug-hunter".into(), "ci-watch".into()],
+            ),
+            RoomGuardVerdict::Allow {
+                targets: vec!["bug-hunter".into()]
+            }
+        );
+        // 3rd visit (`count >= 2`) is deterministically halted to prevent infinite ping-pong.
+        assert_eq!(
+            GroupMentionParser::evaluate_handoff_guarded(
+                "@bug-hunter still broken",
+                Some("ci-watch"),
+                &known,
+                3,
+                4,
+                &[
+                    "bug-hunter".into(),
+                    "ci-watch".into(),
+                    "bug-hunter".into(),
+                    "ci-watch".into(),
+                ],
             ),
             RoomGuardVerdict::RejectLoop("ping-pong handoff blocked by tabu guard")
         );

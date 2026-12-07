@@ -140,14 +140,14 @@ async fn dag_step_uses_task_id_not_node_id() {
         async fn request_permit(
             &self,
             task_id: &str,
-            _intent: &ActionIntent,
+            intent: &ActionIntent,
             _actor: &str,
         ) -> Result<custos_contracts::Permit, DomainError> {
             *self.captured_task_id.lock().unwrap() = Some(task_id.to_string());
             Ok(custos_contracts::Permit::new(
                 task_id.into(),
-                "act_1".into(),
-                "sandbox".into(),
+                intent.id.clone(),
+                intent.name.clone(),
                 None,
                 custos_contracts::RiskClass::Low,
                 60,
@@ -164,7 +164,7 @@ async fn dag_step_uses_task_id_not_node_id() {
                     .clone()
                     .unwrap_or_else(|| "task_default".into()),
                 intent.id.clone(),
-                "sandbox".into(),
+                intent.name.clone(),
                 None,
                 custos_contracts::RiskClass::Low,
                 60,
