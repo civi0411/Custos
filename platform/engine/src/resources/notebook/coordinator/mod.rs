@@ -6,6 +6,7 @@
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 use tokio::sync::RwLock;
 
 use custos_contracts::contracts::notebook::{
@@ -28,6 +29,7 @@ pub(crate) struct ActiveKernel {
     pub(crate) work_dir: Option<PathBuf>,
     pub(crate) recent_requests: HashMap<String, ExecuteCellResult>,
     pub(crate) active_lease_id: Option<String>,
+    pub(crate) last_used_at: Instant,
 }
 
 #[derive(Clone)]
@@ -122,6 +124,7 @@ impl PythonKernelCoordinator {
                     work_dir: None,
                     recent_requests: HashMap::new(),
                     active_lease_id: None,
+                    last_used_at: Instant::now(),
                 },
             );
             Ok(state)
@@ -150,6 +153,7 @@ impl PythonKernelCoordinator {
                     work_dir: None,
                     recent_requests: HashMap::new(),
                     active_lease_id: None,
+                    last_used_at: Instant::now(),
                 },
             );
             Ok(state)
@@ -169,6 +173,7 @@ impl PythonKernelCoordinator {
         let mut kernels = self.kernels.write().await;
         let mut lease_to_release = None;
         if let Some(k) = kernels.get_mut(&key) {
+            k.last_used_at = Instant::now();
             lease_to_release = k.active_lease_id.take();
             if let Some(worker) = k.worker.take() {
                 worker.interrupt();
@@ -192,6 +197,36 @@ impl PythonKernelCoordinator {
             }
         }
         Ok(false)
+    }
+
+    /// Shuts down and removes non-busy kernels idle longer than `max_idle`.
+    pub async fn reap_idle_kernels(&self, max_idle: Duration) -> usize {
+        let reaped: Vec<ActiveKernel> = {
+            let mut kernels = self.kernels.write().await;
+            let idle_keys: Vec<String> = kernels
+                .iter()
+                .filter(|(_, k)| {
+                    k.status != KernelStatus::Busy && k.last_used_at.elapsed() > max_idle
+                })
+                .map(|(key, _)| key.clone())
+                .collect();
+            idle_keys
+                .into_iter()
+                .filter_map(|k| kernels.remove(&k))
+                .collect()
+        };
+        let count = reaped.len();
+        for mut kernel in reaped {
+            if let Some(worker) = kernel.worker.take() {
+                worker.interrupt();
+            }
+            if let Some(lease_id) = kernel.active_lease_id.take() {
+                if let Some(ref adm) = self.admission {
+                    let _ = adm.release_lease(&lease_id).await;
+                }
+            }
+        }
+        count
     }
 
     /// Terminates all active Python worker processes and releases compute leases to reclaim memory/CPU.
@@ -239,6 +274,7 @@ impl PythonKernelCoordinator {
             work_dir: None,
             recent_requests: HashMap::new(),
             active_lease_id: None,
+            last_used_at: Instant::now(),
         });
 
         let lease_to_release = entry.active_lease_id.take();
@@ -253,6 +289,7 @@ impl PythonKernelCoordinator {
         entry.epoch += 1;
         entry.execution_counter = 0;
         entry.status = KernelStatus::Idle;
+        entry.last_used_at = Instant::now();
 
         let state = NotebookKernelState {
             session_id: session_id.to_string(),

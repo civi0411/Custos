@@ -87,197 +87,234 @@ impl PythonKernelCoordinator {
             std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."))
         };
 
-        let (epoch, execution_count, worker_session) = {
-            let mut kernels = self.kernels.write().await;
-            let kernel = kernels.entry(key.clone()).or_insert_with(|| ActiveKernel {
-                epoch: 1,
-                execution_counter: 0,
-                status: KernelStatus::Idle,
-                python_path: python_path.clone(),
-                worker: None,
-                work_dir: None,
-                recent_requests: HashMap::new(),
-                active_lease_id: None,
-            });
+        let mut lease_stored_in_kernel = false;
+        let run_outcome: Result<ExecuteCellResult, DomainError> = async {
+            let (epoch, execution_count, worker_session) = {
+                let mut kernels = self.kernels.write().await;
+                let kernel = kernels.entry(key.clone()).or_insert_with(|| ActiveKernel {
+                    epoch: 1,
+                    execution_counter: 0,
+                    status: KernelStatus::Idle,
+                    python_path: python_path.clone(),
+                    worker: None,
+                    work_dir: None,
+                    recent_requests: HashMap::new(),
+                    active_lease_id: None,
+                    last_used_at: Instant::now(),
+                });
 
-            if let Some(lease_id) = acquired_lease {
-                kernel.active_lease_id = Some(lease_id);
-            }
-
-            if kernel.status == KernelStatus::Busy {
-                return Err(DomainError::Validation(
-                    "A cell is already running in this session".into(),
-                ));
-            }
-            if kernel
-                .work_dir
-                .as_ref()
-                .is_some_and(|previous| previous != &work_dir)
-            {
-                return Err(DomainError::Validation(
-                    "Reset this session's Python worker before changing execution workspace".into(),
-                ));
-            }
-
-            let session = match &kernel.worker {
-                Some(w) => w.clone(),
-                None => {
-                    let w = self
-                        .driver
-                        .spawn_worker(python_path.clone(), work_dir.clone())
-                        .await?;
-                    let session_arc: Arc<dyn NotebookWorkerSession> = Arc::from(w);
-                    kernel.worker = Some(session_arc.clone());
-                    session_arc
+                if kernel.status == KernelStatus::Busy {
+                    return Err(DomainError::Validation(
+                        "A cell is already running in this session".into(),
+                    ));
                 }
+                if kernel
+                    .work_dir
+                    .as_ref()
+                    .is_some_and(|previous| previous != &work_dir)
+                {
+                    return Err(DomainError::Validation(
+                        "Reset this session's Python worker before changing execution workspace"
+                            .into(),
+                    ));
+                }
+
+                if let Some(ref lease_id) = acquired_lease {
+                    kernel.active_lease_id = Some(lease_id.clone());
+                    lease_stored_in_kernel = true;
+                }
+
+                let session = match &kernel.worker {
+                    Some(w) => w.clone(),
+                    None => {
+                        let w = self
+                            .driver
+                            .spawn_worker(python_path.clone(), work_dir.clone())
+                            .await?;
+                        let session_arc: Arc<dyn NotebookWorkerSession> = Arc::from(w);
+                        kernel.worker = Some(session_arc.clone());
+                        session_arc
+                    }
+                };
+
+                kernel.work_dir = Some(work_dir.clone());
+                kernel.execution_counter += 1;
+                kernel.status = KernelStatus::Busy;
+                kernel.last_used_at = Instant::now();
+                (kernel.epoch, kernel.execution_counter, session)
             };
 
-            kernel.work_dir = Some(work_dir.clone());
-            kernel.execution_counter += 1;
-            kernel.status = KernelStatus::Busy;
-            (kernel.epoch, kernel.execution_counter, session)
-        };
-
-        let start = Instant::now();
-        let kernels_ref = self.kernels.clone();
-        let reset_key = key.clone();
-        struct BusyResetGuard {
-            kernels: Arc<tokio::sync::RwLock<HashMap<String, ActiveKernel>>>,
-            key: String,
-            epoch: u32,
-            armed: bool,
-        }
-        impl Drop for BusyResetGuard {
-            fn drop(&mut self) {
-                if self.armed {
-                    if let Ok(mut map) = self.kernels.try_write() {
-                        if let Some(k) = map.get_mut(&self.key) {
-                            if k.epoch == self.epoch && k.status == KernelStatus::Busy {
-                                k.status = KernelStatus::Idle;
+            let start = Instant::now();
+            let kernels_ref = self.kernels.clone();
+            let reset_key = key.clone();
+            let admission_ref = self.admission.clone();
+            struct BusyResetGuard {
+                kernels: Arc<tokio::sync::RwLock<HashMap<String, ActiveKernel>>>,
+                admission:
+                    Option<Arc<dyn custos_contracts::contracts::compute::WorkloadAdmissionPort>>,
+                key: String,
+                epoch: u32,
+                armed: bool,
+            }
+            impl Drop for BusyResetGuard {
+                fn drop(&mut self) {
+                    if self.armed {
+                        let mut dropped_lease = None;
+                        if let Ok(mut map) = self.kernels.try_write() {
+                            if let Some(k) = map.get_mut(&self.key) {
+                                if k.epoch == self.epoch && k.status == KernelStatus::Busy {
+                                    k.status = KernelStatus::Idle;
+                                    k.last_used_at = Instant::now();
+                                    dropped_lease = k.active_lease_id.take();
+                                }
+                            }
+                        }
+                        if let (Some(lease_id), Some(adm)) =
+                            (dropped_lease, self.admission.clone())
+                        {
+                            if let Ok(rt) = tokio::runtime::Handle::try_current() {
+                                rt.spawn(async move {
+                                    let _ = adm.release_lease(&lease_id).await;
+                                });
                             }
                         }
                     }
                 }
             }
-        }
-        let mut busy_guard = BusyResetGuard {
-            kernels: kernels_ref,
-            key: reset_key,
-            epoch,
-            armed: true,
-        };
-        let worker_res = worker_session
-            .execute(params.code.clone(), params.cwd.clone())
-            .await;
-        let wall_ms = start.elapsed().as_millis() as u64;
-
-        {
-            let mut kernels = self.kernels.write().await;
-            if let Some(k) = kernels.get_mut(&key) {
-                if k.epoch != epoch {
-                    busy_guard.armed = false;
-                    return Err(DomainError::Validation(
-                        "Execution was interrupted or reset; its output is stale".into(),
-                    ));
-                }
-                k.status = KernelStatus::Idle;
-                busy_guard.armed = false;
-            }
-        }
-        let resp = worker_res?;
-
-        let status = if resp.status == "success" {
-            CellExecutionStatus::Success
-        } else {
-            CellExecutionStatus::Error
-        };
-
-        const MAX_OUTPUT_BYTES: usize = 4 * 1024 * 1024;
-        let mut stdout = resp.stdout;
-        if stdout.len() > MAX_OUTPUT_BYTES {
-            let mut end = MAX_OUTPUT_BYTES;
-            while !stdout.is_char_boundary(end) {
-                end = end.saturating_sub(1);
-            }
-            stdout.truncate(end);
-            stdout.push_str("\n[Output truncated: exceeded 4MB limit]");
-        }
-
-        let mut stderr = resp.stderr;
-        if stderr.len() > MAX_OUTPUT_BYTES {
-            let mut end = MAX_OUTPUT_BYTES;
-            while !stderr.is_char_boundary(end) {
-                end = end.saturating_sub(1);
-            }
-            stderr.truncate(end);
-            stderr.push_str("\n[Stderr truncated: exceeded 4MB limit]");
-        }
-
-        // Check for plot image in work_dir with size bound via NotebookDriverPort
-        let output_image = self.driver.read_plot_png_base64(&work_dir).await;
-
-        if let Some(r) = repo {
-            let cells = r
-                .list_notebook_cells_scoped(&params.session_id, params.notebook_id.as_deref())
-                .await?;
-            let cell = NotebookCell {
-                id: params.cell_id.clone(),
-                session_id: params.session_id.clone(),
-                cell_type: NotebookCellType::Code,
-                source: params.code.clone(),
-                cell_index: cells
-                    .iter()
-                    .find(|saved| saved.id == params.cell_id)
-                    .map(|saved| saved.cell_index)
-                    .unwrap_or(0),
-                execution_count: Some(execution_count),
-                status,
-                stdout: Some(stdout.clone()),
-                stderr: if stderr.is_empty() {
-                    None
-                } else {
-                    Some(stderr.clone())
-                },
-                output_image: output_image.clone(),
-                wall_ms: Some(wall_ms),
+            let mut busy_guard = BusyResetGuard {
+                kernels: kernels_ref,
+                admission: admission_ref,
+                key: reset_key,
                 epoch,
-                updated_at: chrono::Utc::now().timestamp(),
-                notebook_id: params.notebook_id.clone(),
-                cell_version: params.cell_version,
+                armed: true,
             };
-            r.save_notebook_cell(&cell).await?;
-        }
+            let worker_res = worker_session
+                .execute(params.code.clone(), params.cwd.clone())
+                .await;
+            let wall_ms = start.elapsed().as_millis() as u64;
 
-        // No recipe execution record is fabricated for an ordinary notebook cell.
-        let execution_record_id = None;
-
-        let result = ExecuteCellResult {
-            cell_id: params.cell_id,
-            execution_count,
-            status,
-            stdout,
-            stderr,
-            output_image,
-            wall_ms,
-            epoch,
-            execution_record_id,
-            notebook_id: params.notebook_id,
-            kernel_id: params.kernel_id,
-            cell_version: params.cell_version,
-            execution_request_id: params.execution_request_id,
-            device_id: params.device_id,
-        };
-
-        if let Some(ref req_id) = result.execution_request_id {
-            let mut kernels = self.kernels.write().await;
-            if let Some(k) = kernels.get_mut(&key) {
-                if k.recent_requests.len() >= 50 {
-                    k.recent_requests.clear();
+            {
+                let mut kernels = self.kernels.write().await;
+                if let Some(k) = kernels.get_mut(&key) {
+                    k.last_used_at = Instant::now();
+                    if k.epoch != epoch {
+                        busy_guard.armed = false;
+                        return Err(DomainError::Validation(
+                            "Execution was interrupted or reset; its output is stale".into(),
+                        ));
+                    }
+                    k.status = KernelStatus::Idle;
+                    busy_guard.armed = false;
                 }
-                k.recent_requests.insert(req_id.clone(), result.clone());
+            }
+            let resp = worker_res?;
+
+            let status = if resp.status == "success" {
+                CellExecutionStatus::Success
+            } else {
+                CellExecutionStatus::Error
+            };
+
+            const MAX_OUTPUT_BYTES: usize = 4 * 1024 * 1024;
+            let mut stdout = resp.stdout;
+            if stdout.len() > MAX_OUTPUT_BYTES {
+                let mut end = MAX_OUTPUT_BYTES;
+                while !stdout.is_char_boundary(end) {
+                    end = end.saturating_sub(1);
+                }
+                stdout.truncate(end);
+                stdout.push_str("\n[Output truncated: exceeded 4MB limit]");
+            }
+
+            let mut stderr = resp.stderr;
+            if stderr.len() > MAX_OUTPUT_BYTES {
+                let mut end = MAX_OUTPUT_BYTES;
+                while !stderr.is_char_boundary(end) {
+                    end = end.saturating_sub(1);
+                }
+                stderr.truncate(end);
+                stderr.push_str("\n[Stderr truncated: exceeded 4MB limit]");
+            }
+
+            let output_image = self.driver.read_plot_png_base64(&work_dir).await;
+
+            if let Some(r) = repo {
+                let cells = r
+                    .list_notebook_cells_scoped(&params.session_id, params.notebook_id.as_deref())
+                    .await?;
+                let cell = NotebookCell {
+                    id: params.cell_id.clone(),
+                    session_id: params.session_id.clone(),
+                    cell_type: NotebookCellType::Code,
+                    source: params.code.clone(),
+                    cell_index: cells
+                        .iter()
+                        .find(|saved| saved.id == params.cell_id)
+                        .map(|saved| saved.cell_index)
+                        .unwrap_or(0),
+                    execution_count: Some(execution_count),
+                    status,
+                    stdout: Some(stdout.clone()),
+                    stderr: if stderr.is_empty() {
+                        None
+                    } else {
+                        Some(stderr.clone())
+                    },
+                    output_image: output_image.clone(),
+                    wall_ms: Some(wall_ms),
+                    epoch,
+                    updated_at: chrono::Utc::now().timestamp(),
+                    notebook_id: params.notebook_id.clone(),
+                    cell_version: params.cell_version,
+                };
+                r.save_notebook_cell(&cell).await?;
+            }
+
+            let result = ExecuteCellResult {
+                cell_id: params.cell_id,
+                execution_count,
+                status,
+                stdout,
+                stderr,
+                output_image,
+                wall_ms,
+                epoch,
+                execution_record_id: None,
+                notebook_id: params.notebook_id,
+                kernel_id: params.kernel_id,
+                cell_version: params.cell_version,
+                execution_request_id: params.execution_request_id,
+                device_id: params.device_id,
+            };
+
+            if let Some(ref req_id) = result.execution_request_id {
+                let mut kernels = self.kernels.write().await;
+                if let Some(k) = kernels.get_mut(&key) {
+                    if k.recent_requests.len() >= 50 {
+                        k.recent_requests.clear();
+                    }
+                    k.recent_requests.insert(req_id.clone(), result.clone());
+                }
+            }
+
+            Ok(result)
+        }
+        .await;
+
+        let lease_to_release = if lease_stored_in_kernel {
+            let mut kernels = self.kernels.write().await;
+            kernels
+                .get_mut(&key)
+                .and_then(|k| k.active_lease_id.take())
+        } else {
+            acquired_lease
+        };
+        if let Some(lease_id) = lease_to_release {
+            if let Some(ref adm) = self.admission {
+                let _ = adm.release_lease(&lease_id).await;
             }
         }
 
-        Ok(result)
+        run_outcome
     }
 }

@@ -274,3 +274,41 @@ async fn test_duplicate_execution_request_id_returns_cached_result() {
     assert_eq!(res2.execution_request_id.as_deref(), Some("req-12345"));
     assert!(res2.stdout.contains("computed_value"));
 }
+
+#[tokio::test]
+async fn execute_cell_releases_compute_lease_and_reaps_idle_kernels() {
+    use custos_contracts::WorkloadAdmissionPort;
+    let admission = Arc::new(crate::compute::WorkloadAdmissionCoordinator::new());
+    let dev_id = admission.discover_devices().await.unwrap()[0]
+        .device_id
+        .clone();
+    let coordinator = test_coordinator().with_admission_coordinator(admission.clone());
+
+    let res = coordinator
+        .execute_cell(
+            ExecuteCellParams {
+                session_id: "lease_sess".into(),
+                cell_id: "c1".into(),
+                code: "print('lease ok')".into(),
+                device_id: Some(dev_id),
+                ..Default::default()
+            },
+            None,
+        )
+        .await
+        .unwrap();
+    assert_eq!(res.status, CellExecutionStatus::Success);
+    assert!(
+        admission
+            .list_active_leases(None)
+            .await
+            .unwrap()
+            .is_empty(),
+        "compute lease must be released immediately after cell completion"
+    );
+
+    tokio::time::sleep(Duration::from_millis(25)).await;
+    let reaped = coordinator.reap_idle_kernels(Duration::from_millis(10)).await;
+    assert_eq!(reaped, 1);
+    assert!(coordinator.kernels.read().await.is_empty());
+}

@@ -81,6 +81,7 @@ impl BoundedTerminalBuffer {
                 next_seq: self.current_seq,
                 data: String::new(),
                 is_eof: self.is_eof,
+                agent_status: None,
             };
         }
 
@@ -92,6 +93,7 @@ impl BoundedTerminalBuffer {
                 next_seq: self.current_seq,
                 data: String::new(),
                 is_eof: self.is_eof,
+                agent_status: None,
             };
         }
 
@@ -140,6 +142,7 @@ impl BoundedTerminalBuffer {
             next_seq: actual_next,
             data: String::from_utf8_lossy(&collected).to_string(),
             is_eof: self.is_eof && reaches_end,
+            agent_status: None,
         }
     }
 }

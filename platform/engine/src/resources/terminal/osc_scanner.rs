@@ -8,12 +8,31 @@ use std::time::{Duration, Instant};
 const MAX_BODY_BYTES: usize = 4096;
 const MAX_CARRY_BYTES: usize = 32;
 
+/// Canonical OSC 7501 capability negotiation reply written back to the PTY master on `\x1b]7501;?\x1b\\`.
+pub const OSC_7501_PROBE_REPLY: &[u8] =
+    b"\x1b]7501;?:states=idle,working,done,blocked,error:kinds=permission,question,auth\x1b\\";
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Osc7501Status {
     Idle,
     Working,
     WaitingApproval,
+    Done,
+    Error,
     Unknown(String),
+}
+
+impl Osc7501Status {
+    pub fn as_wire_str(&self) -> Option<&str> {
+        match self {
+            Self::Idle => Some("idle"),
+            Self::Working => Some("working"),
+            Self::WaitingApproval => Some("waiting_approval"),
+            Self::Done => Some("done"),
+            Self::Error => Some("error"),
+            Self::Unknown(_) => None,
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -116,20 +135,55 @@ impl Osc7501StatefulScanner {
 
         if let Some(payload) = raw.strip_prefix("7501;") {
             let trimmed = payload.trim();
-            if trimmed == "?" {
-                events.push(Osc7501Event::Probe);
+            if trimmed == "?" || trimmed.starts_with("?:") {
+                if trimmed == "?" {
+                    events.push(Osc7501Event::Probe);
+                }
                 return;
             }
-            let status = match trimmed.to_ascii_lowercase().as_str() {
-                "idle" => Osc7501Status::Idle,
-                "working" | "busy" | "running" => Osc7501Status::Working,
-                "approval" | "waiting_approval" | "permission" => Osc7501Status::WaitingApproval,
-                other => Osc7501Status::Unknown(other.to_string()),
-            };
+            let status = Self::parse_status_payload(trimmed);
             if self.current_status.as_ref() != Some(&status) {
                 self.current_status = Some(status.clone());
                 events.push(Osc7501Event::StatusChanged(status));
             }
+        }
+    }
+
+    fn parse_status_payload(trimmed: &str) -> Osc7501Status {
+        let mut state_val: Option<String> = None;
+        let mut kind_val: Option<String> = None;
+        if trimmed.contains('=') {
+            for part in trimmed.split(':') {
+                if let Some((k, v)) = part.split_once('=') {
+                    match k.trim().to_ascii_lowercase().as_str() {
+                        "state" => state_val = Some(v.trim().to_ascii_lowercase()),
+                        "kind" => kind_val = Some(v.trim().to_ascii_lowercase()),
+                        _ => {}
+                    }
+                }
+            }
+        }
+        let token = state_val
+            .as_deref()
+            .unwrap_or(trimmed)
+            .trim()
+            .to_ascii_lowercase();
+        match token.as_str() {
+            "idle" | "clear" => Osc7501Status::Idle,
+            "working" | "busy" | "running" => Osc7501Status::Working,
+            "approval" | "waiting_approval" | "permission" | "blocked" => {
+                Osc7501Status::WaitingApproval
+            }
+            "done" | "completed" => Osc7501Status::Done,
+            "error" | "failed" => Osc7501Status::Error,
+            _ if matches!(
+                kind_val.as_deref(),
+                Some("permission" | "question" | "auth")
+            ) =>
+            {
+                Osc7501Status::WaitingApproval
+            }
+            other => Osc7501Status::Unknown(other.to_string()),
         }
     }
 }
@@ -202,6 +256,20 @@ mod tests {
         let ev4 = scanner.scan_chunk(b"\x1bc");
         assert_eq!(ev4, vec![Osc7501Event::PromptReset]);
         assert_eq!(scanner.current_status, Some(Osc7501Status::Idle));
+
+        // Structured colon-delimited key=value grammar (Claude Code / Codex / OpenCode)
+        let ev5 = scanner.scan_chunk(b"\x1b]7501;state=working:app=claude-code\x1b\\");
+        assert_eq!(
+            ev5,
+            vec![Osc7501Event::StatusChanged(Osc7501Status::Working)]
+        );
+        let ev6 = scanner.scan_chunk(b"\x1b]7501;state=blocked:kind=permission:app=codex\x07");
+        assert_eq!(
+            ev6,
+            vec![Osc7501Event::StatusChanged(Osc7501Status::WaitingApproval)]
+        );
+        let ev7 = scanner.scan_chunk(b"\x1b]7501;state=done:app=claude-code\x07");
+        assert_eq!(ev7, vec![Osc7501Event::StatusChanged(Osc7501Status::Done)]);
     }
 
     #[test]

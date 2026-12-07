@@ -271,3 +271,104 @@ async fn failed_physical_cleanup_does_not_archive_workspace() {
         .unwrap();
     assert_eq!(retained.status, WorkspaceStatus::Ready);
 }
+
+#[tokio::test]
+async fn inspect_dirty_skips_redundant_saves_when_manifest_unchanged() {
+    struct CountingRepo {
+        inner: Arc<SqliteTaskStore>,
+        saves: Mutex<usize>,
+    }
+    #[async_trait]
+    impl WorkspaceRepository for CountingRepo {
+        async fn save_workspace(&self, workspace: &ExecutionWorkspace) -> Result<(), DomainError> {
+            *self.saves.lock().unwrap() += 1;
+            self.inner.save_workspace(workspace).await
+        }
+        async fn get_workspace(
+            &self,
+            id: &WorkspaceId,
+        ) -> Result<Option<ExecutionWorkspace>, DomainError> {
+            self.inner.get_workspace(id).await
+        }
+        async fn list_workspaces(&self) -> Result<Vec<ExecutionWorkspace>, DomainError> {
+            self.inner.list_workspaces().await
+        }
+        async fn update_workspace_status(
+            &self,
+            id: &WorkspaceId,
+            status: WorkspaceStatus,
+        ) -> Result<(), DomainError> {
+            self.inner.update_workspace_status(id, status).await
+        }
+        async fn delete_workspace(&self, id: &WorkspaceId) -> Result<(), DomainError> {
+            self.inner.delete_workspace(id).await
+        }
+    }
+
+    let repo = Arc::new(CountingRepo {
+        inner: Arc::new(SqliteTaskStore::new_in_memory().unwrap()),
+        saves: Mutex::new(0),
+    });
+    let dirty_flag = Arc::new(Mutex::new(false));
+    struct DynamicDirtyProvider(Arc<Mutex<bool>>, Mutex<i64>);
+    #[async_trait]
+    impl WorkspaceProvider for DynamicDirtyProvider {
+        async fn validate(&self, _k: &WorkspaceKind, _p: &str) -> Result<(), DomainError> {
+            Ok(())
+        }
+        async fn provision(&self, _w: &ExecutionWorkspace) -> Result<(), DomainError> {
+            Ok(())
+        }
+        async fn setup(
+            &self,
+            _w: &ExecutionWorkspace,
+            _s: Option<&str>,
+        ) -> Result<(), DomainError> {
+            Ok(())
+        }
+        async fn inspect_dirty(&self, _w: &ExecutionWorkspace) -> Result<DirtyManifest, DomainError> {
+            let mut ts = self.1.lock().unwrap();
+            *ts += 15;
+            let dirty = *self.0.lock().unwrap();
+            Ok(DirtyManifest {
+                is_dirty: dirty,
+                modified_files: if dirty { vec!["a.rs".into()] } else { vec![] },
+                untracked_files: vec![],
+                deleted_files: vec![],
+                head_commit: Some("abc".into()),
+                checked_at: *ts,
+            })
+        }
+        async fn teardown(&self, _w: &ExecutionWorkspace) -> Result<(), DomainError> {
+            Ok(())
+        }
+    }
+
+    let coord = WorkspaceCoordinator::new(
+        repo.clone(),
+        Arc::new(DynamicDirtyProvider(dirty_flag.clone(), Mutex::new(100))),
+    );
+    let ws = coord
+        .create_workspace(CreateWorkspaceRequest {
+            name: "dedup-ws".into(),
+            kind: WorkspaceKind::Folder { path: "/tmp/d".into() },
+            path: "/tmp/d".into(),
+            lineage: None,
+            owner_task_id: None,
+            metadata: None,
+            setup_script: None,
+        })
+        .await
+        .unwrap();
+    let baseline_saves = *repo.saves.lock().unwrap();
+
+    // Repeated inspect_dirty with advancing checked_at but identical files must NOT write to SQLite.
+    coord.inspect_dirty(&ws.id).await.unwrap();
+    coord.inspect_dirty(&ws.id).await.unwrap();
+    assert_eq!(*repo.saves.lock().unwrap(), baseline_saves);
+
+    // Changing dirty state MUST persist once.
+    *dirty_flag.lock().unwrap() = true;
+    coord.inspect_dirty(&ws.id).await.unwrap();
+    assert_eq!(*repo.saves.lock().unwrap(), baseline_saves + 1);
+}
