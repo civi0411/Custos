@@ -31,9 +31,7 @@ use custos_contracts::{
     MemoryPort, MemoryScope, PersonaRegistryPort, RecallQuery, RunCompletionHook,
     RunCompletionOutcome, RunStatus, StartRunCommand, WorkflowPort,
 };
-use custos_engine::orchestration::oi::{
-    GroupMentionParser, PersonaContextAssembler, RoomGuardVerdict,
-};
+use custos_engine::orchestration::oi::{GroupMentionParser, RoomGuardVerdict};
 use custos_engine::TaskService;
 use std::sync::{Arc, OnceLock, Weak};
 
@@ -101,7 +99,7 @@ impl DaemonRunCompletionHook {
         let visited_senders: Vec<String> = recent
             .iter()
             .filter(|m| {
-                root_request_id.map_or(false, |rid| m.root_request_id.as_deref() == Some(rid))
+                root_request_id.is_some_and(|rid| m.root_request_id.as_deref() == Some(rid))
                     && m.sender_kind == PersonaRoomSenderKind::Persona
             })
             .map(|m| m.sender.clone())
@@ -141,15 +139,11 @@ impl DaemonRunCompletionHook {
             .next_room_sequence_sync(room_id)
             .unwrap_or(1);
 
-        let hist: Vec<String> = recent
+        let clean_recent: Vec<_> = recent
             .iter()
-            .rev()
-            .take(8)
-            .collect::<Vec<_>>()
-            .into_iter()
-            .rev()
-            .map(|m| format!("{}: {}", m.sender, m.content))
+            .filter(|m| !super::model_routing::is_error_room_message(m))
             .collect();
+        let hist = super::model_routing::format_pruned_room_transcript(&clean_recent, 6, 12_000);
         let handoff_prompt = format!(
             "[Recent Room Conversation]\n{}\n\n[Handoff {}/{} from @{}]\n{}",
             hist.join("\n"),
@@ -158,6 +152,19 @@ impl DaemonRunCompletionHook {
             sender_persona_id,
             summary
         );
+        let spill_refs =
+            super::blackboard::load_blackboard_spill_refs(&self.store, None, Some(room_id), 10);
+
+        let effective_ws_id = room.workspace_id.clone().or_else(|| {
+            parent_meta
+                .get("workspace_id")
+                .and_then(|v| v.as_str())
+                .map(str::to_string)
+        });
+        let parent_ws_root = parent_meta
+            .get("workspace_root")
+            .and_then(|v| v.as_str())
+            .map(str::to_string);
 
         for target_id in targets {
             let stopped = self
@@ -171,9 +178,7 @@ impl DaemonRunCompletionHook {
             let Some(profile) = all_personas.iter().find(|p| p.id == target_id) else {
                 continue;
             };
-            if !profile.enabled
-                || profile.role_tier == custos_contracts::oi::PersonaRoleTier::Boss
-            {
+            if !profile.enabled {
                 continue;
             }
             let recalled = self
@@ -193,32 +198,47 @@ impl DaemonRunCompletionHook {
                 .await
                 .unwrap_or_default();
             let memory_lines: Vec<String> = recalled.into_iter().map(|m| m.content).collect();
-            let assembled = PersonaContextAssembler::assemble(
-                profile,
-                &memory_lines,
-                &[],
-                &handoff_prompt,
-                true,
-            );
+            let actor_id = format!("persona:{target_id}");
+            let (static_sys, dynamic_prompt, _) =
+                super::model_routing::assemble_split_persona_prompt(
+                    profile,
+                    &memory_lines,
+                    &spill_refs,
+                    &handoff_prompt,
+                    false,
+                );
             if let Ok(task) = task_svc
                 .create_task(format!("[Room: {}] @{} (handoff)", room.title, target_id))
                 .await
             {
-                let mut cmd =
-                    StartRunCommand::new(task.id, format!("persona:{target_id}"))
-                        .with_prompt(assembled.prompt)
-                        .with_room_id(room_id.to_string())
-                        .with_preferred_mode("model");
+                let mut cmd = StartRunCommand::new(task.id, actor_id.clone())
+                    .with_prompt(dynamic_prompt)
+                    .with_room_id(room_id.to_string())
+                    .with_preferred_mode("model");
+                cmd.system_prompt = Some(static_sys);
+                cmd.allocated_budget_tokens = Some(
+                    super::model_routing::default_persona_budget_tokens(Some(profile), &actor_id),
+                );
                 if let Some(rid) = root_request_id {
                     cmd = cmd.with_root_request_id(rid.to_string());
                 }
                 if let Some(ref sid) = room.active_session_id {
                     cmd = cmd.with_session_id(sid.clone());
                 }
+                if let Some(ref ws_id) = effective_ws_id {
+                    cmd = cmd.with_workspace_id(ws_id.clone());
+                }
+                if let Some(ref ws_root) = parent_ws_root {
+                    cmd = cmd.with_workspace_root(ws_root.clone());
+                }
                 cmd.persona_id = Some(target_id.clone());
                 cmd.room_seq = Some(next_seq);
-                cmd.model = parent_model.clone();
-                cmd.provider_account_id = parent_account.clone();
+                cmd.model = profile.preferred_model.clone().or_else(|| parent_model.clone());
+                cmd.provider_account_id = profile
+                    .preferred_account_id
+                    .clone()
+                    .or_else(|| parent_account.clone());
+                cmd.reasoning_effort = profile.preferred_effort.clone();
                 let _ = wf.start_run_background(cmd).await;
             }
         }
@@ -236,75 +256,50 @@ impl RunCompletionHook for DaemonRunCompletionHook {
             });
             return;
         }
+
+        // Close ephemeral one-shot tasks (chat turns, persona asks, scheduled jobs) and failed runs cleanly.
+        if let Ok(Some(mut task)) = self.store.tasks().get_task(&outcome.task_id) {
+            if task.status == custos_contracts::TaskStatus::Running {
+                let is_ephemeral = task.metadata.get("kind").and_then(|v| v.as_str()) == Some("conversation_chat_turn")
+                    || task.metadata.get("turn_task").and_then(|v| v.as_bool()) == Some(true)
+                    || task.title.starts_with("Chat turn:") || task.title.starts_with("Scheduled:")
+                    || outcome.persona_id.is_some() || outcome.actor.starts_with("persona")
+                    || outcome.actor.starts_with("scheduler:") || outcome.actor.starts_with("automation:");
+                let next = if outcome.status == RunStatus::Cancelled { Some(custos_contracts::TaskStatus::Cancelled) }
+                    else if !outcome.succeeded { Some(custos_contracts::TaskStatus::Failed) }
+                    else if is_ephemeral { Some(custos_contracts::TaskStatus::Succeeded) }
+                    else { None };
+                if let Some(st) = next {
+                    task.status = st;
+                    task.updated_at = Utc::now();
+                    let _ = self.store.tasks().save_task(&task);
+                }
+            }
+        }
         if let Some(ref persona_id) = outcome.persona_id {
-            // Internal Boss subagent delegations report back directly to Boss, not as top-level owner triage items.
             if outcome.actor.starts_with("persona_sub:") {
-                let _ = self.event_bus.send(DaemonBroadcastEvent::RunUpdated {
-                    run_id: outcome.run_id.clone(),
-                    task_id: outcome.task_id.clone(),
-                    status: if outcome.succeeded {
-                        "success".into()
-                    } else {
-                        "error".into()
-                    },
-                });
+                let status = if outcome.succeeded { "success" } else { "error" }.into();
+                let _ = self.event_bus.send(DaemonBroadcastEvent::RunUpdated { run_id: outcome.run_id.clone(), task_id: outcome.task_id.clone(), status });
                 return;
             }
-            // LookAround proactive patrol runs emit Up Next suggestions rather than Handled TaskResults.
             if outcome.actor.starts_with("look_around:") {
-                if outcome.succeeded
-                    && !custos_engine::orchestration::oi::GroupMentionParser::is_quiet_response(
-                        &outcome.summary,
-                    )
-                {
-                    if let Ok(Some(profile)) = custos_contracts::PersonaRegistryPort::get_persona(
-                        self.store.personas(),
-                        persona_id,
-                    )
-                    .await
-                    {
+                if outcome.succeeded && !custos_engine::orchestration::oi::GroupMentionParser::is_quiet_response(&outcome.summary) {
+                    if let Ok(Some(profile)) = custos_contracts::PersonaRegistryPort::get_persona(self.store.personas(), persona_id).await {
                         let suggestions = parse_look_around_suggestions(&outcome.summary);
                         if !suggestions.is_empty() {
-                            let _ = super::PersonaLookAroundService::record_suggestions(
-                                &self.store,
-                                &self.event_bus,
-                                &profile,
-                                suggestions,
-                            )
-                            .await;
+                            let _ = super::PersonaLookAroundService::record_suggestions(&self.store, &self.event_bus, &profile, suggestions).await;
                         }
                     }
                 }
             } else if outcome.status == RunStatus::Cancelled {
-                // User-cancelled runs should not flood Needs You with false-alarm failure items.
-                let _ = self.event_bus.send(DaemonBroadcastEvent::RunUpdated {
-                    run_id: outcome.run_id.clone(),
-                    task_id: outcome.task_id.clone(),
-                    status: "cancelled".into(),
-                });
+                let _ = self.event_bus.send(DaemonBroadcastEvent::RunUpdated { run_id: outcome.run_id.clone(), task_id: outcome.task_id.clone(), status: "cancelled".into() });
             } else {
-                let mut suppress_room_reply = false;
-                if !suppress_room_reply {
-                    if let Some(ref room_id) = outcome.room_id {
-                        if let Ok(Some(run)) = self.store.runs().get_run(&outcome.run_id) {
-                            if let Some(seq) = run.metadata.get("room_seq").and_then(|v| v.as_i64())
-                            {
-                                if let Ok(stopped) =
-                                    self.store.personas().get_stopped_sequence_sync(room_id)
-                                {
-                                    if seq <= stopped {
-                                        suppress_room_reply = true;
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-                let room_id = if suppress_room_reply {
-                    None
-                } else {
-                    outcome.room_id.clone()
-                };
+                let suppress_room_reply = outcome.room_id.as_ref().is_some_and(|room_id| {
+                    self.store.runs().get_run(&outcome.run_id).ok().flatten()
+                        .and_then(|run| run.metadata.get("room_seq").and_then(|v| v.as_i64()))
+                        .is_some_and(|seq| self.store.personas().get_stopped_sequence_sync(room_id).is_ok_and(|stopped| seq <= stopped))
+                });
+                let room_id = if suppress_room_reply { None } else { outcome.room_id.clone() };
                 let _ = RunCompletionObserver::record_outcome(
                     &self.store,
                     &self.event_bus,
@@ -383,23 +378,38 @@ impl RunCompletionObserver {
         outcome: ObservedRunOutcome,
     ) -> Result<PersonaItem, String> {
         let now = Utc::now().to_rfc3339();
-        let bucket = if outcome.succeeded {
-            PersonaItemBucket::Handled
-        } else {
+        // Interactive DM/Room failures surface directly inline in chat; only headless background failures escalate to NeedsYou.
+        let needs_you_failure = !outcome.succeeded && outcome.room_id.is_none();
+        let bucket = if needs_you_failure {
             PersonaItemBucket::NeedsYou
-        };
-        let bucket_str = if outcome.succeeded {
-            "handled"
         } else {
-            "needs_you"
+            PersonaItemBucket::Handled
         };
+        let bucket_str = if needs_you_failure { "needs_you" } else { "handled" };
 
+        let task_record = store.tasks().get_task(&outcome.task_id).ok().flatten();
         let run_meta = store
             .runs()
             .get_run(&outcome.run_id)
             .ok()
             .flatten()
-            .map(|r| r.metadata);
+            .map(|mut r| {
+                if let Some(ref t) = task_record {
+                    let mut patched = false;
+                    for key in ["oi_explain", "dual_ledger"] {
+                        if r.metadata.get(key).is_none() {
+                            if let Some(val) = t.metadata.get(key) {
+                                r.metadata[key] = val.clone();
+                                patched = true;
+                            }
+                        }
+                    }
+                    if patched {
+                        let _ = store.runs().save_run(&mut r);
+                    }
+                }
+                r.metadata
+            });
         let proof_receipts = run_meta
             .as_ref()
             .and_then(|m| m.get("proof_receipts").cloned())
@@ -422,77 +432,81 @@ impl RunCompletionObserver {
                 .filter(|a| a.get("kind").and_then(|k| k.as_str()) == Some("tool_output"))
                 .filter_map(|a| a.get("payload"))
                 .filter(|p| {
-                    p.get("name")
-                        .or_else(|| p.get("tool"))
-                        .and_then(|v| v.as_str())
-                        .map(|s| s.eq_ignore_ascii_case("delegate_to_bot"))
-                        .unwrap_or(false)
+                    p.get("name").or_else(|| p.get("tool")).and_then(|v| v.as_str()).is_some_and(|s| {
+                        s.eq_ignore_ascii_case("delegate_to_bot")
+                            || s.eq_ignore_ascii_case("spawn_worker")
+                            || s.eq_ignore_ascii_case("spawn_candidate_race")
+                            || s.eq_ignore_ascii_case("propose_specialist_bot")
+                    })
                 })
-                .cloned()
                 .take(16)
+                .cloned()
                 .collect();
-            let has_proofs = proof_receipts
-                .as_array()
-                .map(|a| !a.is_empty())
-                .unwrap_or(false);
+            let has_ui_artifact = ui_surfaces.iter().any(|s| {
+                s.get("payload").and_then(|p| p.get("surface_type")).and_then(|v| v.as_str()) == Some("artifact")
+            });
+            let artifacts: Vec<serde_json::Value> = if has_ui_artifact {
+                Vec::new()
+            } else {
+                activities.iter()
+                    .filter(|a| a.get("kind").and_then(|k| k.as_str()) == Some("tool_output"))
+                    .filter_map(|a| a.get("payload"))
+                    .filter(|p| p.get("name").or_else(|| p.get("tool")).and_then(|v| v.as_str()).is_some_and(|s| s.eq_ignore_ascii_case("publish_artifact")))
+                    .filter_map(|p| p.get("output").or_else(|| p.get("result")).cloned())
+                    .take(16).collect()
+            };
+            let has_proofs = proof_receipts.as_array().map(|a| !a.is_empty()).unwrap_or(false);
             let oi_explain = meta.get("oi_explain").cloned();
-            if ui_surfaces.is_empty() && delegations.is_empty() && !has_proofs && oi_explain.is_none()
-            {
+            let dual_ledger = meta.get("dual_ledger").cloned();
+            if ui_surfaces.is_empty() && delegations.is_empty() && artifacts.is_empty() && !has_proofs && oi_explain.is_none() && dual_ledger.is_none() {
                 return None;
             }
             let mut obj = serde_json::Map::new();
-            if !ui_surfaces.is_empty() {
-                obj.insert("ui_surfaces".into(), serde_json::Value::Array(ui_surfaces));
-            }
-            if !delegations.is_empty() {
-                obj.insert("delegations".into(), serde_json::Value::Array(delegations));
-            }
-            if has_proofs {
-                obj.insert("proofs".into(), proof_receipts.clone());
-            }
-            if let Some(ex) = oi_explain {
-                obj.insert("oi_explain".into(), ex);
-            }
+            if !ui_surfaces.is_empty() { obj.insert("ui_surfaces".into(), serde_json::Value::Array(ui_surfaces)); }
+            if !delegations.is_empty() { obj.insert("delegations".into(), serde_json::Value::Array(delegations)); }
+            if !artifacts.is_empty() { obj.insert("artifacts".into(), serde_json::Value::Array(artifacts)); }
+            if has_proofs { obj.insert("proofs".into(), proof_receipts.clone()); }
+            if let Some(ex) = oi_explain { obj.insert("oi_explain".into(), ex); }
+            if let Some(dl) = dual_ledger { obj.insert("dual_ledger".into(), dl); }
             Some(serde_json::Value::Object(obj))
         });
 
+        let task_label = task_record
+            .map(|t| t.title)
+            .filter(|s| !s.trim().is_empty())
+            .unwrap_or_else(|| "Task".to_string());
         let item = PersonaItem {
             id: new_id("pitem"),
             persona_id: outcome.persona_id.clone(),
             bucket,
             kind: PersonaItemKind::TaskResult,
-            title: if outcome.succeeded {
-                format!("Completed task {}", outcome.task_id)
-            } else {
-                format!("Run failed for task {}", outcome.task_id)
-            },
+            title: if outcome.succeeded { format!("Completed: {task_label}") } else { format!("Failed: {task_label}") },
             summary: outcome.summary.clone(),
             ask_questions: Vec::new(),
             source_ref: None,
             task_id: Some(outcome.task_id.clone()),
             run_id: Some(outcome.run_id.clone()),
             priority: if outcome.succeeded { 10 } else { 90 },
-            payload_json: serde_json::json!({
-                "succeeded": outcome.succeeded,
-                "room_id": outcome.room_id,
-                "proof_receipts": proof_receipts,
-            }),
+            payload_json: serde_json::json!({ "succeeded": outcome.succeeded, "room_id": outcome.room_id, "proof_receipts": proof_receipts }),
             created_at: now.clone(),
             updated_at: now.clone(),
-            resolved_at: if outcome.succeeded { Some(now.clone()) } else { None },
+            resolved_at: if needs_you_failure { None } else { Some(now.clone()) },
         };
-
-        store
-            .personas()
-            .upsert_item(&item)
-            .await
-            .map_err(|e| e.to_string())?;
-
-        let _ = event_bus.send(DaemonBroadcastEvent::PersonaItemUpdated {
-            persona_id: outcome.persona_id.clone(),
-            item_id: item.id.clone(),
-            bucket: bucket_str.into(),
-        });
+        if let Ok(open_items) = store.personas().list_items_sync(Some(&outcome.persona_id), None) {
+            for mut w in open_items.into_iter().filter(|w| w.resolved_at.is_none() && w.task_id.as_deref() == Some(outcome.task_id.as_str())) {
+                w.bucket = bucket;
+                w.updated_at = now.clone();
+                w.resolved_at = item.resolved_at.clone();
+                let _ = super::blackboard::upsert_persona_item_compat(store, &w).await;
+                let _ = event_bus.send(DaemonBroadcastEvent::PersonaItemUpdated { persona_id: w.persona_id, item_id: w.id, bucket: bucket_str.into() });
+            }
+        }
+        if outcome.room_id.is_none() || needs_you_failure {
+            store.personas().upsert_item(&item).await.map_err(|e| e.to_string())?;
+            let _ = event_bus.send(DaemonBroadcastEvent::PersonaItemUpdated {
+                persona_id: outcome.persona_id.clone(), item_id: item.id.clone(), bucket: bucket_str.into(),
+            });
+        }
         let _ = event_bus.send(DaemonBroadcastEvent::RunUpdated {
             run_id: outcome.run_id.clone(),
             task_id: outcome.task_id.clone(),
@@ -507,7 +521,14 @@ impl RunCompletionObserver {
         if let Some(room_id) = outcome.room_id {
             if !outcome.summary.contains(CUSTOS_QUIET_MARKER) {
                 let mut final_meta = projected_message_meta;
-                if !room_id.starts_with("dm:") {
+                if !outcome.succeeded {
+                    let mut obj = final_meta
+                        .and_then(|v| v.as_object().cloned())
+                        .unwrap_or_default();
+                    obj.insert("is_error".into(), serde_json::json!(true));
+                    final_meta = Some(serde_json::Value::Object(obj));
+                }
+                if !room_id.starts_with("dm:") && !room_id.starts_with("thread:") {
                     if let Some(ref root_id) = outcome.root_request_id {
                         if let Ok(recent) = store.personas().list_room_messages(&room_id, 16).await {
                             let chain_bots: Vec<_> = recent
@@ -520,7 +541,7 @@ impl RunCompletionObserver {
                             if let Some(prev) = chain_bots.last() {
                                 let mentioned = GroupMentionParser::parse_mentions(
                                     &prev.content,
-                                    &[outcome.persona_id.clone()],
+                                    std::slice::from_ref(&outcome.persona_id),
                                 );
                                 if mentioned.iter().any(|m| m.eq_ignore_ascii_case(&outcome.persona_id)) {
                                     let max_hops = store

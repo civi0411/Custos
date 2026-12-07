@@ -44,6 +44,20 @@ impl NightlyTidyUpService {
         retention_days: i64,
         policy: &ConsolidationPolicy,
     ) -> Result<TidyUpReport, String> {
+        let store_cloned = store.clone();
+        let policy_cloned = *policy;
+        tokio::task::spawn_blocking(move || {
+            Self::run_nightly_tidy_sync(&store_cloned, retention_days, &policy_cloned)
+        })
+        .await
+        .map_err(|e| format!("NightlyTidyUp worker join failed: {e}"))?
+    }
+
+    fn run_nightly_tidy_sync(
+        store: &SqliteTaskStore,
+        retention_days: i64,
+        policy: &ConsolidationPolicy,
+    ) -> Result<TidyUpReport, String> {
         let cutoff = (Utc::now() - Duration::days(retention_days.max(1))).to_rfc3339();
         let pruned_handled_items = store
             .personas()
@@ -76,12 +90,10 @@ impl NightlyTidyUpService {
                 fact.subject.trim().to_ascii_lowercase(),
                 fact.predicate.trim().to_ascii_lowercase(),
             );
-            if seen.contains_key(&key) {
-                if archive_ids.len() < max_archive {
-                    archive_ids.push(fact.id.clone());
-                }
-            } else {
-                seen.insert(key, fact.id.clone());
+            if let std::collections::hash_map::Entry::Vacant(entry) = seen.entry(key) {
+                entry.insert(fact.id.clone());
+            } else if archive_ids.len() < max_archive {
+                archive_ids.push(fact.id.clone());
             }
         }
 

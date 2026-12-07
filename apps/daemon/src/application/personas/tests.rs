@@ -39,6 +39,9 @@ async fn persona_rpc_lifecycle_ask_triage_and_rooms() {
         },
         sovereign_instructions: "Follow Ponytail rules.".into(),
         look_around_job_id: None,
+        preferred_model: None,
+        preferred_account_id: None,
+        preferred_effort: None,
         max_up_next_items: 5,
         enabled: true,
     };
@@ -209,6 +212,9 @@ async fn persona_run_completes_releases_claim_and_posts_two_way_room_reply() {
         },
         sovereign_instructions: "Review concisely.".into(),
         look_around_job_id: None,
+        preferred_model: None,
+        preferred_account_id: None,
+        preferred_effort: None,
         max_up_next_items: 5,
         enabled: true,
     };
@@ -242,19 +248,17 @@ async fn persona_run_completes_releases_claim_and_posts_two_way_room_reply() {
     let mut got_room_reply = false;
     let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(3);
     while tokio::time::Instant::now() < deadline {
-        if let Ok(Ok(ev)) =
+        if let Ok(Ok(DaemonBroadcastEvent::PersonaRoomMessageAdded { persona_id, .. })) =
             tokio::time::timeout(std::time::Duration::from_millis(200), rx.recv()).await
         {
-            if let DaemonBroadcastEvent::PersonaRoomMessageAdded { persona_id, .. } = ev {
-                if persona_id == "coding" {
-                    let msgs = store.personas().list_room_messages(&room_id, 20).await.unwrap();
-                    if msgs.iter().any(|m| {
-                        m.sender == "coding"
-                            && m.content.contains("PR #180 looks clean and ready.")
-                    }) {
-                        got_room_reply = true;
-                        break;
-                    }
+            if persona_id == "coding" {
+                let msgs = store.personas().list_room_messages(&room_id, 20).await.unwrap();
+                if msgs.iter().any(|m| {
+                    m.sender == "coding"
+                        && m.content.contains("PR #180 looks clean and ready.")
+                }) {
+                    got_room_reply = true;
+                    break;
                 }
             }
         }
@@ -317,6 +321,9 @@ async fn caller_scope_sanitizes_spoofed_mobile_and_triage_persists_answers() {
             },
             sovereign_instructions: "Be concise.".into(),
             look_around_job_id: None,
+            preferred_model: None,
+            preferred_account_id: None,
+            preferred_effort: None,
             max_up_next_items: 5,
             enabled: true,
         })
@@ -414,4 +421,163 @@ async fn boss_template_roundtrip_and_nightly_tidy_prunes_handled_and_dedupes() {
     .await
     .unwrap();
     assert_eq!(report.pruned_handled_items, 1);
+}
+
+#[tokio::test]
+async fn boss_delete_protected_room_clear_rotates_session_and_preferred_model_persists() {
+    use custos_contracts::oi::{
+        builtin_superbot_templates, PersonaRoleTier, PersonaRoomMessage, PersonaRoomSenderKind,
+    };
+    use custos_contracts::PersonaRoomPort;
+
+    let store = Arc::new(custos_storage::SqliteTaskStore::new_in_memory().unwrap());
+    let task_service = Arc::new(TaskService::new(store.clone()));
+    let session_manager = Arc::new(SessionManager::new());
+    let bridge_service = Arc::new(BridgeService::new(
+        session_manager.clone(),
+        task_service.clone(),
+    ));
+    let api = LocalApiDispatcher::new(task_service, session_manager, bridge_service)
+        .with_sqlite_store(store.clone());
+
+    assert!(!CallerScopePolicy::allows(
+        CallerScope::Mobile,
+        METHOD_PERSONAS_ROOMS_CLEAR
+    ));
+
+    let mut boss_profile = builtin_superbot_templates()
+        .into_iter()
+        .find(|t| t.role_tier == PersonaRoleTier::Boss)
+        .unwrap()
+        .into_profile(None, None);
+    boss_profile.preferred_model = Some("gemini-2.5-pro".into());
+    boss_profile.preferred_account_id = Some("acc-1".into());
+    store.personas().upsert_persona(&boss_profile).await.unwrap();
+
+    let fetched = store.personas().get_persona("boss").await.unwrap().unwrap();
+    assert_eq!(fetched.preferred_model.as_deref(), Some("gemini-2.5-pro"));
+    assert_eq!(fetched.preferred_account_id.as_deref(), Some("acc-1"));
+
+    // Boss cannot be deleted
+    let del_boss = api
+        .dispatch_application(ApiRequest::new(
+            "r-del-boss",
+            METHOD_PERSONAS_DELETE,
+            serde_json::json!({ "persona_id": "boss" }),
+        ))
+        .await;
+    assert!(del_boss.error.is_some());
+
+    // Create a workspace-scoped room, append messages (including error message), and clear it
+    let room_res = api
+        .dispatch_application(ApiRequest::new(
+            "r-room-ws",
+            METHOD_PERSONAS_ROOMS_CREATE,
+            serde_json::json!({
+                "title": "Boss War Room",
+                "member_persona_ids": ["boss"],
+                "workspace_id": "ws-test-1"
+            }),
+        ))
+        .await;
+    assert!(room_res.error.is_none(), "{:?}", room_res.error);
+    let room_val = room_res.result.unwrap();
+    let room_id = room_val["room"]["id"].as_str().unwrap().to_string();
+    let old_session_id = room_val["room"]["session_id"].as_str().map(String::from);
+    assert_eq!(room_val["room"]["workspace_id"], "ws-test-1");
+
+    store
+        .personas()
+        .append_room_message(&PersonaRoomMessage {
+            id: "m1".into(),
+            room_id: room_id.clone(),
+            sender: "owner".into(),
+            sender_kind: PersonaRoomSenderKind::Owner,
+            target_persona_id: Some("boss".into()),
+            root_request_id: None,
+            content: "Hello @boss".into(),
+            task_id: None,
+            run_id: None,
+            metadata: None,
+            created_at: "2026-12-05T00:00:00Z".into(),
+        })
+        .await
+        .unwrap();
+    let err_msg = PersonaRoomMessage {
+        id: "m2".into(),
+        room_id: room_id.clone(),
+        sender: "boss".into(),
+        sender_kind: PersonaRoomSenderKind::Persona,
+        target_persona_id: None,
+        root_request_id: None,
+        content: "Validation failed: stale model".into(),
+        task_id: None,
+        run_id: None,
+        metadata: Some(serde_json::json!({ "is_error": true })),
+        created_at: "2026-12-05T00:00:01Z".into(),
+    };
+    assert!(super::model_routing::is_error_room_message(&err_msg));
+    store.personas().append_room_message(&err_msg).await.unwrap();
+
+    let clear_res = api
+        .dispatch_application(ApiRequest::new(
+            "r-clear",
+            METHOD_PERSONAS_ROOMS_CLEAR,
+            serde_json::json!({ "room_id": room_id }),
+        ))
+        .await;
+    assert!(clear_res.error.is_none(), "{:?}", clear_res.error);
+    let clear_val = clear_res.result.unwrap();
+    assert_eq!(clear_val["cleared_count"], 2);
+    let new_sid = clear_val["session_id"].as_str().unwrap().to_string();
+    assert!(!new_sid.is_empty());
+    assert_ne!(Some(new_sid), old_session_id);
+    let remaining = store.personas().list_room_messages(&room_id, 20).await.unwrap();
+    assert!(remaining.is_empty());
+}
+
+#[tokio::test]
+async fn persona_multi_thread_ask_and_threads_list_support_concurrent_topics() {
+    let store = Arc::new(custos_storage::SqliteTaskStore::new_in_memory().unwrap());
+    let task_service = Arc::new(TaskService::new(store.clone()));
+    let session_manager = Arc::new(SessionManager::with_store(store.clone()));
+    let bridge_service = Arc::new(BridgeService::new(session_manager.clone(), task_service.clone()));
+    let runtime = Arc::new(
+        custos_engine::workflow::TaskRuntime::new()
+            .with_run_store(store.clone())
+            .with_model(Arc::new(custos_integrations::cloud::fake::FakeProvider::with_default_text("test", "On it."))),
+    );
+    let api = LocalApiDispatcher::new(task_service, session_manager, bridge_service)
+        .with_sqlite_store(store.clone())
+        .with_workflow(runtime);
+    let boss_profile = custos_contracts::task::oi::builtin_superbot_templates()
+        .into_iter()
+        .find(|t| t.role_tier == custos_contracts::task::oi::PersonaRoleTier::Boss)
+        .unwrap()
+        .into_profile(None, None);
+    store.personas().upsert_persona(&boss_profile).await.unwrap();
+
+    let ask1 = api.dispatch_application(ApiRequest::new("t1", METHOD_PERSONAS_ASK, serde_json::json!({
+        "persona_id": "boss", "prompt": "Audit auth refactor", "thread_id": "new", "thread_title": "Auth Refactor"
+    }))).await;
+    assert!(ask1.error.is_none(), "{:?}", ask1.error);
+    let tid1 = ask1.result.unwrap()["thread_id"].as_str().unwrap().to_string();
+    assert!(tid1.starts_with("thread:boss:"), "unexpected tid1: {tid1}");
+
+    let ask2 = api.dispatch_application(ApiRequest::new("t2", METHOD_PERSONAS_ASK, serde_json::json!({
+        "persona_id": "boss", "prompt": "Review Q2 roadmap", "thread_id": "new"
+    }))).await;
+    assert!(ask2.error.is_none(), "{:?}", ask2.error);
+    let tid2 = ask2.result.unwrap()["thread_id"].as_str().unwrap().to_string();
+    assert_ne!(tid1, tid2);
+
+    let list_res = api.dispatch_application(ApiRequest::new("t3", METHOD_PERSONAS_THREADS_LIST, serde_json::json!({
+        "persona_id": "boss"
+    }))).await;
+    assert!(list_res.error.is_none(), "{:?}", list_res.error);
+    let val = list_res.result.unwrap();
+    let threads = val["threads"].as_array().unwrap();
+    assert_eq!(threads.len(), 2);
+    assert!(threads.iter().any(|t| t["id"] == tid1 && t["title"] == "Auth Refactor"));
+    assert!(threads.iter().any(|t| t["id"] == tid2));
 }

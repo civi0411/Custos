@@ -49,7 +49,9 @@ impl PersonaLookAroundService {
             if let Ok(dt) = chrono::DateTime::parse_from_rfc3339(ts_str) {
                 let ts_ms = dt.timestamp_millis();
                 match item.bucket {
-                    PersonaItemBucket::NeedsYou | PersonaItemBucket::UpNext => {
+                    PersonaItemBucket::NeedsYou
+                    | PersonaItemBucket::Working
+                    | PersonaItemBucket::UpNext => {
                         dedup.accepted_at_epoch_ms.insert(key.to_string(), ts_ms);
                     }
                     PersonaItemBucket::Handled => {
