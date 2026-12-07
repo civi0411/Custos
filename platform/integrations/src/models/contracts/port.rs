@@ -31,6 +31,7 @@ pub trait ModelProvider: Send + Sync {
                 Some(crate::events::TokenUsage {
                     input_tokens: resp.input_tokens,
                     output_tokens: resp.output_tokens,
+                    ..Default::default()
                 }),
             );
             event.model_id = Some(resp.model_id);

@@ -14,6 +14,8 @@ pub struct ProviderRequest {
     pub prompt: String,
     pub model: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub system: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub provider_account_id: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reasoning_effort: Option<String>,
@@ -25,6 +27,10 @@ pub struct ProviderRequest {
     pub tools: Option<Vec<serde_json::Value>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub response_format: Option<StructuredOutputSpec>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub messages: Option<Vec<serde_json::Value>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub prompt_cache_key: Option<String>,
 }
 
 impl ProviderRequest {
@@ -36,12 +42,15 @@ impl ProviderRequest {
             span_num: 1,
             prompt: prompt.into(),
             model: "default".to_string(),
+            system: None,
             provider_account_id: None,
             reasoning_effort: None,
             temperature: Some(0.7),
-            max_tokens: Some(4096),
+            max_tokens: Some(16384),
             tools: None,
             response_format: None,
+            messages: None,
+            prompt_cache_key: None,
         }
     }
 
@@ -59,12 +68,15 @@ impl ProviderRequest {
             span_num,
             prompt: prompt.into(),
             model: model.into(),
+            system: None,
             provider_account_id: None,
             reasoning_effort: None,
             temperature: Some(0.7),
-            max_tokens: Some(4096),
+            max_tokens: Some(16384),
             tools: None,
             response_format: None,
+            messages: None,
+            prompt_cache_key: None,
         }
     }
 }

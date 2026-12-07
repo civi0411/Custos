@@ -132,6 +132,7 @@ impl ModelProvider for ProviderToModelPort {
                 Some(crate::events::TokenUsage {
                     input_tokens: Some(total_input_tokens),
                     output_tokens: Some(total_output_tokens),
+                    ..Default::default()
                 }),
             );
             completed.model_id = Some(model_id);
