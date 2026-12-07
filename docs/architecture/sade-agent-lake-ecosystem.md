@@ -60,7 +60,7 @@ Every resource produced or consumed by any agent receives a globally unique, con
 $$\text{URI} = \mathbf{urr://}[\text{component\_id}]/[\text{resource\_kind}]/[\text{id}]\#[\text{sha256\_digest}]$$
 
 - **Zero-Copy Referencing:** When the Research Scout extracts a claim from an academic paper, it does not paste 20 pages of text into a prompt. It publishes the claim into the URR as `urr://research/claim/clm_8f9a2#e3b0c44...`. Any other agent (Coding or Quant) references this URI directly.
-- **Physical Provenance:** The URR table ([`0044_universal_resource_registry.sql`](file:///Users/mac/Project/AgentHub/Custos/platform/storage/migrations/0044_universal_resource_registry.sql)) records MIME types, physical storage paths, byte sizes, and parent lineage JSON.
+- **Physical Provenance:** The URR table ([`0044_universal_resource_registry.sql`](../../platform/storage/migrations/0044_universal_resource_registry.sql)) records MIME types, physical storage paths, byte sizes, and parent lineage JSON.
 
 ### 2.2 Universal Pipeline Event Bus (`PipelineEventBus`)
 An in-process, typed, broadcast distribution system (`platform/engine/src/application/event_bus.rs`) connecting all agents in the lake:
@@ -191,7 +191,7 @@ An Agent Lake is not static; it grows smarter over time as agents accumulate sha
  - The recipe is immediately registered into the universal catalog and becomes an executable capability available to all other agents in the lake.
 2. **Offline Trajectory Distillation & Policy Optimization:**
  - Every completed task trajectory, candidate evaluation, and verification outcome is recorded in the SQLite history ledger.
- - Offline evaluators analyze which model or harness solved subproblems at the highest quality-per-dollar ratio, continuously refining the heuristic estimates of the **OI Planner** ([`platform/engine/src/oi/estimator.rs`](file:///Users/mac/Project/AgentHub/Custos/platform/engine/src/oi/estimator.rs)).
+ - Offline evaluators analyze which model or harness solved subproblems at the highest quality-per-dollar ratio, continuously refining the heuristic estimates of the **OI Planner** ([`platform/engine/src/orchestration/oi/estimator.rs`](../../platform/engine/src/orchestration/oi/estimator.rs)).
 3. **Collective Memory Synthesis:**
  - As scientific claims are grounded and codebases are indexed into AST symbol graphs, the shared Context Memory expands, allowing new agents dropped into the lake to start from a foundation of verified truth rather than blank system prompts.
 

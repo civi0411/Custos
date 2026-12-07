@@ -1,8 +1,22 @@
 # Custos Architecture Index — 10 Thematic Pillars
 
-> **Source of Truth:** [`../../Custos.md`](../../Custos.md) · **Docs Hub:** [`../README.md`](../README.md) · **Codebase Map:** [`../development/codebase-architecture.md`](../development/codebase-architecture.md)
+> **Source of Truth:** [`../../Custos.md`](../../Custos.md) · **Docs Hub:** [`../README.md`](../README.md) · **Developer Hub:** [`../development/README.md`](../development/README.md) · **Reference:** [`../reference/README.md`](../reference/README.md)
 
 Every subsystem, invariant, and interaction contract in Custos is organized into **10 architectural themes**.
+
+```mermaid
+flowchart TD
+    UI["Desktop Studio (Tauri v2 · React 19 · Tailwind v4)<br/>Work (/studio) · Team (/bots) · Supervision (/dashboard)"] --> API["Local HTTP · SSE · JSON-RPC · MCP"]
+    API --> Daemon["custos-daemon (Sole Composition Root)"]
+    Daemon --> Eng["platform/engine (Ring 2)<br/>Task Kernel · Authority Gate · Evidence Gate · OI"]
+    Daemon --> Int["platform/integrations (Ring 1)<br/>LLM/ACP · OS Sandboxes · PTY · Git Worktrees"]
+    Daemon --> Sto["platform/storage (Ring 1)<br/>Single-Writer SQLite WAL · CAS · Scoped Memory"]
+    Daemon --> WB["workbenches/*<br/>Copilot · Coding · Research · Quant"]
+    Eng --> C["platform/contracts (Ring 0 · Zero I/O · ActionIntent · ExecutionPermit · Evidence)"]
+    Int --> C
+    Sto --> C
+    WB --> C
+```
 
 ---
 

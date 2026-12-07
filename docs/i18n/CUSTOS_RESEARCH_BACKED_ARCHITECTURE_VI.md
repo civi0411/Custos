@@ -85,7 +85,7 @@ Các framework tác tử AI thông thường (multi-agent frameworks, wrappers, 
   - Phân tầng bằng chứng 3 cấp độ: `Fact` (dữ kiện khách quan từ hệ thống) $\rightarrow$ `Extraction` (dữ liệu trích xuất có vị trí rõ ràng) $\rightarrow$ `Semantic` (đánh giá ngữ nghĩa qua mô hình hoặc con người).
   - Bằng chứng bất biến gắn mã băm nội dung CAS hash (SHA-256).
   - Trạng thái `Unknown`, `Stale`, `Uncertain` là các công dân hạng nhất (First-Class States - INV-06). Khi mã nguồn thay đổi, bằng chứng cũ chuyển sang `Stale`, không được dùng lại mù quáng.
-- **Tài liệu quy chuẩn:** [`architecture/evidence-and-completion-gate.md`](../architecture/evidence-and-completion-gate.md), [`architecture/three-vertical-acceptance.md`](../architecture/three-vertical-acceptance.md), [`architecture/supervised-experiment-execution-and-recovery.md`](../architecture/supervised-experiment-execution-and-recovery.md).
+- **Tài liệu quy chuẩn:** [`architecture/evidence-and-completion-gate.md`](../architecture/evidence-and-completion-gate.md), [`architecture/supervised-experiment-execution-and-recovery.md`](../architecture/supervised-experiment-execution-and-recovery.md).
 
 ---
 

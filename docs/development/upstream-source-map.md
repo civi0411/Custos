@@ -156,7 +156,7 @@ The immediate structural pressure is in `custos-daemon/src/api/mod.rs` and `loca
 
 ## Dependency-ordered realization plan
 
-The current packet definitions and acceptance gates live in the [delivery blueprint](../development/delivery-blueprint.md). The source-matching dependency is:
+The current verification baselines and acceptance gates live in [testing and verification](testing-and-verification.md). The source-matching dependency is:
 
 1. **Ingress and UI truth.** Restrict Local API and physical execution to admitted callers/scopes; capability operations drive pane controls. An isolated Python script is labelled as such.
 2. **One live conversation.** A real provider or native harness receives source-backed context and returns a persisted answer, attempt and usage status. This supplies the baseline for cost and quality.
