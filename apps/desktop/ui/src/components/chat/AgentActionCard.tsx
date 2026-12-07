@@ -411,14 +411,16 @@ export const AgentActionCard: React.FC<AgentActionCardProps> = ({
     );
   }
 
-  // 6. FILE MODIFICATION & DIFF CARD
+  // 6. FILE MODIFICATION & DIFF CARD (strictly mutating tools — never read_file/list_dir)
   const isFileChange =
     toolName === 'file_change' ||
     toolName === 'edit' ||
+    toolName === 'edit_file' ||
     toolName === 'write' ||
+    toolName === 'write_file' ||
     toolName === 'multiedit' ||
-    toolName.includes('file') ||
-    Boolean(params.changes || params.path || params.filePath || params.file_path);
+    toolName === 'apply_patch' ||
+    Boolean(params.changes || params.diff);
 
   if (isFileChange && (params.changes || params.path || params.filePath || params.file_path || params.diff)) {
     const filePath = String(params.path || params.filePath || params.file_path || params.file || 'Modified File');
