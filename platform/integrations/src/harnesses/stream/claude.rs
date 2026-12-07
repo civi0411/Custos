@@ -4,6 +4,13 @@ use custos_contracts::contracts::harness::RunObserver;
 use serde_json::Value;
 use std::sync::Arc;
 
+pub fn extract_claude_session_id(value: &Value) -> Option<&str> {
+    value
+        .get("session_id")
+        .or_else(|| value.pointer("/event/session_id"))
+        .and_then(Value::as_str)
+}
+
 pub fn normalize_claude(
     value: &Value,
     observer: &Arc<dyn RunObserver>,

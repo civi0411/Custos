@@ -16,10 +16,12 @@ pub fn normalize_acp(value: &Value, observer: &Arc<dyn RunObserver>) -> Option<S
     let params = value.get("params").unwrap_or(value);
 
     if method == "session/request_permission" {
-        let req_id = value
-            .get("id")
-            .map(|v| v.to_string())
-            .unwrap_or_else(|| custos_contracts::new_id("acp_perm"));
+        let raw_id = value.get("id").cloned();
+        let req_id = match &raw_id {
+            Some(Value::String(s)) => s.clone(),
+            Some(v) => v.to_string(),
+            None => custos_contracts::new_id("acp_perm"),
+        };
         let title = params
             .pointer("/toolCall/title")
             .or_else(|| params.get("title"))
@@ -33,6 +35,7 @@ pub fn normalize_acp(value: &Value, observer: &Arc<dyn RunObserver>) -> Option<S
             "approval_request",
             serde_json::json!({
                 "request_id": req_id,
+                "rpc_id": raw_id.unwrap_or(Value::Null),
                 "title": title,
                 "description": desc,
                 "options": params.get("options").cloned().unwrap_or(Value::Null),
@@ -148,6 +151,37 @@ pub fn normalize_acp(value: &Value, observer: &Arc<dyn RunObserver>) -> Option<S
     }
 }
 
+/// Builds a canonical ACP JSON-RPC 2.0 reply selecting `option_id` for a
+/// `session/request_permission` request identified by `request_id`.
+pub fn format_acp_permission_reply(request_id: &Value, option_id: &str) -> String {
+    serde_json::json!({
+        "jsonrpc": "2.0",
+        "id": request_id,
+        "result": {
+            "outcome": {
+                "outcome": "selected",
+                "optionId": option_id,
+            }
+        }
+    })
+    .to_string()
+}
+
+/// Builds a newline-delimited ACP JSON-RPC 2.0 `session/steer` frame for live mid-run guidance.
+pub fn format_acp_steer_frame(run_id: &str, guidance: &str) -> String {
+    let mut frame = serde_json::json!({
+        "jsonrpc": "2.0",
+        "method": "session/steer",
+        "params": {
+            "runId": run_id,
+            "guidance": guidance,
+        }
+    })
+    .to_string();
+    frame.push('\n');
+    frame
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -183,9 +217,31 @@ mod tests {
             }
         });
         assert_eq!(normalize_acp(&plan, &dyn_obs), None);
+
+        let perm = serde_json::json!({
+            "jsonrpc": "2.0",
+            "id": 42,
+            "method": "session/request_permission",
+            "params": {
+                "toolCall": {"title": "Run shell", "kind": "execute"},
+                "options": [{"optionId": "allow_once", "name": "Allow once"}]
+            }
+        });
+        assert_eq!(normalize_acp(&perm, &dyn_obs), None);
+
         let events = obs.events.lock().expect("lock");
-        assert_eq!(events.len(), 1);
+        assert_eq!(events.len(), 2);
         assert_eq!(events[0].0, "ui_surface");
         assert_eq!(events[0].1["payload"]["surface_type"], "checklist");
+        assert_eq!(events[1].0, "approval_request");
+        assert_eq!(events[1].1["request_id"], "42");
+        assert_eq!(events[1].1["rpc_id"], 42);
+
+        let reply = format_acp_permission_reply(&events[1].1["rpc_id"], "allow_once");
+        let parsed: Value = serde_json::from_str(&reply).expect("valid json-rpc reply");
+        assert_eq!(parsed["jsonrpc"], "2.0");
+        assert_eq!(parsed["id"], 42);
+        assert_eq!(parsed["result"]["outcome"]["outcome"], "selected");
+        assert_eq!(parsed["result"]["outcome"]["optionId"], "allow_once");
     }
 }

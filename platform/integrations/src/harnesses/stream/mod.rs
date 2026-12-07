@@ -9,15 +9,36 @@ pub mod plain;
 pub mod process;
 pub mod usage;
 
+pub use acp::format_acp_permission_reply;
 pub use intents::extract_observed_intents;
-pub use process::{run_observed_process, run_observed_process_with_protocol};
+pub use process::{
+    run_observed_process, run_observed_process_with_protocol, run_observed_process_with_stdin,
+    ActiveStdinGuard, ActiveStdinRegistry,
+};
 pub use usage::emit_usage;
 
-use super::spec::StreamProtocol;
+use super::spec::{sanitize_resume_session_id, StreamProtocol};
 use custos_contracts::contracts::harness::RunObserver;
 use serde_json::Value;
 use std::collections::HashMap;
 use std::sync::Arc;
+
+/// Extracts a validated external CLI session/thread ID from a structured protocol JSON frame.
+pub fn extract_session_id(value: &Value, protocol: StreamProtocol) -> Option<String> {
+    let raw = match protocol {
+        StreamProtocol::ClaudeJson => claude::extract_claude_session_id(value),
+        StreamProtocol::CodexJson => codex::extract_codex_session_id(value),
+        StreamProtocol::OpenCodeJson => opencode::extract_opencode_session_id(value),
+        StreamProtocol::AcpJsonRpc => value
+            .get("sessionId")
+            .or_else(|| value.get("session_id"))
+            .or_else(|| value.pointer("/params/sessionId"))
+            .or_else(|| value.pointer("/result/sessionId"))
+            .and_then(Value::as_str),
+        StreamProtocol::PlainText => None,
+    };
+    sanitize_resume_session_id(raw).map(str::to_string)
+}
 
 /// Dispatches raw event payload to protocol-specific parser and emits normalized deltas.
 pub fn normalize(

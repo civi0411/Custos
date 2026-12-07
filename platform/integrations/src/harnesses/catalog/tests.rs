@@ -31,7 +31,13 @@ fn test_catalog_args_parity() {
     );
     assert_eq!(
         find_spec("codex").unwrap().headless.build_args(instr),
-        vec!["exec", "--json", "fix the bug"]
+        vec![
+            "exec",
+            "--json",
+            "--full-auto",
+            "--skip-git-repo-check",
+            "fix the bug"
+        ]
     );
     assert_eq!(
         find_spec("opencode").unwrap().headless.build_args(instr),
@@ -63,7 +69,13 @@ fn test_catalog_args_parity() {
     );
     assert_eq!(
         find_spec("aider").unwrap().headless.build_args(instr),
-        vec!["--message", "fix the bug", "--yes-always"]
+        vec![
+            "--message",
+            "fix the bug",
+            "--yes-always",
+            "--no-pretty",
+            "--no-stream"
+        ]
     );
     assert_eq!(
         find_spec("cursor").unwrap().headless.build_args(instr),
