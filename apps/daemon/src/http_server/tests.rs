@@ -141,110 +141,63 @@ async fn origin_policy_accepts_only_exact_loopback_and_lan_authorities() {
 #[tokio::test]
 async fn ipc_token_enforcement_cannot_be_bypassed_by_origin() {
     let _env_guard = http_env_lock().lock().await;
-    let loopback = IpAddr::V4(Ipv4Addr::LOCALHOST);
+    let lo = IpAddr::V4(Ipv4Addr::LOCALHOST);
     let lan_peer: IpAddr = "192.168.1.50".parse().unwrap();
+    let app_origin = Some("http://localhost:1420");
+    let evil_origin = Some("http://evil.com");
+    let bearer = Some("Bearer secret-token-123");
 
     std::env::set_var("CUSTOS_IPC_TOKEN", "secret-token-123");
-
-    // Allowed origin without token MUST be rejected
+    assert!(!is_authorized_ipc_client(lo, app_origin, None, None, None));
     assert!(!is_authorized_ipc_client(
-        loopback,
-        Some("http://localhost:1420"),
-        None,
-        None,
-        None
-    ));
-
-    // Allowed origin with wrong token MUST be rejected
-    assert!(!is_authorized_ipc_client(
-        loopback,
-        Some("http://localhost:1420"),
+        lo,
+        app_origin,
         Some("Bearer wrong"),
         None,
         None
     ));
-
-    // Untrusted origin even with valid token MUST be rejected
     assert!(!is_authorized_ipc_client(
-        loopback,
-        Some("http://evil.com"),
-        Some("Bearer secret-token-123"),
+        lo,
+        evil_origin,
+        bearer,
         None,
         None
     ));
-
-    // Allowed origin with valid Bearer token MUST be accepted
+    assert!(is_authorized_ipc_client(lo, app_origin, bearer, None, None));
     assert!(is_authorized_ipc_client(
-        loopback,
-        Some("http://localhost:1420"),
-        Some("Bearer secret-token-123"),
-        None,
-        None
-    ));
-
-    // Allowed origin with valid X-Custos-Token header MUST be accepted
-    assert!(is_authorized_ipc_client(
-        loopback,
-        Some("http://localhost:1420"),
+        lo,
+        app_origin,
         None,
         Some("secret-token-123"),
         None
     ));
-
-    // Allowed origin with valid query token MUST be accepted
     assert!(is_authorized_ipc_client(
-        loopback,
-        Some("http://localhost:1420"),
+        lo,
+        app_origin,
         None,
         None,
         Some("secret-token-123")
     ));
-
-    // Direct client without origin with valid token MUST be accepted
-    assert!(is_authorized_ipc_client(
-        loopback,
-        None,
-        Some("Bearer secret-token-123"),
-        None,
-        None
-    ));
+    assert!(is_authorized_ipc_client(lo, None, bearer, None, None));
 
     std::env::remove_var("CUSTOS_IPC_TOKEN");
-
-    // Without CUSTOS_IPC_TOKEN, untrusted origin MUST still be rejected
+    assert!(!is_authorized_ipc_client(lo, evil_origin, None, None, None));
     assert!(!is_authorized_ipc_client(
-        loopback,
-        Some("http://evil.com"),
-        None,
-        None,
-        None
-    ));
-    // Without CUSTOS_IPC_TOKEN, untrusted loopback dev port MUST be rejected
-    assert!(!is_authorized_ipc_client(
-        loopback,
+        lo,
         Some("http://localhost:5173"),
         None,
         None,
         None
     ));
-    // Without CUSTOS_IPC_TOKEN, non-loopback LAN peer without token MUST be rejected
     assert!(!is_authorized_ipc_client(lan_peer, None, None, None, None));
-    // Without CUSTOS_IPC_TOKEN, LAN Origin without token MUST be rejected even on loopback
     assert!(!is_authorized_ipc_client(
-        loopback,
+        lo,
         Some("http://192.168.1.50:8081"),
         None,
         None,
         None
     ));
-    // Without CUSTOS_IPC_TOKEN, allowed local origin on loopback is accepted
-    assert!(is_authorized_ipc_client(
-        loopback,
-        Some("http://localhost:1420"),
-        None,
-        None,
-        None
-    ));
+    assert!(is_authorized_ipc_client(lo, app_origin, None, None, None));
 }
 
 async fn spawn_simulated_peer_http_server(
@@ -277,13 +230,10 @@ async fn non_loopback_tokenless_rejected_while_loopback_and_origin_gates_enforce
         sessions.clone(),
         tasks.clone(),
     ));
-    let api = Arc::new(
-        LocalApiDispatcher::new(tasks, sessions, bridge).with_sqlite_store(store),
-    );
+    let api = Arc::new(LocalApiDispatcher::new(tasks, sessions, bridge).with_sqlite_store(store));
 
-    let (loopback_port, loopback_srv) = start_http_server("127.0.0.1:0", api.clone())
-        .await
-        .unwrap();
+    let (loopback_port, loopback_srv) =
+        start_http_server("127.0.0.1:0", api.clone()).await.unwrap();
     let (lan_port, lan_srv) =
         spawn_simulated_peer_http_server("192.168.1.44".parse().unwrap(), api).await;
 
@@ -336,6 +286,58 @@ async fn non_loopback_tokenless_rejected_while_loopback_and_origin_gates_enforce
 }
 
 #[tokio::test]
+async fn health_probe_succeeds_before_ipc_token_gate_while_enforcing_cors_and_rpc_auth() {
+    let _env_guard = http_env_lock().lock().await;
+    std::env::set_var("CUSTOS_IPC_TOKEN", "strict-health-test-token");
+    let store = Arc::new(custos_storage::SqliteTaskStore::new_in_memory().unwrap());
+    let tasks = Arc::new(TaskService::new(store.clone()));
+    let sessions = Arc::new(SessionManager::with_store(store.clone()));
+    let bridge = Arc::new(custos_engine::bridge::BridgeService::new(
+        sessions.clone(),
+        tasks.clone(),
+    ));
+    let api = Arc::new(LocalApiDispatcher::new(tasks, sessions, bridge));
+    let (lan_port, lan_srv) =
+        spawn_simulated_peer_http_server("192.168.1.88".parse().unwrap(), api).await;
+    let client = reqwest::Client::new();
+
+    for path in ["/api/health", "/health"] {
+        let ok = client
+            .get(format!("http://127.0.0.1:{lan_port}{path}"))
+            .header("Origin", "http://192.168.1.88:8081")
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(ok.status(), 200);
+        assert_eq!(
+            ok.headers()["access-control-allow-origin"],
+            "http://192.168.1.88:8081"
+        );
+        let body: serde_json::Value = ok.json().await.unwrap();
+        assert_eq!(body["status"], "ok");
+    }
+
+    let bad_origin = client
+        .get(format!("http://127.0.0.1:{lan_port}/api/health"))
+        .header("Origin", "https://evil.example")
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(bad_origin.status(), 403);
+
+    let rpc_unauth = client
+        .post(format!("http://127.0.0.1:{lan_port}/api/rpc"))
+        .json(&serde_json::json!({"id":"1","method":"v1.ping","params":{}}))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(rpc_unauth.status(), 401);
+
+    std::env::remove_var("CUSTOS_IPC_TOKEN");
+    lan_srv.abort();
+}
+
+#[tokio::test]
 async fn mobile_pairing_exchange_enforces_caller_scope_and_revocation() {
     let _env_guard = http_env_lock().lock().await;
     std::env::remove_var("CUSTOS_IPC_TOKEN");
@@ -347,9 +349,7 @@ async fn mobile_pairing_exchange_enforces_caller_scope_and_revocation() {
         sessions.clone(),
         tasks.clone(),
     ));
-    let api = Arc::new(
-        LocalApiDispatcher::new(tasks, sessions, bridge).with_sqlite_store(store),
-    );
+    let api = Arc::new(LocalApiDispatcher::new(tasks, sessions, bridge).with_sqlite_store(store));
 
     let offer_resp = api
         .handle_request(ApiRequest::new(
@@ -541,7 +541,10 @@ async fn workspaces_delete_refuses_physical_deletion_of_primary_workspace_root()
         .error
         .unwrap_or_default()
         .contains("Refusing physical deletion of primary workspace"));
-    assert!(sentinel.exists(), "primary workspace files must remain intact");
+    assert!(
+        sentinel.exists(),
+        "primary workspace files must remain intact"
+    );
     assert!(
         coordinator
             .get_workspace(&custos_contracts::WorkspaceId::new(&ws_id))

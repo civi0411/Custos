@@ -29,10 +29,9 @@ impl CallerScopePolicy {
             CallerScope::Owner => true,
             CallerScope::RuntimePaired {
                 allow_desktop_control,
-            } => custos_protocol::local_api::runtime_paired_allows_rpc(
-                method,
-                allow_desktop_control,
-            ),
+            } => {
+                custos_protocol::local_api::runtime_paired_allows_rpc(method, allow_desktop_control)
+            }
             CallerScope::Mobile => custos_protocol::local_api::mobile_allows_rpc(method),
         }
     }
@@ -95,7 +94,10 @@ mod tests {
 
     #[test]
     fn caller_scope_enforces_mobile_allowlist_and_paired_admin_blocks() {
-        assert!(CallerScopePolicy::allows(CallerScope::Owner, "v1.roaming.trust.revoke"));
+        assert!(CallerScopePolicy::allows(
+            CallerScope::Owner,
+            "v1.roaming.trust.revoke"
+        ));
         assert!(!CallerScopePolicy::allows(
             CallerScope::RuntimePaired {
                 allow_desktop_control: false
@@ -168,4 +170,3 @@ mod tests {
         assert!(is_allowed_remote_ip("8.8.8.8".parse().unwrap(), true));
     }
 }
-

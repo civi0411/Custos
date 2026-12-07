@@ -45,12 +45,12 @@ pub(super) async fn handle_hook_permission(
                     match api.hook_channel().register(hook_req) {
                         Ok((req_id, rx)) => {
                             let _ = api.event_bus().send(
-                                crate::api::contexts::DaemonBroadcastEvent::HookPermissionRequested {
-                                    request_id: req_id.clone(),
-                                    tool_name,
-                                    session_id,
-                                },
-                            );
+                            crate::api::contexts::DaemonBroadcastEvent::HookPermissionRequested {
+                                request_id: req_id.clone(),
+                                tool_name,
+                                session_id,
+                            },
+                        );
                             let decision = api.hook_channel().await_decision(&req_id, rx).await;
                             (
                                 "200 OK",
@@ -102,7 +102,10 @@ pub(super) async fn handle_hook_permission_resolve(
         reason: Option<String>,
     }
     let (status_line, resp_json) = match serde_json::from_slice::<ResolveReq>(&body_bytes) {
-        Ok(req) => match api.hook_channel().resolve(&req.request_id, req.allow, req.reason) {
+        Ok(req) => match api
+            .hook_channel()
+            .resolve(&req.request_id, req.allow, req.reason)
+        {
             Ok(()) => {
                 let _ = api.event_bus().send(
                     crate::api::contexts::DaemonBroadcastEvent::HookPermissionResolved {

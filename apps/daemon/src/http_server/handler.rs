@@ -154,6 +154,17 @@ Connection: close\r\n\r\n"
         .await;
     }
 
+    let route_path = path.split_once('?').map_or(path, |(p, _)| p);
+    if method == "GET" && (route_path == "/api/health" || route_path == "/health") {
+        return write_json_response(
+            &mut stream,
+            "200 OK",
+            &cors_origin_header,
+            r#"{"status":"ok","daemon":"custos-daemon","version":"0.1.0"}"#,
+        )
+        .await;
+    }
+
     let query_token = path.split_once('?').and_then(|(_, q)| {
         q.split('&')
             .filter_map(|p| p.split_once('='))
@@ -162,12 +173,16 @@ Connection: close\r\n\r\n"
     });
     let provided_token = auth_header
         .as_deref()
-        .and_then(|h| h.strip_prefix("Bearer ").or_else(|| h.strip_prefix("bearer ")))
+        .and_then(|h| {
+            h.strip_prefix("Bearer ")
+                .or_else(|| h.strip_prefix("bearer "))
+        })
         .map(str::trim)
         .or_else(|| token_header.as_deref().map(str::trim))
         .or_else(|| query_token.map(str::trim));
 
-    let paired_mobile_valid = provided_token.is_some_and(|tok| api.validate_mobile_device_token(tok));
+    let paired_mobile_valid =
+        provided_token.is_some_and(|tok| api.validate_mobile_device_token(tok));
 
     if !paired_mobile_valid
         && !is_authorized_ipc_client(
@@ -216,14 +231,15 @@ Connection: close\r\n\r\n"
         .await;
     }
 
-    if method == "GET" && (path == "/api/events/global" || path.starts_with("/api/events/global?")) {
+    if method == "GET" && (path == "/api/events/global" || path.starts_with("/api/events/global?"))
+    {
         return handle_global_events(&mut stream, &api, &cors_origin_header).await;
     }
     if method == "GET" && path.starts_with("/api/events?") {
         return handle_sse_events(&mut stream, &api, path, last_event_id, &cors_origin_header)
             .await;
     }
-    if method == "GET" && (path == "/api/health" || path == "/health" || path == "/") {
+    if method == "GET" && path == "/" {
         return write_json_response(
             &mut stream,
             "200 OK",
@@ -268,9 +284,13 @@ Connection: close\r\n\r\n"
     }
 
     if method == "POST" && (path == "/api/request" || path == "/api/rpc" || path == "/rpc") {
-        let Some(body_bytes) =
-            read_request_body(&mut stream, initial_body, content_length, &cors_origin_header)
-                .await?
+        let Some(body_bytes) = read_request_body(
+            &mut stream,
+            initial_body,
+            content_length,
+            &cors_origin_header,
+        )
+        .await?
         else {
             return Ok(());
         };

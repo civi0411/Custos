@@ -70,7 +70,9 @@ pub(super) fn is_allowed_local_origin(origin: &str) -> bool {
         return ["localhost:", "127.0.0.1:", "[::1]:"]
             .iter()
             .find_map(|prefix| authority.strip_prefix(prefix))
-            .is_some_and(|port| !port.is_empty() && port.bytes().all(|byte| byte.is_ascii_digit()));
+            .is_some_and(|port| {
+                !port.is_empty() && port.bytes().all(|byte| byte.is_ascii_digit())
+            });
     }
 
     // Without CUSTOS_IPC_TOKEN, only trusted Custos UI ports (plus active LAN gateway port) are accepted on loopback.
