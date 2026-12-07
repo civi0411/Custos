@@ -19,8 +19,8 @@ CREATE TABLE IF NOT EXISTS personas (
 CREATE TABLE IF NOT EXISTS persona_items (
     id TEXT PRIMARY KEY,
     persona_id TEXT NOT NULL REFERENCES personas(id) ON DELETE CASCADE,
-    bucket TEXT NOT NULL CHECK (bucket IN ('needs_you', 'up_next', 'handled')),
-    kind TEXT NOT NULL CHECK (kind IN ('permit_approval', 'hook_permission', 'memory_proposal', 'look_around_finding', 'task_result')),
+    bucket TEXT NOT NULL CHECK (bucket IN ('needs_you', 'working', 'up_next', 'handled')),
+    kind TEXT NOT NULL CHECK (kind IN ('permit_approval', 'hook_permission', 'memory_proposal', 'look_around_finding', 'task_result', 'deliverable')),
     title TEXT NOT NULL,
     summary TEXT NOT NULL,
     ask_questions_json TEXT NOT NULL DEFAULT '[]',

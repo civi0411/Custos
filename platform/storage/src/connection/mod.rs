@@ -40,6 +40,18 @@ impl DbConnection {
 
     /// Opens a file-backed SQLite database in WAL mode and runs all migrations.
     pub fn open(path: &str) -> Result<Self, DomainError> {
+        if path != ":memory:" && !path.starts_with("file:") {
+            if let Some(parent) = std::path::Path::new(path).parent() {
+                if !parent.as_os_str().is_empty() {
+                    std::fs::create_dir_all(parent).map_err(|e| {
+                        DomainError::Validation(format!(
+                            "Failed to create SQLite parent directory for {}: {}",
+                            path, e
+                        ))
+                    })?;
+                }
+            }
+        }
         let writer = Connection::open(path).map_err(|e| {
             DomainError::Validation(format!("Failed to open SQLite at {}: {}", path, e))
         })?;
