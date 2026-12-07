@@ -226,10 +226,8 @@ mod daemon_api_spine_roundtrip {
 
     #[tokio::test]
     async fn test_gate_a_daemon_api_roundtrip() {
-        let temp_dir =
-            std::env::temp_dir().join(format!("custos_spine_test_{}", uuid::Uuid::new_v4()));
-        std::fs::create_dir_all(&temp_dir).unwrap();
-        let db_path = temp_dir.join("spine.db");
+        let temp_dir = tempfile::tempdir().unwrap();
+        let db_path = temp_dir.path().join("spine.db");
 
         let model = Arc::new(FakeProvider::new("fake-model"));
         let daemon = CustosRuntime::bootstrap_with_model(db_path.to_str().unwrap(), model).unwrap();
@@ -286,9 +284,6 @@ mod daemon_api_spine_roundtrip {
         };
         let cancel_resp = daemon.local_api.handle_request(cancel_req).await;
         assert!(cancel_resp.error.is_none());
-
-        // Cleanup
-        let _ = std::fs::remove_dir_all(&temp_dir);
     }
 }
 
@@ -306,13 +301,9 @@ mod workspace_lease_isolation_in_start_run {
         let kernel: Arc<dyn KernelPort> = Arc::new(TrustedKernel::new(store.clone()));
         let model = Arc::new(FakeProvider::new("fake-model"));
 
-        let temp_dir = std::env::temp_dir().join(format!(
-            "custos_lease_test_{}",
-            custos_contracts::new_id("test")
-        ));
-        std::fs::create_dir_all(&temp_dir).expect("create temp dir");
+        let temp_dir = tempfile::tempdir().expect("create temp dir");
 
-        let lease_manager = Arc::new(WorkspaceLeaseManager::new(temp_dir.clone()));
+        let lease_manager = Arc::new(WorkspaceLeaseManager::new(temp_dir.path().to_path_buf()));
 
         let runtime = Arc::new(
             TaskRuntime::new()
@@ -334,8 +325,9 @@ mod workspace_lease_isolation_in_start_run {
             .await
             .expect("task creation should succeed");
 
-        let start_cmd = StartRunCommand::new(&task.id, "worker_1")
-            .with_workspace_root(temp_dir.display().to_string());
+        let mut start_cmd = StartRunCommand::new(&task.id, "worker_1")
+            .with_workspace_root(temp_dir.path().display().to_string());
+        start_cmd.isolated_worktree = true;
 
         let handle = runtime
             .start_run(start_cmd)
@@ -379,8 +371,5 @@ mod workspace_lease_isolation_in_start_run {
         // Verify lease is now released / inactive
         let released_lease = lease_manager.get_lease(lease_id_str);
         assert!(released_lease.is_none() || !released_lease.unwrap().is_active());
-
-        // Cleanup
-        let _ = std::fs::remove_dir_all(&temp_dir);
     }
 }

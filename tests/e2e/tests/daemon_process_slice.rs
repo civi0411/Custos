@@ -69,10 +69,8 @@ mod task_lifecycle_and_invariants {
 
     #[tokio::test]
     async fn test_task_lifecycle_and_proof_closure_enforcement() {
-        let temp_dir =
-            std::env::temp_dir().join(format!("custos_daemon_task_{}", uuid::Uuid::new_v4()));
-        std::fs::create_dir_all(&temp_dir).unwrap();
-        let db_path = temp_dir.join("daemon_task.db");
+        let temp_dir = tempfile::tempdir().unwrap();
+        let db_path = temp_dir.path().join("daemon_task.db");
 
         let client = spawn_daemon_client(db_path.to_str().unwrap());
 
@@ -126,8 +124,6 @@ mod task_lifecycle_and_invariants {
 
         let fetched = client.get_task("p1_get", &task.id).await.unwrap();
         assert_eq!(fetched.status, TaskStatus::Succeeded);
-
-        let _ = std::fs::remove_dir_all(&temp_dir);
     }
 }
 
@@ -139,10 +135,8 @@ mod interactive_session_and_journal {
 
     #[tokio::test]
     async fn test_interactive_session_and_steering_journal() {
-        let temp_dir =
-            std::env::temp_dir().join(format!("custos_daemon_sess_{}", uuid::Uuid::new_v4()));
-        std::fs::create_dir_all(&temp_dir).unwrap();
-        let db_path = temp_dir.join("daemon_sess.db");
+        let temp_dir = tempfile::tempdir().unwrap();
+        let db_path = temp_dir.path().join("daemon_sess.db");
 
         let client = spawn_daemon_client(db_path.to_str().unwrap());
 
@@ -199,8 +193,6 @@ mod interactive_session_and_journal {
         assert_eq!(journal[0].entry_type, "user_message");
         assert_eq!(journal[1].entry_type, "assistant_message");
         assert!(journal[2].entry_data.contains("[STEER TASK"));
-
-        let _ = std::fs::remove_dir_all(&temp_dir);
     }
 }
 
@@ -212,10 +204,8 @@ mod process_crash_recovery_resilience {
 
     #[tokio::test]
     async fn test_daemon_process_kill_and_restart_recovery() {
-        let temp_dir =
-            std::env::temp_dir().join(format!("custos_daemon_crash_{}", uuid::Uuid::new_v4()));
-        std::fs::create_dir_all(&temp_dir).unwrap();
-        let db_path = temp_dir.join("daemon_crash.db");
+        let temp_dir = tempfile::tempdir().unwrap();
+        let db_path = temp_dir.path().join("daemon_crash.db");
         let db_path_str = db_path.to_str().unwrap();
 
         let task_id: String;
@@ -304,7 +294,5 @@ mod process_crash_recovery_resilience {
             assert!(all_tasks.iter().any(|t| t.id == task_id));
             assert!(all_tasks.iter().any(|t| t.id == new_task.id));
         }
-
-        let _ = std::fs::remove_dir_all(&temp_dir);
     }
 }

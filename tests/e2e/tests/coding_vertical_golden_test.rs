@@ -21,11 +21,11 @@ use std::path::Path;
 use std::process::Command;
 use tempfile::tempdir;
 
-fn make_permit(task_id: &str, action_id: &str) -> ExecutionPermit {
+fn make_permit(task_id: &str, intent: &ActionIntent) -> ExecutionPermit {
     ExecutionPermit::new(
         task_id.to_string(),
-        action_id.to_string(),
-        "write_repo".to_string(),
+        intent.id.clone(),
+        intent.name.clone(),
         None,
         RiskClass::High,
         3600,
@@ -107,7 +107,7 @@ async fn test_g09_normal_path_bugfix_in_real_repo_with_matching_diff_metadata() 
     let preview_receipt = SandboxPort::execute(
         &adapter,
         &preview_intent,
-        &make_permit("task_g09", &preview_intent.id),
+        &make_permit("task_g09", &preview_intent),
     )
     .await
     .expect("patch_preview succeeds");
@@ -134,7 +134,7 @@ async fn test_g09_normal_path_bugfix_in_real_repo_with_matching_diff_metadata() 
         RiskLevel::High,
     )
     .with_task_id("task_g09");
-    let write_permit = make_permit("task_g09", &write_intent.id);
+    let write_permit = make_permit("task_g09", &write_intent);
     SandboxPort::execute(&adapter, &write_intent, &write_permit)
         .await
         .expect("write succeeds");
@@ -217,7 +217,7 @@ async fn test_g09_fault_path_user_bytes_preserved_under_dirty_repo() {
         RiskLevel::High,
     )
     .with_task_id("task_fix");
-    let dummy_permit = make_permit("task_fix", &agent_fix_intent.id);
+    let dummy_permit = make_permit("task_fix", &agent_fix_intent);
     custos_engine::contracts::sandbox::SandboxPort::execute(
         &adapter,
         &agent_fix_intent,
@@ -335,7 +335,7 @@ async fn test_g09_path_traversal_and_symlink_escape_denied() {
         RiskLevel::High,
     )
     .with_task_id("task_esc");
-    let dummy_permit = make_permit("task_esc", &escape_intent.id);
+    let dummy_permit = make_permit("task_esc", &escape_intent);
     let receipt = custos_engine::contracts::sandbox::SandboxPort::execute(
         &adapter,
         &escape_intent,

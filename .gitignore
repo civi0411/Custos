@@ -252,7 +252,7 @@ node_modules/
 .pnp.mjs
 
 # Build artifacts
-dist/
+/dist/
 out/
 build/
 .next/
@@ -305,7 +305,7 @@ out/
 release/
 
 # Vite
-.vite/
+**/.vite/
 *.local
 
 # Next.js
@@ -335,6 +335,7 @@ bun.lockb                       # ⚠️ Tùy chọn
 
 # Local Daemon State
 .custos/
+**/.custos/
 .custos-local/
 .custos-state/
 daemon-state/
@@ -343,6 +344,8 @@ runtime-state/
 # Ephemeral Worktrees
 worktrees/
 .worktrees/
+.custos-worktrees/
+**/.custos-worktrees/
 **/.git/worktrees/
 # Nhưng giữ worktree config nếu có:
 !.worktrees/config.json
