@@ -11,8 +11,8 @@ use crate::resources::workspace::{
     DirtyManifest, ExecutionWorkspace, WorkspaceKind, WorkspaceStatus,
 };
 use crate::resources::workspace_files::{
-    WorkspaceDiffSummary, WorkspaceFileContent, WorkspaceFileDiff, WorkspaceFileTree,
-    WriteWorkspaceFileParams,
+    WorkspaceDiffSummary, WorkspaceFileContent, WorkspaceFileDiff, WorkspaceFileSearchResult,
+    WorkspaceFileTree, WriteWorkspaceFileParams,
 };
 use crate::task::oi::{DecisionRecord, ReplanRecord};
 use crate::task::ports::{RunPort, TaskStore, WorkflowRevisionPort};
@@ -70,6 +70,13 @@ pub trait WorkspaceProvider: Send + Sync {
         Ok(crate::execution::assurance::EnvironmentAssurance::unconstrained())
     }
     async fn teardown(&self, workspace: &ExecutionWorkspace) -> Result<(), DomainError>;
+    async fn teardown_with_force(
+        &self,
+        workspace: &ExecutionWorkspace,
+        _force: bool,
+    ) -> Result<(), DomainError> {
+        self.teardown(workspace).await
+    }
 }
 
 pub trait RepositoryGitPort: Send + Sync {
@@ -150,6 +157,44 @@ pub trait WorkspaceFilesPort: Send + Sync {
         workspace: &ExecutionWorkspace,
         message: &str,
     ) -> Result<String, DomainError>;
+
+    async fn create_dir(
+        &self,
+        workspace: &ExecutionWorkspace,
+        relative_path: &str,
+    ) -> Result<String, DomainError>;
+
+    async fn rename_entry(
+        &self,
+        workspace: &ExecutionWorkspace,
+        from_path: &str,
+        to_path: &str,
+    ) -> Result<(String, String), DomainError>;
+
+    async fn delete_entry(
+        &self,
+        workspace: &ExecutionWorkspace,
+        relative_path: &str,
+    ) -> Result<String, DomainError>;
+
+    async fn search_files(
+        &self,
+        workspace: &ExecutionWorkspace,
+        query: &str,
+        case_sensitive: bool,
+        max_results: usize,
+    ) -> Result<WorkspaceFileSearchResult, DomainError>;
+
+    async fn read_contained_file_bytes(
+        &self,
+        _workspace: &ExecutionWorkspace,
+        _candidate_path: &str,
+        _max_bytes: u64,
+    ) -> Result<Option<(String, Vec<u8>)>, DomainError> {
+        Err(DomainError::Validation(
+            "read_contained_file_bytes is not supported by this WorkspaceFilesPort".into(),
+        ))
+    }
 }
 
 // ---------------------------------------------------------------------------

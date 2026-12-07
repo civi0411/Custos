@@ -137,6 +137,8 @@ pub struct HarnessExecutionResult {
     pub stderr: String,
     pub observed_effects: Vec<ActionIntent>,
     pub mediation_level: ToolMediationLevel,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub external_session_id: Option<String>,
 }
 
 /// Conformance and maturity level of a registered agent harness.

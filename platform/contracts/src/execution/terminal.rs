@@ -46,6 +46,9 @@ pub struct TerminalSession {
     pub created_at: i64,
     /// Timestamp when session ended, if applicable.
     pub closed_at: Option<i64>,
+    /// Live OSC-7501 agent status reported inside this terminal, if any.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub agent_status: Option<String>,
 }
 
 /// Bounded output chunk returned when polling or streaming terminal output.
@@ -61,6 +64,9 @@ pub struct TerminalOutputChunk {
     pub data: String,
     /// Flag indicating whether the terminal process has terminated and stream has reached EOF.
     pub is_eof: bool,
+    /// Live OSC-7501 agent status observed on this terminal stream, if any.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub agent_status: Option<String>,
 }
 
 use crate::identity::error::DomainError;
@@ -166,6 +172,7 @@ mod tests {
             status: TerminalSessionStatus::Active,
             created_at: 1700000000,
             closed_at: None,
+            agent_status: None,
         };
 
         let json = serde_json::to_string(&session).unwrap();
@@ -183,6 +190,7 @@ mod tests {
             next_seq: 150,
             data: "hello world".into(),
             is_eof: false,
+            agent_status: None,
         };
         assert_eq!(chunk.next_seq, 150);
         assert!(!chunk.is_eof);
