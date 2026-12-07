@@ -6,6 +6,61 @@
 pub struct StructuralExtractor;
 
 impl StructuralExtractor {
+    /// Extracts compact single-line Rust declaration signatures for repository structural maps.
+    pub fn extract_rust_declarations(source_code: &str) -> Vec<String> {
+        const PREFIXES: &[&str] = &[
+            "pub async fn ",
+            "pub const fn ",
+            "pub fn ",
+            "pub(crate) async fn ",
+            "pub(crate) fn ",
+            "pub(super) async fn ",
+            "pub(super) fn ",
+            "async fn ",
+            "fn ",
+            "pub struct ",
+            "pub(crate) struct ",
+            "struct ",
+            "pub enum ",
+            "pub(crate) enum ",
+            "enum ",
+            "pub trait ",
+            "pub(crate) trait ",
+            "trait ",
+            "pub type ",
+            "pub(crate) type ",
+            "type ",
+            "impl ",
+            "impl<",
+            "pub mod ",
+        ];
+        let mut decls = Vec::new();
+        for line in source_code.lines() {
+            let trimmed = line.trim();
+            if !PREFIXES.iter().any(|p| trimmed.starts_with(p)) {
+                continue;
+            }
+            let head = trimmed
+                .split('{')
+                .next()
+                .unwrap_or(trimmed)
+                .trim_end_matches(';')
+                .trim();
+            if head.is_empty() {
+                continue;
+            }
+            let compact = head.split_whitespace().collect::<Vec<_>>().join(" ");
+            let bounded = if compact.chars().count() > 88 {
+                let prefix: String = compact.chars().take(85).collect();
+                format!("{prefix}...")
+            } else {
+                compact
+            };
+            decls.push(bounded);
+        }
+        decls
+    }
+
     /// Extracts structural outline from source code, omitting verbose implementation bodies.
     /// Supports Rust, Python, JavaScript, TypeScript, Go.
     pub fn extract_outline(source_code: &str, file_name: &str) -> String {

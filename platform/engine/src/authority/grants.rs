@@ -125,8 +125,19 @@ impl GrantStore {
             .cloned()
     }
 
-    /// Finds an active, non-expired grant authorizing an external hook tool call (e.g. "Allow 7d").
+    /// Finds an active, non-expired standing grant authorizing an external hook tool call (e.g. "Allow 7d").
     pub fn find_matching_tool_grant(&self, tool_name: &str, cwd: Option<&str>) -> Option<Grant> {
+        self.find_matching_tool_grant_for_task(None, tool_name, cwd)
+    }
+
+    /// Finds an active, non-expired grant authorizing an external hook tool call scoped to `task_id`
+    /// (or global/standing grants when `task_id` is `None`).
+    pub fn find_matching_tool_grant_for_task(
+        &self,
+        task_id: Option<&str>,
+        tool_name: &str,
+        cwd: Option<&str>,
+    ) -> Option<Grant> {
         let tool = tool_name.trim();
         if tool.is_empty() {
             return None;
@@ -137,6 +148,23 @@ impl GrantStore {
             .values()
             .find(|grant| {
                 if !grant.is_valid() {
+                    return false;
+                }
+                if let Some(status_val) = grant
+                    .constraints
+                    .as_object()
+                    .and_then(|m| m.get("status"))
+                {
+                    if !matches!(status_val.as_str(), Some("granted" | "approved" | "active")) {
+                        return false;
+                    }
+                }
+                let is_standing = matches!(grant.task_id.as_str(), "global" | "*");
+                let task_ok = match task_id.map(str::trim).filter(|s| !s.is_empty()) {
+                    Some(tid) => grant.task_id == tid || is_standing,
+                    None => is_standing,
+                };
+                if !task_ok {
                     return false;
                 }
                 let cap_ok = grant.capability == tool
@@ -152,7 +180,18 @@ impl GrantStore {
                     .and_then(|v| v.as_str())
                     .filter(|s| !s.is_empty() && *s != "*")
                 {
-                    return cwd.is_some_and(|c| c.starts_with(target_prefix));
+                    let Some(c) = cwd else {
+                        return false;
+                    };
+                    if c.contains('\0')
+                        || std::path::Path::new(c)
+                            .components()
+                            .any(|comp| matches!(comp, std::path::Component::ParentDir))
+                    {
+                        return false;
+                    }
+                    return std::path::Path::new(c)
+                        .starts_with(std::path::Path::new(target_prefix));
                 }
                 true
             })
@@ -206,7 +245,46 @@ mod tests {
         store.insert(grant);
 
         assert!(store.find_matching_tool_grant("Bash", Some("/repo/app/src")).is_some());
+        assert!(store.find_matching_tool_grant("Bash", Some("/repo/app-secrets")).is_none());
+        assert!(store.find_matching_tool_grant("Bash", Some("/repo/app/../../etc")).is_none());
         assert!(store.find_matching_tool_grant("Bash", Some("/other")).is_none());
         assert!(store.find_matching_tool_grant("Write", Some("/repo/app")).is_none());
+    }
+
+    #[test]
+    fn matching_tool_grant_enforces_revocation_and_task_isolation() {
+        let store = GrantStore::new();
+        let exp = Some(chrono::Utc::now() + chrono::Duration::days(7));
+
+        let mut task_grant = Grant::new(
+            "task_01".into(),
+            "user".into(),
+            "tool:Bash".into(),
+            serde_json::json!({ "target": "/repo/app" }),
+            exp,
+        );
+        task_grant.id = "g_task".into();
+        store.insert(task_grant);
+
+        // Single-task grant must not authorize unbound or foreign-task hook checks
+        assert!(store.find_matching_tool_grant("Bash", Some("/repo/app")).is_none());
+        assert!(store
+            .find_matching_tool_grant_for_task(Some("task_02"), "Bash", Some("/repo/app"))
+            .is_none());
+        assert!(store
+            .find_matching_tool_grant_for_task(Some("task_01"), "Bash", Some("/repo/app"))
+            .is_some());
+
+        let mut revoked = Grant::new(
+            "global".into(),
+            "user".into(),
+            "tool:Bash".into(),
+            serde_json::json!({ "target": "/repo/app", "status": "revoked" }),
+            exp,
+        );
+        revoked.id = "g_revoked".into();
+        store.insert(revoked);
+
+        assert!(store.find_matching_tool_grant("Bash", Some("/repo/app")).is_none());
     }
 }

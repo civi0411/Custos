@@ -122,23 +122,14 @@ impl S1Judge {
 
         conf.clamp(0.0, 1.0)
     }
-}
 
-#[async_trait]
-impl JudgmentPort for S1Judge {
-    async fn evaluate_evidence(
-        &self,
-        criteria: &[String],
-        payload: &str,
-    ) -> Result<f32, DomainError> {
-        let val: serde_json::Value =
-            serde_json::from_str(payload).unwrap_or(serde_json::Value::Null);
-        let conf = self.compute_confidence(&val, criteria.len());
-        Ok(conf as f32)
-    }
-
-    async fn judge(&self, request: JudgmentRequest) -> Result<JudgmentResult, DomainError> {
-        debug!(judgment_id = %request.judgment_id, criteria_count = request.criteria.len(), "S1 judging candidate");
+    /// Synchronous calibrated judgment entrypoint usable from pure deterministic planners (`OiEngine`).
+    pub fn judge_sync(&self, request: JudgmentRequest) -> Result<JudgmentResult, DomainError> {
+        debug!(
+            judgment_id = %request.judgment_id,
+            criteria_count = request.criteria.len(),
+            "S1 judging candidate"
+        );
 
         let mut violations = Vec::new();
         for crit in &request.criteria {
@@ -205,6 +196,24 @@ impl JudgmentPort for S1Judge {
                 Some(violations)
             },
         })
+    }
+}
+
+#[async_trait]
+impl JudgmentPort for S1Judge {
+    async fn evaluate_evidence(
+        &self,
+        criteria: &[String],
+        payload: &str,
+    ) -> Result<f32, DomainError> {
+        let val: serde_json::Value =
+            serde_json::from_str(payload).unwrap_or(serde_json::Value::Null);
+        let conf = self.compute_confidence(&val, criteria.len());
+        Ok(conf as f32)
+    }
+
+    async fn judge(&self, request: JudgmentRequest) -> Result<JudgmentResult, DomainError> {
+        self.judge_sync(request)
     }
 }
 
