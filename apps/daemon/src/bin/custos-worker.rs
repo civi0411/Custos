@@ -47,18 +47,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             WorkerObservation::success(&op.operation_id, op.payload.clone(), wall_ms, 0)
         }
         "research.embed_text" => {
-            let text = op
-                .payload
-                .get("text")
-                .and_then(|v| v.as_str())
-                .unwrap_or("");
             let wall_ms = start.elapsed().as_millis() as u64;
-            let embedding = vec![0.1f32, 0.2, 0.3, text.len() as f32 / 100.0];
-            WorkerObservation::success(
+            WorkerObservation::failure(
                 &op.operation_id,
-                serde_json::json!({ "embedding": embedding, "length": text.len() }),
+                "research.embed_text requires a configured model provider",
                 wall_ms,
-                0,
             )
         }
         "quant.verify_sharpe" => {

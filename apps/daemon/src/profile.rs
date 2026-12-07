@@ -23,7 +23,7 @@ pub enum DaemonLockError {
     },
 }
 
-pub use custos_protocol::profile::{DaemonLifecycleState, ProfileResolver};
+pub use custos_protocol::profile::{custos_home_dir, DaemonLifecycleState, ProfileResolver};
 
 /// Exclusive process-level lock held by the running daemon.
 ///

@@ -29,66 +29,11 @@ impl CallerScopePolicy {
             CallerScope::Owner => true,
             CallerScope::RuntimePaired {
                 allow_desktop_control,
-            } => {
-                if method.starts_with("v1.roaming.trust.") || method.starts_with("v1.pairing.") {
-                    return false;
-                }
-                if !allow_desktop_control && method.starts_with("v1.desktop_control.") {
-                    return false;
-                }
-                true
-            }
-            CallerScope::Mobile => {
-                const ALLOWED_PREFIXES: &[&str] = &[
-                    "v1.ping",
-                    "v1.health",
-                    "v1.capabilities.",
-                    "v1.tasks.",
-                    "v1.workflow.",
-                    "v1.assistant.outbox.",
-                    "v1.quant.kill_switch",
-                    "v1.experiment.observe",
-                    "v1.experiment.list",
-                    "v1.memory.proposals.",
-                    "v1.memory.facts.",
-                    "v1.authority.grants.",
-                    "v1.hooks.permission.",
-                    "v1.terminal.",
-                    "v1.personas.",
-                    "v1.automation.jobs.",
-                    "v1.mcp.servers.list",
-                    "v1.mcp.servers.toggle",
-                    "v1.mcp.tools.list",
-                    "v1.workspace.files.read",
-                    "v1.workspace.files.tree",
-                    "v1.workspace.files.write",
-                    "v1.workspace.diff",
-                    "v1.workspace.diff.file",
-                    "v1.workspace.git.repository",
-                    "v1.workspace.git.stage",
-                    "v1.workspace.git.unstage",
-                    "v1.workspace.git.commit",
-                    "v1.workspaces.",
-                    "v1.sessions.",
-                    "v1.settings.get",
-                    "v1.settings.set",
-                    "v1.stats.summary",
-                    "v1.providers.usage",
-                    "v1.quant.strategies.list",
-                    "v1.quant.positions.list",
-                    "v1.research.",
-                    "v1.assistant.drafts.",
-                    "v1.pairing.exchange",
-                    "v1.pairing.devices.list",
-                    "v1.mobile.bundle.",
-                ];
-                if matches!(method, "v1.personas.upsert" | "v1.personas.delete") {
-                    return false;
-                }
-                ALLOWED_PREFIXES
-                    .iter()
-                    .any(|prefix| method == *prefix || method.starts_with(prefix))
-            }
+            } => custos_protocol::local_api::runtime_paired_allows_rpc(
+                method,
+                allow_desktop_control,
+            ),
+            CallerScope::Mobile => custos_protocol::local_api::mobile_allows_rpc(method),
         }
     }
 
@@ -161,9 +106,61 @@ mod tests {
             CallerScope::Mobile,
             "v1.quant.kill_switch"
         ));
+        assert!(CallerScopePolicy::allows(
+            CallerScope::Mobile,
+            "v1.quant.orders.list"
+        ));
+        assert!(CallerScopePolicy::allows(
+            CallerScope::Mobile,
+            "v1.quant.positions.list"
+        ));
+        assert!(!CallerScopePolicy::allows(
+            CallerScope::Mobile,
+            "v1.quant.orders.create"
+        ));
+        assert!(!CallerScopePolicy::allows(
+            CallerScope::Mobile,
+            "v1.quant.orders.approve"
+        ));
+        assert!(!CallerScopePolicy::allows(
+            CallerScope::Mobile,
+            "v1.quant.orders.close_position"
+        ));
+        assert!(CallerScopePolicy::allows(
+            CallerScope::Mobile,
+            "v1.authority.grants.list"
+        ));
+        assert!(CallerScopePolicy::allows(
+            CallerScope::Mobile,
+            "v1.authority.grants.revoke"
+        ));
+        assert!(!CallerScopePolicy::allows(
+            CallerScope::Mobile,
+            "v1.authority.grants.create"
+        ));
         assert!(!CallerScopePolicy::allows(
             CallerScope::Mobile,
             "v1.providers.save"
+        ));
+        assert!(CallerScopePolicy::allows(
+            CallerScope::Owner,
+            "v1.workspace.files.delete"
+        ));
+        assert!(!CallerScopePolicy::allows(
+            CallerScope::Mobile,
+            "v1.workspace.files.delete"
+        ));
+        assert!(CallerScopePolicy::allows(
+            CallerScope::Mobile,
+            "v1.workspace.files.search"
+        ));
+        assert!(CallerScopePolicy::allows(
+            CallerScope::Owner,
+            "v1.pairing.lan.toggle"
+        ));
+        assert!(!CallerScopePolicy::allows(
+            CallerScope::Mobile,
+            "v1.pairing.lan.toggle"
         ));
 
         assert!(is_allowed_remote_ip("100.80.1.2".parse().unwrap(), false));

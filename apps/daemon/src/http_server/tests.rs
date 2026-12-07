@@ -1,12 +1,20 @@
+use super::handler::handle_http_client;
 use super::security::{is_allowed_origin, is_authorized_ipc_client};
 use super::server::start_http_server;
 use super::sse::write_live;
 use crate::api::LocalApiDispatcher;
+use crate::custos_local_api::ApiRequest;
 use custos_contracts::{SessionMode, StartRunCommand};
 use custos_engine::{contracts::workflow::WorkflowPort, TaskService};
 use custos_engine::{workflow::TaskRuntime, SessionManager};
-use std::sync::Arc;
+use std::net::{IpAddr, Ipv4Addr};
+use std::sync::{Arc, OnceLock};
 use std::time::Duration;
+
+fn http_env_lock() -> &'static tokio::sync::Mutex<()> {
+    static LOCK: OnceLock<tokio::sync::Mutex<()>> = OnceLock::new();
+    LOCK.get_or_init(|| tokio::sync::Mutex::new(()))
+}
 
 #[tokio::test]
 async fn slow_subscriber_writer_times_out() {
@@ -22,6 +30,8 @@ async fn slow_subscriber_writer_times_out() {
 
 #[tokio::test]
 async fn sse_replays_after_start_and_checks_session_scope() {
+    let _env_guard = http_env_lock().lock().await;
+    std::env::remove_var("CUSTOS_IPC_TOKEN");
     let store = Arc::new(custos_storage::SqliteTaskStore::new_in_memory().unwrap());
     let tasks = Arc::new(TaskService::new(store.clone()));
     let sessions = Arc::new(SessionManager::with_store(store.clone()));
@@ -87,25 +97,38 @@ async fn sse_replays_after_start_and_checks_session_scope() {
     server.abort();
 }
 
-#[test]
-fn origin_policy_accepts_only_exact_loopback_authorities() {
+#[tokio::test]
+async fn origin_policy_accepts_only_exact_loopback_and_lan_authorities() {
+    let _env_guard = http_env_lock().lock().await;
+    std::env::remove_var("CUSTOS_IPC_TOKEN");
+    std::env::remove_var("CUSTOS_ALLOWED_ORIGINS");
+
     for allowed in [
         "tauri://localhost",
-        "http://localhost",
+        "http://tauri.localhost",
+        "https://tauri.localhost",
         "http://localhost:1420",
-        "https://127.0.0.1:443",
-        "http://[::1]:3000",
+        "http://localhost:1421",
+        "http://127.0.0.1:3000",
+        "http://[::1]:4173",
+        "http://192.168.1.25:8081",
+        "http://100.80.1.2:19006",
     ] {
         assert!(is_allowed_origin(allowed), "expected allowed: {allowed}");
     }
 
     for rejected in [
+        "http://localhost",
+        "http://localhost:5173",
+        "http://127.0.0.1:8080",
+        "https://127.0.0.1:443",
         "http://localhost.evil.test",
         "http://localhost@evil.test",
         "https://127.0.0.1.attacker.test",
         "http://127.0.0.1/path",
         "http://localhost:not-a-port",
         "https://example.com",
+        "http://8.8.8.8:8080",
         "null",
     ] {
         assert!(
@@ -115,12 +138,17 @@ fn origin_policy_accepts_only_exact_loopback_authorities() {
     }
 }
 
-#[test]
-fn ipc_token_enforcement_cannot_be_bypassed_by_origin() {
+#[tokio::test]
+async fn ipc_token_enforcement_cannot_be_bypassed_by_origin() {
+    let _env_guard = http_env_lock().lock().await;
+    let loopback = IpAddr::V4(Ipv4Addr::LOCALHOST);
+    let lan_peer: IpAddr = "192.168.1.50".parse().unwrap();
+
     std::env::set_var("CUSTOS_IPC_TOKEN", "secret-token-123");
 
     // Allowed origin without token MUST be rejected
     assert!(!is_authorized_ipc_client(
+        loopback,
         Some("http://localhost:1420"),
         None,
         None,
@@ -129,6 +157,7 @@ fn ipc_token_enforcement_cannot_be_bypassed_by_origin() {
 
     // Allowed origin with wrong token MUST be rejected
     assert!(!is_authorized_ipc_client(
+        loopback,
         Some("http://localhost:1420"),
         Some("Bearer wrong"),
         None,
@@ -137,6 +166,7 @@ fn ipc_token_enforcement_cannot_be_bypassed_by_origin() {
 
     // Untrusted origin even with valid token MUST be rejected
     assert!(!is_authorized_ipc_client(
+        loopback,
         Some("http://evil.com"),
         Some("Bearer secret-token-123"),
         None,
@@ -145,6 +175,7 @@ fn ipc_token_enforcement_cannot_be_bypassed_by_origin() {
 
     // Allowed origin with valid Bearer token MUST be accepted
     assert!(is_authorized_ipc_client(
+        loopback,
         Some("http://localhost:1420"),
         Some("Bearer secret-token-123"),
         None,
@@ -153,6 +184,7 @@ fn ipc_token_enforcement_cannot_be_bypassed_by_origin() {
 
     // Allowed origin with valid X-Custos-Token header MUST be accepted
     assert!(is_authorized_ipc_client(
+        loopback,
         Some("http://localhost:1420"),
         None,
         Some("secret-token-123"),
@@ -161,6 +193,7 @@ fn ipc_token_enforcement_cannot_be_bypassed_by_origin() {
 
     // Allowed origin with valid query token MUST be accepted
     assert!(is_authorized_ipc_client(
+        loopback,
         Some("http://localhost:1420"),
         None,
         None,
@@ -169,6 +202,7 @@ fn ipc_token_enforcement_cannot_be_bypassed_by_origin() {
 
     // Direct client without origin with valid token MUST be accepted
     assert!(is_authorized_ipc_client(
+        loopback,
         None,
         Some("Bearer secret-token-123"),
         None,
@@ -179,16 +213,341 @@ fn ipc_token_enforcement_cannot_be_bypassed_by_origin() {
 
     // Without CUSTOS_IPC_TOKEN, untrusted origin MUST still be rejected
     assert!(!is_authorized_ipc_client(
+        loopback,
         Some("http://evil.com"),
         None,
         None,
         None
     ));
-    // Without CUSTOS_IPC_TOKEN, allowed origin is accepted
+    // Without CUSTOS_IPC_TOKEN, untrusted loopback dev port MUST be rejected
+    assert!(!is_authorized_ipc_client(
+        loopback,
+        Some("http://localhost:5173"),
+        None,
+        None,
+        None
+    ));
+    // Without CUSTOS_IPC_TOKEN, non-loopback LAN peer without token MUST be rejected
+    assert!(!is_authorized_ipc_client(lan_peer, None, None, None, None));
+    // Without CUSTOS_IPC_TOKEN, LAN Origin without token MUST be rejected even on loopback
+    assert!(!is_authorized_ipc_client(
+        loopback,
+        Some("http://192.168.1.50:8081"),
+        None,
+        None,
+        None
+    ));
+    // Without CUSTOS_IPC_TOKEN, allowed local origin on loopback is accepted
     assert!(is_authorized_ipc_client(
+        loopback,
         Some("http://localhost:1420"),
         None,
         None,
         None
     ));
+}
+
+async fn spawn_simulated_peer_http_server(
+    peer_ip: IpAddr,
+    api: Arc<LocalApiDispatcher>,
+) -> (u16, tokio::task::JoinHandle<()>) {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let handle = tokio::spawn(async move {
+        while let Ok((socket, _)) = listener.accept().await {
+            let api = api.clone();
+            tokio::spawn(async move {
+                let _ = handle_http_client(socket, peer_ip, api).await;
+            });
+        }
+    });
+    (port, handle)
+}
+
+#[tokio::test]
+async fn non_loopback_tokenless_rejected_while_loopback_and_origin_gates_enforced() {
+    let _env_guard = http_env_lock().lock().await;
+    std::env::remove_var("CUSTOS_IPC_TOKEN");
+    std::env::remove_var("CUSTOS_ALLOWED_ORIGINS");
+
+    let store = Arc::new(custos_storage::SqliteTaskStore::new_in_memory().unwrap());
+    let tasks = Arc::new(TaskService::new(store.clone()));
+    let sessions = Arc::new(SessionManager::with_store(store.clone()));
+    let bridge = Arc::new(custos_engine::bridge::BridgeService::new(
+        sessions.clone(),
+        tasks.clone(),
+    ));
+    let api = Arc::new(
+        LocalApiDispatcher::new(tasks, sessions, bridge).with_sqlite_store(store),
+    );
+
+    let (loopback_port, loopback_srv) = start_http_server("127.0.0.1:0", api.clone())
+        .await
+        .unwrap();
+    let (lan_port, lan_srv) =
+        spawn_simulated_peer_http_server("192.168.1.44".parse().unwrap(), api).await;
+
+    let client = reqwest::Client::new();
+
+    // 1. Non-loopback tokenless HTTP request is rejected with 401
+    let lan_resp = client
+        .post(format!("http://127.0.0.1:{lan_port}/api/request"))
+        .json(&serde_json::json!({
+            "id": "lan-1",
+            "method": "v1.tasks.list",
+            "params": {}
+        }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(lan_resp.status(), 401);
+
+    // 2. Loopback 127.0.0.1 without Origin succeeds (200)
+    let ok_resp = client
+        .post(format!("http://127.0.0.1:{loopback_port}/api/request"))
+        .json(&serde_json::json!({
+            "id": "local-1",
+            "method": "v1.tasks.list",
+            "params": {}
+        }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(ok_resp.status(), 200);
+    let ok_json: serde_json::Value = ok_resp.json().await.unwrap();
+    assert!(ok_json["error"].is_null(), "unexpected error: {ok_json}");
+
+    // 3. Untrusted Origin http://localhost:5173 is rejected with 403
+    let untrusted_resp = client
+        .post(format!("http://127.0.0.1:{loopback_port}/api/request"))
+        .header("Origin", "http://localhost:5173")
+        .json(&serde_json::json!({
+            "id": "local-evil-port",
+            "method": "v1.tasks.list",
+            "params": {}
+        }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(untrusted_resp.status(), 403);
+
+    loopback_srv.abort();
+    lan_srv.abort();
+}
+
+#[tokio::test]
+async fn mobile_pairing_exchange_enforces_caller_scope_and_revocation() {
+    let _env_guard = http_env_lock().lock().await;
+    std::env::remove_var("CUSTOS_IPC_TOKEN");
+
+    let store = Arc::new(custos_storage::SqliteTaskStore::new_in_memory().unwrap());
+    let tasks = Arc::new(TaskService::new(store.clone()));
+    let sessions = Arc::new(SessionManager::with_store(store.clone()));
+    let bridge = Arc::new(custos_engine::bridge::BridgeService::new(
+        sessions.clone(),
+        tasks.clone(),
+    ));
+    let api = Arc::new(
+        LocalApiDispatcher::new(tasks, sessions, bridge).with_sqlite_store(store),
+    );
+
+    let offer_resp = api
+        .handle_request(ApiRequest::new(
+            "offer-1",
+            "v1.pairing.offer.create",
+            serde_json::json!({ "lan_endpoint": "http://192.168.1.10:3000" }),
+        ))
+        .await;
+    assert!(offer_resp.is_success(), "{:?}", offer_resp.error);
+    let ticket = offer_resp.result.unwrap()["ticket"]
+        .as_str()
+        .unwrap()
+        .to_string();
+
+    let (lan_port, lan_srv) =
+        spawn_simulated_peer_http_server("192.168.1.77".parse().unwrap(), api.clone()).await;
+    let url = format!("http://127.0.0.1:{lan_port}/api/request");
+    let client = reqwest::Client::new();
+
+    // 1. OPTIONS preflight from LAN Origin succeeds with CORS headers without CUSTOS_ALLOW_LAN_ORIGINS
+    let preflight = client
+        .request(reqwest::Method::OPTIONS, &url)
+        .header("Origin", "http://192.168.1.77:8081")
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(preflight.status(), 204);
+    assert_eq!(
+        preflight.headers()["access-control-allow-origin"],
+        "http://192.168.1.77:8081"
+    );
+
+    // 2. Unauthenticated v1.pairing.exchange from LAN Origin succeeds
+    let exch_http = client
+        .post(&url)
+        .header("Origin", "http://192.168.1.77:8081")
+        .json(&serde_json::json!({
+            "id": "pair-exch-1",
+            "method": "v1.pairing.exchange",
+            "params": {
+                "ticket": ticket,
+                "device_name": "Test iPhone",
+                "public_key_hex": "deadbeef"
+            }
+        }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(exch_http.status(), 200);
+    let exch_body: serde_json::Value = exch_http.json().await.unwrap();
+    let device_id = exch_body["result"]["device_id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let device_token = exch_body["result"]["device_token"]
+        .as_str()
+        .unwrap()
+        .to_string();
+
+    // 3. Paired mobile Bearer RPC succeeds for allowed methods
+    let allowed_rpc: serde_json::Value = client
+        .post(&url)
+        .header("Origin", "http://192.168.1.77:8081")
+        .bearer_auth(&device_token)
+        .json(&serde_json::json!({
+            "id": "mob-ok-1",
+            "method": "v1.authority.grants.list",
+            "params": {}
+        }))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert!(allowed_rpc["error"].is_null(), "expected ok: {allowed_rpc}");
+
+    // 4. CallerScope::Mobile blocks v1.quant.orders.approve & v1.authority.grants.create
+    for blocked in ["v1.quant.orders.approve", "v1.authority.grants.create"] {
+        let denied: serde_json::Value = client
+            .post(&url)
+            .bearer_auth(&device_token)
+            .json(&serde_json::json!({
+                "id": format!("mob-deny-{blocked}"),
+                "method": blocked,
+                "params": {}
+            }))
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        let err = denied["error"].as_str().unwrap_or("");
+        assert!(
+            err.contains("Forbidden: caller scope does not permit"),
+            "expected scope block for {blocked}, got: {denied}"
+        );
+    }
+
+    // 5. Revoke device -> subsequent Bearer RPC returns HTTP 401
+    let revoke_resp = api
+        .handle_request(ApiRequest::new(
+            "rev-1",
+            "v1.pairing.devices.revoke",
+            serde_json::json!({ "device_id": device_id }),
+        ))
+        .await;
+    assert!(revoke_resp.is_success(), "{:?}", revoke_resp.error);
+
+    let after_revoke = client
+        .post(&url)
+        .bearer_auth(&device_token)
+        .json(&serde_json::json!({
+            "id": "mob-revoked",
+            "method": "v1.tasks.list",
+            "params": {}
+        }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(after_revoke.status(), 401);
+
+    lan_srv.abort();
+}
+
+#[tokio::test]
+async fn workspaces_delete_refuses_physical_deletion_of_primary_workspace_root() {
+    let temp = tempfile::tempdir().unwrap();
+    let primary_dir = temp.path().join("primary_repo");
+    let sentinel = primary_dir.join("README.md");
+
+    let store = Arc::new(custos_storage::SqliteTaskStore::new_in_memory().unwrap());
+    let tasks = Arc::new(TaskService::new(store.clone()));
+    let sessions = Arc::new(SessionManager::with_store(store.clone()));
+    let bridge = Arc::new(custos_engine::bridge::BridgeService::new(
+        sessions.clone(),
+        tasks.clone(),
+    ));
+    let coordinator = Arc::new(custos_engine::workspace::WorkspaceCoordinator::new(
+        store.clone(),
+        Arc::new(custos_integrations::workspace::LocalWorkspaceProvider::new()),
+    ));
+    let api = LocalApiDispatcher::new(tasks, sessions, bridge)
+        .with_sqlite_store(store)
+        .with_workspace(coordinator.clone());
+
+    let path_str = primary_dir.to_string_lossy().to_string();
+    let created = api
+        .handle_request(ApiRequest::new(
+            "ws-create-primary",
+            crate::custos_local_api::METHOD_WORKSPACES_CREATE,
+            serde_json::json!({
+                "name": "primary-repo",
+                "kind": { "type": "folder", "path": path_str },
+                "path": path_str
+            }),
+        ))
+        .await;
+    assert!(created.is_success(), "{:?}", created.error);
+    let ws_id = created.result.unwrap()["id"].as_str().unwrap().to_string();
+    std::fs::write(&sentinel, "# Do not delete me\n").unwrap();
+
+    // Even if client attempts to inject ephemeral: true via update, physical delete MUST fail
+    let _ = api
+        .handle_request(ApiRequest::new(
+            "ws-update-ephemeral",
+            "v1.workspaces.update",
+            serde_json::json!({
+                "workspace_id": ws_id,
+                "metadata": { "ephemeral": true }
+            }),
+        ))
+        .await;
+
+    let del_resp = api
+        .handle_request(ApiRequest::new(
+            "ws-del-phys",
+            "v1.workspaces.delete",
+            serde_json::json!({
+                "workspace_id": ws_id,
+                "delete_physical": true,
+                "force": true
+            }),
+        ))
+        .await;
+    assert!(!del_resp.is_success());
+    assert!(del_resp
+        .error
+        .unwrap_or_default()
+        .contains("Refusing physical deletion of primary workspace"));
+    assert!(sentinel.exists(), "primary workspace files must remain intact");
+    assert!(
+        coordinator
+            .get_workspace(&custos_contracts::WorkspaceId::new(&ws_id))
+            .await
+            .unwrap()
+            .is_some(),
+        "primary workspace record must not be deleted when physical deletion is refused"
+    );
 }

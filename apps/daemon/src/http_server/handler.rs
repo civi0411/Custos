@@ -49,6 +49,7 @@ Content-Length: {}\r\n\
 
 pub async fn handle_http_client(
     mut stream: TcpStream,
+    peer_ip: std::net::IpAddr,
     api: Arc<LocalApiDispatcher>,
 ) -> Result<(), Box<dyn std::error::Error>> {
     let mut buf = vec![0u8; 65536];
@@ -170,6 +171,7 @@ Connection: close\r\n\r\n"
 
     if !paired_mobile_valid
         && !is_authorized_ipc_client(
+            peer_ip,
             req_origin.as_deref(),
             auth_header.as_deref(),
             token_header.as_deref(),
