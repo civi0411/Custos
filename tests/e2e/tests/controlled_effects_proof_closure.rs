@@ -62,14 +62,6 @@ fn resolve_daemon_binary() -> PathBuf {
     workspace_root.join("target/debug/custos-daemon")
 }
 
-struct TempDirGuard(PathBuf);
-
-impl Drop for TempDirGuard {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
-    }
-}
-
 fn setup_test_workspace(dir: &Path) -> (PathBuf, PathBuf) {
     let repo_dir = dir.join("workspace");
     std::fs::create_dir_all(repo_dir.join("src")).unwrap();
@@ -100,9 +92,8 @@ mod sandbox_and_preview_tools {
 
     #[tokio::test]
     async fn test_read_and_patch_preview_simulation_with_zero_disk_mutation() {
-        let temp_dir =
-            std::env::temp_dir().join(format!("custos_eff_preview_{}", uuid::Uuid::new_v4()));
-        let (repo_dir, sample_file) = setup_test_workspace(&temp_dir);
+        let temp_dir = tempfile::tempdir().unwrap();
+        let (repo_dir, sample_file) = setup_test_workspace(temp_dir.path());
         let sample_content = std::fs::read_to_string(&sample_file).unwrap();
 
         let gate = physical_gate(&repo_dir);
@@ -183,8 +174,6 @@ mod sandbox_and_preview_tools {
             .await
             .expect("verify patch bundle");
         assert!(patch_claim.passed && patch_claim.verifier_id == "patch_preview");
-
-        let _ = std::fs::remove_dir_all(&temp_dir);
     }
 }
 
@@ -196,10 +185,8 @@ mod security_containment_and_rejection {
 
     #[tokio::test]
     async fn test_sandbox_containment_and_authorization_rejection() {
-        let temp_dir =
-            std::env::temp_dir().join(format!("custos_eff_sec_{}", uuid::Uuid::new_v4()));
-        let _cleanup = TempDirGuard(temp_dir.clone());
-        let (repo_dir, _) = setup_test_workspace(&temp_dir);
+        let temp_dir = tempfile::tempdir().unwrap();
+        let (repo_dir, _) = setup_test_workspace(temp_dir.path());
         let gate = physical_gate(&repo_dir);
 
         // 1. Sandbox containment traversal outside workspace
@@ -282,8 +269,6 @@ mod security_containment_and_rejection {
             miss_res.receipt.expect("receipt").status,
             ReceiptStatus::Failure
         );
-
-        let _ = std::fs::remove_dir_all(&temp_dir);
     }
 }
 
@@ -353,10 +338,9 @@ mod daemon_proof_closure_completion {
             daemon_bin
         );
 
-        let temp_dir =
-            std::env::temp_dir().join(format!("custos_eff_gate_{}", uuid::Uuid::new_v4()));
-        let (repo_dir, _) = setup_test_workspace(&temp_dir);
-        let db_path = temp_dir.join("effects_test.db");
+        let temp_dir = tempfile::tempdir().unwrap();
+        let (repo_dir, _) = setup_test_workspace(temp_dir.path());
+        let db_path = temp_dir.path().join("effects_test.db");
 
         let transport = ProcessTransport::spawn(
             daemon_bin.to_str().unwrap(),
@@ -436,7 +420,5 @@ mod daemon_proof_closure_completion {
             .expect("Proof closed");
         assert_eq!(succeeded.status, TaskStatus::Succeeded);
         assert_eq!(succeeded.id, task.id);
-
-        let _ = std::fs::remove_dir_all(&temp_dir);
     }
 }

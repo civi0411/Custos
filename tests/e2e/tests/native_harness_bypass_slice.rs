@@ -17,10 +17,8 @@ mod harness_profile_and_gate4_invariants {
 
     #[tokio::test]
     async fn test_honest_profile_and_fraudulent_claim_rejection() {
-        let temp_ws =
-            std::env::temp_dir().join(format!("custos_harness_prof_{}", uuid::Uuid::new_v4()));
-        std::fs::create_dir_all(&temp_ws).unwrap();
-        let adapter = CliHarness::claude_code(&temp_ws).with_mock_mode();
+        let temp_ws = tempfile::tempdir().unwrap();
+        let adapter = CliHarness::claude_code(temp_ws.path()).with_mock_mode();
         let profile = adapter.profile();
 
         assert_eq!(profile.harness_id, "claude-code");
@@ -54,8 +52,6 @@ mod harness_profile_and_gate4_invariants {
             "Error message must indicate Gate 4 Violation: {}",
             violation_err
         );
-
-        let _ = std::fs::remove_dir_all(&temp_ws);
     }
 }
 
@@ -67,10 +63,8 @@ mod native_bypass_effect_tracking {
 
     #[tokio::test]
     async fn test_observed_intents_labeled_provider_governed() {
-        let temp_ws =
-            std::env::temp_dir().join(format!("custos_harness_track_{}", uuid::Uuid::new_v4()));
-        std::fs::create_dir_all(&temp_ws).unwrap();
-        let adapter = CliHarness::claude_code(&temp_ws).with_mock_mode();
+        let temp_ws = tempfile::tempdir().unwrap();
+        let adapter = CliHarness::claude_code(temp_ws.path()).with_mock_mode();
         let profile = adapter.profile();
 
         let simulated_cli_output = r#"
@@ -114,8 +108,6 @@ Process finished with code 0.
         assert_eq!(observed_intents[2].target, "src/solution.rs");
         assert_eq!(observed_intents[3].target, "src/domain.rs");
         assert_eq!(observed_intents[4].target, "docs/plan.md");
-
-        let _ = std::fs::remove_dir_all(&temp_ws);
     }
 }
 
@@ -127,10 +119,8 @@ mod harness_lifecycle_steer_and_cancel {
 
     #[tokio::test]
     async fn test_lifecycle_steering_and_cancellation() {
-        let temp_ws =
-            std::env::temp_dir().join(format!("custos_harness_life_{}", uuid::Uuid::new_v4()));
-        std::fs::create_dir_all(&temp_ws).unwrap();
-        let adapter = CliHarness::claude_code(&temp_ws).with_mock_mode();
+        let temp_ws = tempfile::tempdir().unwrap();
+        let adapter = CliHarness::claude_code(temp_ws.path()).with_mock_mode();
 
         adapter
             .steer_run(
@@ -144,7 +134,5 @@ mod harness_lifecycle_steer_and_cancel {
             .cancel_run("run_gate4_002")
             .await
             .expect("cancel_run succeeds cleanly");
-
-        let _ = std::fs::remove_dir_all(&temp_ws);
     }
 }

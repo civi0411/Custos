@@ -42,7 +42,7 @@ test('right sidebar stays inline and never covers the canvas', () => {
   assert.doesNotMatch(rightSidebarSource, /inset-0 z-40 cursor-default/);
   assert.match(rightSidebarSource, /aria-label="Right Sidebar"/);
   assert.match(rightSidebarSource, /aria-label="Resize Right Sidebar"/);
-  assert.match(rightSidebarSource, /Pin active resource in Right Sidebar/);
+  assert.doesNotMatch(rightSidebarSource, /Pin active resource|pinnedSnapshot|isInspectorPinned/);
   assert.match(appTopBarSource, /ariaLabel="Toggle Right Sidebar"/);
   assert.match(appTopBarSource, /tooltip=\{`Toggle Right Sidebar/);
   assert.doesNotMatch(appTopBarSource + rightSidebarSource + rightDockPanelsSource + dockPrimitivesSource, /Workbench Dock|Workspace Dock|Dock Error|Refresh dock/);
@@ -53,8 +53,9 @@ test('global shell keeps run lifecycle in Supervision instead of duplicating Age
   assert.match(appTopBarSource, /ariaPressed=\{isDownSidebarOpen\}/);
   assert.match(appTopBarSource, /useDownSidebar\(\)/);
   assert.match(actionIconSource, /aria-pressed=\{ariaPressed\}/);
-  assert.ok(appTopBarSource.indexOf('icon={isSidebarCollapsed ? PanelLeft : PanelLeftClose}') < appTopBarSource.indexOf('icon={PanelBottom}'));
-  assert.ok(appTopBarSource.indexOf('icon={PanelBottom}') < appTopBarSource.indexOf('icon={PanelRight}'));
+  assert.doesNotMatch(actionIconSource, /<Icon[^>]*\bactive=\{/);
+  assert.ok(appTopBarSource.indexOf('icon={isSidebarCollapsed ? PanelLeft : PanelLeftClose}') < appTopBarSource.indexOf('icon={isDownSidebarOpen ? PanelBottomOpenIcon : PanelBottomClosedIcon}'));
+  assert.ok(appTopBarSource.indexOf('icon={isDownSidebarOpen ? PanelBottomOpenIcon : PanelBottomClosedIcon}') < appTopBarSource.indexOf('icon={isInspectorOpen ? PanelRightOpenIcon : PanelRightClosedIcon}'));
   assert.match(downSidebarSource, /export const DownSidebarProvider/);
   assert.match(downSidebarSource, /export const useDownSidebar/);
   assert.match(downSidebarSource, /No run selected/);
@@ -71,11 +72,11 @@ test('run logs have one canonical panel and stay scoped to one run', () => {
   assert.match(rootLayoutSource, /<DownSidebar \/>/);
   assert.match(downSidebarSource, /listSupervisionLogs\(\{ run_id: target\.runId, limit: 300 \}\)/);
   assert.match(downSidebarSource, /entry\.run_id === target\.runId/);
-  assert.match(downSidebarSource, /setInterval\(\(\) => void refresh\(\), 5000\)/);
+  assert.match(downSidebarSource, /setInterval\(\(\) => \{ if \(!document\.hidden\) void refresh\(\); \}, 5000\)/);
   assert.match(downSidebarSource, /getRunWaterfall\(target\.runId\)/);
   assert.match(downSidebarSource, /updateStatus\(target\.runId, waterfall\.run\.status\)/);
-  assert.match(downSidebarSource, /Open this run in Supervision/);
-  assert.match(downSidebarSource, /No telemetry logs were recorded for this run/);
+  assert.match(downSidebarSource, /Open this run in Activity/);
+  assert.match(downSidebarSource, /No log entries recorded for this run/);
   assert.match(downSidebarSource, /aria-label="Down Sidebar: Run Logs"/);
   assert.match(dashboardPageSource, /item\.run_id === runId && \(!sessionId \|\| item\.sessionId === sessionId\)/);
   assert.match(dashboardPageSource, /setBucket\(supervisionBucket\(run\.status\)\)/);
@@ -87,9 +88,11 @@ test('right sidebar selects a valid lens tab during the first render after workb
   assert.match(rightSidebarSource, /inspector-tab-\$\{renderedTabId\}/);
 });
 test('empty resource canvas describes each workbench and avoids a duplicate resource opener', () => {
+  const wbRegSrc = fs.readFileSync(new URL('../../apps/desktop/ui/src/architecture/workbenchRegistry.ts', import.meta.url), 'utf8');
   for (const title of ['Coding workspace', 'Research workspace', 'Copilot workspace', 'Quant workspace']) {
-    assert.ok(orcaTabbedContainerSource.includes(`title: '${title}'`), `${title} empty state should be defined`);
+    assert.ok(wbRegSrc.includes(`title: '${title}'`), `${title} empty state should be defined in WorkbenchRegistry`);
   }
+  assert.match(orcaTabbedContainerSource, /workbenchRegistry\.resolve\(props\.mode\)\.emptyState/);
   assert.match(orcaTabbedContainerSource, /aria-label="Open resource in group"/);
   assert.match(orcaTabbedContainerSource, /action=\{props\.onNewConversation &&/);
   assert.doesNotMatch(orcaTabbedContainerSource, /Plus size=\{13\} \/>Open resource/);
@@ -157,11 +160,11 @@ test('status popovers close on Escape and restore focus to their trigger', () =>
     assert.match(source, /window\.addEventListener\('keydown', onKeyDown, true\)/);
     assert.match(source, /requestAnimationFrame\(\(\) => restoreFocus\?\.\(\)\)/);
   }
+  assert.match(appStatusBarSource, /aria-label="Application Status Bar"/);
   assert.match(appStatusBarSource, /aria-haspopup="dialog"/);
   assert.match(appStatusBarSource, /aria-expanded=\{isUsageOpen\}/);
-  assert.match(appStatusBarSource, /aria-expanded=\{isResourceOpen\}/);
   assert.match(appStatusBarSource, /restoreFocus=\{\(\) => usageTriggerRef\.current\?\.focus\(\)\}/);
-  assert.match(appStatusBarSource, /restoreFocus=\{\(\) => resourceTriggerRef\.current\?\.focus\(\)\}/);
+  assert.match(appStatusBarSource, /ResourceUsagePopover/);
 });
 function invariant(state, expected) {
   const groups = canvasGroups(state.root);
@@ -412,14 +415,30 @@ test('desk arrangement rejects unknown or duplicate resources without losing tab
 });
 test('picker and desk use one resource membership registry per workbench', () => {
   const { workbenchResourceIds } = helpers('components/workbenches/workbenchResources.tsx', ['workbenchResourceIds']);
-  for (const [mode, expected] of [['engineering', ['files', 'agents', 'terminal']], ['research', ['literature', 'lab', 'artifacts']], ['copilot', ['drafts', 'notes', 'automations']]]) {
+  for (const [mode, expected] of [
+    ['engineering', ['files', 'agents', 'terminal', 'browser', 'emulator']],
+    ['research', ['literature', 'lab', 'artifacts', 'notes']],
+    ['copilot', ['tasks', 'drafts', 'notes', 'automations']],
+    ['quant', ['alpha', 'tearsheet', 'risk_audit', 'execution', 'terminal', 'files']],
+  ]) {
     const ids = workbenchResourceIds(mode);
     assert.equal(ids.length, new Set(ids).size);
-    for (const id of [...expected, 'conversation', 'notes', 'browser']) assert.ok(ids.includes(id));
+    for (const id of [...expected, 'conversation']) assert.ok(ids.includes(id), `${mode} should include ${id}`);
+    assert.ok(!ids.includes('bots'), `${mode} must not expose legacy Studio bots tab`);
   }
+  assert.ok(!workbenchResourceIds('engineering').includes('tasks'), 'Coding screen must not mix Tasks tab');
+  assert.ok(!workbenchResourceIds('research').includes('tasks'), 'Research screen must not mix Tasks tab');
+  assert.ok(!workbenchResourceIds('quant').includes('tasks'), 'Quant screen must not mix Tasks tab');
   assert.deepEqual(plain(workbenchResourceIds('code')), plain(workbenchResourceIds('engineering')));
   assert.ok(!workbenchResourceIds('copilot').includes('lab'));
-  assert.deepEqual(plain(workbenchResourceIds('copilot', false)), ['drafts', 'outbox', 'automations', 'connections']);
+  assert.ok(!workbenchResourceIds('copilot').includes('emulator'));
+  assert.ok(!workbenchResourceIds('copilot').includes('browser'));
+  assert.ok(!workbenchResourceIds('quant').includes('emulator'));
+  assert.ok(!workbenchResourceIds('quant').includes('browser'));
+  assert.ok(!workbenchResourceIds('research').includes('emulator'));
+  assert.ok(!workbenchResourceIds('engineering').includes('activity'));
+  assert.ok(!workbenchResourceIds('engineering').includes('worktrees'));
+  assert.deepEqual(plain(workbenchResourceIds('copilot', false)), ['drafts', 'outbox', 'automations']);
   assert.ok(!workbenchResourceIds('research', false).includes('conversation'));
 });
 
@@ -754,6 +773,9 @@ test('Screen tab isolation ensures new and existing screens do not leak tabs acr
 
 test('Transport semantics: command ID preservation on retry, conservative effectful rejection, and normalizer parity', () => {
   const transport = helpers('api/transport.ts', [
+    'READ_EXACT_METHODS',
+    'READ_SUFFIXES',
+    'RETRY_SAFE_SUFFIXES',
     'isReadMethod',
     'isRetrySafeMethod',
     'isTransportError',
@@ -909,6 +931,16 @@ test('project tree never assigns a secondary checkout ID to the primary path or 
   ];
   const groups = useProjectGroups({ ...base, workspaces, effectiveDetection: { name: 'Project', sub_repositories: [{ name: 'Repo', path: '/repo', branch: 'main', worktrees: [{ path: '/repo-task', branch: 'task', is_main: false }] }] } });
   assert.deepEqual(Array.from(groups[0].workspaces[0].worktrees, item => [item.id, item.path]), [['primary', '/repo'], ['secondary', '/repo-task']]);
+  // Closed/removed projects never reappear via sub_repositories or Other Workspaces
+  assert.equal(
+    useProjectGroups({
+      ...base,
+      workspaces,
+      removedPaths: new Set(['/repo']),
+      effectiveDetection: { name: 'Project', sub_repositories: [{ name: 'Repo', path: '/repo', branch: 'main' }] },
+    }).length,
+    0,
+  );
 });
 
 test('supervision success rate excludes unfinished runs and never invents an empty 100 percent', () => {
@@ -1249,12 +1281,15 @@ test('folder-open refresh cannot select an old checkout after a newer project is
   waiting.resolve([{ id: 'old' }]); await pending; assert.deepEqual(selected, []);
 });
 
-test('Boss and Bots outfit sprite math preserves 5x4 coordinates, G1 hard-hat offset, and reviewer base replacement', () => {
+test('Boss and Bots Custos mascot system uses 16 original mascots, legacy alias migration, and SVG role outfits (zero Orca sprites)', () => {
   const src = fs.readFileSync(new URL('../../apps/desktop/ui/src/components/workbenches/bots/BotAvatar.tsx', import.meta.url), 'utf8');
-  assert.match(src, /const xOffset = mascot === 'G1' && outfit === 'hard-hat' \? 0\.125 : 0;/);
-  assert.match(src, /width: '500%'/);
-  assert.match(src, /height: '400%'/);
-  assert.match(src, /const hideBaseMascot = outfit === 'reviewer';/);
+  const outfits = fs.readFileSync(new URL('../../apps/desktop/ui/src/components/workbenches/bots/CustosBotOutfits.tsx', import.meta.url), 'utf8');
+  assert.match(src, /'snowy-owl'/);
+  assert.match(src, /'red-fox'/);
+  assert.match(src, /resolveCustosMascotId/);
+  assert.match(src, /\/custos-mascots\/\$\{mascotId\}\.webp/);
+  assert.doesNotMatch(src, /\/bot-mascots\//);
+  assert.match(outfits, /export const BotOutfitOverlay/);
 });
 
 test('Boss companion exposes 2-tab BOT_INSPECTOR_TABS and keeps bots out of masterListTabTypes', () => {
@@ -1278,19 +1313,30 @@ test('Dedicated Boss & Bots Room (/bots) separates Maker Workspaces from Manager
   assert.match(rail, /buildBossRoomRoute\(\{ personaId: 'boss' \}\)/);
 });
 
-test('Boss & Bots Room 7 interaction surfaces enforce SecuritySurface, room-aware companion, and @mention a11y', () => {
+test('Boss & Bots SADE Redesign enforces zero repo picker, multi-thread sidebar, Working bucket, and Worker dispatch cards', () => {
   const dock = fs.readFileSync(new URL('../../apps/desktop/ui/src/components/workbenches/bots/BotApprovalDock.tsx', import.meta.url), 'utf8');
   const composer = fs.readFileSync(new URL('../../apps/desktop/ui/src/components/workbenches/bots/BotRoomComposer.tsx', import.meta.url), 'utf8');
   const companion = fs.readFileSync(new URL('../../apps/desktop/ui/src/components/shell/right-sidebar/BotCompanionPanel.tsx', import.meta.url), 'utf8');
   const pane = fs.readFileSync(new URL('../../apps/desktop/ui/src/components/workbenches/bots/BotsWorkbenchPane.tsx', import.meta.url), 'utf8');
+  const header = fs.readFileSync(new URL('../../apps/desktop/ui/src/components/workbenches/bots/BotRoomHeader.tsx', import.meta.url), 'utf8');
+  const page = fs.readFileSync(new URL('../../apps/desktop/ui/src/app/bots/page.tsx', import.meta.url), 'utf8');
+  const cluster = fs.readFileSync(new URL('../../apps/desktop/ui/src/components/workbenches/bots/BotDelegationCluster.tsx', import.meta.url), 'utf8');
+  const threads = fs.readFileSync(new URL('../../apps/desktop/ui/src/components/workbenches/bots/BotSidebarThreadList.tsx', import.meta.url), 'utf8');
   assert.match(dock, /<SecuritySurface/);
   assert.match(dock, /Approve All Safe/);
   assert.match(composer, /role="listbox"/);
+  assert.match(composer, /<ModelSelector/);
   assert.match(composer, /if \(mode !== 'room' && !isBoss\) return null;/);
-  assert.match(companion, /updatePersonaRoom/);
-  assert.match(companion, /activeRoomId/);
+  assert.match(companion, /workingItems/);
+  assert.match(companion, /onOpenWorkspaceInStudio/);
   assert.match(pane, /chosen_topology/);
-  assert.match(pane, /dispatched_runs/);
+  assert.match(pane, /listPersonaThreads/);
+  assert.match(pane, /clearPersonaRoom/);
+  assert.doesNotMatch(header, /<select/);
+  assert.doesNotMatch(page, /Scoped workspace:/);
+  assert.match(cluster, /spawn_worker/);
+  assert.match(cluster, /propose_specialist_bot/);
+  assert.match(threads, /New Topic Thread/);
 });
 
 test('UI cohesion: 1-worktree repos collapse with localStorage persistence, flush h-9 chrome, and zero py-0.2', () => {
@@ -1309,8 +1355,707 @@ test('UI cohesion: 1-worktree repos collapse with localStorage persistence, flus
   assert.match(lifecycle, /archiveWorkspace/);
   assert.match(lifecycle, /custos:sleep-workspace/);
   assert.match(bots, /CollapsibleSection/);
+  assert.match(bots, /BotSidebarThreadList/);
   assert.match(dock, /CollapsibleSection/);
   assert.doesNotMatch(tree, /\bpy-0\.2\b/);
   assert.doesNotMatch(bots, /\bpy-0\.2\b/);
-  assert.match(bots, /allow_bot_handoff/);
+});
+
+test('Claude-style Artifacts: sandboxed iframe without allow-same-origin, React/Mermaid/SVG runners, hljs Code + Version Diff, Save to Workspace, and resizable pane', () => {
+  const pane = fs.readFileSync(new URL('../../apps/desktop/ui/src/components/chat/artifacts/ArtifactPreviewPane.tsx', import.meta.url), 'utf8');
+  const docs = fs.readFileSync(new URL('../../apps/desktop/ui/src/components/chat/artifacts/artifactSandboxDocs.ts', import.meta.url), 'utf8');
+  const codeDiff = fs.readFileSync(new URL('../../apps/desktop/ui/src/components/chat/artifacts/ArtifactCodeAndDiffView.tsx', import.meta.url), 'utf8');
+  const types = fs.readFileSync(new URL('../../apps/desktop/ui/src/components/chat/artifacts/artifactTypes.ts', import.meta.url), 'utf8');
+  const botChat = fs.readFileSync(new URL('../../apps/desktop/ui/src/components/workbenches/bots/BotRoomChat.tsx', import.meta.url), 'utf8');
+  const studioChat = fs.readFileSync(new URL('../../apps/desktop/ui/src/components/chat/ConversationPane.tsx', import.meta.url), 'utf8');
+  assert.match(pane, /sandbox="allow-scripts"/);
+  assert.doesNotMatch(pane, /allow-same-origin/);
+  assert.doesNotMatch(docs, /allow-same-origin/);
+  assert.match(docs, /buildSandboxedReactDoc/);
+  assert.match(docs, /buildSandboxedMermaidDoc/);
+  assert.match(docs, /detectHostDarkTheme/);
+  assert.match(codeDiff, /hljs\.highlight/);
+  assert.match(codeDiff, /ArtifactDiffView/);
+  assert.match(pane, /custos-artifact-error/);
+  assert.match(pane, /writeWorkspaceFile/);
+  assert.match(pane, /useResizableWidth/);
+  assert.match(types, /publish_artifact/);
+  assert.match(types, /buildArtifactCatalog/);
+  assert.match(botChat, /<ArtifactPreviewPane/);
+  assert.match(studioChat, /<ArtifactPreviewPane/);
+});
+
+test('Product audit invariants: real Storage Management settings, global Cmd+K palette, non-hijacking Artifacts, and no read-only View Diff', () => {
+  const storageUi = fs.readFileSync(new URL('../../apps/desktop/ui/src/components/modals/settings/StorageManagementSection.tsx', import.meta.url), 'utf8');
+  const settingsModal = fs.readFileSync(new URL('../../apps/desktop/ui/src/components/modals/settings/SettingsModal.tsx', import.meta.url), 'utf8');
+  const artifactHook = fs.readFileSync(new URL('../../apps/desktop/ui/src/components/chat/artifacts/useArtifactPane.ts', import.meta.url), 'utf8');
+  const actionCard = fs.readFileSync(new URL('../../apps/desktop/ui/src/components/chat/AgentActionCard.tsx', import.meta.url), 'utf8');
+  assert.match(storageUi, /getStorageStats/);
+  assert.match(storageUi, /pruneStorage/);
+  assert.match(settingsModal, /StorageManagementSection/);
+  assert.match(rootLayoutSource, /<CommandPalette/);
+  assert.match(artifactHook, /rec\.source === 'tool'/);
+  assert.match(actionCard, /mutatingTool|write_file|edit_file/);
+});
+
+test('Standardized workspace tabs: worktree-scoped tab isolation, singleton Tasks/Chat dedupe, cross-workbench auto-routing, and single-source Quick Launch', () => {
+  const canvasLayout = fs.readFileSync(new URL('../../apps/desktop/ui/src/context/app/canvas_layout.ts', import.meta.url), 'utf8');
+  const router = fs.readFileSync(new URL('../../apps/desktop/ui/src/components/shell/useWorkspaceTabRouter.ts', import.meta.url), 'utf8');
+  const quickLaunch = fs.readFileSync(new URL('../../apps/desktop/ui/src/components/workbenches/TabQuickLaunchMenu.tsx', import.meta.url), 'utf8');
+  const { canonicalTabType } = helpers('components/workbenches/workbenchResources.tsx', ['canonicalTabType']);
+  assert.equal(canonicalTabType('chat'), 'conversation');
+  assert.equal(canonicalTabType('task'), 'tasks');
+  assert.equal(canonicalTabType('claims'), 'findings');
+  assert.equal(canonicalTabType('alphastudio'), 'alpha');
+  assert.equal(canonicalTabType('changes'), 'files');
+  assert.match(canvasLayout, /JSON\.stringify\(\[currentProject, activeWorkbench, workspaceScope\]\)/);
+  assert.match(canvasLayout, /sanitizeScopeTabs/);
+  assert.match(router, /resolveOwnerForTab/);
+  assert.match(router, /pendingRouteRef/);
+  assert.doesNotMatch(router, /Tasks #\$\{count\}/);
+  assert.match(quickLaunch, /workbenchRegistry\.resolve\(mode\)/);
+  assert.doesNotMatch(quickLaunch, /More surfaces/);
+});
+
+test('Decluttered calm UI: workbench owl mascots preserved, no redundant rail/topbar/composer controls, default-closed Right Inspector, and minimal status bar', () => {
+  const rail = fs.readFileSync(new URL('../../apps/desktop/ui/src/components/shell/ActivityRail.tsx', import.meta.url), 'utf8');
+  const composer = fs.readFileSync(new URL('../../apps/desktop/ui/src/components/chat/UnifiedComposer.tsx', import.meta.url), 'utf8');
+  const desk = fs.readFileSync(new URL('../../apps/desktop/ui/src/components/chat/CopilotLiveDesk.tsx', import.meta.url), 'utf8');
+  const canvasLayout = fs.readFileSync(new URL('../../apps/desktop/ui/src/context/app/canvas_layout.ts', import.meta.url), 'utf8');
+  assert.match(conversationPaneSource, /WorkbenchOwlIcon/);
+  assert.match(appTopBarSource, /custos-owl\.png/);
+  assert.doesNotMatch(appTopBarSource, /Page history|>\s*Custos\s*</);
+  assert.doesNotMatch(rail, /Connections & Tools/);
+  assert.doesNotMatch(composer, /Boss →/);
+  assert.doesNotMatch(desk, /Latest run:|onOpenTab\?\.\('automations'|onOpenTab\?\.\('connections'/);
+  assert.doesNotMatch(appStatusBarSource, />Ready<|>Offline<|>System</);
+  assert.match(canvasLayout, /Default Right Inspector closed across all viewports/);
+  const nativeLib = fs.readFileSync(new URL('../../apps/desktop/native/src/lib.rs', import.meta.url), 'utf8');
+  const themeCss = fs.readFileSync(new URL('../../apps/desktop/ui/src/styles/theme.css', import.meta.url), 'utf8');
+  assert.match(nativeLib, /set_decorations\(false\)/);
+  assert.match(nativeLib, /set_shadow\(true\)/);
+  assert.match(appTopBarSource, /isWindowFullscreen/);
+  assert.match(appTopBarSource, /w-\[46px\]/);
+  assert.match(rail, /formatKeyCombo\(\{ ctrl: true/);
+  assert.match(themeCss, /"Segoe UI Variable"/);
+});
+
+test('SADE cross-OS keyboard guards, OOP registry ownership, task lifecycle, and zero system-jargon leaks', () => {
+  const utilsSrc = fs.readFileSync(new URL('../../apps/desktop/ui/src/lib/utils.ts', import.meta.url), 'utf8');
+  const shortcutsSrc = fs.readFileSync(new URL('../../apps/desktop/ui/src/lib/shortcuts.ts', import.meta.url), 'utf8');
+  const appCtxSrc = fs.readFileSync(new URL('../../apps/desktop/ui/src/context/AppContext.tsx', import.meta.url), 'utf8');
+  const daemonClientSrc = fs.readFileSync(new URL('../../apps/desktop/ui/src/api/daemon_client.ts', import.meta.url), 'utf8');
+  const taskDetailSrc = fs.readFileSync(new URL('../../apps/desktop/ui/src/components/tasks/TaskDetailView.tsx', import.meta.url), 'utf8');
+  const quantRouterSrc = fs.readFileSync(new URL('../../apps/desktop/ui/src/components/workbenches/quant/router.tsx', import.meta.url), 'utf8');
+  const opDockSrc = fs.readFileSync(new URL('../../apps/desktop/ui/src/components/shell/right-sidebar/OperationalDockPanels.tsx', import.meta.url), 'utf8');
+  const storageSecSrc = fs.readFileSync(new URL('../../apps/desktop/ui/src/components/modals/settings/StorageManagementSection.tsx', import.meta.url), 'utf8');
+  const skillsModalSrc = fs.readFileSync(new URL('../../apps/desktop/ui/src/components/modals/SkillsModal.tsx', import.meta.url), 'utf8');
+
+  // OS primary modifier + xterm terminal protection across all global keydown listeners
+  assert.match(utilsSrc, /export function isPrimaryMod/);
+  assert.match(utilsSrc, /export function isTerminalTarget/);
+  for (const s of [rootLayoutSource, appCtxSrc, appWorkspaceShellSource, orcaTabbedContainerSource]) {
+    assert.match(s, /isPrimaryMod\(/);
+    assert.match(s, /isTerminalTarget\(/);
+  }
+
+  // Canonical Alt+1..4 order (1=Copilot, 2=Coding, 3=Research, 4=Quant) & Cmd/Ctrl+O
+  assert.match(shortcutsSrc, /id:\s*'lens-copilot'[\s\S]*?key:\s*'1'/);
+  assert.match(shortcutsSrc, /id:\s*'lens-engineering'[\s\S]*?key:\s*'2'/);
+  assert.match(shortcutsSrc, /id:\s*'lens-research'[\s\S]*?key:\s*'3'/);
+  assert.match(shortcutsSrc, /id:\s*'lens-quant'[\s\S]*?key:\s*'4'/);
+  assert.match(shortcutsSrc, /id:\s*'open-project'[\s\S]*?key:\s*'O'/);
+  assert.match(rootLayoutSource, /setIsOpenProjectOpen\(true\)/);
+
+  // Shared tools (files/terminal) not blocked by domain pack ownership; emptyState comes from WorkbenchRegistry
+  assert.match(resourceContentSource, /workbenchRegistry\.resolveOwnerForTab\(tabType\)/);
+  assert.match(orcaTabbedContainerSource, /workbenchRegistry\.resolve\(props\.mode\)\.emptyState/);
+
+  // Tasks update & delete + Quant auto-task & Kill-Switch + zero system jargon in user dialogs
+  assert.match(daemonClientSrc, /v1\.tasks\.update/);
+  assert.match(taskDetailSrc, /onDeleteTask/);
+  assert.match(quantRouterSrc, /ensureQuantTask/);
+  assert.match(opDockSrc, /Emergency Kill-Switch/);
+  assert.doesNotMatch(storageSecSrc, /SQLite|VACUUM/);
+  assert.doesNotMatch(skillsModalSrc, /Super-Bot|Loading from daemon/);
+});
+
+test('SADE 4-workbench tab isolation, preview slot replacement, and permanent project close without CWD resurrection', async () => {
+  const { canonicalTabType } = helpers('components/workbenches/workbenchResources.tsx', ['canonicalTabType']);
+  const { WorkbenchRegistry, workbenchRegistry } = helpers('architecture/workbenchRegistry.ts', ['WorkbenchRegistry', 'workbenchRegistry'], {
+    Activity: () => null, BookOpen: () => null, FileDiff: () => null, FileText: () => null,
+    FolderTree: () => null, ShieldAlert: () => null, ShieldCheck: () => null,
+  });
+  void WorkbenchRegistry;
+
+  // 1. Tasks belongs strictly to Copilot; Coding, Research, and Quant reject Tasks tabs
+  assert.equal(workbenchRegistry.resolveOwnerForTab('tasks'), 'copilot');
+  assert.equal(workbenchRegistry.isTabAllowed('copilot', 'tasks'), true);
+  assert.equal(workbenchRegistry.isTabAllowed('engineering', 'tasks'), false);
+  assert.equal(workbenchRegistry.isTabAllowed('research', 'tasks'), false);
+  assert.equal(workbenchRegistry.isTabAllowed('quant', 'tasks'), false);
+  assert.equal(workbenchRegistry.isTabAllowed('engineering', 'emulator'), true);
+  assert.equal(workbenchRegistry.isTabAllowed('copilot', 'emulator'), false);
+
+  // 2. sanitizeScopeTabs strips foreign Tasks/Emulator tabs and deduplicates identical Chat tabs
+  const { sanitizeScopeTabs } = helpers('context/app/canvas_layout.ts', ['MULTI_INSTANCE_TYPES', 'sanitizeScopeTabs'], {
+    canonicalTabType, workbenchRegistry,
+  });
+  const dirtyCodingScope = sanitizeScopeTabs(
+    JSON.stringify(['Custos', 'engineering', 'ws-1']),
+    [
+      { id: 'c1', type: 'conversation', title: 'Chat', url: 'custos://chat' },
+      { id: 'c2', type: 'conversation', title: 'Chat', url: 'custos://chat' },
+      { id: 't1', type: 'tasks', title: 'Tasks', url: 'custos://resource/tasks' },
+      { id: 'sh', type: 'terminal', title: 'Terminal', url: 'custos://terminal/1' },
+    ],
+    't1',
+  );
+  assert.deepEqual(Array.from(dirtyCodingScope.tabs, t => t.id), ['c1', 'sh']);
+  assert.equal(dirtyCodingScope.activeTabId, 'c1');
+
+  const copilotScope = sanitizeScopeTabs(
+    JSON.stringify(['Workspace', 'copilot', '']),
+    [
+      { id: 'c1', type: 'conversation', title: 'Chat', url: 'custos://chat' },
+      { id: 't1', type: 'tasks', title: 'Tasks', url: 'custos://resource/tasks' },
+      { id: 'em', type: 'emulator', title: 'Phone Simulator', url: 'custos://emulator/1' },
+    ],
+    't1',
+  );
+  assert.deepEqual(Array.from(copilotScope.tabs, t => t.id), ['c1', 't1']);
+  assert.equal(copilotScope.activeTabId, 't1');
+
+  // 3. initWorkspace never probes '.'/'..' or resurrects removed projects on reload
+  let probes = 0, creations = 0;
+  const initEmpty = namedHandler(workspacesPath, 'initWorkspace', {
+    cancelled: false, seq: 1, detectionSeqRef: { current: 1 },
+    localStorage: { getItem: () => null, removeItem: () => {} },
+    daemonClient: { detectWorkspace: async () => { probes++; return { is_git: true }; }, createWorkspace: async () => { creations++; } },
+    setActiveDetection: () => {}, setCurrentProject: () => {}, onProjectRegistered: () => {},
+  });
+  await initEmpty();
+  assert.equal(probes, 0);
+  assert.equal(creations, 0);
+
+  const initRemoved = namedHandler(workspacesPath, 'initWorkspace', {
+    cancelled: false, seq: 1, detectionSeqRef: { current: 1 },
+    localStorage: {
+      getItem: (k) => k === 'custos_current_project_path' ? '/Users/mac/Project/RepoA'
+        : k === 'custos.removed_project_paths.v1' ? JSON.stringify(['/Users/mac/Project/RepoA']) : null,
+      removeItem: () => {},
+    },
+    daemonClient: { detectWorkspace: async () => { probes++; return { is_git: true }; }, createWorkspace: async () => { creations++; } },
+    setActiveDetection: () => {}, setCurrentProject: () => {}, onProjectRegistered: () => {},
+  });
+  await initRemoved();
+  assert.equal(probes, 0);
+  assert.equal(creations, 0);
+
+  // 4. CodingWelcomeStage when no folder is open + single-slot isPreview file/diff replacement
+  const routerSrc = fs.readFileSync(new URL('../../apps/desktop/ui/src/components/shell/useWorkspaceTabRouter.ts', import.meta.url), 'utf8');
+  const welcomeSrc = fs.readFileSync(new URL('../../apps/desktop/ui/src/components/workbenches/coding/CodingWelcomeStage.tsx', import.meta.url), 'utf8');
+  assert.match(appWorkspaceShellSource, /<CodingWelcomeStage/);
+  assert.match(welcomeSrc, /No Project Open/);
+  assert.match(routerSrc, /existingPreview/);
+  assert.match(routerSrc, /isPreview:\s*true/);
+});
+
+test('SADE 4-workbench pruned tab menus and polished surviving tab interactions', () => {
+  const { WorkbenchRegistry, workbenchRegistry } = helpers('architecture/workbenchRegistry.ts', ['WorkbenchRegistry', 'workbenchRegistry'], {
+    Activity: () => null, BookOpen: () => null, FileDiff: () => null, FileText: () => null,
+    FolderTree: () => null, ShieldAlert: () => null, ShieldCheck: () => null,
+  });
+  void WorkbenchRegistry;
+  const copilot = workbenchRegistry.resolve('copilot');
+  const coding = workbenchRegistry.resolve('engineering');
+  const research = workbenchRegistry.resolve('research');
+  const quant = workbenchRegistry.resolve('quant');
+
+  assert.deepEqual(Array.from(copilot.primaryTabTypes), ['conversation', 'tasks', 'notes', 'drafts']);
+  assert.deepEqual(Array.from(copilot.toolTabTypes), ['outbox', 'automations']);
+  assert.deepEqual(Array.from(coding.primaryTabTypes), ['conversation', 'terminal', 'files', 'browser']);
+  assert.deepEqual(Array.from(coding.toolTabTypes), ['emulator']);
+  assert.deepEqual(Array.from(research.primaryTabTypes), ['conversation', 'lab', 'literature', 'findings', 'synthesis']);
+  assert.deepEqual(Array.from(research.toolTabTypes), ['artifacts', 'terminal', 'files']);
+  assert.deepEqual(Array.from(quant.primaryTabTypes), ['conversation', 'alpha', 'tearsheet', 'risk_audit', 'execution']);
+  assert.deepEqual(Array.from(quant.toolTabTypes), ['terminal', 'files']);
+
+  const readUi = (rel) => fs.readFileSync(new URL(`../../apps/desktop/ui/src/${rel}`, import.meta.url), 'utf8');
+  assert.match(readUi('components/workbenches/coding/TerminalWorkbenchPane.tsx'), /autoStartedWsRef/);
+  assert.match(readUi('components/workbenches/coding/FilesChangesPane/EmptyCanvasView.tsx'), /Search files by name or path/);
+  assert.match(readUi('components/workbenches/coding/router.tsx'), /onFileSelected=/);
+  assert.match(readUi('components/workbenches/research/LabPane.tsx'), /toolbarNavigation=/);
+  assert.doesNotMatch(readUi('components/workbenches/quant/TearsheetPane.tsx'), /Bind this Quant view to a Task/);
+  assert.match(readUi('components/workbenches/quant/RiskAuditPane.tsx'), /Open Execution/);
+  assert.doesNotMatch(readUi('components/workbenches/assistant/router.tsx'), /sessionId=\{tab\.sessionId\}/);
+  assert.doesNotMatch(readUi('components/workbenches/shared/MobileSimulatorWorkbenchPane.tsx'), /Open Custos Desktop to experience native mobile webview/);
+});
+
+test('Synchronized 4-zone Studio panels with strict single-owner anti-duplication invariants', () => {
+  const { WorkbenchRegistry, workbenchRegistry } = helpers('architecture/workbenchRegistry.ts', ['WorkbenchRegistry', 'workbenchRegistry'], {
+    Activity: () => null, BookOpen: () => null, FileDiff: () => null, FileText: () => null,
+    FolderTree: () => null, ShieldAlert: () => null, ShieldCheck: () => null,
+  });
+  void WorkbenchRegistry;
+  assert.deepEqual(
+    Array.from(workbenchRegistry.getInspectorTabs('engineering'), (t) => t.id),
+    ['changes', 'files', 'checks']
+  );
+
+  // Center-stage DownSidebar in Studio + Cmd/Ctrl+B & Cmd+Alt+B panel shortcuts
+  assert.match(appWorkspaceShellSource, /<DownSidebar \/>/);
+  assert.match(rootLayoutSource, /!isStudioRoute && <DownSidebar \/>/);
+  assert.match(rootLayoutSource, /toggleSidebar\(\)/);
+
+  // Anti-duplication: AppTopBar owns the 3 panel toggles; StatusBar owns Ports preview; DownSidebar owns Run Logs only
+  assert.match(downSidebarSource, /listSupervisionRuns\(\{ limit: 16 \}\)/);
+  assert.doesNotMatch(downSidebarSource, /listeningPorts|onOpenTab\('terminal'|onOpenTab\('browser'/);
+  assert.doesNotMatch(appStatusBarSource, /GitBranch|openInspectorTab\('changes'\)|<span>Logs<\/span>/);
+  assert.match(resourceUsagePopoverSource, /onPreviewPort/);
+
+  // RightSidebar pill tabs, zero duplicate PanelRightClose under AppTopBar, inline tree & Quant live_risk fallback
+  assert.match(rightSidebarSource, /requestedInspectorTab/);
+  assert.doesNotMatch(rightSidebarSource, /PanelRightClose|Hide Right Sidebar/);
+  assert.match(codingDockPanelSource, /toggleInlineDir/);
+  assert.match(rightDockPanelsSource, /tabId === 'live_risk'/);
+  const researchDockSrc = fs.readFileSync(new URL('../../apps/desktop/ui/src/components/shell/right-sidebar/ResearchDockPanel.tsx', import.meta.url), 'utf8');
+  const opDockSrc = fs.readFileSync(new URL('../../apps/desktop/ui/src/components/shell/right-sidebar/OperationalDockPanels.tsx', import.meta.url), 'utf8');
+  assert.doesNotMatch(researchDockSrc, /Open Literature|Open Lab|splitAction=/);
+  assert.doesNotMatch(opDockSrc, /Open Execution|splitAction=/);
+});
+
+test('Human-Agent protocol clarity, live Agent surface sync, unblocked Quant backtest, and single-header Research Lab', () => {
+  const readUi = (rel) => fs.readFileSync(new URL(`../../apps/desktop/ui/src/${rel}`, import.meta.url), 'utf8');
+  const guideSrc = readUi('components/common/HumanAgentGuide.tsx');
+  assert.match(guideSrc, /export function useAgentSurfaceSync/);
+  assert.match(guideSrc, /You \(Human\)/);
+  assert.match(guideSrc, /Agent \(Live Sync\)/);
+
+  // Quant 4-step clarity + unblocked backtest button
+  const alphaSrc = readUi('components/workbenches/quant/AlphaStudioPane.tsx');
+  assert.doesNotMatch(alphaSrc, /disabled=\{runningBacktest \|\| !taskId\}/);
+  assert.match(alphaSrc, /Quant · Step 1 of 4/);
+  assert.match(readUi('components/workbenches/quant/TearsheetPane.tsx'), /Quant · Step 2 of 4/);
+  assert.match(readUi('components/workbenches/quant/RiskAuditPane.tsx'), /Quant · Step 3 of 4/);
+  assert.match(readUi('components/workbenches/quant/ExecutionPane/ExecutionView.tsx'), /Step 4 · Paper Execution Desk/);
+
+  // Research single-header Lab + Record Method + live sync across Research & Copilot panes
+  const labSrc = readUi('components/workbenches/research/LabPane.tsx');
+  assert.doesNotMatch(labSrc, /flex h-9 shrink-0 items-center justify-between/);
+  assert.match(readUi('components/workbenches/research/RunsLedgerPane.tsx'), /HumanAgentGuide/);
+  assert.match(readUi('components/workbenches/research/ResearchMethodsPane.tsx'), /saveResearchRecipe/);
+  assert.match(readUi('components/workbenches/research/LiteraturePane.tsx'), /useAgentSurfaceSync/);
+  assert.match(readUi('components/workbenches/research/FindingsPane.tsx'), /useAgentSurfaceSync/);
+  assert.match(readUi('components/workbenches/research/ArtifactsWorkbenchPane.tsx'), /useAgentSurfaceSync/);
+  assert.match(readUi('components/workbenches/assistant/DraftsPane.tsx'), /Copilot · Step 1/);
+  assert.match(readUi('components/workbenches/assistant/OutboxPane.tsx'), /Copilot · Step 2 · Outbound Security Gate/);
+  assert.match(readUi('components/workbenches/assistant/AutomationsPane.tsx'), /Copilot · Background Routines/);
+});
+
+test('Audit regressions: WebPreviewViewer opaque sandbox, Coding evidence routing, and Notes session-switch draft flush', async () => {
+  // (a) WebPreviewViewer never grants allow-same-origin or opens privileged blob URLs, and injects strict CSP
+  const webPreviewSrc = fs.readFileSync(new URL('../../apps/desktop/ui/src/components/viewer/WebPreviewViewer.tsx', import.meta.url), 'utf8');
+  assert.doesNotMatch(webPreviewSrc, /allow-same-origin/);
+  assert.doesNotMatch(webPreviewSrc, /createObjectURL/);
+  assert.match(webPreviewSrc, /sandbox="allow-scripts"/);
+  assert.match(webPreviewSrc, /Content-Security-Policy/);
+
+  // (b) 'evidence' stays canonical 'evidence' and routes to Coding/Engineering instead of Research
+  const { canonicalTabType } = helpers('components/workbenches/workbenchResources.tsx', ['canonicalTabType']);
+  const { WorkbenchRegistry, workbenchRegistry } = helpers('architecture/workbenchRegistry.ts', ['WorkbenchRegistry', 'workbenchRegistry'], {
+    Activity: () => null, BookOpen: () => null, FileDiff: () => null, FileText: () => null,
+    FolderTree: () => null, ShieldAlert: () => null, ShieldCheck: () => null,
+  });
+  void WorkbenchRegistry;
+  const mockIcon = () => null;
+  const { getWorkbenchForTabType } = helpers(
+    'components/workbenches/registry.tsx',
+    ['engineeringContribution', 'researchContribution', 'copilotContribution', 'quantContribution', 'BUILTIN_CONTRIBUTIONS', 'getWorkbenchForTabType'],
+    { Code2: mockIcon, FlaskConical: mockIcon, Bot: mockIcon, TrendingUp: mockIcon, Download: mockIcon, AlertCircle: mockIcon }
+  );
+  assert.equal(canonicalTabType('evidence'), 'evidence');
+  assert.equal(workbenchRegistry.resolveOwnerForTab('evidence'), 'engineering');
+  assert.equal(getWorkbenchForTabType('evidence'), 'coding');
+
+  // (c) NotesWorkbenchPane flushes dirty draft to noteDrafts and daemonClient.saveNote when sessionId changes
+  const savedPayloads = [];
+  const drafts = new Map();
+  const prevSessionIdRef = { current: 'session-old' };
+  const newNoteId = { current: 'draft-uuid-1' };
+  const latestStateRef = {
+    current: {
+      title: 'Unsaved Hypothesis',
+      content: 'Important findings typed before session switch',
+      tagsInput: 'alpha, audit',
+      selectedNoteId: null,
+      isDirty: true,
+      sessionId: 'session-old',
+    },
+  };
+  let clearedDirty = null;
+  const switchSession = namedHandler(notesPath, 'handleSessionSwitch', {
+    prevSessionIdRef,
+    latestStateRef,
+    newNoteId,
+    noteDrafts: drafts,
+    autoSaveTimerRef: { current: null },
+    crypto: { randomUUID: () => 'fallback-uuid' },
+    daemonClient: {
+      saveNote: async (params) => {
+        savedPayloads.push(params);
+        return { id: params.id, title: params.title, version: 1 };
+      },
+    },
+    fetchNotes: async () => {},
+    setSelectedNoteId: () => {},
+    setTitle: () => {},
+    setContent: () => {},
+    setTagsInput: () => {},
+    setIsDirty: (v) => { clearedDirty = v; },
+    setShowHistory: () => {},
+  });
+  switchSession('session-new');
+  assert.equal(prevSessionIdRef.current, 'session-new');
+  assert.equal(clearedDirty, false);
+  assert.deepEqual(plain(drafts.get('new:session-old')), {
+    id: 'draft-uuid-1',
+    title: 'Unsaved Hypothesis',
+    content: 'Important findings typed before session switch',
+    tagsInput: 'alpha, audit',
+  });
+  assert.equal(savedPayloads.length, 1);
+  assert.deepEqual(plain(savedPayloads[0]), {
+    id: 'draft-uuid-1',
+    session_id: 'session-old',
+    title: 'Unsaved Hypothesis',
+    content: 'Important findings typed before session switch',
+    tags: ['alpha', 'audit'],
+  });
+});
+
+test('ActionIcon SVG attribute hygiene, AppContext HMR boundary, worktree path filter, and manifest parity', () => {
+  const readRepo = (rel) => fs.readFileSync(new URL(`../../${rel}`, import.meta.url), 'utf8');
+  assert.doesNotMatch(actionIconSource, /<Icon[^>]*\bactive=\{/);
+
+  const chromeIconsSrc = readRepo('apps/desktop/ui/src/components/common/ChromeIcons.tsx');
+  assert.match(chromeIconsSrc, /export const PanelBottomOpenIcon/);
+  assert.match(chromeIconsSrc, /export const PanelBottomClosedIcon/);
+  assert.match(chromeIconsSrc, /export const PanelRightOpenIcon/);
+  assert.match(chromeIconsSrc, /export const PanelRightClosedIcon/);
+
+  const appContextSrc = readRepo('apps/desktop/ui/src/context/AppContext.tsx');
+  assert.doesNotMatch(appContextSrc, /getDefaultTabForMode/);
+  assert.doesNotMatch(appContextSrc, /defaultProbeBaseUrl/);
+
+  const ghSetupSrc = readRepo('apps/desktop/ui/src/components/modals/setup/GitHubSetupPane.tsx');
+  assert.match(ghSetupSrc, /\.custos-worktrees/);
+  assert.match(ghSetupSrc, /\\\.custos\[\\\\\/\]worktrees\[\\\\\/\]/);
+
+  const mockIcon = () => null;
+  const { engineeringContribution, copilotContribution } = helpers(
+    'components/workbenches/registry.tsx',
+    ['engineeringContribution', 'copilotContribution'],
+    { Code2: mockIcon, FlaskConical: mockIcon, Bot: mockIcon, TrendingUp: mockIcon, Download: mockIcon, AlertCircle: mockIcon }
+  );
+  const codingManifest = JSON.parse(readRepo('workbenches/coding/manifest/manifest.json'));
+  const assistantManifest = JSON.parse(readRepo('workbenches/assistant/manifest/manifest.json'));
+
+  for (const ghost of ['worktrees', 'activity', 'dag']) {
+    assert.ok(!engineeringContribution.supportedTabTypes.includes(ghost));
+    assert.ok(!engineeringContribution.panes.some((p) => p.id === ghost));
+    assert.ok(!codingManifest.contributions.supported_tab_types.includes(ghost));
+    assert.ok(!codingManifest.contributions.panes.some((p) => p.id === ghost));
+  }
+  assert.ok(!copilotContribution.supportedTabTypes.includes('connections'));
+  assert.ok(!copilotContribution.panes.some((p) => p.id === 'connections'));
+  assert.deepEqual(assistantManifest.contributions.supported_tab_types, ['drafts', 'outbox', 'automations']);
+});
+
+test('Product completeness: Coding search/CRUD, editor find/indent, Outbox 1-click resume, Boss merge, DOI/CSV ingest, MCP catalog, and Mobile QR LAN toggle', () => {
+  const readRepo = (rel) => fs.readFileSync(new URL(`../../${rel}`, import.meta.url), 'utf8');
+
+  const codingCrudSrc = readRepo('apps/desktop/ui/src/components/shell/right-sidebar/CodingFileSearchAndCrud.tsx');
+  assert.match(codingCrudSrc, /searchWorkspaceFiles/);
+  assert.match(codingCrudSrc, /createWorkspaceDirectory/);
+  assert.match(codingCrudSrc, /renameWorkspaceFile/);
+  assert.match(codingCrudSrc, /deleteWorkspaceFile/);
+
+  const codeViewerSrc = readRepo('apps/desktop/ui/src/components/viewer/CodeTextViewer.tsx');
+  assert.match(codeViewerSrc, /scrollTop/);
+  assert.match(codeViewerSrc, /Ln\s*\{/);
+
+  const outboxSrc = readRepo('apps/desktop/ui/src/components/workbenches/assistant/OutboxPane.tsx');
+  assert.match(outboxSrc, /Approve &(?:amp;)? Execute/);
+  assert.match(outboxSrc, /resumed_run_id/);
+
+  const botRowSrc = readRepo('apps/desktop/ui/src/components/workbenches/bots/BotDelegationRow.tsx');
+  assert.match(botRowSrc, /Inspect Diff/);
+  assert.match(botRowSrc, /Merge Branch/);
+  assert.match(botRowSrc, /integrateCandidate/);
+
+  const researchClientSrc = readRepo('apps/desktop/ui/src/api/workbenches/research_client.ts');
+  const litSrc = readRepo('apps/desktop/ui/src/components/workbenches/research/LiteraturePane.tsx');
+  assert.match(researchClientSrc, /v1\.research\.sources\.lookup/);
+  assert.match(litSrc, /lookupResearchSource/);
+  assert.match(litSrc, /Import File/);
+
+  const quantClientSrc = readRepo('apps/desktop/ui/src/api/workbenches/quant_client.ts');
+  const alphaSrc = readRepo('apps/desktop/ui/src/components/workbenches/quant/AlphaStudioPane.tsx');
+  assert.match(quantClientSrc, /v1\.quant\.market\.fetch_public/);
+  assert.match(alphaSrc, /fetchPublicMarketBars/);
+  assert.match(alphaSrc, /Import CSV/);
+
+  const mcpSrc = readRepo('apps/desktop/ui/src/components/modals/settings/McpServersPane.tsx');
+  assert.match(mcpSrc, /@modelcontextprotocol\/server-filesystem/);
+  assert.match(mcpSrc, /mcp-server-fetch/);
+  assert.match(mcpSrc, /listMcpServers/);
+  assert.match(mcpSrc, /deleteMcpServer/);
+
+  const remoteClientSrc = readRepo('apps/desktop/ui/src/api/workbenches/remote_client.ts');
+  const pairingSrc = readRepo('apps/desktop/ui/src/components/modals/settings/MobilePairingPane.tsx');
+  assert.match(remoteClientSrc, /v1\.pairing\.lan\.status/);
+  assert.match(remoteClientSrc, /v1\.pairing\.lan\.toggle/);
+  assert.match(pairingSrc, /getMobilePairingLanStatus/);
+  assert.match(pairingSrc, /toggleMobilePairingLan/);
+  assert.match(pairingSrc, /qr_svg/);
+
+  // 100% UI facade encapsulation: zero raw daemonClient.request calls inside src/components/
+  const componentsRoot = fileURLToPath(new URL('../../apps/desktop/ui/src/components', import.meta.url));
+  const rawRequestViolations = [];
+  const walkComponents = (dir) => {
+    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+      const fullPath = path.join(dir, entry.name);
+      if (entry.isDirectory()) {
+        walkComponents(fullPath);
+      } else if (entry.isFile() && /\.(ts|tsx)$/.test(entry.name)) {
+        const text = fs.readFileSync(fullPath, 'utf8');
+        if (/daemonClient\s*\.\s*request\s*[<(]/.test(text)) {
+          rawRequestViolations.push(path.relative(componentsRoot, fullPath));
+        }
+      }
+    }
+  };
+  walkComponents(componentsRoot);
+  assert.deepEqual(rawRequestViolations, []);
+
+  // Declarative transport method classification parity with Rust MethodSpec
+  const transport = helpers('api/transport.ts', [
+    'READ_EXACT_METHODS',
+    'READ_SUFFIXES',
+    'RETRY_SAFE_SUFFIXES',
+    'isReadMethod',
+  ]);
+  assert.equal(transport.isReadMethod('v1.workspace.files.search'), true);
+  assert.equal(transport.isReadMethod('v1.research.sources.lookup'), true);
+  assert.equal(transport.isReadMethod('v1.pairing.lan.status'), true);
+  assert.equal(transport.isReadMethod('v1.terminal.write'), true);
+  assert.equal(transport.isReadMethod('v1.terminal.resize'), true);
+  assert.equal(transport.isReadMethod('v1.quant.market.fetch_public'), false);
+  assert.equal(transport.isReadMethod('v1.workspace.files.delete'), false);
+  assert.equal(transport.isReadMethod('v1.pairing.lan.toggle'), false);
+});
+
+test('Zero-polling event-driven UI, 100% lazy bundles, lean highlight.js, Storage Quotas & Multi-Agent Command Canvas', () => {
+  const readRepo = (rel) => fs.readFileSync(new URL(`../../${rel}`, import.meta.url), 'utf8');
+
+  // 1. Transport classification parity for governance snapshot, blackboard, storage quota, and batch resolve
+  const transport = helpers('api/transport.ts', [
+    'READ_EXACT_METHODS',
+    'READ_SUFFIXES',
+    'RETRY_SAFE_SUFFIXES',
+    'isReadMethod',
+    'isRetrySafeMethod',
+  ]);
+  for (const readMethod of ['v1.governance.snapshot', 'v1.blackboard.artifacts.list', 'v1.system.storage.quota.get']) {
+    assert.equal(transport.isReadMethod(readMethod), true, `${readMethod} must classify as Read`);
+    assert.equal(transport.isRetrySafeMethod(readMethod), true, `${readMethod} must classify as RetrySafe`);
+  }
+  for (const mutMethod of ['v1.personas.items.batch_resolve', 'v1.blackboard.artifacts.publish', 'v1.system.storage.quota.set']) {
+    assert.equal(transport.isReadMethod(mutMethod), false, `${mutMethod} must classify as Mutation`);
+    assert.equal(transport.isRetrySafeMethod(mutMethod), false, `${mutMethod} must not classify as RetrySafe read`);
+  }
+
+  // 2. GovernanceContext single-RPC snapshot & zero 10-RPC Promise.allSettled fan-out + zero-polling status/terminal/browser
+  const govSrc = readRepo('apps/desktop/ui/src/context/GovernanceContext.tsx');
+  assert.match(govSrc, /daemonClient\.shared\.getGovernanceSnapshot\(\)/);
+  assert.doesNotMatch(govSrc, /Promise\.allSettled/);
+  assert.match(govSrc, /hasLoadedOnceRef/);
+  assert.match(govSrc, /180_000/);
+  assert.match(govSrc, /'blackboard_updated'/);
+
+  const statusSrc = readRepo('apps/desktop/ui/src/components/shell/AppStatusBar.tsx');
+  assert.match(statusSrc, /30_000/);
+  assert.match(statusSrc, /getProviderUsage\(false,\s*false\)/);
+  assert.match(statusSrc, /getProviderUsage\(true,\s*true\)/);
+  assert.doesNotMatch(statusSrc, /},\s*60000\)/);
+
+  const xtermSrc = readRepo('apps/desktop/ui/src/components/common/XTerminalView.tsx');
+  assert.match(xtermSrc, /!visibleRef\.current \|\| document\.hidden/);
+  assert.match(xtermSrc, /visibilitychange/);
+
+  const nativeBrowserSrc = readRepo('apps/desktop/ui/src/hooks/useNativeBrowser.ts');
+  assert.doesNotMatch(nativeBrowserSrc, /MutationObserver/);
+  assert.match(nativeBrowserSrc, /ResizeObserver/);
+
+  // 3. True React.lazy bundles on secondary routes, all 9 global modals, and right/left dock panels + lean highlight.js/lib/core
+  const appSrc = readRepo('apps/desktop/ui/src/App.tsx');
+  assert.match(appSrc, /const BotsRoomPage = React\.lazy/);
+  assert.match(appSrc, /const HistoryPage = React\.lazy/);
+  assert.match(appSrc, /const DashboardPage = React\.lazy/);
+  assert.match(appSrc, /<React\.Suspense/);
+
+  const layoutSrc = readRepo('apps/desktop/ui/src/app/layout.tsx');
+  for (const modalName of [
+    'SettingsModal',
+    'SetupHubModal',
+    'NewSessionModal',
+    'OpenProjectModal',
+    'PluginsModal',
+    'SkillsModal',
+    'HelpModal',
+    'GitHubAuthModal',
+    'WorkbenchLibraryModal',
+  ]) {
+    assert.match(layoutSrc, new RegExp(`const ${modalName} = React\\.lazy`), `${modalName} must be lazy-loaded`);
+  }
+
+  const dockSrc = readRepo('apps/desktop/ui/src/components/shell/RightSidebarDockPanels.tsx');
+  for (const panelName of ['CodingDockPanel', 'ResearchDockPanel', 'OperationalDockPanels', 'BotScopeMemoryPanel']) {
+    assert.match(dockSrc, new RegExp(`const ${panelName} = React\\.lazy`), `${panelName} must be lazy-loaded`);
+  }
+  assert.match(readRepo('apps/desktop/ui/src/components/shell/AppWorkspaceShell.tsx'), /const CodingWelcomeStage = React\.lazy/);
+  assert.match(readRepo('apps/desktop/ui/src/components/shell/WorkspaceSidebar.tsx'), /const EngineeringWorkspaceTree = React\.lazy/);
+
+  const hljsSrc = readRepo('apps/desktop/ui/src/components/chat/HighlightedCodeBlock.tsx');
+  assert.match(hljsSrc, /highlight\.js\/lib\/core/);
+  assert.doesNotMatch(hljsSrc, /from 'highlight\.js'/);
+  assert.doesNotMatch(readRepo('apps/desktop/ui/src/components/chat/artifacts/ArtifactCodeAndDiffView.tsx'), /from 'highlight\.js'/);
+
+  // 4. Storage Quota & Auto-Hibernation controls in StorageManagementSection.tsx
+  const storageSrc = readRepo('apps/desktop/ui/src/components/modals/settings/StorageManagementSection.tsx');
+  assert.match(storageSrc, /getStorageQuotaPolicy/);
+  assert.match(storageSrc, /setStorageQuotaPolicy/);
+  assert.match(storageSrc, /Resource Budgets &(?:amp;)? Auto-Hibernation/);
+  assert.match(storageSrc, /Clean Worktree Auto-Prune TTL/);
+  assert.match(storageSrc, /Idle Agent \/ Kernel Hibernation TTL/);
+
+  // 5. BlackboardAndWorktreeMatrix, Dual-Ledger BossIntelligenceStrip, and Batch HITL BotApprovalDock
+  const matrixSrc = readRepo('apps/desktop/ui/src/components/workbenches/bots/BlackboardAndWorktreeMatrix.tsx');
+  assert.ok(matrixSrc.split('\n').length <= 425, 'BlackboardAndWorktreeMatrix.tsx must stay compact');
+  assert.match(matrixSrc, /listBlackboardArtifacts/);
+  assert.match(matrixSrc, /publishBlackboardArtifact/);
+  assert.match(matrixSrc, /compareCandidates/);
+  assert.match(matrixSrc, /integrateCandidate/);
+  assert.match(matrixSrc, /Merge Winner/);
+
+  const { TOPOLOGY_LABELS, formatTopologyLabel } = helpers(
+    'components/workbenches/bots/BossIntelligenceStrip.tsx',
+    ['TOPOLOGY_LABELS', 'formatTopologyLabel'],
+  );
+  assert.equal(TOPOLOGY_LABELS.t0_direct, 'T0: Direct');
+  assert.equal(formatTopologyLabel('t1_single_worker'), 'T1: Single Worker');
+  assert.equal(formatTopologyLabel('t2_staged_pipeline'), 'T2: Staged Pipeline');
+  assert.equal(formatTopologyLabel('t3_read_fan_out'), 'T3: Parallel Read Fan-Out');
+  assert.equal(formatTopologyLabel('t4_worktree'), 'T4: Isolated Worktree Race');
+  assert.equal(formatTopologyLabel('t5_lead_worker'), 'T5: Lead + Workers');
+  assert.equal(formatTopologyLabel('t6_repair_loop'), 'T6: Coder-Reviewer Repair Loop');
+
+  const botMsgSrc = readRepo('apps/desktop/ui/src/components/workbenches/bots/BotMessageList.tsx');
+  assert.match(botMsgSrc, /Boolean\(turnExplain\) \|\| Boolean\(turnDualLedger\) \|\| persistedProofs\.length > 0/);
+  assert.match(botMsgSrc, /Boolean\(streamExplain\) \|\| Boolean\(liveDualLedger\) \|\| liveProofs\.length > 0/);
+
+  const approvalSrc = readRepo('apps/desktop/ui/src/components/workbenches/bots/BotApprovalDock.tsx');
+  assert.match(approvalSrc, /batchResolvePersonaItems/);
+  assert.match(approvalSrc, /Batch Resolve &(?:amp;)? Resume/);
+
+  // 6. Zero raw daemonClient.request calls anywhere under apps/desktop/ui/src/components/
+  const componentsDir = fileURLToPath(new URL('../../apps/desktop/ui/src/components', import.meta.url));
+  const violations = [];
+  const scanDir = (dir) => {
+    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+      const full = path.join(dir, entry.name);
+      if (entry.isDirectory()) scanDir(full);
+      else if (entry.isFile() && /\.(ts|tsx)$/.test(entry.name)) {
+        const txt = fs.readFileSync(full, 'utf8');
+        if (/daemonClient\s*\.\s*request\s*[<(]/.test(txt)) {
+          violations.push(path.relative(componentsDir, full));
+        }
+      }
+    }
+  };
+  scanDir(componentsDir);
+  assert.deepEqual(violations, []);
+});
+
+test('SSE-driven zero-idle-poll XTerminalView, math-gated lazy KaTeX, WorkbenchTopicOnboardingCard & facade encapsulation', () => {
+  const readRepo = (rel) => fs.readFileSync(new URL(`../../${rel}`, import.meta.url), 'utf8');
+
+  // 1. Event-driven zero-idle-poll XTerminalView + terminal_output_ready SSE contract
+  const globalEventsSrc = readRepo('apps/desktop/ui/src/api/global_events.ts');
+  assert.match(globalEventsSrc, /type:\s*'terminal_output_ready'/);
+  const xtermSrc = readRepo('apps/desktop/ui/src/components/common/XTerminalView.tsx');
+  assert.match(xtermSrc, /daemonClient\.subscribeGlobalEvents/);
+  assert.match(xtermSrc, /'terminal_output_ready'/);
+  assert.match(xtermSrc, /5_000/);
+  assert.match(xtermSrc, /\b16\b/);
+  assert.match(xtermSrc, /\b25\b/);
+  assert.doesNotMatch(xtermSrc, /:\s*80\b|,\s*80\)/);
+
+  // 2. Math-gated lazy KaTeX: ConversationMarkdown avoids static katex/remark-math/rehype-katex
+  const convMdSrc = readRepo('apps/desktop/ui/src/components/chat/ConversationMarkdown.tsx');
+  assert.match(convMdSrc, /export function hasLatexMathSyntax/);
+  assert.match(convMdSrc, /React\.lazy\(\(\)\s*=>\s*import\('\.\/MathMarkdownView'\)\)/);
+  assert.match(convMdSrc, /<React\.Suspense/);
+  assert.doesNotMatch(convMdSrc, /katex\.min\.css|remark-math|rehype-katex/);
+
+  const mathMdSrc = readRepo('apps/desktop/ui/src/components/chat/MathMarkdownView.tsx');
+  assert.match(mathMdSrc, /import 'katex\/dist\/katex\.min\.css'/);
+  assert.match(mathMdSrc, /remarkPlugins=\{\[remarkGfm,\s*remarkMath,\s*remarkNormalizeChatMath\]\}/);
+  assert.match(mathMdSrc, /rehypeKatex/);
+  assert.match(mathMdSrc, /MARKDOWN_COMPONENTS/);
+
+  const { hasLatexMathSyntax } = helpers('components/chat/ConversationMarkdown.tsx', [
+    'LATEX_MATH_PATTERN',
+    'hasLatexMathSyntax',
+  ]);
+  assert.equal(hasLatexMathSyntax(''), false);
+  assert.equal(hasLatexMathSyntax('Plain markdown with `code` and **bold** text.'), false);
+  assert.equal(hasLatexMathSyntax('Total cost is $100 per month.'), false);
+  assert.equal(hasLatexMathSyntax('Escaped prices \\$10 and \\$20 stay GFM-only.'), false);
+  assert.equal(hasLatexMathSyntax('Inline math $x + y = z$ triggers KaTeX.'), true);
+  assert.equal(hasLatexMathSyntax('Single symbol $x$ triggers KaTeX.'), true);
+  assert.equal(hasLatexMathSyntax('Display block:\n$$\n\\int_0^1 x^2 dx\n$$'), true);
+  assert.equal(hasLatexMathSyntax('Bracket display \\[a^2 + b^2 = c^2\\]'), true);
+  assert.equal(hasLatexMathSyntax('Paren inline \\(f(x) = x^2\\)'), true);
+
+  // 3. First-launch WorkbenchTopicOnboardingCard mounted in SetupOverviewPane
+  const setupOverviewSrc = readRepo('apps/desktop/ui/src/components/modals/setup/SetupOverviewPane.tsx');
+  assert.match(setupOverviewSrc, /WorkbenchTopicOnboardingCard/);
+  const onboardingSrc = readRepo('apps/desktop/ui/src/components/modals/setup/WorkbenchTopicOnboardingCard.tsx');
+  assert.match(onboardingSrc, /daemonClient\.enablePackage/);
+  assert.match(onboardingSrc, /daemonClient\.disablePackage/);
+  assert.match(onboardingSrc, /daemonClient\.installPackage/);
+  assert.match(onboardingSrc, /Minimal \(Copilot Only\)/);
+  assert.match(onboardingSrc, /Developer \(Copilot \+ Coding\)/);
+  assert.match(onboardingSrc, /Full Suite \(All 4 Topics\)/);
+  assert.match(onboardingSrc, /Hibernated · 0 RAM & 0 Tool Tokens/);
+
+  // 4. Zero daemonClient.request( or .request< calls anywhere under apps/desktop/ui/src/components/
+  const componentsDir = fileURLToPath(new URL('../../apps/desktop/ui/src/components', import.meta.url));
+  const violations = [];
+  const scanComponents = (dir) => {
+    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+      const full = path.join(dir, entry.name);
+      if (entry.isDirectory()) scanComponents(full);
+      else if (entry.isFile() && /\.(ts|tsx)$/.test(entry.name)) {
+        const txt = fs.readFileSync(full, 'utf8');
+        if (/daemonClient\s*\.\s*request\s*[<(]|\.request\s*</.test(txt)) {
+          violations.push(path.relative(componentsDir, full));
+        }
+      }
+    }
+  };
+  scanComponents(componentsDir);
+  assert.deepEqual(violations, []);
 });

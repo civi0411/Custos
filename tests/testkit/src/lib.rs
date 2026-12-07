@@ -355,13 +355,14 @@ pub struct Harness {
     pub outbox: Arc<InMemoryOutbox>,
     pub workflow: Arc<MockWorkflow>,
     pub workspace: PathBuf,
+    _temp_dir: tempfile::TempDir,
 }
 
 impl Harness {
     pub fn new() -> Self {
         let store = Arc::new(SqliteTaskStore::new_in_memory().expect("in-memory sqlite"));
-        let workspace = std::env::temp_dir().join(new_id("custos_ws"));
-        std::fs::create_dir_all(&workspace).expect("temp workspace");
+        let temp_dir = tempfile::tempdir().expect("temp workspace");
+        let workspace = temp_dir.path().to_path_buf();
         Self {
             kernel: TrustedKernel::new(store.clone()),
             store,
@@ -371,6 +372,7 @@ impl Harness {
             outbox: Arc::new(InMemoryOutbox::default()),
             workflow: Arc::new(MockWorkflow::default()),
             workspace,
+            _temp_dir: temp_dir,
         }
     }
 
@@ -386,11 +388,5 @@ impl Harness {
 impl Default for Harness {
     fn default() -> Self {
         Self::new()
-    }
-}
-
-impl Drop for Harness {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.workspace);
     }
 }

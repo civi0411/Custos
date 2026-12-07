@@ -17,13 +17,10 @@ use std::sync::Arc;
 
 #[tokio::test]
 async fn test_repo_explain_vertical_slice_end_to_end() {
-    let test_run_id = uuid::Uuid::new_v4().to_string();
-    let temp_root = std::env::temp_dir().join(format!("custos_repo_explain_{test_run_id}"));
-    std::fs::create_dir_all(&temp_root).unwrap();
-
-    let fixture_repo = temp_root.join("fixture_repo");
-    let artifact_dir = temp_root.join("artifacts");
-    let db_path = temp_root.join("custos.db");
+    let temp_root = tempfile::tempdir().unwrap();
+    let fixture_repo = temp_root.path().join("fixture_repo");
+    let artifact_dir = temp_root.path().join("artifacts");
+    let db_path = temp_root.path().join("custos.db");
     let db_path_str = db_path.to_str().unwrap();
 
     // -------------------------------------------------------------
@@ -286,7 +283,4 @@ pub struct Task;
         let content_str = String::from_utf8(loaded_bytes).unwrap();
         assert!(content_str.contains("platform/storage"));
     }
-
-    // Clean up temporary directory
-    let _ = std::fs::remove_dir_all(&temp_root);
 }

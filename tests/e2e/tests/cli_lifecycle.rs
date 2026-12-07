@@ -17,10 +17,8 @@ mod task_lifecycle_and_spans {
 
     #[tokio::test]
     async fn test_task_advancement_spans_and_continuation_packets() {
-        let temp_dir =
-            std::env::temp_dir().join(format!("custos_e2e_life_{}", uuid::Uuid::new_v4()));
-        std::fs::create_dir_all(&temp_dir).unwrap();
-        let db_path = temp_dir.join("lifecycle.db");
+        let temp_dir = tempfile::tempdir().unwrap();
+        let db_path = temp_dir.path().join("lifecycle.db");
 
         let store =
             Arc::new(SqliteTaskStore::new(db_path.to_str().unwrap()).expect("Must open db"));
@@ -96,8 +94,6 @@ mod task_lifecycle_and_spans {
             .unwrap();
         assert_eq!(completed.status, TaskStatus::Succeeded);
         assert_eq!(completed.epoch, 3);
-
-        let _ = std::fs::remove_dir_all(&temp_dir);
     }
 }
 
@@ -109,10 +105,8 @@ mod persistence_restart_and_invariants {
 
     #[tokio::test]
     async fn test_persistence_integrity_after_reopen_and_epoch_invariants() {
-        let temp_dir =
-            std::env::temp_dir().join(format!("custos_e2e_reopen_{}", uuid::Uuid::new_v4()));
-        std::fs::create_dir_all(&temp_dir).unwrap();
-        let db_path = temp_dir.join("reopen.db");
+        let temp_dir = tempfile::tempdir().unwrap();
+        let db_path = temp_dir.path().join("reopen.db");
         let db_path_str = db_path.to_str().unwrap();
 
         let task_id: String;
@@ -237,7 +231,5 @@ mod persistence_restart_and_invariants {
                 .await;
             assert!(stale_err.is_err(), "Stale epoch must be rejected");
         }
-
-        let _ = std::fs::remove_dir_all(&temp_dir);
     }
 }
