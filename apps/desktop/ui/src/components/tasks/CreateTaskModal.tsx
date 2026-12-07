@@ -164,10 +164,10 @@ export const CreateTaskModal: React.FC<CreateTaskModalProps> = ({
             <label className="text-xs font-medium text-fg-editor">Domain Pack</label>
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
               {[
-                { id: 'code', label: 'Engineering', desc: 'Coding & Worktrees' },
+                { id: 'code', label: 'Coding', desc: 'Code & Worktrees' },
                 { id: 'research', label: 'Research', desc: 'Science & Papers' },
                 { id: 'quant', label: 'Quant', desc: 'Alpha & Backtests' },
-                { id: 'copilot', label: 'Assistant', desc: 'Planning & Tools' },
+                { id: 'copilot', label: 'Copilot', desc: 'Planning & Tools' },
               ].map((p) => (
                 <button
                   key={p.id}

@@ -14,7 +14,7 @@ export function getTaskBucket(status: TaskStatus): TaskBucket {
   const s = String(status).toLowerCase();
   if (s === 'running' || s === 'active' || s === 'completing') return 'running';
   if (s === 'blocked' || s === 'attention' || s === 'failed') return 'attention';
-  if (s === 'done' || s === 'succeeded') return 'done';
+  if (s === 'done' || s === 'succeeded' || s === 'completed' || s === 'cancelled' || s === 'canceled') return 'done';
   return 'draft';
 }
 
@@ -22,8 +22,8 @@ export function getPackInfo(packId?: string): { label: string; badgeClass: strin
   const p = (packId || '').toLowerCase();
   if (p.includes('code') || p.includes('eng')) {
     return {
-      label: 'Engineering',
-      badgeClass: 'bg-task-active/10 text-task-active border-task-active/30',
+      label: 'Coding',
+      badgeClass: 'bg-coding-subtle text-coding border-coding-muted',
       domain: 'code',
     };
   }
@@ -42,8 +42,8 @@ export function getPackInfo(packId?: string): { label: string; badgeClass: strin
     };
   }
   return {
-    label: 'Assistant',
-    badgeClass: 'bg-task-done/10 text-task-done border-task-done/30',
+    label: 'Copilot',
+    badgeClass: 'bg-copilot-subtle text-copilot border-copilot-muted',
     domain: 'copilot',
   };
 }

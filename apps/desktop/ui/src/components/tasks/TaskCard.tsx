@@ -17,6 +17,7 @@ interface TaskCardProps {
   linkedSessionCount?: number;
   workspaceName?: string;
   onClick: () => void;
+  onDelete?: () => void;
 }
 
 export const TaskCard: React.FC<TaskCardProps> = ({
@@ -24,11 +25,28 @@ export const TaskCard: React.FC<TaskCardProps> = ({
   linkedSessionCount = 0,
   workspaceName,
   onClick,
+  onDelete,
 }) => {
   const bucket = getTaskBucket(task.status);
+  const isCancelled = String(task.status).toLowerCase().startsWith('cancel');
   const packInfo = getPackInfo(task.contract?.pack_id || task.metadata?.pack_id);
   const criteria = task.contract?.criteria || [];
   const totalCriteria = criteria.length;
+  const buildMenu = () => [
+    { id: 'open-task', label: 'Open Task', execute: onClick },
+    {
+      id: 'copy-task-id',
+      label: 'Copy Task ID',
+      separatorBefore: true,
+      execute: async () => {
+        if (!navigator.clipboard?.writeText) throw new Error('Clipboard access is unavailable');
+        await navigator.clipboard.writeText(task.id);
+      },
+    },
+    ...(onDelete
+      ? [{ id: 'delete-task', label: 'Delete Task', danger: true, separatorBefore: true, execute: onDelete }]
+      : []),
+  ];
 
   return (
     <div
@@ -41,24 +59,12 @@ export const TaskCard: React.FC<TaskCardProps> = ({
           onClick();
         } else if (e.key === 'ContextMenu' || (e.shiftKey && e.key === 'F10')) {
           e.preventDefault(); const rect = e.currentTarget.getBoundingClientRect();
-          contextMenuService.open(rect.left, rect.bottom, [
-            { id: 'open-task', label: 'Open Task', execute: onClick },
-            { id: 'copy-task-id', label: 'Copy Task ID', separatorBefore: true, execute: async () => {
-              if (!navigator.clipboard?.writeText) throw new Error('Clipboard access is unavailable');
-              await navigator.clipboard.writeText(task.id);
-            } },
-          ], task, e.currentTarget);
+          contextMenuService.open(rect.left, rect.bottom, buildMenu(), task, e.currentTarget);
         }
       }}
       onContextMenu={(e) => {
         e.preventDefault(); e.stopPropagation();
-        contextMenuService.open(e.clientX, e.clientY, [
-          { id: 'open-task', label: 'Open Task', execute: onClick },
-          { id: 'copy-task-id', label: 'Copy Task ID', separatorBefore: true, execute: async () => {
-            if (!navigator.clipboard?.writeText) throw new Error('Clipboard access is unavailable');
-            await navigator.clipboard.writeText(task.id);
-          } },
-        ], task, e.currentTarget);
+        contextMenuService.open(e.clientX, e.clientY, buildMenu(), task, e.currentTarget);
       }}
       className="group relative flex flex-col gap-2.5 rounded-xl border border-border-default bg-surface-1 p-3.5 text-left transition-all duration-150 hover:border-border-emphasis hover:bg-surface-2 hover:shadow-md cursor-pointer select-none"
     >
@@ -87,9 +93,9 @@ export const TaskCard: React.FC<TaskCardProps> = ({
             </span>
           )}
           {bucket === 'done' && (
-            <span className="flex items-center gap-1 text-task-active font-medium">
-              <CheckCircle2 className="size-3 text-task-active" />
-              Done
+            <span className={`flex items-center gap-1 font-medium ${isCancelled ? 'text-fg-muted' : 'text-task-active'}`}>
+              <CheckCircle2 className={`size-3 ${isCancelled ? 'text-fg-muted' : 'text-task-active'}`} />
+              {isCancelled ? 'Cancelled' : 'Done'}
             </span>
           )}
           {bucket === 'draft' && (
@@ -106,8 +112,11 @@ export const TaskCard: React.FC<TaskCardProps> = ({
         {task.title}
       </h3>
 
-      {/* Description Snippet */}
-      {task.contract?.description && (
+      {/* Description Snippet (skip boilerplate auto-generated conversation labels) */}
+      {task.contract?.description &&
+        !/^(?:engineering|assistant|coding|copilot|research|quant)\s+conversation\s+task$/i.test(
+          task.contract.description.trim(),
+        ) && (
         <p className="text-[11px] leading-relaxed text-fg-muted line-clamp-2">
           {task.contract.description}
         </p>
@@ -115,7 +124,7 @@ export const TaskCard: React.FC<TaskCardProps> = ({
 
       {/* Criteria Progress */}
       {totalCriteria > 0 && (
-        <div className="flex items-center gap-1.5 pt-1 text-[11px] text-fg-muted border-t border-border-muted/50">
+        <div className="flex items-center gap-1.5 pt-1 text-[11px] text-fg-muted">
           <ListChecks className="size-3.5 text-fg-muted shrink-0" />
           <span className="tabular-nums font-mono text-[10px]">
             {totalCriteria} {totalCriteria === 1 ? 'criterion' : 'criteria'}
@@ -133,15 +142,10 @@ export const TaskCard: React.FC<TaskCardProps> = ({
       {/* Card Footer: Linked sessions, Workspace, Timestamp */}
       <div className="flex items-center justify-between gap-2 pt-1 text-[10px] text-fg-muted/80 border-t border-border-muted/40">
         <div className="flex items-center gap-2 truncate">
-          {linkedSessionCount > 0 ? (
+          {linkedSessionCount > 0 && (
             <span className="inline-flex items-center gap-1 text-fg-muted hover:text-fg-editor">
               <MessageSquare className="size-3 shrink-0" />
               <span>{linkedSessionCount}</span>
-            </span>
-          ) : (
-            <span className="inline-flex items-center gap-1 opacity-60">
-              <MessageSquare className="size-3 shrink-0" />
-              <span>0</span>
             </span>
           )}
 

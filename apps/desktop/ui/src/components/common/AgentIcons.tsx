@@ -9,15 +9,17 @@ import Ollama from '~icons/simple-icons/ollama';
 import Server from '~icons/lucide/server';
 import Cpu from '~icons/lucide/cpu';
 import {
-  Bot,
-  Terminal,
-  Zap,
-  Sparkles,
   ShieldCheck,
-  Flame,
-  Compass,
-  Code,
 } from 'lucide-react';
+import {
+  AiderGlyph,
+  AgentLetterIcon,
+  CursorGlyph,
+  KiloGlyph,
+  OmpGlyph,
+  OpenCodeGlyph,
+  PiGlyph,
+} from './ChromeIcons';
 
 import Mistral from '~icons/logos/mistral-ai-icon';
 import Cerebras from '~icons/logos/cerebras-icon';
@@ -420,7 +422,8 @@ export function AntigravityIcon(props: IconProps) { return <ProviderBrandIcon pr
  */
 export function getAgentBrandIcon(agentId: string, size = 14, className?: string): React.JSX.Element {
   const cn = className || '';
-  switch (agentId) {
+  const id = (agentId || '').trim().toLowerCase();
+  switch (id) {
     case 'claude':
     case 'claude-code':
     case 'claude-agent-teams':
@@ -437,75 +440,39 @@ export function getAgentBrandIcon(agentId: string, size = 14, className?: string
     case 'dsh':
       return <DeepSeekIcon size={size} className={`shrink-0 ${cn}`} />;
     case 'grok':
-      return <Sparkles style={{ width: size, height: size }} className={`text-fg-editor shrink-0 ${cn}`} />;
-    case 'goose':
-      return <Zap style={{ width: size, height: size }} className={`text-task-done shrink-0 ${cn}`} />;
+      return <XAIIcon style={{ width: size, height: size }} className={`shrink-0 ${cn}`} />;
+    case 'kimi':
+      return <ProviderBrandIcon provider="kimi" size={size} className={`shrink-0 ${cn}`} />;
+    case 'minimax':
+      return <ProviderBrandIcon provider="minimax" size={size} className={`shrink-0 ${cn}`} />;
+    case 'qwen-code':
+      return <ProviderBrandIcon provider="qwen" size={size} className={`shrink-0 ${cn}`} />;
+    case 'mistral-vibe':
+      return <ProviderBrandIcon provider="mistral" size={size} className={`shrink-0 ${cn}`} />;
+    case 'zcode':
+      return <ProviderBrandIcon provider="zhipu" size={size} className={`shrink-0 ${cn}`} />;
     case 'opencode':
     case 'opencode2':
-      return <Bot style={{ width: size, height: size }} className={`text-task-done shrink-0 ${cn}`} />;
+    case 'opencode-go':
+      return <OpenCodeGlyph size={size} className={`shrink-0 ${cn}`} />;
     case 'aider':
-      return <Terminal style={{ width: size, height: size }} className={`text-task-active shrink-0 ${cn}`} />;
-    case 'cursor':
-      return <Cpu style={{ width: size, height: size }} className={`text-research shrink-0 ${cn}`} />;
-    case 'cline':
-      return <Bot style={{ width: size, height: size }} className={`text-task-blocked shrink-0 ${cn}`} />;
-    case 'kimi':
-      return <Sparkles style={{ width: size, height: size }} className={`text-task-done shrink-0 ${cn}`} />;
+      return <AiderGlyph size={size} className={`shrink-0 ${cn}`} />;
     case 'pi':
+      return <PiGlyph size={size} className={`shrink-0 ${cn}`} />;
     case 'omp':
-      return <Terminal style={{ width: size, height: size }} className={`text-task-blocked shrink-0 ${cn}`} />;
+      return <OmpGlyph size={size} className={`shrink-0 ${cn}`} />;
     case 'kilo':
-    case 'kiro':
-      return <Zap style={{ width: size, height: size }} className={`text-task-failed shrink-0 ${cn}`} />;
-    case 'crush':
-      return <Flame style={{ width: size, height: size }} className={`text-pink-400 shrink-0 ${cn}`} />;
-    case 'aug':
-      return <Cpu style={{ width: size, height: size }} className={`text-indigo-400 shrink-0 ${cn}`} />;
-    case 'droid':
-      return <Bot style={{ width: size, height: size }} className={`text-task-active shrink-0 ${cn}`} />;
-    case 'mistral-vibe':
-      return <Sparkles style={{ width: size, height: size }} className={`text-orange-400 shrink-0 ${cn}`} />;
-    case 'qwen-code':
-      return <Bot style={{ width: size, height: size }} className={`text-task-done shrink-0 ${cn}`} />;
-    case 'rovo':
-      return <ShieldCheck style={{ width: size, height: size }} className={`text-task-done shrink-0 ${cn}`} />;
-    case 'hermes':
-      return <Sparkles style={{ width: size, height: size }} className={`text-research shrink-0 ${cn}`} />;
-    case 'devin':
-      return <Bot style={{ width: size, height: size }} className={`text-accent shrink-0 ${cn}`} />;
-    case 'trae':
-      return <Terminal style={{ width: size, height: size }} className={`text-task-done shrink-0 ${cn}`} />;
-    case 'zcode':
-      return <Cpu style={{ width: size, height: size }} className={`text-task-blocked shrink-0 ${cn}`} />;
-    case 'mimo-code':
-      return <Bot style={{ width: size, height: size }} className={`text-orange-300 shrink-0 ${cn}`} />;
-    case 'ante':
-      return <Sparkles style={{ width: size, height: size }} className={`text-fuchsia-400 shrink-0 ${cn}`} />;
-    case 'muse':
-      return <Compass style={{ width: size, height: size }} className={`text-task-done shrink-0 ${cn}`} />;
-    case 'qoder':
-    case 'qoder-cn':
-      return <Code style={{ width: size, height: size }} className={`text-task-active shrink-0 ${cn}`} />;
-    case 'prime-agent':
-    case 'amp':
-      return <Zap style={{ width: size, height: size }} className={`text-task-blocked shrink-0 ${cn}`} />;
-    case 'autohand':
-      return <Bot style={{ width: size, height: size }} className={`text-indigo-300 shrink-0 ${cn}`} />;
-    case 'codebuff':
-    case 'freebuff':
-      return <Bot style={{ width: size, height: size }} className={`text-lime-400 shrink-0 ${cn}`} />;
-    case 'command-code':
-    case 'continue':
-      return <Terminal style={{ width: size, height: size }} className={`text-task-done shrink-0 ${cn}`} />;
-    case 'openclaw':
-      return <Flame style={{ width: size, height: size }} className={`text-task-failed shrink-0 ${cn}`} />;
-    case 'codebuddy':
-      return <Bot style={{ width: size, height: size }} className={`text-research shrink-0 ${cn}`} />;
-    case 'jcode':
-      return <Code style={{ width: size, height: size }} className={`text-accent shrink-0 ${cn}`} />;
+      return <KiloGlyph size={size} className={`shrink-0 ${cn}`} />;
+    case 'cursor':
+      return <CursorGlyph size={size} className={`shrink-0 ${cn}`} />;
     case 'governed-agent-runtime':
       return <ShieldCheck style={{ width: size, height: size }} className={`text-research shrink-0 ${cn}`} />;
-    default:
-      return <Bot style={{ width: size, height: size }} className={`text-fg-muted shrink-0 ${cn}`} />;
+    case '':
+    case 'unknown':
+      return <AgentLetterIcon letter="?" size={size} className={`text-fg-muted shrink-0 ${cn}`} />;
+    default: {
+      const match = id.match(/[a-z0-9]/i);
+      return <AgentLetterIcon letter={match ? match[0] : '?'} size={size} className={`shrink-0 ${cn}`} />;
+    }
   }
 }

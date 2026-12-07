@@ -15,6 +15,7 @@ interface TaskKanbanBoardProps {
   sessions: Session[];
   workspaces: ExecutionWorkspace[];
   onSelectTask: (taskId: string) => void;
+  onDeleteTask?: (taskId: string) => Promise<void>;
   onCreateTask: () => void;
 }
 
@@ -60,6 +61,7 @@ export const TaskKanbanBoard: React.FC<TaskKanbanBoardProps> = ({
   sessions,
   workspaces,
   onSelectTask,
+  onDeleteTask,
   onCreateTask,
 }) => {
   // Group tasks by bucket
@@ -106,7 +108,7 @@ export const TaskKanbanBoard: React.FC<TaskKanbanBoardProps> = ({
         return (
           <div
             key={col.bucket}
-            className="flex h-full min-w-[280px] flex-1 flex-col rounded-xl border border-border-default/70 bg-surface-base/50 backdrop-blur-sm"
+            className="flex h-full min-w-[208px] flex-1 flex-col rounded-xl border border-border-default/70 bg-surface-base/50 backdrop-blur-sm"
           >
             {/* Column Header */}
             <div className="flex items-center justify-between border-b border-border-muted/50 px-3.5 py-3">
@@ -116,17 +118,19 @@ export const TaskKanbanBoard: React.FC<TaskKanbanBoardProps> = ({
                   {col.title}
                 </span>
               </div>
-              <span
-                className={`rounded-full px-2 py-0.5 text-[10px] font-mono font-medium tabular-nums ${col.countBadgeClass}`}
-              >
-                {colTasks.length}
-              </span>
+              {colTasks.length > 0 && (
+                <span
+                  className={`rounded-full px-2 py-0.5 text-[10px] font-mono font-medium tabular-nums ${col.countBadgeClass}`}
+                >
+                  {colTasks.length}
+                </span>
+              )}
             </div>
 
             {/* Column Task Cards */}
             <div className="flex-1 space-y-2.5 overflow-y-auto p-3 scrollbar-sleek">
               {colTasks.length === 0 ? (
-                <div className="flex h-32 flex-col items-center justify-center rounded-lg border border-dashed border-border-muted/50 p-4 text-center">
+                <div className="flex h-24 flex-col items-center justify-center rounded-lg border border-dashed border-border-muted/50 p-3 text-center">
                   <p className="text-[11px] text-fg-muted/70">No tasks</p>
                   {col.bucket === 'draft' && (
                     <button
@@ -150,6 +154,7 @@ export const TaskKanbanBoard: React.FC<TaskKanbanBoardProps> = ({
                       linkedSessionCount={sessionCountByTask.get(task.id) || 0}
                       workspaceName={wsName || undefined}
                       onClick={() => onSelectTask(task.id)}
+                      onDelete={onDeleteTask ? () => { void onDeleteTask(task.id); } : undefined}
                     />
                   );
                 })

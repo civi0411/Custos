@@ -59,11 +59,11 @@ export const TaskToolbar: React.FC<TaskToolbarProps> = ({
         <div className="flex items-center rounded-lg border border-border-default bg-surface-1 p-0.5 text-xs">
           {(
             [
-              { id: 'all', label: 'All Packs' },
-              { id: 'code', label: 'Engineering' },
+              { id: 'all', label: 'All' },
+              { id: 'code', label: 'Coding' },
               { id: 'research', label: 'Research' },
               { id: 'quant', label: 'Quant' },
-              { id: 'copilot', label: 'Assistant' },
+              { id: 'copilot', label: 'Copilot' },
             ] as const
           ).map((pack) => (
             <button
