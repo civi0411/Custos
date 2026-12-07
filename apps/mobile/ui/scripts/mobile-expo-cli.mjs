@@ -1,57 +1,51 @@
-import { spawn } from 'node:child_process'
-import { existsSync } from 'node:fs'
-import path from 'node:path'
-import process from 'node:process'
+import { spawn } from 'node:child_process';
+import { existsSync } from 'node:fs';
+import path from 'node:path';
+import process from 'node:process';
 
 const expoBinNames =
-  process.platform === 'win32' ? ['expo.CMD', 'expo.cmd', 'expo.ps1', 'expo'] : ['expo']
+  process.platform === 'win32' ? ['expo.CMD', 'expo.cmd', 'expo.ps1', 'expo'] : ['expo'];
 
 function expoBinPaths(mobileDir) {
-  return expoBinNames.map((binName) => path.join(mobileDir, 'node_modules', '.bin', binName))
+  return expoBinNames.map((binName) => path.join(mobileDir, 'node_modules', '.bin', binName));
 }
 
 export function getMobileExpoExecutablePath(mobileDir) {
-  return expoBinPaths(mobileDir).find((binPath) => existsSync(binPath)) ?? null
+  return expoBinPaths(mobileDir).find((binPath) => existsSync(binPath)) ?? null;
 }
 
-function runPnpmInstall(mobileDir) {
+function runNpmInstall(mobileDir) {
   return new Promise((resolve, reject) => {
-    const install = spawn('pnpm', ['install', '--frozen-lockfile'], {
+    const install = spawn('npm', ['install', '--no-audit', '--no-fund'], {
       cwd: mobileDir,
       env: process.env,
       shell: process.platform === 'win32',
-      stdio: 'inherit'
-    })
-    install.on('error', reject)
+      stdio: 'inherit',
+    });
+    install.on('error', reject);
     install.on('exit', (code, signal) => {
       if (signal) {
-        reject(new Error(`pnpm install --frozen-lockfile was terminated by ${signal}`))
+        reject(new Error(`npm install was terminated by ${signal}`));
       } else if (code === 0) {
-        resolve()
+        resolve();
       } else {
-        reject(new Error(`pnpm install --frozen-lockfile exited with code ${code}`))
+        reject(new Error(`npm install exited with code ${code}`));
       }
-    })
-  })
+    });
+  });
 }
 
 export async function ensureMobileExpoCli(mobileDir, logger = {}) {
   if (getMobileExpoExecutablePath(mobileDir)) {
-    return
+    return;
   }
 
-  const message = 'Mobile dependencies are missing; running pnpm install --frozen-lockfile...'
+  const message = 'Mobile dependencies are missing; running npm install...';
   if (logger.logStep) {
-    logger.logStep('deps', message)
+    logger.logStep('deps', message);
   } else {
-    console.log(`[start] ${message}`)
+    console.log(`[start] ${message}`);
   }
 
-  await runPnpmInstall(mobileDir)
-
-  if (!getMobileExpoExecutablePath(mobileDir)) {
-    throw new Error('pnpm install completed, but node_modules/.bin/expo is still missing.')
-  }
-
-  logger.logSuccess?.('Mobile dependencies installed')
+  await runNpmInstall(mobileDir);
 }
