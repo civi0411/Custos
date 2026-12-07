@@ -1,9 +1,11 @@
-//! Background Sweepers and Jobs (SADE R8 §6.8)
+//! Background Sweepers and Scheduler Jobs (SADE R8 §6.8)
 
 use custos_storage::SqliteTaskStore;
 use std::sync::Arc;
+use std::time::Duration;
 
-/// Spawns startup credential initialization, the 5-minute OAuth sweeper, and the 60-second uncertain runs reconciler.
+/// Spawns startup credential initialization, the 5-minute OAuth sweeper, the 60-second uncertain runs
+/// reconciler, and the hourly storage/CAS/scratch/worktree reaper.
 pub fn spawn_background_sweepers(
     credentials: Arc<crate::credentials::ProviderCredentials>,
     store: Arc<SqliteTaskStore>,
@@ -20,11 +22,10 @@ pub fn spawn_background_sweepers(
     // Background OAuth Token Sweeper Job: runs every 5 minutes and refreshes expiring tokens
     let sweeper_credentials = credentials;
     tokio::spawn(async move {
-        let mut interval = tokio::time::interval(std::time::Duration::from_secs(300));
+        let mut interval = tokio::time::interval(Duration::from_secs(300));
         loop {
             interval.tick().await;
             let now_ms = chrono::Utc::now().timestamp_millis();
-            // Check tokens expiring within the next 10 minutes (600 seconds)
             let threshold_ms = now_ms + (600 * 1000);
             if let Ok(expiring) = sweeper_credentials
                 .list_expiring_oauth_tokens(threshold_ms)
@@ -57,50 +58,95 @@ pub fn spawn_background_sweepers(
         }
     });
 
-    // Background Uncertain Runs Reconciler (Phase 1 / F04): polls uncertain runs every 60s
+    // Background Uncertain Runs Reconciler (Phase 1 / F04): polls uncertain runs every 60s via spawn_blocking
     let uncertain_store = store.clone();
     tokio::spawn(async move {
-        let mut interval = tokio::time::interval(std::time::Duration::from_secs(60));
+        let mut interval = tokio::time::interval(Duration::from_secs(60));
         loop {
             interval.tick().await;
-            if let Ok(uncertain_runs) = uncertain_store.list_uncertain_runs() {
-                let now = chrono::Utc::now();
-                for mut run in uncertain_runs {
-                    let is_expired = (now - run.started_at).num_hours() >= 24;
-
-                    if is_expired {
-                        tracing::warn!(run_id = %run.id, "Uncertain run timed out after 24h; marking failed");
-                        run.status = custos_contracts::RunStatus::Failed;
-                        run.ended_at = Some(now);
-                        let _ = uncertain_store.runs().save_run(&mut run);
+            let st = uncertain_store.clone();
+            let _ = tokio::task::spawn_blocking(move || {
+                if let Ok(uncertain_runs) = st.list_uncertain_runs() {
+                    let now = chrono::Utc::now();
+                    for mut run in uncertain_runs {
+                        if (now - run.started_at).num_hours() >= 24 {
+                            tracing::warn!(run_id = %run.id, "Uncertain run timed out after 24h; marking failed");
+                            run.status = custos_contracts::RunStatus::Failed;
+                            run.ended_at = Some(now);
+                            let _ = st.runs().save_run(&mut run);
+                        }
                     }
                 }
+            })
+            .await;
+        }
+    });
+
+    // Startup Zombie Task & Working PersonaItem Reconciler
+    let startup_reconcile_store = store.clone();
+    tokio::spawn(async move {
+        if let Ok(Ok(reconciled)) = tokio::task::spawn_blocking(move || {
+            startup_reconcile_store
+                .maintenance()
+                .reconcile_zombie_tasks()
+        })
+        .await
+        {
+            if reconciled > 0 {
+                tracing::info!(
+                    reconciled,
+                    "Reconciled stale running tasks and working items on startup"
+                );
             }
         }
     });
 
-    // Background Telemetry Retention Pruner: runs every hour and prunes historical spans/logs older than 30 days
+    // Background Storage, CAS Quota, Scratch & Clean Worktree Reaper: runs every hour
     let pruning_store = store;
     tokio::spawn(async move {
-        let mut interval = tokio::time::interval(std::time::Duration::from_secs(3600));
+        let mut interval = tokio::time::interval(Duration::from_secs(3600));
         loop {
             interval.tick().await;
-            let now_ms = chrono::Utc::now().timestamp_millis();
-            let cutoff_30d_ms = now_ms - (30 * 24 * 3600 * 1000);
-            match pruning_store
-                .runs()
-                .prune_telemetry_before(cutoff_30d_ms, cutoff_30d_ms)
-            {
-                Ok(pruned) if pruned > 0 => {
+            let st = pruning_store.clone();
+            let opts = custos_storage::StoragePruneOptions {
+                prune_expired_commands: true,
+                prune_outbox_messages: true,
+                prune_terminal_tasks_older_than_days: None,
+                prune_sessions_older_than_days: None,
+                prune_telemetry_older_than_days: Some(30),
+                vacuum: false,
+            };
+            match tokio::task::spawn_blocking(move || st.maintenance().prune_storage(&opts)).await {
+                Ok(Ok(rep))
+                    if rep.commands_deleted > 0
+                        || rep.outbox_messages_deleted > 0
+                        || rep.telemetry_deleted > 0 =>
+                {
                     tracing::info!(
-                        pruned,
-                        "Pruned historical telemetry records older than 30 days"
+                        commands = rep.commands_deleted,
+                        outbox = rep.outbox_messages_deleted,
+                        telemetry = rep.telemetry_deleted,
+                        "Pruned stale command_ledger, outbox_messages, and historical telemetry"
                     );
                 }
-                Ok(_) => {}
-                Err(err) => {
-                    tracing::warn!(error = %err, "Historical telemetry pruning failed");
-                }
+                Ok(Ok(_)) => {}
+                Ok(Err(err)) => tracing::warn!(error = %err, "Background storage pruning failed"),
+                Err(err) => tracing::warn!(error = %err, "Background storage pruning join error"),
+            }
+
+            let home_dir = custos_protocol::profile::custos_home_dir();
+            let reap = super::reaper::reap_stale_runtime_storage(&pruning_store, &home_dir).await;
+            if reap.scratch_entries_removed > 0
+                || reap.worktrees_reaped > 0
+                || reap.cas_bytes_reclaimed > 0
+            {
+                tracing::info!(
+                    scratch_removed = reap.scratch_entries_removed,
+                    worktrees_reaped = reap.worktrees_reaped,
+                    dirty_skipped = reap.dirty_worktrees_skipped,
+                    cas_reclaimed_bytes = reap.cas_bytes_reclaimed,
+                    "Completed runtime storage, scratch, CAS, and clean worktree reaping"
+                );
             }
         }
     });
@@ -115,58 +161,65 @@ pub fn spawn_workflow_scheduler_ticker(
     event_bus: crate::api::contexts::GlobalEventBus,
 ) {
     tokio::spawn(async move {
-        if let Ok(jobs) = store.fleet_automation().list_headless_jobs() {
-            for job in jobs {
-                if job.status == custos_contracts::HeadlessJobStatus::Cancelled {
-                    continue;
+        let init_store = store.clone();
+        let initial_jobs = tokio::task::spawn_blocking(move || {
+            init_store
+                .fleet_automation()
+                .list_headless_jobs()
+                .unwrap_or_default()
+        })
+        .await
+        .unwrap_or_default();
+
+        for job in initial_jobs {
+            if job.status == custos_contracts::HeadlessJobStatus::Cancelled {
+                continue;
+            }
+            let payload = serde_json::json!({
+                "headless_job_id": job.id,
+                "prompt": job.spec.command_or_script,
+                "workspace_id": job.spec.workspace_id,
+                "target_type": job.spec.target_type,
+            });
+            match job.trigger {
+                custos_contracts::HeadlessTrigger::Cron { ref schedule } => {
+                    let first_run = custos_engine::orchestration::scheduler::next_cron_run(
+                        schedule,
+                        chrono::Utc::now(),
+                    );
+                    scheduler
+                        .upsert_job(
+                            custos_engine::orchestration::scheduler::ScheduledJobId::new(&job.id),
+                            job.name.clone(),
+                            custos_engine::orchestration::scheduler::JobRecurrence::Cron {
+                                expression: schedule.clone(),
+                            },
+                            first_run,
+                            payload,
+                        )
+                        .await;
                 }
-                let payload = serde_json::json!({
-                    "headless_job_id": job.id,
-                    "prompt": job.spec.command_or_script,
-                    "workspace_id": job.spec.workspace_id,
-                    "target_type": job.spec.target_type,
-                });
-                match job.trigger {
-                    custos_contracts::HeadlessTrigger::Cron { ref schedule } => {
-                        let first_run = custos_engine::orchestration::scheduler::next_cron_run(
-                            schedule,
-                            chrono::Utc::now(),
-                        );
-                        scheduler
-                            .upsert_job(
-                                custos_engine::orchestration::scheduler::ScheduledJobId::new(&job.id),
-                                job.name.clone(),
-                                custos_engine::orchestration::scheduler::JobRecurrence::Cron {
-                                    expression: schedule.clone(),
-                                },
-                                first_run,
-                                payload,
-                            )
-                            .await;
-                    }
-                    custos_contracts::HeadlessTrigger::Interval { interval_secs } => {
-                        let secs = interval_secs.max(10);
-                        let first_run =
-                            chrono::Utc::now() + chrono::Duration::seconds(secs as i64);
-                        scheduler
-                            .upsert_job(
-                                custos_engine::orchestration::scheduler::ScheduledJobId::new(&job.id),
-                                job.name.clone(),
-                                custos_engine::orchestration::scheduler::JobRecurrence::Interval {
-                                    seconds: secs,
-                                },
-                                first_run,
-                                payload,
-                            )
-                            .await;
-                    }
-                    _ => {}
+                custos_contracts::HeadlessTrigger::Interval { interval_secs } => {
+                    let secs = interval_secs.max(10);
+                    let first_run = chrono::Utc::now() + chrono::Duration::seconds(secs as i64);
+                    scheduler
+                        .upsert_job(
+                            custos_engine::orchestration::scheduler::ScheduledJobId::new(&job.id),
+                            job.name.clone(),
+                            custos_engine::orchestration::scheduler::JobRecurrence::Interval {
+                                seconds: secs,
+                            },
+                            first_run,
+                            payload,
+                        )
+                        .await;
                 }
+                _ => {}
             }
         }
 
         let mut last_tidy_at = chrono::Utc::now() - chrono::Duration::hours(24);
-        let mut interval = tokio::time::interval(std::time::Duration::from_secs(30));
+        let mut interval = tokio::time::interval(Duration::from_secs(30));
         loop {
             interval.tick().await;
             let now = chrono::Utc::now();
@@ -229,6 +282,8 @@ pub fn spawn_workflow_scheduler_ticker(
                     .map(str::to_string)
                     .unwrap_or_else(|| job_key.clone());
                 let title = format!("Scheduled: {}", job.name);
+                let mut loaded_profile: Option<custos_contracts::oi::AgentPersonaProfile> = None;
+                let mut system_prompt: Option<String> = None;
                 if let Some(ref pid) = target_persona_id {
                     if let Ok(Some(profile)) =
                         custos_contracts::PersonaRegistryPort::get_persona(store.personas(), pid)
@@ -264,14 +319,17 @@ pub fn spawn_workflow_scheduler_ticker(
                                 "\n\n[LookAround Read-Only Patrol]\nReturn ONLY a JSON array of objects `[{\"dedup_key\",\"title\",\"summary\",\"prompt_ask\",\"priority\"}]` for genuinely actionable findings, or reply exactly `[[CUSTOS_QUIET]]` if nothing needs attention.",
                             );
                         }
-                        prompt = custos_engine::orchestration::oi::PersonaContextAssembler::assemble(
-                            &profile,
-                            &memory_lines,
-                            &[],
-                            &prompt,
-                            true,
-                        )
-                        .prompt;
+                        let (sys, dyn_prompt, _) =
+                            crate::application::personas::model_routing::assemble_split_persona_prompt(
+                                &profile,
+                                &memory_lines,
+                                &[],
+                                &prompt,
+                                true,
+                            );
+                        system_prompt = Some(sys);
+                        prompt = dyn_prompt;
+                        loaded_profile = Some(profile);
                     }
                 }
                 match task_service.create_task(title).await {
@@ -283,29 +341,36 @@ pub fn spawn_workflow_scheduler_ticker(
                         };
                         let mut cmd = custos_contracts::StartRunCommand::new(
                             task.id.clone(),
-                            actor,
+                            actor.clone(),
                         )
-                        .with_prompt(prompt);
+                        .with_prompt(prompt)
+                        .with_preferred_mode("model");
+                        cmd.system_prompt = system_prompt;
                         cmd.persona_id = target_persona_id;
-                        if let Ok(list) = store.providers().list_providers() {
-                            let active = list
-                                .iter()
-                                .find(|p| matches!(p.status.as_str(), "active" | "configured") && p.default_model.as_deref().is_some_and(|m| !m.trim().is_empty()))
-                                .or_else(|| list.iter().find(|p| matches!(p.status.as_str(), "active" | "configured")))
-                                .or_else(|| list.first());
-                            if let Some(cfg) = active {
-                                cmd.model = cfg.default_model.clone().filter(|m| !m.trim().is_empty()).or_else(|| {
-                                    Some(match cfg.service_type.as_str() {
-                                        "anthropic" => "claude-sonnet-4-5".into(),
-                                        "openai" | "codex" => "gpt-4.1".into(),
-                                        "gemini" | "google" => "gemini-2.5-flash".into(),
-                                        "deepseek" => "deepseek-chat".into(),
-                                        _ => "llama3.2".into(),
-                                    })
-                                });
-                                cmd.provider_account_id = Some(cfg.id.clone());
-                            }
-                        }
+                        cmd.allocated_budget_tokens = Some(
+                            crate::application::personas::model_routing::default_persona_budget_tokens(
+                                loaded_profile.as_ref(),
+                                &actor,
+                            ),
+                        );
+                        let (def_m, def_a) = crate::application::personas::model_routing::resolve_verified_default_model_and_account(store.providers());
+                        cmd.model = loaded_profile
+                            .as_ref()
+                            .and_then(|p| p.preferred_model.clone())
+                            .filter(|s| !s.trim().is_empty())
+                            .or(def_m);
+                        cmd.provider_account_id = loaded_profile
+                            .as_ref()
+                            .and_then(|p| p.preferred_account_id.clone())
+                            .filter(|s| !s.trim().is_empty())
+                            .or(def_a);
+                        cmd.reasoning_effort = if is_look_around {
+                            Some("low".into())
+                        } else {
+                            loaded_profile
+                                .as_ref()
+                                .and_then(|p| p.preferred_effort.clone())
+                        };
                         if let Some(ws_id) = workspace_id {
                             cmd = cmd.with_workspace_id(ws_id);
                         }
@@ -348,10 +413,12 @@ pub fn spawn_relay_tunnel_if_configured(api: Arc<crate::api::LocalApiDispatcher>
     }
     tokio::spawn(async move {
         loop {
-            if let Err(err) = crate::relay_client::connect_and_serve_relay(&trimmed, api.clone()).await {
+            if let Err(err) =
+                crate::relay_client::connect_and_serve_relay(&trimmed, api.clone()).await
+            {
                 tracing::warn!(error = %err, "Cloud relay tunnel disconnected; retrying in 5s");
             }
-            tokio::time::sleep(std::time::Duration::from_secs(5)).await;
+            tokio::time::sleep(Duration::from_secs(5)).await;
         }
     });
 }

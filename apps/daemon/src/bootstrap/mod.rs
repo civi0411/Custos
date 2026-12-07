@@ -11,6 +11,7 @@
 pub mod background;
 pub mod coordinators;
 pub mod kernel;
+pub(crate) mod reaper;
 pub mod storage;
 pub mod workbenches;
 

@@ -12,8 +12,6 @@ use custos_integrations::mcp::McpFederationHub;
 use custos_integrations::sandbox::SovereignDeveloperAdapter;
 use custos_storage::SqliteTaskStore;
 
-use crate::tool_executor::DaemonGovernedToolExecutor;
-
 pub struct WorkbenchHarnessSetup {
     pub pack_registry: Arc<DomainPackRegistry>,
     pub mcp_hub: Arc<McpFederationHub>,
@@ -25,16 +23,14 @@ pub fn init_workbenches_and_harness(
     store: &Arc<SqliteTaskStore>,
     workspace_root: &Path,
     kernel: Arc<TrustedKernel>,
-    model: Arc<dyn ModelPort>,
-    sandbox: Arc<SovereignDeveloperAdapter>,
+    _model: Arc<dyn ModelPort>,
+    _sandbox: Arc<SovereignDeveloperAdapter>,
     supervision: Option<Arc<dyn custos_engine::contracts::supervision::SupervisionTraceSink>>,
 ) -> WorkbenchHarnessSetup {
     let mut harness_reg = HarnessRegistry::default_with_workspace(workspace_root.to_path_buf());
 
     // Auto-probe pre-existing local packages from disk (~/.custos/packages) into inventory
-    let packages_dir = dirs::home_dir()
-        .map(|h| h.join(".custos").join("packages"))
-        .unwrap_or_else(|| std::path::PathBuf::from(".custos/packages"));
+    let packages_dir = custos_protocol::profile::custos_home_dir().join("packages");
     if let Ok(discovered) =
         custos_integrations::host::packages::inventory::scan_local_packages(&packages_dir)
     {
@@ -91,40 +87,9 @@ pub fn init_workbenches_and_harness(
         }
     }
 
-    // Dynamic Tool Disclosure & Governed Tool Authorization (R4 / F4)
-    let default_tools = custos_engine::compile_governed_tools(
-        custos_contracts::WorkbenchLens::Assistant,
-        &pack_registry,
-    );
-
-    let mut exec_builder = DaemonGovernedToolExecutor::new(sandbox, kernel, store.outbox().clone())
-        .with_mcp_hub(mcp_hub.clone())
-        .with_pack_registry(pack_registry.clone());
-    if let Some(ref sink) = supervision {
-        exec_builder = exec_builder.with_supervision(sink.clone());
-    }
-    let tool_executor = Arc::new(exec_builder);
-    mcp_hub.set_gate_sync(tool_executor.clone());
-
-    let governed = Arc::new(
-        custos_engine::agent::runtime_port::GovernedAgentRuntime::new(
-            model,
-            "Custos Governed Agent Runtime",
-            default_tools,
-        )
-        .with_pack_registry(pack_registry.clone())
-        .with_memory_port(Arc::new(store.memory().clone()))
-        .with_tool_executor(tool_executor),
-    );
-    harness_reg.register(
-        governed,
-        "Governed Agent Runtime",
-        "Custos kernel-mediated autonomous agent runtime with ExecutionPermits.",
-        "internal",
-    );
-
-    // Gate 4 & Zero-Scatter Supervision: Wrap all registered CLI agents & internal runtimes
-    // with SupervisedAgentRunner to guarantee telemetry spans, logging, and watchdog coverage.
+    // GovernedAgentRuntime + DaemonGovernedToolExecutor are constructed once in `coordinators.rs`
+    // where WorkspaceCoordinator and GlobalEventBus are available (zero duplicate allocation).
+    // Wrap registered CLI agents with SupervisedAgentRunner for telemetry spans and watchdog coverage.
     if let Some(ref sink) = supervision {
         for (id, runtime) in harness_reg.runtimes() {
             let supervised = Arc::new(custos_engine::agent::SupervisedAgentRunner::new(
