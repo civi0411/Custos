@@ -1,11 +1,18 @@
 //! Sovereign Personas RPC handlers (`v1.personas.*`).
 
+pub(crate) mod blackboard;
 mod look_around;
+pub(crate) mod model_routing;
 mod observer;
+mod room_isolation;
 mod rooms;
+mod threads;
 mod tidy_up;
 mod triage;
+mod triage_resume;
 
+#[cfg(test)]
+mod collab_tests;
 #[cfg(test)]
 mod tests;
 
@@ -24,12 +31,12 @@ use custos_contracts::oi::{
 };
 use custos_contracts::{
     new_id, DecisionRecord, ExecutorDescriptor, ExecutorRegistryPort, MemoryPort, MemoryScope,
-    PersonaRegistryPort, PersonaTriagePort, RecallQuery, StartRunCommand,
+    PersonaRegistryPort, PersonaRoomPort, PersonaTriagePort, RecallQuery, SessionMode,
+    StartRunCommand,
 };
 use custos_engine::orchestration::oi::{
-    DecisionSnapshotExtractor, OiEngine, PersonaDispatcher, PersonaPlanRunner, PlanCompiler,
+    DecisionSnapshotExtractor, OiEngine, PersonaDispatcher, PlanCompiler,
 };
-use custos_contracts::{PersonaRoomPort, SessionMode};
 use custos_protocol::relay::PushCategory;
 
 pub(crate) struct HarnessExecutorRegistry<'a> {
@@ -96,11 +103,44 @@ impl LocalApiDispatcher {
                 let Some(id) = req.params.get("persona_id").and_then(|v| v.as_str()) else {
                     return ApiResponse::error(req.id, "Missing 'persona_id'");
                 };
+                if id == "boss"
+                    || personas
+                        .get_persona_sync(id)
+                        .ok()
+                        .flatten()
+                        .is_some_and(|p| p.role_tier == custos_contracts::oi::PersonaRoleTier::Boss)
+                {
+                    return ApiResponse::error(
+                        req.id,
+                        "Singleton Boss coordinator cannot be deleted",
+                    );
+                }
                 match personas.delete_persona_sync(id) {
                     Ok(deleted) => {
                         if deleted {
-                            let _ = personas.delete_room_sync(&format!("dm:{id}"));
+                            let mut orphan_sids = Vec::new();
+                            if let Ok(all_rooms) = personas.list_rooms_sync() {
+                                let dm_id = format!("dm:{id}");
+                                let thread_prefix = format!("thread:{id}:");
+                                for r in all_rooms {
+                                    if r.id == dm_id || r.id.starts_with(&thread_prefix) {
+                                        if let Some(sid) = r.active_session_id {
+                                            orphan_sids.push(sid);
+                                        }
+                                        let _ = personas.delete_room_sync(&r.id);
+                                    }
+                                }
+                            } else {
+                                let _ = personas.delete_room_sync(&format!("dm:{id}"));
+                            }
                             let _ = personas.remove_persona_from_all_rooms_sync(id);
+                            for sid in orphan_sids {
+                                let _ = self
+                                    .kernel
+                                    .session_manager
+                                    .delete_session(&SessionId(sid))
+                                    .await;
+                            }
                         }
                         ApiResponse::success(req.id, serde_json::json!({ "deleted": deleted }))
                     }
@@ -134,16 +174,19 @@ impl LocalApiDispatcher {
             }
             METHOD_PERSONAS_ITEMS_LIST
             | METHOD_PERSONAS_ITEMS_RESOLVE
+            | METHOD_PERSONAS_ITEMS_BATCH_RESOLVE
             | METHOD_PERSONAS_ITEMS_PENDING_PAYLOAD => {
                 self.handle_persona_triage(req, store).await
             }
+            METHOD_PERSONAS_THREADS_LIST => self.handle_persona_threads_list(req, store).await,
             METHOD_PERSONAS_ROOMS_CREATE
             | METHOD_PERSONAS_ROOMS_LIST
             | METHOD_PERSONAS_ROOMS_UPDATE
             | METHOD_PERSONAS_ROOMS_POST_MESSAGE
             | METHOD_PERSONAS_ROOMS_HISTORY
             | METHOD_PERSONAS_ROOMS_DELETE
-            | METHOD_PERSONAS_ROOMS_STOP => self.handle_persona_rooms(req, store).await,
+            | METHOD_PERSONAS_ROOMS_STOP
+            | METHOD_PERSONAS_ROOMS_CLEAR => self.handle_persona_rooms(req, store).await,
             unknown => ApiResponse::error(req.id, format!("Unknown persona method: {unknown}")),
         }
     }
@@ -157,10 +200,11 @@ impl LocalApiDispatcher {
             Ok(p) => p,
             Err(e) => return ApiResponse::error(req.id, format!("Invalid ask params: {e}")),
         };
-        let profile = match store.personas().get_persona(&params.persona_id).await {
+        let clean_persona_id = params.persona_id.trim().trim_start_matches('@');
+        let profile = match store.personas().get_persona(clean_persona_id).await {
             Ok(Some(p)) => p,
             Ok(None) => {
-                return ApiResponse::error(req.id, format!("Persona '{}' not found", params.persona_id))
+                return ApiResponse::error(req.id, format!("Persona '{clean_persona_id}' not found"))
             }
             Err(e) => return ApiResponse::error(req.id, e.to_string()),
         };
@@ -191,7 +235,15 @@ impl LocalApiDispatcher {
             .await
             .unwrap_or_default();
 
-        let dm_room_id = format!("dm:{}", profile.id);
+        let (dm_room_id, default_thread_title) = match threads::resolve_ask_thread_target(
+            &profile,
+            params.thread_id.as_deref(),
+            params.thread_title.as_deref(),
+            &params.prompt,
+        ) {
+            Ok(pair) => pair,
+            Err(msg) => return ApiResponse::error(req.id, msg),
+        };
         let dm_room = match store.personas().get_room(&dm_room_id).await {
             Ok(Some(r)) => Some(r),
             _ => {
@@ -203,9 +255,10 @@ impl LocalApiDispatcher {
                 let now_str = Utc::now().to_rfc3339();
                 let new_dm = custos_contracts::oi::PersonaRoom {
                     id: dm_room_id.clone(),
-                    title: format!("{} Home", profile.name),
+                    title: default_thread_title,
                     member_persona_ids: vec![profile.id.clone()],
                     default_workbench: Some(profile.default_workbench.clone()),
+                    workspace_id: params.workspace_id.clone(),
                     active_session_id: Some(home_sess.id.0.clone()),
                     allow_bot_handoff: false,
                     max_handoff_depth: 3,
@@ -219,16 +272,24 @@ impl LocalApiDispatcher {
             .as_ref()
             .and_then(|r| r.active_session_id.clone());
 
-        let recent_dm = store
+        let recent_dm: Vec<_> = store
             .personas()
-            .list_room_messages(&dm_room_id, 8)
+            .list_room_messages(&dm_room_id, 12)
             .await
-            .unwrap_or_default();
+            .unwrap_or_default()
+            .into_iter()
+            .filter(|m| !model_routing::is_error_room_message(m))
+            .collect();
         let prompt_with_history = if recent_dm.is_empty() {
             params.prompt.clone()
         } else {
             let hist_lines: Vec<String> = recent_dm
                 .iter()
+                .rev()
+                .take(8)
+                .collect::<Vec<_>>()
+                .into_iter()
+                .rev()
                 .map(|m| format!("{}: {}", m.sender, m.content))
                 .collect();
             format!(
@@ -239,21 +300,34 @@ impl LocalApiDispatcher {
         };
 
         let memory_lines: Vec<String> = recalled.iter().map(|m| m.content.clone()).collect();
-        let assembled = custos_engine::orchestration::oi::PersonaContextAssembler::assemble(
+        let spill_refs =
+            blackboard::load_blackboard_spill_refs(store, None, Some(&dm_room_id), 10);
+        let (static_sys, dynamic_prompt, _) = model_routing::assemble_split_persona_prompt(
             &profile,
             &memory_lines,
-            &[],
+            &spill_refs,
             &prompt_with_history,
             false,
         );
+        let actor_id = format!("persona:{}", profile.id);
+        let default_budget =
+            model_routing::default_persona_budget_tokens(Some(&profile), &actor_id);
 
-        let task = match self
+        let mut task = match self
             .kernel
             .task_service
-            .create_task(format!("[{}] {}", profile.name, params.prompt))
+            .execute_create(custos_engine::CreateTask {
+                title: format!("[{}] {}", profile.name, params.prompt),
+                metadata: Some(serde_json::json!({
+                    "kind": "conversation_chat_turn",
+                    "persona_id": profile.id,
+                    "room_id": dm_room_id,
+                })),
+                contract: None,
+            })
             .await
         {
-            Ok(t) => t,
+            Ok((t, _)) => t,
             Err(e) => return ApiResponse::error(req.id, e.to_string()),
         };
 
@@ -265,7 +339,7 @@ impl LocalApiDispatcher {
             None,
             Some(&exec_reg),
             None,
-            50_000,
+            default_budget,
             5.0,
         )
         .await
@@ -326,7 +400,7 @@ impl LocalApiDispatcher {
                 &custos_contracts::oi::PendingDispatchPayload {
                     item_id: item.id.clone(),
                     revision_id: revision.revision_id.clone(),
-                    prompt_snapshot: assembled.prompt.clone(),
+                    prompt_snapshot: dynamic_prompt.clone(),
                     persona_id: profile.id.clone(),
                     workspace_id: params.workspace_id.clone(),
                     created_at: item.created_at.clone(),
@@ -358,56 +432,81 @@ impl LocalApiDispatcher {
             );
         }
 
-        // Persist owner's 1-1 prompt in the bot's SQLite DM room timeline
+        let (resolved_ws_id, resolved_ws_root) = self
+            .resolve_optional_persona_workspace(&req.id, params.workspace_id.as_deref())
+            .await;
+        let (resolved_model, resolved_account, resolved_effort) = self
+            .resolve_persona_model_and_account(
+                Some(&profile),
+                params.model.as_deref(),
+                params.provider_account_id.as_deref(),
+                params.reasoning_effort.as_deref(),
+            );
+
+        let allocated_budget = revision
+            .nodes
+            .first()
+            .map(|n| n.allocated_budget_tokens)
+            .filter(|b| *b > 0)
+            .unwrap_or(default_budget);
+        let oi_explain = custos_engine::orchestration::oi::ExplainService::explain(&snapshot)
+            .ok()
+            .and_then(|e| serde_json::to_value(e).ok());
+        let nodes_json: Vec<serde_json::Value> = revision
+            .nodes
+            .iter()
+            .map(|n| {
+                serde_json::json!({
+                    "node_id": n.node_id,
+                    "step_name": n.step_name,
+                    "role": n.role,
+                    "allocated_budget_tokens": n.allocated_budget_tokens,
+                    "status": "active",
+                })
+            })
+            .collect();
+        let mut verified_facts = memory_lines;
+        verified_facts.extend(spill_refs);
+        let dual_ledger = serde_json::json!({
+            "objective": params.prompt,
+            "topology": proposal.chosen_topology,
+            "allocated_budget_tokens": allocated_budget,
+            "nodes": nodes_json,
+            "verified_facts": verified_facts,
+        });
+        if let Some(ref ex) = oi_explain {
+            task.metadata["oi_explain"] = ex.clone();
+        }
+        task.metadata["dual_ledger"] = dual_ledger.clone();
+        let _ = store.tasks().save_task(&task);
+
         let dm_seq = store
             .personas()
             .next_room_sequence_sync(&dm_room_id)
             .ok();
-        let owner_msg = custos_contracts::oi::PersonaRoomMessage {
-            id: new_id("pmsg"),
-            room_id: dm_room_id.clone(),
-            sender: caller.sender_id.clone(),
-            sender_kind: custos_contracts::oi::PersonaRoomSenderKind::Owner,
-            target_persona_id: Some(profile.id.clone()),
-            root_request_id: None,
-            content: params.prompt.clone(),
-            task_id: Some(task.id.clone()),
-            run_id: None,
-            metadata: None,
-            created_at: Utc::now().to_rfc3339(),
-        };
-        let _ = store.personas().append_room_message(&owner_msg).await;
-        let _ = self
-            .kernel
-            .event_bus
-            .send(DaemonBroadcastEvent::PersonaRoomMessageAdded {
-                room_id: dm_room_id.clone(),
-                message_id: owner_msg.id.clone(),
-                persona_id: profile.id.clone(),
-            });
-
         let mut run_id: Option<String> = None;
         let mut execution_mode = "single_run";
         if let Some(ref workflow) = self.kernel.workflow {
-            let mut cmd = StartRunCommand::new(task.id.clone(), format!("persona:{}", profile.id))
-                .with_prompt(assembled.prompt.clone())
+            let mut cmd = StartRunCommand::new(task.id.clone(), actor_id)
+                .with_prompt(dynamic_prompt)
                 .with_workflow_revision(revision.revision_id.clone())
                 .with_room_id(dm_room_id.clone())
                 .with_preferred_mode("model");
+            cmd.system_prompt = Some(static_sys);
+            cmd.allocated_budget_tokens = Some(allocated_budget);
             cmd.persona_id = Some(profile.id.clone());
             cmd.room_seq = dm_seq;
             if let Some(ref sid) = home_session_id {
                 cmd = cmd.with_session_id(sid.clone());
             }
-            let (default_model, default_account) = self.resolve_default_model_and_account();
-            if cmd.model.is_none() {
-                cmd.model = default_model;
-            }
-            if cmd.provider_account_id.is_none() {
-                cmd.provider_account_id = default_account;
-            }
-            if let Some(ws_id) = params.workspace_id {
+            cmd.model = resolved_model;
+            cmd.provider_account_id = resolved_account;
+            cmd.reasoning_effort = resolved_effort;
+            if let Some(ws_id) = resolved_ws_id {
                 cmd = cmd.with_workspace_id(ws_id);
+            }
+            if let Some(ws_root) = resolved_ws_root {
+                cmd = cmd.with_workspace_root(ws_root);
             }
             if revision.nodes.len() > 1 {
                 if let Err(conflict) =
@@ -423,68 +522,27 @@ impl LocalApiDispatcher {
                     );
                 }
                 execution_mode = "multi_node_dag";
-                let wf = workflow.clone();
-                let rev = revision.clone();
-                let store_c = store.clone();
-                let bus_c = self.kernel.event_bus.clone();
-                let pid_c = profile.id.clone();
-                let tid_c = task.id.clone();
-                tokio::spawn(async move {
-                    if let Err(err) = PersonaPlanRunner::execute_plan(wf, cmd, &rev, placements).await
-                    {
-                        tracing::warn!(revision_id = %rev.revision_id, error = %err, "PersonaPlanRunner DAG execution failed");
-                        let outbox_entries = custos_contracts::OutboxPort::list_by_status(
-                            store_c.outbox(),
-                            custos_contracts::OutboxStatus::Uncertain,
-                        )
-                        .await
-                        .unwrap_or_default()
-                        .into_iter()
-                        .filter(|e| e.task_id == tid_c)
-                        .collect::<Vec<_>>();
-                        let brief = custos_engine::orchestration::oi::Replanner::create_brief(
-                            &tid_c,
-                            &rev,
-                            custos_contracts::oi::ReplanTrigger::TestFailure,
-                            None,
-                            &err.to_string(),
-                            &outbox_entries,
-                        );
-                        let now = Utc::now().to_rfc3339();
-                        let item = PersonaItem {
-                            id: new_id("pitem"),
-                            persona_id: pid_c.clone(),
-                            bucket: PersonaItemBucket::NeedsYou,
-                            kind: PersonaItemKind::TaskResult,
-                            title: format!("DAG stalled / replan needed ({})", rev.revision_id),
-                            summary: match &brief {
-                                Ok(b) => b.reason.clone(),
-                                Err(_) => err.to_string(),
-                            },
-                            ask_questions: Vec::new(),
-                            source_ref: None,
-                            task_id: Some(tid_c.clone()),
-                            run_id: None,
-                            priority: 95,
-                            payload_json: serde_json::json!({
-                                "revision_id": rev.revision_id,
-                                "replan_brief": brief.ok(),
-                            }),
-                            created_at: now.clone(),
-                            updated_at: now,
-                            resolved_at: None,
-                        };
-                        let _ = store_c.personas().upsert_item(&item).await;
-                        let _ = bus_c.send(DaemonBroadcastEvent::PersonaItemUpdated {
-                            persona_id: pid_c,
-                            item_id: item.id,
-                            bucket: "needs_you".into(),
-                        });
-                    }
-                });
+                model_routing::spawn_multi_node_persona_dag(
+                    workflow.clone(),
+                    cmd,
+                    revision.clone(),
+                    placements,
+                    store.clone(),
+                    self.kernel.event_bus.clone(),
+                    profile.id.clone(),
+                    task.id.clone(),
+                );
             } else {
                 match workflow.start_run_background(cmd).await {
-                    Ok(handle) => run_id = Some(handle.run_id),
+                    Ok(handle) => {
+                        model_routing::persist_run_oi_and_dual_ledger(
+                            store,
+                            &handle.run_id,
+                            oi_explain.as_ref(),
+                            &dual_ledger,
+                        );
+                        run_id = Some(handle.run_id);
+                    }
                     Err(e) => {
                         return ApiResponse::error(
                             req.id,
@@ -495,7 +553,29 @@ impl LocalApiDispatcher {
             }
         }
 
-        let oi_explain = custos_engine::orchestration::oi::ExplainService::explain(&snapshot).ok();
+        // Persist owner's 1-1 prompt after run validation/launch succeeds so failed pre-checks never orphan duplicates.
+        let owner_msg = custos_contracts::oi::PersonaRoomMessage {
+            id: new_id("pmsg"),
+            room_id: dm_room_id.clone(),
+            sender: caller.sender_id.clone(),
+            sender_kind: custos_contracts::oi::PersonaRoomSenderKind::Owner,
+            target_persona_id: Some(profile.id.clone()),
+            root_request_id: None,
+            content: params.prompt.clone(),
+            task_id: Some(task.id.clone()),
+            run_id: run_id.clone(),
+            metadata: None,
+            created_at: Utc::now().to_rfc3339(),
+        };
+        let _ = store.personas().append_room_message(&owner_msg).await;
+        let _ = self
+            .kernel
+            .event_bus
+            .send(DaemonBroadcastEvent::PersonaRoomMessageAdded {
+                room_id: dm_room_id.clone(),
+                message_id: owner_msg.id.clone(),
+                persona_id: profile.id.clone(),
+            });
 
         ApiResponse::success(
             req.id,
@@ -506,10 +586,12 @@ impl LocalApiDispatcher {
                 "run_id": run_id,
                 "session_id": home_session_id,
                 "dm_room_id": dm_room_id,
+                "thread_id": dm_room_id,
                 "topology": proposal.chosen_topology,
                 "revision_id": revision.revision_id,
                 "recalled_memory_count": recalled.len(),
                 "oi_explain": oi_explain,
+                "dual_ledger": dual_ledger,
             }),
         )
     }

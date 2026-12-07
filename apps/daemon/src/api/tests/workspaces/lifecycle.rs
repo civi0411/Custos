@@ -42,7 +42,8 @@ async fn test_workspace_api_dispatch_lifecycle() {
             },
             "path": path_str,
             "metadata": {
-                "domain": "assistant"
+                "domain": "assistant",
+                "ephemeral": true
             }
         }),
     };

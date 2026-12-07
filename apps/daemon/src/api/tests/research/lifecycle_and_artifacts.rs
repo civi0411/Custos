@@ -59,7 +59,31 @@ async fn test_research_api_dispatch_lifecycle() {
     );
     assert!(research_dir.exists());
 
-    // 1. Save & List Source
+    // 1. Save & List Source (local_path must reside inside a registered workspace)
+    let outside_src_resp = dispatcher
+        .handle_request(ApiRequest {
+            id: "req_s0_escape".into(),
+            method: METHOD_RESEARCH_SOURCES_SAVE.into(),
+            params: serde_json::json!({
+                "id": "src_escape",
+                "source_type": "paper",
+                "title": "Out of Workspace",
+                "authors": ["Mallory"],
+                "content_hash": "hash_escape",
+                "local_path": "/papers/qem.pdf",
+                "verified": false,
+                "created_at": 1700000000
+            }),
+        })
+        .await;
+    assert!(
+        !outside_src_resp.is_success(),
+        "Expected out-of-workspace local_path to be rejected"
+    );
+
+    let paper_file = research_dir.join("qem.pdf");
+    std::fs::write(&paper_file, b"%PDF-1.7 QEM fixture").unwrap();
+
     let save_src_req = ApiRequest {
         id: "req_s1".into(),
         method: METHOD_RESEARCH_SOURCES_SAVE.into(),
@@ -71,7 +95,7 @@ async fn test_research_api_dispatch_lifecycle() {
             "authors": ["Kim et al."],
             "year": 2023,
             "content_hash": "hash_qem",
-            "local_path": "/papers/qem.pdf",
+            "local_path": paper_file,
             "verified": true,
             "abstract_text": "Evidence for the utility of quantum computing before fault tolerance.",
             "created_at": 1700000000

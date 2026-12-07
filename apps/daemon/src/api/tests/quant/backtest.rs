@@ -46,7 +46,11 @@ async fn test_quant_backtest_submit_and_tearsheet_get() {
     let fetched = get_resp.result.unwrap();
     assert_eq!(fetched["strategy_id"], "strat_momentum_1");
     assert_eq!(fetched["annualized_sharpe"], 1.85);
-    assert_eq!(fetched["deflated_sharpe"], sheet["deflated_sharpe"]);
+    assert!(
+        (fetched["deflated_sharpe"].as_f64().unwrap() - sheet["deflated_sharpe"].as_f64().unwrap())
+            .abs()
+            < 1e-12
+    );
 }
 
 #[tokio::test]
