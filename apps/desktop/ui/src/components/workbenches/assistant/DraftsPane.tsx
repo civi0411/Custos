@@ -15,6 +15,7 @@ import type { AssistantDraft } from '@/types/domain';
 import type { OrcaTabId } from '@/components/workbenches/OrcaTabbedContainer';
 import { contextMenuService } from '@/components/common/context-menu/ContextMenuService';
 import { PaneHeader } from '@/components/common/PaneHeader';
+import { HumanAgentGuide, useAgentSurfaceSync } from '@/components/common/HumanAgentGuide';
 
 // Unsaved buffers survive tab/lens navigation for the lifetime of the desktop session.
 const draftEdits = new Map<string, { title: string; content: string; kind?: string; recipient?: string }>();
@@ -24,6 +25,7 @@ export interface DraftsPaneProps {
   sessionId?: string;
   initialDraftId?: string;
   onShowToast?: (msg: string) => void;
+  onAskAgent?: (draft: string) => void;
   onOpenTab?: (id: OrcaTabId) => void;
 }
 
@@ -32,6 +34,7 @@ export const DraftsPane: React.FC<DraftsPaneProps> = ({
   sessionId,
   initialDraftId,
   onShowToast,
+  onAskAgent,
   onOpenTab,
 }) => {
   const { isInspectorOpen } = useAppContext();
@@ -95,6 +98,7 @@ export const DraftsPane: React.FC<DraftsPaneProps> = ({
       .catch((error: unknown) => setMcpToolsError(error instanceof Error ? error.message : String(error)));
     return () => { loadEpoch.current++; };
   }, [loadDrafts]);
+  useAgentSurfaceSync(() => { void loadDrafts(); });
 
   const activeDraft = selectedDraftId ? drafts.find((d) => d.id === selectedDraftId) : drafts[0];
   const requestedDraftMissing = Boolean(initialDraftId && selectedDraftId === initialDraftId && !loading && !loadError && !drafts.some((draft) => draft.id === initialDraftId));
@@ -478,9 +482,22 @@ export const DraftsPane: React.FC<DraftsPaneProps> = ({
               )}
             </>
           ) : (
-            <div className="flex h-full items-center justify-center text-xs text-[var(--color-fg-subtle)]">
-              Select or create a draft to start reviewing.
-            </div>
+            <HumanAgentGuide
+              stage="Copilot · Step 1 · Compose & Review"
+              title="Communication & Payload Drafts"
+              summary="Safe staging studio for emails, briefs, and external MCP payloads before anything leaves your machine."
+              humanRole="Create or edit a draft, lock its payload after review, or click 'Outbox' in the header to stage it for governed delivery."
+              agentRole="When you ask Copilot in Chat to draft an email or message, it saves the draft here live — never sending externally without you."
+              askAgentLabel="Ask Agent to Write a Draft"
+              askAgentPrompt="Draft a concise status update summarizing our current priorities and save it to Drafts for my review."
+              onAskAgent={onAskAgent}
+              primaryAction={
+                <button type="button" onClick={handleCreateDraft} disabled={saving || loading} className="canvas-open-button">
+                  <Plus size={12} />
+                  <span>New Draft</span>
+                </button>
+              }
+            />
           )}
         </div>
       </div>

@@ -7,12 +7,14 @@ import {
 import { daemonClient } from '@/api/daemon_client';
 import type { HarnessDescriptor } from '@/types/domain';
 import type { OrcaTabId, ResourceDefinition } from '@/components/workbenches/OrcaTabbedContainer';
+import { workbenchRegistry } from '@/architecture/workbenchRegistry';
 import { getAgentBrandIcon } from '@/components/common/AgentIcons';
 
 export interface TabQuickLaunchMenuProps {
   isOpen: boolean;
   onClose: () => void;
   pickerResources: ResourceDefinition[];
+  openTabTypes?: ReadonlySet<string>;
   onOpenResource: (resourceId: OrcaTabId) => void;
   onLaunchAgent: (harness: HarnessDescriptor) => void;
   activeWorkspaceTitle?: string;
@@ -20,10 +22,13 @@ export interface TabQuickLaunchMenuProps {
   anchor?: { top: number; left: number } | null;
 }
 
+const MULTI_INSTANCE_TAB_IDS = new Set<string>(['terminal', 'browser', 'emulator', 'agents']);
+
 export const TabQuickLaunchMenu: React.FC<TabQuickLaunchMenuProps> = ({
   isOpen,
   onClose,
   pickerResources,
+  openTabTypes,
   onOpenResource,
   onLaunchAgent,
   activeWorkspaceTitle,
@@ -107,7 +112,7 @@ export const TabQuickLaunchMenu: React.FC<TabQuickLaunchMenuProps> = ({
     [filteredHarnesses]
   );
 
-  // Section partitioning per workbench mode
+  // Single source of truth: section partitioning directly from workbenchRegistry
   const { section1Title, section2Title, section3Title, section1Resources, section2Resources, section3Resources } = useMemo(() => {
     const query = searchQuery.trim().toLowerCase();
     const matchesSearch = (r?: ResourceDefinition): r is ResourceDefinition =>
@@ -119,114 +124,69 @@ export const TabQuickLaunchMenu: React.FC<TabQuickLaunchMenuProps> = ({
             r.description.toLowerCase().includes(query))
       );
 
-    if (mode === 'research') {
-      const sec1Ids: OrcaTabId[] = ['conversation', 'literature', 'lab', 'findings', 'artifacts'];
-      const sec2Ids: OrcaTabId[] = ['knowledge', 'synthesis'];
+    const descriptor = workbenchRegistry.resolve(mode);
+    const pick = (ids: readonly OrcaTabId[]) =>
+      ids.map((id) => pickerResources.find((r) => r.id === id)).filter(matchesSearch);
 
-      const sec1 = sec1Ids
-        .map((id) => pickerResources.find((r) => r.id === id))
-        .filter(matchesSearch);
-
-      const sec2 = sec2Ids
-        .map((id) => pickerResources.find((r) => r.id === id))
-        .filter(matchesSearch);
-      const included = new Set([...sec1Ids, ...sec2Ids, 'bots']);
-      const sec3 = pickerResources.filter((resource) => !included.has(resource.id)).filter(matchesSearch);
-
+    if (descriptor.id === 'engineering') {
       return {
-        section1Title: 'Research Surfaces',
-        section2Title: 'Analysis & Synthesis',
-        section3Title: 'More surfaces',
-        section1Resources: sec1,
-        section2Resources: sec2,
-        section3Resources: sec3,
+        section1Title: 'Coding Agents',
+        section2Title: 'Worktree Tabs',
+        section3Title: 'Workspace Tools',
+        section1Resources: [] as ResourceDefinition[], // Harnesses render in Section 1
+        section2Resources: pick(descriptor.primaryTabTypes),
+        section3Resources: pick(descriptor.toolTabTypes),
       };
     }
 
-    if (mode === 'copilot') {
-      const sec1Ids: OrcaTabId[] = ['conversation', 'tasks', 'drafts', 'outbox'];
-      const sec2Ids: OrcaTabId[] = ['automations', 'connections', 'notes'];
-
-      const sec1 = sec1Ids
-        .map((id) => pickerResources.find((r) => r.id === id))
-        .filter(matchesSearch);
-
-      const sec2 = sec2Ids
-        .map((id) => pickerResources.find((r) => r.id === id))
-        .filter(matchesSearch);
-      const included = new Set([...sec1Ids, ...sec2Ids, 'bots']);
-      const sec3 = pickerResources.filter((resource) => !included.has(resource.id)).filter(matchesSearch);
-
-      return {
-        section1Title: 'Executive Workflows',
-        section2Title: 'Workspace Operations',
-        section3Title: 'More surfaces',
-        section1Resources: sec1,
-        section2Resources: sec2,
-        section3Resources: sec3,
-      };
-    }
-
-    if (mode === 'quant') {
-      const sec1Ids: OrcaTabId[] = ['conversation', 'alpha', 'tearsheet'];
-      const sec2Ids: OrcaTabId[] = ['risk_audit', 'execution'];
-
-      const sec1 = sec1Ids
-        .map((id) => pickerResources.find((r) => r.id === id))
-        .filter(matchesSearch);
-
-      const sec2 = sec2Ids
-        .map((id) => pickerResources.find((r) => r.id === id))
-        .filter(matchesSearch);
-      const included = new Set([...sec1Ids, ...sec2Ids, 'bots']);
-      const sec3 = pickerResources.filter((resource) => !included.has(resource.id)).filter(matchesSearch);
-
-      return {
-        section1Title: 'Alpha & Simulation',
-        section2Title: 'Risk & Execution',
-        section3Title: 'More surfaces',
-        section1Resources: sec1,
-        section2Resources: sec2,
-        section3Resources: sec3,
-      };
-    }
-
-    // Default: Engineering
-    const engIds: OrcaTabId[] = ['conversation', 'terminal', 'files', 'activity', 'agents', 'browser', 'emulator', 'worktrees'];
-    const engResources = engIds
-      .map((id) => pickerResources.find((r) => r.id === id))
-      .filter(matchesSearch);
-    const included = new Set([...engIds, 'bots']);
-    const remainingResources = pickerResources.filter((resource) => !included.has(resource.id)).filter(matchesSearch);
+    const titles =
+      descriptor.id === 'research'
+        ? { s1: 'Research Surfaces', s2: 'Study Tools' }
+        : descriptor.id === 'quant'
+          ? { s1: 'Quant Pipeline', s2: 'Desk Tools' }
+          : { s1: 'Copilot Surfaces', s2: 'Operations' };
 
     return {
-      section1Title: 'Coding Agents',
-      section2Title: 'Engineering Surfaces',
-      section3Title: 'More surfaces',
-      section1Resources: [], // Harnesses are rendered in Section 1
-      section2Resources: engResources,
-      section3Resources: remainingResources,
+      section1Title: titles.s1,
+      section2Title: titles.s2,
+      section3Title: '',
+      section1Resources: pick(descriptor.primaryTabTypes),
+      section2Resources: pick(descriptor.toolTabTypes),
+      section3Resources: [] as ResourceDefinition[],
     };
   }, [pickerResources, searchQuery, mode]);
 
-  const menuTitle = useMemo(() => {
-    if (mode === 'quant') return 'Quant Surfaces';
-    if (mode === 'research') return 'Research Surfaces';
-    if (mode === 'copilot') return 'Copilot Surfaces';
-    return 'Engineering Surfaces';
-  }, [mode]);
+  const menuTitle = useMemo(() => `${workbenchRegistry.resolve(mode).label} Tabs`, [mode]);
 
   const searchPlaceholder = useMemo(() => {
     if (mode === 'quant') return 'Search alpha, tearsheet, risk audit, execution…';
-    if (mode === 'research') return 'Search lab, sources, findings, methods…';
-    if (mode === 'copilot') return 'Search tasks, drafts, automations, outbox…';
-    return 'Search agents, files, terminal, browser, emulator…';
+    if (mode === 'research') return 'Search lab, sources, findings, synthesis…';
+    if (mode === 'copilot') return 'Search tasks, notes, drafts, automations…';
+    return 'Search agents, terminal, code editor, browser…';
   }, [mode]);
 
-  const footerText = 'Quick launch';
+  const footerText = 'Enter to open · Esc to close';
+
+  const handleSearchKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (e.key !== 'Enter') return;
+    e.preventDefault();
+    if (isEngineering && installedHarnesses.length > 0 && searchQuery.trim()) {
+      onLaunchAgent(installedHarnesses[0]);
+      return;
+    }
+    const first =
+      section1Resources[0] || section2Resources[0] || section3Resources[0];
+    if (first) {
+      onOpenResource(first.id);
+    } else if (isEngineering && installedHarnesses[0]) {
+      onLaunchAgent(installedHarnesses[0]);
+    }
+  };
 
   const renderResourceButton = (resource: ResourceDefinition) => {
     const Icon = resource.icon;
+    const alreadyOpen =
+      !MULTI_INSTANCE_TAB_IDS.has(resource.id) && Boolean(openTabTypes?.has(resource.id));
     return (
       <button
         key={resource.id}
@@ -239,16 +199,27 @@ export const TabQuickLaunchMenu: React.FC<TabQuickLaunchMenuProps> = ({
           <div className="p-1 rounded-md bg-surface-2/80 group-hover:bg-surface-1 transition shrink-0">
             <Icon className="w-3.5 h-3.5 text-fg-muted group-hover:text-fg-editor" />
           </div>
-          <span className="text-xs font-medium text-fg-editor truncate flex-1">
-            {resource.title}
-          </span>
-          {resource.status !== 'available' && (
+          <div className="min-w-0 flex-1">
+            <div className="text-xs font-medium text-fg-editor truncate">
+              {resource.title}
+            </div>
+            <div className="text-[10px] text-fg-subtle truncate">
+              {resource.description}
+            </div>
+          </div>
+          {resource.status !== 'available' ? (
             <span className="text-[9px] px-1 rounded bg-task-blocked/10 text-task-blocked shrink-0">
               {resource.status === 'degraded' ? 'Limited' : 'Unavailable'}
             </span>
-          )}
+          ) : alreadyOpen ? (
+            <span className="text-[9px] font-mono px-1.5 py-0.5 rounded bg-surface-2 text-fg-muted border border-border-subtle shrink-0">
+              Open
+            </span>
+          ) : null}
         </div>
-        <Plus className="w-3 h-3 text-fg-muted opacity-0 group-hover:opacity-100 transition shrink-0" />
+        {!alreadyOpen && (
+          <Plus className="w-3 h-3 text-fg-muted opacity-0 group-hover:opacity-100 transition shrink-0" />
+        )}
       </button>
     );
   };
@@ -291,6 +262,7 @@ export const TabQuickLaunchMenu: React.FC<TabQuickLaunchMenuProps> = ({
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
+              onKeyDown={handleSearchKeyDown}
               placeholder={searchPlaceholder}
               className="w-full h-7 pl-8 pr-3 text-xs rounded-lg border border-border-default/70 bg-surface-1 text-fg-editor placeholder:text-fg-muted/50 focus:outline-hidden focus:border-focus"
             />
@@ -304,9 +276,11 @@ export const TabQuickLaunchMenu: React.FC<TabQuickLaunchMenuProps> = ({
             <div>
               <div className="flex items-center justify-between px-2 py-0.5 text-[10px] font-semibold text-fg-muted">
                 <span>{section1Title}</span>
-                <span className="text-[10px] text-fg-editor font-mono">
-                  {installedHarnesses.length} available
-                </span>
+                {installedHarnesses.length > 0 && (
+                  <span className="text-[10px] text-fg-editor font-mono">
+                    {installedHarnesses.length} available
+                  </span>
+                )}
               </div>
 
               <div className="space-y-0.5 mt-1">

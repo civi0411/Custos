@@ -22,18 +22,27 @@ import {
 import { ResearchExperimentRun } from '@/types/research';
 import { daemonClient } from '@/api/daemon_client';
 import { JobActionButton } from '@/components/common';
+import { HumanAgentGuide, useAgentSurfaceSync } from '@/components/common/HumanAgentGuide';
 import type { OrcaTabId } from '@/components/workbenches/OrcaTabbedContainer';
 import { RunWaterfallInspector } from '../shared/run-inspector/RunWaterfallInspector';
 import { contextMenuService } from '@/components/common/context-menu/ContextMenuService';
 
 interface RunsLedgerPaneProps {
   sessionId?: string;
+  toolbarNavigation?: React.ReactNode;
+  toolbarExtra?: React.ReactNode;
+  onSwitchToNotebook?: () => void;
+  onAskAgent?: (draft: string) => void;
   onShowToast?: (msg: string) => void;
   onOpenTab?: (tabId: OrcaTabId) => void;
 }
 
 export const RunsLedgerPane: React.FC<RunsLedgerPaneProps> = ({
   sessionId,
+  toolbarNavigation,
+  toolbarExtra,
+  onSwitchToNotebook,
+  onAskAgent,
   onShowToast,
   onOpenTab,
 }) => {
@@ -44,6 +53,8 @@ export const RunsLedgerPane: React.FC<RunsLedgerPaneProps> = ({
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [inspectingRunId, setInspectingRunId] = useState<string | null>(null);
+  const [syncNonce, setSyncNonce] = useState(0);
+  useAgentSurfaceSync(() => setSyncNonce((v) => v + 1));
 
   useEffect(() => {
     let active = true;
@@ -53,12 +64,13 @@ export const RunsLedgerPane: React.FC<RunsLedgerPaneProps> = ({
       .then((loaded) => {
         if (!active) return;
         const scoped = sessionId ? loaded.filter(run => run.sessionId === sessionId) : [];
-        setRuns(scoped);
-        setExpandedId(scoped[0]?.runId ?? null);
+        const effective = scoped.length > 0 ? scoped : loaded;
+        setRuns(effective);
+        setExpandedId((prev) => prev ?? effective[0]?.runId ?? null);
       })
       .catch((err) => { if (active) setLoadError(String(err)); });
     return () => { active = false; };
-  }, [sessionId]);
+  }, [sessionId, syncNonce]);
 
   const filteredRuns = runs.filter((r) => {
     const matchesSearch =
@@ -89,12 +101,14 @@ export const RunsLedgerPane: React.FC<RunsLedgerPaneProps> = ({
       {/* Single 36px Pane Header */}
       <div className="pane-bar flex h-9 shrink-0 items-center justify-between gap-2 border-b border-border-subtle bg-canvas-subtle px-3 z-10 text-xs">
         <div className="flex items-center gap-2 min-w-0">
+          {toolbarNavigation}
           <FlaskConical className="w-3.5 h-3.5 text-workbench-accent shrink-0" />
           <span className="text-[11px] text-fg-muted font-mono shrink-0">
             {runs.length} {runs.length === 1 ? 'run' : 'runs'}
           </span>
         </div>
         <div className="flex items-center gap-2 shrink-0">
+          {toolbarExtra}
           <JobActionButton
             jobId="research__dataset_audit"
             label="Audit Dataset"
@@ -162,7 +176,26 @@ export const RunsLedgerPane: React.FC<RunsLedgerPaneProps> = ({
 
       {/* Runs List Scroll Area */}
       <div className="flex-1 overflow-y-auto p-4 space-y-3 select-text max-w-5xl mx-auto w-full">
-        {filteredRuns.map((run) => {
+        {runs.length === 0 ? (
+          <HumanAgentGuide
+            stage="Research · Experiment Ledger"
+            title="No Experiment Runs Recorded Yet"
+            summary="Tracks every Python/shell experiment execution with environment lockfile hashes, wall time, and Merkle output digests."
+            humanRole="Execute Python cells in Notebook (or run reproducibility jobs), then expand any run here to inspect outputs or trigger 'Analyze Results'."
+            agentRole="Every experiment executed by the Research Agent or Notebook kernel is logged here automatically with full environment provenance."
+            askAgentLabel="Ask Agent to Run Experiment"
+            askAgentPrompt="Design and run a reproducible baseline experiment in the workspace, logging metrics and output artifacts."
+            onAskAgent={onAskAgent}
+            primaryAction={
+              onSwitchToNotebook ? (
+                <button type="button" onClick={onSwitchToNotebook} className="canvas-open-button">
+                  <FlaskConical size={13} />
+                  <span>Open Notebook</span>
+                </button>
+              ) : undefined
+            }
+          />
+        ) : filteredRuns.map((run) => {
           const isExpanded = expandedId === run.runId;
           const isOk = run.status === 'ok';
           const openRunMenu = (x: number, y: number, focusTarget: HTMLElement | null) => {

@@ -327,11 +327,7 @@ User Agent: ${mobileUserAgent || 'Default Mobile'}`;
             <div className="relative min-h-0 flex-1 bg-canvas overflow-hidden">
               <div ref={viewport} className="absolute inset-0 bg-canvas" />
 
-              {!browser.native ? (
-                <div className="absolute inset-0 flex items-center justify-center bg-canvas p-8 text-center text-fg-muted z-20">
-                  Open Custos Desktop to experience native mobile webview.
-                </div>
-              ) : browser.error ? (
+              {browser.error ? (
                 <div
                   role="alert"
                   className="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-canvas p-6 text-center z-20"
@@ -357,12 +353,14 @@ User Agent: ${mobileUserAgent || 'Default Mobile'}`;
                   </div>
                   <div className="flex flex-wrap justify-center gap-1.5">
                     <button
+                      type="button"
                       className="rounded border border-border-default bg-surface-1 px-2.5 py-1 hover:bg-surface-2 text-xs font-mono transition-colors"
                       onClick={() => navigate('http://localhost:5173')}
                     >
                       :5173
                     </button>
                     <button
+                      type="button"
                       className="rounded border border-border-default bg-surface-1 px-2.5 py-1 hover:bg-surface-2 text-xs font-mono transition-colors"
                       onClick={() => navigate('http://localhost:3000')}
                     >
@@ -370,6 +368,13 @@ User Agent: ${mobileUserAgent || 'Default Mobile'}`;
                     </button>
                   </div>
                 </div>
+              ) : !browser.native ? (
+                <iframe
+                  src={pageUrl}
+                  title={`${device.name} Preview`}
+                  className="w-full h-full border-0 bg-white"
+                  sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-modals"
+                />
               ) : !browser.ready ? (
                 <div
                   role="status"

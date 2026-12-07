@@ -10,6 +10,7 @@ export interface FilesChangesPaneProps {
   initialViewMode?: 'content' | 'diff';
   activeWorkspaceId?: string;
   onSelectWorkspace?: (id: string) => void;
+  onFileSelected?: (path: string, isDiff?: boolean) => void;
   onShowToast?: (msg: string) => void;
   onOpenTab?: (
     id: OrcaTabId,

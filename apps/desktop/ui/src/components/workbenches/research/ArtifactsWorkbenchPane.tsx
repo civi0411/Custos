@@ -20,6 +20,7 @@ import type {
 import type { ArtifactInspectorData, ArtifactVersion } from '@/types/research';
 import { ArtifactInspector } from './ArtifactInspector';
 import { contextMenuService } from '@/components/common/context-menu/ContextMenuService';
+import { HumanAgentGuide, useAgentSurfaceSync } from '@/components/common/HumanAgentGuide';
 
 interface ArtifactsWorkbenchPaneProps {
   onShowToast?: (msg: string) => void;
@@ -70,6 +71,7 @@ export const ArtifactsWorkbenchPane: React.FC<ArtifactsWorkbenchPaneProps> = ({
 
   const requestEpoch = useRef(0);
   useEffect(() => { void fetchArtifacts(); }, []);
+  useAgentSurfaceSync(() => { void fetchArtifacts(); });
   useEffect(() => {
     const epoch = ++requestEpoch.current;
     setArtifactDetail(null);
@@ -212,31 +214,35 @@ export const ArtifactsWorkbenchPane: React.FC<ArtifactsWorkbenchPaneProps> = ({
       </div>
 
       {/* Main Workspace Layout */}
-      {isInitialLoading || isEmpty || (listError && artifacts.length === 0) ? (
+      {isInitialLoading || (listError && artifacts.length === 0) ? (
         <div className="flex min-h-0 flex-1 items-center justify-center p-6">
           <div className="max-w-sm space-y-3 text-center">
             <FileCode className="mx-auto h-8 w-8 text-[var(--color-fg-subtle)]" aria-hidden="true" />
             <h2 className="text-sm font-semibold text-[var(--color-editor-fg)]">
-              {isInitialLoading ? 'Loading artifacts…' : listError ? 'Artifacts could not be loaded' : 'No tracked artifacts yet'}
+              {isInitialLoading ? 'Loading artifacts…' : 'Artifacts could not be loaded'}
             </h2>
             <p className="text-xs leading-relaxed text-[var(--color-fg-muted)]" role={listError ? 'alert' : undefined}>
-              {isInitialLoading
-                ? 'Reading artifacts for this session.'
-                : listError
-                  ? listError
-                  : 'Artifacts produced by agents and tools will appear here.'}
+              {isInitialLoading ? 'Reading artifacts for this session.' : listError}
             </p>
-            {!isInitialLoading && <button
-              type="button"
-              onClick={fetchArtifacts}
-              disabled={isLoading}
-              className="canvas-open-button mx-auto"
-            >
-              <RefreshCw className={`h-3.5 w-3.5 ${isLoading ? 'animate-spin' : ''}`} aria-hidden="true" />
-              Retry
-            </button>}
+            {!isInitialLoading && (
+              <button type="button" onClick={fetchArtifacts} disabled={isLoading} className="canvas-open-button mx-auto">
+                <RefreshCw className={`h-3.5 w-3.5 ${isLoading ? 'animate-spin' : ''}`} aria-hidden="true" />
+                Retry
+              </button>
+            )}
           </div>
         </div>
+      ) : isEmpty ? (
+        <HumanAgentGuide
+          stage="Research · Versioned Outputs & Lineage"
+          title="Tracked Artifacts & Provenance Graph"
+          summary="Every versioned report, script, table, or model summary saved by Research tools is tracked here with a directed provenance DAG."
+          humanRole="Inspect artifact versions, switch to 'Lineage' to trace upstream sources/runs, or attach inline review annotations for the Agent."
+          agentRole="When the Research Agent generates reports, datasets, or analysis files, new versions appear here automatically."
+          askAgentLabel="Ask Agent to Generate Report"
+          askAgentPrompt="Compile a structured research summary artifact from our current sources, claims, and runs."
+          onAskAgent={onAskAgent}
+        />
       ) : (
       <div className="wb-split flex flex-1 overflow-hidden">
         {/* Left Sidebar: Artifacts Ledger */}

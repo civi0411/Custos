@@ -1,15 +1,21 @@
-import { useState, useEffect, useCallback } from 'react';
-import { Activity, Play, Sparkles, Filter, CheckCircle2, AlertTriangle } from 'lucide-react';
+import { useState, useEffect, useCallback, useRef } from 'react';
+import { Activity, Play, Sparkles, Filter, CheckCircle2, AlertTriangle, Download, Upload } from 'lucide-react';
 import { WorkbenchPane, WorkbenchEmptyState, WorkbenchError } from '@/components/common/WorkbenchPane';
+import { HumanAgentGuide, useAgentSurfaceSync } from '@/components/common/HumanAgentGuide';
 import { daemonClient } from '@/api/daemon_client';
 import { quantSelectionStore, useQuantSelection } from './quantSelectionStore';
 import { VERIFIED_HISTORICAL_BENCHMARK_BARS } from './quantBenchmarkData';
+import { parseMarketBarsFile } from './marketCsvParser';
 import type { OrcaTabId } from '../workbenchResources';
+
+const QUICK_SYMBOLS = ['SPY', 'BTCUSDT', 'NVDA', 'AAPL'] as const;
 
 interface AlphaStudioPaneProps {
   taskId?: string;
   scopeKey?: string;
+  onEnsureTask?: (label: string) => Promise<string | undefined>;
   onShowToast?: (message: string) => void;
+  onAskAgent?: (draft: string) => void;
   onOpenTab?: (id: OrcaTabId, customUrl?: string, customTitle?: string) => void;
 }
 
@@ -27,16 +33,19 @@ interface AlphaCandidate {
   status: 'discovered' | 'verified' | 'rejected';
 }
 
-export function AlphaStudioPane({ taskId, scopeKey, onShowToast, onOpenTab }: AlphaStudioPaneProps) {
+export function AlphaStudioPane({ taskId, scopeKey, onEnsureTask, onShowToast, onAskAgent, onOpenTab }: AlphaStudioPaneProps) {
   const selection = useQuantSelection(scopeKey);
   const [symbol, setSymbol] = useState<string>(selection.symbol || 'SPY');
   const [timeframe, setTimeframe] = useState<string>(selection.timeframe || '1d');
   const [customFormula, setCustomFormula] = useState<string>('');
   const [candidates, setCandidates] = useState<AlphaCandidate[]>([]);
   const [loading, setLoading] = useState<boolean>(true);
+  const [fetchingBars, setFetchingBars] = useState<boolean>(false);
+  const [importingCsv, setImportingCsv] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
   const [runningBacktest, setRunningBacktest] = useState<boolean>(false);
   const [selectedId, setSelectedId] = useState<string>('');
+  const fileInputRef = useRef<HTMLInputElement>(null);
   const activeCandidate = candidates.find((c) => c.id === selectedId) || candidates[0];
 
   const handleDiscover = useCallback(async (targetSym = symbol, targetTf = timeframe) => {
@@ -81,6 +90,60 @@ export function AlphaStudioPane({ taskId, scopeKey, onShowToast, onOpenTab }: Al
     }
   }, [symbol, timeframe, customFormula, scopeKey, onShowToast]);
 
+  const handleFetchPublicBars = async (overrideSym?: string) => {
+    const cleanSym = (overrideSym ?? symbol).trim().toUpperCase();
+    if (!cleanSym || fetchingBars) return;
+    setSymbol(cleanSym);
+    setFetchingBars(true);
+    setError(null);
+    try {
+      const res = await daemonClient.quant.fetchPublicMarketBars({
+        symbol: cleanSym,
+        timeframe,
+        limit: 252,
+      });
+      const resolvedSym = (res.symbol || cleanSym).toUpperCase();
+      const resolvedTf = res.timeframe || timeframe;
+      setSymbol(resolvedSym);
+      await handleDiscover(resolvedSym, resolvedTf);
+      onShowToast?.(`Loaded ${res.stored_bars} ${res.symbol} (${res.timeframe}) bars from ${res.source}`);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      setError(msg);
+      onShowToast?.(`Live fetch failed: ${msg}`);
+    } finally {
+      setFetchingBars(false);
+    }
+  };
+
+  const handleImportCsvOrJson = async (event: React.ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+    event.target.value = '';
+    if (!file || importingCsv) return;
+    setImportingCsv(true);
+    setError(null);
+    try {
+      const rawText = await file.text();
+      const bars = parseMarketBarsFile(rawText, file.name);
+      const inferredFromFile = file.name.replace(/\.[^.]+$/, '').split(/[_\-\s.]/)[0]?.toUpperCase();
+      const targetSym = (symbol.trim() || inferredFromFile || 'CUSTOM').toUpperCase();
+      setSymbol(targetSym);
+      const res = await daemonClient.ingestQuantMarketBars({
+        symbol: targetSym,
+        timeframe,
+        bars,
+      });
+      await handleDiscover(targetSym, timeframe);
+      onShowToast?.(`Imported ${res.stored_bars ?? bars.length} ${targetSym} (${timeframe}) bars from ${file.name}`);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      setError(msg);
+      onShowToast?.(`CSV/JSON import failed: ${msg}`);
+    } finally {
+      setImportingCsv(false);
+    }
+  };
+
   const handleIngestAndDiscover = async () => {
     setLoading(true);
     try {
@@ -103,18 +166,23 @@ export function AlphaStudioPane({ taskId, scopeKey, onShowToast, onOpenTab }: Al
     void handleDiscover(selection.symbol || 'SPY', selection.timeframe || '1d');
   }, []);
 
+  useAgentSurfaceSync(() => {
+    void handleDiscover(symbol, timeframe);
+  });
+
   const handleRunBacktest = async () => {
     if (!activeCandidate) return;
-    if (!taskId) {
-      onShowToast?.('Select a Task before saving a backtest.');
-      return;
-    }
     setRunningBacktest(true);
     try {
+      const effectiveTaskId = taskId || (await onEnsureTask?.(`Quant Backtest · ${activeCandidate.name}`));
+      if (!effectiveTaskId) {
+        onShowToast?.('Could not initialize a Quant Task for this backtest.');
+        return;
+      }
       onShowToast?.(`Running deterministic next-bar-open backtest for ${activeCandidate.name}...`);
       const sheet = await daemonClient.submitQuantBacktest({
         strategy_id: activeCandidate.id,
-        task_id: taskId,
+        task_id: effectiveTaskId,
         symbol,
         timeframe,
         formula: activeCandidate.formula,
@@ -136,8 +204,8 @@ export function AlphaStudioPane({ taskId, scopeKey, onShowToast, onOpenTab }: Al
       onShowToast?.(
         `Backtest saved (${sheet.bar_count ?? 0} bars · SR ${sheet.annualized_sharpe.toFixed(2)} · DSR ${sheet.deflated_sharpe.toFixed(2)})`
       );
-      const url = `custos://quant/tearsheet?task=${encodeURIComponent(taskId)}&strategy=${encodeURIComponent(sheet.strategy_id)}`;
-      onOpenTab?.('tearsheet', url, `Tearsheet · ${sheet.strategy_id}`);
+      const url = `custos://quant/tearsheet?task=${encodeURIComponent(effectiveTaskId)}&strategy=${encodeURIComponent(sheet.strategy_id)}`;
+      onOpenTab?.('tearsheet', url, `Tearsheet · ${activeCandidate.name}`);
     } catch (err) {
       onShowToast?.(`Backtest failed: ${err instanceof Error ? err.message : String(err)}`);
     } finally {
@@ -150,20 +218,46 @@ export function AlphaStudioPane({ taskId, scopeKey, onShowToast, onOpenTab }: Al
       toolbar={
         <div className="flex flex-wrap items-center justify-between w-full gap-2 text-xs font-semibold text-[var(--color-fg)]">
           <div className="flex items-center gap-2 shrink-0">
-            <Activity size={14} className="text-workbench-accent" />
+            <Activity size={14} className="text-workbench-accent shrink-0" />
             <span>Alpha Studio</span>
+            <div className="hidden sm:flex items-center gap-1 ml-1 font-normal">
+              {QUICK_SYMBOLS.map((chip) => (
+                <button
+                  key={chip}
+                  type="button"
+                  onClick={() => setSymbol(chip)}
+                  title={`Select ${chip}`}
+                  className={`px-1.5 py-0.5 text-[10px] font-mono rounded border transition cursor-pointer ${
+                    symbol.trim().toUpperCase() === chip
+                      ? 'border-[var(--color-border-focus)] bg-[var(--color-surface-2)] text-[var(--color-fg)]'
+                      : 'border-[var(--color-border-subtle)] bg-[var(--color-surface-1)] text-[var(--color-fg-muted)] hover:bg-[var(--color-surface-2)]'
+                  }`}
+                >
+                  {chip}
+                </button>
+              ))}
+            </div>
           </div>
-          <div className="flex flex-wrap items-center gap-2 font-normal">
+          <div className="flex flex-wrap items-center gap-1.5 font-normal">
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept=".csv,.tsv,.json"
+              className="hidden"
+              onChange={(e) => void handleImportCsvOrJson(e)}
+            />
             <input
               type="text"
               value={symbol}
               onChange={(e) => setSymbol(e.target.value.toUpperCase())}
-              placeholder="Symbol"
-              className="w-20 px-2 py-0.5 text-[11px] font-mono rounded border border-[var(--color-border-subtle)] bg-[var(--color-surface-1)]"
+              placeholder="Symbol (e.g. BTCUSDT, NVDA)"
+              aria-label="Market symbol"
+              className="w-24 px-2 py-0.5 text-[11px] font-mono rounded border border-[var(--color-border-subtle)] bg-[var(--color-surface-1)]"
             />
             <select
               value={timeframe}
               onChange={(e) => setTimeframe(e.target.value)}
+              aria-label="Bar timeframe"
               className="px-1.5 py-0.5 text-[11px] font-mono rounded border border-[var(--color-border-subtle)] bg-[var(--color-surface-1)]"
             >
               <option value="1d">1d</option>
@@ -171,19 +265,38 @@ export function AlphaStudioPane({ taskId, scopeKey, onShowToast, onOpenTab }: Al
               <option value="1h">1h</option>
               <option value="15m">15m</option>
             </select>
+            <button
+              type="button"
+              disabled={!symbol.trim() || fetchingBars || loading}
+              onClick={() => void handleFetchPublicBars()}
+              className="flex items-center gap-1 px-2 py-0.5 text-[11px] rounded border border-[var(--color-border-subtle)] bg-[var(--color-surface-1)] hover:bg-[var(--color-surface-2)] disabled:opacity-50 cursor-pointer"
+            >
+              <Download size={11} className="shrink-0" />
+              <span>{fetchingBars ? 'Fetching…' : 'Fetch Live Bars'}</span>
+            </button>
+            <button
+              type="button"
+              disabled={importingCsv || loading}
+              onClick={() => fileInputRef.current?.click()}
+              className="flex items-center gap-1 px-2 py-0.5 text-[11px] rounded border border-[var(--color-border-subtle)] bg-[var(--color-surface-1)] hover:bg-[var(--color-surface-2)] disabled:opacity-50 cursor-pointer"
+            >
+              <Upload size={11} className="shrink-0" />
+              <span>{importingCsv ? 'Importing…' : 'Import CSV / JSON'}</span>
+            </button>
             <input
               type="text"
               value={customFormula}
               onChange={(e) => setCustomFormula(e.target.value)}
               placeholder="Optional DSL (e.g. rsi(14), zscore(20))"
-              className="w-48 max-w-full px-2 py-0.5 text-[11px] font-mono rounded border border-[var(--color-border-subtle)] bg-[var(--color-surface-1)]"
+              className="w-44 max-w-full px-2 py-0.5 text-[11px] font-mono rounded border border-[var(--color-border-subtle)] bg-[var(--color-surface-1)]"
             />
             <button
               type="button"
+              disabled={loading || !symbol.trim()}
               onClick={() => void handleDiscover()}
-              className="flex items-center gap-1 px-2 py-0.5 text-[11px] rounded bg-[var(--color-primary-emphasis)] text-on-accent hover:opacity-90"
+              className="flex items-center gap-1 px-2 py-0.5 text-[11px] rounded bg-[var(--color-primary-emphasis)] text-on-accent hover:opacity-90 disabled:opacity-50 cursor-pointer"
             >
-              <Sparkles size={11} />
+              <Sparkles size={11} className="shrink-0" />
               <span>Scan</span>
             </button>
           </div>
@@ -192,44 +305,59 @@ export function AlphaStudioPane({ taskId, scopeKey, onShowToast, onOpenTab }: Al
     >
       <WorkbenchError message={error} onRetry={() => void handleDiscover()} />
       {candidates.length === 0 ? (
-        <WorkbenchEmptyState
-          title={loading ? 'Scanning Market Factors…' : 'No Alpha Factors Evaluated'}
-          description={`Ingest at least 20 closed historical bars for ${symbol} (${timeframe}) to evaluate empirical rank IC, IR, and Benjamini-Hochberg FDR without mocks.`}
-          action={
-            <div className="flex flex-col items-center gap-2.5">
-              <div className="flex items-center gap-2">
-                <button type="button" onClick={handleIngestAndDiscover} className="canvas-open-button">
-                  <Sparkles size={13} />
-                  <span>Ingest Verified SPY Benchmark & Scan</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => void handleDiscover()}
-                  className="px-3 py-1.5 rounded-md border border-[var(--color-border-subtle)] bg-[var(--color-surface-1)] text-xs font-medium hover:bg-[var(--color-surface-2)]"
-                >
-                  Scan Stored Bars
-                </button>
-              </div>
-              <div className="flex items-center gap-1.5 text-[10.5px] text-fg-muted">
-                <span>Templates:</span>
-                {[
-                  { label: 'RSI(14)', formula: 'rsi(14)' },
-                  { label: 'Z-Score(20)', formula: 'zscore(20)' },
-                  { label: 'ROC(10)', formula: 'roc(10)' },
-                ].map((tpl) => (
+        <HumanAgentGuide
+          stage="Quant · Step 1 of 4"
+          title={loading || fetchingBars ? 'Scanning Market Factors' : 'Alpha Factor Discovery'}
+          summary={`Evaluate rank IC, Information Ratio (IR), and Benjamini-Hochberg FDR across closed OHLCV bars for ${symbol || 'SPY'} (${timeframe}).`}
+          humanRole="Fetch live public bars for any ticker (e.g. BTCUSDT, NVDA, AAPL, SPY), upload an OHLCV CSV/JSON file, or run the verified SPY offline benchmark."
+          agentRole="Ask the Quant Agent in Chat to propose factor formulas, ingest bars, or scan candidates — results appear here automatically."
+          busy={loading || fetchingBars}
+          askAgentLabel="Ask Agent to Propose Alpha"
+          askAgentPrompt={`Propose and evaluate 3 zero-lookahead alpha factor DSL formulas for ${symbol || 'SPY'} (${timeframe}) with economic rationale.`}
+          onAskAgent={onAskAgent}
+          primaryAction={
+            <>
+              <div className="flex items-center gap-1 w-full pb-1">
+                <span className="text-[11px] text-fg-muted mr-1">Quick pick:</span>
+                {QUICK_SYMBOLS.map((chip) => (
                   <button
-                    key={tpl.label}
+                    key={chip}
                     type="button"
-                    onClick={() => setCustomFormula(tpl.formula)}
-                    className="px-2 py-0.5 rounded border border-border-default bg-surface-2/40 hover:bg-surface-3 font-mono text-fg-editor cursor-pointer"
+                    onClick={() => setSymbol(chip)}
+                    className={`px-2 py-0.5 text-[11px] font-mono rounded border transition cursor-pointer ${
+                      symbol.trim().toUpperCase() === chip
+                        ? 'border-[var(--color-border-focus)] bg-[var(--color-surface-2)] text-fg-editor font-semibold'
+                        : 'border-border-subtle bg-surface-1 text-fg-muted hover:bg-surface-2'
+                    }`}
                   >
-                    {tpl.label}
+                    {chip}
                   </button>
                 ))}
               </div>
-            </div>
+              <button
+                type="button"
+                disabled={!symbol.trim() || fetchingBars || loading}
+                onClick={() => void handleFetchPublicBars()}
+                className="canvas-open-button"
+              >
+                <Download size={13} className="shrink-0" />
+                <span>{fetchingBars ? 'Fetching…' : `Fetch Live Bars (${symbol.trim() || 'SPY'})`}</span>
+              </button>
+              <button
+                type="button"
+                disabled={importingCsv || loading}
+                onClick={() => fileInputRef.current?.click()}
+                className="canvas-open-button"
+              >
+                <Upload size={13} className="shrink-0" />
+                <span>{importingCsv ? 'Importing…' : 'Import CSV / JSON'}</span>
+              </button>
+              <button type="button" disabled={loading} onClick={() => void handleIngestAndDiscover()} className="canvas-open-button">
+                <Sparkles size={13} className="shrink-0" />
+                <span>Ingest Verified SPY Benchmark & Scan</span>
+              </button>
+            </>
           }
-          busy={loading}
         />
       ) : (
         <div className="flex h-full min-h-0 flex-col bg-canvas text-fg-editor">
@@ -329,13 +457,12 @@ export function AlphaStudioPane({ taskId, scopeKey, onShowToast, onOpenTab }: Al
                 <div className="flex items-center gap-3 pt-2">
                   <button
                     type="button"
-                    disabled={runningBacktest || !taskId}
+                    disabled={runningBacktest}
                     onClick={() => void handleRunBacktest()}
-                    title={!taskId ? 'Select a Task before saving a backtest.' : undefined}
-                    className="flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-[var(--color-primary-emphasis)] text-on-accent text-xs font-medium hover:opacity-90 disabled:opacity-50"
+                    className="flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-[var(--color-primary-emphasis)] text-on-accent text-xs font-medium hover:opacity-90 disabled:opacity-50 cursor-pointer"
                   >
                     <Play size={12} fill="currentColor" />
-                    <span>{runningBacktest ? 'Simulating…' : 'Run Zero-Lookahead Backtest'}</span>
+                    <span>{runningBacktest ? 'Simulating…' : 'Run Zero-Lookahead Backtest → Tearsheet'}</span>
                   </button>
                   <button
                     type="button"

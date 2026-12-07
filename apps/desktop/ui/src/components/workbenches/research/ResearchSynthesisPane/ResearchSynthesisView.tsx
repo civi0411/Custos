@@ -4,8 +4,10 @@ import {
   RefreshCw,
   Plus,
   ArrowRight,
+  Sparkles,
 } from 'lucide-react';
 import { daemonClient } from '@/api/daemon_client';
+import { useAgentSurfaceSync } from '@/components/common/HumanAgentGuide';
 import type {
   ResearchSynthesisProposal,
   SaveSynthesisProposalParams,
@@ -25,6 +27,7 @@ import { CaveatsAndGateSection } from './CaveatsAndGateSection';
 
 export const ResearchSynthesisView: React.FC<ResearchSynthesisPaneProps> = ({
   onShowToast,
+  onAskAgent,
   onNavigateToTask,
   initialWorkspaceId,
   initialClaimId,
@@ -107,6 +110,7 @@ export const ResearchSynthesisView: React.FC<ResearchSynthesisPaneProps> = ({
   useEffect(() => {
     loadData();
   }, [loadData]);
+  useAgentSurfaceSync(() => { void loadData(); });
 
   // Selected Proposal
   const activeProposal = useMemo(() => {
@@ -367,6 +371,16 @@ export const ResearchSynthesisView: React.FC<ResearchSynthesisPaneProps> = ({
               </div>
 
               <div className="flex items-center gap-2">
+                {onAskAgent && (
+                  <button
+                    type="button"
+                    onClick={() => onAskAgent('Synthesize our verified research claims and methods into an engineering handoff proposal.')}
+                    className="px-2.5 py-1.5 rounded-lg border border-[var(--color-border-default)] bg-[var(--color-surface-2)] hover:bg-[var(--color-surface-3)] text-xs font-medium transition inline-flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <Sparkles size={12} className="text-workbench-accent" />
+                    <span>Ask Agent</span>
+                  </button>
+                )}
                 {!isComposing && activeProposal && activeProposal.status !== 'handoff_completed' && (
                   <button
                     onClick={() => setIsComposing(true)}
@@ -385,15 +399,16 @@ export const ResearchSynthesisView: React.FC<ResearchSynthesisPaneProps> = ({
                     <span>Save Draft</span>
                   </button>
                 )}
-                <button
-                  onClick={handleExecuteHandoff}
-                  disabled={executing || (enforceVerification && verificationViolations.length > 0)}
-                  className="px-3.5 py-1.5 rounded-lg bg-task-active hover:opacity-90 text-on-accent text-xs font-medium transition flex items-center gap-2 shadow-xs disabled:opacity-40 disabled:cursor-not-allowed"
-                  title="Execute fail-closed handoff to create Invariant Coding tasks in daemon"
-                >
-                  <ArrowRight size={13} className={executing ? 'animate-pulse' : ''} />
-                  <span>Execute Handoff to Coding</span>
-                </button>
+                {studioStep !== 'gate' ? (
+                  <button
+                    type="button"
+                    onClick={() => setStudioStep(studioStep === 'draft' ? 'evidence' : 'gate')}
+                    className="px-3.5 py-1.5 rounded-lg bg-workbench-accent hover:opacity-90 text-on-accent text-xs font-medium transition flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <span>Next Step</span>
+                    <ArrowRight size={13} />
+                  </button>
+                ) : null}
               </div>
             </div>
 

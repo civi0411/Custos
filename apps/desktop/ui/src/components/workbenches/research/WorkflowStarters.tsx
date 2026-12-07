@@ -78,7 +78,7 @@ export const WorkflowStarters: React.FC<WorkflowStartersProps> = ({ onPick, clas
                 key={s.id}
                 type="button"
                 onClick={() => onPick(s.prompt)}
-                className="group flex flex-col justify-between p-3.5 rounded-xl border border-border-subtle bg-surface-2/40 hover:bg-surface-2 hover:border-border-subtle transition cursor-pointer text-xs"
+                className="group flex flex-col justify-between p-3.5 rounded-xl border border-border-default/80 bg-surface-1 hover:bg-surface-2/60 hover:border-workbench-accent/45 transition cursor-pointer text-xs"
               >
                 <div>
                   <div className="flex items-center justify-between mb-2">

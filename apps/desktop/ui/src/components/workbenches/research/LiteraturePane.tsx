@@ -1,32 +1,36 @@
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
-import { Plus, RefreshCw, Search, ExternalLink, Copy, MessageSquare, Bookmark, GitCompare, PanelLeftClose, PanelLeft, X } from 'lucide-react';
+import { Plus, RefreshCw, Search, ExternalLink, Copy, MessageSquare, Bookmark, GitCompare, PanelLeftClose, PanelLeft, X, Upload, Sparkles } from 'lucide-react';
 import { daemonClient } from '@/api/daemon_client';
 import { useAppContext } from '@/context/AppContext';
+import { useMasterListVisibility } from '@/hooks/useSpatialLayout';
 import { JobActionButton } from '@/components/common';
 import { WorkbenchPane, WorkbenchEmptyState, WorkbenchError } from '@/components/common/WorkbenchPane';
+import { HumanAgentGuide, useAgentSurfaceSync } from '@/components/common/HumanAgentGuide';
 import type { SourceRecord, PassageAnchor } from '@/types/research';
 import type { OrcaTabId } from '../OrcaTabbedContainer';
 import { contextMenuService } from '@/components/common/context-menu/ContextMenuService';
+import { importSourceFromFile, resolveSourceHref } from './sourceImportHelpers';
 
 interface LiteraturePaneProps {
   sessionId?: string;
   initialSourceId?: string;
   onShowToast?: (message: string) => void;
+  onAskAgent?: (draft: string) => void;
   onOpenTab?: (id: OrcaTabId) => void;
 }
 
 const digestText = async (text: string) => Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text))), byte => byte.toString(16).padStart(2, '0')).join('');
 
-export function LiteraturePane({ sessionId, initialSourceId, onShowToast, onOpenTab }: LiteraturePaneProps) {
+export function LiteraturePane({ sessionId, initialSourceId, onShowToast, onAskAgent, onOpenTab }: LiteraturePaneProps) {
   const [sources, setSources] = useState<SourceRecord[]>([]);
   const [selectedId, setSelectedId] = useState(initialSourceId || '');
   useEffect(() => {
     if (initialSourceId) setSelectedId(initialSourceId);
   }, [initialSourceId]);
   const { isInspectorOpen } = useAppContext();
+  const { showList, toggleList } = useMasterListVisibility(isInspectorOpen);
   const [query, setQuery] = useState('');
   const [checked, setChecked] = useState<Set<string>>(new Set());
-  const [showList, setShowList] = useState(() => !isInspectorOpen);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -38,9 +42,14 @@ export function LiteraturePane({ sessionId, initialSourceId, onShowToast, onOpen
   const [savingPassage, setSavingPassage] = useState(false);
   const [adding, setAdding] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [lookingUp, setLookingUp] = useState(false);
+  const [importingFile, setImportingFile] = useState(false);
+  const [lookupId, setLookupId] = useState('');
+  const [importNotice, setImportNotice] = useState<string | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
   const [form, setForm] = useState({ title: '', doi: '', authors: '', year: String(new Date().getFullYear()), abstract: '' });
   const dialog = useRef<HTMLDialogElement>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
   const formId = useId();
   const loadEpoch = useRef(0);
   const selectedRef = useRef(selectedId);
@@ -60,6 +69,7 @@ export function LiteraturePane({ sessionId, initialSourceId, onShowToast, onOpen
     finally { if (epoch === loadEpoch.current) setLoading(false); }
   }, []);
   useEffect(() => { void load(); return () => { loadEpoch.current++; }; }, [load]);
+  useAgentSurfaceSync(() => { void load(); });
   useEffect(() => {
     let cancelled = false;
     setSelection(''); setAnchors([]); setAnchorError(null);
@@ -94,6 +104,63 @@ export function LiteraturePane({ sessionId, initialSourceId, onShowToast, onOpen
     finally { setSavingPassage(false); }
   };
 
+  const openAddDialog = () => {
+    setFormError(null);
+    setImportNotice(null);
+    setAdding(true);
+  };
+
+  const fetchMetadata = async () => {
+    const identifier = lookupId.trim();
+    if (!identifier || lookingUp) return;
+    setLookingUp(true);
+    setFormError(null);
+    setImportNotice(null);
+    try {
+      const res = await daemonClient.research.lookupResearchSource(identifier);
+      setForm(prev => ({
+        title: res.title || prev.title,
+        authors: Array.isArray(res.authors) ? res.authors.join(', ') : prev.authors,
+        year: res.year && Number.isFinite(res.year) ? String(res.year) : prev.year,
+        doi: res.doi || res.url || identifier,
+        abstract: res.abstract_text || '',
+      }));
+      const msg = 'Fetched paper metadata — review and click Save';
+      setImportNotice(msg);
+      onShowToast?.(msg);
+    } catch (reason) {
+      setFormError(reason instanceof Error ? reason.message : String(reason));
+    } finally {
+      setLookingUp(false);
+    }
+  };
+
+  const handleFileImport = async (event: React.ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+    event.target.value = '';
+    if (!file || importingFile) return;
+    setImportingFile(true);
+    setFormError(null);
+    setImportNotice(null);
+    try {
+      const imported = await importSourceFromFile(file);
+      setForm(prev => ({
+        title: imported.title || prev.title,
+        authors: imported.authors ?? prev.authors,
+        year: imported.year ?? prev.year,
+        doi: imported.doi ?? prev.doi,
+        abstract: imported.abstract || prev.abstract,
+      }));
+      const msg = imported.notice || `Imported "${file.name}" — review and click Save`;
+      setImportNotice(msg);
+      onShowToast?.(msg);
+    } catch (reason) {
+      setFormError(reason instanceof Error ? reason.message : String(reason));
+    } finally {
+      setImportingFile(false);
+    }
+  };
+
   const createSource = async (event: React.FormEvent) => {
     event.preventDefault();
     const year = Number(form.year);
@@ -108,6 +175,8 @@ export function LiteraturePane({ sessionId, initialSourceId, onShowToast, onOpen
       await load();
       setSelectedId(source.id);
       setAdding(false);
+      setLookupId('');
+      setImportNotice(null);
       setForm({ title: '', doi: '', authors: '', year: String(new Date().getFullYear()), abstract: '' });
       onShowToast?.('Source added.');
     } catch (reason) { setFormError(String(reason)); }
@@ -129,11 +198,11 @@ export function LiteraturePane({ sessionId, initialSourceId, onShowToast, onOpen
   };
 
   return <WorkbenchPane toolbar={<>
-    <button type="button" className="wb-icon-button" aria-label={showList ? 'Hide source list' : 'Show source list'} title={showList ? 'Hide source list' : 'Show source list'} onClick={() => setShowList(value => !value)}>{showList ? <PanelLeftClose size={14} /> : <PanelLeft size={14} />}</button>
+    <button type="button" className="wb-icon-button" aria-label={showList ? 'Hide source list' : 'Show source list'} title={showList ? 'Hide source list' : 'Show source list'} onClick={toggleList}>{showList ? <PanelLeftClose size={14} /> : <PanelLeft size={14} />}</button>
     <span className="wb-meta">{sources.length} sources</span>
     <div className="wb-toolbar-spacer" />
     <button type="button" className="wb-icon-button" aria-label="Refresh sources" title="Refresh" disabled={loading} onClick={() => void load()}><RefreshCw size={14} /></button>
-    <button type="button" className="canvas-open-button" onClick={() => { setFormError(null); setAdding(true); }}><Plus size={12} />Add source</button>
+    <button type="button" className="canvas-open-button" onClick={openAddDialog}><Plus size={12} />Add source</button>
   </>}>
     <WorkbenchError message={error || (sources.length ? loadError : null)} onRetry={() => void load()} />
     <div className="wb-split flex flex-1 min-h-0">
@@ -167,7 +236,7 @@ export function LiteraturePane({ sessionId, initialSourceId, onShowToast, onOpen
       <main className="min-h-0 min-w-0 flex-1 overflow-auto">
         {activeSource ? <article className="wb-document select-text">
           <div className="wb-document-actions">
-            {activeSource.doi && <a className="canvas-open-button" href={'https://doi.org/' + activeSource.doi} target="_blank" rel="noreferrer"><ExternalLink size={12} />Open source</a>}
+            {activeSource.doi && <a className="canvas-open-button" href={resolveSourceHref(activeSource.doi)} target="_blank" rel="noreferrer"><ExternalLink size={12} />Open source</a>}
             <JobActionButton jobId="research__source_qa" label="Ask about source" icon={MessageSquare}
               getInputs={() => ({ source_locator: activeSource.doi || activeSource.id, question: 'Analyze the claims, methodology, evidence and limitations in "' + activeSource.title + '"' })}
               sessionId={sessionId} sourceTabId="literature" onNavigate={onOpenTab} onShowToast={onShowToast} variant="toolbar" />
@@ -198,7 +267,17 @@ export function LiteraturePane({ sessionId, initialSourceId, onShowToast, onOpen
             <h2>Saved passages <span className="wb-meta">{anchors.length}</span></h2>
             {anchorLoading ? <p role="status">Loading passages…</p> : anchorError ? <p role="alert" className="wb-meta">Could not load saved passages: {anchorError} <button type="button" className="underline" onClick={() => setAnchorRetryCount(count => count + 1)}>Retry</button></p> : !anchors.length ? <p className="wb-meta">Select a unique excerpt above to keep a source reference.</p> : anchors.map(anchor => <blockquote key={anchor.id} className="wb-passage"><p>{anchor.exactText}</p><footer>{anchor.sectionTitle || 'Source'} · offsets {anchor.startOffset}–{anchor.endOffset}</footer></blockquote>)}
           </section>
-        </article> : loadError && !sources.length ? <WorkbenchEmptyState title="Sources could not be loaded" description={loadError} action={<button type="button" className="canvas-open-button" onClick={() => void load()}>Retry</button>} /> : <WorkbenchEmptyState title="Read a source" description="Choose a source from the list, or add a paper to your corpus." action={<button type="button" className="canvas-open-button" onClick={() => setAdding(true)}><Plus size={12} />Add source</button>} />}
+        </article> : loadError && !sources.length ? <WorkbenchEmptyState title="Sources could not be loaded" description={loadError} action={<button type="button" className="canvas-open-button" onClick={() => void load()}>Retry</button>} /> : <HumanAgentGuide
+          stage="Research · Step 1 · Source Corpus"
+          title="Literature & Citation Anchors"
+          summary="Build a verifiable paper corpus with SHA-256 content digests and exact character-offset passage anchors."
+          humanRole="Click 'Add source' to store a paper & abstract, highlight any unique excerpt to anchor a passage, or check 2+ papers to Compare."
+          agentRole="Ask the Research Agent in Chat to search papers and save grounded sources — new sources and anchored passages appear here live."
+          askAgentLabel="Ask Agent to Find Papers"
+          askAgentPrompt="Search relevant academic literature for our current research question and save key papers with abstracts into Literature."
+          onAskAgent={onAskAgent}
+          primaryAction={<button type="button" className="canvas-open-button" onClick={openAddDialog}><Plus size={12} />Add source</button>}
+        />}
       </main>
     </div>
     <dialog ref={dialog} className="wb-dialog" onCancel={event => { if (saving) event.preventDefault(); else setAdding(false); }} onClose={() => setAdding(false)} aria-labelledby={formId + '-heading'}>
@@ -206,12 +285,66 @@ export function LiteraturePane({ sessionId, initialSourceId, onShowToast, onOpen
         <header><h2 id={formId + '-heading'}>Add a source</h2><button type="button" className="wb-icon-button" aria-label="Close add source" disabled={saving} onClick={() => setAdding(false)}><X size={15} /></button></header>
         <WorkbenchError message={formError} />
         <div className="wb-form-fields">
-          <label>Title<input autoFocus required value={form.title} onChange={event => field('title', event.target.value)} /></label>
-          <div className="wb-form-row"><label>DOI<input value={form.doi} onChange={event => field('doi', event.target.value)} placeholder="Optional" /></label><label>Year<input type="number" min="1000" max={new Date().getFullYear() + 1} required value={form.year} onChange={event => field('year', event.target.value)} /></label></div>
+          <div className="rounded-lg border border-border-default bg-surface-1 p-3 space-y-2.5">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[11px] font-semibold uppercase tracking-wide text-fg-muted">Quick Import</span>
+              <input
+                ref={fileInputRef}
+                type="file"
+                accept=".pdf,.txt,.md,.tex,.bib"
+                className="hidden"
+                onChange={event => void handleFileImport(event)}
+              />
+              <button
+                type="button"
+                className="canvas-open-button"
+                disabled={importingFile || lookingUp || saving}
+                onClick={() => fileInputRef.current?.click()}
+              >
+                <Upload size={12} className="shrink-0" />
+                <span>{importingFile ? 'Importing…' : 'Import File'}</span>
+              </button>
+            </div>
+            <div className="flex items-center gap-2">
+              <input
+                type="text"
+                value={lookupId}
+                onChange={event => setLookupId(event.target.value)}
+                onKeyDown={event => {
+                  if (event.key === 'Enter') {
+                    event.preventDefault();
+                    void fetchMetadata();
+                  }
+                }}
+                placeholder="Paste DOI (10.1038/...) or arXiv ID / URL (2305.14314)"
+                aria-label="DOI or arXiv identifier"
+                className="flex-1 min-w-0 text-xs font-mono"
+              />
+              <button
+                type="button"
+                className="canvas-open-button shrink-0"
+                disabled={!lookupId.trim() || lookingUp || saving}
+                onClick={() => void fetchMetadata()}
+              >
+                <Sparkles size={12} className="shrink-0" />
+                <span>{lookingUp ? 'Fetching…' : 'Fetch Metadata'}</span>
+              </button>
+            </div>
+            <p className="text-[11px] text-fg-muted">
+              Look up Crossref / arXiv metadata in 1 click, or import a local <code className="font-mono">.pdf</code>, <code className="font-mono">.md</code>, <code className="font-mono">.txt</code>, <code className="font-mono">.tex</code>, or <code className="font-mono">.bib</code> file.
+            </p>
+            {importNotice && (
+              <p role="status" className="rounded border border-border-subtle bg-surface-2 px-2.5 py-1.5 text-[11px] text-fg-editor">
+                {importNotice}
+              </p>
+            )}
+          </div>
+          <label>Title<input required value={form.title} onChange={event => field('title', event.target.value)} /></label>
+          <div className="wb-form-row"><label>DOI / Locator<input value={form.doi} onChange={event => field('doi', event.target.value)} placeholder="Optional" /></label><label>Year<input type="number" min="1000" max={new Date().getFullYear() + 1} required value={form.year} onChange={event => field('year', event.target.value)} /></label></div>
           <label>Authors<input value={form.authors} onChange={event => field('authors', event.target.value)} placeholder="Separated by commas" /></label>
-          <label>Abstract<textarea rows={6} value={form.abstract} onChange={event => field('abstract', event.target.value)} placeholder="Paste the source text you want to read and cite" /></label>
+          <label>Abstract / Stored Text<textarea rows={6} value={form.abstract} onChange={event => field('abstract', event.target.value)} placeholder="Paste or import the source text you want to read and cite" /></label>
         </div>
-        <footer><button type="button" className="canvas-open-button" disabled={saving} onClick={() => setAdding(false)}>Cancel</button><button type="submit" className="canvas-open-button" disabled={saving || !form.title.trim()}>{saving ? 'Saving…' : 'Add source'}</button></footer>
+        <footer><button type="button" className="canvas-open-button" disabled={saving} onClick={() => setAdding(false)}>Cancel</button><button type="submit" className="canvas-open-button" disabled={saving || !form.title.trim()}>{saving ? 'Saving…' : 'Save'}</button></footer>
       </form>
     </dialog>
   </WorkbenchPane>;

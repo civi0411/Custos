@@ -43,7 +43,7 @@ export function renderResearchPane(ctx: DomainPaneContext): React.ReactNode | nu
         ? new URLSearchParams(tab.url.slice(tab.url.indexOf('?') + 1)).get('source') || undefined
         : undefined;
     return frameTabResource(
-      <LiteraturePane sessionId={session?.id} initialSourceId={initialSourceId} onShowToast={onShowToast} onOpenTab={onOpenTab} />
+      <LiteraturePane sessionId={session?.id} initialSourceId={initialSourceId} onShowToast={onShowToast} onAskAgent={onAskAgent} onOpenTab={onOpenTab} />
     );
   }
 
@@ -57,6 +57,7 @@ export function renderResearchPane(ctx: DomainPaneContext): React.ReactNode | nu
         sessionId={session?.id}
         initialClaimId={initialClaimId}
         onShowToast={onShowToast}
+        onAskAgent={onAskAgent}
         onOpenTab={onOpenTab}
       />
     );
@@ -102,7 +103,7 @@ export function renderResearchPane(ctx: DomainPaneContext): React.ReactNode | nu
   }
 
   if (tabType === 'knowledge') {
-    return frameTabResource(<ResearchMethodsPane />);
+    return frameTabResource(<ResearchMethodsPane onShowToast={onShowToast} onAskAgent={onAskAgent} />);
   }
 
   if (tabType === 'synthesis') {
@@ -111,6 +112,7 @@ export function renderResearchPane(ctx: DomainPaneContext): React.ReactNode | nu
         initialWorkspaceId={effectiveWorkspaceId}
         initialClaimId={synthesisClaimFromUrl(tab.url)}
         onShowToast={onShowToast}
+        onAskAgent={onAskAgent}
         onNavigateToTask={
           onHandoffToCoding
             ? (taskId, receipt) => onHandoffToCoding([], { ...receipt, task_ids: [taskId] })

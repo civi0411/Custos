@@ -1,17 +1,6 @@
 import React, { useEffect, useState, useMemo, useRef, useCallback } from 'react';
 import {
-  FileText,
-  Plus,
-  History,
-  Search,
-  Eye,
-  Edit3,
-  Columns,
-  Send,
-  Check,
-  RefreshCw,
-  AlertCircle,
-  Trash2,
+  FileText, Plus, History, Search, Eye, Edit3, Columns, Send, Check, RefreshCw, AlertCircle, Trash2,
 } from 'lucide-react';
 import { daemonClient } from '@/api/daemon_client';
 import { useAppContext } from '@/context/AppContext';
@@ -40,6 +29,9 @@ export const NotesWorkbenchPane: React.FC<NotesWorkbenchPaneProps> = ({
   const [notes, setNotes] = useState<NoteRecord[]>([]);
   const [selectedNoteId, setSelectedNoteId] = useState<string | null>(initialNoteId || null);
   const appliedInitialNoteRef = useRef<string | undefined>(undefined);
+  useEffect(() => {
+    appliedInitialNoteRef.current = undefined;
+  }, [initialNoteId]);
   useEffect(() => {
     if (!initialNoteId || appliedInitialNoteRef.current === initialNoteId) return;
     const found = notes.find((n) => n.id === initialNoteId);
@@ -145,9 +137,38 @@ export const NotesWorkbenchPane: React.FC<NotesWorkbenchPaneProps> = ({
   };
 
   const prevSessionIdRef = useRef<string | undefined>(sessionId);
-  useEffect(() => {
-    if (prevSessionIdRef.current !== sessionId) {
-      prevSessionIdRef.current = sessionId;
+  const handleSessionSwitch = (nextSessionId: string | undefined) => {
+    if (prevSessionIdRef.current !== nextSessionId) {
+      const cur = latestStateRef.current;
+      const prevSid = prevSessionIdRef.current;
+      if (cur.isDirty) {
+        const draftId = cur.selectedNoteId ? undefined : (newNoteId.current || crypto.randomUUID());
+        const draftKey = cur.selectedNoteId || `new:${prevSid || ''}`;
+        noteDrafts.set(draftKey, {
+          id: draftId,
+          title: cur.title,
+          content: cur.content,
+          tagsInput: cur.tagsInput,
+        });
+        if (cur.title.trim()) {
+          const tags = cur.tagsInput.split(',').map((t) => t.trim()).filter((t) => t.length > 0);
+          void daemonClient
+            .saveNote({
+              id: cur.selectedNoteId || draftId,
+              session_id: prevSid,
+              title: cur.title.trim(),
+              content: cur.content,
+              tags,
+            })
+            .then((saved) => {
+              noteDrafts.delete(draftKey);
+              if (saved?.id) noteDrafts.delete(saved.id);
+            })
+            .catch(() => {});
+        }
+      }
+      prevSessionIdRef.current = nextSessionId;
+      newNoteId.current = null;
       if (autoSaveTimerRef.current) {
         clearTimeout(autoSaveTimerRef.current);
         autoSaveTimerRef.current = null;
@@ -159,7 +180,10 @@ export const NotesWorkbenchPane: React.FC<NotesWorkbenchPaneProps> = ({
       setIsDirty(false);
       setShowHistory(false);
     }
-    fetchNotes();
+    void fetchNotes();
+  };
+  useEffect(() => {
+    handleSessionSwitch(sessionId);
   }, [sessionId]);
 
   const selectedNote = useMemo(

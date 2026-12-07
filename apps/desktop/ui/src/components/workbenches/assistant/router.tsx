@@ -10,9 +10,6 @@ const OutboxPane = React.lazy(() =>
 const AutomationsPane = React.lazy(() =>
   import('./AutomationsPane').then((module) => ({ default: module.AutomationsPane }))
 );
-const ConnectionsPane = React.lazy(() =>
-  import('./ConnectionsPane').then((module) => ({ default: module.ConnectionsPane }))
-);
 
 export function renderAssistantPane(ctx: DomainPaneContext): React.ReactNode | null {
   const {
@@ -21,6 +18,7 @@ export function renderAssistantPane(ctx: DomainPaneContext): React.ReactNode | n
     tabResource,
     frameTabResource,
     onShowToast,
+    onAskAgent,
     onOpenTab,
   } = ctx;
 
@@ -31,10 +29,9 @@ export function renderAssistantPane(ctx: DomainPaneContext): React.ReactNode | n
         : undefined;
     return frameTabResource(
       <DraftsPane
-        taskId={tab.taskId}
-        sessionId={tab.sessionId}
         initialDraftId={initialDraftId}
         onShowToast={onShowToast}
+        onAskAgent={onAskAgent}
         onOpenTab={onOpenTab}
       />
     );
@@ -44,23 +41,17 @@ export function renderAssistantPane(ctx: DomainPaneContext): React.ReactNode | n
     const params = tab.url.includes('?') ? new URLSearchParams(tab.url.slice(tab.url.indexOf('?') + 1)) : new URLSearchParams();
     return frameTabResource(
       <OutboxPane
-        taskId={params.get('task') || tab.taskId}
         initialActionId={params.get('action') || undefined}
         supportedOperations={tabResource?.supportedOperations || []}
         onShowToast={onShowToast}
+        onOpenTab={onOpenTab}
       />
     );
   }
 
   if (tabType === 'automations' || tabType === 'calendar') {
     return frameTabResource(
-      <AutomationsPane onShowToast={onShowToast} />
-    );
-  }
-
-  if (tabType === 'connections' || tabType === 'contacts') {
-    return frameTabResource(
-      <ConnectionsPane onShowToast={onShowToast} onOpenTab={onOpenTab} />
+      <AutomationsPane onShowToast={onShowToast} onAskAgent={onAskAgent} />
     );
   }
 
