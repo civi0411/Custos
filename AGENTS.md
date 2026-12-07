@@ -85,7 +85,7 @@ Whenever a new architectural consensus is reached:
 ### 2.3 Shared Mental Model: How Coding Agents Must Read the Codebase
 
 - Before writing or editing any code, the agent MUST read [`docs/development/codebase-architecture.md`](docs/development/codebase-architecture.md) to locate the target crate or package, verify the file's architectural role, check existing structs/traits, and confirm the owner.
-- Agents must never guess file locations or create stray folders (e.g., `scratch/`, `templates/`, `services/`). All code strictly resides in the canonical modular structure: `platform/`, `apps/`, `sdk/`, `workbenches/`, `schemas/`, `tests/`, `ui/`, or `xtask/`.
+- Agents must never guess file locations or create stray folders (e.g., `scratch/`, `templates/`, `services/`). All code strictly resides in the canonical modular structure: `platform/`, `apps/`, `sdk/`, `workbenches/`, `tests/`, `xtask/`, or `docs/`.
 
 ---
 
