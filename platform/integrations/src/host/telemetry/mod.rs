@@ -1,5 +1,6 @@
 //! Host OS process/port telemetry and OTLP execution trace/log protocol normalization.
 
+pub mod gpu_metrics;
 pub mod host_metrics;
 pub mod otlp;
 

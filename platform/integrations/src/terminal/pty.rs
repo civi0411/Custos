@@ -97,7 +97,7 @@ impl PtyHandle {
             let (prog, args) = match command_override {
                 Some(cmd) if !cmd.trim().is_empty() => (
                     default_shell.clone(),
-                    vec!["-c".to_string(), cmd.to_string()],
+                    vec!["-lc".to_string(), cmd.to_string()],
                 ),
                 _ => (default_shell, vec!["-l".to_string()]),
             };
@@ -105,6 +105,7 @@ impl PtyHandle {
             let mut cmd = std::process::Command::new(&prog);
             cmd.args(&args);
             cmd.current_dir(working_dir);
+            cmd.env("PATH", crate::host::hydrated_path_os());
             cmd.env("TERM", "xterm-256color");
             cmd.env("COLORTERM", "truecolor");
             cmd.env("PAGER", "cat");
@@ -225,6 +226,7 @@ impl PtyHandle {
             let mut cmd = Command::new(&prog);
             cmd.args(&args);
             cmd.current_dir(working_dir);
+            cmd.env("PATH", crate::host::hydrated_path_os());
             cmd.stdin(Stdio::piped());
             cmd.stdout(Stdio::piped());
             cmd.stderr(Stdio::piped());
