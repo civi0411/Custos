@@ -1,70 +1,89 @@
-import React from 'react';
-import { Edit3, FolderGit2, Plus, ShieldAlert, Square, Trash2 } from 'lucide-react';
+import React, { useEffect, useState } from 'react';
+import { Check, Edit3, MessageSquarePlus, RotateCcw, ShieldAlert, Square, Trash2, X } from 'lucide-react';
 import { PaneHeader } from '@/components/common/PaneHeader';
-import { BotAvatar, BotGroupFaces } from './BotAvatar';
+import { BotAvatar } from './BotAvatar';
 
 export interface BotRoomHeaderProps {
   mode: 'persona' | 'room';
   target: any;
   isBoss: boolean;
   personas: any[];
-  roomMembers: any[];
-  activeRunPersonaIds: Set<string>;
+  activeThreadId?: string;
+  activeThreadTitle?: string;
   pendingItems: any[];
-  activeWorkspaceName?: string;
   hasLiveRun: boolean;
-  onInsertMention: (handle: string) => void;
-  onSelectTarget?: (type: 'persona' | 'room', id: string) => void;
-  onOpenWorkspace?: () => void;
+  onNewThread?: () => void;
+  onSelectHomeThread?: () => void;
+  onRenameThread?: (nextTitle: string) => Promise<void>;
+  onDeleteThread?: () => Promise<void>;
   onCreateNewBot?: () => void;
   onEditPersona?: () => void;
+  onClearConversation?: () => Promise<void>;
   onDeletePersona?: () => Promise<void>;
   onStopLiveRun?: () => Promise<void>;
-  onStopRoom?: (roomId: string) => Promise<void>;
-  onDeleteRoom?: (roomId: string) => Promise<void>;
   onScrollToApprovals?: () => void;
 }
 
 export const BotRoomHeader: React.FC<BotRoomHeaderProps> = ({
-  mode,
   target,
   isBoss,
   personas,
-  roomMembers,
-  activeRunPersonaIds,
+  activeThreadId,
+  activeThreadTitle,
   pendingItems,
-  activeWorkspaceName,
   hasLiveRun,
-  onInsertMention,
-  onSelectTarget,
-  onOpenWorkspace,
+  onNewThread,
+  onSelectHomeThread,
+  onRenameThread,
+  onDeleteThread,
   onCreateNewBot,
   onEditPersona,
+  onClearConversation,
   onDeletePersona,
   onStopLiveRun,
-  onStopRoom,
-  onDeleteRoom,
   onScrollToApprovals,
 }) => {
   const enabledSpecialistCount = personas.filter(
     (p) => p.id !== target.id && p.role_tier !== 'boss' && p.enabled !== false,
   ).length;
-  const pendingByPersona = new Set<string>(
-    pendingItems.map((i) => String(i.persona_id || '')).filter(Boolean),
-  );
+  const isTopicThread = Boolean(activeThreadId && activeThreadId.startsWith('thread:'));
+  const isNewThreadDraft = activeThreadId === 'new';
+  const [editingThread, setEditingThread] = useState(false);
+  const [threadDraft, setThreadDraft] = useState(activeThreadTitle || '');
+
+  useEffect(() => {
+    setEditingThread(false);
+    setThreadDraft(activeThreadTitle || '');
+  }, [activeThreadId, activeThreadTitle]);
+
+  const commitThreadRename = async () => {
+    const trimmed = threadDraft.trim();
+    setEditingThread(false);
+    if (!trimmed || !onRenameThread) return;
+    await onRenameThread(trimmed);
+  };
 
   const overflowItems = [
-    ...(onCreateNewBot
-      ? [{ id: 'new-bot', label: 'New Specialist Bot', icon: <Plus size={12} />, onClick: onCreateNewBot }]
+    ...(onNewThread
+      ? [{ id: 'new-thread', label: 'New Topic Thread', icon: <MessageSquarePlus size={12} />, onClick: onNewThread }]
       : []),
-    ...(mode === 'persona' && onEditPersona
+    ...(isTopicThread && onRenameThread
+      ? [{ id: 'rename-thread', label: 'Rename Thread…', icon: <Edit3 size={12} />, onClick: () => { setThreadDraft(activeThreadTitle || ''); setEditingThread(true); } }]
+      : []),
+    ...(onEditPersona
       ? [{ id: 'edit', label: isBoss ? 'Edit Boss Settings' : 'Edit Bot Settings', icon: <Edit3 size={12} />, onClick: onEditPersona }]
       : []),
-    ...(mode === 'persona' && !isBoss && onDeletePersona
-      ? [{ id: 'delete-bot', label: 'Delete Bot', icon: <Trash2 size={12} />, danger: true, separatorBefore: true, onClick: () => void onDeletePersona() }]
+    ...(onCreateNewBot
+      ? [{ id: 'new-bot', label: 'New Specialist Bot', icon: <MessageSquarePlus size={12} />, onClick: onCreateNewBot }]
       : []),
-    ...(mode === 'room' && onDeleteRoom
-      ? [{ id: 'delete-room', label: 'Delete Room', icon: <Trash2 size={12} />, danger: true, separatorBefore: true, onClick: () => void onDeleteRoom(target.id) }]
+    ...(onClearConversation && !isNewThreadDraft
+      ? [{ id: 'clear-conv', label: isTopicThread ? 'Clear Thread Messages' : 'Clear Home Chat', icon: <RotateCcw size={12} />, separatorBefore: true, onClick: () => void onClearConversation() }]
+      : []),
+    ...(isTopicThread && onDeleteThread
+      ? [{ id: 'delete-thread', label: 'Delete Topic Thread', icon: <Trash2 size={12} />, danger: true, separatorBefore: true, onClick: () => void onDeleteThread() }]
+      : []),
+    ...(!isBoss && onDeletePersona
+      ? [{ id: 'delete-bot', label: 'Delete Bot', icon: <Trash2 size={12} />, danger: true, separatorBefore: !isTopicThread, onClick: () => void onDeletePersona() }]
       : []),
   ];
 
@@ -72,98 +91,100 @@ export const BotRoomHeader: React.FC<BotRoomHeaderProps> = ({
     <PaneHeader
       leading={
         <div className="flex items-center gap-2 min-w-0">
-          {mode === 'persona' ? (
-            <BotAvatar
-              botId={target.id}
-              config={target.avatar}
-              isBoss={isBoss}
-              size={22}
-              badge={
-                hasLiveRun
-                  ? 'working'
-                  : pendingItems.length > 0
-                    ? 'attention'
-                    : !target.enabled
-                      ? 'paused'
-                      : null
-              }
-            />
-          ) : (
-            <BotGroupFaces memberIds={target.member_persona_ids ?? []} size={20} />
-          )}
-          <span className="truncate text-xs font-semibold text-fg-editor">
-            {mode === 'persona' ? target.name : `# ${target.title}`}
-          </span>
-          {isBoss && (
-            <span className="shrink-0 rounded bg-emerald-500/15 px-1.5 py-0.5 font-mono text-[8.5px] uppercase tracking-wider text-emerald-600 dark:bg-amber-400/15 dark:text-amber-300">
-              Boss
+          <BotAvatar
+            botId={target.id}
+            config={target.avatar}
+            isBoss={isBoss}
+            size={22}
+            badge={
+              hasLiveRun
+                ? 'working'
+                : pendingItems.length > 0
+                  ? 'attention'
+                  : !target.enabled
+                    ? 'paused'
+                    : null
+            }
+          />
+          <button
+            type="button"
+            onClick={onSelectHomeThread}
+            className="truncate text-xs font-semibold text-fg-editor hover:underline cursor-pointer"
+          >
+            {target.name}
+          </button>
+          {!isBoss && target.default_workbench && (
+            <span className="hidden sm:inline-block shrink-0 rounded bg-surface-2 px-1.5 py-0.5 font-mono text-[9.5px] text-fg-muted capitalize">
+              {target.default_workbench === 'engineering' || target.default_workbench === 'coding'
+                ? 'Coding'
+                : target.default_workbench === 'assistant' || target.default_workbench === 'copilot'
+                  ? 'Copilot'
+                  : target.default_workbench}
             </span>
           )}
-          {mode === 'persona' ? (
+          {isTopicThread || isNewThreadDraft ? (
+            <div className="flex items-center gap-1.5 min-w-0">
+              <span className="text-fg-subtle text-xs">/</span>
+              {editingThread ? (
+                <div className="flex items-center gap-1">
+                  <input
+                    type="text"
+                    value={threadDraft}
+                    onChange={(e) => setThreadDraft(e.target.value)}
+                    autoFocus
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') {
+                        e.preventDefault();
+                        void commitThreadRename();
+                      } else if (e.key === 'Escape') {
+                        e.preventDefault();
+                        setEditingThread(false);
+                      }
+                    }}
+                    onBlur={() => void commitThreadRename()}
+                    className="w-40 rounded border border-border-default bg-canvas px-1.5 py-0.5 text-xs text-fg-editor outline-none"
+                  />
+                  <button type="button" onMouseDown={(e) => e.preventDefault()} onClick={() => void commitThreadRename()} className="p-0.5 text-task-active cursor-pointer">
+                    <Check className="size-3" />
+                  </button>
+                  <button type="button" onMouseDown={(e) => e.preventDefault()} onClick={() => setEditingThread(false)} className="p-0.5 text-fg-subtle cursor-pointer">
+                    <X className="size-3" />
+                  </button>
+                </div>
+              ) : (
+                <span
+                  onClick={isTopicThread && onRenameThread ? () => { setThreadDraft(activeThreadTitle || ''); setEditingThread(true); } : undefined}
+                  title={isTopicThread ? 'Click to rename thread' : 'New independent topic thread'}
+                  className={`truncate text-xs font-medium text-fg-editor max-w-[220px] ${
+                    isTopicThread && onRenameThread ? 'hover:underline cursor-pointer' : ''
+                  }`}
+                >
+                  {isNewThreadDraft ? 'New Topic Thread' : activeThreadTitle || 'Topic Thread'}
+                </span>
+              )}
+            </div>
+          ) : (
             <span className="hidden sm:inline text-[11px] text-fg-muted truncate">
               {isBoss
                 ? `Chief of Staff · ${enabledSpecialistCount} Bots ready`
-                : `${target.default_workbench} · ${target.enabled ? 'Active' : 'Paused'}`}
+                : target.role || (target.enabled ? 'Active' : 'Paused')}
             </span>
-          ) : (
-            <div className="hidden sm:flex items-center gap-1 min-w-0 overflow-hidden">
-              {roomMembers.slice(0, 5).map((m) => {
-                const isWorking = activeRunPersonaIds.has(m.id);
-                const needsYou = pendingByPersona.has(m.id);
-                return (
-                  <button
-                    key={m.id}
-                    type="button"
-                    onClick={() => (needsYou && onScrollToApprovals ? onScrollToApprovals() : onInsertMention(m.id))}
-                    onDoubleClick={() => onSelectTarget?.('persona', m.id)}
-                    title={
-                      isWorking
-                        ? `@${m.id} is running`
-                        : needsYou
-                          ? `@${m.id} needs your approval (click to review)`
-                          : `Click to mention @${m.id}`
-                    }
-                    className={`inline-flex items-center gap-1 rounded-full px-1.5 py-0.5 font-mono text-[9.5px] cursor-pointer shrink-0 transition ${
-                      needsYou
-                        ? 'bg-task-blocked/15 text-task-blocked border border-task-blocked/35'
-                        : isWorking
-                          ? 'bg-task-active/15 text-task-active border border-task-active/35'
-                          : 'bg-surface-2 text-fg-muted hover:text-fg-editor'
-                    }`}
-                  >
-                    <span
-                      className={`size-1.5 rounded-full ${
-                        needsYou
-                          ? 'bg-task-blocked'
-                          : isWorking
-                            ? 'bg-task-active animate-pulse'
-                            : m.enabled === false
-                              ? 'bg-fg-subtle'
-                              : 'bg-emerald-500/70'
-                      }`}
-                    />
-                    @{m.id}
-                  </button>
-                );
-              })}
-            </div>
-          )}
-          {activeWorkspaceName && (
-            <button
-              type="button"
-              onClick={onOpenWorkspace}
-              disabled={!onOpenWorkspace}
-              title={`Active workspace: ${activeWorkspaceName}${onOpenWorkspace ? ' (click to open Studio)' : ''}`}
-              className="hidden md:inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-surface-2 border border-border-subtle font-mono text-[10px] text-fg-muted hover:text-fg-editor hover:border-border-emphasis disabled:cursor-default cursor-pointer shrink-0 transition"
-            >
-              <FolderGit2 className="size-2.5" />
-              <span className="truncate max-w-[120px]">{activeWorkspaceName}</span>
-            </button>
           )}
         </div>
       }
       actions={
         <div className="flex items-center gap-1.5">
+          {onNewThread && !isNewThreadDraft && (
+            <button
+              type="button"
+              onClick={onNewThread}
+              title={isBoss ? 'Start a new Boss campaign thread' : `Start a new topic thread with @${target.id}`}
+              className="inline-flex items-center gap-1 px-2 py-1 rounded border border-border-subtle bg-surface-1 text-[10.5px] font-medium text-fg-muted hover:bg-surface-2 hover:text-fg-editor cursor-pointer transition"
+            >
+              <MessageSquarePlus className="size-3" />
+              <span className="hidden sm:inline">New Thread</span>
+            </button>
+          )}
           {pendingItems.length > 0 && onScrollToApprovals && (
             <button
               type="button"
@@ -174,7 +195,7 @@ export const BotRoomHeader: React.FC<BotRoomHeaderProps> = ({
               {pendingItems.length} Needs You
             </button>
           )}
-          {mode === 'persona' && hasLiveRun && onStopLiveRun && (
+          {hasLiveRun && onStopLiveRun && (
             <button
               type="button"
               onClick={() => void onStopLiveRun()}
@@ -182,16 +203,6 @@ export const BotRoomHeader: React.FC<BotRoomHeaderProps> = ({
             >
               <Square className="size-3" />
               Stop
-            </button>
-          )}
-          {mode === 'room' && onStopRoom && (
-            <button
-              type="button"
-              onClick={() => void onStopRoom(target.id)}
-              className="inline-flex items-center gap-1 px-2 py-1 rounded bg-task-failed/15 border border-task-failed/40 text-[11px] text-task-failed hover:bg-task-failed/25 cursor-pointer"
-            >
-              <Square className="size-3" />
-              Stop Room
             </button>
           )}
         </div>
