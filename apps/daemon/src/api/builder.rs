@@ -37,6 +37,15 @@ impl LocalApiDispatcher {
         self
     }
 
+    pub fn with_trusted_kernel(
+        mut self,
+        kernel: Arc<custos_engine::contracts::kernel::TrustedKernel>,
+    ) -> Self {
+        self.kernel.grants = kernel.authority().grants.clone();
+        self.kernel.trusted_kernel = Some(kernel);
+        self
+    }
+
     pub fn with_sqlite_store(mut self, store: Arc<custos_storage::SqliteTaskStore>) -> Self {
         if self.workbenches.shared_capabilities.is_none() {
             self.workbenches.shared_capabilities =
@@ -49,8 +58,11 @@ impl LocalApiDispatcher {
             .packages()
             .list_enabled_components()
             .unwrap_or_default();
-        self.kernel.grants =
-            custos_engine::authority::GrantStore::with_persistence(Arc::new(store.authority().clone()));
+        if self.kernel.trusted_kernel.is_none() {
+            self.kernel.grants = custos_engine::authority::GrantStore::with_persistence(Arc::new(
+                store.authority().clone(),
+            ));
+        }
         self.kernel.sqlite_store = Some(store);
         for component_id in enabled {
             self.activate_workbench_resources(&component_id);
@@ -84,6 +96,27 @@ impl LocalApiDispatcher {
         self.workbenches.quant.read().ok().and_then(|g| g.clone())
     }
 
+    #[cfg(feature = "custos-workbench-quant")]
+    pub(crate) fn public_market_feed_port(
+        &self,
+    ) -> Arc<dyn custos_workbench_quant::PublicMarketFeedPort> {
+        if let Some(existing) = self
+            .workbenches
+            .public_market_feed
+            .read()
+            .ok()
+            .and_then(|g| g.clone())
+        {
+            return existing;
+        }
+        let adapter: Arc<dyn custos_workbench_quant::PublicMarketFeedPort> =
+            Arc::new(contexts::IntegrationsMarketFeedAdapter::new());
+        if let Ok(mut guard) = self.workbenches.public_market_feed.write() {
+            return guard.get_or_insert_with(|| adapter.clone()).clone();
+        }
+        adapter
+    }
+
     #[cfg(feature = "custos-workbench-research")]
     pub(crate) fn research_repo(&self) -> Option<Arc<ResearchRepository>> {
         self.workbenches
@@ -91,6 +124,27 @@ impl LocalApiDispatcher {
             .read()
             .ok()
             .and_then(|g| g.clone())
+    }
+
+    #[cfg(feature = "custos-workbench-research")]
+    pub(crate) fn literature_lookup_port(
+        &self,
+    ) -> Arc<dyn custos_workbench_research::LiteratureLookupPort> {
+        if let Some(existing) = self
+            .workbenches
+            .literature_lookup
+            .read()
+            .ok()
+            .and_then(|g| g.clone())
+        {
+            return existing;
+        }
+        let adapter: Arc<dyn custos_workbench_research::LiteratureLookupPort> =
+            Arc::new(custos_workbench_research::HttpLiteratureLookupAdapter::new());
+        if let Ok(mut guard) = self.workbenches.literature_lookup.write() {
+            return guard.get_or_insert_with(|| adapter.clone()).clone();
+        }
+        adapter
     }
 
     #[cfg(feature = "custos-workbench-assistant")]
@@ -124,6 +178,11 @@ impl LocalApiDispatcher {
                         ));
                     }
                 }
+                if let Ok(mut feed_guard) = self.workbenches.public_market_feed.write() {
+                    if feed_guard.is_none() {
+                        *feed_guard = Some(Arc::new(contexts::IntegrationsMarketFeedAdapter::new()));
+                    }
+                }
             }
             #[cfg(feature = "custos-workbench-research")]
             "research" => {
@@ -135,6 +194,13 @@ impl LocalApiDispatcher {
                                     store.db().writer_arc(),
                                 ),
                             ),
+                        ));
+                    }
+                }
+                if let Ok(mut lookup_guard) = self.workbenches.literature_lookup.write() {
+                    if lookup_guard.is_none() {
+                        *lookup_guard = Some(Arc::new(
+                            custos_workbench_research::HttpLiteratureLookupAdapter::new(),
                         ));
                     }
                 }
@@ -154,6 +220,16 @@ impl LocalApiDispatcher {
             _ => {}
         }
         self.sync_supervision_profiles();
+        self.sync_pack_verifiers();
+    }
+
+    pub(crate) fn sync_pack_verifiers(&self) {
+        if let Some(ref kernel) = self.kernel.trusted_kernel {
+            custos_engine::components::register_pack_verifiers_shared(
+                &self.workbenches.pack_registry,
+                kernel.evidence(),
+            );
+        }
     }
 
     pub(crate) async fn release_workbench_resources(&self, component_id: &str) {
@@ -163,11 +239,17 @@ impl LocalApiDispatcher {
                 if let Ok(mut guard) = self.workbenches.quant.write() {
                     *guard = None;
                 }
+                if let Ok(mut feed_guard) = self.workbenches.public_market_feed.write() {
+                    *feed_guard = None;
+                }
             }
             #[cfg(feature = "custos-workbench-research")]
             "research" => {
                 if let Ok(mut guard) = self.workbenches.research.write() {
                     *guard = None;
+                }
+                if let Ok(mut lookup_guard) = self.workbenches.literature_lookup.write() {
+                    *lookup_guard = None;
                 }
             }
             #[cfg(feature = "custos-workbench-assistant")]
@@ -232,7 +314,7 @@ impl LocalApiDispatcher {
     pub fn has_quant(&self) -> bool {
         #[cfg(feature = "custos-workbench-quant")]
         {
-            self.quant_port().is_some()
+            self.quant_port().is_some() && self.workbenches.pack_registry.has_pack("quant")
         }
         #[cfg(not(feature = "custos-workbench-quant"))]
         {
@@ -294,6 +376,28 @@ impl LocalApiDispatcher {
         sandbox: Arc<dyn custos_engine::contracts::sandbox::SandboxPort>,
     ) -> Self {
         self.env.sandbox = Some(sandbox);
+        self
+    }
+
+    #[cfg(feature = "custos-workbench-quant")]
+    pub fn with_public_market_feed(
+        self,
+        feed: Arc<dyn custos_workbench_quant::PublicMarketFeedPort>,
+    ) -> Self {
+        if let Ok(mut guard) = self.workbenches.public_market_feed.write() {
+            *guard = Some(feed);
+        }
+        self
+    }
+
+    #[cfg(feature = "custos-workbench-research")]
+    pub fn with_literature_lookup(
+        self,
+        lookup: Arc<dyn custos_workbench_research::LiteratureLookupPort>,
+    ) -> Self {
+        if let Ok(mut guard) = self.workbenches.literature_lookup.write() {
+            *guard = Some(lookup);
+        }
         self
     }
 
