@@ -5,6 +5,7 @@
 
 export interface BossRoomTarget {
   personaId?: string;
+  threadId?: string;
   roomId?: string;
   workspaceId?: string;
   prompt?: string;
@@ -19,6 +20,9 @@ export function buildBossRoomRoute(target: BossRoomTarget = {}): string {
     params.set('room', target.roomId);
   } else if (target.personaId) {
     params.set('persona', target.personaId);
+    if (target.threadId) {
+      params.set('thread', target.threadId);
+    }
   }
   if (target.workspaceId) {
     params.set('workspace', target.workspaceId);
@@ -34,6 +38,7 @@ export function parseBossRoomSearch(search: string): BossRoomTarget {
   const params = new URLSearchParams(search.startsWith('?') ? search.slice(1) : search);
   return {
     personaId: params.get('persona') || undefined,
+    threadId: params.get('thread') || undefined,
     roomId: params.get('room') || undefined,
     workspaceId: params.get('workspace') || undefined,
     prompt: params.get('prompt') || undefined,

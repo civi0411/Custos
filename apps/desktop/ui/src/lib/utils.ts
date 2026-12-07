@@ -28,8 +28,33 @@ export function getPlatformOS(): PlatformOS {
   return 'linux';
 }
 
+/** True when the OS primary shortcut modifier is pressed (⌘ without Ctrl on macOS; Ctrl without Super on Windows/Linux). */
+export function isPrimaryMod(e: Pick<KeyboardEvent, 'metaKey' | 'ctrlKey'>): boolean {
+  return isMacOS() ? Boolean(e.metaKey && !e.ctrlKey) : Boolean(e.ctrlKey && !e.metaKey);
+}
+
+/** True when keyboard focus is inside an interactive xterm terminal buffer. */
+export function isTerminalTarget(target: EventTarget | null): boolean {
+  const el = target as HTMLElement | null;
+  return Boolean(el?.closest?.('.xterm'));
+}
+
+/** True when keyboard focus is inside an editable field or xterm terminal buffer. */
+export function isEditableOrTerminalTarget(target: EventTarget | null): boolean {
+  const el = target as HTMLElement | null;
+  if (!el) return false;
+  return Boolean(
+    el.tagName === 'INPUT' ||
+    el.tagName === 'TEXTAREA' ||
+    el.tagName === 'SELECT' ||
+    el.isContentEditable ||
+    el.closest?.('.xterm')
+  );
+}
+
 export interface KeyCombo {
   ctrlOrCmd?: boolean;
+  ctrl?: boolean;
   shift?: boolean;
   alt?: boolean;
   key: string;
@@ -39,6 +64,9 @@ export function formatKeyCombo(combo: KeyCombo): string {
   const mac = isMacOS();
   const parts: string[] = [];
 
+  if (combo.ctrl) {
+    parts.push(mac ? '⌃' : 'Ctrl');
+  }
   if (combo.ctrlOrCmd) {
     parts.push(mac ? '⌘' : 'Ctrl');
   }
