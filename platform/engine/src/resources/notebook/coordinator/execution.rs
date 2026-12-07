@@ -50,31 +50,52 @@ impl PythonKernelCoordinator {
             }
         }
 
-        // SADE GPU-A / GPU-B: Resource admission check
-        let mut acquired_lease = None;
+        // SADE GPU-A / GPU-B: Resource admission check (shared lease persists for kernel lifetime)
+        let mut acquired_lease: Option<(String, String)> = None;
         if let Some(ref dev_id) = params.device_id {
             if let Some(ref adm) = self.admission {
-                let req = custos_contracts::WorkloadAdmissionRequest {
-                    workload_kind: custos_contracts::ComputeWorkloadKind::NotebookKernel,
-                    owner_id: key.clone(),
-                    preferred_device_id: Some(dev_id.clone()),
-                    require_exclusive: false,
-                    required_memory_mb: None,
-                    lane: Some(custos_contracts::ExecutionLane::Interactive),
+                let existing_matching_lease = {
+                    let kernels = self.kernels.read().await;
+                    kernels.get(&key).and_then(|k| {
+                        if k.active_device_id.as_deref() == Some(dev_id.as_str()) {
+                            k.active_lease_id.clone()
+                        } else {
+                            None
+                        }
+                    })
                 };
-                match adm.admit_workload(&req).await? {
-                    custos_contracts::WorkloadAdmissionVerdict::Admitted { lease } => {
-                        acquired_lease = Some(lease.lease_id);
-                    }
-                    custos_contracts::WorkloadAdmissionVerdict::Queued { reason, .. } => {
-                        return Err(DomainError::Conflict(format!(
-                            "Compute device '{dev_id}' busy: {reason}"
-                        )));
-                    }
-                    custos_contracts::WorkloadAdmissionVerdict::Rejected { reason } => {
-                        return Err(DomainError::Validation(format!(
-                            "Compute admission for device '{dev_id}' rejected: {reason}"
-                        )));
+                let already_admitted = if let Some(ref lease_id) = existing_matching_lease {
+                    adm.list_active_leases(Some(dev_id))
+                        .await
+                        .map(|active| active.iter().any(|l| &l.lease_id == lease_id))
+                        .unwrap_or(false)
+                } else {
+                    false
+                };
+
+                if !already_admitted {
+                    let req = custos_contracts::WorkloadAdmissionRequest {
+                        workload_kind: custos_contracts::ComputeWorkloadKind::NotebookKernel,
+                        owner_id: key.clone(),
+                        preferred_device_id: Some(dev_id.clone()),
+                        require_exclusive: false,
+                        required_memory_mb: None,
+                        lane: Some(custos_contracts::ExecutionLane::Interactive),
+                    };
+                    match adm.admit_workload(&req).await? {
+                        custos_contracts::WorkloadAdmissionVerdict::Admitted { lease } => {
+                            acquired_lease = Some((dev_id.clone(), lease.lease_id));
+                        }
+                        custos_contracts::WorkloadAdmissionVerdict::Queued { reason, .. } => {
+                            return Err(DomainError::Conflict(format!(
+                                "Compute device '{dev_id}' busy: {reason}"
+                            )));
+                        }
+                        custos_contracts::WorkloadAdmissionVerdict::Rejected { reason } => {
+                            return Err(DomainError::Validation(format!(
+                                "Compute admission for device '{dev_id}' rejected: {reason}"
+                            )));
+                        }
                     }
                 }
             }
@@ -88,6 +109,7 @@ impl PythonKernelCoordinator {
         };
 
         let mut lease_stored_in_kernel = false;
+        let mut replaced_lease: Option<String> = None;
         let run_outcome: Result<ExecuteCellResult, DomainError> = async {
             let (epoch, execution_count, worker_session) = {
                 let mut kernels = self.kernels.write().await;
@@ -100,6 +122,7 @@ impl PythonKernelCoordinator {
                     work_dir: None,
                     recent_requests: HashMap::new(),
                     active_lease_id: None,
+                    active_device_id: None,
                     last_used_at: Instant::now(),
                 });
 
@@ -119,11 +142,6 @@ impl PythonKernelCoordinator {
                     ));
                 }
 
-                if let Some(ref lease_id) = acquired_lease {
-                    kernel.active_lease_id = Some(lease_id.clone());
-                    lease_stored_in_kernel = true;
-                }
-
                 let session = match &kernel.worker {
                     Some(w) => w.clone(),
                     None => {
@@ -137,6 +155,12 @@ impl PythonKernelCoordinator {
                     }
                 };
 
+                if let Some((ref dev_id, ref lease_id)) = acquired_lease {
+                    replaced_lease = kernel.active_lease_id.replace(lease_id.clone());
+                    kernel.active_device_id = Some(dev_id.clone());
+                    lease_stored_in_kernel = true;
+                }
+
                 kernel.work_dir = Some(work_dir.clone());
                 kernel.execution_counter += 1;
                 kernel.status = KernelStatus::Busy;
@@ -144,14 +168,17 @@ impl PythonKernelCoordinator {
                 (kernel.epoch, kernel.execution_counter, session)
             };
 
+            if let Some(old_lease_id) = replaced_lease.take() {
+                if let Some(ref adm) = self.admission {
+                    let _ = adm.release_lease(&old_lease_id).await;
+                }
+            }
+
             let start = Instant::now();
             let kernels_ref = self.kernels.clone();
             let reset_key = key.clone();
-            let admission_ref = self.admission.clone();
             struct BusyResetGuard {
                 kernels: Arc<tokio::sync::RwLock<HashMap<String, ActiveKernel>>>,
-                admission:
-                    Option<Arc<dyn custos_contracts::contracts::compute::WorkloadAdmissionPort>>,
                 key: String,
                 epoch: u32,
                 armed: bool,
@@ -159,22 +186,12 @@ impl PythonKernelCoordinator {
             impl Drop for BusyResetGuard {
                 fn drop(&mut self) {
                     if self.armed {
-                        let mut dropped_lease = None;
                         if let Ok(mut map) = self.kernels.try_write() {
                             if let Some(k) = map.get_mut(&self.key) {
                                 if k.epoch == self.epoch && k.status == KernelStatus::Busy {
                                     k.status = KernelStatus::Idle;
                                     k.last_used_at = Instant::now();
-                                    dropped_lease = k.active_lease_id.take();
                                 }
-                            }
-                        }
-                        if let (Some(lease_id), Some(adm)) = (dropped_lease, self.admission.clone())
-                        {
-                            if let Ok(rt) = tokio::runtime::Handle::try_current() {
-                                rt.spawn(async move {
-                                    let _ = adm.release_lease(&lease_id).await;
-                                });
                             }
                         }
                     }
@@ -182,7 +199,6 @@ impl PythonKernelCoordinator {
             }
             let mut busy_guard = BusyResetGuard {
                 kernels: kernels_ref,
-                admission: admission_ref,
                 key: reset_key,
                 epoch,
                 armed: true,
@@ -300,15 +316,11 @@ impl PythonKernelCoordinator {
         }
         .await;
 
-        let lease_to_release = if lease_stored_in_kernel {
-            let mut kernels = self.kernels.write().await;
-            kernels.get_mut(&key).and_then(|k| k.active_lease_id.take())
-        } else {
-            acquired_lease
-        };
-        if let Some(lease_id) = lease_to_release {
-            if let Some(ref adm) = self.admission {
-                let _ = adm.release_lease(&lease_id).await;
+        if !lease_stored_in_kernel {
+            if let Some((_, lease_id)) = acquired_lease {
+                if let Some(ref adm) = self.admission {
+                    let _ = adm.release_lease(&lease_id).await;
+                }
             }
         }
 

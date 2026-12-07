@@ -276,7 +276,7 @@ async fn test_duplicate_execution_request_id_returns_cached_result() {
 }
 
 #[tokio::test]
-async fn execute_cell_releases_compute_lease_and_reaps_idle_kernels() {
+async fn execute_cell_holds_kernel_lease_until_idle_reap_or_reset() {
     use custos_contracts::WorkloadAdmissionPort;
     let admission = Arc::new(crate::compute::WorkloadAdmissionCoordinator::new());
     let dev_id = admission.discover_devices().await.unwrap()[0]
@@ -290,7 +290,7 @@ async fn execute_cell_releases_compute_lease_and_reaps_idle_kernels() {
                 session_id: "lease_sess".into(),
                 cell_id: "c1".into(),
                 code: "print('lease ok')".into(),
-                device_id: Some(dev_id),
+                device_id: Some(dev_id.clone()),
                 ..Default::default()
             },
             None,
@@ -298,9 +298,31 @@ async fn execute_cell_releases_compute_lease_and_reaps_idle_kernels() {
         .await
         .unwrap();
     assert_eq!(res.status, CellExecutionStatus::Success);
-    assert!(
-        admission.list_active_leases(None).await.unwrap().is_empty(),
-        "compute lease must be released immediately after cell completion"
+    assert_eq!(
+        admission.list_active_leases(None).await.unwrap().len(),
+        1,
+        "live stateful kernel must retain its shared compute lease across cells"
+    );
+
+    // Subsequent cell on same device reuses the existing kernel lease rather than duplicating
+    let res2 = coordinator
+        .execute_cell(
+            ExecuteCellParams {
+                session_id: "lease_sess".into(),
+                cell_id: "c2".into(),
+                code: "print('lease reused')".into(),
+                device_id: Some(dev_id),
+                ..Default::default()
+            },
+            None,
+        )
+        .await
+        .unwrap();
+    assert_eq!(res2.status, CellExecutionStatus::Success);
+    assert_eq!(
+        admission.list_active_leases(None).await.unwrap().len(),
+        1,
+        "subsequent cells on the same kernel must reuse the single shared lease"
     );
 
     tokio::time::sleep(Duration::from_millis(25)).await;
@@ -309,4 +331,8 @@ async fn execute_cell_releases_compute_lease_and_reaps_idle_kernels() {
         .await;
     assert_eq!(reaped, 1);
     assert!(coordinator.kernels.read().await.is_empty());
+    assert!(
+        admission.list_active_leases(None).await.unwrap().is_empty(),
+        "idle kernel hibernation must release the kernel's compute lease"
+    );
 }
