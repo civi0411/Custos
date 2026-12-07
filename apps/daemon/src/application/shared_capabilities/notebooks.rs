@@ -129,7 +129,7 @@ impl LocalApiDispatcher {
                 match shared.replace_notebook_cells_scoped(session_id, notebook_id, &cells) {
                     Ok(()) => ApiResponse::success(
                         req.id,
-                        serde_json::json!({ "saved": true, "count": cells.len() }),
+                        serde_json::json!({ "saved": true, "count": cells.len(), "cells": cells }),
                     ),
                     Err(e) => ApiResponse::error(req.id, e.to_string()),
                 }

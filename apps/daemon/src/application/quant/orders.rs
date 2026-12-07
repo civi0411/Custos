@@ -15,10 +15,18 @@ impl LocalApiDispatcher {
         payload: serde_json::Value,
         risk_level: RiskLevel,
     ) -> Result<String, String> {
-        let Some(store) = self.kernel.sqlite_store.as_ref() else {
-            return Err("Kernel authority store is unavailable; refusing to fabricate an operator permit".into());
+        let fallback_kernel;
+        let kernel: &TrustedKernel = if let Some(ref k) = self.kernel.trusted_kernel {
+            k.as_ref()
+        } else if let Some(ref store) = self.kernel.sqlite_store {
+            fallback_kernel = TrustedKernel::new(store.clone());
+            &fallback_kernel
+        } else {
+            return Err(
+                "Kernel authority store is unavailable; refusing to fabricate an operator permit"
+                    .into(),
+            );
         };
-        let kernel = TrustedKernel::new(store.clone());
         let intent = ActionIntent::new(
             custos_contracts::new_id("act"),
             action_name.to_string(),
@@ -47,10 +55,18 @@ impl LocalApiDispatcher {
         payload: serde_json::Value,
         risk_level: RiskLevel,
     ) -> Result<String, String> {
-        let Some(store) = self.kernel.sqlite_store.as_ref() else {
-            return Err("Kernel authority store is unavailable; refusing to accept an unverified operator permit".into());
+        let fallback_kernel;
+        let kernel: &TrustedKernel = if let Some(ref k) = self.kernel.trusted_kernel {
+            k.as_ref()
+        } else if let Some(ref store) = self.kernel.sqlite_store {
+            fallback_kernel = TrustedKernel::new(store.clone());
+            &fallback_kernel
+        } else {
+            return Err(
+                "Kernel authority store is unavailable; refusing to accept an unverified operator permit"
+                    .into(),
+            );
         };
-        let kernel = TrustedKernel::new(store.clone());
         let intent = ActionIntent::new(
             custos_contracts::new_id("act"),
             action_name.to_string(),

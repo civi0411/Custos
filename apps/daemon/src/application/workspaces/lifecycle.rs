@@ -1,8 +1,26 @@
 //! Workspace lifecycle use cases: create, get, list, archive, recover, inspect dirty, pick folder, steer.
 
 use crate::api::*;
-use custos_contracts::WorkspaceId;
+use custos_contracts::{ExecutionWorkspace, TerminalPort, WorkspaceId, WorkspaceKind};
 use custos_engine::workspace::CreateWorkspaceRequest;
+
+fn is_primary_workspace_root(ws: &ExecutionWorkspace) -> bool {
+    match &ws.kind {
+        WorkspaceKind::Git { repo_path, .. } => {
+            let target = std::path::Path::new(&ws.path);
+            let repo = std::path::Path::new(repo_path);
+            target == repo
+                || ws.path.trim_end_matches(['/', '\\'])
+                    == repo_path.trim_end_matches(['/', '\\'])
+                || matches!(
+                    (target.canonicalize(), repo.canonicalize()),
+                    (Ok(a), Ok(b)) if a == b
+                )
+        }
+        WorkspaceKind::Folder { .. } => ws.lineage.parent_workspace_id.is_none(),
+        WorkspaceKind::RemoteSsh { .. } => true,
+    }
+}
 
 impl LocalApiDispatcher {
     pub(crate) async fn handle_workspaces_lifecycle(&self, req: ApiRequest) -> ApiResponse {
@@ -105,6 +123,122 @@ impl LocalApiDispatcher {
                     .await
                 {
                     Ok(()) => ApiResponse::success(req.id, serde_json::json!({ "archived": true })),
+                    Err(e) => ApiResponse::error(req.id, e.to_string()),
+                }
+            }
+            "v1.workspaces.delete" | "v1.workspaces.remove" => {
+                let Some(coordinator) = self.env.workspace.as_ref() else {
+                    return ApiResponse::error(
+                        req.id,
+                        "WorkspaceCoordinator not configured on daemon",
+                    );
+                };
+                let delete_physical = req
+                    .params
+                    .get("delete_physical")
+                    .and_then(|v| v.as_bool())
+                    .unwrap_or(false);
+                let force = req
+                    .params
+                    .get("force")
+                    .and_then(|v| v.as_bool())
+                    .unwrap_or(false);
+                let mut ids: Vec<String> = req
+                    .params
+                    .get("workspace_ids")
+                    .and_then(|v| v.as_array())
+                    .map(|arr| {
+                        arr.iter()
+                            .filter_map(|v| v.as_str().map(str::to_string))
+                            .collect()
+                    })
+                    .unwrap_or_default();
+                if let Some(single) = req
+                    .params
+                    .get("workspace_id")
+                    .or_else(|| req.params.get("id"))
+                    .and_then(|v| v.as_str())
+                {
+                    if !single.trim().is_empty() && !ids.iter().any(|x| x == single) {
+                        ids.push(single.to_string());
+                    }
+                }
+                if ids.is_empty() {
+                    return ApiResponse::error(req.id, "Missing workspace_id or workspace_ids");
+                }
+
+                if delete_physical {
+                    for raw_id in &ids {
+                        let ws_id = WorkspaceId::new(raw_id.clone());
+                        match coordinator.get_workspace(&ws_id).await {
+                            Ok(Some(ws)) if is_primary_workspace_root(&ws) => {
+                                return ApiResponse::error(
+                                    req.id,
+                                    format!(
+                                        "Refusing physical deletion of primary workspace '{}'",
+                                        ws.name
+                                    ),
+                                );
+                            }
+                            Ok(_) => {}
+                            Err(e) => return ApiResponse::error(req.id, e.to_string()),
+                        }
+                    }
+                }
+
+                let mut deleted_ids = Vec::new();
+                for raw_id in &ids {
+                    if let Ok(sessions) = self.env.terminal.list_sessions(Some(raw_id)).await {
+                        for sess in sessions {
+                            let _ = self.env.terminal.terminate(&sess.id).await;
+                        }
+                    }
+                    let ws_id = WorkspaceId::new(raw_id.clone());
+                    match coordinator
+                        .delete_workspace_with_force(&ws_id, delete_physical, force)
+                        .await
+                    {
+                        Ok(true) => deleted_ids.push(raw_id.clone()),
+                        Ok(false) => {}
+                        Err(e) => return ApiResponse::error(req.id, e.to_string()),
+                    }
+                }
+                ApiResponse::success(
+                    req.id,
+                    serde_json::json!({
+                        "deleted": true,
+                        "deleted_ids": deleted_ids,
+                    }),
+                )
+            }
+            "v1.workspaces.update" => {
+                let Some(coordinator) = self.env.workspace.as_ref() else {
+                    return ApiResponse::error(
+                        req.id,
+                        "WorkspaceCoordinator not configured on daemon",
+                    );
+                };
+                let Some(raw_id) = req
+                    .params
+                    .get("workspace_id")
+                    .or_else(|| req.params.get("id"))
+                    .and_then(|v| v.as_str())
+                else {
+                    return ApiResponse::error(req.id, "Missing workspace_id parameter");
+                };
+                let name = req.params.get("name").and_then(|v| v.as_str());
+                let mut metadata = req.params.get("metadata").cloned();
+                if let Some(serde_json::Value::Object(ref mut map)) = metadata {
+                    map.remove("ephemeral");
+                }
+                match coordinator
+                    .rename_workspace(&WorkspaceId::new(raw_id), name, metadata)
+                    .await
+                {
+                    Ok(ws) => match serde_json::to_value(&ws) {
+                        Ok(val) => ApiResponse::success(req.id, val),
+                        Err(e) => ApiResponse::error(req.id, e.to_string()),
+                    },
                     Err(e) => ApiResponse::error(req.id, e.to_string()),
                 }
             }

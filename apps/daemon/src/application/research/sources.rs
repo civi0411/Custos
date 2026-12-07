@@ -34,13 +34,72 @@ impl LocalApiDispatcher {
                         )
                     }
                 };
-                let src: SourceRecord = match serde_json::from_value(req.params) {
+                let mut src: SourceRecord = match serde_json::from_value(req.params) {
                     Ok(s) => s,
                     Err(e) => {
                         return ApiResponse::error(req.id, format!("Invalid source payload: {e}"))
                     }
                 };
-                let file_bytes = src.local_path.as_ref().and_then(|p| std::fs::read(p).ok());
+                const MAX_SOURCE_FILE_BYTES: u64 = 32 * 1024 * 1024;
+                let file_bytes = match src
+                    .local_path
+                    .as_deref()
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                {
+                    Some(p) => {
+                        if std::path::Path::new(p)
+                            .components()
+                            .any(|c| matches!(c, std::path::Component::ParentDir))
+                        {
+                            return ApiResponse::error(
+                                req.id,
+                                "Invalid local_path: parent directory '..' traversal is not permitted",
+                            );
+                        }
+                        let Some(coordinator) = self.env.workspace.as_ref() else {
+                            return ApiResponse::error(
+                                req.id,
+                                "WorkspaceCoordinator not configured; local_path requires a registered workspace",
+                            );
+                        };
+                        let workspaces = match coordinator.list_workspaces().await {
+                            Ok(ws) => ws,
+                            Err(e) => return ApiResponse::error(req.id, e.to_string()),
+                        };
+                        let mut matched: Option<(String, Vec<u8>)> = None;
+                        for ws in workspaces {
+                            if !ws.is_ready() {
+                                continue;
+                            }
+                            match self
+                                .env
+                                .files
+                                .read_contained_file_bytes(&ws, p, MAX_SOURCE_FILE_BYTES)
+                                .await
+                            {
+                                Ok(Some(found)) => {
+                                    matched = Some(found);
+                                    break;
+                                }
+                                Ok(None) => continue,
+                                Err(e) => return ApiResponse::error(req.id, e.to_string()),
+                            }
+                        }
+                        let Some((canonical_path, bytes)) = matched else {
+                            return ApiResponse::error(
+                                req.id,
+                                "Source local_path must reside inside a registered workspace",
+                            );
+                        };
+                        src.local_path = Some(canonical_path);
+                        Some(bytes)
+                    }
+                    None => {
+                        src.local_path = None;
+                        None
+                    }
+                };
                 let src = match custos_workbench_research::source_draft_with_bytes(
                     src,
                     file_bytes.as_deref(),
@@ -281,5 +340,125 @@ pub(crate) mod tests {
             "Only claim1 should exist in the repository"
         );
         assert_eq!(claims[0].id, "claim-1");
+    }
+
+    #[tokio::test]
+    async fn test_research_sources_save_uses_workspace_files_port_containment() {
+        use custos_contracts::WriteWorkspaceFileParams;
+        use custos_engine::workspace::CreateWorkspaceRequest;
+        use custos_integrations::workspace::LocalWorkspaceProvider;
+        use std::sync::Arc;
+
+        let store = Arc::new(SqliteTaskStore::new_in_memory().unwrap());
+        let task_service = Arc::new(TaskService::new(store.clone()));
+        let session_manager = Arc::new(SessionManager::with_store(store.clone()));
+        let bridge_service = Arc::new(BridgeService::new(
+            session_manager.clone(),
+            task_service.clone(),
+        ));
+        let workspace_coord = Arc::new(WorkspaceCoordinator::new(
+            store.clone(),
+            Arc::new(LocalWorkspaceProvider::new()),
+        ));
+        let repo = Arc::new(custos_workbench_research::ResearchRepository::from_raw(
+            store.db().writer_arc(),
+        ));
+        let dispatcher = LocalApiDispatcher::new(task_service, session_manager, bridge_service)
+            .with_workspace(workspace_coord.clone())
+            .with_research(repo.clone());
+
+        let tmp = tempfile::tempdir().unwrap();
+        let ws_dir = tmp.path().join("study_ws");
+        let ws = workspace_coord
+            .create_workspace(CreateWorkspaceRequest {
+                name: "study_ws".into(),
+                kind: custos_contracts::WorkspaceKind::Folder {
+                    path: ws_dir.to_string_lossy().into_owned(),
+                },
+                path: ws_dir.to_string_lossy().into_owned(),
+                lineage: None,
+                owner_task_id: None,
+                metadata: None,
+                setup_script: None,
+            })
+            .await
+            .unwrap();
+
+        dispatcher
+            .env
+            .files
+            .write_file(
+                &ws,
+                WriteWorkspaceFileParams {
+                    workspace_id: ws.id.clone(),
+                    path: "papers/quantum.txt".into(),
+                    content: "Quantum error mitigation source text".into(),
+                    create_parents: true,
+                    overwrite: true,
+                },
+            )
+            .await
+            .unwrap();
+
+        let traversal_resp = dispatcher
+            .handle_research_sources(ApiRequest::new(
+                "r-trav",
+                METHOD_RESEARCH_SOURCES_SAVE,
+                serde_json::json!({
+                    "id": "src-trav",
+                    "source_type": "paper",
+                    "title": "Traversal Attempt",
+                    "authors": ["Mallory"],
+                    "content_hash": "h0",
+                    "local_path": "../secret.txt",
+                    "verified": false,
+                    "created_at": 100
+                }),
+            ))
+            .await;
+        assert!(!traversal_resp.is_success());
+
+        let outside_path = tmp.path().join("outside.txt");
+        let outside_resp = dispatcher
+            .handle_research_sources(ApiRequest::new(
+                "r-out",
+                METHOD_RESEARCH_SOURCES_SAVE,
+                serde_json::json!({
+                    "id": "src-out",
+                    "source_type": "paper",
+                    "title": "Outside Workspace",
+                    "authors": ["Mallory"],
+                    "content_hash": "h1",
+                    "local_path": outside_path.to_string_lossy(),
+                    "verified": false,
+                    "created_at": 100
+                }),
+            ))
+            .await;
+        assert!(!outside_resp.is_success());
+
+        let inside_file = ws_dir.join("papers/quantum.txt");
+        let ok_resp = dispatcher
+            .handle_research_sources(ApiRequest::new(
+                "r-ok",
+                METHOD_RESEARCH_SOURCES_SAVE,
+                serde_json::json!({
+                    "id": "src-contained",
+                    "source_type": "paper",
+                    "title": "Contained Paper",
+                    "authors": ["Alice"],
+                    "content_hash": "client-forged",
+                    "local_path": inside_file.to_string_lossy(),
+                    "verified": false,
+                    "created_at": 100
+                }),
+            ))
+            .await;
+        assert!(ok_resp.is_success(), "Expected success: {:?}", ok_resp.error);
+        let saved = repo.list_sources().unwrap();
+        assert_eq!(saved.len(), 1);
+        assert_eq!(saved[0].id, "src-contained");
+        assert!(saved[0].local_path.as_deref().unwrap().ends_with("quantum.txt"));
+        assert!(saved[0].content_hash.starts_with("sha256:"));
     }
 }

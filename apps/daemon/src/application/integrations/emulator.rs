@@ -74,6 +74,9 @@ impl LocalApiDispatcher {
                     .get("url")
                     .and_then(|v| v.as_str())
                     .unwrap_or("https://google.com");
+                if let Err(e) = validate_browser_url(url) {
+                    return ApiResponse::error(req.id, format!("Invalid URL: {e}"));
+                }
 
                 let (width, height, scale): (u32, u32, f64) = match device_id {
                     "iphone_se" => (375, 667, 2.0),
