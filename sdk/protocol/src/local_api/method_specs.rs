@@ -37,11 +37,7 @@ impl MethodSpec {
         }
     }
 
-    pub const fn mutation(
-        name: &'static str,
-        retry_safe: bool,
-        mobile: MobileScopePolicy,
-    ) -> Self {
+    pub const fn mutation(name: &'static str, retry_safe: bool, mobile: MobileScopePolicy) -> Self {
         Self {
             name,
             access: RpcAccessKind::Mutation,
@@ -76,7 +72,10 @@ pub const METHOD_SPECS: &[MethodSpec] = &[
     ),
     MethodSpec::read("packages.list_inventory", MobileScopePolicy::Allowed),
     MethodSpec::read("v1.packages.list_inventory", MobileScopePolicy::OwnerOnly),
-    MethodSpec::read("custos.packages.list_inventory", MobileScopePolicy::OwnerOnly),
+    MethodSpec::read(
+        "custos.packages.list_inventory",
+        MobileScopePolicy::OwnerOnly,
+    ),
     // Interactive terminal stream controls (bypass mutation ledger)
     MethodSpec {
         name: "v1.terminal.write",
@@ -88,14 +87,26 @@ pub const METHOD_SPECS: &[MethodSpec] = &[
     // Personas explicit owner-only administrative mutations
     MethodSpec::mutation("v1.personas.upsert", false, MobileScopePolicy::OwnerOnly),
     MethodSpec::mutation("v1.personas.delete", false, MobileScopePolicy::OwnerOnly),
-    MethodSpec::mutation("v1.personas.rooms.clear", false, MobileScopePolicy::OwnerOnly),
+    MethodSpec::mutation(
+        "v1.personas.rooms.clear",
+        false,
+        MobileScopePolicy::OwnerOnly,
+    ),
     // Quant mobile-allowed reads/kill-switch vs owner-only order execution
     MethodSpec::mutation("v1.quant.kill_switch", true, MobileScopePolicy::Allowed),
     MethodSpec::read("v1.quant.strategies.list", MobileScopePolicy::Allowed),
     MethodSpec::read("v1.quant.positions.list", MobileScopePolicy::Allowed),
     MethodSpec::read("v1.quant.orders.list", MobileScopePolicy::Allowed),
-    MethodSpec::mutation("v1.quant.orders.create", false, MobileScopePolicy::OwnerOnly),
-    MethodSpec::mutation("v1.quant.orders.approve", false, MobileScopePolicy::OwnerOnly),
+    MethodSpec::mutation(
+        "v1.quant.orders.create",
+        false,
+        MobileScopePolicy::OwnerOnly,
+    ),
+    MethodSpec::mutation(
+        "v1.quant.orders.approve",
+        false,
+        MobileScopePolicy::OwnerOnly,
+    ),
     MethodSpec::mutation(
         "v1.quant.orders.close_position",
         false,
@@ -121,13 +132,21 @@ pub const METHOD_SPECS: &[MethodSpec] = &[
     // Workspace files, diff & git
     MethodSpec::read("v1.workspace.files.read", MobileScopePolicy::Allowed),
     MethodSpec::read("v1.workspace.files.tree", MobileScopePolicy::Allowed),
-    MethodSpec::mutation("v1.workspace.files.write", false, MobileScopePolicy::Allowed),
+    MethodSpec::mutation(
+        "v1.workspace.files.write",
+        false,
+        MobileScopePolicy::Allowed,
+    ),
     MethodSpec::mutation(
         "v1.workspace.files.create_dir",
         true,
         MobileScopePolicy::Allowed,
     ),
-    MethodSpec::mutation("v1.workspace.files.rename", false, MobileScopePolicy::Allowed),
+    MethodSpec::mutation(
+        "v1.workspace.files.rename",
+        false,
+        MobileScopePolicy::Allowed,
+    ),
     MethodSpec::mutation(
         "v1.workspace.files.delete",
         false,
@@ -143,7 +162,16 @@ pub const METHOD_SPECS: &[MethodSpec] = &[
     MethodSpec::read("v1.workspace.git.account", MobileScopePolicy::Allowed),
     MethodSpec::read("v1.workspace.git.github", MobileScopePolicy::Allowed),
     MethodSpec::mutation("v1.workspace.git.stage", false, MobileScopePolicy::Allowed),
-    MethodSpec::mutation("v1.workspace.git.unstage", false, MobileScopePolicy::Allowed),
+    MethodSpec::mutation(
+        "v1.workspace.git.unstage",
+        false,
+        MobileScopePolicy::Allowed,
+    ),
+    MethodSpec::mutation(
+        "v1.workspace.git.discard",
+        false,
+        MobileScopePolicy::Allowed,
+    ),
     MethodSpec::mutation("v1.workspace.git.commit", false, MobileScopePolicy::Allowed),
     // GitHub integration
     MethodSpec::read("v1.github.overview", MobileScopePolicy::Allowed),
@@ -156,11 +184,17 @@ pub const METHOD_SPECS: &[MethodSpec] = &[
         false,
         MobileScopePolicy::Allowed,
     ),
-    // System, settings, providers, models & OI
+    // System, settings, providers, harnesses, models & OI
+    MethodSpec::read("v1.system.metrics", MobileScopePolicy::Allowed),
+    MethodSpec::read("v1.system.telemetry", MobileScopePolicy::Allowed),
     MethodSpec::read("v1.system.storage.stats", MobileScopePolicy::Allowed),
+    MethodSpec::mutation("v1.system.storage.prune", false, MobileScopePolicy::Allowed),
     MethodSpec::read("v1.settings.get", MobileScopePolicy::Allowed),
     MethodSpec::mutation("v1.settings.set", false, MobileScopePolicy::Allowed),
     MethodSpec::read("v1.stats.summary", MobileScopePolicy::Allowed),
+    MethodSpec::read("v1.harnesses.list", MobileScopePolicy::Allowed),
+    MethodSpec::read("v1.providers.list", MobileScopePolicy::Allowed),
+    MethodSpec::read("v1.providers.routing.get", MobileScopePolicy::Allowed),
     MethodSpec::read("v1.providers.usage", MobileScopePolicy::Allowed),
     MethodSpec::mutation("v1.providers.save", false, MobileScopePolicy::OwnerOnly),
     MethodSpec::mutation("v1.providers.delete", false, MobileScopePolicy::OwnerOnly),
@@ -273,7 +307,10 @@ pub fn classify_rpc_access(method: &str) -> RpcAccessKind {
         return spec.access;
     }
     let lower = method.to_ascii_lowercase();
-    if READ_METHOD_SUFFIXES.iter().any(|suffix| lower.ends_with(suffix)) {
+    if READ_METHOD_SUFFIXES
+        .iter()
+        .any(|suffix| lower.ends_with(suffix))
+    {
         RpcAccessKind::Read
     } else {
         RpcAccessKind::Mutation
@@ -329,7 +366,10 @@ mod tests {
     #[test]
     fn classifies_access_and_retry_safety() {
         assert_eq!(classify_rpc_access("v1.ping"), RpcAccessKind::Read);
-        assert_eq!(classify_rpc_access("v1.terminal.write"), RpcAccessKind::Read);
+        assert_eq!(
+            classify_rpc_access("v1.terminal.write"),
+            RpcAccessKind::Read
+        );
         assert!(!is_retry_safe_rpc("v1.terminal.write"));
         assert!(is_retry_safe_rpc("v1.terminal.resize"));
         assert_eq!(
@@ -357,12 +397,23 @@ mod tests {
         assert!(!mobile_allows_rpc("v1.authority.grants.create"));
         assert!(!mobile_allows_rpc("v1.workspace.files.delete"));
         assert!(!mobile_allows_rpc("v1.pairing.lan.toggle"));
+        assert!(mobile_allows_rpc("v1.providers.list"));
+        assert!(mobile_allows_rpc("v1.providers.routing.get"));
         assert!(!mobile_allows_rpc("v1.providers.save"));
+        assert!(!mobile_allows_rpc("v1.providers.delete"));
+        assert!(mobile_allows_rpc("v1.harnesses.list"));
+        assert!(mobile_allows_rpc("v1.workspace.git.discard"));
+        assert!(mobile_allows_rpc("v1.system.metrics"));
+        assert!(mobile_allows_rpc("v1.system.telemetry"));
+        assert!(mobile_allows_rpc("v1.system.storage.prune"));
         assert!(mobile_allows_rpc("v1.workspace.files.search"));
 
         assert!(!runtime_paired_allows_rpc("v1.roaming.trust.revoke", true));
         assert!(!runtime_paired_allows_rpc("v1.pairing.lan.toggle", true));
-        assert!(!runtime_paired_allows_rpc("v1.desktop_control.click", false));
+        assert!(!runtime_paired_allows_rpc(
+            "v1.desktop_control.click",
+            false
+        ));
         assert!(runtime_paired_allows_rpc("v1.desktop_control.click", true));
     }
 }
