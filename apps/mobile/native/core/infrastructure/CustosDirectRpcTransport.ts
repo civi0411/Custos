@@ -1,9 +1,9 @@
+import type { ConnectionState } from '../domain/MobileModels';
 import {
   CommandIdPolicy,
-  type ConnectionState,
   type DaemonEvent,
   type DaemonTransportPort,
-} from '../../domain/transport/TransportPorts';
+} from '../domain/TransportPorts';
 
 export class CustosDirectRpcTransport implements DaemonTransportPort {
   private endpoint = '';
@@ -15,6 +15,14 @@ export class CustosDirectRpcTransport implements DaemonTransportPort {
     this.endpoint = endpoint.trim().replace(/\/+$/, '');
     this.deviceToken = deviceToken.trim();
     this.setState(this.endpoint ? 'connected' : 'disconnected');
+  }
+
+  getEndpoint(): string {
+    return this.endpoint;
+  }
+
+  getDeviceToken(): string {
+    return this.deviceToken;
   }
 
   getState(): ConnectionState {
@@ -36,7 +44,7 @@ export class CustosDirectRpcTransport implements DaemonTransportPort {
 
   async call<T = unknown>(method: string, params: Record<string, unknown> = {}): Promise<T> {
     if (!this.endpoint) {
-      throw new Error('No active Custos daemon endpoint configured');
+      throw new Error('No computer connected yet');
     }
     const id = `mob-${Date.now()}-${Math.random().toString(16).slice(2, 8)}`;
     const payload = CommandIdPolicy.ensureCommandId(method, params);
@@ -56,7 +64,7 @@ export class CustosDirectRpcTransport implements DaemonTransportPort {
 
     if (!res.ok) {
       this.setState('error');
-      throw new Error(`HTTP ${res.status} calling ${method}`);
+      throw new Error(`Couldn't reach your computer (${res.status})`);
     }
 
     const json = (await res.json()) as {
@@ -68,7 +76,7 @@ export class CustosDirectRpcTransport implements DaemonTransportPort {
       const msg =
         typeof json.error === 'string'
           ? json.error
-          : json.error?.message ?? `RPC ${method} failed`;
+          : json.error?.message ?? 'Request failed';
       throw new Error(msg);
     }
     this.setState('connected');
@@ -76,31 +84,34 @@ export class CustosDirectRpcTransport implements DaemonTransportPort {
   }
 
   subscribeGlobal(listener: (event: DaemonEvent) => void): () => void {
-    if (!this.endpoint || typeof EventSource === 'undefined') {
-      return () => {};
+    if (!this.endpoint) return () => {};
+    if (typeof EventSource !== 'undefined') {
+      const url = new URL(`${this.endpoint}/api/events/global`);
+      if (this.deviceToken) url.searchParams.set('token', this.deviceToken);
+      const es = new EventSource(url.toString());
+      const handleEvent = (ev: MessageEvent) => {
+        try {
+          const parsed = JSON.parse(String(ev.data)) as Record<string, unknown>;
+          const eventType = typeof parsed.type === 'string' ? parsed.type : ev.type || 'update';
+          listener({ type: eventType, payload: parsed });
+        } catch {
+          // Ignore keepalive frames
+        }
+      };
+      es.addEventListener('daemon', handleEvent as EventListener);
+      es.onopen = () => {
+        this.setState('connected');
+      };
+      es.onmessage = handleEvent;
+      es.onerror = () => {
+        if (this.state === 'connected') this.setState('connecting');
+      };
+      return () => es.close();
     }
-    const url = new URL(`${this.endpoint}/api/events/global`);
-    if (this.deviceToken) {
-      url.searchParams.set('token', this.deviceToken);
-    }
-    const es = new EventSource(url.toString());
-    const handleEvent = (ev: MessageEvent) => {
-      try {
-        const parsed = JSON.parse(ev.data) as Record<string, unknown>;
-        const eventType = typeof parsed.type === 'string' ? parsed.type : ev.type || 'daemon';
-        listener({ type: eventType, payload: parsed });
-      } catch {
-        // Ignore malformed SSE heartbeats
-      }
-    };
-    es.addEventListener('daemon', handleEvent as EventListener);
-    es.onmessage = handleEvent;
-    es.onerror = () => {
-      if (this.state === 'connected') {
-        this.setState('connecting');
-      }
-    };
-    return () => es.close();
+    // React Native Hermes fallback heartbeat so Inbox/Team stay fresh without EventSource.
+    const timer = setInterval(() => {
+      listener({ type: 'poll_tick', payload: {} });
+    }, 6000);
+    return () => clearInterval(timer);
   }
 }
-
