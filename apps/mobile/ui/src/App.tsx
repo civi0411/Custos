@@ -75,24 +75,7 @@ const MobileShell: React.FC = () => {
           onExit={() => setActiveStage(null)}
         />
         {toast && (
-          <div
-            role="status"
-            style={{
-              position: 'fixed',
-              bottom: 72,
-              left: '50%',
-              transform: 'translateX(-50%)',
-              zIndex: 80,
-              background: 'var(--surface-3)',
-              border: '1px solid var(--border-strong)',
-              color: 'var(--fg-editor)',
-              padding: '8px 14px',
-              borderRadius: 999,
-              fontSize: 12.5,
-              fontWeight: 500,
-              boxShadow: '0 6px 20px rgba(0,0,0,0.35)',
-            }}
-          >
+          <div role="status" className="mob-toast">
             {toast}
           </div>
         )}
@@ -112,6 +95,8 @@ const MobileShell: React.FC = () => {
             display: 'inline-flex',
             alignItems: 'center',
             justifyContent: 'center',
+            minWidth: 38,
+            minHeight: 38,
             border: 0,
             background: 'transparent',
             padding: 2,
@@ -133,10 +118,11 @@ const MobileShell: React.FC = () => {
           className="mob-pill"
           style={{
             maxWidth: 215,
+            minHeight: 36,
             background: 'var(--surface-1)',
             borderColor: 'var(--border-default)',
             color: 'var(--fg-editor)',
-            padding: '5px 11px',
+            padding: '5px 12px',
           }}
         >
           <span
@@ -158,7 +144,7 @@ const MobileShell: React.FC = () => {
           aria-label={theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}
           onClick={toggleTheme}
           className="mob-btn"
-          style={{ minHeight: 34, width: 34, padding: 0, borderRadius: 10 }}
+          style={{ minHeight: 38, width: 38, padding: 0, borderRadius: 10 }}
         >
           {theme === 'dark' ? <SunIcon size={16} /> : <MoonIcon size={16} />}
         </button>
@@ -174,11 +160,17 @@ const MobileShell: React.FC = () => {
           <div style={{ fontSize: 13, color: 'var(--fg-muted)' }}>Connecting…</div>
         </div>
       ) : !activeHost ? (
-        <PairingSheet open fullScreen />
+        <div style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' }}>
+          <PairingSheet open fullScreen />
+        </div>
       ) : (
-        <main style={{ flex: 1, minHeight: 0, position: 'relative', overflow: 'hidden' }}>
+        <main style={{ flex: 1, minHeight: 0, position: 'relative', overflow: 'hidden', display: 'flex', flexDirection: 'column' }}>
           {visited.has('feed') && (
-            <div data-tab-panel="feed" hidden={tab !== 'feed'} style={{ display: tab === 'feed' ? 'block' : 'none', height: '100%' }}>
+            <div
+              data-tab-panel="feed"
+              hidden={tab !== 'feed'}
+              style={{ display: tab === 'feed' ? 'flex' : 'none', flexDirection: 'column', height: '100%', minHeight: 0 }}
+            >
               <FeedScreen
                 isActive={tab === 'feed'}
                 onOpenWorkspace={(ws) =>
@@ -205,13 +197,21 @@ const MobileShell: React.FC = () => {
           )}
 
           {visited.has('team') && (
-            <div data-tab-panel="team" hidden={tab !== 'team'} style={{ display: tab === 'team' ? 'block' : 'none', height: '100%' }}>
+            <div
+              data-tab-panel="team"
+              hidden={tab !== 'team'}
+              style={{ display: tab === 'team' ? 'flex' : 'none', flexDirection: 'column', height: '100%', minHeight: 0 }}
+            >
               <TeamScreen isActive={tab === 'team'} />
             </div>
           )}
 
           {visited.has('sessions') && (
-            <div data-tab-panel="sessions" hidden={tab !== 'sessions'} style={{ display: tab === 'sessions' ? 'block' : 'none', height: '100%' }}>
+            <div
+              data-tab-panel="sessions"
+              hidden={tab !== 'sessions'}
+              style={{ display: tab === 'sessions' ? 'flex' : 'none', flexDirection: 'column', height: '100%', minHeight: 0 }}
+            >
               <SessionsScreen
                 isActive={tab === 'sessions'}
                 onOpenSession={(s) =>
@@ -233,7 +233,11 @@ const MobileShell: React.FC = () => {
           )}
 
           {visited.has('work') && (
-            <div data-tab-panel="work" hidden={tab !== 'work'} style={{ display: tab === 'work' ? 'block' : 'none', height: '100%' }}>
+            <div
+              data-tab-panel="work"
+              hidden={tab !== 'work'}
+              style={{ display: tab === 'work' ? 'flex' : 'none', flexDirection: 'column', height: '100%', minHeight: 0 }}
+            >
               <WorkspacesScreen
                 isActive={tab === 'work'}
                 onOpenWorkspace={(ws) =>
@@ -251,7 +255,11 @@ const MobileShell: React.FC = () => {
           )}
 
           {visited.has('ops') && (
-            <div data-tab-panel="ops" hidden={tab !== 'ops'} style={{ display: tab === 'ops' ? 'block' : 'none', height: '100%' }}>
+            <div
+              data-tab-panel="ops"
+              hidden={tab !== 'ops'}
+              style={{ display: tab === 'ops' ? 'flex' : 'none', flexDirection: 'column', height: '100%', minHeight: 0 }}
+            >
               <OpsScreen isActive={tab === 'ops'} />
             </div>
           )}
@@ -336,24 +344,7 @@ const MobileShell: React.FC = () => {
       )}
 
       {toast && (
-        <div
-          role="status"
-          style={{
-            position: 'fixed',
-            bottom: 74,
-            left: '50%',
-            transform: 'translateX(-50%)',
-            zIndex: 70,
-            background: 'var(--surface-3)',
-            border: '1px solid var(--border-strong)',
-            color: 'var(--fg-editor)',
-            padding: '8px 14px',
-            borderRadius: 999,
-            fontSize: 12.5,
-            fontWeight: 500,
-            boxShadow: '0 6px 20px rgba(0,0,0,0.35)',
-          }}
-        >
+        <div role="status" className="mob-toast">
           {toast}
         </div>
       )}

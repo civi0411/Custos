@@ -1,5 +1,9 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import type { MobileSessionSummary, MobileWorkbenchId } from '@mobile-core/index';
+import {
+  formatRelativeTime,
+  type MobileSessionSummary,
+  type MobileWorkbenchId,
+} from '@mobile-core/index';
 import { useMobileCore } from '../providers/MobileCoreProvider';
 import { WorkbenchOwlImage } from '../components/MobileBotAvatar';
 import { BottomSearchBar } from '../components/BottomSearchBar';
@@ -54,11 +58,15 @@ export const SessionsScreen: React.FC<{
       const msgs = await core.sessions.loadMessages(source.id).catch(() => []);
       const lastTurn = msgs.slice(-2).map((m) => `${m.author}: ${m.text}`).join('\n').slice(0, 600);
       const newId = await core.sessions.createSession(targetWb, source.taskId);
+      if (lastTurn) {
+        await core.sessions.seedHandoffContext(newId, lastTurn).catch(() => {});
+      }
       setActionTarget(null);
       onOpenSession({
         id: newId,
         title: `Handoff: ${source.title}`.slice(0, 48),
         workbench: targetWb,
+        workspaceId: source.workspaceId,
         taskId: source.taskId,
         urgency: 'done',
         preview: lastTurn ? 'Seeded with prior context' : 'Ready',
@@ -80,6 +88,7 @@ export const SessionsScreen: React.FC<{
         )}
         {rows.slice(0, 25).map((s) => {
           const wb = palette.workbenches[s.workbench];
+          const rel = formatRelativeTime(s.updatedAt);
           return (
             <div
               key={s.id}
@@ -99,6 +108,7 @@ export const SessionsScreen: React.FC<{
                   <div style={{ fontSize: 11.5, color: 'var(--fg-muted)', marginTop: 2 }}>
                     <span style={{ color: wb.accent, fontWeight: 600 }}>{wb.label}</span>
                     {s.preview ? ` · ${s.preview}` : ''}
+                    {rel ? ` · ${rel}` : ''}
                   </div>
                 </div>
               </button>
@@ -107,7 +117,7 @@ export const SessionsScreen: React.FC<{
                 aria-label={`Session options for ${s.title}`}
                 onClick={() => setActionTarget(s)}
                 className="mob-btn"
-                style={{ minHeight: 30, padding: '0 8px', fontSize: 12 }}
+                style={{ minHeight: 36, width: 36, padding: 0, fontSize: 14 }}
               >
                 ⋯
               </button>

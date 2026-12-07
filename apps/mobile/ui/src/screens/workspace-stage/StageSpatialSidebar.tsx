@@ -20,6 +20,13 @@ export type StageTab =
     }
   | { kind: 'terminal'; id: string; terminalId: string; title: string };
 
+const WORKBENCH_PILLS: Array<{ id: MobileWorkbenchId; label: string }> = [
+  { id: 'copilot', label: 'Copilot' },
+  { id: 'coding', label: 'Coding' },
+  { id: 'research', label: 'Research' },
+  { id: 'quant', label: 'Quant' },
+];
+
 export const StageSpatialSidebar: React.FC<{
   workspace: MobileWorkspace | null;
   workbenchLabel: string;
@@ -32,6 +39,7 @@ export const StageSpatialSidebar: React.FC<{
   onSelectTab: (id: string) => void;
   onCloseTab: (tab: StageTab) => void;
   onSpawnChat: (wb: MobileWorkbenchId) => void;
+  onSwitchWorkbench: (wb: MobileWorkbenchId) => void;
   onSpawnTerminal: () => void;
   onOpenSourceControl: () => void;
   onOpenFiles: () => void;
@@ -48,6 +56,7 @@ export const StageSpatialSidebar: React.FC<{
   onSelectTab,
   onCloseTab,
   onSpawnChat,
+  onSwitchWorkbench,
   onSpawnTerminal,
   onOpenSourceControl,
   onOpenFiles,
@@ -73,6 +82,45 @@ export const StageSpatialSidebar: React.FC<{
           <span className="mob-mono">{workspace.branch}</span>
         </div>
       )}
+    </div>
+
+    {/* Compact 4-Pill Workbench Switcher */}
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+      <div
+        style={{
+          fontSize: 11,
+          fontWeight: 650,
+          color: 'var(--fg-muted)',
+          textTransform: 'uppercase',
+          letterSpacing: 0.6,
+        }}
+      >
+        Workbench
+      </div>
+      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 5 }}>
+        {WORKBENCH_PILLS.map((wb) => {
+          const active = currentWorkbench === wb.id;
+          return (
+            <button
+              key={wb.id}
+              type="button"
+              onClick={() => onSwitchWorkbench(wb.id)}
+              className="mob-pill"
+              style={{
+                minHeight: 34,
+                justifyContent: 'center',
+                borderColor: active ? 'var(--accent)' : 'var(--border-subtle)',
+                color: active ? 'var(--accent)' : 'var(--fg-subtle)',
+                background: active ? 'var(--accent-soft)' : 'var(--surface-1)',
+                fontWeight: active ? 650 : 500,
+              }}
+            >
+              <WorkbenchOwlImage workbench={wb.id} size={14} />
+              <span>{wb.label}</span>
+            </button>
+          );
+        })}
+      </div>
     </div>
 
     {workspace && (
@@ -190,7 +238,12 @@ export const StageSpatialSidebar: React.FC<{
                   border: 0,
                   background: 'transparent',
                   color: 'var(--fg-muted)',
-                  padding: 2,
+                  minWidth: 32,
+                  minHeight: 32,
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  padding: 4,
                   cursor: 'pointer',
                 }}
               >

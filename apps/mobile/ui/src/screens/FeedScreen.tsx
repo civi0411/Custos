@@ -1,11 +1,12 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import type {
-  MobilePersona,
-  MobileSessionSummary,
-  MobileTask,
-  MobileWorkbenchId,
-  MobileWorkspace,
-  TriageSnapshot,
+import {
+  formatRelativeTime,
+  type MobilePersona,
+  type MobileSessionSummary,
+  type MobileTask,
+  type MobileWorkbenchId,
+  type MobileWorkspace,
+  type TriageSnapshot,
 } from '@mobile-core/index';
 import { useMobileCore } from '../providers/MobileCoreProvider';
 import { MobileBotAvatar, WorkbenchOwlImage } from '../components/MobileBotAvatar';
@@ -16,6 +17,7 @@ import {
   GitBranchIcon,
   PinIcon,
   PlusIcon,
+  RefreshIcon,
 } from '../components/MobileIcons';
 
 function formatTaskStatus(raw: string): string {
@@ -76,26 +78,91 @@ export const FeedScreen: React.FC<{
 
   const boss = personas.find((p) => p.roleTier === 'boss' || p.id === 'boss');
   const topBots = personas.filter((p) => p.id !== boss?.id).slice(0, 3);
-  const topSessions = sessions.slice(0, 4);
+  const meaningfulSessions = sessions.filter(
+    (s) =>
+      !s.isUntouchedEmpty &&
+      !(s.title === 'New chat' && !s.preview && s.urgency === 'done'),
+  );
+  const topSessions = (
+    meaningfulSessions.length > 0 ? meaningfulSessions : sessions.slice(0, 1)
+  ).slice(0, 4);
   const topWorkspaces = workspaces.slice(0, 5);
-  const openTasks = tasks.filter((t) => !['completed', 'succeeded', 'done', 'cancelled'].includes(t.status.toLowerCase())).slice(0, 3);
+  const openTasks = tasks
+    .filter((t) => !['completed', 'succeeded', 'done', 'cancelled'].includes(t.status.toLowerCase()))
+    .slice(0, 3);
+  const urgentPersonaItems = (triage?.personaItems ?? []).filter(
+    (i) => i.bucket === 'needs_you',
+  );
+
+  const launchTaskFromFeed = async (task: MobileTask) => {
+    try {
+      const sid = await core.sessions.createSession(task.workbench, task.id);
+      onOpenSession({
+        id: sid,
+        title: task.title,
+        workbench: task.workbench,
+        workspaceId: task.workspaceId,
+        taskId: task.id,
+        urgency: 'working',
+        preview: 'Bound to task',
+      });
+    } catch (e) {
+      showToast(e instanceof Error ? e.message : String(e));
+    }
+  };
 
   return (
     <div style={{ position: 'relative', height: '100%', display: 'flex', flexDirection: 'column' }}>
       <div className="mob-content" style={{ paddingBottom: 78, display: 'flex', flexDirection: 'column', gap: 16 }}>
         {/* Header */}
-        <h1 style={{ margin: 0, fontSize: 20, fontWeight: 750, letterSpacing: -0.35 }}>Feed</h1>
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+          <h1 style={{ margin: 0, fontSize: 20, fontWeight: 750, letterSpacing: -0.35 }}>Feed</h1>
+          <button
+            type="button"
+            aria-label="Refresh feed"
+            onClick={() => {
+              void loadFeed().then(() => showToast('Refreshed'));
+            }}
+            className="mob-btn"
+            style={{ minHeight: 38, width: 38, padding: 0, borderRadius: 10 }}
+          >
+            <RefreshIcon size={16} />
+          </button>
+        </div>
 
         {/* 1. Urgent Needs-You Strip (Inline 1-Tap Resolution!) */}
         {triage && triage.pendingTotal > 0 && (
           <section style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6 }}>
               <span style={{ fontSize: 11.5, fontWeight: 700, color: 'var(--task-blocked)', textTransform: 'uppercase', letterSpacing: 0.6 }}>
                 Needs You ({triage.pendingTotal})
               </span>
-              <button type="button" onClick={() => onJumpTab('ops')} className="mob-pill" style={{ fontSize: 11 }}>
-                All Triage
-              </button>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                {urgentPersonaItems.length >= 2 && (
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      try {
+                        await core.triage.batchResolvePersonaItems(
+                          urgentPersonaItems.map((i) => i.id),
+                          'approve',
+                        );
+                        showToast(`Approved ${urgentPersonaItems.length} items`);
+                        await loadFeed();
+                      } catch (err) {
+                        showToast(err instanceof Error ? err.message : String(err));
+                      }
+                    }}
+                    className="mob-btn mob-btn-primary"
+                    style={{ minHeight: 34, padding: '0 10px', fontSize: 11.5 }}
+                  >
+                    Approve All ({urgentPersonaItems.length})
+                  </button>
+                )}
+                <button type="button" onClick={() => onJumpTab('ops')} className="mob-pill" style={{ minHeight: 34, fontSize: 11 }}>
+                  All Triage
+                </button>
+              </div>
             </div>
 
             {triage.permissions.slice(0, 2).map((perm) => (
@@ -314,6 +381,7 @@ export const FeedScreen: React.FC<{
             </div>
             {topSessions.map((s) => {
               const wb = palette.workbenches[s.workbench];
+              const rel = formatRelativeTime(s.updatedAt);
               return (
                 <button
                   key={s.id}
@@ -330,6 +398,7 @@ export const FeedScreen: React.FC<{
                     <div style={{ fontSize: 11.5, color: 'var(--fg-muted)' }}>
                       <span style={{ color: wb.accent, fontWeight: 600 }}>{wb.label}</span>
                       {s.preview ? ` · ${s.preview}` : ''}
+                      {rel ? ` · ${rel}` : ''}
                     </div>
                   </div>
                   <ChevronRightIcon size={16} color="var(--fg-muted)" />
@@ -351,8 +420,14 @@ export const FeedScreen: React.FC<{
               </button>
             </div>
             {openTasks.map((t) => (
-              <div key={t.id} className="mob-card" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, padding: '10px 12px' }}>
-                <div style={{ minWidth: 0 }}>
+              <button
+                key={t.id}
+                type="button"
+                onClick={() => void launchTaskFromFeed(t)}
+                className="mob-card"
+                style={{ width: '100%', textAlign: 'left', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, padding: '10px 12px' }}
+              >
+                <div style={{ minWidth: 0, flex: 1 }}>
                   <div style={{ fontSize: 13.5, fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                     {t.title}
                   </div>
@@ -361,9 +436,28 @@ export const FeedScreen: React.FC<{
                     {formatTaskStatus(t.status) ? ` · ${formatTaskStatus(t.status)}` : ''}
                   </div>
                 </div>
-              </div>
+                <ChevronRightIcon size={16} color="var(--fg-muted)" />
+              </button>
             ))}
           </section>
+        )}
+
+        {workspaces.length === 0 && sessions.length === 0 && openTasks.length === 0 && (
+          <div className="mob-card" style={{ padding: '24px 16px', textAlign: 'center', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 10 }}>
+            <WorkbenchOwlImage workbench="copilot" size={54} />
+            <div style={{ fontSize: 15.5, fontWeight: 700 }}>Welcome to Custos Mobile</div>
+            <div style={{ fontSize: 12.5, color: 'var(--fg-muted)', maxWidth: 270, lineHeight: 1.45 }}>
+              Start a session across Copilot, Coding, Research, or Quant, or message your Boss &amp; Specialist Team.
+            </div>
+            <button
+              type="button"
+              onClick={() => onLaunchNewSession('copilot')}
+              className="mob-btn mob-btn-primary"
+              style={{ minHeight: 40, padding: '0 16px' }}
+            >
+              Start a Chat
+            </button>
+          </div>
         )}
       </div>
 

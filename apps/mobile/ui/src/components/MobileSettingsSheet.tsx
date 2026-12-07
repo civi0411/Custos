@@ -10,16 +10,20 @@ export const MobileSettingsSheet: React.FC<{
   const { core, theme, toggleTheme, showToast } = useMobileCore();
   const [settings, setSettings] = useState<Record<string, string>>({});
   const [storage, setStorage] = useState<Record<string, unknown> | null>(null);
+  const [quota, setQuota] = useState<Record<string, unknown> | null>(null);
   const [health, setHealth] = useState<{ appVersion?: string; hostPlatform?: string } | null>(null);
+  const [pruning, setPruning] = useState(false);
 
   const load = useCallback(async () => {
-    const [s, st, h] = await Promise.all([
+    const [s, st, q, h] = await Promise.all([
       core.setupSettings.getSettings().catch(() => ({} as Record<string, string>)),
       core.setupSettings.getStorageStats().catch(() => null),
+      core.setupSettings.getStorageQuota().catch(() => null),
       core.setupSettings.getHealth().catch(() => null),
     ]);
     setSettings(s);
     setStorage(st);
+    setQuota(q);
     setHealth(h);
   }, [core.setupSettings]);
 
@@ -43,8 +47,31 @@ export const MobileSettingsSheet: React.FC<{
   const defaultWb = settings['general.default_workbench'] || 'last';
   const approvalPolicy = settings['security.approval_policy'] || 'balanced';
   const confirmDestructive = settings['general.confirm_destructive'] !== 'false';
-  const dbBytes = Number((storage as any)?.database_bytes ?? (storage as any)?.db_size_bytes ?? 0);
+  const dbBytes = Number(
+    (storage as Record<string, unknown> | null)?.db_bytes ??
+      (storage as Record<string, unknown> | null)?.database_bytes ??
+      (storage as Record<string, unknown> | null)?.db_size_bytes ??
+      0,
+  );
   const dbMb = dbBytes > 0 ? `${(dbBytes / (1024 * 1024)).toFixed(1)} MB` : 'Local SQLite';
+  const casQuotaMb =
+    typeof quota?.cas_quota_mb === 'number' ? `${quota.cas_quota_mb} MB` : null;
+  const sessionCount =
+    typeof storage?.sessions === 'number' ? Number(storage.sessions) : null;
+  const taskCount = typeof storage?.tasks === 'number' ? Number(storage.tasks) : null;
+
+  const handlePruneStorage = async () => {
+    setPruning(true);
+    try {
+      await core.setupSettings.pruneStorage();
+      await load();
+      showToast('Reclaimed & vacuumed SQLite cache');
+    } catch (e) {
+      showToast(e instanceof Error ? e.message : 'Storage prune failed');
+    } finally {
+      setPruning(false);
+    }
+  };
 
   return (
     <div className="mob-sheet-backdrop" onClick={onClose}>
@@ -183,11 +210,30 @@ export const MobileSettingsSheet: React.FC<{
           </label>
 
           {/* Storage & About */}
-          <div className="mob-card" style={{ display: 'flex', flexDirection: 'column', gap: 6, fontSize: 12.5 }}>
+          <div className="mob-card" style={{ display: 'flex', flexDirection: 'column', gap: 7, fontSize: 12.5 }}>
             <div style={{ display: 'flex', justifyContent: 'space-between' }}>
               <span style={{ color: 'var(--fg-muted)' }}>Profile Database</span>
               <span className="mob-mono">{dbMb}</span>
             </div>
+            {casQuotaMb && (
+              <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+                <span style={{ color: 'var(--fg-muted)' }}>CAS Artifact Quota</span>
+                <span className="mob-mono">{casQuotaMb}</span>
+              </div>
+            )}
+            {(sessionCount !== null || taskCount !== null) && (
+              <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+                <span style={{ color: 'var(--fg-muted)' }}>Stored Records</span>
+                <span className="mob-mono">
+                  {[
+                    sessionCount !== null ? `${sessionCount} sessions` : '',
+                    taskCount !== null ? `${taskCount} tasks` : '',
+                  ]
+                    .filter(Boolean)
+                    .join(' · ')}
+                </span>
+              </div>
+            )}
             <div style={{ display: 'flex', justifyContent: 'space-between' }}>
               <span style={{ color: 'var(--fg-muted)' }}>Host Version</span>
               <span className="mob-mono">{health?.appVersion || '0.1.0'}</span>
@@ -196,6 +242,15 @@ export const MobileSettingsSheet: React.FC<{
               <span style={{ color: 'var(--fg-muted)' }}>Host Platform</span>
               <span className="mob-mono">{health?.hostPlatform || 'local'}</span>
             </div>
+            <button
+              type="button"
+              disabled={pruning}
+              onClick={() => void handlePruneStorage()}
+              className="mob-btn"
+              style={{ marginTop: 4, width: '100%' }}
+            >
+              {pruning ? 'Pruning…' : 'Reclaim & Prune Cache'}
+            </button>
           </div>
         </div>
       </div>

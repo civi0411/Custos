@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import type {
+  BlackboardArtifactSummary,
   MemoryFactItem,
   MobileGroupRoom,
   MobilePersona,
@@ -16,7 +17,7 @@ import {
 import { BottomSearchBar } from '../components/BottomSearchBar';
 import { PowerComposer } from '../components/PowerComposer';
 import { RichMessageBubble } from '../components/RichMessageView';
-import { BotInspectorDrawer } from './BotInspectorDrawer';
+import { BlackboardSheetModal, BotInspectorDrawer } from './BotInspectorDrawer';
 import {
   BackIcon,
   ChevronRightIcon,
@@ -39,9 +40,12 @@ export const TeamScreen: React.FC<{ isActive?: boolean }> = ({ isActive = true }
   const [messages, setMessages] = useState<ThreadMessage[]>([]);
   const [items, setItems] = useState<PersonaInboxItem[]>([]);
   const [memories, setMemories] = useState<MemoryFactItem[]>([]);
+  const [artifacts, setArtifacts] = useState<BlackboardArtifactSummary[]>([]);
+  const [awaitingReply, setAwaitingReply] = useState(false);
 
-  // Full-Height Bot Panel Drawer (`Items · Threads · Memory`)
+  // Full-Height Bot Panel Drawer (`Items · Threads · Memory · Board`)
   const [botPanelOpen, setBotPanelOpen] = useState(false);
+  const [roomBoardOpen, setRoomBoardOpen] = useState(false);
   const [newRoomOpen, setNewRoomOpen] = useState(false);
   const [newRoomName, setNewRoomName] = useState('');
   const [pickedMembers, setPickedMembers] = useState<string[]>([]);
@@ -70,14 +74,16 @@ export const TeamScreen: React.FC<{ isActive?: boolean }> = ({ isActive = true }
   const loadSelected = useCallback(
     async (target: SelectedTarget, preferredThreadId?: string) => {
       if (target.kind === 'persona') {
-        const [tList, itemList, memList] = await Promise.all([
+        const [tList, itemList, memList, boardList] = await Promise.all([
           core.team.listThreads(target.persona.id).catch(() => []),
           core.team.listPersonaItems(target.persona.id).catch(() => []),
           core.team.listPersonaMemory(target.persona.id).catch(() => []),
+          core.team.listBlackboardArtifacts().catch(() => []),
         ]);
         setThreads(tList);
         setItems(itemList);
         setMemories(memList);
+        setArtifacts(boardList);
         const chosen =
           (preferredThreadId ? tList.find((t) => t.id === preferredThreadId) : undefined) ??
           tList.find((t) => t.isHome) ??
@@ -86,9 +92,15 @@ export const TeamScreen: React.FC<{ isActive?: boolean }> = ({ isActive = true }
         setActiveThread(chosen);
         const msgs = await core.team.loadThreadMessages(chosen?.activeSessionId).catch(() => []);
         setMessages(msgs);
+        if (msgs[msgs.length - 1]?.role === 'assistant') setAwaitingReply(false);
       } else {
-        const msgs = await core.team.loadRoomMessages(target.room.id).catch(() => []);
+        const [msgs, boardList] = await Promise.all([
+          core.team.loadRoomMessages(target.room.id).catch(() => []),
+          core.team.listBlackboardArtifacts(target.room.id).catch(() => []),
+        ]);
         setMessages(msgs);
+        setArtifacts(boardList);
+        if (msgs[msgs.length - 1]?.role === 'assistant') setAwaitingReply(false);
       }
     },
     [core.team],
@@ -154,6 +166,7 @@ export const TeamScreen: React.FC<{ isActive?: boolean }> = ({ isActive = true }
               onClick={() => setBotPanelOpen(true)}
               className="mob-pill"
               style={{
+                minHeight: 36,
                 borderColor: needsYouItems.length > 0 ? 'var(--task-blocked)' : 'var(--border-default)',
                 color: needsYouItems.length > 0 ? 'var(--task-blocked)' : 'var(--fg-editor)',
                 fontWeight: 650,
@@ -163,22 +176,34 @@ export const TeamScreen: React.FC<{ isActive?: boolean }> = ({ isActive = true }
               {needsYouItems.length > 0 && <span>· {needsYouItems.length}</span>}
             </button>
           ) : (
-            <button
-              type="button"
-              aria-label="Stop room"
-              onClick={async () => {
-                try {
-                  await core.team.stopRoom(selected.room.id);
-                  showToast('Stopped room activity');
-                } catch (err) {
-                  showToast(err instanceof Error ? err.message : String(err));
-                }
-              }}
-              className="mob-btn mob-btn-danger"
-              style={{ minHeight: 32, width: 32, padding: 0 }}
-            >
-              <StopIcon size={13} />
-            </button>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+              <button
+                type="button"
+                onClick={() => setRoomBoardOpen(true)}
+                className="mob-pill"
+                style={{ minHeight: 36, fontWeight: 600, color: 'var(--fg-editor)' }}
+              >
+                <span>Board</span>
+                {artifacts.length > 0 && <span>· {artifacts.length}</span>}
+              </button>
+              <button
+                type="button"
+                aria-label="Stop room"
+                onClick={async () => {
+                  try {
+                    await core.team.stopRoom(selected.room.id);
+                    setAwaitingReply(false);
+                    showToast('Stopped room activity');
+                  } catch (err) {
+                    showToast(err instanceof Error ? err.message : String(err));
+                  }
+                }}
+                className="mob-btn mob-btn-danger"
+                style={{ minHeight: 36, width: 36, padding: 0 }}
+              >
+                <StopIcon size={13} />
+              </button>
+            </div>
           )}
         </div>
 
@@ -233,6 +258,21 @@ export const TeamScreen: React.FC<{ isActive?: boolean }> = ({ isActive = true }
               <RichMessageBubble key={m.id} message={m} onCopied={() => showToast('Copied')} />
             ))
           )}
+          {awaitingReply && (
+            <div
+              role="status"
+              className="mob-card"
+              style={{
+                alignSelf: 'flex-start',
+                padding: '8px 13px',
+                borderRadius: 14,
+                fontSize: 12.5,
+                color: 'var(--fg-muted)',
+              }}
+            >
+              {title} is thinking…
+            </div>
+          )}
         </div>
 
         {/* Power Composer */}
@@ -246,24 +286,37 @@ export const TeamScreen: React.FC<{ isActive?: boolean }> = ({ isActive = true }
                 ...prev,
                 { id: `local-${Date.now()}`, role: 'user', author: 'You', text: payload.text },
               ]);
-              if (isPersona) {
-                await core.team.askPersona({
-                  personaId: selected.persona.id,
-                  prompt: payload.text,
-                  threadId: activeThread?.id,
-                  model: payload.model,
-                  reasoningEffort: payload.effort,
-                });
-              } else {
-                await core.team.postRoomMessage(selected.room.id, payload.text, {
-                  model: payload.model,
-                  reasoningEffort: payload.effort,
-                });
+              setAwaitingReply(true);
+              try {
+                if (isPersona) {
+                  await core.team.askPersona({
+                    personaId: selected.persona.id,
+                    prompt: payload.text,
+                    threadId: activeThread?.id,
+                    model: payload.model,
+                    reasoningEffort: payload.effort,
+                  });
+                } else {
+                  await core.team.postRoomMessage(selected.room.id, payload.text, {
+                    model: payload.model,
+                    reasoningEffort: payload.effort,
+                  });
+                }
+                await loadSelected(selected, activeThread?.id);
+              } finally {
+                setTimeout(() => setAwaitingReply(false), 6000);
               }
-              await loadSelected(selected, activeThread?.id);
             }}
           />
         </div>
+
+        {!isPersona && roomBoardOpen && (
+          <BlackboardSheetModal
+            title={selected.room.name}
+            artifacts={artifacts}
+            onClose={() => setRoomBoardOpen(false)}
+          />
+        )}
 
         {isPersona && botPanelOpen && (
           <BotInspectorDrawer
@@ -272,11 +325,21 @@ export const TeamScreen: React.FC<{ isActive?: boolean }> = ({ isActive = true }
             threads={threads}
             activeThreadId={activeThread?.id}
             memories={memories}
+            artifacts={artifacts}
             onClose={() => setBotPanelOpen(false)}
             onResolveItem={async (itemId, decision, label, selectedOptions) => {
               try {
                 await core.triage.resolvePersonaItem(itemId, decision, selectedOptions);
                 showToast(`Resolved: ${label}`);
+                await loadSelected(selected, activeThread?.id);
+              } catch (err) {
+                showToast(err instanceof Error ? err.message : String(err));
+              }
+            }}
+            onBatchApprove={async (itemIds) => {
+              try {
+                await core.triage.batchResolvePersonaItems(itemIds, 'approve');
+                showToast(`Approved ${itemIds.length} items`);
                 await loadSelected(selected, activeThread?.id);
               } catch (err) {
                 showToast(err instanceof Error ? err.message : String(err));

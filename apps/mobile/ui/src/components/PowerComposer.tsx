@@ -87,11 +87,14 @@ export const PowerComposer: React.FC<{
   useEffect(() => {
     void core.sessions.listModelCatalog().then((list) => {
       setModels(list);
-      if (list.length > 0 && !selectedModel) {
-        setSelectedModel(list[0].id);
-      }
     });
-  }, [core.sessions, selectedModel]);
+  }, [core.sessions]);
+
+  const clearDraft = () => {
+    setText('');
+    setMentionQuery(null);
+    core.drafts.saveDebounced(draftKey, { text: '', planFirst, mentions: [] });
+  };
 
   const handleTextChange = (val: string) => {
     setText(val);
@@ -136,8 +139,9 @@ export const PowerComposer: React.FC<{
   };
 
   const expanded = focused || text.trim().length > 0 || planFirst || optionsOpen || addSheetOpen;
-  const activeModelLabel =
-    models.find((m) => m.id === selectedModel)?.label || selectedModel || 'Auto Model';
+  const activeModelLabel = selectedModel
+    ? models.find((m) => m.id === selectedModel)?.label || selectedModel
+    : 'Auto Model';
 
   const matchingBots =
     mentionQuery !== null
@@ -276,7 +280,7 @@ export const PowerComposer: React.FC<{
           <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
             <textarea
               ref={textareaRef}
-              rows={Math.min(6, Math.max(2, text.split('\n').length))}
+              rows={Math.min(7, Math.max(2, text.split('\n').length))}
               value={text}
               onFocus={() => setFocused(true)}
               onBlur={(e) => {
@@ -285,7 +289,14 @@ export const PowerComposer: React.FC<{
               }}
               onChange={(e) => handleTextChange(e.target.value)}
               onKeyDown={(e) => {
-                if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
+                if (e.nativeEvent.isComposing) return;
+                const finePointer =
+                  typeof window !== 'undefined' &&
+                  Boolean(window.matchMedia?.('(pointer: fine)').matches);
+                if (
+                  e.key === 'Enter' &&
+                  (e.metaKey || e.ctrlKey || (!e.shiftKey && finePointer))
+                ) {
                   e.preventDefault();
                   void submit(isRunning);
                 }
@@ -300,7 +311,7 @@ export const PowerComposer: React.FC<{
                 fontSize: 16,
                 lineHeight: 1.42,
                 color: 'var(--fg-editor)',
-                maxHeight: 148,
+                maxHeight: 164,
               }}
             />
 
@@ -324,7 +335,7 @@ export const PowerComposer: React.FC<{
                   onMouseDown={(e) => e.preventDefault()}
                   onClick={() => setOptionsOpen(true)}
                   className="mob-pill"
-                  style={{ height: 34, padding: '0 11px', background: 'var(--surface-2)' }}
+                  style={{ minHeight: 36, padding: '0 11px', background: 'var(--surface-2)' }}
                 >
                   <span style={{ maxWidth: 118, overflow: 'hidden', textOverflow: 'ellipsis' }}>
                     {activeModelLabel}
@@ -343,7 +354,7 @@ export const PowerComposer: React.FC<{
                     onClick={() => setPlanFirst(false)}
                     className="mob-pill"
                     style={{
-                      height: 30,
+                      minHeight: 36,
                       borderColor: 'var(--accent)',
                       color: 'var(--accent)',
                       background: 'var(--accent-soft)',
@@ -351,6 +362,19 @@ export const PowerComposer: React.FC<{
                   >
                     <span>Plan</span>
                     <CloseIcon size={12} />
+                  </button>
+                )}
+
+                {text.trim().length > 0 && (
+                  <button
+                    type="button"
+                    aria-label="Clear draft"
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={clearDraft}
+                    className="mob-pill"
+                    style={{ minHeight: 36, padding: '0 10px', color: 'var(--fg-muted)' }}
+                  >
+                    <span>Clear</span>
                   </button>
                 )}
               </div>
@@ -362,7 +386,7 @@ export const PowerComposer: React.FC<{
                     aria-label="Stop active run"
                     onClick={onStop}
                     className="mob-btn mob-btn-danger"
-                    style={{ minHeight: 36, width: 36, borderRadius: 999, padding: 0 }}
+                    style={{ minHeight: 38, width: 38, borderRadius: 999, padding: 0 }}
                   >
                     <StopIcon size={14} />
                   </button>
@@ -373,7 +397,7 @@ export const PowerComposer: React.FC<{
                     disabled={sending}
                     onClick={() => void submit(true)}
                     className="mob-btn mob-btn-primary"
-                    style={{ minHeight: 36, borderRadius: 999, padding: '0 12px', fontSize: 12.5 }}
+                    style={{ minHeight: 38, borderRadius: 999, padding: '0 13px', fontSize: 12.5 }}
                   >
                     ↳ Steer
                   </button>
@@ -384,7 +408,7 @@ export const PowerComposer: React.FC<{
                     disabled={sending || !text.trim()}
                     onClick={() => void submit(false)}
                     className="mob-btn mob-btn-primary"
-                    style={{ minHeight: 36, width: 36, borderRadius: 999, padding: 0 }}
+                    style={{ minHeight: 38, width: 38, borderRadius: 999, padding: 0 }}
                   >
                     <SendIcon size={16} />
                   </button>
@@ -427,6 +451,19 @@ export const PowerComposer: React.FC<{
               <span>Plan First Before Edits</span>
               {planFirst && <CheckIcon size={16} color="var(--accent)" />}
             </button>
+            {text.trim().length > 0 && (
+              <button
+                type="button"
+                onClick={() => {
+                  clearDraft();
+                  setAddSheetOpen(false);
+                }}
+                className="mob-btn mob-btn-danger"
+                style={{ justifyContent: 'flex-start', minHeight: 42 }}
+              >
+                <span>Clear Draft</span>
+              </button>
+            )}
           </div>
         </div>
       )}
@@ -437,7 +474,7 @@ export const PowerComposer: React.FC<{
           <div className="mob-sheet" onClick={(e) => e.stopPropagation()} style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
               <span style={{ fontSize: 16, fontWeight: 700 }}>Chat Options</span>
-              <button type="button" onClick={() => setOptionsOpen(false)} className="mob-btn" style={{ minHeight: 32, width: 32, padding: 0 }}>
+              <button type="button" onClick={() => setOptionsOpen(false)} className="mob-btn" style={{ minHeight: 36, width: 36, padding: 0 }}>
                 <CloseIcon size={15} />
               </button>
             </div>
@@ -466,36 +503,51 @@ export const PowerComposer: React.FC<{
               </div>
             </div>
 
-            {/* Model Catalog */}
-            {models.length > 0 && (
-              <div>
-                <div style={{ fontSize: 11.5, fontWeight: 650, color: 'var(--fg-muted)', marginBottom: 6, textTransform: 'uppercase' }}>
-                  Model
-                </div>
-                <div style={{ display: 'flex', flexDirection: 'column', gap: 5, maxHeight: 240, overflowY: 'auto' }}>
-                  {models.map((m) => (
-                    <button
-                      key={m.id}
-                      type="button"
-                      onClick={() => {
-                        setSelectedModel(m.id);
-                        setOptionsOpen(false);
-                      }}
-                      className="mob-btn"
-                      style={{
-                        justifyContent: 'space-between',
-                        borderColor: selectedModel === m.id ? 'var(--accent)' : undefined,
-                      }}
-                    >
-                      <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                        {m.label}
-                      </span>
-                      {selectedModel === m.id && <CheckIcon size={15} color="var(--accent)" />}
-                    </button>
-                  ))}
-                </div>
+            {/* Model Catalog with Auto (Host Default) at top */}
+            <div>
+              <div style={{ fontSize: 11.5, fontWeight: 650, color: 'var(--fg-muted)', marginBottom: 6, textTransform: 'uppercase' }}>
+                Model
               </div>
-            )}
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 5, maxHeight: 240, overflowY: 'auto' }}>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSelectedModel('');
+                    setOptionsOpen(false);
+                  }}
+                  className="mob-btn"
+                  style={{
+                    justifyContent: 'space-between',
+                    borderColor: selectedModel === '' ? 'var(--accent)' : undefined,
+                  }}
+                >
+                  <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                    Auto (Host Default)
+                  </span>
+                  {selectedModel === '' && <CheckIcon size={15} color="var(--accent)" />}
+                </button>
+                {models.map((m) => (
+                  <button
+                    key={m.id}
+                    type="button"
+                    onClick={() => {
+                      setSelectedModel(m.id);
+                      setOptionsOpen(false);
+                    }}
+                    className="mob-btn"
+                    style={{
+                      justifyContent: 'space-between',
+                      borderColor: selectedModel === m.id ? 'var(--accent)' : undefined,
+                    }}
+                  >
+                    <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                      {m.label}
+                    </span>
+                    {selectedModel === m.id && <CheckIcon size={15} color="var(--accent)" />}
+                  </button>
+                ))}
+              </div>
+            </div>
           </div>
         </div>
       )}
