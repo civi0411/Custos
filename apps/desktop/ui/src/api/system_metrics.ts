@@ -37,6 +37,7 @@ export interface SystemResourceMetrics {
   collected_at_unix_ms: number;
   /** CPU/RAM cover the process tree identified as Custos, not the whole host. */
   scope: 'custos_process_tree';
+  logical_cores: number;
   cpu_percent: number | null;
   cpu_status: TelemetryStatus;
   memory_resident_mb: number | null;
@@ -45,6 +46,31 @@ export interface SystemResourceMetrics {
   process_source: string | null;
   processes: SystemProcessMetric[];
   gpus: GpuTelemetry;
+}
+
+/** Normalize multi-core process CPU (0..100*cores) into 0..100% of total machine capacity. */
+export function normalizeHostCpuPercent(
+  rawCpuPercent: number | null | undefined,
+  logicalCores?: number | null
+): number | null {
+  if (rawCpuPercent === null || rawCpuPercent === undefined || !Number.isFinite(rawCpuPercent)) {
+    return null;
+  }
+  const cores = Math.max(
+    1,
+    logicalCores && Number.isFinite(logicalCores)
+      ? logicalCores
+      : typeof navigator !== 'undefined' && navigator.hardwareConcurrency
+        ? navigator.hardwareConcurrency
+        : 1
+  );
+  return Math.min(100, Math.max(0, rawCpuPercent / cores));
+}
+
+export function formatCompactMemoryMb(mb: number | null | undefined): string {
+  if (mb === null || mb === undefined || !Number.isFinite(mb)) return '—';
+  if (mb >= 1024) return `${(mb / 1024).toFixed(1)} GB`;
+  return `${Math.round(mb)} MB`;
 }
 
 export interface SystemMetricsSnapshot {
@@ -119,6 +145,15 @@ export function normalizeSystemMetrics(value: unknown): SystemMetricsSnapshot {
       schema_version: 1,
       collected_at_unix_ms: finiteNumber(resources.collected_at_unix_ms) ?? Date.now(),
       scope: 'custos_process_tree',
+      logical_cores: Math.max(
+        1,
+        Math.round(
+          finiteNumber(resources.logical_cores) ??
+            (typeof navigator !== 'undefined' && navigator.hardwareConcurrency
+              ? navigator.hardwareConcurrency
+              : 1)
+        )
+      ),
       cpu_percent: cpuPercent,
       cpu_status: isTelemetryStatus(resources.cpu_status)
         ? resources.cpu_status

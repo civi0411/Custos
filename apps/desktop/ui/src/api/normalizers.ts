@@ -34,6 +34,7 @@ export function normalizeTerminalSession(value: TerminalSession): TerminalSessio
     working_dir: value.working_dir ?? value.workingDir ?? '',
     created_at: value.created_at ?? value.createdAt ?? 0,
     closed_at: value.closed_at ?? value.closedAt,
+    agent_status: value.agent_status ?? value.agentStatus ?? null,
   };
 }
 

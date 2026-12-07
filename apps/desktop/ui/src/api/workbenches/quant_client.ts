@@ -263,6 +263,19 @@ export class QuantClient {
     return this.transport.request('v1.quant.market_bars.ingest', params);
   }
 
+  async fetchPublicMarketBars(params: {
+    symbol: string;
+    timeframe?: string;
+    limit?: number;
+  }): Promise<{
+    symbol: string;
+    timeframe: string;
+    stored_bars: number;
+    source: string;
+  }> {
+    return this.transport.request('v1.quant.market.fetch_public', params);
+  }
+
   async getPipelineStatus(): Promise<{
     status: string;
     timestamp_ms: number;

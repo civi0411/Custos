@@ -148,8 +148,12 @@ export class CodingClient {
   }
 
   async integrateCandidate(params: {
-    winner_workspace_id: string;
+    winner_workspace_id?: string;
+    winnerWorkspaceId?: string;
     target_branch?: string;
+    targetBranch?: string;
+    command_id?: string;
+    commandId?: string;
     loser_workspace_ids?: string[];
     force_loser_cleanup?: boolean;
     preview?: boolean;
@@ -169,7 +173,18 @@ export class CodingClient {
     merge_detail: string;
     loser_cleanup: Array<{ workspace_id: string; success: boolean; error?: string }>;
   }> {
-    return this.transport.request('v1.workspaces.integrate', params);
+    const raw = await this.transport.request<any>('v1.workspaces.integrate', toDaemon(params));
+    return {
+      ...raw,
+      winner_workspace_id: raw.winner_workspace_id ?? raw.winnerWorkspaceId ?? '',
+      winner_branch: raw.winner_branch ?? raw.winnerBranch ?? '',
+      target_branch: raw.target_branch ?? raw.targetBranch ?? '',
+      is_stale_base: Boolean(raw.is_stale_base ?? raw.isStaleBase),
+      merge_status: raw.merge_status ?? raw.mergeStatus,
+      merge_success: Boolean(raw.merge_success ?? raw.mergeSuccess),
+      merge_detail: String(raw.merge_detail ?? raw.mergeDetail ?? ''),
+      loser_cleanup: Array.isArray(raw.loser_cleanup ?? raw.loserCleanup) ? (raw.loser_cleanup ?? raw.loserCleanup) : [],
+    };
   }
 
   async getWorkspaceFileTree(
@@ -200,13 +215,87 @@ export class CodingClient {
     );
   }
 
-  async writeWorkspaceFile(params: WriteWorkspaceFileParams): Promise<WorkspaceFileContent> {
+  async writeWorkspaceFile(
+    paramsOrWorkspaceId: WriteWorkspaceFileParams | string,
+    path?: string,
+    content?: string,
+    options?: { overwrite?: boolean; createParents?: boolean; create_parents?: boolean }
+  ): Promise<WorkspaceFileContent> {
+    const payload: WriteWorkspaceFileParams =
+      typeof paramsOrWorkspaceId === 'string'
+        ? {
+            workspace_id: paramsOrWorkspaceId,
+            path: path || '',
+            content: content ?? '',
+            create_parents: options?.create_parents ?? options?.createParents ?? true,
+            overwrite: options?.overwrite ?? true,
+          }
+        : paramsOrWorkspaceId;
     return normalizeWorkspaceFile(
       await this.transport.request<WorkspaceFileContent>(
         'v1.workspace.files.write',
-        toDaemon(params)
+        toDaemon(payload)
       )
     );
+  }
+
+  async createWorkspaceDirectory(
+    workspaceId: string,
+    path: string
+  ): Promise<{ workspace_id: string; path: string; created?: boolean }> {
+    return this.transport.request('v1.workspace.files.create_dir', {
+      workspace_id: workspaceId,
+      path,
+    });
+  }
+
+  async renameWorkspaceFile(
+    workspaceId: string,
+    fromPath: string,
+    toPath: string
+  ): Promise<{ workspace_id: string; from_path: string; to_path: string; renamed?: boolean }> {
+    return this.transport.request('v1.workspace.files.rename', {
+      workspace_id: workspaceId,
+      from_path: fromPath,
+      to_path: toPath,
+    });
+  }
+
+  async deleteWorkspaceFile(
+    workspaceId: string,
+    path: string
+  ): Promise<{ workspace_id: string; path: string; deleted?: boolean }> {
+    return this.transport.request('v1.workspace.files.delete', {
+      workspace_id: workspaceId,
+      path,
+    });
+  }
+
+  async searchWorkspaceFiles(
+    workspaceId: string,
+    query: string,
+    caseSensitive = false,
+    maxResults = 150
+  ): Promise<{ matches: Array<{ path: string; line: number; text: string }>; truncated: boolean }> {
+    const raw = await this.transport.request<{
+      matches?: Array<{ path?: string; line?: number; line_number?: number; text?: string; snippet?: string }>;
+      truncated?: boolean;
+    }>('v1.workspace.files.search', {
+      workspace_id: workspaceId,
+      query,
+      case_sensitive: caseSensitive,
+      max_results: maxResults,
+    });
+    return {
+      matches: Array.isArray(raw?.matches)
+        ? raw.matches.map((m) => ({
+            path: String(m.path ?? ''),
+            line: Number(m.line ?? m.line_number ?? 1),
+            text: String(m.text ?? m.snippet ?? ''),
+          }))
+        : [],
+      truncated: Boolean(raw?.truncated),
+    };
   }
 
   async getWorkspaceDiff(workspaceId: string, staged?: boolean): Promise<WorkspaceDiffSummary> {

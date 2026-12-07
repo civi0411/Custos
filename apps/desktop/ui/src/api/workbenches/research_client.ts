@@ -24,6 +24,15 @@ import {
 } from '../normalizers';
 import type { DaemonTransport } from './quant_client';
 
+export interface ResearchSourceLookupResult {
+  title: string;
+  authors: string[];
+  year: number;
+  doi?: string;
+  url?: string;
+  abstract_text?: string;
+}
+
 export class ResearchClient {
   constructor(private transport: DaemonTransport) {}
 
@@ -31,6 +40,12 @@ export class ResearchClient {
     return fromDaemon<SourceRecord[]>(
       await this.transport.request<unknown>('v1.research.sources.list', {})
     );
+  }
+
+  async lookupResearchSource(identifier: string): Promise<ResearchSourceLookupResult> {
+    return this.transport.request<ResearchSourceLookupResult>('v1.research.sources.lookup', {
+      identifier,
+    });
   }
 
   async saveResearchSource(source: SourceRecord): Promise<{ saved: boolean; id: string }> {

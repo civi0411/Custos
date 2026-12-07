@@ -8,6 +8,8 @@ export type GlobalDaemonEvent =
   | { type: 'memory_proposal_resolved'; proposal_id: string; accept: boolean }
   | { type: 'grant_updated'; id: string; action: 'created' | 'revoked' | string }
   | { type: 'run_updated'; run_id: string; task_id: string; status: string }
+  | { type: 'blackboard_updated'; artifact_id?: string; task_id?: string | null; room_id?: string | null; kind?: string }
+  | { type: 'terminal_output_ready'; session_id?: string; next_seq?: number; is_eof?: boolean }
   | { type: 'lagged' };
 
 type GlobalEventListener = (event: GlobalDaemonEvent) => void;
@@ -17,13 +19,22 @@ let activeSource: EventSource | null = null;
 let reconnectTimer: number | null = null;
 let connecting = false;
 
-async function ensureConnected(resolveHttpEndpoint: () => Promise<string>) {
+async function ensureConnected(
+  resolveHttpEndpoint: () => Promise<string>,
+  resolveIpcToken?: () => Promise<string | null>
+) {
   if (activeSource || connecting || listeners.size === 0 || typeof EventSource === 'undefined') return;
   connecting = true;
   try {
-    const base = await resolveHttpEndpoint();
+    const [base, token] = await Promise.all([
+      resolveHttpEndpoint(),
+      resolveIpcToken ? resolveIpcToken().catch(() => null) : Promise.resolve(null),
+    ]);
     if (listeners.size === 0) return;
-    const es = new EventSource(`${base}/api/events/global`);
+    const url = token
+      ? `${base}/api/events/global?token=${encodeURIComponent(token)}`
+      : `${base}/api/events/global`;
+    const es = new EventSource(url);
     const dispatch = (parsed: GlobalDaemonEvent) => {
       for (const fn of listeners) {
         try {
@@ -50,7 +61,7 @@ async function ensureConnected(resolveHttpEndpoint: () => Promise<string>) {
       if (listeners.size > 0 && reconnectTimer === null) {
         reconnectTimer = window.setTimeout(() => {
           reconnectTimer = null;
-          void ensureConnected(resolveHttpEndpoint);
+          void ensureConnected(resolveHttpEndpoint, resolveIpcToken);
         }, 3000);
       }
     };
@@ -60,7 +71,7 @@ async function ensureConnected(resolveHttpEndpoint: () => Promise<string>) {
     if (listeners.size > 0 && reconnectTimer === null) {
       reconnectTimer = window.setTimeout(() => {
         reconnectTimer = null;
-        void ensureConnected(resolveHttpEndpoint);
+        void ensureConnected(resolveHttpEndpoint, resolveIpcToken);
       }, 3000);
     }
   } finally {
@@ -70,10 +81,11 @@ async function ensureConnected(resolveHttpEndpoint: () => Promise<string>) {
 
 export function subscribeGlobalDaemonEvents(
   resolveHttpEndpoint: () => Promise<string>,
-  listener: GlobalEventListener
+  listener: GlobalEventListener,
+  resolveIpcToken?: () => Promise<string | null>
 ): () => void {
   listeners.add(listener);
-  void ensureConnected(resolveHttpEndpoint);
+  void ensureConnected(resolveHttpEndpoint, resolveIpcToken);
   return () => {
     listeners.delete(listener);
     if (listeners.size === 0) {
