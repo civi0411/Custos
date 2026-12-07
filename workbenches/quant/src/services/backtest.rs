@@ -107,13 +107,18 @@ impl BacktestService {
             .map_err(|e| DomainError::Validation(format!("Native simulation failed: {e}")))?;
             (output.tearsheet, output.fills)
         } else {
+            let ann_var = if req.variance_of_trials.is_finite() && req.variance_of_trials > 0.0 {
+                req.variance_of_trials
+            } else {
+                1.0
+            };
             let dsr = calculate_dsr(
-                req.annualized_sharpe,
+                req.annualized_sharpe / 252.0_f64.sqrt(),
                 req.trials_count,
                 req.sample_length,
                 req.skewness,
                 req.kurtosis,
-                req.variance_of_trials,
+                ann_var / 252.0,
             );
 
             let s = BacktestTearsheet::new(

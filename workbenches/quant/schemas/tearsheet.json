@@ -2,13 +2,65 @@
   "$schema": "http://json-schema.org/draft-07/schema#",
   "title": "BacktestTearsheet",
   "type": "object",
-  "required": ["strategy_id", "sharpe_ratio", "max_drawdown"],
+  "required": [
+    "id",
+    "strategy_id",
+    "annualized_sharpe",
+    "deflated_sharpe",
+    "max_drawdown",
+    "total_return",
+    "annualized_volatility",
+    "win_rate",
+    "profit_factor",
+    "calmar_ratio",
+    "turnover",
+    "monthly_returns",
+    "created_at"
+  ],
   "properties": {
+    "id": { "type": "string" },
     "strategy_id": { "type": "string" },
-    "task_id": { "type": ["string", "null"] },
-    "sharpe_ratio": { "type": "number" },
-    "max_drawdown": { "type": "number" },
-    "annual_return": { "type": "number" },
-    "metrics": { "type": "object" }
+    "annualized_sharpe": { "type": "number" },
+    "deflated_sharpe": { "type": "number" },
+    "max_drawdown": { "type": "number", "minimum": 0.0, "maximum": 1.0 },
+    "total_return": { "type": "number" },
+    "annualized_volatility": { "type": "number" },
+    "win_rate": { "type": "number", "minimum": 0.0, "maximum": 1.0 },
+    "profit_factor": { "type": "number" },
+    "calmar_ratio": { "type": "number" },
+    "turnover": { "type": "number" },
+    "monthly_returns": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["year", "month", "return_pct"],
+        "properties": {
+          "year": { "type": "integer" },
+          "month": { "type": "integer", "minimum": 1, "maximum": 12 },
+          "return_pct": { "type": "number" }
+        }
+      }
+    },
+    "created_at": { "type": "integer" },
+    "sortino_ratio": { "type": "number" },
+    "downside_deviation": { "type": "number" },
+    "omega_ratio": { "type": "number" },
+    "cvar_95": { "type": "number" },
+    "lookahead_clean": { "type": "boolean" },
+    "start_timestamp": { "type": ["integer", "null"] },
+    "end_timestamp": { "type": ["integer", "null"] },
+    "bar_count": { "type": "integer", "minimum": 0 },
+    "equity_curve": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["timestamp", "equity", "drawdown"],
+        "properties": {
+          "timestamp": { "type": "integer" },
+          "equity": { "type": "number" },
+          "drawdown": { "type": "number" }
+        }
+      }
+    }
   }
 }

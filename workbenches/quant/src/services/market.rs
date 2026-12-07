@@ -254,7 +254,7 @@ impl MarketService {
         req: ListPositionsRequest,
         quant_port: &dyn QuantPort,
     ) -> Result<Vec<QuantPositionRecord>, DomainError> {
-        if req.task_id.as_deref().is_none_or(str::is_empty) {
+        if matches!(req.task_id.as_deref(), None | Some("")) {
             return Err(DomainError::Validation("Missing or empty 'task_id' parameter".into()));
         }
         quant_port.list_positions(req.strategy_id.as_deref(), req.task_id.as_deref()).await
@@ -264,7 +264,7 @@ impl MarketService {
         req: ListFillsRequest,
         quant_port: &dyn QuantPort,
     ) -> Result<Vec<TradeFillRecord>, DomainError> {
-        if req.task_id.as_deref().is_none_or(str::is_empty) {
+        if matches!(req.task_id.as_deref(), None | Some("")) {
             return Err(DomainError::Validation("Missing or empty 'task_id' parameter".into()));
         }
         quant_port

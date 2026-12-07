@@ -106,15 +106,16 @@ impl Skill for QuantDsrCalculateSkill {
             .args
             .get("variance_of_trials")
             .and_then(|v| v.as_f64())
+            .filter(|v| v.is_finite() && *v > 0.0)
             .unwrap_or(1.0);
 
         let dsr = calculate_dsr(
-            sharpe,
+            sharpe / 252.0_f64.sqrt(),
             trials_count,
             sample_length,
             skewness,
             kurtosis,
-            variance,
+            variance / 252.0,
         );
 
         Ok(SkillOutput::clean(

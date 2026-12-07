@@ -9,27 +9,23 @@
   "contributions": {
     "icon": "Code2",
     "color": "#38bdf8",
-    "shortcut": "⌥1",
+    "shortcut": "⌥2",
     "supported_tab_types": [
       "files",
       "changes",
-      "activity",
-      "kanban",
-      "dag",
       "evidence",
-      "worktrees",
       "agents",
       "terminal",
-      "fleet"
+      "browser",
+      "emulator"
     ],
     "panes": [
       { "id": "files", "title": "Files & Changes", "position": "main", "defaultWidth": "full" },
-      { "id": "activity", "title": "Activity", "position": "main", "defaultWidth": "half" },
       { "id": "terminal", "title": "Terminal", "position": "bottom", "defaultWidth": "full" },
-      { "id": "worktrees", "title": "Worktree Manager", "position": "main", "defaultWidth": "full" },
       { "id": "agents", "title": "Agents & Harnesses", "position": "main", "defaultWidth": "full" },
-      { "id": "dag", "title": "Workflow DAG", "position": "main", "defaultWidth": "full" },
-      { "id": "evidence", "title": "Evidence & Reviews", "position": "main", "defaultWidth": "full" }
+      { "id": "evidence", "title": "Evidence & Reviews", "position": "main", "defaultWidth": "full" },
+      { "id": "browser", "title": "Browser Preview", "position": "main", "defaultWidth": "half" },
+      { "id": "emulator", "title": "Phone Simulator", "position": "side", "defaultWidth": "third" }
     ]
   }
 }

@@ -84,7 +84,6 @@ impl PackVerifier for CargoTestOracle {
                         .filter_map(|l| {
                             l.split("test result: ok.")
                                 .nth(1)?
-                                .trim()
                                 .split_whitespace()
                                 .next()?
                                 .parse::<usize>()

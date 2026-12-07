@@ -9,13 +9,13 @@
   "contributions": {
     "icon": "Bot",
     "color": "#34d399",
-    "shortcut": "⌥3",
-    "supported_tab_types": ["drafts", "outbox", "contacts", "calendar", "notes"],
+    "shortcut": "⌥1",
+    "supported_tab_types": ["drafts", "outbox", "automations"],
     "panes": [
       { "id": "conversation", "title": "Conversation", "position": "main", "defaultWidth": "full" },
       { "id": "drafts", "title": "Drafts", "position": "side", "defaultWidth": "third" },
       { "id": "outbox", "title": "Outbox", "position": "side", "defaultWidth": "third" },
-      { "id": "contacts", "title": "Contacts & Calendar", "position": "side", "defaultWidth": "third" }
+      { "id": "automations", "title": "Automations", "position": "side", "defaultWidth": "third" }
     ]
   }
 }

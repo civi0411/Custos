@@ -13,19 +13,29 @@ use std::sync::{Arc, Mutex};
 pub struct DbConnection(pub Arc<Mutex<rusqlite::Connection>>);
 
 impl DbConnection {
+    fn apply_pragmas(conn: &rusqlite::Connection) -> Result<(), DomainError> {
+        conn.execute_batch(
+            "PRAGMA journal_mode = WAL; PRAGMA busy_timeout = 5000; PRAGMA foreign_keys = ON;",
+        )
+        .map_err(|e| DomainError::Validation(format!("Failed to configure SQLite PRAGMAs: {e}")))
+    }
+
     pub fn new(conn: Arc<Mutex<rusqlite::Connection>>) -> Self {
         Self(conn)
     }
 
+    #[cfg(any(test, feature = "test-support"))]
     pub fn open(path: &str) -> Result<Self, DomainError> {
         let conn =
             rusqlite::Connection::open(path).map_err(|e| DomainError::Validation(e.to_string()))?;
+        Self::apply_pragmas(&conn)?;
         Ok(Self(Arc::new(Mutex::new(conn))))
     }
 
     pub fn open_in_memory() -> Result<Self, DomainError> {
         let conn = rusqlite::Connection::open_in_memory()
             .map_err(|e| DomainError::Validation(e.to_string()))?;
+        Self::apply_pragmas(&conn)?;
         Ok(Self(Arc::new(Mutex::new(conn))))
     }
 
@@ -94,7 +104,7 @@ impl AssistantRepository {
             ],
         )
         .map_err(|e| DomainError::Validation(format!("Failed to save draft: {}", e)))?;
-        let _ = tx.execute(
+        tx.execute(
             "INSERT INTO outbox_messages (id, topic, payload, created_at) VALUES (?1, ?2, ?3, ?4)",
             params![
                 custos_contracts::new_id("draft_event"),
@@ -105,9 +115,10 @@ impl AssistantRepository {
                     "status": draft.status
                 })
                 .to_string(),
-                chrono::Utc::now().timestamp()
+                chrono::Utc::now().to_rfc3339()
             ],
-        );
+        )
+        .map_err(|e| DomainError::Validation(format!("Failed to record draft event: {e}")))?;
         tx.commit()
             .map_err(|error| DomainError::Validation(error.to_string()))?;
         Ok(())
@@ -202,15 +213,16 @@ impl AssistantRepository {
             .execute("DELETE FROM assistant_drafts WHERE id = ?1", params![id])
             .map_err(|e| DomainError::Validation(e.to_string()))?;
         if affected > 0 {
-            let _ = tx.execute(
+            tx.execute(
                 "INSERT INTO outbox_messages (id, topic, payload, created_at) VALUES (?1, ?2, ?3, ?4)",
                 params![
                     custos_contracts::new_id("draft_event"),
                     "assistant.draft.deleted",
                     serde_json::json!({"draft_id": id}).to_string(),
-                    chrono::Utc::now().timestamp()
+                    chrono::Utc::now().to_rfc3339()
                 ],
-            );
+            )
+            .map_err(|e| DomainError::Validation(format!("Failed to record draft deletion: {e}")))?;
         }
         tx.commit()
             .map_err(|error| DomainError::Validation(error.to_string()))?;
