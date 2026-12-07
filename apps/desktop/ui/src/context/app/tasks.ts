@@ -1,4 +1,4 @@
-import { useState, useCallback } from 'react';
+import { useState, useCallback, useEffect } from 'react';
 import { daemonClient } from '@/api/daemon_client';
 import type { Task, TaskStatus, CreateTaskParams } from '@/types/domain';
 
@@ -7,9 +7,11 @@ export interface TasksSlice {
   setTasks: React.Dispatch<React.SetStateAction<Task[]>>;
   refreshTasks: () => Promise<Task[]>;
   createTask: (params: CreateTaskParams) => Promise<Task>;
+  updateTask: (taskId: string, params: { title?: string; workspace_id?: string | null }) => Promise<Task>;
   advanceTask: (taskId: string, status: TaskStatus) => Promise<Task>;
   completeTask: (taskId: string, summary?: string) => Promise<Task>;
   cancelTask: (taskId: string, reason?: string) => Promise<Task>;
+  deleteTask: (taskId: string) => Promise<void>;
 }
 
 export function useTasksSlice(showToast: (msg: string) => void): TasksSlice {
@@ -20,6 +22,12 @@ export function useTasksSlice(showToast: (msg: string) => void): TasksSlice {
     setTasks(fetchedTasks);
     return fetchedTasks;
   }, []);
+
+  useEffect(() => {
+    const onMutated = () => { void refreshTasks().catch(() => {}); };
+    window.addEventListener('custos:workspace-mutated', onMutated);
+    return () => window.removeEventListener('custos:workspace-mutated', onMutated);
+  }, [refreshTasks]);
 
   const refreshAfterTaskMutation = useCallback(
     async (successMessage: string) => {
@@ -73,13 +81,32 @@ export function useTasksSlice(showToast: (msg: string) => void): TasksSlice {
     [refreshAfterTaskMutation]
   );
 
+  const updateTask = useCallback(
+    async (taskId: string, params: { title?: string; workspace_id?: string | null }) => {
+      const updated = await daemonClient.updateTask(taskId, params);
+      await refreshAfterTaskMutation('Task updated');
+      return updated;
+    },
+    [refreshAfterTaskMutation]
+  );
+
+  const deleteTask = useCallback(
+    async (taskId: string) => {
+      await daemonClient.deleteTask(taskId);
+      await refreshAfterTaskMutation('Task deleted');
+    },
+    [refreshAfterTaskMutation]
+  );
+
   return {
     tasks,
     setTasks,
     refreshTasks,
     createTask,
+    updateTask,
     advanceTask,
     completeTask,
     cancelTask,
+    deleteTask,
   };
 }

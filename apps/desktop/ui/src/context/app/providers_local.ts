@@ -54,22 +54,46 @@ export function useLocalAccountsPoll(
             };
           }
           if (!cancelled) {
-            setConnectedAccounts(previous => previous.map(a => a.id === account.id && a.endpointUrl === account.endpointUrl ? { ...a, ...updates } : a));
+            setConnectedAccounts((previous) => {
+              let changed = false;
+              const next = previous.map((a) => {
+                if (a.id !== account.id || a.endpointUrl !== account.endpointUrl) return a;
+                const prevIds = (a.catalogModels || []).map((m) => m.id).join(',');
+                const nextIds = (updates.catalogModels || a.catalogModels || []).map((m) => m.id).join(',');
+                if (a.status === updates.status && a.statusLabel === updates.statusLabel && prevIds === nextIds) {
+                  return a;
+                }
+                changed = true;
+                return { ...a, ...updates };
+              });
+              return changed ? next : previous;
+            });
           }
         }));
       } finally {
         probing = false;
       }
     };
-    const timer = window.setInterval(() => { if (!document.hidden) void check(); }, 15000);
-    const onVisible = () => { if (!document.hidden) void check(); };
+    let lastCheckAt = Date.now();
+    const timer = window.setInterval(() => {
+      if (!document.hidden) {
+        lastCheckAt = Date.now();
+        void check();
+      }
+    }, 180_000);
+    const onVisible = () => {
+      if (!document.hidden && Date.now() - lastCheckAt >= 5_000) {
+        lastCheckAt = Date.now();
+        void check();
+      }
+    };
     window.addEventListener('focus', onVisible);
-    window.addEventListener('visibilitychange', onVisible);
+    document.addEventListener('visibilitychange', onVisible);
     return () => {
       cancelled = true;
       window.clearInterval(timer);
       window.removeEventListener('focus', onVisible);
-      window.removeEventListener('visibilitychange', onVisible);
+      document.removeEventListener('visibilitychange', onVisible);
     };
   }, [localAccountsKey, setConnectedAccounts]);
 }

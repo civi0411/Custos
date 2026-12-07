@@ -1,5 +1,5 @@
 import React, { useRef } from 'react';
-import type { Session, ProjectData, ModelCombo, ConnectedAccount } from '@/types';
+import type { Session, ProjectData, ConnectedAccount } from '@/types';
 import type { Task, ExecutionWorkspace } from '@/types/domain';
 import type { AppearancePreferences } from '@/lib/appearance';
 import { daemonClient } from '@/api/daemon_client';
@@ -19,7 +19,6 @@ export interface SessionsSliceDeps {
   selectedModelAccountId: string;
   selectedReasoningEffort: string;
   selectedModelAvailable: boolean;
-  combos: ModelCombo[];
   connectedAccounts: ConnectedAccount[];
   setConnectedAccounts: React.Dispatch<React.SetStateAction<ConnectedAccount[]>>;
   workspaces: ExecutionWorkspace[];
@@ -44,7 +43,6 @@ export function useSessionsSlice({
   selectedModelAccountId,
   selectedReasoningEffort,
   selectedModelAvailable,
-  combos,
   connectedAccounts,
   setConnectedAccounts,
   workspaces,
@@ -164,21 +162,23 @@ export function useSessionsSlice({
       text,
     };
 
+    const autoSnippet = text.trim().split('\n')[0]?.slice(0, 56) || '';
     setProjectData((prev) => {
-      const list = prev[currentProject] || [];
-      const updatedList = list.map((s) => {
-        if (s.id === targetChat.id) {
-          return {
-            ...s,
-            messages: [...s.messages, userMsg],
-          };
-        }
-        return s;
-      });
-      return {
-        ...prev,
-        [currentProject]: updatedList,
-      };
+      const next = { ...prev };
+      for (const [proj, list] of Object.entries(prev)) {
+        next[proj] = (list || []).map((s) => {
+          if (s.id === targetChat.id) {
+            const needsTitle = !s.title || s.title === 'New chat' || s.title === 'Untitled chat';
+            return {
+              ...s,
+              title: needsTitle && autoSnippet ? autoSnippet : s.title,
+              messages: [...s.messages, userMsg],
+            };
+          }
+          return s;
+        });
+      }
+      return next;
     });
 
     const reportTurnFailure = (failure: {
@@ -251,7 +251,6 @@ export function useSessionsSlice({
       }
 
       const chosenModel = (selectedModel || targetChat.model || '').trim();
-      const selectedCombo = combos.find((combo) => combo.id.toLowerCase() === chosenModel.toLowerCase());
 
       if (!chosenModel) {
         reportTurnFailure({
@@ -260,17 +259,6 @@ export function useSessionsSlice({
           badge: 'AI Local Unavailable',
           stepName: 'AI Local',
           text: 'No local model is available yet. Start Ollama and install at least one model, then use Retry models. You can chat without signing in as soon as AI Local discovers it.',
-        });
-        return false;
-      }
-
-      if (selectedCombo) {
-        reportTurnFailure({
-          role: 'assistant',
-          author: 'Custos Engine',
-          badge: 'Concrete Model Required',
-          stepName: 'Model Gateway',
-          text: 'Routing combos are not dispatched as a single model turn yet. Select one concrete live model from a connected account.',
         });
         return false;
       }
@@ -475,6 +463,8 @@ export function useSessionsSlice({
   const {
     handleClearHistory,
     handleDeleteConversation,
+    handleRenameConversation,
+    handleClearEmptyConversations,
     handleAcceptAndRun,
     handleRejectDiff,
     handleCopyDiff,
@@ -505,6 +495,8 @@ export function useSessionsSlice({
     handleSendMessage,
     handleClearHistory,
     handleDeleteConversation,
+    handleRenameConversation,
+    handleClearEmptyConversations,
     handleAcceptAndRun,
     handleRejectDiff,
     handleCopyDiff,

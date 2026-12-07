@@ -6,7 +6,6 @@ import type {
   ProviderItem,
   ClientApiKey,
   Session,
-  ModelCombo,
   ConnectedAccount,
 } from '@/types';
 import type {
@@ -35,9 +34,11 @@ export interface AppContextType {
   tasks: Task[];
   refreshTasks: () => Promise<Task[]>;
   createTask: (params: CreateTaskParams) => Promise<Task>;
+  updateTask: (taskId: string, params: { title?: string; workspace_id?: string | null }) => Promise<Task>;
   advanceTask: (taskId: string, status: TaskStatus) => Promise<Task>;
   completeTask: (taskId: string, summary?: string) => Promise<Task>;
   cancelTask: (taskId: string, reason?: string) => Promise<Task>;
+  deleteTask: (taskId: string) => Promise<void>;
 
   // Workspaces & Physical Execution Context
   workspaces: ExecutionWorkspace[];
@@ -58,9 +59,6 @@ export interface AppContextType {
   setIsWorkbenchLibraryOpen: React.Dispatch<React.SetStateAction<boolean>>;
   isSessionsCollapsed: boolean;
   setIsSessionsCollapsed: React.Dispatch<React.SetStateAction<boolean>>;
-  isRightExplorerOpen: boolean;
-  setIsRightExplorerOpen: React.Dispatch<React.SetStateAction<boolean>>;
-  toggleRightExplorer: () => void;
 
   // Providers & Keys
   providers: ProviderItem[];
@@ -68,12 +66,7 @@ export interface AppContextType {
   clientKeys: ClientApiKey[];
   setClientKeys: React.Dispatch<React.SetStateAction<ClientApiKey[]>>;
 
-  // Routing Combos & Usage
-  combos: ModelCombo[];
-  setCombos: React.Dispatch<React.SetStateAction<ModelCombo[]>>;
-  handleCreateCombo: (combo: Omit<ModelCombo, 'id' | 'createdAt'>) => void;
-  handleUpdateCombo: (id: string, updates: Partial<ModelCombo>) => void;
-  handleDeleteCombo: (id: string) => void;
+  // Connected Accounts & Usage
   connectedAccounts: ConnectedAccount[];
   refreshModels: () => Promise<void>;
   setConnectedAccounts: React.Dispatch<React.SetStateAction<ConnectedAccount[]>>;
@@ -86,6 +79,11 @@ export interface AppContextType {
   settingsTab: string;
   setSettingsTab: (tab: string) => void;
   openSettings: (tab?: string) => void;
+  isSetupOpen: boolean;
+  setIsSetupOpen: (open: boolean) => void;
+  setupTab: string;
+  setSetupTab: (tab: string) => void;
+  openSetup: (tab?: string) => void;
   isAiSetupOpen: boolean;
   setIsAiSetupOpen: (open: boolean) => void;
   aiSetupTab: 'local' | 'cloud' | 'routing' | 'subagents' | 'quotas' | 'tools' | 'environments' | 'diagnostics';
@@ -98,6 +96,7 @@ export interface AppContextType {
   handleProjectOpened: (project: { name: string; path: string; isGit: boolean; branch?: string }) => void;
   handleOpenFolderDirect: () => Promise<void>;
   activeDetection: WorkspaceDetectionResult | null;
+  setActiveDetection: React.Dispatch<React.SetStateAction<WorkspaceDetectionResult | null>>;
   refreshWorkspaceDetection: () => Promise<void>;
   isAddProviderOpen: boolean;
   setIsAddProviderOpen: (open: boolean) => void;
@@ -147,6 +146,8 @@ export interface AppContextType {
   isInspectorOpen: boolean;
   setIsInspectorOpen: React.Dispatch<React.SetStateAction<boolean>>;
   toggleInspector: () => void;
+  requestedInspectorTab: { tab: string; nonce: number } | null;
+  openInspectorTab: (tab: string) => void;
   isResourcePickerOpen: boolean;
   setIsResourcePickerOpen: React.Dispatch<React.SetStateAction<boolean>>;
   resourceTabs: ResourceTabsState;
@@ -159,11 +160,6 @@ export interface AppContextType {
   setSplitRatio: React.Dispatch<React.SetStateAction<number>>;
   toggleSplitTab: (tabId: string) => void;
   closeSplitTab: () => void;
-  column2Width: number;
-  setColumn2Width: React.Dispatch<React.SetStateAction<number>>;
-  isResizingColumn: boolean;
-  handleStartResizeColumn2: (e: React.MouseEvent) => void;
-  handleResetColumn2Width: () => void;
 
   // Device-local appearance
   appearance: AppearancePreferences;
@@ -198,6 +194,8 @@ export interface AppContextType {
   ) => Promise<boolean>;
   handleClearHistory: () => void;
   handleDeleteConversation: (sessionId: string) => Promise<void>;
+  handleRenameConversation: (sessionId: string, title: string) => Promise<void>;
+  handleClearEmptyConversations: () => Promise<void>;
   handleAcceptAndRun: () => Promise<void>;
   handleRejectDiff: () => void;
   handleCopyDiff: () => void;

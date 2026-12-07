@@ -64,7 +64,8 @@ export function useSpatialLayout(options?: {
     const nextTab = options?.activeTabType;
     if (nextTab === lastTabTypeRef.current) return;
     lastTabTypeRef.current = nextTab;
-    if ((tier === 'compact' || tier === 'laptop') && workbenchRegistry.hasMasterList(nextTab) && options?.isInspectorOpen) {
+    const needsWideStage = nextTab === 'tasks' || nextTab === 'task';
+    if ((tier === 'compact' || tier === 'laptop' || (needsWideStage && tier === 'desktop')) && workbenchRegistry.hasMasterList(nextTab) && options?.isInspectorOpen) {
       options.setIsInspectorOpen(false);
     }
   }, [options?.activeTabType, options?.isInspectorOpen, options?.setIsInspectorOpen, tier]);

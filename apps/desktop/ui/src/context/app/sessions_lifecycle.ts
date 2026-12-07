@@ -54,16 +54,20 @@ export function useSessionsLifecycle({
   };
 
   const handleDeleteConversation = useCallback(async (sessionId: string) => {
-    const list = projectData[currentProject] || [];
-    const targetIndex = list.findIndex((session) => session.id === sessionId);
-    if (targetIndex < 0) {
-      showToast('Conversation not found');
+    let target: Session | undefined;
+    for (const bucket of Object.values(projectData)) {
+      const found = (bucket || []).find((s) => s.id === sessionId || s.sessionId === sessionId);
+      if (found) {
+        target = found;
+        break;
+      }
+    }
+    if (!target) {
+      // Still attempt daemon delete in case UI is deleting a freshly listed session
+      try { await daemonClient.deleteSession(sessionId); } catch {}
+      showToast('Conversation removed');
       return;
     }
-
-    const target = list[targetIndex];
-    const nextList = list.filter((session) => session.id !== sessionId);
-    const fallbackSession = nextList[targetIndex] || nextList[targetIndex - 1] || nextList[0];
 
     const daemonSessionId = target.sessionId || (target.source === 'daemon' ? target.id : undefined);
     if (daemonSessionId) {
@@ -75,21 +79,71 @@ export function useSessionsLifecycle({
       }
     }
 
-    setProjectData((prev) => ({
-      ...prev,
-      [currentProject]: nextList,
-    }));
+    let fallbackId = '';
+    setProjectData((prev) => {
+      const next: ProjectData = {};
+      for (const [proj, list] of Object.entries(prev)) {
+        const filtered = (list || []).filter((s) => s.id !== sessionId && s.sessionId !== sessionId);
+        next[proj] = filtered;
+        if (!fallbackId && filtered.length > 0) fallbackId = filtered[0].id;
+      }
+      return next;
+    });
 
     if (activeSessionId === sessionId) {
-      setActiveSessionId(fallbackSession?.id || '');
+      setActiveSessionId(fallbackId);
     }
+    window.dispatchEvent(new CustomEvent('custos:session-deleted', { detail: { sessionId } }));
+    showToast('Chat deleted.');
+  }, [activeSessionId, projectData, setActiveSessionId, setProjectData, showToast]);
 
-    showToast(
-      target.source === 'daemon'
-        ? 'Session deleted from daemon'
-        : 'Conversation deleted'
-    );
-  }, [activeSessionId, currentProject, projectData, setActiveSessionId, setProjectData, showToast]);
+  const handleRenameConversation = useCallback(async (sessionId: string, title: string) => {
+    const trimmed = title.trim();
+    if (!trimmed) return;
+    setProjectData((prev) => {
+      const next: ProjectData = {};
+      for (const [proj, list] of Object.entries(prev)) {
+        next[proj] = (list || []).map((s) =>
+          s.id === sessionId || s.sessionId === sessionId ? { ...s, title: trimmed } : s
+        );
+      }
+      return next;
+    });
+    try {
+      await daemonClient.updateSession(sessionId, { title: trimmed });
+    } catch {}
+  }, [setProjectData]);
+
+  const handleClearEmptyConversations = useCallback(async () => {
+    const emptyIds: string[] = [];
+    for (const list of Object.values(projectData)) {
+      for (const s of list || []) {
+        if (
+          !s.taskId &&
+          (s.messages?.length ?? 0) === 0 &&
+          (!s.title || s.title === 'New chat' || s.title === 'Untitled chat') &&
+          s.id !== activeSessionId
+        ) {
+          emptyIds.push(s.id);
+        }
+      }
+    }
+    const unique = Array.from(new Set(emptyIds));
+    if (unique.length === 0) {
+      showToast('No empty inactive chats to clear.');
+      return;
+    }
+    await Promise.allSettled(unique.map((id) => daemonClient.deleteSession(id)));
+    const idSet = new Set(unique);
+    setProjectData((prev) => {
+      const next: ProjectData = {};
+      for (const [proj, list] of Object.entries(prev)) {
+        next[proj] = (list || []).filter((s) => !idSet.has(s.id));
+      }
+      return next;
+    });
+    showToast(`Cleared ${unique.length} empty ${unique.length === 1 ? 'chat' : 'chats'}.`);
+  }, [activeSessionId, projectData, setProjectData, showToast]);
 
   const handleAcceptAndRun = async () => {
     if (!activeSession) return;
@@ -178,6 +232,19 @@ export function useSessionsLifecycle({
   };
 
   const handleCreateChatSession = async (pack: 'engineering' | 'research' | 'assistant' | 'quant', taskId?: string) => {
+    if (!taskId) {
+      // Reuse an existing empty unbound chat instead of piling up duplicate "New chat" rows
+      for (const list of Object.values(projectData)) {
+        const reusable = (list || []).find(
+          (s) => !s.taskId && (s.messages?.length ?? 0) === 0 && (!s.title || s.title === 'New chat')
+        );
+        if (reusable) {
+          setActiveSessionId(reusable.id);
+          setIsNewSessionOpen(false);
+          return reusable;
+        }
+      }
+    }
     if (taskId && pendingTaskConversations.current.has(taskId)) throw new Error('A conversation is already being created for this Task.');
     if (taskId) pendingTaskConversations.current.add(taskId);
     try {
@@ -196,7 +263,7 @@ export function useSessionsLifecycle({
         source: 'daemon',
         pack,
         openedLenses: [pack === 'engineering' ? 'code' : pack === 'assistant' ? 'chat' : pack === 'quant' ? 'quant' : 'research'],
-        title: boundTask?.title || `Conversation ${createdSession.id.slice(0, 8)}`,
+        title: boundTask?.title || 'New chat',
         time: 'Just now',
         preview: boundTask ? `Task · ${boundTask.status}` : 'Unbound conversation',
         model: selectedModel || '',
@@ -232,6 +299,8 @@ export function useSessionsLifecycle({
   return {
     handleClearHistory,
     handleDeleteConversation,
+    handleRenameConversation,
+    handleClearEmptyConversations,
     handleAcceptAndRun,
     handleRejectDiff,
     handleCopyDiff,

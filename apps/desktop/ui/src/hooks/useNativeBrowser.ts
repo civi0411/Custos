@@ -19,6 +19,7 @@ export function useNativeBrowser({ tabId, url, active, enabled = true, viewport,
   const { uiScale } = useAppContext();
   const native = '__TAURI_INTERNALS__' in window;
   const [ready, setReady] = useState(false);
+  const [listenerActive, setListenerActive] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [retryVersion, setRetryVersion] = useState(0);
@@ -51,11 +52,13 @@ export function useNativeBrowser({ tabId, url, active, enabled = true, viewport,
       });
       if (disposed) { cleanup(); return; }
       unlisten = cleanup;
+      setListenerActive(true);
       await browserCommand(tabId, 'create', { url: lastUrl.current, instance, user_agent: userAgent, contain_fullscreen: containFullscreen });
       if (!disposed) setReady(true);
     })().catch((reason) => { if (!disposed) setError(String(reason)); });
     return () => {
       disposed = true;
+      setListenerActive(false);
       unlisten?.();
       void browserCommand(tabId, 'close').catch((reason) => console.error('Browser cleanup failed', reason));
     };
@@ -66,6 +69,8 @@ export function useNativeBrowser({ tabId, url, active, enabled = true, viewport,
     let stopped = false;
     let frame = 0;
     let signature = '';
+    const OVERLAY_SELECTOR =
+      '[aria-modal="true"], [role="dialog"], [role="menu"], [role="listbox"], [data-native-browser-occluder], [data-browser-overlay], .modal-backdrop, .bg-overlay-backdrop, .app-dropdown-menu';
     // Native surfaces cannot participate in CSS stacking. Watch application
     // overlays and layout/zoom changes, including animated split resizing.
     const update = () => {
@@ -73,13 +78,12 @@ export function useNativeBrowser({ tabId, url, active, enabled = true, viewport,
       const el = viewport.current;
       if (el) {
         const rect = el.getBoundingClientRect();
-        const overlay = Array.from(document.querySelectorAll('[aria-modal="true"], [role="dialog"], [role="menu"], [role="listbox"], .fixed, .absolute, [data-browser-overlay]')).some((node) => {
+        const overlay = Array.from(document.querySelectorAll(OVERLAY_SELECTOR)).some((node) => {
           const style = getComputedStyle(node);
+          if (style.display === 'none' || style.visibility === 'hidden') return false;
           const bounds = node.getBoundingClientRect();
-          if (style.display === 'none' || style.visibility === 'hidden' || bounds.width <= 0 || bounds.height <= 0) return false;
-          const explicit = node.matches('[aria-modal="true"], [role="dialog"], [role="menu"], [role="listbox"], [data-browser-overlay]');
-          const elevated = Number(style.zIndex) >= 40;
-          return (explicit || elevated) && bounds.left < rect.right && bounds.right > rect.left && bounds.top < rect.bottom && bounds.bottom > rect.top;
+          if (bounds.width <= 0 || bounds.height <= 0) return false;
+          return bounds.left < rect.right && bounds.right > rect.left && bounds.top < rect.bottom && bounds.bottom > rect.top;
         });
         const state = snapshot.current;
         const visible = state.active && state.ready && !state.error && !overlay && !document.hidden && rect.width > 0 && rect.height > 0;
@@ -95,22 +99,39 @@ export function useNativeBrowser({ tabId, url, active, enabled = true, viewport,
 
     };
     if (!active) { update(); return () => { stopped = true; }; }
-    const schedule = () => { cancelAnimationFrame(frame); if (document.hidden) update(); else frame = requestAnimationFrame(update); };
+    const schedule = () => {
+      if (frame) return;
+      frame = requestAnimationFrame(() => {
+        frame = 0;
+        update();
+      });
+    };
+    const onVisibilityChange = () => {
+      if (document.hidden) {
+        if (frame) {
+          cancelAnimationFrame(frame);
+          frame = 0;
+        }
+        update();
+      } else {
+        schedule();
+      }
+    };
     const observer = new ResizeObserver(schedule);
-    const overlays = new MutationObserver(schedule);
-    overlays.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['class', 'style', 'role', 'hidden', 'aria-modal', 'data-browser-overlay'] });
     window.addEventListener('resize', schedule);
-    document.addEventListener('visibilitychange', schedule);
+    document.addEventListener('visibilitychange', onVisibilityChange);
     document.addEventListener('scroll', schedule, true);
     if (viewport.current) observer.observe(viewport.current);
     update();
-    return () => { stopped = true; cancelAnimationFrame(frame); observer.disconnect(); overlays.disconnect(); window.removeEventListener('resize', schedule); document.removeEventListener('visibilitychange', schedule); document.removeEventListener('scroll', schedule, true); };
+    return () => { stopped = true; cancelAnimationFrame(frame); observer.disconnect(); window.removeEventListener('resize', schedule); document.removeEventListener('visibilitychange', onVisibilityChange); document.removeEventListener('scroll', schedule, true); };
   }, [ready, native, tabId, active, error, layoutKey, uiScale, zoom, viewport]);
 
   useEffect(() => {
     if (!ready || !active || !native) return;
     let disposed = false;
+    const fallbackCadenceMs = listenerActive ? 15_000 : 3_000;
     const timer = window.setInterval(() => {
+      if (document.hidden) return;
       void browserCommand(tabId, 'state').then((current) => {
         if (!disposed && current && current !== lastUrl.current) {
           lastUrl.current = current;
@@ -118,9 +139,9 @@ export function useNativeBrowser({ tabId, url, active, enabled = true, viewport,
           onChange.current?.(current);
         }
       }).catch((reason) => { if (!disposed) setError(String(reason)); });
-    }, 1000);
+    }, fallbackCadenceMs);
     return () => { disposed = true; clearInterval(timer); };
-  }, [ready, active, native, tabId]);
+  }, [ready, active, native, tabId, listenerActive]);
 
   useEffect(() => {
     if (!loading) return;
