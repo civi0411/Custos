@@ -33,8 +33,12 @@ async fn test_folder_workspace_provision_setup_teardown() {
     provider.setup(&ws, Some(setup_script)).await.unwrap();
     assert!(folder_path.join("status.txt").exists());
 
-    // 4. Teardown
+    // 4. Non-ephemeral user folders are preserved on teardown; ephemeral scratch folders are removed
     provider.teardown(&ws).await.unwrap();
+    assert!(folder_path.exists());
+    let mut ephemeral_ws = ws;
+    ephemeral_ws.metadata = serde_json::json!({ "ephemeral": true });
+    provider.teardown(&ephemeral_ws).await.unwrap();
     assert!(!folder_path.exists());
 }
 
@@ -295,7 +299,7 @@ async fn test_git_worktree_diff_and_porcelain_z() {
 #[tokio::test]
 async fn test_folder_workspace_teardown_refuses_shallow_path() {
     let provider = LocalWorkspaceProvider::new();
-    let ws = ExecutionWorkspace::new(
+    let mut ws = ExecutionWorkspace::new(
         WorkspaceId::generate(),
         "root-dir-test",
         WorkspaceKind::Folder {
@@ -303,8 +307,74 @@ async fn test_folder_workspace_teardown_refuses_shallow_path() {
         },
         "/tmp",
     );
+    ws.metadata = serde_json::json!({ "ephemeral": true });
 
     let res = provider.teardown(&ws).await;
     assert!(res.is_err());
     assert!(res.unwrap_err().to_string().contains("shallow"));
+}
+
+#[tokio::test]
+async fn test_git_worktree_cow_seeds_build_caches_without_env_secrets_or_symlinks() {
+    let tmp = tempdir().unwrap();
+    let repo_dir = tmp.path().join("repo_cow");
+    fs::create_dir_all(&repo_dir).await.unwrap();
+
+    run_git_cmd(&["init"], &repo_dir).await;
+    run_git_cmd(&["config", "user.name", "TestUser"], &repo_dir).await;
+    run_git_cmd(&["config", "user.email", "test@test.com"], &repo_dir).await;
+    fs::write(repo_dir.join(".gitignore"), b"node_modules/\ntarget/\n.env*\n")
+        .await
+        .unwrap();
+    fs::write(repo_dir.join("README.md"), b"cow").await.unwrap();
+    run_git_cmd(&["add", ".gitignore", "README.md"], &repo_dir).await;
+    run_git_cmd(&["commit", "-m", "init"], &repo_dir).await;
+
+    // Real target dir + secret .env + symlinked node_modules
+    fs::create_dir_all(repo_dir.join("target/debug"))
+        .await
+        .unwrap();
+    fs::write(repo_dir.join("target/debug/bin"), b"compiled")
+        .await
+        .unwrap();
+    fs::write(repo_dir.join(".env"), b"SECRET_KEY=123")
+        .await
+        .unwrap();
+    #[cfg(unix)]
+    {
+        let external = tmp.path().join("ext_nm");
+        fs::create_dir_all(&external).await.unwrap();
+        std::os::unix::fs::symlink(&external, repo_dir.join("node_modules")).unwrap();
+    }
+
+    let worktree_dir = tmp.path().join("wt_cow");
+    let ws = ExecutionWorkspace::new(
+        WorkspaceId::generate(),
+        "wt-cow-test",
+        WorkspaceKind::Git {
+            repo_path: repo_dir.to_str().unwrap().into(),
+            branch: "cow-branch".into(),
+            base_commit: None,
+        },
+        worktree_dir.to_str().unwrap(),
+    );
+
+    let provider = LocalWorkspaceProvider::new();
+    provider.provision(&ws).await.unwrap();
+
+    // Never copies .env* secrets or symlinks
+    assert!(!worktree_dir.join(".env").exists());
+    #[cfg(unix)]
+    assert!(!worktree_dir.join("node_modules").exists());
+
+    // On APFS macOS, target/debug/bin is CoW cloned cleanly
+    #[cfg(target_os = "macos")]
+    if worktree_dir.join("target").exists() {
+        assert_eq!(
+            fs::read(worktree_dir.join("target/debug/bin"))
+                .await
+                .unwrap(),
+            b"compiled"
+        );
+    }
 }

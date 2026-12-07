@@ -259,6 +259,8 @@ impl WorkspaceProvider for LocalWorkspaceProvider {
                     )));
                 }
 
+                super::git_ops::seed_cow_build_caches(main_repo, target_path);
+
                 Ok(())
             }
             WorkspaceKind::RemoteSsh { host, .. } => Err(DomainError::Validation(format!(
@@ -477,12 +479,28 @@ impl WorkspaceProvider for LocalWorkspaceProvider {
     }
 
     async fn teardown(&self, workspace: &ExecutionWorkspace) -> Result<(), DomainError> {
+        self.teardown_with_force(workspace, false).await
+    }
+
+    async fn teardown_with_force(
+        &self,
+        workspace: &ExecutionWorkspace,
+        force: bool,
+    ) -> Result<(), DomainError> {
         match &workspace.kind {
             WorkspaceKind::Folder { .. } => {
+                // Safety: Only remove ephemeral scratch folders created by Custos; never delete a user's registered folder!
+                let is_ephemeral = workspace
+                    .metadata
+                    .get("ephemeral")
+                    .and_then(|v| v.as_bool())
+                    .unwrap_or(false);
+                if !is_ephemeral {
+                    return Ok(());
+                }
                 workspace.validate_path_safety()?;
                 let target = Path::new(&workspace.path);
                 if target.exists() {
-                    // Refuse to delete shallow root directories
                     if target.components().count() <= 2 {
                         return Err(DomainError::Validation(format!(
                             "Refusing to delete shallow directory path: {}",
@@ -511,31 +529,44 @@ impl WorkspaceProvider for LocalWorkspaceProvider {
 
                 workspace.validate_path_safety()?;
 
-                // B0 Safety: Check dirty state before attempting worktree removal
-                let dirty = self.inspect_dirty(workspace).await?;
-                if dirty.is_dirty {
-                    return Err(DomainError::Conflict(format!(
-                        "Refusing teardown of git worktree '{}': uncommitted or untracked changes present",
-                        workspace.path
-                    )));
+                if !force {
+                    let dirty = self.inspect_dirty(workspace).await?;
+                    if dirty.is_dirty {
+                        return Err(DomainError::Conflict(format!(
+                            "Refusing teardown of git worktree '{}': uncommitted or untracked changes present",
+                            workspace.path
+                        )));
+                    }
                 }
 
-                let mut cmd = Command::new("git");
-                cmd.current_dir(repo_path);
-                // B0 Safety: Do NOT use --force, so git preserves modifications safely
-                cmd.arg("worktree").arg("remove").arg(&workspace.path);
+                if target_path.exists() {
+                    let mut cmd = Command::new("git");
+                    cmd.current_dir(repo_path);
+                    cmd.arg("worktree").arg("remove");
+                    if force {
+                        cmd.arg("--force");
+                    }
+                    cmd.arg(&workspace.path);
 
-                let output = cmd.output().await.map_err(|e| {
-                    DomainError::Validation(format!("Failed to spawn git worktree remove: {}", e))
-                })?;
+                    let output = cmd.output().await.map_err(|e| {
+                        DomainError::Validation(format!("Failed to spawn git worktree remove: {}", e))
+                    })?;
 
-                if !output.status.success() {
-                    let stderr = String::from_utf8_lossy(&output.stderr);
-                    return Err(DomainError::Validation(format!(
-                        "git worktree remove failed: {}. Refusing recursive directory removal fallback.",
-                        stderr.trim()
-                    )));
+                    if !output.status.success() {
+                        let stderr = String::from_utf8_lossy(&output.stderr);
+                        return Err(DomainError::Validation(format!(
+                            "git worktree remove failed: {}. Refusing recursive directory removal fallback.",
+                            stderr.trim()
+                        )));
+                    }
                 }
+
+                let _ = Command::new("git")
+                    .current_dir(repo_path)
+                    .arg("worktree")
+                    .arg("prune")
+                    .output()
+                    .await;
 
                 Ok(())
             }

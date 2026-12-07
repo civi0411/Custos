@@ -6,6 +6,7 @@ pub mod git_discovery;
 pub mod git_ops;
 pub mod git_port;
 pub mod github;
+pub mod github_hub;
 pub mod provider;
 
 pub use files::LocalWorkspaceFilesAdapter;

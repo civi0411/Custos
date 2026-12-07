@@ -332,3 +332,59 @@ pub async fn has_merge_head(repo_path: &Path) -> bool {
     };
     output.status.success()
 }
+
+/// Best-effort zero-copy CoW (`clonefile` on APFS / `--reflink=always` on Linux) seeding of
+/// `node_modules` and `target` into a newly added child worktree. Never copies `.env*` secrets
+/// and never falls back to a physical multi-GB recursive copy on non-CoW/cross-volume filesystems.
+pub fn seed_cow_build_caches(source_repo: &Path, worktree_dir: &Path) {
+    if source_repo == worktree_dir || !worktree_dir.is_dir() {
+        return;
+    }
+
+    for dir_name in ["node_modules", "target"] {
+        let src = source_repo.join(dir_name);
+        let dst = worktree_dir.join(dir_name);
+
+        let Ok(src_meta) = std::fs::symlink_metadata(&src) else {
+            continue;
+        };
+        if !src_meta.file_type().is_dir() || src_meta.file_type().is_symlink() {
+            continue;
+        }
+        if dst.exists() || std::fs::symlink_metadata(&dst).is_ok() {
+            continue;
+        }
+
+        #[cfg(target_os = "macos")]
+        {
+            let status = std::process::Command::new("cp")
+                .arg("-cR")
+                .arg(&src)
+                .arg(&dst)
+                .stdin(std::process::Stdio::null())
+                .stdout(std::process::Stdio::null())
+                .stderr(std::process::Stdio::null())
+                .status();
+            if !matches!(status, Ok(s) if s.success()) {
+                let _ = std::fs::remove_dir_all(&dst);
+                let _ = std::fs::remove_file(&dst);
+            }
+        }
+
+        #[cfg(target_os = "linux")]
+        {
+            let status = std::process::Command::new("cp")
+                .args(["--reflink=always", "-R"])
+                .arg(&src)
+                .arg(&dst)
+                .stdin(std::process::Stdio::null())
+                .stdout(std::process::Stdio::null())
+                .stderr(std::process::Stdio::null())
+                .status();
+            if !matches!(status, Ok(s) if s.success()) {
+                let _ = std::fs::remove_dir_all(&dst);
+                let _ = std::fs::remove_file(&dst);
+            }
+        }
+    }
+}
