@@ -13,9 +13,84 @@ export class PairingService {
     private readonly transport: DaemonTransportPort,
   ) {}
 
-  /** Parses a `custos://pair?host=...&pk=...&epoch=...&ticket=...&lan=...` QR/paste URI. */
+  /**
+   * Parses a `custos://pair?...` URI OR an `http(s)://.../?pair=...` / `http(s)://.../#pair=...`
+   * web pairing link from Desktop Settings or Companion Gateway.
+   */
   static parsePairingUri(raw: string): ParsedPairingUri | null {
     const trimmed = raw.trim();
+    if (!trimmed) return null;
+
+    if (/^https?:\/\//i.test(trimmed)) {
+      try {
+        const url = new URL(trimmed);
+        const hashQuery = url.hash.replace(/^#\/?\??/, '');
+        const hashParams = new URLSearchParams(hashQuery.includes('=') ? hashQuery : '');
+        const pairParam = (url.searchParams.get('pair') || hashParams.get('pair') || '').trim();
+        if (pairParam) {
+          if (/^(custos:\/\/pair|https?:\/\/)/i.test(pairParam)) {
+            const nested = PairingService.parsePairingUri(pairParam);
+            if (nested) return nested;
+            if (/^custos:\/\/pair/i.test(pairParam)) {
+              const inner = new URL(pairParam.replace(/^custos:\/\//i, 'https://custos.local/'));
+              const innerTicket = (inner.searchParams.get('ticket') || '').trim();
+              if (innerTicket) {
+                const epochRaw = inner.searchParams.get('epoch');
+                return {
+                  endpoint: url.origin.replace(/\/+$/, ''),
+                  ticket: innerTicket,
+                  hostId: inner.searchParams.get('host') || undefined,
+                  publicKeyHex: inner.searchParams.get('pk') || undefined,
+                  epoch: epochRaw ? Number(epochRaw) : undefined,
+                };
+              }
+            }
+          }
+          const explicitLan = (
+            url.searchParams.get('lan') ||
+            url.searchParams.get('endpoint') ||
+            hashParams.get('lan') ||
+            hashParams.get('endpoint') ||
+            url.origin
+          ).trim();
+          const epochRaw = url.searchParams.get('epoch') || hashParams.get('epoch');
+          return {
+            endpoint: explicitLan.replace(/\/+$/, ''),
+            ticket: pairParam,
+            hostId: url.searchParams.get('host') || hashParams.get('host') || undefined,
+            publicKeyHex: url.searchParams.get('pk') || hashParams.get('pk') || undefined,
+            epoch: epochRaw ? Number(epochRaw) : undefined,
+          };
+        }
+
+        const directTicket = (
+          url.searchParams.get('ticket') ||
+          hashParams.get('ticket') ||
+          ''
+        ).trim();
+        if (directTicket) {
+          const explicitLan = (
+            url.searchParams.get('lan') ||
+            url.searchParams.get('endpoint') ||
+            hashParams.get('lan') ||
+            hashParams.get('endpoint') ||
+            url.origin
+          ).trim();
+          const epochRaw = url.searchParams.get('epoch') || hashParams.get('epoch');
+          return {
+            endpoint: explicitLan.replace(/\/+$/, ''),
+            ticket: directTicket,
+            hostId: url.searchParams.get('host') || hashParams.get('host') || undefined,
+            publicKeyHex: url.searchParams.get('pk') || hashParams.get('pk') || undefined,
+            epoch: epochRaw ? Number(epochRaw) : undefined,
+          };
+        }
+      } catch {
+        return null;
+      }
+      return null;
+    }
+
     if (!trimmed.toLowerCase().startsWith('custos://pair')) return null;
     try {
       const normalized = trimmed.replace(/^custos:\/\//i, 'https://custos.local/');

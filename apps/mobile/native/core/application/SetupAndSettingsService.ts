@@ -100,6 +100,23 @@ export class SetupAndSettingsService {
     return this.transport.call<Record<string, unknown>>('v1.system.storage.stats', {});
   }
 
+  getStorageQuota(): Promise<Record<string, unknown>> {
+    return this.transport.call<Record<string, unknown>>('v1.system.storage.quota.get', {});
+  }
+
+  pruneStorage(): Promise<Record<string, unknown>> {
+    return this.transport.call<Record<string, unknown>>('v1.system.storage.prune', {
+      prune_expired_commands: true,
+      prune_outbox_messages: true,
+      prune_telemetry_older_than_days: 14,
+      vacuum: true,
+    });
+  }
+
+  getSystemMetrics(): Promise<Record<string, unknown>> {
+    return this.transport.call<Record<string, unknown>>('v1.system.metrics', {});
+  }
+
   getHealth(): Promise<{ appVersion?: string; hostPlatform?: string; protocolVersion?: string }> {
     return this.transport.call('v1.health', {});
   }

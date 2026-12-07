@@ -79,13 +79,18 @@ const READ_SUFFIXES = [
   '.stats',
   '.telemetry',
   '.discover',
+  '.search',
 ];
 
 const MUTATION_SUFFIXES = [
   '.create',
+  '.create_dir',
   '.update',
   '.delete',
+  '.discard',
+  '.prune',
   '.resolve',
+  '.batch_resolve',
   '.approve',
   '.dispatch',
   '.reject',

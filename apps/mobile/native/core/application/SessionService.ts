@@ -9,7 +9,33 @@ import type {
 } from '../domain/MobileModels';
 import type { DaemonTransportPort } from '../domain/TransportPorts';
 
+export function formatRelativeTime(updatedAt?: string | number): string {
+  if (updatedAt == null || updatedAt === '') return '';
+  const ts =
+    typeof updatedAt === 'number'
+      ? updatedAt < 1e12
+        ? updatedAt * 1000
+        : updatedAt
+      : /^\d+$/.test(String(updatedAt).trim())
+        ? Number(updatedAt) < 1e12
+          ? Number(updatedAt) * 1000
+          : Number(updatedAt)
+        : Date.parse(String(updatedAt));
+  if (!Number.isFinite(ts)) return '';
+  const diffSec = Math.max(0, Math.floor((Date.now() - ts) / 1000));
+  if (diffSec < 60) return 'Just now';
+  const diffMin = Math.floor(diffSec / 60);
+  if (diffMin < 60) return `${diffMin}m`;
+  const diffHr = Math.floor(diffMin / 60);
+  if (diffHr < 24) return `${diffHr}h`;
+  const diffDay = Math.floor(diffHr / 24);
+  if (diffDay < 30) return `${diffDay}d`;
+  return `${Math.floor(diffDay / 30)}mo`;
+}
+
 export class SessionService {
+  static formatRelativeTime = formatRelativeTime;
+
   constructor(private readonly transport: DaemonTransportPort) {}
 
   async listSessions(): Promise<MobileSessionSummary[]> {
@@ -108,17 +134,23 @@ export class SessionService {
                       : '',
           model: contract?.model ? String(contract.model) : undefined,
           updatedAt: s.updated_at ? String(s.updated_at) : undefined,
+          isUntouchedEmpty:
+            title === 'New chat' && urgency === 'done' && !statusStr,
         };
       });
 
-    const toHydrate = mapped.filter((s) => s.title === 'New chat').slice(0, 8);
+    const toHydrate = mapped.filter((s) => s.title === 'New chat').slice(0, 12);
     await Promise.allSettled(
       toHydrate.map(async (session) => {
         const msgs = await this.loadMessages(session.id);
+        session.messageCount = msgs.length;
+        session.isUntouchedEmpty =
+          msgs.length === 0 && session.title === 'New chat' && session.urgency === 'done';
         const firstUser = msgs.find((m) => m.role === 'user' && m.text.trim());
         if (firstUser) {
           session.title = firstUser.text.trim().split('\n')[0].slice(0, 48);
           session.preview = `${msgs.length} message${msgs.length === 1 ? '' : 's'}`;
+          session.isUntouchedEmpty = false;
         }
       }),
     );
@@ -178,23 +210,71 @@ export class SessionService {
   }
 
   async listModelCatalog(): Promise<MobileModelOption[]> {
-    try {
-      const res = await this.transport.call<{ models?: Array<Record<string, unknown>> }>(
-        'v1.models.catalog',
-        {},
-      );
-      const list = Array.isArray(res?.models) ? res.models : [];
-      if (list.length > 0) {
-        return list.slice(0, 30).map((m) => ({
-          id: String(m.id ?? m.model_id ?? ''),
-          label: String(m.label ?? m.display_name ?? m.name ?? m.id ?? ''),
-          provider: String(m.provider_type ?? m.provider ?? 'cloud'),
-        }));
+    const [catRes, provRes] = await Promise.allSettled([
+      this.transport.call<{ models?: Array<Record<string, unknown>> }>('v1.models.catalog', {}),
+      this.transport.call<
+        Array<Record<string, unknown>> | { providers?: Array<Record<string, unknown>> }
+      >('v1.providers.list', {}),
+    ]);
+    const list =
+      catRes.status === 'fulfilled' && Array.isArray(catRes.value?.models)
+        ? catRes.value.models
+        : [];
+    if (list.length === 0) return [];
+
+    const rawProviders =
+      provRes.status === 'fulfilled'
+        ? Array.isArray(provRes.value)
+          ? provRes.value
+          : Array.isArray(provRes.value?.providers)
+            ? provRes.value.providers
+            : []
+        : [];
+
+    const configuredTypes = new Set<string>();
+    for (const p of rawProviders) {
+      const st = String(p.service_type ?? '').trim().toLowerCase();
+      const status = String(p.status ?? '').trim().toLowerCase();
+      const masked =
+        p.api_key_masked == null ? '' : String(p.api_key_masked).trim().toLowerCase();
+      const hasKey =
+        p.api_key_masked === undefined ? status !== '' : masked !== 'none' && masked !== '';
+      if (st && status !== 'unconfigured' && (hasKey || st === 'local' || st === 'harness')) {
+        configuredTypes.add(st);
       }
-    } catch {
-      // Fall back to empty if no providers configured yet
     }
-    return [];
+
+    const mapped = list.map((m) => ({
+      id: String(m.id ?? m.model_id ?? ''),
+      label: String(m.label ?? m.display_name ?? m.name ?? m.id ?? ''),
+      provider: String(m.provider_type ?? m.provider ?? 'cloud'),
+    }));
+
+    if (configuredTypes.size > 0) {
+      return mapped
+        .filter((m) => {
+          const prov = m.provider.trim().toLowerCase();
+          return configuredTypes.has(prov) || prov === 'local' || prov === 'harness';
+        })
+        .sort((a, b) => {
+          const aConf = configuredTypes.has(a.provider.trim().toLowerCase()) ? 0 : 1;
+          const bConf = configuredTypes.has(b.provider.trim().toLowerCase()) ? 0 : 1;
+          return aConf - bConf;
+        })
+        .slice(0, 30);
+    }
+
+    return mapped.slice(0, 30);
+  }
+
+  async seedHandoffContext(sessionId: string, contextText: string): Promise<void> {
+    const trimmed = contextText.trim();
+    if (!sessionId || !trimmed) return;
+    await this.transport.call('v1.sessions.message', {
+      session_id: sessionId,
+      role: 'user',
+      content: `[Handoff context from prior session]\n${trimmed}`,
+    });
   }
 
   async createSession(workbench: MobileWorkbenchId, taskId?: string): Promise<string> {

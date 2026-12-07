@@ -145,6 +145,24 @@ export interface MobileSessionSummary {
   preview: string;
   model?: string;
   updatedAt?: string;
+  messageCount?: number;
+  isUntouchedEmpty?: boolean;
+}
+
+export interface BlackboardArtifactSummary {
+  id: string;
+  kind: string;
+  title: string;
+  summary: string;
+  content?: string;
+  authorPersonaId?: string;
+  createdAt?: string;
+}
+
+export interface MobileFileSearchMatch {
+  path: string;
+  line: number;
+  text: string;
 }
 
 export interface SessionRunStep {

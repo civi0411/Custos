@@ -8,6 +8,19 @@ import type {
 } from '../domain/MobileModels';
 import { isPackDisabledError, type DaemonTransportPort } from '../domain/TransportPorts';
 
+function deriveHeadlineFromBody(rawBody: string): string {
+  const firstLine =
+    rawBody
+      .split('\n')
+      .map((line) => line.replace(/^[-*#>+\s]+/, '').trim())
+      .find(Boolean) ?? '';
+  if (!firstLine) return '';
+  const firstClause = firstLine.split(/(?<=[.!?])\s+/)[0] || firstLine;
+  const cleaned = firstClause.replace(/[.]+$/, '').trim();
+  if (cleaned.length <= 54) return cleaned;
+  return `${cleaned.slice(0, 53).trimEnd()}…`;
+}
+
 export function mapRawPersonaItem(item: Record<string, unknown>): PersonaInboxItem {
   const askQuestions = Array.isArray(item.ask_questions)
     ? (item.ask_questions as Array<Record<string, unknown>>)
@@ -39,20 +52,29 @@ export function mapRawPersonaItem(item: Record<string, unknown>): PersonaInboxIt
           : 'needs_you';
 
   const pid = String(item.persona_id ?? item.personaId ?? 'boss');
-  const rawTitle = String(item.title ?? 'Needs your input')
+  const rawTitle = String(item.title ?? '')
     .replace(/\s+task_[0-9a-f]{8,}\b/gi, '')
     .replace(/\s+run_[0-9a-f]{8,}\b/gi, '')
     .trim();
   const rawBody = String(item.summary ?? item.body ?? '')
     .replace(/\*\*([^*]+)\*\*/g, '$1')
     .replace(/`([^`]+)`/g, '$1');
+  const lowerTitle = rawTitle.toLowerCase();
+  const isGenericTitle =
+    !rawTitle ||
+    lowerTitle === 'completed task' ||
+    lowerTitle === 'task completed' ||
+    (bucket === 'handled' && lowerTitle === 'needs your input');
+  const derivedTitle = isGenericTitle ? deriveHeadlineFromBody(rawBody) : '';
+  const fallbackTitle = bucket === 'handled' ? 'Completed task' : 'Needs your input';
+
   return {
     id: String(item.id ?? ''),
     personaId: pid,
     personaName: String(item.persona_name ?? item.personaName ?? (pid === 'boss' ? 'Boss' : pid)),
     bucket,
     kind: String(item.kind ?? 'question'),
-    title: rawTitle || 'Completed task',
+    title: derivedTitle || rawTitle || fallbackTitle,
     body: rawBody,
     questionPrompt: firstAsk?.prompt
       ? String(firstAsk.prompt)
@@ -212,6 +234,29 @@ export class TriageService {
         ? { selected_options: selectedOptions }
         : {}),
     });
+  }
+
+  async batchResolvePersonaItems(itemIds: string[], decision = 'approve'): Promise<void> {
+    const ids = itemIds.map((id) => id.trim()).filter(Boolean);
+    if (ids.length === 0) return;
+    let normalized = decision.trim().toLowerCase();
+    if (normalized === 'skip') normalized = 'dismiss';
+    const resolutions = ids.map((item_id) => ({ item_id, decision: normalized }));
+    try {
+      await this.transport.call('v1.personas.items.batch_resolve', {
+        item_ids: ids,
+        decision: normalized,
+        resolutions,
+      });
+    } catch (err) {
+      if (/unknown/i.test(String(err instanceof Error ? err.message : err))) {
+        for (const id of ids) {
+          await this.resolvePersonaItem(id, normalized);
+        }
+        return;
+      }
+      throw err;
+    }
   }
 
   async approveAndSendOutbox(id: string, expectedDigest?: string): Promise<void> {

@@ -1,6 +1,7 @@
 import type {
   MobileDiffFile,
   MobileFileEntry,
+  MobileFileSearchMatch,
   WorkspaceSourceControlState,
 } from '../domain/MobileModels';
 import type { DaemonTransportPort } from '../domain/TransportPorts';
@@ -129,6 +130,10 @@ export class SourceControlService {
     });
   }
 
+  async discardFile(workspaceId: string, path: string): Promise<void> {
+    await this.transport.call('v1.workspace.git.discard', { workspace_id: workspaceId, path });
+  }
+
   async listFiles(workspaceId: string, relativeDir?: string): Promise<MobileFileEntry[]> {
     const res = await this.transport.call<
       { entries?: Array<Record<string, unknown>>; files?: Array<Record<string, unknown>> } |
@@ -136,7 +141,7 @@ export class SourceControlService {
     >('v1.workspace.files.tree', {
       workspace_id: workspaceId,
       ...(relativeDir ? { relative_dir: relativeDir } : {}),
-      max_depth: 2,
+      max_depth: 1,
     });
     const list = Array.isArray(res)
       ? res
@@ -155,6 +160,22 @@ export class SourceControlService {
       .sort((a, b) => (a.isDir === b.isDir ? a.name.localeCompare(b.name) : a.isDir ? -1 : 1));
   }
 
+  async searchFiles(workspaceId: string, query: string): Promise<MobileFileSearchMatch[]> {
+    const res = await this.transport.call<{
+      matches?: Array<Record<string, unknown>>;
+    }>('v1.workspace.files.search', {
+      workspace_id: workspaceId,
+      query,
+      max_results: 60,
+    });
+    const list = Array.isArray(res?.matches) ? res.matches : [];
+    return list.map((m) => ({
+      path: String(m.path ?? ''),
+      line: Number(m.line ?? m.line_number ?? 1),
+      text: String(m.text ?? m.snippet ?? ''),
+    }));
+  }
+
   async readFile(workspaceId: string, path: string): Promise<string> {
     const res = await this.transport.call<{ content?: string }>('v1.workspace.files.read', {
       workspace_id: workspaceId,
@@ -162,5 +183,22 @@ export class SourceControlService {
       max_bytes: 131072,
     });
     return String(res?.content ?? '');
+  }
+
+  async writeFile(workspaceId: string, path: string, content: string): Promise<void> {
+    await this.transport.call('v1.workspace.files.write', {
+      workspace_id: workspaceId,
+      path,
+      content,
+      create_parents: true,
+      overwrite: true,
+    });
+  }
+
+  async createDirectory(workspaceId: string, path: string): Promise<void> {
+    await this.transport.call('v1.workspace.files.create_dir', {
+      workspace_id: workspaceId,
+      path,
+    });
   }
 }

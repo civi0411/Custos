@@ -1,5 +1,6 @@
 import { normalizeWorkbenchId } from '../domain/CustosThemeTokens';
 import type {
+  BlackboardArtifactSummary,
   MemoryFactItem,
   MobileGroupRoom,
   MobilePersona,
@@ -239,5 +240,31 @@ export class TeamService {
 
   async stopRoom(roomId: string): Promise<void> {
     await this.transport.call('v1.personas.rooms.stop', { room_id: roomId });
+  }
+
+  async listBlackboardArtifacts(scope?: string): Promise<BlackboardArtifactSummary[]> {
+    const res = await this.transport.call<
+      | { artifacts?: Array<Record<string, unknown>>; items?: Array<Record<string, unknown>> }
+      | Array<Record<string, unknown>>
+    >('v1.blackboard.artifacts.list', {
+      ...(scope ? { room_id: scope } : {}),
+      limit: 30,
+    });
+    const list = Array.isArray(res)
+      ? res
+      : Array.isArray(res?.artifacts)
+        ? res.artifacts
+        : Array.isArray(res?.items)
+          ? res.items
+          : [];
+    return list.map((a, idx) => ({
+      id: String(a.id ?? a.artifact_id ?? `bb-${idx}`),
+      kind: String(a.kind ?? 'PlanSpec'),
+      title: String(a.title ?? 'Shared Artifact'),
+      summary: String(a.summary ?? a.content ?? ''),
+      content: a.content ? String(a.content) : undefined,
+      authorPersonaId: a.author_persona_id ? String(a.author_persona_id) : undefined,
+      createdAt: a.created_at ? String(a.created_at) : undefined,
+    }));
   }
 }
