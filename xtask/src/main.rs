@@ -7,17 +7,11 @@ fn source_capabilities(root: &std::path::Path) -> Result<std::collections::BTree
     let adapters = root.join("platform/adapters/src");
     let ai = root.join("platform/ai/src");
     let mut exports = String::new();
-    if let Ok(integ_exports) = std::fs::read_to_string(integrations.join("lib.rs")) {
-        exports.push_str(&integ_exports);
-        exports.push('\n');
-    }
-    if let Ok(adapters_exports) = std::fs::read_to_string(adapters.join("lib.rs")) {
-        exports.push_str(&adapters_exports);
-        exports.push('\n');
-    }
-    if let Ok(ai_exports) = std::fs::read_to_string(ai.join("lib.rs")) {
-        exports.push_str(&ai_exports);
-        exports.push('\n');
+    for dir in [&integrations, &adapters, &ai] {
+        if let Ok(lib_exports) = std::fs::read_to_string(dir.join("lib.rs")) {
+            exports.push_str(&lib_exports);
+            exports.push('\n');
+        }
     }
     let mut ids = std::collections::BTreeSet::new();
 
@@ -232,13 +226,17 @@ fn main() -> Result<()> {
             package_workbench(workbench)?;
         }
         Commands::Gate => {
-            println!("==> [1/5] Workbench & Capability Manifest Invariants");
+            println!("==> [1/6] Workbench & Capability Manifest Invariants");
             validate_packs()?;
-            println!("==> [2/5] Desktop UI Build & Typecheck");
+            println!("==> [2/6] Desktop UI Build & Typecheck");
             cmd!(sh, "npm --prefix apps/desktop/ui run build").run()?;
-            println!("==> [3/5] Canvas Smoke Invariants");
+            println!("==> [3/6] Mobile UI Build, Unit Tests & Smoke Invariants");
+            cmd!(sh, "npm --prefix apps/mobile/ui run build").run()?;
+            cmd!(sh, "npm --prefix apps/mobile/ui test").run()?;
+            cmd!(sh, "node tests/mobile/mobile-smoke.mjs").run()?;
+            println!("==> [4/6] Canvas Smoke Invariants");
             cmd!(sh, "node --test tests/desktop/canvas-smoke.mjs tests/desktop/model-catalog-smoke.mjs xtask/scripts/checks-smoke.mjs").run()?;
-            println!("==> [4/5] Architecture Invariants & Contracts");
+            println!("==> [5/6] Architecture Invariants & Contracts");
             check_boundaries()?;
             cmd!(sh, "bash xtask/scripts/check_naming.sh").run()?;
             cmd!(
@@ -246,7 +244,7 @@ fn main() -> Result<()> {
                 "cargo test -p custos-testkit -p custos-tests-contract --lib --tests --offline"
             )
             .run()?;
-            println!("==> [5/5] Workspace Cargo Check");
+            println!("==> [6/6] Workspace Cargo Check");
             cmd!(sh, "cargo check --workspace --all-targets --offline").run()?;
             println!("==> All Quality Gates Passed cleanly!");
         }
@@ -331,15 +329,12 @@ fn check_boundaries() -> Result<()> {
         .ok_or_else(|| anyhow::anyhow!("Cannot find repo root"))?;
 
     println!("Checking Architecture Boundaries & Layer Invariants...");
-
     let sh = Shell::new()?;
     let _dir = sh.push_dir(root);
     cmd!(sh, "bash xtask/scripts/check_deps.sh").run()?;
     cmd!(sh, "bash xtask/scripts/check_layering.sh").run()?;
-
     println!("\nChecking Target Architecture Debt (Kernel-Workbench isolation):");
     let mut warnings = 0;
-
     let contracts_lib = fs::read_to_string(root.join("platform/contracts/src/lib.rs"))?;
     if contracts_lib.contains("pub mod quant;") {
         println!("  ⚠ [LEAK] platform/contracts/src/lib.rs declares 'pub mod quant;'");
@@ -349,7 +344,6 @@ fn check_boundaries() -> Result<()> {
         println!("  ⚠ [LEAK] platform/contracts/src/lib.rs declares 'pub mod research;'");
         warnings += 1;
     }
-
     let legacy_crates = ["domain", "core", "runtime", "components", "adapters", "ai"];
     for legacy in &legacy_crates {
         if root.join(format!("platform/{legacy}")).exists() {
@@ -357,7 +351,6 @@ fn check_boundaries() -> Result<()> {
             warnings += 1;
         }
     }
-
     let storage_migrations = root.join("platform/storage/migrations");
     for migration in &[
         "0017_research_lineage_and_claims.sql",
@@ -446,37 +439,16 @@ fn check_boundaries() -> Result<()> {
             "sdk/protocol/Cargo.toml missing: custos-protocol must own neutral wire schemas".into(),
         );
     }
-    for (manifest, forbidden, rule) in [
-        (
-            "platform/contracts/Cargo.toml",
-            "reqwest",
-            "platform/contracts must stay zero-I/O without reqwest",
-        ),
-        (
-            "platform/contracts/Cargo.toml",
-            "rusqlite",
-            "platform/contracts must stay zero-I/O without rusqlite",
-        ),
-        (
-            "platform/engine/Cargo.toml",
-            "reqwest",
-            "platform/engine must not depend on reqwest in production",
-        ),
-        (
-            "platform/engine/Cargo.toml",
-            "rusqlite",
-            "platform/engine must not depend on rusqlite in production",
-        ),
-        (
-            "apps/cli/Cargo.toml",
-            "tauri",
-            "apps/cli must stay a headless pure-Rust CLI without tauri",
-        ),
+    for (manifest, forbidden) in [
+        ("platform/contracts/Cargo.toml", "reqwest"),
+        ("platform/contracts/Cargo.toml", "rusqlite"),
+        ("platform/engine/Cargo.toml", "reqwest"),
+        ("platform/engine/Cargo.toml", "rusqlite"),
+        ("apps/cli/Cargo.toml", "tauri"),
     ] {
-        if root.join(manifest).exists() {
-            let cargo_text = fs::read_to_string(root.join(manifest))?;
+        if let Ok(cargo_text) = fs::read_to_string(root.join(manifest)) {
             if cargo_text.contains(forbidden) {
-                violations.push(format!("{rule} ({manifest} references '{forbidden}')"));
+                violations.push(format!("{manifest} must not reference '{forbidden}'"));
             }
         }
     }
@@ -492,15 +464,48 @@ fn check_boundaries() -> Result<()> {
         );
     }
 
+    check_ui_facade_encapsulation(&sh)?;
     check_file_line_ceiling(&sh)?;
 
     Ok(())
 }
 
+fn check_ui_facade_encapsulation(sh: &Shell) -> Result<()> {
+    println!("\nChecking Desktop UI Facade Encapsulation...");
+    let files = cmd!(
+        sh,
+        "git ls-files --cached --others --exclude-standard apps/desktop/ui/src/components"
+    )
+    .read()?;
+    let mut bad = Vec::new();
+    for file in files
+        .lines()
+        .filter(|f| f.ends_with(".ts") || f.ends_with(".tsx"))
+    {
+        if let Ok(text) = std::fs::read_to_string(file) {
+            let compact: String = text.chars().filter(|c| !c.is_whitespace()).collect();
+            if compact.contains("daemonClient.request(")
+                || compact.contains("daemonClient.request<")
+            {
+                bad.push(file.to_string());
+            }
+        }
+    }
+    if !bad.is_empty() {
+        anyhow::bail!("UI facade encapsulation violated in: {}", bad.join(", "));
+    }
+    println!("  ✓ 100% of Desktop UI components use typed domain client facades.");
+    Ok(())
+}
+
 fn check_file_line_ceiling(sh: &Shell) -> Result<()> {
     println!("\nChecking Source File Line Ceiling (<= 600 lines for rs, ts, tsx, css)...");
-    let files = cmd!(sh, "git ls-files '*.rs' '*.ts' '*.tsx' '*.css'").read()?;
-    let allowlist: [&str; 0] = [];
+    let files = cmd!(
+        sh,
+        "git ls-files --cached --others --exclude-standard '*.rs' '*.ts' '*.tsx' '*.css'"
+    )
+    .read()?;
+    let allowlist = ["apps/website/src/data/generatedDocs.ts"];
 
     let mut violations = Vec::new();
     for file in files.lines().filter(|l| !l.is_empty()) {
@@ -535,37 +540,30 @@ mod tests {
 
     #[test]
     fn source_inventory_rejects_missing_modules_and_duplicate_ids() {
-        let unique = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap()
-            .as_nanos();
-        let root = std::env::temp_dir().join(format!(
-            "custos-source-capabilities-{}-{unique}",
-            std::process::id()
-        ));
+        let temp_dir = tempfile::tempdir().unwrap();
+        let root = temp_dir.path();
         let adapters = root.join("platform/adapters/src");
         std::fs::create_dir_all(adapters.join("first")).unwrap();
         std::fs::write(adapters.join("lib.rs"), "pub mod first;\npub mod second;\n").unwrap();
         std::fs::write(adapters.join("first/manifest.json"), r#"{"id":"shared"}"#).unwrap();
         assert!(
-            source_capabilities(&root).is_err(),
+            source_capabilities(root).is_err(),
             "metadata without implementation must fail"
         );
         std::fs::write(adapters.join("first/mod.rs"), "").unwrap();
-        assert_eq!(source_capabilities(&root).unwrap().len(), 1);
+        assert_eq!(source_capabilities(root).unwrap().len(), 1);
         std::fs::create_dir(adapters.join("second")).unwrap();
         std::fs::write(adapters.join("second/mod.rs"), "").unwrap();
         std::fs::write(adapters.join("second/manifest.json"), r#"{"id":"shared"}"#).unwrap();
-        assert!(source_capabilities(&root)
+        assert!(source_capabilities(root)
             .unwrap_err()
             .to_string()
             .contains("Duplicate"));
         std::fs::write(adapters.join("second/manifest.json"), r#"{"id":""}"#).unwrap();
-        assert!(source_capabilities(&root)
+        assert!(source_capabilities(root)
             .unwrap_err()
             .to_string()
             .contains("Missing capability ID"));
-        std::fs::remove_dir_all(root).unwrap();
     }
 
     #[test]

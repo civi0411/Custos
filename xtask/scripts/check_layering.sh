@@ -25,15 +25,30 @@ reject_source() {
 }
 
 # 1. Contracts must have zero concrete I/O
-reject_source 'rusqlite|reqwest|std::fs|std::net' platform/contracts/src
+reject_source 'rusqlite|reqwest|std::fs|std::net|tokio::spawn' platform/contracts/src
 
 # 2. Engine must not depend on concrete persistence/integrations in production (pure domain orchestration)
 reject_source 'rusqlite|reqwest|custos_daemon' platform/engine/src
 reject_source '(std|tokio)::process::Command::new' platform/engine/src
 
-# 3. Daemon application layer must not spawn unchecked processes
+# 3. Daemon application layer must not spawn unchecked processes or bypass Hexagonal I/O ports
 if [[ -d "apps/daemon/src/application" ]]; then
     reject_source '(std|tokio)::process::Command::new' apps/daemon/src/application
+fi
+if [[ -d "apps/daemon/src/application/workspaces/inspection" ]]; then
+    reject_source '(std|tokio)::fs' apps/daemon/src/application/workspaces/inspection
+fi
+if [[ -d "apps/daemon/src/application/research" ]]; then
+    reject_source 'reqwest' apps/daemon/src/application/research
+    reject_source '(std|tokio)::fs' apps/daemon/src/application/research
+fi
+if [[ -d "apps/daemon/src/application/quant" ]]; then
+    reject_source 'reqwest' apps/daemon/src/application/quant
+fi
+
+# 4. Quant workbench domain crate must stay reqwest-free (HTTP feed lives in platform/integrations)
+if [[ -d "workbenches/quant/src" ]]; then
+    reject_source 'reqwest' workbenches/quant/src
 fi
 
 echo "[OK] Architectural layering and dependency direction verified."
