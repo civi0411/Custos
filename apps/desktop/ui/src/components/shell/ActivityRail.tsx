@@ -1,7 +1,8 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
-import { FolderTree, Activity, Plug, Settings, UserRound, Crown } from 'lucide-react';
+import { FolderTree, Activity, Settings, UserRound, Crown, Compass } from 'lucide-react';
 import { buildBossRoomRoute } from '@/architecture/bossNavigation';
+import { formatKeyCombo, isEditableOrTerminalTarget } from '@/lib/utils';
 import { useAppContext } from '@/context/AppContext';
 import { useGovernance } from '@/context/GovernanceContext';
 import { UserProfileMenu } from './UserProfileMenu';
@@ -57,8 +58,7 @@ export const ActivityRail: React.FC = () => {
     const onKeyDown = (e: KeyboardEvent) => {
       // Use Ctrl+1/2/3 for Room switching so Cmd+1..9 remains dedicated to Studio canvas tabs.
       if (!e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) return;
-      const target = e.target as HTMLElement | null;
-      if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable)) {
+      if (document.querySelector('[aria-modal="true"]') || isEditableOrTerminalTarget(e.target)) {
         return;
       }
       if (e.key === '1') {
@@ -80,49 +80,77 @@ export const ActivityRail: React.FC = () => {
   }, [navigate, app.setIsSettingsOpen, app.setIsAiSetupOpen]);
 
   const managementOpen = app.isSettingsOpen || app.isAiSetupOpen;
-  const connectionsOpen = app.isSettingsOpen && ['cloud', 'connections', 'providers', 'local', 'runtime', 'tools', 'plugins', 'skills'].includes(app.settingsTab);
   const activeBossTab = location.pathname.startsWith('/bots') && !managementOpen;
 
-  const button = (label: string, Icon: React.ElementType, action: () => void, active = false) => (
+  const button = (label: string, Icon: React.ElementType, action: () => void, active = false, hasDot = false) => (
     <button
       key={label}
       type="button"
       aria-label={label}
       title={label}
       aria-pressed={active}
+      onMouseDown={(e) => e.preventDefault()}
       onClick={action}
-      className={`flex size-9 items-center justify-center rounded-lg transition focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--color-border-focus)] ${
+      style={
+        hasDot
+          ? {
+              WebkitMaskImage:
+                'radial-gradient(circle at calc(100% - 6px) 6px, transparent 5.5px, #000 6px)',
+              maskImage:
+                'radial-gradient(circle at calc(100% - 6px) 6px, transparent 5.5px, #000 6px)',
+            }
+          : undefined
+      }
+      className={`flex size-9 items-center justify-center rounded-xl transition cursor-pointer focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--color-border-focus)] ${
         active
-          ? 'bg-surface-2/75 text-fg-editor backdrop-blur-sm ring-1 ring-inset ring-border-subtle/70'
-          : 'text-fg-muted hover:bg-surface-2/50 hover:text-fg-editor'
+          ? 'bg-surface-2/90 text-fg-editor shadow-xs ring-1 ring-inset ring-border-subtle/80'
+          : 'text-fg-muted [&>svg]:opacity-75 hover:[&>svg]:opacity-100 hover:bg-surface-2/55 hover:text-fg-editor'
       }`}
     >
-      <Icon size={18} strokeWidth={1.8} />
+      <Icon size={17} strokeWidth={1.8} />
     </button>
   );
 
   return (
     <aside
       aria-label="Application navigation"
-      className="flex w-12 shrink-0 flex-col items-center justify-between bg-surface-0 py-3 z-30 select-none"
+      className="flex w-12 shrink-0 flex-col items-center justify-between border-r border-border-subtle/80 bg-surface-0 py-3 z-30 select-none"
     >
-      <nav aria-label="Work" className="flex flex-col items-center gap-2">
-        {button('Workspaces (⌃1)', FolderTree, handleOpenExplorer, studio && !managementOpen && !app.isSidebarCollapsed)}
+      <nav aria-label="Work" className="flex flex-col items-center gap-1.5">
+        {button(`Workspaces (${formatKeyCombo({ ctrl: true, key: '1' })})`, FolderTree, handleOpenExplorer, studio && !managementOpen && !app.isSidebarCollapsed)}
         <div className="relative">
-          {button('Team (⌃2)', Crown, handleOpenBoss, activeBossTab)}
+          {button(`Team (${formatKeyCombo({ ctrl: true, key: '2' })})`, Crown, handleOpenBoss, activeBossTab, botEscalations.length > 0)}
           {botEscalations.length > 0 && (
             <span
               aria-hidden="true"
-              className="pointer-events-none absolute right-1 top-1 size-2 rounded-full bg-task-blocked ring-2 ring-surface-0"
+              className="pointer-events-none absolute right-1 top-1 size-2 rounded-full bg-task-blocked"
             />
           )}
         </div>
-        {button('Supervision (⌃3)', Activity, handleOpenSupervision, location.pathname.startsWith('/dashboard') && !managementOpen)}
+        {button(`Activity (${formatKeyCombo({ ctrl: true, key: '3' })})`, Activity, handleOpenSupervision, location.pathname.startsWith('/dashboard') && !managementOpen)}
       </nav>
-      <nav aria-label="Application preferences and account" className="flex flex-col items-center gap-2">
-        {button('Connections & Tools', Plug, () => app.openAiSetup('cloud'), connectionsOpen)}
-        {button('Settings', Settings, () => app.openSettings('general'), app.isSettingsOpen && !connectionsOpen)}
-        {button('Account', UserRound, () => setAccountOpen((prev) => !prev), accountOpen)}
+      <nav aria-label="Application preferences and account" className="flex flex-col items-center gap-1.5">
+        {button(
+          `Setup (${formatKeyCombo({ ctrlOrCmd: true, shift: true, key: ',' })})`,
+          Compass,
+          () => app.openSetup('overview'),
+          app.isSetupOpen
+        )}
+        {button(
+          `Settings (${formatKeyCombo({ ctrlOrCmd: true, key: ',' })})`,
+          Settings,
+          () => app.openSettings('general'),
+          app.isSettingsOpen
+        )}
+        <div className="relative">
+          {button('Account', UserRound, () => setAccountOpen((prev) => !prev), accountOpen, Boolean(app.userProfile?.isAuthenticated))}
+          {app.userProfile?.isAuthenticated && (
+            <span
+              aria-hidden="true"
+              className="pointer-events-none absolute right-1 top-1 size-2 rounded-full bg-task-active"
+            />
+          )}
+        </div>
       </nav>
       <UserProfileMenu isOpen={accountOpen} onClose={() => setAccountOpen(false)} />
     </aside>

@@ -1,5 +1,4 @@
 import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
-import { Trash2 } from 'lucide-react';
 import { useAppContext } from '@/context/AppContext';
 import {
   LEFT_SIDEBAR_DEFAULT,
@@ -8,10 +7,9 @@ import {
   useResizableWidth,
 } from '@/hooks/useSpatialLayout';
 import { daemonClient } from '@/api/daemon_client';
-import { CollapsibleSection } from '@/components/common/CollapsibleSection';
 import { normPath, formatRelativeTime, type WorkspaceSidebarProps } from './sidebar/types';
 import { CopilotTaskHub } from './sidebar/CopilotTaskHub';
-import { EngineeringWorkspaceTree } from './sidebar/EngineeringWorkspaceTree';
+import { RecentChatsSection } from './sidebar/RecentChatsSection';
 import { RecentActivityFlyout } from './sidebar/RecentActivityFlyout';
 import { SidebarHeaderBar } from './sidebar/SidebarHeaderBar';
 import { SidebarFooterBar } from './sidebar/SidebarFooterBar';
@@ -19,6 +17,10 @@ import { WorkspaceLifecycleModal } from './sidebar/WorkspaceLifecycleModal';
 import { useProjectGroups } from './sidebar/useProjectGroups';
 import { useSidebarLifecycle } from './sidebar/useSidebarLifecycle';
 import { buildWorkbenchSidebarConfig, hasActiveRecentActivity } from './sidebar/workbenchConfig';
+
+const EngineeringWorkspaceTree = React.lazy(() =>
+  import('./sidebar/EngineeringWorkspaceTree').then((m) => ({ default: m.EngineeringWorkspaceTree }))
+);
 
 const ResearchStudyExplorer = React.lazy(() =>
   import('./sidebar/ResearchStudyExplorer').then((m) => ({ default: m.ResearchStudyExplorer }))
@@ -58,14 +60,21 @@ export const WorkspaceSidebar: React.FC<WorkspaceSidebarProps> = ({
 }) => {
   const {
     handleOpenFolderDirect,
+    setIsOpenProjectOpen,
+    setCurrentProject,
     workspaces: ctxWorkspaces,
     activeWorkspaceId: ctxActiveWorkspaceId,
     setActiveWorkspaceId: ctxSetActiveWorkspaceId,
     refreshWorkspaces: ctxRefreshWorkspaces,
     activeDetection,
+    setActiveDetection,
+    refreshWorkspaceDetection,
     tasks: ctxTasks,
     refreshTasks,
     cancelTask,
+    deleteTask,
+    handleRenameConversation,
+    handleClearEmptyConversations,
     isRecentActivityOpen: isRecentOpen,
     setIsRecentActivityOpen: setIsRecentOpen,
   } = useAppContext();
@@ -104,10 +113,6 @@ export const WorkspaceSidebar: React.FC<WorkspaceSidebarProps> = ({
   const currentProjectPath =
     effectiveDetection?.root_path || effectiveDetection?.path || activeWorkspace?.path || '';
 
-  useEffect(() => {
-    if (workspaces.length === 0) void refreshWorkspaces();
-  }, [workspaces.length, refreshWorkspaces]);
-
   const handleSelectWorkspaceItem = async (wsId: string, wsPath: string) => {
     lifecycle.wakeWorktree(wsId);
     let ws = workspaces.find((w) => normPath(w.path) === normPath(wsPath))
@@ -136,8 +141,12 @@ export const WorkspaceSidebar: React.FC<WorkspaceSidebarProps> = ({
   const lifecycle = useSidebarLifecycle({
     workspaces,
     activeWorkspaceId,
+    currentProjectPath,
     onSelectWorkspace,
     refreshWorkspaces,
+    refreshWorkspaceDetection,
+    setActiveDetection,
+    setCurrentProject,
     onSelectWorkspaceItem: handleSelectWorkspaceItem,
     onShowToast,
   });
@@ -169,6 +178,7 @@ export const WorkspaceSidebar: React.FC<WorkspaceSidebarProps> = ({
     allSessions,
     filterQuery,
     filterActiveOnly,
+    removedPaths: lifecycle.removedPaths,
     getAgentActivity,
   });
 
@@ -232,14 +242,22 @@ export const WorkspaceSidebar: React.FC<WorkspaceSidebarProps> = ({
     try {
       const chosen = await daemonClient.pickFolder();
       if (!chosen) return;
+      const { clearRemovedProjectPath, recordRecentProject } = await import('@/context/app/workspaces');
+      clearRemovedProjectPath(chosen);
       const det = await daemonClient.detectWorkspace(chosen);
-      const repoName = det?.name || chosen.split('/').filter(Boolean).pop() || 'Repository';
+      const targetPath = det?.root_path || chosen;
+      clearRemovedProjectPath(targetPath);
+      const repoName = det?.name || targetPath.split('/').filter(Boolean).pop() || 'Repository';
+      const isGit = det?.is_git ?? true;
+      const branch = det?.branch || 'main';
+      recordRecentProject({ name: repoName, path: targetPath, isGit, branch });
       const created = await daemonClient.createWorkspace({
         name: repoName,
-        path: chosen,
-        kind: { type: 'git', repo_path: chosen, branch: 'main' },
+        path: targetPath,
+        kind: isGit ? { type: 'git', repo_path: targetPath, branch } : { type: 'folder', path: targetPath },
         metadata: { project_id: currentProject },
       });
+      window.dispatchEvent(new CustomEvent('custos:project-opened', { detail: { name: repoName, path: targetPath, isGit, branch } }));
       await refreshWorkspaces();
       if (created?.id) {
         onSelectWorkspace(created.id);
@@ -267,9 +285,9 @@ export const WorkspaceSidebar: React.FC<WorkspaceSidebarProps> = ({
       }
     } else if (activeWorkbench === 'quant') {
       void refreshWorkspaces();
-      void daemonClient.listQuantStrategies().catch(() => {});
+      window.dispatchEvent(new CustomEvent('custos:workspace-mutated'));
     } else void refreshWorkspaces();
-    onShowToast?.('Refreshed sidebar registry.');
+    onShowToast?.('Refreshed.');
   };
 
   const clearFilters = () => {
@@ -324,6 +342,35 @@ export const WorkspaceSidebar: React.FC<WorkspaceSidebarProps> = ({
         hasProjects={projectGroups.length > 0}
         hiddenCount={lifecycle.hiddenEntries.length}
         onPrimaryAction={handlePrimaryHeaderAction}
+        onOpenProjectModal={() => setIsOpenProjectOpen(true)}
+        onRemoveCurrentProject={
+          projectGroups.length > 0
+            ? () => {
+                const topGroup = projectGroups[0];
+                const allIds = Array.from(
+                  new Set([
+                    topGroup.id,
+                    ...topGroup.workspaces.flatMap((w) => [w.id, ...w.worktrees.map((wt) => wt.id)]),
+                  ])
+                );
+                const allPaths = Array.from(
+                  new Set(
+                    [
+                      currentProjectPath,
+                      topGroup.path,
+                      ...topGroup.workspaces.flatMap((w) => [w.path, ...w.worktrees.map((wt) => wt.path)]),
+                    ].filter(Boolean)
+                  )
+                );
+                lifecycle.setLifecycleTarget({
+                  mode: 'remove-project',
+                  name: topGroup.name || currentProject || 'Current Project',
+                  workspaceIds: allIds,
+                  paths: allPaths,
+                });
+              }
+            : undefined
+        }
         onToggleCollapseAll={() => {
           const allIds = projectGroups.flatMap((g) => g.workspaces.map((w) => w.id));
           const anyOpen = allIds.some((id) => expandedWorkspaces[id] ?? true);
@@ -347,75 +394,24 @@ export const WorkspaceSidebar: React.FC<WorkspaceSidebarProps> = ({
               onCancelTask={(id) => {
                 void cancelTask(id).then(() => onShowToast?.('Archived task.'));
               }}
+              onDeleteTask={(id) => {
+                void deleteTask(id).then(() => onShowToast?.('Deleted task.'));
+              }}
               filterActiveOnly={filterActiveOnly}
               filterQuery={filterQuery}
               onClearFilters={clearFilters}
               formatRelativeTime={formatRelativeTime}
             />
-            <CollapsibleSection
-              title="Recent Chats"
-              count={allSessions.length}
-              storageKey="custos.copilot.recent-chats"
-              actions={
-                onNewSession ? (
-                  <button
-                    type="button"
-                    onClick={onNewSession}
-                    className="text-[10px] text-fg-muted hover:text-fg-editor cursor-pointer"
-                  >
-                    + New
-                  </button>
-                ) : undefined
-              }
-              bodyClassName="space-y-0.5"
-            >
-              {allSessions.length === 0 ? (
-                <div className="px-2 py-2 text-[11px] text-fg-subtle">No recent chats yet.</div>
-              ) : (
-                allSessions
-                  .filter((s) => !filterQuery.trim() || (s.title || '').toLowerCase().includes(filterQuery.trim().toLowerCase()))
-                  .slice(0, 8)
-                  .map((s) => (
-                    <div
-                      key={s.id}
-                      data-sidebar-active={s.id === activeSessionId ? 'true' : undefined}
-                      onClick={() => onSelectSession?.(s.id)}
-                      role="button"
-                      tabIndex={0}
-                      onKeyDown={(e) => {
-                        if (e.key === 'Enter' || e.key === ' ') {
-                          e.preventDefault();
-                          onSelectSession?.(s.id);
-                        }
-                      }}
-                      className={`group w-full flex items-center justify-between gap-2 px-2 py-1.5 rounded-lg text-left text-[11px] transition cursor-pointer ${
-                        s.id === activeSessionId
-                          ? 'bg-surface-2 text-fg-editor font-medium border-l-2 border-l-workbench-accent'
-                          : 'text-fg-muted hover:bg-surface-2/60 hover:text-fg-editor'
-                      }`}
-                    >
-                      <span className="truncate flex-1">{s.title || `Chat ${s.id.slice(0, 6)}`}</span>
-                      <div className="flex items-center gap-1 shrink-0">
-                        <span className="font-mono text-[9.5px] text-fg-subtle">{s.messages?.length || 0}</span>
-                        {onDeleteSession && (
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              void onDeleteSession(s.id);
-                            }}
-                            title="Delete chat"
-                            aria-label={`Delete ${s.title || 'chat'}`}
-                            className="p-0.5 rounded text-fg-subtle opacity-0 group-hover:opacity-100 focus:opacity-100 hover:text-task-failed hover:bg-surface-3 transition cursor-pointer"
-                          >
-                            <Trash2 className="size-2.5" />
-                          </button>
-                        )}
-                      </div>
-                    </div>
-                  ))
-              )}
-            </CollapsibleSection>
+            <RecentChatsSection
+              allSessions={allSessions}
+              activeSessionId={activeSessionId}
+              filterQuery={filterQuery}
+              onSelectSession={onSelectSession}
+              onNewSession={onNewSession}
+              onDeleteSession={onDeleteSession}
+              onRenameSession={handleRenameConversation}
+              onClearEmptySessions={handleClearEmptyConversations}
+            />
           </div>
         ) : activeWorkbench === 'research' ? (
           <React.Suspense fallback={workbenchSidebarLoading}>
@@ -445,48 +441,51 @@ export const WorkspaceSidebar: React.FC<WorkspaceSidebarProps> = ({
             />
           </React.Suspense>
         ) : (
-          <EngineeringWorkspaceTree
-            projectGroups={projectGroups}
-            expandedProjects={expandedProjects}
-            setExpandedProjects={setExpandedProjects}
-            expandedWorkspaces={expandedWorkspaces}
-            setExpandedWorkspaces={setExpandedWorkspaces}
-            activeWorkspaceId={activeWorkspaceId}
-            activeWorkspace={activeWorkspace}
-            creatingWorktreeFor={creatingWorktreeFor}
-            setCreatingWorktreeFor={setCreatingWorktreeFor}
-            worktreeBranchInput={worktreeBranchInput}
-            setWorktreeBranchInput={setWorktreeBranchInput}
-            isSubmittingWorktree={isSubmittingWorktree}
-            sleepingWorktreeIds={lifecycle.sleepingWorktrees}
-            hasActiveFilter={Boolean(filterQuery.trim() || filterActiveOnly)}
-            hiddenCount={lifecycle.hiddenEntries.length}
-            onClearFilters={clearFilters}
-            onShowAllHidden={() => lifecycle.setHiddenRepos({})}
-            onHideRepo={(repoKey, repoName) => {
-              lifecycle.setHiddenRepos((prev) => ({ ...prev, [repoKey]: repoName }));
-              onShowToast?.(`Hidden "${repoName}" from sidebar (restore from Hidden below).`);
-            }}
-            onRemoveProject={(name, workspaceIds) =>
-              lifecycle.setLifecycleTarget({ mode: 'remove-project', name, workspaceIds })
-            }
-            onToggleSleepWorktree={lifecycle.handleToggleSleepWorktree}
-            onRequestDeleteWorktree={(wt) =>
-              lifecycle.setLifecycleTarget({
-                mode: 'delete-worktree',
-                id: wt.id,
-                name: wt.name,
-                branch: wt.branch,
-                path: wt.path,
-                isMain: wt.isMain,
-              })
-            }
-            handleOpenFolderDirect={handleOpenFolderDirect}
-            handleAddRepoToProject={handleAddRepoToProject}
-            handleSelectWorkspaceItem={handleSelectWorkspaceItem}
-            handleAddWorktree={handleAddWorktree}
-            normPath={normPath}
-          />
+          <React.Suspense fallback={workbenchSidebarLoading}>
+            <EngineeringWorkspaceTree
+              projectGroups={projectGroups}
+              expandedProjects={expandedProjects}
+              setExpandedProjects={setExpandedProjects}
+              expandedWorkspaces={expandedWorkspaces}
+              setExpandedWorkspaces={setExpandedWorkspaces}
+              activeWorkspaceId={activeWorkspaceId}
+              activeWorkspace={activeWorkspace}
+              creatingWorktreeFor={creatingWorktreeFor}
+              setCreatingWorktreeFor={setCreatingWorktreeFor}
+              worktreeBranchInput={worktreeBranchInput}
+              setWorktreeBranchInput={setWorktreeBranchInput}
+              isSubmittingWorktree={isSubmittingWorktree}
+              sleepingWorktreeIds={lifecycle.sleepingWorktrees}
+              hasActiveFilter={Boolean(filterQuery.trim() || filterActiveOnly)}
+              hiddenCount={lifecycle.hiddenEntries.length}
+              onClearFilters={clearFilters}
+              onShowAllHidden={() => lifecycle.setHiddenRepos({})}
+              onHideRepo={(repoKey, repoName) => {
+                lifecycle.setHiddenRepos((prev) => ({ ...prev, [repoKey]: repoName }));
+                onShowToast?.(`Hidden "${repoName}" from sidebar (restore from Hidden below).`);
+              }}
+              onRemoveProject={(name, workspaceIds, paths) =>
+                lifecycle.setLifecycleTarget({ mode: 'remove-project', name, workspaceIds, paths })
+              }
+              onToggleSleepWorktree={lifecycle.handleToggleSleepWorktree}
+              onRequestDeleteWorktree={(wt, repoPath) =>
+                lifecycle.setLifecycleTarget({
+                  mode: 'delete-worktree',
+                  id: wt.id,
+                  name: wt.name,
+                  branch: wt.branch,
+                  path: wt.path,
+                  repoPath,
+                  isMain: wt.isMain,
+                })
+              }
+              handleOpenFolderDirect={handleOpenFolderDirect}
+              handleAddRepoToProject={handleAddRepoToProject}
+              handleSelectWorkspaceItem={handleSelectWorkspaceItem}
+              handleAddWorktree={handleAddWorktree}
+              normPath={normPath}
+            />
+          </React.Suspense>
         )}
       </div>
 

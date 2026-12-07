@@ -47,7 +47,7 @@ export function buildRecentItems(
     list.push({
       id: t.id,
       kind: 'task',
-      title: t.title || t.id,
+      title: t.title || 'Untitled task',
       status: isRunning ? 'running' : isBlocked ? 'blocked' : 'completed',
       timeAgo: formatRelativeTime(t.updated_at || t.created_at),
       timestamp: t.updated_at ? new Date(t.updated_at).getTime() : 0,
@@ -123,9 +123,6 @@ export const RecentActivityFlyout: React.FC<RecentActivityFlyoutProps> = ({
         <div className="flex items-center gap-1.5">
           <Clock className="size-3.5 text-fg-muted" />
           <span className="text-[11px] font-semibold text-fg-editor">Recent Activity</span>
-          <span className="text-[9px] font-mono px-1.5 py-0.5 rounded-full bg-surface-2 text-fg-muted">
-            {recentItems.length}
-          </span>
         </div>
         <button
           type="button"
@@ -148,7 +145,7 @@ export const RecentActivityFlyout: React.FC<RecentActivityFlyoutProps> = ({
               : 'text-fg-subtle hover:text-fg-muted'
           }`}
         >
-          All ({recentItems.length})
+          {recentItems.length > 0 ? `All (${recentItems.length})` : 'All'}
         </button>
         <button
           type="button"
@@ -160,7 +157,11 @@ export const RecentActivityFlyout: React.FC<RecentActivityFlyoutProps> = ({
           }`}
         >
           <MessageSquare className="size-2.5" />
-          <span>Chats ({recentItems.filter((i) => i.kind === 'chat').length})</span>
+          <span>
+            {recentItems.filter((i) => i.kind === 'chat').length > 0
+              ? `Chats (${recentItems.filter((i) => i.kind === 'chat').length})`
+              : 'Chats'}
+          </span>
         </button>
         <button
           type="button"
@@ -172,7 +173,11 @@ export const RecentActivityFlyout: React.FC<RecentActivityFlyoutProps> = ({
           }`}
         >
           <CheckSquare className="size-2.5" />
-          <span>Tasks ({recentItems.filter((i) => i.kind === 'task').length})</span>
+          <span>
+            {recentItems.filter((i) => i.kind === 'task').length > 0
+              ? `Tasks (${recentItems.filter((i) => i.kind === 'task').length})`
+              : 'Tasks'}
+          </span>
         </button>
       </div>
 

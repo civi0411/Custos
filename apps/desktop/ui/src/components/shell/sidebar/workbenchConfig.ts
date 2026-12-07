@@ -28,7 +28,7 @@ export function buildWorkbenchSidebarConfig(params: {
         title: 'Research',
         icon: FlaskConical,
         iconColor: 'text-workbench-accent',
-        searchPlaceholder: 'Search studies, notebooks, claims…',
+        searchPlaceholder: 'Search studies & claims…',
         allLabel: 'All Studies',
         allCount: studiesCount,
         activeLabel: 'Active',
@@ -40,7 +40,7 @@ export function buildWorkbenchSidebarConfig(params: {
         title: 'Copilot',
         icon: Sparkles,
         iconColor: 'text-workbench-accent',
-        searchPlaceholder: 'Search tasks, chats, drafts…',
+        searchPlaceholder: 'Search chats & tasks…',
         allLabel: 'All Tasks',
         allCount: tasks.length,
         activeLabel: 'Needs Attention',
@@ -52,7 +52,11 @@ export function buildWorkbenchSidebarConfig(params: {
       };
     case 'quant': {
       const quantTasks = tasks.filter(
-        (t) => t.pack === 'quant' || t.metadata?.pack === 'quant'
+        (t) =>
+          t.contract?.pack_id === 'quant' ||
+          t.metadata?.pack_id === 'quant' ||
+          t.metadata?.pack === 'quant' ||
+          t.pack === 'quant'
       );
       const liveQuant = quantTasks.filter((t) => {
         const s = String(t.status).toLowerCase();
@@ -62,7 +66,7 @@ export function buildWorkbenchSidebarConfig(params: {
         title: 'Quant',
         icon: TrendingUp,
         iconColor: 'text-workbench-accent',
-        searchPlaceholder: 'Search strategies, alphas, symbols…',
+        searchPlaceholder: 'Search strategies & alphas…',
         allLabel: 'All',
         allCount: quantTasks.length,
         activeLabel: 'Live',
@@ -88,7 +92,7 @@ export function buildWorkbenchSidebarConfig(params: {
         title: 'Coding',
         icon: FolderGit2,
         iconColor: 'text-workbench-accent',
-        searchPlaceholder: 'Search projects, branches…',
+        searchPlaceholder: 'Search workspaces…',
         allLabel: 'All',
         allCount: totalWorktrees,
         activeLabel: 'Active',

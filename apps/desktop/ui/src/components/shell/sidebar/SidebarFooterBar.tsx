@@ -24,8 +24,10 @@ export const SidebarFooterBar: React.FC<SidebarFooterBarProps> = ({
 }) => {
   const [drawerOpen, setDrawerOpen] = useState(false);
 
+  if (hiddenItems.length === 0 && !canRevealCurrent) return null;
+
   return (
-    <div className="shrink-0 border-t border-border-subtle/80 bg-canvas-subtle">
+    <div className="shrink-0 border-t border-border-subtle/70 bg-canvas-subtle">
       {hiddenItems.length > 0 && drawerOpen && (
         <div className="max-h-36 overflow-y-auto px-2 py-1.5 space-y-1 border-b border-border-subtle/70 bg-surface-1/50">
           <div className="flex items-center justify-between px-1 pb-0.5 text-[10px] text-fg-subtle">
@@ -60,19 +62,19 @@ export const SidebarFooterBar: React.FC<SidebarFooterBarProps> = ({
         </div>
       )}
 
-      <div className="flex h-8 items-center justify-between gap-2 px-2.5 text-[11px] text-fg-muted">
+      <div className="flex h-7 items-center justify-between gap-2 px-2.5 text-[10.5px] text-fg-muted">
         {hiddenItems.length > 0 ? (
           <button
             type="button"
             onClick={() => setDrawerOpen((prev) => !prev)}
-            className="inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[10.5px] text-fg-muted hover:text-fg-editor hover:bg-surface-2 transition cursor-pointer"
+            className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10.5px] text-fg-muted hover:text-fg-editor hover:bg-surface-2 transition cursor-pointer"
           >
             {drawerOpen ? <ChevronDown className="size-3" /> : <ChevronRight className="size-3" />}
             <EyeOff className="size-3 text-fg-subtle" />
             <span>Hidden ({hiddenItems.length})</span>
           </button>
         ) : (
-          <span className="text-[10px] text-fg-subtle/80 truncate">Custos Workspace</span>
+          <span />
         )}
 
         <Tooltip
@@ -84,10 +86,10 @@ export const SidebarFooterBar: React.FC<SidebarFooterBarProps> = ({
             disabled={!canRevealCurrent}
             onClick={onRevealCurrent}
             aria-label="Reveal current workspace"
-            className="inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[10.5px] text-fg-muted hover:text-fg-editor hover:bg-surface-2 disabled:opacity-40 disabled:pointer-events-none transition cursor-pointer"
+            className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10.5px] text-fg-muted hover:text-fg-editor hover:bg-surface-2 disabled:opacity-40 disabled:pointer-events-none transition cursor-pointer"
           >
             <Crosshair className="size-3" />
-            <span>Current</span>
+            <span>Locate</span>
           </button>
         </Tooltip>
       </div>

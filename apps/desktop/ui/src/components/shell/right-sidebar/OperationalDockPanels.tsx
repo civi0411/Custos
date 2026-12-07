@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
-import { Check, ChevronDown, ChevronUp, FileText, KeyRound, Trash2, X } from 'lucide-react';
+import { Check, ChevronDown, ChevronUp, FileText, KeyRound, ShieldAlert, Trash2, X } from 'lucide-react';
 import { useGovernance } from '@/context/GovernanceContext';
+import { daemonClient } from '@/api/daemon_client';
 import { contextMenuService } from '@/components/common/context-menu/ContextMenuService';
 import type { ExecutionWorkspace, OutboxActionItem, Task } from '@/types/domain';
 import type { Session } from '@/types';
@@ -8,7 +9,7 @@ import type { DockOpenTabFn } from '../RightSidebarDockPanels';
 import { DockCard as Card, DockHeaderBar, DockSection, copyValue, openMenuFromKeyboard } from './DockPrimitives';
 import { BotCompanionPanel } from './BotCompanionPanel';
 
-type QuantOrder = { id: string; symbol: string; direction: string; quantity: number; status: string; permit_id?: string };
+type QuantOrder = { id: string; symbol: string; direction: string; quantity: number; status: string; permit_id?: string; task_id?: string };
 type QuantPosition = { symbol: string; direction: string; quantity: number; unrealized_pnl?: number };
 type BotItem = { id: string; title?: string; summary?: string; bucket?: string; status?: string; persona_id?: string; ask_questions?: any[]; source_ref?: { source_kind: string; source_id: string } };
 type PendingHookItem = { request_id: string; tool_name: string; tool_input?: Record<string, unknown>; cwd?: string | null };
@@ -39,7 +40,8 @@ export interface OperationalDockPanelsProps {
   onApproveOutbox: (id: string) => void;
   onRejectOutbox: (id: string) => void;
   onDispatchOutbox?: (id: string) => void;
-  onApproveQuantOrder: (orderId: string, permitId: string) => void;
+  onApproveQuantOrder: (orderId: string, permitId: string, orderTaskId?: string) => void;
+  onTriggerQuantKillSwitch?: () => void;
   onResolveBotItem: (id: string, resolution: 'accept' | 'dismiss' | 'start' | 'answer', selectedOptions?: string[]) => void;
   onResolveHookPermission?: (requestId: string, allow: boolean) => void;
   onResolveMemoryProposal?: (proposalId: string, accept: boolean) => void;
@@ -52,24 +54,17 @@ export const OperationalDockPanels: React.FC<OperationalDockPanelsProps> = (prop
     tabId, inspectedTabUrl, activeTask, activeWorkspace, activeSession, onOpenTab, loading, hasCurrentData = true, refresh, outbox, notes, drafts,
     pendingHooks = [], memoryProposals = [], memoryFacts = [], authorityGrants = [],
     orders, positions, botItems, onApproveOutbox, onRejectOutbox, onDispatchOutbox,
-    onApproveQuantOrder, onResolveBotItem, onResolveHookPermission, onResolveMemoryProposal, onDeleteMemoryFact, onRevokeAuthorityGrant,
+    onApproveQuantOrder, onTriggerQuantKillSwitch, onResolveBotItem, onResolveHookPermission, onResolveMemoryProposal, onDeleteMemoryFact, onRevokeAuthorityGrant,
   } = props;
   const isWaitingForScope = loading && !hasCurrentData;
-  const HeaderBar = ({
-    title,
-    subtitle,
-    splitAction,
-  }: {
-    title: string;
-    subtitle?: string;
-    splitAction?: { label: string; title: string; onClick: () => void };
-  }) => (
-    <DockHeaderBar title={title} subtitle={subtitle} loading={loading} onRefresh={() => { void refresh(); }} splitAction={splitAction} />
+  const HeaderBar = ({ title, subtitle }: { title: string; subtitle?: string }) => (
+    <DockHeaderBar title={title} subtitle={subtitle} loading={loading} onRefresh={() => { void refresh(); }} />
   );
   const { createGrant } = useGovernance();
   const [expandedHookId, setExpandedHookId] = useState<string | null>(null);
   const openOutboxAction = (item: OutboxActionItem, placement: 'primary' | 'split' = 'primary') => {
-    const url = `custos://outbox?action=${encodeURIComponent(item.id)}&task=${encodeURIComponent(item.task_id)}`;
+    const taskSuffix = item.task_id ? `&task=${encodeURIComponent(item.task_id)}` : '';
+    const url = `custos://outbox?action=${encodeURIComponent(item.id)}${taskSuffix}`;
     onOpenTab?.('outbox', url, item.title || 'Outbox', placement);
   };
   // ── COPILOT: UNIFIED ACTION INBOX ──
@@ -82,22 +77,17 @@ export const OperationalDockPanels: React.FC<OperationalDockPanelsProps> = (prop
       if (item.source_ref.source_kind === 'memory_proposal') return !coveredProposals.has(item.source_ref.source_id);
       return true;
     });
-    const actionableOutbox = outbox.filter((item) => item.status === 'pending_approval' || item.status === 'pending');
+    const actionableOutbox = outbox.filter((item) => item.status === 'pending_approval' || item.status === 'pending' || item.status === 'approved');
     const totalCount = pendingHooks.length + uniqueBotItems.length + actionableOutbox.length + memoryProposals.length;
     return (
       <div className="space-y-2.5">
         <HeaderBar
-          title={totalCount > 0 ? `${totalCount} pending` : 'Approvals · Outbox · Memory'}
-          subtitle={activeTask?.title || 'Approvals · Outbox · Memory'}
-          splitAction={{
-            label: 'Outbox',
-            title: 'Open Outbox in split',
-            onClick: () => onOpenTab?.('outbox', undefined, 'Outbox', 'split'),
-          }}
+          title={totalCount > 0 ? `${totalCount} pending` : 'Approvals'}
+          subtitle={activeTask?.title || 'Outbox & memory'}
         />
         {isWaitingForScope ? (
           <Card><p>Loading approvals…</p></Card>
-        ) : totalCount === 0 && outbox.length === 0 ? (
+        ) : totalCount === 0 ? (
           <Card><p>All caught up — no pending approvals or actions.</p></Card>
         ) : (
           <div className="space-y-2.5">
@@ -256,16 +246,18 @@ export const OperationalDockPanels: React.FC<OperationalDockPanelsProps> = (prop
               </div>
             )}
 
-            {outbox.length > 0 && (
+            {actionableOutbox.length > 0 && (
               <div className="space-y-1.5">
                 <div className="px-1 text-[10px] font-semibold uppercase tracking-wider text-fg-subtle">
-                  Outbox Actions ({outbox.length})
+                  Outbox Actions ({actionableOutbox.length})
                 </div>
-                {outbox.slice(0, 8).map((item) => (
+                {actionableOutbox.slice(0, 8).map((item) => {
+                  const cleanTitle = (item.title || '').replace(/^Outbox:\s*act_[a-zA-Z0-9_-]+$/i, 'External action') || 'External action';
+                  return (
                   <div
                     key={item.id}
                     role="group"
-                    aria-label={`Outbox action: ${item.title}`}
+                    aria-label={`Outbox action: ${cleanTitle}`}
                     tabIndex={0}
                     onKeyDown={openMenuFromKeyboard}
                     onContextMenu={(event) => {
@@ -280,8 +272,8 @@ export const OperationalDockPanels: React.FC<OperationalDockPanelsProps> = (prop
                     className="rounded-md border border-border-subtle bg-surface-2/30 p-2 text-[11px] space-y-1.5"
                   >
                     <div className="flex items-center justify-between gap-2">
-                      <span className="truncate font-medium text-fg-editor">{item.title}</span>
-                      <span className="shrink-0 font-mono text-[9.5px] text-task-blocked">{item.status}</span>
+                      <span className="truncate font-medium text-fg-editor">{cleanTitle}</span>
+                      <span className="shrink-0 font-mono text-[9.5px] text-task-blocked">{item.status.replace(/_/g, ' ')}</span>
                     </div>
                     {(item.status === 'pending_approval' || item.status === 'pending') && (
                       <div className="flex items-center gap-1.5">
@@ -315,7 +307,8 @@ export const OperationalDockPanels: React.FC<OperationalDockPanelsProps> = (prop
                     )}
                     <button type="button" onClick={() => openOutboxAction(item)} className="text-[10px] text-workbench-accent hover:underline">Review recorded action</button>
                   </div>
-                ))}
+                  );
+                })}
               </div>
             )}
           </div>
@@ -330,8 +323,8 @@ export const OperationalDockPanels: React.FC<OperationalDockPanelsProps> = (prop
     return (
       <div className="space-y-2.5">
         <HeaderBar
-          title={vaultTotal > 0 ? `${vaultTotal} saved items` : 'Notes · Drafts · Memory'}
-          subtitle="Notes · Drafts · Memory · Grants"
+          title={vaultTotal > 0 ? `${vaultTotal} saved items` : 'Vault'}
+          subtitle="Notes · Drafts · Memory"
         />
         {isWaitingForScope ? (
           <Card><p>Loading personal vault…</p></Card>
@@ -355,6 +348,16 @@ export const OperationalDockPanels: React.FC<OperationalDockPanelsProps> = (prop
                         { id: 'open-note', label: 'Open Note', execute: () => onOpenTab?.('notes', url, n.title || 'Notes') },
                         { id: 'open-note-split', label: 'Open Note in Split', execute: () => onOpenTab?.('notes', url, n.title || 'Notes', 'split') },
                         { id: 'copy-note-id', label: 'Copy Note ID', separatorBefore: true, execute: copyValue(n.id) },
+                        {
+                          id: 'delete-note',
+                          label: 'Delete Note',
+                          danger: true,
+                          separatorBefore: true,
+                          execute: async () => {
+                            await daemonClient.deleteNote(n.id);
+                            window.dispatchEvent(new CustomEvent('custos:workspace-mutated'));
+                          },
+                        },
                       ], n, event.currentTarget);
                     }}
                     className="flex h-7 w-full items-center gap-1.5 rounded-md px-2 text-left text-[11px] hover:bg-surface-2 transition cursor-pointer"
@@ -381,6 +384,16 @@ export const OperationalDockPanels: React.FC<OperationalDockPanelsProps> = (prop
                         { id: 'open-draft', label: 'Open Draft', execute: () => onOpenTab?.('drafts', url, d.title || 'Drafts') },
                         { id: 'open-draft-split', label: 'Open Draft in Split', execute: () => onOpenTab?.('drafts', url, d.title || 'Drafts', 'split') },
                         { id: 'copy-draft-id', label: 'Copy Draft ID', separatorBefore: true, execute: copyValue(d.id) },
+                        {
+                          id: 'delete-draft',
+                          label: 'Delete Draft',
+                          danger: true,
+                          separatorBefore: true,
+                          execute: async () => {
+                            await daemonClient.deleteDraft(d.id);
+                            window.dispatchEvent(new CustomEvent('custos:workspace-mutated'));
+                          },
+                        },
                       ], d, event.currentTarget);
                     }}
                     className="flex h-7 w-full items-center justify-between gap-2 rounded-md px-2 text-left text-[11px] hover:bg-surface-2 transition cursor-pointer"
@@ -419,7 +432,7 @@ export const OperationalDockPanels: React.FC<OperationalDockPanelsProps> = (prop
                   <div key={g.id} className="group flex items-center justify-between gap-2 rounded-md px-2 py-1 text-[11px] hover:bg-surface-2/70 transition">
                     <div className="min-w-0">
                       <div className="font-mono text-[10.5px] text-fg-editor truncate">{g.capability}</div>
-                      <div className="font-mono text-[9.5px] text-fg-subtle truncate">{g.grantee} · {g.task_id}</div>
+                      <div className="font-mono text-[9.5px] text-fg-subtle truncate">{g.grantee}</div>
                     </div>
                     <button
                       type="button"
@@ -444,13 +457,8 @@ export const OperationalDockPanels: React.FC<OperationalDockPanelsProps> = (prop
     return (
       <div className="space-y-2.5">
         <HeaderBar
-          title={`${orders.length} ord · ${positions.length} pos`}
+          title={orders.length > 0 || positions.length > 0 ? `${orders.length} ord · ${positions.length} pos` : 'Live Risk'}
           subtitle={activeTask?.title || activeWorkspace?.name || 'Orders & positions'}
-          splitAction={{
-            label: 'Risk Audit',
-            title: 'Open Risk Audit in split',
-            onClick: () => onOpenTab?.('risk_audit', undefined, 'Risk Audit', 'split'),
-          }}
         />
         {orders.length > 0 && (
           <DockSection title="Orders" count={orders.length}>
@@ -475,7 +483,7 @@ export const OperationalDockPanels: React.FC<OperationalDockPanelsProps> = (prop
                   <button
                     type="button"
                     disabled={loading}
-                    onClick={() => onApproveQuantOrder(o.id, o.permit_id!)}
+                    onClick={() => onApproveQuantOrder(o.id, o.permit_id!, o.task_id)}
                     className="rounded bg-task-active/15 px-1.5 py-0.5 text-[9.5px] text-task-active hover:bg-task-active/25 cursor-pointer"
                   >
                     Approve
@@ -513,6 +521,18 @@ export const OperationalDockPanels: React.FC<OperationalDockPanelsProps> = (prop
         )}
         {orders.length === 0 && positions.length === 0 && (
           <Card><p>No active orders or open positions.</p></Card>
+        )}
+        {onTriggerQuantKillSwitch && (
+          <button
+            type="button"
+            disabled={loading}
+            onClick={onTriggerQuantKillSwitch}
+            className="w-full inline-flex items-center justify-center gap-1.5 rounded-lg border border-task-failed/30 bg-task-failed/10 px-2.5 py-1.5 text-[11px] font-medium text-task-failed hover:bg-task-failed/20 transition cursor-pointer disabled:opacity-50"
+            title="Halt active strategy orders and arm emergency risk circuit breaker"
+          >
+            <ShieldAlert className="size-3.5" />
+            <span>Emergency Kill-Switch</span>
+          </button>
         )}
       </div>
     );

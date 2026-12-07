@@ -7,6 +7,7 @@ import { DockCard as Card, DockHeaderBar, DockSection, copyValue, openMenuFromKe
 
 interface ResearchDockPanelProps {
   tabId: 'library' | 'claims';
+  inspectedTabUrl?: string;
   activeTask?: Task | null;
   onOpenTab?: DockOpenTabFn;
   loading: boolean;
@@ -18,18 +19,15 @@ interface ResearchDockPanelProps {
 }
 
 export const ResearchDockPanel: React.FC<ResearchDockPanelProps> = (props) => {
-  const { tabId, activeTask, onOpenTab, loading, hasCurrentData = true, refresh, sources, claims, onHandoffClaim } = props;
+  const { tabId, inspectedTabUrl, activeTask, onOpenTab, loading, hasCurrentData = true, refresh, sources, claims, onHandoffClaim } = props;
+  const activeQuery = inspectedTabUrl && inspectedTabUrl.includes('?')
+    ? new URLSearchParams(inspectedTabUrl.slice(inspectedTabUrl.indexOf('?') + 1))
+    : null;
+  const activeSourceId = activeQuery?.get('source') || '';
+  const activeClaimId = activeQuery?.get('claim') || '';
   const isWaitingForScope = loading && !hasCurrentData;
-  const HeaderBar = ({
-    title,
-    subtitle,
-    splitAction,
-  }: {
-    title: string;
-    subtitle?: string;
-    splitAction?: { label: string; title: string; onClick: () => void };
-  }) => (
-    <DockHeaderBar title={title} subtitle={subtitle} loading={loading} onRefresh={() => { void refresh(); }} splitAction={splitAction} />
+  const HeaderBar = ({ title, subtitle }: { title: string; subtitle?: string }) => (
+    <DockHeaderBar title={title} subtitle={subtitle} loading={loading} onRefresh={() => { void refresh(); }} />
   );
 
   // ── RESEARCH: UNIFIED STUDY PANEL (Sources + Claims in collapsible Orca sections) ──
@@ -39,13 +37,12 @@ export const ResearchDockPanel: React.FC<ResearchDockPanelProps> = (props) => {
     return (
       <div className="space-y-2">
         <HeaderBar
-          title={totalItems > 0 ? `${sources.length} sources · ${claims.length} claims` : 'Sources · Claims'}
+          title={
+            totalItems > 0
+              ? `${sources.length} ${sources.length === 1 ? 'source' : 'sources'} · ${claims.length} ${claims.length === 1 ? 'claim' : 'claims'}`
+              : 'Sources · Claims'
+          }
           subtitle={activeTask?.title || 'Research literature and claims'}
-          splitAction={{
-            label: 'Findings',
-            title: 'Open Findings in split',
-            onClick: () => onOpenTab?.('findings', undefined, 'Findings', 'split'),
-          }}
         />
         {isWaitingForScope ? (
           <Card icon={BookOpen}><p>Loading research study…</p></Card>
@@ -71,7 +68,9 @@ export const ResearchDockPanel: React.FC<ResearchDockPanelProps> = (props) => {
                         { id: 'copy-source-id', label: 'Copy Source ID', separatorBefore: true, execute: copyValue(src.id) },
                       ], src, event.currentTarget);
                     }}
-                    className="flex h-7 w-full items-center justify-between gap-2 rounded-md px-2 text-left text-[11.5px] hover:bg-surface-2 transition cursor-pointer"
+                    className={`flex h-7 w-full items-center justify-between gap-2 rounded-md px-2 text-left text-[11.5px] transition cursor-pointer ${
+                      activeSourceId === src.id ? 'bg-surface-2 font-medium ring-1 ring-inset ring-border-subtle' : 'hover:bg-surface-2'
+                    }`}
                   >
                     <span className="flex min-w-0 items-center gap-1.5">
                       <BookOpen className="size-3.5 shrink-0 text-research" />
@@ -107,7 +106,9 @@ export const ResearchDockPanel: React.FC<ResearchDockPanelProps> = (props) => {
                         { id: 'copy-claim-id', label: 'Copy Claim ID', separatorBefore: true, execute: copyValue(c.id) },
                       ], c, event.currentTarget);
                     }}
-                    className="group rounded-md px-2 py-1.5 text-[11px] hover:bg-surface-2/70 transition space-y-1"
+                    className={`group rounded-md px-2 py-1.5 text-[11px] transition space-y-1 ${
+                      activeClaimId === c.id ? 'bg-surface-2 font-medium ring-1 ring-inset ring-border-subtle' : 'hover:bg-surface-2/70'
+                    }`}
                   >
                     <button
                       type="button"
@@ -117,7 +118,15 @@ export const ResearchDockPanel: React.FC<ResearchDockPanelProps> = (props) => {
                       <div className="line-clamp-2 text-fg-editor">{c.statement}</div>
                     </button>
                     <div className="flex items-center justify-between text-[9.5px] font-mono text-fg-subtle">
-                      <span>{c.level}</span>
+                      <span>
+                        {c.level === 'l3_sealed'
+                          ? 'Verified'
+                          : c.level === 'l2_corroborated'
+                            ? 'Corroborated'
+                            : c.level === 'l1_observed'
+                              ? 'Observed'
+                              : c.level.replace(/^l\d_/, '')}
+                      </span>
                       <button
                         type="button"
                         disabled={loading}

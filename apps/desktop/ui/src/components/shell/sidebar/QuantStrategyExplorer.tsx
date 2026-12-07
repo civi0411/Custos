@@ -62,28 +62,33 @@ export const QuantStrategyExplorer: React.FC<QuantStrategyExplorerProps> = ({
   useEffect(() => {
     if (propStrategies) return;
     let active = true;
-    daemonClient
-      .listQuantStrategies()
-      .then((res) => {
-        if (!active || !res?.strategies) return;
-        const mapped: StrategyItem[] = res.strategies.map((s) => ({
-          id: s.id,
-          name: s.name,
-          universe: `${s.market} · ${s.symbol} (${s.timeframe})`,
-          symbol: s.symbol,
-          timeframe: s.timeframe,
-          formula: s.formula,
-          sharpe: s.latest_sharpe ?? null,
-          icMean: s.latest_ic_mean ?? null,
-          status: s.status,
-        }));
-        setLoadedStrategies(mapped);
-      })
-      .catch(() => {
-        if (active) setLoadedStrategies([]);
-      });
+    const load = () => {
+      daemonClient
+        .listQuantStrategies()
+        .then((res) => {
+          if (!active || !res?.strategies) return;
+          const mapped: StrategyItem[] = res.strategies.map((s) => ({
+            id: s.id,
+            name: s.name,
+            universe: `${s.market} · ${s.symbol} (${s.timeframe})`,
+            symbol: s.symbol,
+            timeframe: s.timeframe,
+            formula: s.formula,
+            sharpe: s.latest_sharpe ?? null,
+            icMean: s.latest_ic_mean ?? null,
+            status: s.status,
+          }));
+          setLoadedStrategies(mapped);
+        })
+        .catch(() => {
+          if (active) setLoadedStrategies([]);
+        });
+    };
+    load();
+    window.addEventListener('custos:workspace-mutated', load);
     return () => {
       active = false;
+      window.removeEventListener('custos:workspace-mutated', load);
     };
   }, [propStrategies, scopeKey]);
 
@@ -107,7 +112,7 @@ export const QuantStrategyExplorer: React.FC<QuantStrategyExplorerProps> = ({
     }, false, scopeKey);
     onShowToast?.(`Selected strategy ${strat.name}`);
     const taskQuery = taskScope ? `task=${encodeURIComponent(taskScope)}&` : '';
-    onOpenTab?.('tearsheet', `custos://quant/tearsheet?${taskQuery}strategy=${encodeURIComponent(strat.id)}`, `Tearsheet · ${strat.id}`);
+    onOpenTab?.('tearsheet', `custos://quant/tearsheet?${taskQuery}strategy=${encodeURIComponent(strat.id)}`, `Tearsheet · ${strat.name}`);
   };
   const showStrategyMenu = (x: number, y: number, target: HTMLButtonElement, strat: StrategyItem) => {
     contextMenuService.open(x, y, [
@@ -117,7 +122,8 @@ export const QuantStrategyExplorer: React.FC<QuantStrategyExplorerProps> = ({
         label: 'Hand Strategy to Boss…',
         separatorBefore: true,
         execute: () => {
-          navigate(buildBossRoomRoute({ personaId: 'boss' }));
+          const prompt = `Audit quant strategy "${strat.name}" (${strat.id})${strat.formula ? ` with formula: ${strat.formula}` : ''}`;
+          navigate(buildBossRoomRoute({ personaId: 'boss', threadId: 'new', prompt }));
         },
       },
       { id: 'copy-strategy-id', label: 'Copy Strategy ID', separatorBefore: true, execute: async () => {
@@ -172,6 +178,7 @@ export const QuantStrategyExplorer: React.FC<QuantStrategyExplorerProps> = ({
               <button
                 type="button"
                 key={strat.id}
+                data-sidebar-active={isSelected ? 'true' : undefined}
                 onClick={() => openStrategy(strat)}
                 aria-pressed={isSelected}
                 onContextMenu={event => {

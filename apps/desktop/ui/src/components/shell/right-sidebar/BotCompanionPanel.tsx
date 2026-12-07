@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Brain, Check, ChevronLeft, Settings, X } from 'lucide-react';
+import { Brain, Check, ChevronLeft, FolderGit2, GitBranch, Loader2, Settings, Trash2, X } from 'lucide-react';
 import { daemonClient } from '@/api/daemon_client';
 import { buildBossRoomRoute } from '@/architecture/bossNavigation';
 import { contextMenuService } from '@/components/common/context-menu/ContextMenuService';
@@ -11,12 +11,19 @@ import { DockCard as Card, DockHeaderBar as HeaderBar, copyValue, openMenuFromKe
 
 interface BotItem {
   id: string;
+  kind?: string;
   title?: string;
   summary?: string;
   bucket?: string;
   status?: string;
   persona_id?: string;
   ask_questions?: any[];
+  payload_json?: Record<string, any>;
+}
+
+function isActionableApproval(item: BotItem): boolean {
+  const k = String(item.kind || '').toLowerCase();
+  return k === 'permit_approval' || k === 'memory_proposal' || k === 'hook_permission';
 }
 
 export const BotCompanionPanel: React.FC<{
@@ -26,27 +33,22 @@ export const BotCompanionPanel: React.FC<{
   loading: boolean;
   onRefresh: () => void;
   onResolveBotItem: (itemId: string, decision: 'accept' | 'dismiss' | 'start' | 'answer', selectedOptions?: string[]) => void;
+  onOpenWorkspaceInStudio?: (workspaceId?: string) => void;
   onOpenTab?: (id: OrcaTabId, customUrl?: string, customTitle?: string) => void;
-}> = ({ inspectedTabUrl, botItems, isWaitingForScope, loading, onRefresh, onResolveBotItem }) => {
+}> = ({ inspectedTabUrl, botItems, isWaitingForScope, loading, onRefresh, onResolveBotItem, onOpenWorkspaceInStudio }) => {
   const navigate = useNavigate();
-  const { personas, rooms, refresh: refreshGov } = useGovernance();
+  const { personas, refresh: refreshGov } = useGovernance();
   const [settingsOpen, setSettingsOpen] = useState(false);
-  const [editingRoom, setEditingRoom] = useState(false);
-  const [roomTitleDraft, setRoomTitleDraft] = useState('');
-  const [roomMembersDraft, setRoomMembersDraft] = useState<string[]>([]);
-  const [roomHandoffDraft, setRoomHandoffDraft] = useState(false);
-  const [savingRoom, setSavingRoom] = useState(false);
   const [personaFacts, setPersonaFacts] = useState<Array<{ id: string; subject: string; predicate: string; object: string }>>([]);
 
-  const { activePersonaId, activeRoomId, isCreateNew } = useMemo(() => {
+  const { activePersonaId, isCreateNew } = useMemo(() => {
     if (!inspectedTabUrl || !inspectedTabUrl.includes('?')) {
       const boss = personas.find((p) => p.role_tier === 'boss' || p.id === 'boss');
-      return { activePersonaId: boss?.id ?? personas[0]?.id ?? null, activeRoomId: null, isCreateNew: false };
+      return { activePersonaId: boss?.id ?? personas[0]?.id ?? null, isCreateNew: false };
     }
     const params = new URLSearchParams(inspectedTabUrl.slice(inspectedTabUrl.indexOf('?') + 1));
     return {
       activePersonaId: params.get('persona') || null,
-      activeRoomId: params.get('room') || null,
       isCreateNew: params.get('new') === '1',
     };
   }, [inspectedTabUrl, personas]);
@@ -55,22 +57,24 @@ export const BotCompanionPanel: React.FC<{
     () => (activePersonaId ? personas.find((p) => p.id === activePersonaId) ?? null : null),
     [activePersonaId, personas],
   );
-  const activeRoom = useMemo(
-    () => (activeRoomId ? rooms.find((r) => r.id === activeRoomId) ?? null : null),
-    [activeRoomId, rooms],
-  );
   const isBoss = Boolean(activePersona && (activePersona.role_tier === 'boss' || activePersona.id === 'boss'));
   const needsYouItems = useMemo(() => botItems.filter((i) => i.bucket === 'needs_you'), [botItems]);
+  const workingItems = useMemo(() => botItems.filter((i) => i.bucket === 'working'), [botItems]);
+  const upNextItems = useMemo(() => botItems.filter((i) => i.bucket === 'up_next'), [botItems]);
+  const handledItems = useMemo(() => botItems.filter((i) => i.bucket === 'handled'), [botItems]);
+  const activeCount = needsYouItems.length + workingItems.length + upNextItems.length;
+
   const nonQuestionNeedsYou = useMemo(
-    () => needsYouItems.filter((i) => !Array.isArray(i.ask_questions) || i.ask_questions.length === 0),
+    () =>
+      needsYouItems.filter(
+        (i) => isActionableApproval(i) && (!Array.isArray(i.ask_questions) || i.ask_questions.length === 0),
+      ),
     [needsYouItems],
   );
-  const upNextItems = useMemo(() => botItems.filter((i) => i.bucket === 'up_next'), [botItems]);
 
   useEffect(() => {
     setSettingsOpen(false);
-    setEditingRoom(false);
-  }, [activePersonaId, activeRoomId]);
+  }, [activePersonaId]);
 
   useEffect(() => {
     if (!activePersonaId) {
@@ -122,135 +126,131 @@ export const BotCompanionPanel: React.FC<{
     return (
       <Card>
         <p className="text-[11px] text-fg-muted">
-          Configure your new Specialist Bot on the canvas, then save to see its command queue and isolated memory here.
+          Configure your new Specialist Bot on the canvas, then save to see its deliverables and isolated memory here.
         </p>
       </Card>
     );
   }
 
-  return (
-    <div className="space-y-3">
-      {activeRoom && (
-        <div className="rounded-lg border border-border-subtle bg-surface-1 p-2.5 space-y-2">
-          <div className="flex items-center justify-between gap-2">
-            <div className="min-w-0">
-              <div className="truncate text-xs font-semibold text-fg-editor"># {activeRoom.title}</div>
-              <div className="text-[10px] text-fg-muted">
-                War Room · {(activeRoom.member_persona_ids ?? []).length} members
+  const renderItemCard = (item: BotItem, badge: { label: string; cls: string }) => {
+    const wsId = item.payload_json?.workspace_id as string | undefined;
+    const wsName = item.payload_json?.workspace_name as string | undefined;
+    const branch = item.payload_json?.branch as string | undefined;
+    return (
+      <div
+        key={item.id}
+        role="group"
+        aria-label={`Bot activity: ${item.title || item.summary || item.id}`}
+        tabIndex={0}
+        onKeyDown={openMenuFromKeyboard}
+        onContextMenu={(event) => {
+          event.preventDefault();
+          event.stopPropagation();
+          contextMenuService.open(event.clientX, event.clientY, [
+            {
+              id: 'open-bot', label: 'Open Bot', isVisible: () => Boolean(item.persona_id),
+              execute: () => { if (item.persona_id) navigate(buildBossRoomRoute({ personaId: item.persona_id })); },
+            },
+            {
+              id: 'open-studio', label: 'Open Workspace in Studio', isVisible: () => Boolean(wsId && onOpenWorkspaceInStudio),
+              execute: () => { if (wsId) onOpenWorkspaceInStudio?.(wsId); },
+            },
+            { id: 'copy-item-id', label: 'Copy Activity ID', separatorBefore: true, execute: copyValue(item.id) },
+          ], item, event.currentTarget);
+        }}
+        className="rounded-md border border-border-subtle bg-surface-2/30 p-2 text-[11px] space-y-1.5"
+      >
+        <div className="flex items-start justify-between gap-1.5">
+          <div className="font-medium text-fg-editor line-clamp-2 min-w-0 flex-1">{item.title || item.id}</div>
+          <span className={`shrink-0 rounded px-1 py-0.5 font-mono text-[9px] uppercase tracking-wider ${badge.cls}`}>
+            {badge.label}
+          </span>
+        </div>
+        {(item.persona_id || wsName || branch) && (
+          <div className="flex flex-wrap items-center gap-1.5 text-[10px] font-mono text-fg-muted">
+            {item.persona_id && <span>@{item.persona_id}</span>}
+            {wsName && (
+              <span className="inline-flex items-center gap-0.5 rounded bg-surface-2 px-1 py-0.5 text-[9.5px]">
+                <GitBranch className="size-2.5 text-task-active" />
+                {wsName}{branch ? ` · ${branch}` : ''}
+              </span>
+            )}
+          </div>
+        )}
+        {item.summary && (
+          <p className="text-[10.5px] text-fg-muted line-clamp-3">{item.summary}</p>
+        )}
+        {Array.isArray(item.ask_questions) && item.ask_questions.length > 0 ? (
+          <div className="space-y-2">
+            {item.ask_questions.map((q: any, qIdx: number) => (
+              <div key={q.id || qIdx} className="space-y-1">
+                <div className="text-[10.5px] text-fg-muted">{q.prompt}</div>
+                <div className="flex flex-wrap gap-1">
+                  {(q.options || []).map((opt: any) => (
+                    <button
+                      key={opt.id || opt.label}
+                      type="button"
+                      disabled={loading}
+                      onClick={() => onResolveBotItem(item.id, 'answer', [opt.id || opt.label])}
+                      className="rounded border border-border-subtle bg-surface-1 px-2 py-0.5 text-[10px] text-fg-editor hover:bg-surface-2 cursor-pointer"
+                    >
+                      {opt.label || opt.id}
+                    </button>
+                  ))}
+                </div>
               </div>
-            </div>
+            ))}
+          </div>
+        ) : item.bucket !== 'handled' && (
+          <div className="flex items-center gap-1">
+            {wsId && onOpenWorkspaceInStudio && (
+              <button
+                type="button"
+                onClick={() => onOpenWorkspaceInStudio(wsId)}
+                className="inline-flex items-center gap-1 rounded bg-surface-2 px-2 py-0.5 text-[10px] text-fg-editor hover:bg-surface-3 cursor-pointer"
+              >
+                <FolderGit2 className="size-3" />
+                Studio
+              </button>
+            )}
+            {(item.bucket === 'up_next' || isActionableApproval(item) || String(item.kind || '').toLowerCase() === 'look_around_finding') && (
+              <button
+                type="button"
+                disabled={loading}
+                onClick={() =>
+                  onResolveBotItem(
+                    item.id,
+                    item.bucket === 'up_next' || String(item.kind || '').toLowerCase() === 'look_around_finding'
+                      ? 'start'
+                      : 'accept',
+                  )
+                }
+                className="inline-flex items-center gap-1 rounded bg-task-active/15 px-2 py-0.5 text-[10px] text-task-active hover:bg-task-active/25 cursor-pointer"
+                title={item.bucket === 'up_next' ? 'Start' : 'Approve'}
+              >
+                <Check className="size-3" />
+                {item.bucket === 'up_next' || String(item.kind || '').toLowerCase() === 'look_around_finding'
+                  ? 'Start'
+                  : 'Approve'}
+              </button>
+            )}
             <button
               type="button"
-              onClick={() => {
-                setRoomTitleDraft(activeRoom.title || '');
-                setRoomMembersDraft(activeRoom.member_persona_ids ?? []);
-                setRoomHandoffDraft(Boolean(activeRoom.allow_bot_handoff));
-                setEditingRoom((v) => !v);
-              }}
-              title="Edit Room title & members"
-              aria-label="Edit Room settings"
-              className="rounded-md p-1.5 text-fg-muted hover:bg-surface-2 hover:text-fg-editor cursor-pointer shrink-0"
+              disabled={loading}
+              onClick={() => onResolveBotItem(item.id, 'dismiss')}
+              className="rounded bg-surface-2 p-1 text-fg-muted hover:text-fg-editor cursor-pointer"
+              title="Dismiss"
             >
-              <Settings className="size-3.5" />
+              <X className="size-3" />
             </button>
           </div>
-          {editingRoom ? (
-            <div className="space-y-2 pt-1 border-t border-border-subtle">
-              <input
-                type="text"
-                value={roomTitleDraft}
-                aria-label="Room title"
-                onChange={(e) => setRoomTitleDraft(e.target.value)}
-                className="w-full rounded border border-border-subtle bg-surface-0 px-2 py-1 text-[11px] text-fg-editor focus:outline-none focus:border-border-emphasis"
-              />
-              <div className="flex flex-wrap gap-1">
-                {personas
-                  .filter((p) => p.role_tier !== 'boss' && p.id !== 'boss')
-                  .map((p) => {
-                  const selected = roomMembersDraft.includes(p.id);
-                  return (
-                    <button
-                      key={p.id}
-                      type="button"
-                      aria-pressed={selected}
-                      onClick={() =>
-                        setRoomMembersDraft((prev) =>
-                          selected ? prev.filter((id) => id !== p.id) : [...prev, p.id],
-                        )
-                      }
-                      className={`rounded-full px-2 py-0.5 font-mono text-[10px] border cursor-pointer ${
-                        selected
-                          ? 'border-workbench-accent bg-workbench-accent/15 text-fg-editor'
-                          : 'border-border-subtle bg-surface-2 text-fg-muted'
-                      }`}
-                    >
-                      @{p.id}
-                    </button>
-                  );
-                })}
-              </div>
-              <label className="flex items-center gap-1.5 text-[10.5px] text-fg-muted cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={roomHandoffDraft}
-                  onChange={(e) => setRoomHandoffDraft(e.target.checked)}
-                />
-                <span>Allow bot-to-bot @mentions (max 3 hops)</span>
-              </label>
-              <div className="flex items-center gap-1.5">
-                <button
-                  type="button"
-                  disabled={savingRoom || !roomTitleDraft.trim() || roomMembersDraft.length === 0}
-                  onClick={async () => {
-                    setSavingRoom(true);
-                    try {
-                      await daemonClient.personas.updatePersonaRoom({
-                        room_id: activeRoom.id,
-                        title: roomTitleDraft.trim(),
-                        member_persona_ids: roomMembersDraft,
-                        allow_bot_handoff: roomHandoffDraft,
-                      });
-                      setEditingRoom(false);
-                      window.dispatchEvent(new CustomEvent('custos:workspace-mutated'));
-                      await refreshGov();
-                    } finally {
-                      setSavingRoom(false);
-                    }
-                  }}
-                  className="rounded bg-workbench-accent px-2.5 py-1 text-[10.5px] font-medium text-on-accent disabled:opacity-40 cursor-pointer"
-                >
-                  Save Room
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setEditingRoom(false)}
-                  className="rounded border border-border-subtle px-2 py-1 text-[10.5px] text-fg-muted hover:text-fg-editor cursor-pointer"
-                >
-                  Cancel
-                </button>
-              </div>
-            </div>
-          ) : (
-            <div className="flex flex-wrap gap-1">
-              {(activeRoom.member_persona_ids ?? []).map((pid: string) => {
-                const member = personas.find((p) => p.id === pid);
-                return (
-                  <button
-                    key={pid}
-                    type="button"
-                    onClick={() => navigate(buildBossRoomRoute({ personaId: pid }))}
-                    className="inline-flex items-center gap-1 rounded-full bg-surface-2 px-1.5 py-0.5 text-[10px] text-fg-editor hover:bg-surface-3 cursor-pointer"
-                  >
-                    <BotAvatar botId={pid} config={member?.avatar} size={14} rounded="full" />
-                    <span className="font-mono">@{pid}</span>
-                  </button>
-                );
-              })}
-            </div>
-          )}
-        </div>
-      )}
+        )}
+      </div>
+    );
+  };
 
+  return (
+    <div className="space-y-3">
       {activePersona && (
         <div className="flex items-center justify-between gap-2 rounded-lg border border-border-subtle bg-surface-1 px-2.5 py-2">
           <div className="flex items-center gap-2 min-w-0">
@@ -259,21 +259,20 @@ export const BotCompanionPanel: React.FC<{
               config={activePersona.avatar}
               isBoss={isBoss}
               size={28}
-              badge={!activePersona.enabled ? 'paused' : null}
+              badge={!activePersona.enabled ? 'paused' : workingItems.length > 0 ? 'working' : null}
             />
             <div className="min-w-0">
-              <div className="flex items-center gap-1.5">
-                <span className="truncate text-xs font-semibold text-fg-editor">{activePersona.name}</span>
-                {isBoss && (
-                  <span className="shrink-0 rounded bg-emerald-500/15 px-1 py-0.5 font-mono text-[8.5px] uppercase tracking-wider text-emerald-600 dark:bg-amber-400/15 dark:text-amber-300">
-                    Boss
-                  </span>
-                )}
-              </div>
+              <div className="truncate text-xs font-semibold text-fg-editor">{activePersona.name}</div>
               <div className="truncate text-[10px] text-fg-muted">
                 {isBoss
                   ? `Chief of Staff · ${Math.max(0, personas.length - 1)} Bots`
-                  : `@${activePersona.id} · ${activePersona.default_workbench}`}
+                  : `@${activePersona.id} · ${
+                      activePersona.default_workbench === 'engineering' || activePersona.default_workbench === 'coding'
+                        ? 'Coding'
+                        : activePersona.default_workbench === 'assistant' || activePersona.default_workbench === 'copilot'
+                          ? 'Copilot'
+                          : activePersona.default_workbench
+                    }`}
               </div>
             </div>
           </div>
@@ -292,16 +291,22 @@ export const BotCompanionPanel: React.FC<{
       <div className="space-y-2">
         <HeaderBar
           title={
-            activeRoom
-              ? `Room Triage (${botItems.length})`
+            activeCount > 0
+              ? isBoss
+                ? `Boss Command (${activeCount})`
+                : `Bot Activity (${activeCount})`
               : isBoss
-                ? `Boss Command (${botItems.length})`
-                : `Bot Activity (${botItems.length})`
+                ? 'Boss Command'
+                : 'Bot Activity'
           }
           subtitle={
-            isBoss || activeRoom
-              ? `${needsYouItems.length} NEEDS YOU · ${upNextItems.length} UP NEXT`
-              : 'NEEDS YOU & TRIAGE'
+            [
+              needsYouItems.length > 0 ? `${needsYouItems.length} needs you` : '',
+              workingItems.length > 0 ? `${workingItems.length} working` : '',
+              upNextItems.length > 0 ? `${upNextItems.length} up next` : '',
+            ]
+              .filter(Boolean)
+              .join(' · ') || undefined
           }
           loading={loading}
           onRefresh={onRefresh}
@@ -317,95 +322,61 @@ export const BotCompanionPanel: React.FC<{
             }}
             className="w-full rounded-md border border-emerald-500/35 bg-emerald-500/10 px-2.5 py-1 text-[10.5px] font-medium text-emerald-700 hover:bg-emerald-500/20 dark:text-emerald-300 cursor-pointer transition disabled:opacity-50"
           >
-            Approve all non-question items ({nonQuestionNeedsYou.length})
+            Approve all ({nonQuestionNeedsYou.length})
           </button>
         )}
         {isWaitingForScope ? (
-          <Card><p className="text-[11px] text-fg-muted">Loading bot triage…</p></Card>
-        ) : botItems.length === 0 ? (
-          <Card><p className="text-[11px] text-fg-muted">No pending bot items or approvals.</p></Card>
+          <Card><p className="text-[11px] text-fg-muted">Loading bot activity…</p></Card>
+        ) : activeCount === 0 && handledItems.length === 0 ? (
+          <Card><p className="text-[11px] text-fg-muted">Idle — no active deliverables or pending approvals.</p></Card>
         ) : (
-          <div className="space-y-1.5">
-            {botItems.slice(0, 12).map((item) => (
-              <div
-                key={item.id}
-                role="group"
-                aria-label={`Bot activity: ${item.title || item.summary || item.id}`}
-                tabIndex={0}
-                onKeyDown={openMenuFromKeyboard}
-                onContextMenu={(event) => {
-                  event.preventDefault();
-                  event.stopPropagation();
-                  contextMenuService.open(event.clientX, event.clientY, [
-                    {
-                      id: 'open-bot', label: 'Open Bot', isVisible: () => Boolean(item.persona_id),
-                      execute: () => { if (item.persona_id) navigate(buildBossRoomRoute({ personaId: item.persona_id })); },
-                    },
-                    { id: 'copy-item-id', label: 'Copy Activity ID', separatorBefore: true, execute: copyValue(item.id) },
-                  ], item, event.currentTarget);
-                }}
-                className="rounded-md border border-border-subtle bg-surface-2/30 p-2 text-[11px] space-y-1.5"
-              >
-                <div className="flex items-start justify-between gap-1.5">
-                  <div className="font-medium text-fg-editor line-clamp-2 min-w-0 flex-1">{item.title || item.id}</div>
-                  <span className={`shrink-0 rounded px-1 py-0.5 font-mono text-[9px] uppercase tracking-wider ${
-                    item.bucket === 'needs_you'
-                      ? 'bg-task-blocked/15 text-task-blocked'
-                      : 'bg-surface-2 text-fg-muted'
-                  }`}>
-                    {item.bucket === 'needs_you' ? 'Gate' : 'Up Next'}
-                  </span>
+          <div className="space-y-2.5">
+            {needsYouItems.length > 0 && (
+              <div className="space-y-1">
+                <div className="text-[9.5px] font-mono uppercase tracking-wider text-task-blocked px-0.5">
+                  Needs You ({needsYouItems.length})
                 </div>
-                {item.persona_id && (
-                  <div className="text-[10px] font-mono text-fg-muted">
-                    from @{item.persona_id}
-                  </div>
-                )}
-                {item.summary && (
-                  <p className="text-[10.5px] text-fg-muted line-clamp-3">{item.summary}</p>
-                )}
-                {item.ask_questions?.[0] ? (
-                  <div className="space-y-1">
-                    <div className="text-[10.5px] text-fg-muted">{item.ask_questions[0].prompt}</div>
-                    <div className="flex flex-wrap gap-1">
-                      {(item.ask_questions[0].options || []).map((opt: any) => (
-                        <button
-                          key={opt.id || opt.label}
-                          type="button"
-                          disabled={loading}
-                          onClick={() => onResolveBotItem(item.id, 'answer', [opt.id || opt.label])}
-                          className="rounded border border-border-subtle bg-surface-1 px-2 py-0.5 text-[10px] text-fg-editor hover:bg-surface-2 cursor-pointer"
-                        >
-                          {opt.label || opt.id}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-                ) : (
-                  <div className="flex items-center gap-1">
-                    <button
-                      type="button"
-                      disabled={loading}
-                      onClick={() => onResolveBotItem(item.id, item.bucket === 'up_next' ? 'start' : 'accept')}
-                      className="inline-flex items-center gap-1 rounded bg-task-active/15 px-2 py-0.5 text-[10px] text-task-active hover:bg-task-active/25 cursor-pointer"
-                      title={item.bucket === 'up_next' ? 'Start' : 'Approve'}
-                    >
-                      <Check className="size-3" />
-                      {item.bucket === 'up_next' ? 'Start' : 'Approve'}
-                    </button>
-                    <button
-                      type="button"
-                      disabled={loading}
-                      onClick={() => onResolveBotItem(item.id, 'dismiss')}
-                      className="rounded bg-surface-2 p-1 text-fg-muted hover:text-fg-editor cursor-pointer"
-                      title="Dismiss"
-                    >
-                      <X className="size-3" />
-                    </button>
-                  </div>
+                {needsYouItems.slice(0, 8).map((item) =>
+                  renderItemCard(item, { label: 'Needs You', cls: 'bg-task-blocked/15 text-task-blocked' }),
                 )}
               </div>
-            ))}
+            )}
+
+            {workingItems.length > 0 && (
+              <div className="space-y-1">
+                <div className="flex items-center gap-1 text-[9.5px] font-mono uppercase tracking-wider text-task-active px-0.5">
+                  <Loader2 className="size-2.5 animate-spin" />
+                  <span>Working ({workingItems.length})</span>
+                </div>
+                {workingItems.slice(0, 8).map((item) =>
+                  renderItemCard(item, { label: 'Working', cls: 'bg-task-active/15 text-task-active' }),
+                )}
+              </div>
+            )}
+
+            {upNextItems.length > 0 && (
+              <div className="space-y-1">
+                <div className="text-[9.5px] font-mono uppercase tracking-wider text-fg-muted px-0.5">
+                  Up Next ({upNextItems.length})
+                </div>
+                {upNextItems.slice(0, 6).map((item) =>
+                  renderItemCard(item, { label: 'Up Next', cls: 'bg-surface-2 text-fg-muted' }),
+                )}
+              </div>
+            )}
+
+            {handledItems.length > 0 && (
+              <details className="group">
+                <summary className="cursor-pointer list-none text-[9.5px] font-mono uppercase tracking-wider text-fg-subtle hover:text-fg-muted px-0.5">
+                  Done ({handledItems.length})
+                </summary>
+                <div className="mt-1 space-y-1 opacity-80">
+                  {handledItems.slice(0, 5).map((item) =>
+                    renderItemCard(item, { label: 'Done', cls: 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400' }),
+                  )}
+                </div>
+              </details>
+            )}
           </div>
         )}
       </div>
@@ -414,15 +385,31 @@ export const BotCompanionPanel: React.FC<{
         <div className="space-y-1.5 pt-2 border-t border-border-subtle">
           <div className="flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-wider text-fg-muted">
             <Brain className="size-3" />
-            <span>Bot Memory ({personaFacts.length})</span>
+            <span>{personaFacts.length > 0 ? `Bot Memory (${personaFacts.length})` : 'Bot Memory'}</span>
           </div>
           {personaFacts.length === 0 ? (
-            <p className="text-[11px] text-fg-subtle">No persona-scoped memories recorded yet.</p>
+            <p className="text-[11px] text-fg-subtle">No saved memories yet.</p>
           ) : (
             <div className="space-y-1">
               {personaFacts.slice(0, 8).map((fact) => (
-                <div key={fact.id} className="rounded border border-border-subtle bg-surface-1 px-2 py-1.5 text-[10.5px] text-fg-editor">
-                  <span className="font-medium">{fact.subject}</span> {fact.predicate} {fact.object}
+                <div key={fact.id} className="group flex items-start justify-between gap-1.5 rounded border border-border-subtle bg-surface-1 px-2 py-1.5 text-[10.5px] text-fg-editor">
+                  <span className="min-w-0">
+                    <span className="font-medium">{fact.subject}</span> {fact.predicate} {fact.object}
+                  </span>
+                  <button
+                    type="button"
+                    title="Delete memory fact"
+                    aria-label={`Delete memory ${fact.subject}`}
+                    onClick={() => {
+                      void daemonClient.deleteMemoryFact(fact.id).then(() => {
+                        setPersonaFacts((prev) => prev.filter((f) => f.id !== fact.id));
+                        window.dispatchEvent(new CustomEvent('custos:workspace-mutated'));
+                      });
+                    }}
+                    className="rounded p-0.5 text-fg-subtle opacity-0 group-hover:opacity-100 focus-visible:opacity-100 hover:text-task-failed cursor-pointer shrink-0 transition"
+                  >
+                    <Trash2 className="size-3" />
+                  </button>
                 </div>
               ))}
             </div>

@@ -2,6 +2,7 @@ import React from 'react';
 import { Clock, FolderPlus, MoreHorizontal, Plus, Search, X } from 'lucide-react';
 import { Tooltip } from '@/components/common';
 import { contextMenuService } from '@/components/common/context-menu/ContextMenuService';
+import { formatKeyCombo } from '@/lib/utils';
 import type { WorkbenchSidebarConfig } from './workbenchConfig';
 
 export interface SidebarHeaderBarProps {
@@ -17,6 +18,8 @@ export interface SidebarHeaderBarProps {
   hasProjects: boolean;
   hiddenCount: number;
   onPrimaryAction: () => void;
+  onOpenProjectModal?: () => void;
+  onRemoveCurrentProject?: () => void;
   onToggleCollapseAll?: () => void;
   onRefresh: () => void;
   onShowAllHidden?: () => void;
@@ -35,19 +38,22 @@ export const SidebarHeaderBar: React.FC<SidebarHeaderBarProps> = ({
   hasProjects,
   hiddenCount,
   onPrimaryAction,
+  onOpenProjectModal,
+  onRemoveCurrentProject,
   onToggleCollapseAll,
   onRefresh,
   onShowAllHidden,
 }) => {
   const Icon = config.icon;
+  const openKey = formatKeyCombo({ ctrlOrCmd: true, key: 'O' });
   const primaryTooltip =
     activeWorkbench === 'copilot'
       ? 'New Task'
       : activeWorkbench === 'research'
-        ? 'Open Study Folder (⌘O)'
+        ? `Open Study Folder (${openKey})`
         : activeWorkbench === 'quant'
           ? 'Open Alpha Studio'
-          : 'Open Project Folder (⌘O)';
+          : `Open Project Folder (${openKey})`;
   const PrimaryIcon = activeWorkbench === 'copilot' || activeWorkbench === 'quant' ? Plus : FolderPlus;
 
   const openMoreMenu = (e: React.MouseEvent<HTMLButtonElement>) => {
@@ -56,10 +62,13 @@ export const SidebarHeaderBar: React.FC<SidebarHeaderBarProps> = ({
       rect.left,
       rect.bottom + 4,
       [
+        ...(onOpenProjectModal
+          ? [{ id: 'open-switch-proj', label: `Open / Switch Project… (${openKey})`, execute: onOpenProjectModal }]
+          : []),
         ...(activeWorkbench === 'engineering' && hasProjects && onToggleCollapseAll
           ? [{ id: 'collapse-all', label: 'Collapse / Expand All Repositories', execute: onToggleCollapseAll }]
           : []),
-        { id: 'refresh', label: 'Refresh Registry', execute: onRefresh },
+        { id: 'refresh', label: 'Refresh', execute: onRefresh },
         ...(hiddenCount > 0 && onShowAllHidden
           ? [
               {
@@ -67,6 +76,16 @@ export const SidebarHeaderBar: React.FC<SidebarHeaderBarProps> = ({
                 label: `Show Hidden Projects (${hiddenCount})`,
                 separatorBefore: true,
                 execute: onShowAllHidden,
+              },
+            ]
+          : []),
+        ...(hasProjects && onRemoveCurrentProject
+          ? [
+              {
+                id: 'remove-current-proj',
+                label: 'Remove Current Project from Custos…',
+                separatorBefore: true,
+                execute: onRemoveCurrentProject,
               },
             ]
           : []),
@@ -127,22 +146,22 @@ export const SidebarHeaderBar: React.FC<SidebarHeaderBarProps> = ({
         </div>
       </div>
 
-      {/* Unified Search & Filter Bar across all 4 workbenches */}
-      <div className="px-2.5 py-2 border-b border-border-subtle/80 shrink-0 space-y-1.5">
-        <div className="relative flex items-center">
-          <Search className="size-3 text-fg-subtle absolute left-2 pointer-events-none" />
+      {/* Compact single-row Search + inline Active filter toggle */}
+      <div className="px-2.5 py-2 border-b border-border-subtle/70 shrink-0 flex items-center gap-1.5">
+        <div className="relative flex flex-1 min-w-0 items-center">
+          <Search className="size-3 text-fg-subtle absolute left-2.5 pointer-events-none" />
           <input
             type="text"
             value={filterQuery}
             onChange={(e) => setFilterQuery(e.target.value)}
             placeholder={config.searchPlaceholder}
-            className="w-full bg-surface-1/80 hover:bg-surface-2/70 focus:bg-surface-2 border border-border-subtle/80 focus:border-border-emphasis rounded-lg pl-6 pr-6 py-1 text-[11px] text-fg-editor placeholder-fg-subtle outline-none transition font-sans"
+            className="w-full bg-surface-1/80 hover:bg-surface-2/70 focus:bg-surface-2 border border-border-subtle/80 focus:border-border-emphasis rounded-full pl-7 pr-6 py-1 text-[11px] text-fg-editor placeholder-fg-subtle outline-none transition font-sans"
           />
           {filterQuery && (
             <button
               type="button"
               onClick={() => setFilterQuery('')}
-              className="absolute right-1.5 text-fg-muted hover:text-fg-editor cursor-pointer"
+              className="absolute right-2 text-fg-muted hover:text-fg-editor cursor-pointer"
               aria-label="Clear filter"
             >
               <X className="size-3" />
@@ -150,47 +169,23 @@ export const SidebarHeaderBar: React.FC<SidebarHeaderBarProps> = ({
           )}
         </div>
 
-        <div className="flex items-center justify-between gap-1 text-[10.5px]">
-          <div className="flex items-center gap-1">
+        {config.activeCount > 0 || filterActiveOnly ? (
+          <Tooltip content={filterActiveOnly ? `Showing ${config.activeLabel} only (click for all)` : `Filter to ${config.activeLabel} (${config.activeCount})`} position="bottom">
             <button
               type="button"
-              onClick={() => setFilterActiveOnly(false)}
-              className={`px-2 py-0.5 rounded-md transition cursor-pointer ${
-                !filterActiveOnly
-                  ? 'bg-surface-2 text-workbench-accent font-medium'
-                  : 'text-fg-muted hover:text-fg-editor'
-              }`}
-            >
-              {config.allLabel} ({config.allCount})
-            </button>
-            <button
-              type="button"
-              onClick={() => setFilterActiveOnly(true)}
-              className={`px-2 py-0.5 rounded-md transition flex items-center gap-1 cursor-pointer ${
+              onClick={() => setFilterActiveOnly(!filterActiveOnly)}
+              aria-pressed={filterActiveOnly}
+              className={`shrink-0 inline-flex items-center gap-1 rounded-full px-2 py-1 text-[10.5px] transition cursor-pointer border ${
                 filterActiveOnly
-                  ? 'bg-surface-2 text-workbench-accent font-medium'
-                  : 'text-fg-muted hover:text-fg-editor'
+                  ? 'border-workbench-accent/40 bg-workbench-accent/12 text-workbench-accent font-medium'
+                  : 'border-border-subtle/80 bg-surface-1/70 text-fg-muted hover:text-fg-editor hover:bg-surface-2'
               }`}
             >
               <span className="size-1.5 rounded-full bg-workbench-accent" />
-              <span>
-                {config.activeLabel} ({config.activeCount})
-              </span>
+              <span className="tabular-nums">{config.activeCount}</span>
             </button>
-          </div>
-          {(filterQuery.trim() || filterActiveOnly) && (
-            <button
-              type="button"
-              onClick={() => {
-                setFilterQuery('');
-                setFilterActiveOnly(false);
-              }}
-              className="text-[10px] text-workbench-accent hover:underline cursor-pointer shrink-0"
-            >
-              Clear
-            </button>
-          )}
-        </div>
+          </Tooltip>
+        ) : null}
       </div>
     </>
   );

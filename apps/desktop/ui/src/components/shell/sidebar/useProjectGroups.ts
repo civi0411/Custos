@@ -19,6 +19,7 @@ export interface UseProjectGroupsParams {
   allSessions: Session[];
   filterQuery: string;
   filterActiveOnly: boolean;
+  removedPaths?: Set<string>;
   getAgentActivity: (wsId: string, wsPath: string) => WorktreeItem['agentActivity'];
 }
 
@@ -32,10 +33,22 @@ export function useProjectGroups({
   allSessions,
   filterQuery,
   filterActiveOnly,
+  removedPaths,
   getAgentActivity,
 }: UseProjectGroupsParams): ProjectGroupItem[] {
   return useMemo<ProjectGroupItem[]>(() => {
-    if (!effectiveDetection && !activeWorkspace) return [];
+    const isRemoved = (rawPath?: string | null): boolean => {
+      if (!removedPaths || removedPaths.size === 0 || !rawPath) return false;
+      const clean = normPath(rawPath);
+      if (!clean) return false;
+      if (removedPaths.has(clean)) return true;
+      for (const rem of removedPaths) {
+        if (rem && clean.startsWith(`${rem}/`)) return true;
+      }
+      return false;
+    };
+
+    if (!effectiveDetection && !activeWorkspace && workspaces.length === 0) return [];
     const projectName = effectiveDetection?.name || activeWorkspace?.name || currentProject || 'Project';
     const projectPath = currentProjectPath;
     const isMultiRepo = Boolean(
@@ -48,9 +61,9 @@ export function useProjectGroups({
     const wsByPath = new Map<string, ExecutionWorkspace>();
     workspaces.forEach((ws) => {
       if (ws.status !== 'archived') {
-        if (ws.path) wsByPath.set(normPath(ws.path), ws);
-        else if (ws.kind?.type === 'folder' && ws.kind.path) wsByPath.set(normPath(ws.kind.path), ws);
-        else if (ws.kind?.type === 'git' && ws.kind.repo_path) wsByPath.set(normPath(ws.kind.repo_path), ws);
+        if (ws.path && !isRemoved(ws.path)) wsByPath.set(normPath(ws.path), ws);
+        else if (ws.kind?.type === 'folder' && ws.kind.path && !isRemoved(ws.kind.path)) wsByPath.set(normPath(ws.kind.path), ws);
+        else if (ws.kind?.type === 'git' && ws.kind.repo_path && !isRemoved(ws.kind.repo_path)) wsByPath.set(normPath(ws.kind.repo_path), ws);
       }
     });
 
@@ -58,11 +71,11 @@ export function useProjectGroups({
       const seenRepositoryPaths = new Set<string>();
       effectiveDetection.sub_repositories.forEach((sub: any) => {
         const subNorm = normPath(sub.path);
-        if (!subNorm || seenRepositoryPaths.has(subNorm)) return;
+        if (!subNorm || seenRepositoryPaths.has(subNorm) || isRemoved(subNorm)) return;
         seenRepositoryPaths.add(subNorm);
         const matchedWs =
           wsByPath.get(subNorm) ||
-          workspaces.find((w) => w.status !== 'archived' && matchWorkspacePath(w, subNorm));
+          workspaces.find((w) => w.status !== 'archived' && !isRemoved(w.path) && matchWorkspacePath(w, subNorm));
         const wsId = matchedWs?.id || `sub_${sub.name}`;
         const mainBranch = sub.branch || matchedWs?.active_branch || 'main';
         const daemonDirtyCount = matchedWs?.dirty_manifest?.modified_files?.length ?? 0;
@@ -93,10 +106,10 @@ export function useProjectGroups({
           sub.worktrees.forEach((wt: any) => {
             if (!wt.is_main) {
               const wtNorm = normPath(wt.path);
-              if (!wtNorm || seenWorktreePaths.has(wtNorm)) return;
+              if (!wtNorm || seenWorktreePaths.has(wtNorm) || isRemoved(wtNorm)) return;
               const matchedWtWs =
                 wsByPath.get(wtNorm) ||
-                workspaces.find((w) => w.status !== 'archived' && matchWorkspacePath(w, wtNorm));
+                workspaces.find((w) => w.status !== 'archived' && !isRemoved(w.path) && matchWorkspacePath(w, wtNorm));
               const wtId = matchedWtWs?.id || `wt_${wt.path}`;
               seenWorktreePaths.add(wtNorm);
               const wtBranch = wt.branch || matchedWtWs?.active_branch || 'worktree';
@@ -129,7 +142,7 @@ export function useProjectGroups({
           worktrees,
         });
       });
-    } else {
+    } else if ((effectiveDetection || activeWorkspace) && currentProjectPath && !isRemoved(currentProjectPath)) {
       const activeBranch = effectiveDetection?.branch || activeWorkspace?.active_branch || 'main';
       const daemonDirtyCount = activeWorkspace?.dirty_manifest?.modified_files?.length ?? 0;
       const dirtyCount = Math.max(effectiveDetection?.dirty_count ?? 0, daemonDirtyCount);
@@ -201,29 +214,47 @@ export function useProjectGroups({
       if (ws.status === 'archived') return;
       const wsPath = ws.path || (ws.kind?.type === 'folder' ? ws.kind.path : ws.kind?.type === 'git' ? ws.kind.repo_path : '') || '';
       const wsNorm = normPath(wsPath);
+      const repoNorm = ws.kind?.type === 'git' && ws.kind.repo_path ? normPath(ws.kind.repo_path) : '';
+      if (isRemoved(wsNorm) || (repoNorm && isRemoved(repoNorm))) return;
       if (coveredIds.has(ws.id) || (wsNorm && coveredPaths.has(wsNorm))) return;
       if (wsNorm) coveredPaths.add(wsNorm);
-      const wsBranch = ws.active_branch || 'main';
+      const isSecondaryWorktree = Boolean(repoNorm && wsNorm && repoNorm !== wsNorm);
+      const isGitWs = ws.kind?.type === 'git';
+      const wsBranch = isGitWs
+        ? ws.active_branch || (ws.kind?.type === 'git' ? ws.kind.branch : '') || 'main'
+        : '';
       const dirtyCount = ws.dirty_manifest?.modified_files?.length ?? 0;
       const wsSessions = allSessions.filter((s) => s.workspaceId === ws.id || (wsPath && s.workspaceId === wsPath));
+      const wtItem: WorktreeItem = {
+        id: ws.id,
+        name: wsBranch || ws.name || 'folder',
+        branch: wsBranch,
+        path: wsPath,
+        isMain: !isSecondaryWorktree,
+        isDirty: Boolean(ws.dirty_manifest?.is_dirty) || dirtyCount > 0,
+        dirtyCount,
+        isRunning: wsSessions.some((s) => s.taskStatus === 'running'),
+        isBlocked: wsSessions.some((s) => s.taskStatus === 'blocked'),
+        sessionCount: wsSessions.length,
+        agentActivity: getAgentActivity(ws.id, wsPath),
+      };
+
+      if (isSecondaryWorktree) {
+        const parentRepo =
+          projectWorkspaces.find((p) => normPath(p.path) === repoNorm) ||
+          otherWorkspaces.find((p) => normPath(p.path) === repoNorm);
+        if (parentRepo) {
+          parentRepo.worktrees.push(wtItem);
+          return;
+        }
+      }
+
       otherWorkspaces.push({
         id: ws.id,
         name: ws.name || wsPath.split('/').pop() || ws.id,
         path: wsPath,
         kind: ws.kind?.type === 'git' ? 'git' : 'folder',
-        worktrees: [{
-          id: ws.id,
-          name: wsBranch,
-          branch: wsBranch,
-          path: wsPath,
-          isMain: true,
-          isDirty: Boolean(ws.dirty_manifest?.is_dirty) || dirtyCount > 0,
-          dirtyCount,
-          isRunning: wsSessions.some((s) => s.taskStatus === 'running'),
-          isBlocked: wsSessions.some((s) => s.taskStatus === 'blocked'),
-          sessionCount: wsSessions.length,
-          agentActivity: getAgentActivity(ws.id, wsPath),
-        }],
+        worktrees: [wtItem],
       });
     });
 
@@ -277,6 +308,7 @@ export function useProjectGroups({
     allSessions,
     filterQuery,
     filterActiveOnly,
+    removedPaths,
     getAgentActivity,
   ]);
 }

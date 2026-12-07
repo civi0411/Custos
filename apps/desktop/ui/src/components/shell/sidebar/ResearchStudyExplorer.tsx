@@ -53,7 +53,7 @@ export const ResearchStudyExplorer: React.FC<ResearchStudyExplorerProps> = ({
           className="px-3 py-1.5 bg-workbench-accent text-on-accent text-xs rounded-lg transition font-medium cursor-pointer hover:opacity-90 flex items-center gap-1.5 mx-auto"
         >
           <FolderPlus className="size-3.5" />
-          <span>Open Study Folder (⌘O)</span>
+          <span>Open Study Folder</span>
         </button>
       </div>
     );
@@ -120,7 +120,14 @@ export const ResearchStudyExplorer: React.FC<ResearchStudyExplorerProps> = ({
                       id: 'hand-boss',
                       label: 'Hand Study to Boss…',
                       separatorBefore: true,
-                      execute: () => navigate(buildBossRoomRoute({ personaId: 'boss' })),
+                      execute: () =>
+                        navigate(
+                          buildBossRoomRoute({
+                            personaId: 'boss',
+                            threadId: 'new',
+                            prompt: `Coordinate research review for study "${displayName}" at ${study.path}`,
+                          }),
+                        ),
                     },
                     {
                       id: 'copy-path',
@@ -178,7 +185,12 @@ export const ResearchStudyExplorer: React.FC<ResearchStudyExplorerProps> = ({
                     type="button"
                     onClick={(e) => {
                       e.stopPropagation();
-                      navigate(buildBossRoomRoute({ personaId: 'boss' }));
+                      navigate(
+                        buildBossRoomRoute({
+                          personaId: 'boss',
+                          prompt: `Coordinate research review for study "${displayName}" at ${study.path}`,
+                        }),
+                      );
                     }}
                     className="text-[10px] font-medium text-workbench-accent hover:underline cursor-pointer"
                   >

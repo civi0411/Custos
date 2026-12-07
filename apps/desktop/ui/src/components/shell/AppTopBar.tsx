@@ -1,21 +1,24 @@
 import { isTauri } from '@tauri-apps/api/core';
 import { getCurrentWindow } from '@tauri-apps/api/window';
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
-  PanelLeft,
-  PanelRight,
-  PanelBottom,
   Search,
   Minus,
   Square,
   Copy,
   X,
   Plus,
-  ChevronLeft,
-  ChevronRight,
 } from 'lucide-react';
+import {
+  PanelBottomClosedIcon,
+  PanelBottomOpenIcon,
+  PanelLeftClosedIcon as PanelLeft,
+  PanelLeftOpenIcon as PanelLeftClose,
+  PanelRightClosedIcon,
+  PanelRightOpenIcon,
+} from '@/components/common/ChromeIcons';
 import { isMacOS, formatKeyCombo } from '@/lib/utils';
-import { useLocation, useNavigate, useNavigationType } from 'react-router-dom';
+import { useLocation } from 'react-router-dom';
 import { useAppContext } from '@/context/AppContext';
 import { ActionIcon } from '@/components/common/ActionIcon';
 import { useDownSidebar } from '@/components/shell/DownSidebar';
@@ -36,7 +39,9 @@ export const AppTopBar: React.FC = () => {
     installedWorkbenches,
     setIsWorkbenchLibraryOpen,
     currentProject,
+    workspaces,
     activeWorkspace,
+    activeDetection,
     setIsOpenProjectOpen: _setIsOpenProjectOpen,
     isSettingsOpen,
     setIsSettingsOpen,
@@ -46,9 +51,6 @@ export const AppTopBar: React.FC = () => {
   } = useAppContext();
 
   const location = useLocation();
-  const navigate = useNavigate();
-  const navigationType = useNavigationType();
-  const [routeHistory, setRouteHistory] = useState(() => ({ keys: [location.key], index: 0 }));
   const { isOpen: isDownSidebarOpen, toggle: toggleDownSidebar } = useDownSidebar();
   const { pendingCount } = useGovernance();
   const isStudioRoute = location.pathname === '/' || location.pathname.startsWith('/studio');
@@ -58,61 +60,33 @@ export const AppTopBar: React.FC = () => {
   const isSupervisionView = location.pathname.startsWith('/dashboard') && !isManagementOpen;
   const hasRightInspector = isStudioView || isBotsView;
   const inTauri = isTauri();
-  const showMacTrafficInset = isMac && inTauri;
+  const [isWindowMaximized, setIsWindowMaximized] = useState(false);
+  const [isWindowFullscreen, setIsWindowFullscreen] = useState(false);
+  const showMacTrafficInset = isMac && inTauri && !isWindowFullscreen;
   const showNativeWindowControls = !isMac && inTauri;
-
-  useEffect(() => {
-    setRouteHistory((current) => {
-      if (current.keys[current.index] === location.key) return current;
-
-      if (navigationType === 'POP') {
-        const index = current.keys.indexOf(location.key);
-        return index >= 0 ? { ...current, index } : { keys: [location.key], index: 0 };
-      }
-
-      if (navigationType === 'REPLACE') {
-        const keys = [...current.keys];
-        keys[current.index] = location.key;
-        return { keys, index: current.index };
-      }
-
-      const keys = current.keys.slice(0, current.index + 1);
-      keys.push(location.key);
-      return { keys, index: keys.length - 1 };
-    });
-  }, [location.key, navigationType]);
-
-  const canGoBack = routeHistory.index > 0;
-  const canGoForward = routeHistory.index < routeHistory.keys.length - 1;
   const activeResourceTab = resourceTabs.tabs.find((tab) => tab.id === resourceTabs.activeTabId);
-
-  // Titlebar controls drive Studio state; from Dashboard/History/Settings they must return to Studio first.
-  const ensureStudio = useCallback((): boolean => {
-    setIsSettingsOpen(false);
-    setIsAiSetupOpen(false);
-    if (!isStudioRoute) {
-      navigate('/studio');
-      return false;
-    }
-    return true;
-  }, [isStudioRoute, navigate, setIsSettingsOpen, setIsAiSetupOpen]);
 
   const workbenchModes = getActiveContributions(installedWorkbenches);
   const hasMoreWorkbenchesToInstall = workbenchModes.length < BUILTIN_CONTRIBUTIONS.length;
 
-  const [isWindowMaximized, setIsWindowMaximized] = useState(false);
-
   useEffect(() => {
-    if (isMac) return;
+    if (!inTauri) return;
 
     let unlisten: (() => void) | undefined;
     const initTauriWindow = async () => {
       try {
         const appWindow = getCurrentWindow();
-        setIsWindowMaximized(await appWindow.isMaximized());
-        unlisten = await appWindow.onResized(async () => {
+        if (isMac) {
+          setIsWindowFullscreen(await appWindow.isFullscreen());
+          unlisten = await appWindow.onResized(async () => {
+            setIsWindowFullscreen(await appWindow.isFullscreen());
+          });
+        } else {
           setIsWindowMaximized(await appWindow.isMaximized());
-        });
+          unlisten = await appWindow.onResized(async () => {
+            setIsWindowMaximized(await appWindow.isMaximized());
+          });
+        }
       } catch { }
     };
 
@@ -120,7 +94,7 @@ export const AppTopBar: React.FC = () => {
     return () => {
       unlisten?.();
     };
-  }, [isMac]);
+  }, [isMac, inTauri]);
 
   const handleMinimize = async () => {
     try {
@@ -141,12 +115,7 @@ export const AppTopBar: React.FC = () => {
   };
 
   const handleOpenGlobalSearch = () => {
-    // Command palette listener lives in the Studio shell; mount it first when called elsewhere.
-    if (ensureStudio()) {
-      window.dispatchEvent(new CustomEvent('custos:open-command-palette'));
-    } else {
-      window.setTimeout(() => window.dispatchEvent(new CustomEvent('custos:open-command-palette')), 250);
-    }
+    window.dispatchEvent(new CustomEvent('custos:open-command-palette'));
   };
 
   return (
@@ -163,104 +132,80 @@ export const AppTopBar: React.FC = () => {
           <div
             data-tauri-drag-region
             className="w-[70px] shrink-0 h-full cursor-default select-none"
-            title="Window Drag Region"
           />
         ) : (
           <div
-            className="flex items-center gap-1.5 pl-1 pr-1.5 shrink-0 select-none"
+            className="flex items-center pl-1 pr-1.5 shrink-0 select-none"
             data-tauri-drag-region
+            title="Custos"
           >
             <img
               src="/assets/custos-owl.png"
-              alt=""
-              aria-hidden="true"
+              alt="Custos"
               draggable={false}
-              className="size-[18px] object-contain shrink-0"
+              className="size-5 object-contain shrink-0"
             />
-            <span className="font-mono text-[11.5px] font-semibold text-fg-editor tracking-tight">
-              Custos
-            </span>
           </div>
         )}
 
-        <div className="flex items-center gap-0.5 shrink-0" role="group" aria-label="Page history">
-          <ActionIcon
-            icon={ChevronLeft}
-            tooltip="Back"
-            ariaLabel="Back"
-            size="sm"
-            disabled={!canGoBack}
-            onClick={(event) => {
-              event.stopPropagation();
-              if (canGoBack) navigate(-1);
-            }}
-          />
-          <ActionIcon
-            icon={ChevronRight}
-            tooltip="Forward"
-            ariaLabel="Forward"
-            size="sm"
-            disabled={!canGoForward}
-            onClick={(event) => {
-              event.stopPropagation();
-              if (canGoForward) navigate(1);
-            }}
-          />
-        </div>
-
         {isStudioView ? (
-          <>
-            <span className="h-3.5 w-px bg-border-subtle/80 shrink-0" aria-hidden="true" />
-            {/* Standardized Copilot · Coding · Research · Quant switcher: icons stay signature-tinted, active expands with label */}
-            <div
-              className="flex items-center gap-0.5 rounded-lg border border-border-subtle/65 bg-surface-1/80 p-0.5 shrink-0"
-              role="group"
-              aria-label="Switch Workbench"
-            >
-              {workbenchModes.map((m) => {
-                const Icon = m.icon;
-                const isActive = activeWorkbench === m.id || activeWorkbench === m.canonicalId;
-                return (
-                  <button
-                    key={m.id}
-                    type="button"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      setActiveWorkbench(m.id as any);
-                    }}
-                    style={{ '--wb-pill-accent': m.color } as React.CSSProperties}
-                    className={`workbench-switcher-pill flex items-center justify-center h-6 rounded-md text-[11px] whitespace-nowrap cursor-pointer select-none ${
-                      isActive ? 'is-active px-2 gap-1.5' : 'w-6 px-0'
-                    }`}
-                    title={`${m.label} Workbench (${m.shortcut})`}
-                    aria-label={`${m.label} Workbench`}
-                    aria-pressed={isActive}
-                  >
-                    <Icon className="workbench-switcher-pill__icon size-3.5 shrink-0" />
-                    {isActive && <span className="hidden min-[900px]:inline">{m.label}</span>}
-                  </button>
-                );
-              })}
-              {hasMoreWorkbenchesToInstall && (
+          <div
+            className="flex items-center gap-0.5 rounded-full border border-border-subtle/70 bg-surface-1/85 p-0.5 shrink-0"
+            role="group"
+            aria-label="Switch Workbench"
+            onContextMenu={(e) => {
+              e.preventDefault();
+              e.stopPropagation();
+              setIsWorkbenchLibraryOpen(true);
+            }}
+          >
+            {workbenchModes.map((m) => {
+              const Icon = m.icon;
+              const isActive = activeWorkbench === m.id || activeWorkbench === m.canonicalId;
+              return (
                 <button
+                  key={m.id}
                   type="button"
                   onClick={(e) => {
                     e.stopPropagation();
-                    setIsWorkbenchLibraryOpen(true);
+                    if (isStudioView) {
+                      window.dispatchEvent(new CustomEvent('custos:switch-workbench', { detail: { mode: m.id } }));
+                    } else {
+                      setActiveWorkbench(m.id as any);
+                    }
                   }}
-                  className="flex items-center justify-center size-6 rounded-md text-fg-muted hover:text-fg-editor hover:bg-surface-2/80 transition cursor-pointer select-none"
-                  title="Install or enable specialized Workbenches (Coding, Research, Quant)"
-                  aria-label="Workbench Library"
+                  style={{ '--wb-pill-accent': m.color } as React.CSSProperties}
+                  className={`workbench-switcher-pill flex items-center justify-center h-6 rounded-full text-[11px] whitespace-nowrap cursor-pointer select-none ${
+                    isActive ? 'is-active px-2.5 gap-1.5' : 'w-6 px-0'
+                  }`}
+                  title={`${m.label} Workbench (${formatKeyCombo({ alt: true, key: m.shortcut.replace(/\D/g, '') || '1' })})`}
+                  aria-label={`${m.label} Workbench`}
+                  aria-pressed={isActive}
                 >
-                  <Plus className="size-3 shrink-0" />
+                  <Icon className="workbench-switcher-pill__icon size-3.5 shrink-0" />
+                  {isActive && <span className="hidden min-[900px]:inline">{m.label}</span>}
                 </button>
-              )}
-            </div>
-          </>
+              );
+            })}
+            {hasMoreWorkbenchesToInstall && (
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setIsWorkbenchLibraryOpen(true);
+                }}
+                className="flex items-center justify-center size-6 rounded-full text-fg-muted hover:text-fg-editor hover:bg-surface-2/80 transition cursor-pointer select-none"
+                title="Manage Workbenches"
+                aria-label="Workbench Library"
+              >
+                <Plus className="size-3 shrink-0" />
+              </button>
+            )}
+          </div>
         ) : null}
       </div>
 
-      {/* ── CENTER: Classic true-centered Command Center Pill (identical on macOS & Windows) ── */}
+      {/* ── CENTER: Calm pill Command Center ── */}
       <div
         data-tauri-drag-region
         className="min-w-0 h-full flex items-center justify-center px-1 justify-self-center"
@@ -271,7 +216,7 @@ export const AppTopBar: React.FC = () => {
             e.stopPropagation();
             handleOpenGlobalSearch();
           }}
-          className="group flex h-[26px] w-[clamp(200px,28vw,380px)] items-center justify-between gap-2 rounded-lg border border-border-subtle/80 bg-surface-1/75 px-2.5 text-[11px] text-fg-muted transition hover:border-border-default hover:bg-surface-2 hover:text-fg-editor cursor-pointer"
+          className="group flex h-[26px] w-[clamp(190px,26vw,340px)] items-center justify-between gap-2 rounded-full border border-border-subtle/80 bg-surface-1/80 px-3 text-[11px] text-fg-muted transition hover:border-border-default hover:bg-surface-2 hover:text-fg-editor cursor-pointer"
           title={`Command Palette (${formatKeyCombo({ ctrlOrCmd: true, key: 'K' })})`}
           aria-label="Open Command Center"
         >
@@ -279,23 +224,31 @@ export const AppTopBar: React.FC = () => {
             <Search className="size-3 shrink-0 text-fg-subtle group-hover:text-fg-muted" />
             <span className="truncate font-medium text-fg-editor">
               {isManagementOpen
-                ? 'Settings'
+                ? (isSettingsOpen ? 'Settings' : 'Setup & Connections')
                 : isBotsView
                   ? 'Team'
                   : isSupervisionView
-                    ? 'Supervision'
-                    : (currentProject || 'Custos')}
+                    ? 'Activity'
+                    : activeWorkbench === 'engineering'
+                      ? (activeWorkspace?.name || activeDetection?.name || (workspaces.length > 0 && currentProject !== 'Workspace' ? currentProject : 'Coding'))
+                      : (activeWorkspace?.name || (activeWorkbench === 'research' ? 'Research' : activeWorkbench === 'quant' ? 'Quant' : 'Copilot'))}
             </span>
-            {isStudioView && (activeWorkspace?.name || activeResourceTab?.title) && (
-              <>
-                <span className="text-fg-subtle">/</span>
-                <span className="truncate text-fg-muted">
-                  {activeWorkspace?.name || activeResourceTab?.title}
-                </span>
-              </>
-            )}
+            {isStudioView && (() => {
+              const hasOpenRepo = Boolean(activeWorkspace || activeDetection || workspaces.length > 0);
+              const primaryLabel = (activeWorkspace?.name || activeDetection?.name || '').trim();
+              const subLabel =
+                activeWorkbench === 'engineering' && !hasOpenRepo
+                  ? 'Open Folder…'
+                  : activeWorkspace?.active_branch || activeWorkspace?.branch || activeResourceTab?.title || '';
+              return subLabel && subLabel.toLowerCase() !== primaryLabel.toLowerCase() ? (
+                <>
+                  <span className="text-fg-subtle">/</span>
+                  <span className="truncate text-fg-muted">{subLabel}</span>
+                </>
+              ) : null;
+            })()}
           </span>
-          <kbd className="hidden sm:inline-block shrink-0 rounded border border-border-subtle bg-surface-2/80 px-1.5 py-0.5 font-mono text-[9.5px] text-fg-subtle">
+          <kbd className="hidden sm:inline-block shrink-0 rounded-full bg-surface-2/90 px-1.5 py-0.5 font-mono text-[9.5px] text-fg-subtle">
             {formatKeyCombo({ ctrlOrCmd: true, key: 'K' })}
           </kbd>
         </button>
@@ -313,11 +266,12 @@ export const AppTopBar: React.FC = () => {
         <div className="flex items-center gap-0.5" role="group" aria-label="Toggle layout panels">
           {hasRightInspector && (
             <ActionIcon
-              icon={PanelLeft}
+              icon={isSidebarCollapsed ? PanelLeft : PanelLeftClose}
               tooltip={`${isSidebarCollapsed ? 'Open' : 'Close'} Left Sidebar (${formatKeyCombo({ ctrlOrCmd: true, key: 'B' })})`}
               ariaLabel={isSidebarCollapsed ? 'Open Left Sidebar' : 'Close Left Sidebar'}
               ariaPressed={!isSidebarCollapsed}
               active={!isSidebarCollapsed}
+              preventFocusSteal
               size="sm"
               onClick={(e) => {
                 e.stopPropagation();
@@ -327,11 +281,12 @@ export const AppTopBar: React.FC = () => {
           )}
 
           <ActionIcon
-            icon={PanelBottom}
+            icon={isDownSidebarOpen ? PanelBottomOpenIcon : PanelBottomClosedIcon}
             tooltip={`${isDownSidebarOpen ? 'Close' : 'Open'} Run Logs (${formatKeyCombo({ ctrlOrCmd: true, key: 'J' })})`}
             ariaLabel={`${isDownSidebarOpen ? 'Close' : 'Open'} Down Sidebar`}
             ariaPressed={isDownSidebarOpen}
             active={isDownSidebarOpen}
+            preventFocusSteal
             size="sm"
             onClick={(e) => {
               e.stopPropagation();
@@ -340,28 +295,21 @@ export const AppTopBar: React.FC = () => {
           />
 
           {hasRightInspector && (
-            <div className="relative inline-flex items-center">
-              <ActionIcon
-                icon={PanelRight}
-                tooltip={`Toggle Right Sidebar (${formatKeyCombo({ alt: true, key: 'I' })})${pendingCount > 0 ? ` · ${pendingCount} awaiting review` : ''}`}
-                ariaLabel="Toggle Right Sidebar"
-                ariaPressed={isInspectorOpen}
-                active={isInspectorOpen}
-                size="sm"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  toggleInspector();
-                }}
-              />
-              {!isInspectorOpen && pendingCount > 0 && (
-                <span
-                  className="pointer-events-none -ml-2 -mt-3 inline-flex min-w-4 h-4 items-center justify-center rounded-full bg-task-blocked px-1 font-mono text-[9px] font-semibold text-canvas shadow-xs"
-                  aria-hidden="true"
-                >
-                  {pendingCount > 99 ? '99+' : pendingCount}
-                </span>
-              )}
-            </div>
+            <ActionIcon
+              icon={isInspectorOpen ? PanelRightOpenIcon : PanelRightClosedIcon}
+              tooltip={`Toggle Right Sidebar (${formatKeyCombo({ alt: true, key: 'I' })})${pendingCount > 0 ? ` · ${pendingCount} awaiting review` : ''}`}
+              ariaLabel="Toggle Right Sidebar"
+              ariaPressed={isInspectorOpen}
+              active={isInspectorOpen}
+              preventFocusSteal
+              badge={!isInspectorOpen && pendingCount > 0 ? (pendingCount > 99 ? '99+' : pendingCount) : undefined}
+              badgeColor="bg-task-blocked text-canvas"
+              size="sm"
+              onClick={(e) => {
+                e.stopPropagation();
+                toggleInspector();
+              }}
+            />
           )}
         </div>
 
@@ -370,35 +318,35 @@ export const AppTopBar: React.FC = () => {
           setIsAiSetupOpen(false);
         }} />
 
-        {/* Windows / Linux Native Window Controls (Tauri native only) */}
+        {/* Windows 11 / Linux Native Window Controls (Tauri native only, 46x36 Win11 geometry) */}
         {showNativeWindowControls && (
-          <div className="flex items-center h-full ml-1 border-l border-border-subtle/80">
+          <div className="flex items-center h-full ml-1">
             <button
               type="button"
               onClick={handleMinimize}
-              className="flex h-9 w-9 items-center justify-center text-fg-muted hover:bg-surface-2 hover:text-fg-editor transition-colors cursor-pointer"
+              className="flex h-9 w-[46px] items-center justify-center text-fg-muted hover:bg-surface-2 hover:text-fg-editor transition-colors cursor-pointer"
               title="Minimize"
               aria-label="Minimize Window"
             >
-              <Minus className="size-3.5" />
+              <Minus className="size-3.5" strokeWidth={1.5} />
             </button>
             <button
               type="button"
               onClick={handleToggleMaximize}
-              className="flex h-9 w-9 items-center justify-center text-fg-muted hover:bg-surface-2 hover:text-fg-editor transition-colors cursor-pointer"
+              className="flex h-9 w-[46px] items-center justify-center text-fg-muted hover:bg-surface-2 hover:text-fg-editor transition-colors cursor-pointer"
               title={isWindowMaximized ? 'Restore' : 'Maximize'}
               aria-label={isWindowMaximized ? 'Restore Window' : 'Maximize Window'}
             >
-              {isWindowMaximized ? <Copy className="size-3" /> : <Square className="size-3" />}
+              {isWindowMaximized ? <Copy className="size-3" strokeWidth={1.5} /> : <Square className="size-3" strokeWidth={1.5} />}
             </button>
             <button
               type="button"
               onClick={handleClose}
-              className="flex h-9 w-9 items-center justify-center text-fg-muted hover:bg-task-failed hover:text-white transition-colors cursor-pointer"
+              className="flex h-9 w-[46px] items-center justify-center text-fg-muted hover:bg-[#C42B1C] hover:text-white transition-colors cursor-pointer"
               title="Close"
               aria-label="Close Window"
             >
-              <X className="size-3.5" />
+              <X className="size-3.5" strokeWidth={1.5} />
             </button>
           </div>
         )}
