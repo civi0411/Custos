@@ -15,7 +15,7 @@ pub mod traits;
 pub use compiler::*;
 pub use pack::{
     AnchorRetriever, CompileContextRequest, ContextCompiler, HashDeduplicator,
-    ProgressiveCompactor, SecretRedactor, StructuralExtractor,
+    ProgressiveCompactor, RepoMapCompiler, SecretRedactor, StructuralExtractor,
 };
 pub use token_counter::*;
 pub use traits::*;

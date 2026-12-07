@@ -47,15 +47,15 @@ pub struct CompiledSessionHistory {
     pub estimated_tokens: usize,
 }
 
+const HISTORY_EPOCH_STRIDE: usize = 8;
+
 pub fn compile_session_history(
     journal: &[SessionJournalEntry],
     current_turn: &str,
     max_history_chars: usize,
 ) -> CompiledSessionHistory {
-    let mut remaining = max_history_chars;
-    let mut selected = Vec::new();
-    let mut omitted = Vec::new();
     let mut skipped_current = false;
+    let mut rev_turns: Vec<(Option<i64>, String, usize)> = Vec::new();
     for entry in journal.iter().rev() {
         let role = match entry.entry_type.as_str() {
             "user_message" | "user" => "User",
@@ -68,16 +68,75 @@ pub fn compile_session_history(
         }
         let formatted = format!("{role}: {}\n", entry.entry_data);
         let size = formatted.chars().count();
-        if size <= remaining {
-            remaining -= size;
-            selected.push((entry.entry_id, formatted));
-        } else if let Some(id) = entry.entry_id {
-            omitted.push(id);
+        rev_turns.push((entry.entry_id, formatted, size));
+    }
+    rev_turns.reverse();
+
+    let total_chars: usize = rev_turns.iter().map(|(_, _, sz)| *sz).sum();
+    let mut included_entry_ids = Vec::new();
+    let mut omitted_entry_ids = Vec::new();
+    let mut history = String::new();
+
+    if total_chars <= max_history_chars {
+        for (id, text, _) in rev_turns {
+            if let Some(eid) = id {
+                included_entry_ids.push(eid);
+            }
+            history.push_str(&text);
+        }
+    } else {
+        let mut running = total_chars;
+        let mut start_idx = 0usize;
+        while start_idx < rev_turns.len() && running > max_history_chars {
+            running = running.saturating_sub(rev_turns[start_idx].2);
+            start_idx += 1;
+        }
+
+        if start_idx >= rev_turns.len() {
+            for (id, _, _) in &rev_turns[..rev_turns.len().saturating_sub(1)] {
+                if let Some(eid) = *id {
+                    omitted_entry_ids.push(eid);
+                }
+            }
+            if let Some((last_id, last_text, last_size)) = rev_turns.last() {
+                if max_history_chars >= 2_000 {
+                    let head_chars = (max_history_chars * 2) / 5;
+                    let tail_chars = max_history_chars.saturating_sub(head_chars + 48);
+                    let head: String = last_text.chars().take(head_chars).collect();
+                    let tail_skip = last_size.saturating_sub(tail_chars);
+                    let tail: String = last_text.chars().skip(tail_skip).collect();
+                    let compacted = format!("{head}\n...[turn truncated]...\n{tail}");
+                    if let Some(eid) = *last_id {
+                        included_entry_ids.push(eid);
+                    }
+                    history.push_str(&compacted);
+                } else if let Some(eid) = *last_id {
+                    omitted_entry_ids.push(eid);
+                }
+            }
+        } else {
+            // Anchor eviction on deterministic 8-entry epoch boundaries so byte 0 through
+            // the active epoch stays byte-for-byte identical across up to 8 consecutive turns.
+            let epoch_start = start_idx.div_ceil(HISTORY_EPOCH_STRIDE) * HISTORY_EPOCH_STRIDE;
+            let effective_start = if epoch_start < rev_turns.len() {
+                epoch_start
+            } else {
+                start_idx
+            };
+            for (id, _, _) in &rev_turns[..effective_start] {
+                if let Some(eid) = *id {
+                    omitted_entry_ids.push(eid);
+                }
+            }
+            for (id, text, _) in &rev_turns[effective_start..] {
+                if let Some(eid) = *id {
+                    included_entry_ids.push(eid);
+                }
+                history.push_str(text);
+            }
         }
     }
-    selected.reverse();
-    let included_entry_ids = selected.iter().filter_map(|(id, _)| *id).collect();
-    let history: String = selected.into_iter().map(|(_, text)| text).collect();
+
     let prompt = if history.is_empty() {
         current_turn.to_string()
     } else {
@@ -87,7 +146,7 @@ pub fn compile_session_history(
         estimated_tokens: TokenAwareContextCompiler::estimate_tokens(&prompt),
         prompt,
         included_entry_ids,
-        omitted_entry_ids: omitted,
+        omitted_entry_ids,
     }
 }
 
@@ -369,6 +428,57 @@ mod tests {
         let bounded = compile_session_history(&journal, "new question", 22);
         assert!(!bounded.included_entry_ids.contains(&1));
         assert!(bounded.omitted_entry_ids.contains(&1));
+    }
+
+    #[test]
+    fn session_history_truncation_anchors_on_8_entry_epoch_boundaries() {
+        let session_id = custos_contracts::SessionId::new("session-epoch");
+        let make_entry = |id: i64, idx: usize| SessionJournalEntry {
+            entry_id: Some(id),
+            session_id: session_id.clone(),
+            entry_type: if idx.is_multiple_of(2) {
+                "user_message".into()
+            } else {
+                "assistant_message".into()
+            },
+            entry_data: format!("turn-payload-{idx:02}-fixed-width"),
+            occurred_at: "2026-10-11T00:00:00Z".into(),
+        };
+
+        // Compute exact 12-turn character budget so turns 0..12 fit, and turn 13..=20
+        // advance start_idx 1..=8, all anchoring at epoch_start = 8 (entry_id = 9).
+        let max_chars = 6 * "User: turn-payload-00-fixed-width\n".len()
+            + 6 * "Assistant: turn-payload-01-fixed-width\n".len();
+        let mut journal: Vec<SessionJournalEntry> =
+            (0..13).map(|i| make_entry((i + 1) as i64, i)).collect();
+
+        let first_evicted = compile_session_history(&journal, "next-q-13", max_chars);
+        assert_eq!(first_evicted.included_entry_ids.first().copied(), Some(9));
+        let prefix_end = first_evicted
+            .prompt
+            .find("\nCurrent user request:\n")
+            .expect("history block present");
+        let baseline_prefix = first_evicted.prompt[..prefix_end].to_string();
+
+        for step in 13..20 {
+            journal.push(make_entry((step + 1) as i64, step));
+            let compiled =
+                compile_session_history(&journal, &format!("next-q-{}", step + 1), max_chars);
+            assert_eq!(
+                compiled.included_entry_ids.first().copied(),
+                Some(9),
+                "step {step} should remain anchored at epoch_start=8 (entry_id=9)"
+            );
+            assert!(
+                compiled.prompt.starts_with(&baseline_prefix),
+                "byte 0 through active epoch must remain byte-for-byte identical at step {step}"
+            );
+        }
+
+        // Adding one more turn pushes start_idx to 9 -> advances cleanly to epoch_start = 16 (entry_id = 17).
+        journal.push(make_entry(21, 20));
+        let next_epoch = compile_session_history(&journal, "next-q-21", max_chars);
+        assert_eq!(next_epoch.included_entry_ids.first().copied(), Some(17));
     }
 
     #[tokio::test]
