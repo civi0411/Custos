@@ -410,3 +410,83 @@ async fn test_copilot_connector_capability_exact_approval_and_outbox_rejections(
     let stored_entry = outbox.get(&unsupported_id).await.unwrap().unwrap();
     assert_eq!(stored_entry.status, OutboxStatus::Failed);
 }
+
+#[tokio::test]
+async fn outbox_dispatch_auto_resumes_suspended_studio_session_run() {
+    let store = Arc::new(custos_storage::SqliteTaskStore::new_in_memory().unwrap());
+    let task_service = Arc::new(TaskService::new(store.clone()));
+    let session_manager = Arc::new(SessionManager::with_store(store.clone()));
+    let bridge = Arc::new(BridgeService::new(
+        session_manager.clone(),
+        task_service.clone(),
+    ));
+    let runtime = Arc::new(
+        custos_engine::workflow::TaskRuntime::new()
+            .with_run_store(store.clone())
+            .with_model(Arc::new(
+                custos_integrations::cloud::fake::FakeProvider::with_default_text(
+                    "test",
+                    "Continued assistant response",
+                ),
+            )),
+    );
+    let dispatcher = LocalApiDispatcher::for_test(task_service.clone(), session_manager.clone(), bridge)
+        .with_sqlite_store(store.clone())
+        .with_outbox(Arc::new(store.outbox().clone()))
+        .with_workflow(runtime);
+
+    let session = session_manager
+        .create_session(custos_contracts::SessionMode::Assisted)
+        .await;
+    let task = task_service
+        .create_task("Studio suspended turn".into())
+        .await
+        .unwrap();
+
+    // Persist a Suspended Studio run bound to `session.id` (no persona_id)
+    let mut suspended_run = custos_contracts::Run::new(task.id.clone(), 1);
+    suspended_run
+        .transition(custos_contracts::RunStatus::Active)
+        .unwrap();
+    suspended_run
+        .transition(custos_contracts::RunStatus::Suspended)
+        .unwrap();
+    suspended_run.metadata = serde_json::json!({
+        "session_id": session.id.to_string(),
+        "requested_model": "gpt-4.1",
+    });
+    store.runs().save_run(&mut suspended_run).unwrap();
+
+    let created = dispatcher
+        .handle_request(ApiRequest::new(
+            "ob-create-resume",
+            METHOD_ASSISTANT_OUTBOX_CREATE,
+            serde_json::json!({
+                "task_id": task.id,
+                "action_type": "draft_review",
+                "recipient": "sandbox://draft_review",
+                "payload": { "summary": "Ship release" },
+            }),
+        ))
+        .await;
+    assert!(created.is_success());
+    let entry_id = created.result.unwrap()["id"].as_str().unwrap().to_string();
+
+    // Approve with auto_dispatch: true exercises both auto_dispatch and Studio auto-resume
+    let dispatched = dispatcher
+        .handle_request(ApiRequest::new(
+            "ob-approve-resume",
+            METHOD_ASSISTANT_OUTBOX_APPROVE,
+            serde_json::json!({ "id": entry_id, "auto_dispatch": true }),
+        ))
+        .await;
+    assert!(dispatched.is_success(), "{:?}", dispatched.error);
+    let res = dispatched.result.unwrap();
+    assert_eq!(res["status"], "receipted");
+    assert_eq!(res["resumed_session_id"], session.id.to_string());
+    let resumed_run_id = res["resumed_run_id"].as_str().expect("resumed_run_id present");
+    assert!(!resumed_run_id.is_empty());
+
+    let updated_prev = store.runs().get_run(&suspended_run.id).unwrap().unwrap();
+    assert_eq!(updated_prev.status, custos_contracts::RunStatus::Completed);
+}
