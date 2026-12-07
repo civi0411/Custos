@@ -309,6 +309,7 @@ impl LocalApiDispatcher {
                     self.workbenches.pack_registry.register(pack);
                 }
                 self.activate_workbench_resources(component_id);
+                self.sync_pack_verifiers();
                 ApiResponse::success(
                     req.id,
                     serde_json::json!({ "status": "enabled", "component_id": component_id }),

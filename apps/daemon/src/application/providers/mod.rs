@@ -8,6 +8,7 @@ pub mod crud;
 pub mod local_models;
 pub mod models;
 pub mod oauth;
+pub mod usage;
 
 use crate::api::*;
 
@@ -44,7 +45,9 @@ impl LocalApiDispatcher {
         let method = req.method.as_str();
         if method.starts_with("v1.local_models.") {
             self.handle_providers_local_models(req).await
-        } else if method.starts_with("v1.models.") || method == "v1.providers.usage" {
+        } else if method == "v1.providers.usage" {
+            self.handle_providers_usage(req).await
+        } else if method.starts_with("v1.models.") {
             self.handle_providers_models(req).await
         } else if method.starts_with("v1.oauth.") {
             self.handle_providers_oauth(req).await
