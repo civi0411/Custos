@@ -39,18 +39,40 @@ interface AutoPairTarget {
   publicKeyHex?: string;
 }
 
-export function resolveAutoPairTarget(search: string, origin: string): AutoPairTarget | null {
-  const params = new URLSearchParams(search);
-  const rawPair = (params.get('pair') || '').trim();
+export function resolveAutoPairTarget(
+  search: string,
+  origin: string,
+  hash = '',
+): AutoPairTarget | null {
+  const searchParams = new URLSearchParams(search);
+  const hashQuery = hash.replace(/^#\/?\??/, '');
+  const hashParams = new URLSearchParams(hashQuery.includes('=') ? hashQuery : '');
+  const getParam = (key: string) =>
+    (searchParams.get(key) || hashParams.get(key) || '').trim();
+
+  const rawPair = getParam('pair') || getParam('ticket');
   if (!rawPair) return null;
 
   const cleanOrigin = origin.trim().replace(/\/+$/, '');
-  const originIsLan = /^https?:\/\//i.test(cleanOrigin) && !/^https?:\/\/(localhost|127\.0\.0\.1)(:|\/|$)/i.test(cleanOrigin);
+  const originIsLan =
+    /^https?:\/\//i.test(cleanOrigin) &&
+    !/^https?:\/\/(localhost|127\.0\.0\.1)(:|\/|$)/i.test(cleanOrigin);
+  const originIsLoopback = /^https?:\/\/(localhost|127\.0\.0\.1)(:|\/|$)/i.test(cleanOrigin);
   const pickEndpoint = (candidate: string): string => {
     const clean = candidate.trim().replace(/\/+$/, '');
     if (!clean) return cleanOrigin;
     if (originIsLan && /^https?:\/\/(localhost|127\.0\.0\.1)(:|\/|$)/i.test(clean)) {
       return cleanOrigin;
+    }
+    if (originIsLoopback && !/^https?:\/\/(localhost|127\.0\.0\.1)(:|\/|$)/i.test(clean)) {
+      try {
+        const originUrl = new URL(cleanOrigin);
+        if (originUrl.port && originUrl.port !== '1421' && originUrl.port !== '5173') {
+          return cleanOrigin;
+        }
+      } catch {
+        // Fall back to candidate
+      }
     }
     return clean;
   };
@@ -72,18 +94,23 @@ export function resolveAutoPairTarget(search: string, origin: string): AutoPairT
   if (/^https?:\/\//i.test(rawPair)) {
     try {
       const parsed = new URL(rawPair);
-      const ticket = (parsed.searchParams.get('ticket') || parsed.searchParams.get('pair') || '').trim();
-      const lan = parsed.searchParams.get('lan') || parsed.searchParams.get('endpoint') || parsed.origin;
-      const endpoint = pickEndpoint(lan);
-      return ticket && endpoint ? { endpoint, ticket } : null;
+      const nested = resolveAutoPairTarget(parsed.search, parsed.origin, parsed.hash);
+      if (nested) {
+        return {
+          endpoint: pickEndpoint(nested.endpoint),
+          ticket: nested.ticket,
+          publicKeyHex: nested.publicKeyHex,
+        };
+      }
     } catch {
       return null;
     }
   }
 
-  const explicitLan = params.get('lan') || params.get('endpoint') || '';
+  const explicitLan = getParam('lan') || getParam('endpoint');
   const endpoint = pickEndpoint(explicitLan);
-  return endpoint ? { endpoint, ticket: rawPair } : null;
+  const pk = getParam('pk') || undefined;
+  return endpoint ? { endpoint, ticket: rawPair, publicKeyHex: pk } : null;
 }
 
 let inflightAutoPair: Promise<boolean> | null = null;
@@ -142,11 +169,17 @@ export const MobileCoreProvider: React.FC<{
     let active = true;
 
     let pairTarget: AutoPairTarget | null = null;
-    if (typeof window !== 'undefined' && window.location.search) {
-      const params = new URLSearchParams(window.location.search);
-      if (params.get('pair')?.trim()) {
-        pairTarget = resolveAutoPairTarget(window.location.search, window.location.origin);
-        window.history.replaceState({}, '', window.location.pathname + window.location.hash);
+    if (typeof window !== 'undefined' && (window.location.search || window.location.hash)) {
+      pairTarget = resolveAutoPairTarget(
+        window.location.search,
+        window.location.origin,
+        window.location.hash,
+      );
+      if (pairTarget) {
+        const cleanHash = /(?:^|[?#&])(pair|ticket)=/i.test(window.location.hash)
+          ? ''
+          : window.location.hash;
+        window.history.replaceState({}, '', window.location.pathname + cleanHash);
       }
     }
 
@@ -203,11 +236,24 @@ export const MobileCoreProvider: React.FC<{
           (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1')
         ) {
           // Seamless 1-step boot when previewing Custos Mobile on the same machine as Desktop.
-          try {
-            await core.pairing.connectLocalComputer('http://127.0.0.1:3000');
-            await refreshHosts();
-          } catch {
-            // Daemon offline — user sees the clean Pairing screen
+          const port = window.location.port;
+          let connectedLocal = false;
+          if (port && port !== '1421' && port !== '5173') {
+            try {
+              await core.pairing.connectLocalComputer(window.location.origin);
+              await refreshHosts();
+              connectedLocal = true;
+            } catch {
+              // Fall back to default daemon port 3000
+            }
+          }
+          if (!connectedLocal) {
+            try {
+              await core.pairing.connectLocalComputer('http://127.0.0.1:3000');
+              await refreshHosts();
+            } catch {
+              // Daemon offline — user sees the clean Pairing screen
+            }
           }
         }
       } finally {

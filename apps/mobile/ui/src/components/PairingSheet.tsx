@@ -37,6 +37,16 @@ export const PairingSheet: React.FC<{
     setBusy(true);
     setError(null);
     try {
+      const port = typeof window !== 'undefined' ? window.location.port : '';
+      if (isLocalBrowser && port && port !== '1421' && port !== '5173') {
+        try {
+          await connectLocal(window.location.origin);
+          onClose?.();
+          return;
+        } catch {
+          // Fall back to default daemon port 3000
+        }
+      }
       await connectLocal('http://127.0.0.1:3000');
       onClose?.();
     } catch (e) {
@@ -45,6 +55,31 @@ export const PairingSheet: React.FC<{
       setBusy(false);
     }
   };
+
+  const handlePasteLink = async () => {
+    try {
+      const clip = await navigator.clipboard?.readText();
+      if (clip?.trim()) {
+        setPairUri(clip.trim());
+        setError(null);
+      }
+    } catch {
+      setError('Clipboard permission denied — long-press the field to paste.');
+    }
+  };
+
+  const statusLabel =
+    connectionState === 'connected'
+      ? 'Connected'
+      : connectionState === 'connecting'
+        ? 'Reconnecting'
+        : 'Offline';
+  const statusColor =
+    connectionState === 'connected'
+      ? 'var(--task-active)'
+      : connectionState === 'connecting'
+        ? 'var(--task-blocked)'
+        : 'var(--task-failed)';
 
   const handlePair = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -102,8 +137,16 @@ export const PairingSheet: React.FC<{
       {/* Paired Computers */}
       {hosts.length > 0 && (
         <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-          <div style={{ fontSize: 11.5, fontWeight: 600, color: 'var(--fg-muted)', textTransform: 'uppercase', letterSpacing: 0.6 }}>
-            Saved Computers
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+            <span style={{ fontSize: 11.5, fontWeight: 600, color: 'var(--fg-muted)', textTransform: 'uppercase', letterSpacing: 0.6 }}>
+              Saved Computers
+            </span>
+            {activeHost && (
+              <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 11.5, fontWeight: 600, color: statusColor }}>
+                <span style={{ width: 7, height: 7, borderRadius: 999, background: statusColor }} />
+                {statusLabel}
+              </span>
+            )}
           </div>
           {hosts.map((h) => {
             const isActive = activeHost?.id === h.id;
@@ -137,7 +180,7 @@ export const PairingSheet: React.FC<{
                         width: 7,
                         height: 7,
                         borderRadius: 999,
-                        background: isActive ? 'var(--task-active)' : 'var(--fg-muted)',
+                        background: isActive ? statusColor : 'var(--fg-muted)',
                       }}
                     />
                     <span>{h.name}</span>
@@ -149,15 +192,16 @@ export const PairingSheet: React.FC<{
                   )}
                 </button>
                 <div style={{ display: 'flex', gap: 6 }}>
-                  {isActive && connectionState !== 'connected' && (
+                  {isActive && (
                     <button
                       type="button"
-                      aria-label="Refresh connection"
+                      aria-label="Test or reconnect computer"
                       onClick={() => void reconnect()}
                       className="mob-btn"
-                      style={{ minHeight: 32, width: 32, padding: 0 }}
+                      style={{ minHeight: 36, padding: '0 10px', fontSize: 11.5 }}
                     >
-                      <RefreshIcon size={14} />
+                      <RefreshIcon size={13} />
+                      <span>{connectionState === 'connected' ? 'Test' : 'Reconnect'}</span>
                     </button>
                   )}
                   <button
@@ -165,7 +209,7 @@ export const PairingSheet: React.FC<{
                     aria-label={`Remove ${h.name}`}
                     onClick={() => void forgetHost(h.id)}
                     className="mob-btn mob-btn-danger"
-                    style={{ minHeight: 32, width: 32, padding: 0 }}
+                    style={{ minHeight: 36, width: 36, padding: 0 }}
                   >
                     <TrashIcon size={14} />
                   </button>
@@ -203,6 +247,7 @@ export const PairingSheet: React.FC<{
               onClick={() => setMode('link')}
               className="mob-pill"
               style={{
+                minHeight: 34,
                 borderColor: mode === 'link' ? 'var(--accent)' : undefined,
                 color: mode === 'link' ? 'var(--accent)' : undefined,
               }}
@@ -214,6 +259,7 @@ export const PairingSheet: React.FC<{
               onClick={() => setMode('manual')}
               className="mob-pill"
               style={{
+                minHeight: 34,
                 borderColor: mode === 'manual' ? 'var(--accent)' : undefined,
                 color: mode === 'manual' ? 'var(--accent)' : undefined,
               }}
@@ -224,27 +270,37 @@ export const PairingSheet: React.FC<{
         </div>
 
         <div style={{ fontSize: 12, color: 'var(--fg-muted)', lineHeight: 1.45 }}>
-          Paste a pairing link or code from Desktop Settings.
+          Paste a pairing link (`custos://pair…` or `http://…/?pair=…`) or code from Desktop Settings.
         </div>
 
         {mode === 'link' ? (
-          <input
-            type="text"
-            className="mob-input mob-mono"
-            placeholder="Paste pairing link…"
-            value={pairUri}
-            onChange={(e) => setPairUri(e.target.value)}
-            style={{ fontSize: 12.5 }}
-          />
+          <div style={{ display: 'flex', gap: 7 }}>
+            <input
+              type="text"
+              className="mob-input mob-mono"
+              placeholder="Paste pairing link…"
+              value={pairUri}
+              onChange={(e) => setPairUri(e.target.value)}
+              style={{ fontSize: 16, flex: 1 }}
+            />
+            <button
+              type="button"
+              onClick={() => void handlePasteLink()}
+              className="mob-btn"
+              style={{ minHeight: 42, padding: '0 12px', flexShrink: 0 }}
+            >
+              Paste
+            </button>
+          </div>
         ) : (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
             <input
               type="text"
               className="mob-input mob-mono"
-              placeholder="Computer address (e.g. 192.168.1.10:3000)"
+              placeholder="Computer address (e.g. 192.168.1.10:3001)"
               value={endpoint}
               onChange={(e) => setEndpoint(e.target.value)}
-              style={{ fontSize: 12.5 }}
+              style={{ fontSize: 16 }}
             />
             <input
               type="text"
@@ -252,7 +308,7 @@ export const PairingSheet: React.FC<{
               placeholder="Pairing code"
               value={ticket}
               onChange={(e) => setTicket(e.target.value)}
-              style={{ fontSize: 12.5 }}
+              style={{ fontSize: 16 }}
             />
           </div>
         )}
@@ -263,6 +319,7 @@ export const PairingSheet: React.FC<{
           placeholder="Device name (e.g. iPhone)"
           value={deviceName}
           onChange={(e) => setDeviceName(e.target.value)}
+          style={{ fontSize: 16 }}
         />
 
         {error && (

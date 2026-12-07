@@ -84,7 +84,7 @@ export const BottomSearchBar: React.FC<{
             border: 0,
             background: 'transparent',
             outline: 'none',
-            fontSize: 15,
+            fontSize: 16,
             color: 'var(--fg-editor)',
           }}
         />
