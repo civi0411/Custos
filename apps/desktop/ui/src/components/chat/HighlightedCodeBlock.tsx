@@ -1,6 +1,43 @@
 import { memo, useMemo, useState } from 'react';
 import { Check, Copy } from 'lucide-react';
-import hljs from 'highlight.js';
+import hljs from 'highlight.js/lib/core';
+import typescript from 'highlight.js/lib/languages/typescript';
+import javascript from 'highlight.js/lib/languages/javascript';
+import rust from 'highlight.js/lib/languages/rust';
+import python from 'highlight.js/lib/languages/python';
+import json from 'highlight.js/lib/languages/json';
+import bash from 'highlight.js/lib/languages/bash';
+import css from 'highlight.js/lib/languages/css';
+import xml from 'highlight.js/lib/languages/xml';
+import sql from 'highlight.js/lib/languages/sql';
+import yaml from 'highlight.js/lib/languages/yaml';
+import markdown from 'highlight.js/lib/languages/markdown';
+import diff from 'highlight.js/lib/languages/diff';
+import go from 'highlight.js/lib/languages/go';
+
+const CORE_LANGUAGES = [
+  ['typescript', typescript],
+  ['javascript', javascript],
+  ['rust', rust],
+  ['python', python],
+  ['json', json],
+  ['bash', bash],
+  ['css', css],
+  ['xml', xml],
+  ['sql', sql],
+  ['yaml', yaml],
+  ['markdown', markdown],
+  ['diff', diff],
+  ['go', go],
+] as const;
+
+for (const [name, grammar] of CORE_LANGUAGES) {
+  if (!hljs.getLanguage(name)) {
+    hljs.registerLanguage(name, grammar);
+  }
+}
+
+export { hljs };
 
 export const HighlightedCodeBlock = memo(function HighlightedCodeBlock({
   code,

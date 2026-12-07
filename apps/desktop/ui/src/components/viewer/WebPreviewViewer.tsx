@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useEffect } from 'react';
+import React, { useState, useMemo } from 'react';
 import {
   Globe,
   Code,
@@ -10,6 +10,24 @@ import {
   Check,
   ExternalLink,
 } from 'lucide-react';
+
+const PREVIEW_SANDBOX_CSP =
+  "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: https:; font-src data:;";
+
+function wrapSandboxedPreviewHtml(rawHtml: string): string {
+  const cspTag = `<meta http-equiv="Content-Security-Policy" content="${PREVIEW_SANDBOX_CSP}">`;
+  if (/<head[\s>]/i.test(rawHtml)) {
+    return rawHtml.replace(/<head([^>]*)>/i, (match) => `${match}${cspTag}`);
+  }
+  if (/<html[\s>]/i.test(rawHtml)) {
+    return rawHtml.replace(/<html([^>]*)>/i, (match) => `${match}<head>${cspTag}</head>`);
+  }
+  return `<!doctype html><html><head><meta charset="utf-8">${cspTag}</head><body>${rawHtml}</body></html>`;
+}
+
+function isHttpUrl(value: string): boolean {
+  return /^https?:\/\//i.test(value.trim());
+}
 
 interface WebPreviewViewerProps {
   content: string;
@@ -33,23 +51,8 @@ export const WebPreviewViewer: React.FC<WebPreviewViewerProps> = ({
   const [iframeKey, setIframeKey] = useState<number>(0);
   const [copied, setCopied] = useState(false);
 
-  // Generate Blob URL for browser workbench handoff or external window
-  const htmlBlobUrl = useMemo(() => {
-    try {
-      const blob = new Blob([content], { type: 'text/html' });
-      return URL.createObjectURL(blob);
-    } catch {
-      return null;
-    }
-  }, [content]);
-
-  useEffect(() => {
-    return () => {
-      if (htmlBlobUrl) {
-        URL.revokeObjectURL(htmlBlobUrl);
-      }
-    };
-  }, [htmlBlobUrl]);
+  const sandboxedSrcDoc = useMemo(() => wrapSandboxedPreviewHtml(content), [content]);
+  const externalHttpUrl = isHttpUrl(path) ? path.trim() : null;
 
   const handleRefresh = () => {
     setIframeKey((k) => k + 1);
@@ -62,16 +65,14 @@ export const WebPreviewViewer: React.FC<WebPreviewViewerProps> = ({
   };
 
   const handleOpenInBrowserWorkbench = () => {
-    if (htmlBlobUrl && onOpenInBrowser) {
-      onOpenInBrowser(htmlBlobUrl);
-    } else if (htmlBlobUrl) {
-      window.open(htmlBlobUrl, '_blank');
+    if (externalHttpUrl && onOpenInBrowser) {
+      onOpenInBrowser(externalHttpUrl);
     }
   };
 
   const handleOpenExternal = () => {
-    if (htmlBlobUrl) {
-      window.open(htmlBlobUrl, '_blank');
+    if (externalHttpUrl) {
+      window.open(externalHttpUrl, '_blank', 'noopener,noreferrer');
     }
   };
 
@@ -155,8 +156,7 @@ export const WebPreviewViewer: React.FC<WebPreviewViewerProps> = ({
         <div className="flex items-center gap-1.5">
           {viewMode === 'preview' && (
             <>
-              {/* Open in Custos Browser Workbench (native Tauri browser rejects blob: URLs) */}
-              {!(typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window && htmlBlobUrl?.startsWith('blob:')) && (
+              {externalHttpUrl && onOpenInBrowser && (
                 <button
                   type="button"
                   onClick={handleOpenInBrowserWorkbench}
@@ -168,14 +168,16 @@ export const WebPreviewViewer: React.FC<WebPreviewViewerProps> = ({
                 </button>
               )}
 
-              <button
-                type="button"
-                onClick={handleOpenExternal}
-                className="p-1 rounded text-[var(--color-fg-muted)] hover:text-[var(--color-editor-fg)] hover:bg-[var(--color-surface-2)] transition"
-                title="Open in external browser window"
-              >
-                <ExternalLink className="h-3.5 w-3.5" />
-              </button>
+              {externalHttpUrl && (
+                <button
+                  type="button"
+                  onClick={handleOpenExternal}
+                  className="p-1 rounded text-[var(--color-fg-muted)] hover:text-[var(--color-editor-fg)] hover:bg-[var(--color-surface-2)] transition"
+                  title="Open in external browser window"
+                >
+                  <ExternalLink className="h-3.5 w-3.5" />
+                </button>
+              )}
 
               <button
                 type="button"
@@ -209,8 +211,8 @@ export const WebPreviewViewer: React.FC<WebPreviewViewerProps> = ({
             <iframe
               key={iframeKey}
               title={path}
-              srcDoc={content}
-              sandbox="allow-scripts allow-same-origin"
+              srcDoc={sandboxedSrcDoc}
+              sandbox="allow-scripts"
               className="w-full h-full border-none"
             />
           </div>

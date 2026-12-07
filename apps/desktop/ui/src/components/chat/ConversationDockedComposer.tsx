@@ -1,4 +1,5 @@
 import React from 'react';
+import { ArrowDown } from 'lucide-react';
 import type { ChatMessage, Session } from '@/types';
 import type { ActiveWorkbench } from '@/types/workbench';
 import { UnifiedComposer, type AutonomyTier } from './UnifiedComposer';
@@ -26,17 +27,32 @@ interface ConversationDockedComposerProps {
   onStopClick: (runId: string) => void;
   autonomyTier?: AutonomyTier;
   onChangeAutonomyTier?: (tier: AutonomyTier) => void;
+  showJumpToLatest?: boolean;
+  onJumpToLatest?: () => void;
 }
 
 export const ConversationDockedComposer: React.FC<ConversationDockedComposerProps> = ({
   autonomyTier = 'balanced',
   onChangeAutonomyTier = () => {},
+  showJumpToLatest,
+  onJumpToLatest,
   ...rest
 }) => (
-  <UnifiedComposer
-    variant="docked"
-    autonomyTier={autonomyTier}
-    onChangeAutonomyTier={onChangeAutonomyTier}
-    {...rest}
-  />
+  <div className="relative shrink-0">
+    {showJumpToLatest && onJumpToLatest && (
+      <button
+        type="button"
+        onClick={onJumpToLatest}
+        className="absolute -top-10 left-1/2 -translate-x-1/2 z-20 inline-flex items-center gap-1 rounded-full border border-border-default bg-surface-1/95 px-3 py-1 text-[11px] font-medium text-fg-editor shadow-lg hover:bg-surface-2 cursor-pointer transition"
+      >
+        <ArrowDown className="size-3" /> Latest
+      </button>
+    )}
+    <UnifiedComposer
+      variant="docked"
+      autonomyTier={autonomyTier}
+      onChangeAutonomyTier={onChangeAutonomyTier}
+      {...rest}
+    />
+  </div>
 );

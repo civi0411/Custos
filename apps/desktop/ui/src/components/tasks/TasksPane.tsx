@@ -20,6 +20,8 @@ interface TasksPaneProps {
   onAdvanceStatus: (taskId: string, status: TaskStatus) => Promise<void>;
   onCompleteTask: (taskId: string, summary?: string) => Promise<void>;
   onCancelTask: (taskId: string, reason?: string) => Promise<void>;
+  onAttachWorkspace?: (taskId: string, workspaceId: string) => Promise<void>;
+  onDeleteTask?: (taskId: string) => Promise<void>;
   onRefreshTasks: () => Promise<Task[]>;
 }
 
@@ -35,6 +37,8 @@ export const TasksPane: React.FC<TasksPaneProps> = ({
   onAdvanceStatus,
   onCompleteTask,
   onCancelTask,
+  onAttachWorkspace,
+  onDeleteTask,
   onRefreshTasks,
 }) => {
   const [viewMode, setViewMode] = useState<TaskViewMode>(() => {
@@ -70,9 +74,16 @@ export const TasksPane: React.FC<TasksPaneProps> = ({
     }
   };
 
-  // Filter out internal chat turn tasks
+  // Filter out internal chat turn and persona/Boss room turn tasks
   const realTasks = useMemo(() => {
-    return tasks.filter((t) => !t.metadata?.turn_task && t.metadata?.kind !== 'conversation_chat_turn');
+    return tasks.filter(
+      (t) =>
+        !t.metadata?.turn_task &&
+        t.metadata?.kind !== 'conversation_chat_turn' &&
+        !t.metadata?.persona_id &&
+        !/^\[(Boss\b|Room:|Morning\b|Alpha\b|Deep\b|PR\b|Source QA\b|Personal QA\b)/i.test(t.title || '') &&
+        !/^Delegated to\s+/i.test(t.title || '')
+    );
   }, [tasks]);
 
   // Apply search query, pack filter, status filter
@@ -127,6 +138,8 @@ export const TasksPane: React.FC<TasksPaneProps> = ({
           onAdvanceStatus={onAdvanceStatus}
           onCompleteTask={onCompleteTask}
           onCancelTask={onCancelTask}
+          onAttachWorkspace={onAttachWorkspace}
+          onDeleteTask={onDeleteTask ? async (id) => { await onDeleteTask(id); onSelectTask(null); } : undefined}
         />
       ) : (
         <div className="flex h-full min-h-0 flex-col gap-4">
@@ -148,6 +161,7 @@ export const TasksPane: React.FC<TasksPaneProps> = ({
                 sessions={sessions}
                 workspaces={workspaces}
                 onSelectTask={(id) => onSelectTask(id)}
+                onDeleteTask={onDeleteTask}
                 onCreateTask={() => setIsCreateModalOpen(true)}
               />
             ) : (
@@ -156,6 +170,7 @@ export const TasksPane: React.FC<TasksPaneProps> = ({
                 sessions={sessions}
                 workspaces={workspaces}
                 onSelectTask={(id) => onSelectTask(id)}
+                onDeleteTask={onDeleteTask}
                 onCreateTask={() => setIsCreateModalOpen(true)}
               />
             )}

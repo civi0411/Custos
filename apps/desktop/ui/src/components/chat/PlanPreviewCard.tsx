@@ -20,12 +20,20 @@ interface PlanPreviewCardProps {
   onDismiss: () => void;
 }
 
+const TOPOLOGY_LABELS: Record<string, string> = {
+  T1SingleWorker: 'Direct Run',
+  T2PlannerWorkers: 'Planned Steps',
+  T3LeadReviewers: 'Reviewed Workflow',
+  T4SwarmConsensus: 'Team Review',
+};
+
 export const PlanPreviewCard: React.FC<PlanPreviewCardProps> = ({
   plan,
   onExecute,
   onOpenWorkbench,
   onDismiss,
 }) => {
+  const topologyLabel = plan.chosen_topology ? TOPOLOGY_LABELS[plan.chosen_topology] || plan.chosen_topology : '';
   return (
     <div className="my-3 rounded-xl border border-workbench-accent/40 bg-surface-1 p-3.5 text-xs shadow-md space-y-2.5">
       <div className="flex items-start justify-between gap-2">
@@ -49,9 +57,9 @@ export const PlanPreviewCard: React.FC<PlanPreviewCardProps> = ({
       </div>
 
       <div className="flex flex-wrap items-center gap-2 text-[10.5px] font-mono text-fg-muted">
-        {plan.chosen_topology && (
+        {topologyLabel && (
           <span className="inline-flex items-center gap-1 rounded bg-surface-2 px-2 py-0.5 text-fg-editor">
-            <Layers className="size-3" /> {plan.chosen_topology}
+            <Layers className="size-3" /> {topologyLabel}
           </span>
         )}
         {plan.chosen_harness_id && (
@@ -80,7 +88,7 @@ export const PlanPreviewCard: React.FC<PlanPreviewCardProps> = ({
       {Array.isArray(plan.obligations) && plan.obligations.length > 0 && (
         <div className="flex items-center gap-1.5 text-[10.5px] text-task-blocked">
           <Coins className="size-3 shrink-0" />
-          <span>Obligations: {plan.obligations.join(' · ')}</span>
+          <span>Checks: {plan.obligations.join(' · ')}</span>
         </div>
       )}
 

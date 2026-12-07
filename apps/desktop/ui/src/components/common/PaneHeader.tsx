@@ -126,7 +126,7 @@ export const PaneHeader: React.FC<PaneHeaderProps> = ({
 
   return (
     <div
-      className={`pane-bar flex h-9 shrink-0 items-center justify-between gap-2 border-b border-border-subtle bg-canvas-subtle px-3 text-xs ${className}`}
+      className={`pane-bar flex h-9 shrink-0 items-center justify-between gap-2 border-b border-border-subtle/75 bg-canvas px-3 text-xs ${className}`}
     >
       <div className="flex min-w-0 items-center gap-2">{leading}</div>
       {controls && <div className="flex min-w-0 items-center gap-1.5">{controls}</div>}

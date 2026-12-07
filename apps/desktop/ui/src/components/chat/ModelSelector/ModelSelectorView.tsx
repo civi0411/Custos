@@ -29,7 +29,7 @@ export const ModelSelectorView: React.FC<ModelSelectorProps> = ({
   className = '',
 }) => {
   const {
-    openSettings,
+    openSetup,
     connectedAccounts,
     selectedModel: contextSelectedModel,
     selectedReasoningEffort,
@@ -175,7 +175,6 @@ export const ModelSelectorView: React.FC<ModelSelectorProps> = ({
     return (
       unifiedModels.find((model) => model.routes.some((route) => route.id === activeModelId)) ||
       unifiedModels.find((model) => model.id === activeModelId || model.name.toLowerCase() === activeModelId.toLowerCase()) ||
-      unifiedModels[0] ||
       null
     );
   }, [unifiedModels, activeModelId]);
@@ -282,8 +281,13 @@ export const ModelSelectorView: React.FC<ModelSelectorProps> = ({
       localStorage.setItem(`custos.model_effort.${preferenceKey}`, effort);
     } catch { /* empty */ }
 
+    const uniqueAccounts = new Set(model.routes.map(r => r.accountId));
     setEffortPreferences(previous => ({ ...previous, [preferenceKey]: effort }));
-    handleSelect(route.id, route.variantEffort ? '' : effort || '', route.accountId);
+    handleSelect(
+      route.id,
+      route.variantEffort ? '' : effort || '',
+      uniqueAccounts.size > 1 ? undefined : route.accountId,
+    );
     setIsOpen(false);
     setHoveredBaseId(null);
     setHoveredEffortItem(null);
@@ -323,7 +327,7 @@ export const ModelSelectorView: React.FC<ModelSelectorProps> = ({
           setHoveredEffortItem(null);
         }}
         className={`flex items-center gap-1.5 px-2 py-1 rounded-md text-[11px] font-medium transition select-none ${
-          !hasModel
+          !hasModel || !activeUnifiedItem
             ? 'bg-task-blocked/10 hover:bg-task-blocked/20 text-task-blocked border border-task-blocked/30'
             : isOpen
             ? 'bg-surface-2 text-fg-editor border border-border-default shadow-xs'
@@ -334,8 +338,10 @@ export const ModelSelectorView: React.FC<ModelSelectorProps> = ({
             ? 'Loading local model…'
             : !hasModel
             ? 'No model selected'
-            : activeUnifiedItem && new Set(activeUnifiedItem.routes.map((r) => r.accountId)).size > 1
-            ? `Active model: ${activeModelId} (${new Set(activeUnifiedItem.routes.map((r) => r.accountId)).size} accounts pooled with 429 failover)`
+            : !activeUnifiedItem
+            ? `Model unavailable (${activeModelId}) — click to switch to an active model`
+            : new Set(activeUnifiedItem.routes.map((r) => r.accountId)).size > 1
+            ? `Active model: ${activeModelId} (${new Set(activeUnifiedItem.routes.map((r) => r.accountId)).size} accounts pooled with auto-failover)`
             : `Active model: ${activeModelId}`
         }
       >
@@ -366,7 +372,12 @@ export const ModelSelectorView: React.FC<ModelSelectorProps> = ({
               )}
             </>
           ) : activeModelId ? (
-            formatModelDisplayName(activeModelId)
+            <>
+              <span className="truncate">{formatModelDisplayName(activeModelId)}</span>
+              <span className="px-1 py-0.5 rounded text-[9px] bg-task-blocked/15 text-task-blocked font-sans font-medium shrink-0">
+                Offline
+              </span>
+            </>
           ) : (
             'Select Model'
           )}
@@ -506,13 +517,13 @@ export const ModelSelectorView: React.FC<ModelSelectorProps> = ({
               setIsOpen(false);
               setHoveredBaseId(null);
               setHoveredEffortItem(null);
-              openSettings('runtime');
+              openSetup('local');
             }}
             onManageProviders={() => {
               setIsOpen(false);
               setHoveredBaseId(null);
               setHoveredEffortItem(null);
-              openSettings('providers');
+              openSetup('models');
             }}
           />
         </div>

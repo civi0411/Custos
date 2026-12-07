@@ -71,9 +71,9 @@ export interface SecuritySurfaceProps {
 export const SecuritySurface: React.FC<SecuritySurfaceProps> = ({
   title,
   subtitle,
-  badge = 'CUSTOS TRUST BOUNDARY',
+  badge = 'APPROVAL REQUIRED',
   pending = false,
-  pendingLabel = 'Waiting for kernel confirmation…',
+  pendingLabel = 'Applying your decision…',
   children,
 }) => {
   const timing = useFeedbackTiming(pending, pendingLabel);

@@ -18,6 +18,7 @@ interface TaskListViewProps {
   sessions: Session[];
   workspaces: ExecutionWorkspace[];
   onSelectTask: (taskId: string) => void;
+  onDeleteTask?: (taskId: string) => Promise<void>;
   onCreateTask: () => void;
 }
 
@@ -26,6 +27,7 @@ export const TaskListView: React.FC<TaskListViewProps> = ({
   sessions,
   workspaces,
   onSelectTask,
+  onDeleteTask,
   onCreateTask,
 }) => {
   const workspaceMap = React.useMemo(() => {
@@ -83,11 +85,25 @@ export const TaskListView: React.FC<TaskListViewProps> = ({
           <tbody className="divide-y divide-border-muted/40">
             {tasks.map((task) => {
               const bucket = getTaskBucket(task.status);
+              const isCancelled = String(task.status).toLowerCase().startsWith('cancel');
               const packInfo = getPackInfo(task.contract?.pack_id || task.metadata?.pack_id);
               const criteria = task.contract?.criteria || [];
               const sessionCount = sessionCountByTask.get(task.id) || 0;
               const wsName =
                 task.metadata?.workspace_id && workspaceMap.get(task.metadata.workspace_id);
+              const buildRowMenu = () => [
+                { id: 'open-task', label: 'Open Task', execute: () => onSelectTask(task.id) },
+                {
+                  id: 'copy-task-id', label: 'Copy Task ID', separatorBefore: true,
+                  execute: async () => {
+                    if (!navigator.clipboard?.writeText) throw new Error('Clipboard access is unavailable');
+                    await navigator.clipboard.writeText(task.id);
+                  },
+                },
+                ...(onDeleteTask
+                  ? [{ id: 'delete-task', label: 'Delete Task', danger: true, separatorBefore: true, execute: () => { void onDeleteTask(task.id); } }]
+                  : []),
+              ];
 
               return (
                 <tr
@@ -101,31 +117,13 @@ export const TaskListView: React.FC<TaskListViewProps> = ({
                     } else if (event.key === 'ContextMenu' || (event.shiftKey && event.key === 'F10')) {
                       event.preventDefault();
                       const rect = event.currentTarget.getBoundingClientRect();
-                      contextMenuService.open(rect.left, rect.bottom, [
-                        { id: 'open-task', label: 'Open Task', execute: () => onSelectTask(task.id) },
-                        {
-                          id: 'copy-task-id', label: 'Copy Task ID', separatorBefore: true,
-                          execute: async () => {
-                            if (!navigator.clipboard?.writeText) throw new Error('Clipboard access is unavailable');
-                            await navigator.clipboard.writeText(task.id);
-                          },
-                        },
-                      ], task, event.currentTarget);
+                      contextMenuService.open(rect.left, rect.bottom, buildRowMenu(), task, event.currentTarget);
                     }
                   }}
                   onContextMenu={(event) => {
                     event.preventDefault();
                     event.stopPropagation();
-                    contextMenuService.open(event.clientX, event.clientY, [
-                      { id: 'open-task', label: 'Open Task', execute: () => onSelectTask(task.id) },
-                      {
-                        id: 'copy-task-id', label: 'Copy Task ID', separatorBefore: true,
-                        execute: async () => {
-                          if (!navigator.clipboard?.writeText) throw new Error('Clipboard access is unavailable');
-                          await navigator.clipboard.writeText(task.id);
-                        },
-                      },
-                    ], task, event.currentTarget);
+                    contextMenuService.open(event.clientX, event.clientY, buildRowMenu(), task, event.currentTarget);
                   }}
                   className="group hover:bg-surface-2/60 cursor-pointer transition-colors duration-100"
                 >
@@ -147,9 +145,9 @@ export const TaskListView: React.FC<TaskListViewProps> = ({
                       </span>
                     )}
                     {bucket === 'done' && (
-                      <span className="inline-flex items-center gap-1.5 rounded-full bg-task-active/10 px-2.5 py-1 text-[10px] font-medium text-task-active">
+                      <span className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[10px] font-medium ${isCancelled ? 'bg-surface-3 text-fg-muted' : 'bg-task-active/10 text-task-active'}`}>
                         <CheckCircle2 className="size-3" />
-                        Done
+                        {isCancelled ? 'Cancelled' : 'Done'}
                       </span>
                     )}
                     {bucket === 'draft' && (

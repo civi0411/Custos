@@ -191,7 +191,7 @@ const ArtifactHydrationWidget: React.FC<{
     setLoading(true);
     setError(null);
     try {
-      const res: any = await daemonClient.request('v1.artifacts.get', { artifact_id: artifactId });
+      const res = await daemonClient.shared.getArtifactById(artifactId);
       const raw = res?.content ?? res?.data ?? res;
       const parsed = typeof raw === 'string' ? JSON.parse(raw) : raw;
       if (parsed && parsed.payload?.surface_type) {
@@ -401,6 +401,10 @@ const UiSurfaceBody: React.FC<{ surface: UiSurfaceEnvelope; callbacks: Intellige
           callbacks={callbacks}
         />
       );
+
+    case 'artifact':
+      // Rendered via dedicated version-aware ArtifactChipCard + side-by-side ArtifactPreviewPane
+      return null;
 
     default:
       return null;

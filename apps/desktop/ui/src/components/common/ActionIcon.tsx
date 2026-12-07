@@ -9,6 +9,7 @@ export interface ActionIconProps {
   badge?: string | number;
   badgeColor?: string;
   onClick?: (e: React.MouseEvent) => void;
+  preventFocusSteal?: boolean;
   active?: boolean;
   ariaPressed?: boolean;
   disabled?: boolean;
@@ -30,6 +31,7 @@ export const ActionIcon: React.FC<ActionIconProps> = ({
   badge,
   badgeColor = 'bg-workbench-accent',
   onClick,
+  preventFocusSteal = false,
   active = false,
   ariaPressed,
   disabled = false,
@@ -88,6 +90,9 @@ export const ActionIcon: React.FC<ActionIconProps> = ({
     <Tooltip content={tooltipNode} position={position} align={align}>
       <button
         type="button"
+        onMouseDown={(e) => {
+          if (preventFocusSteal) e.preventDefault();
+        }}
         onClick={onClick}
         disabled={disabled}
         aria-pressed={ariaPressed}

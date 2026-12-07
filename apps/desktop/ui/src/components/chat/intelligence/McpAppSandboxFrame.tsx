@@ -43,8 +43,8 @@ export const McpAppSandboxFrame: React.FC<McpAppSandboxFrameProps> = ({
     let active = true;
     setLoading(true);
     setError(null);
-    daemonClient
-      .request<any>('v1.mcp.resources.read', { server_id: serverId, uri: resourceUri })
+    daemonClient.shared
+      .readMcpResource(serverId, resourceUri)
       .then((res) => {
         if (!active) return;
         const first = Array.isArray(res?.contents) ? res.contents[0] : res;

@@ -1,10 +1,8 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
 import {
   ArrowUp,
   Bot,
   Compass,
-  Crown,
   FileCode,
   Plus,
   Shield,
@@ -14,8 +12,6 @@ import {
 } from 'lucide-react';
 import type { ChatMessage, Session } from '@/types';
 import type { ActiveWorkbench } from '@/types/workbench';
-import { buildBossRoomRoute } from '@/architecture/bossNavigation';
-import { useAppContext } from '@/context/AppContext';
 import { useGovernance } from '@/context/GovernanceContext';
 import { AgentWorkingStatus } from './AgentWorkingStatus';
 import { ComposerPlusMenu } from './ComposerPlusMenu';
@@ -30,11 +26,11 @@ interface SlashItem {
 }
 
 const SLASH_COMMANDS: SlashItem[] = [
-  { cmd: '/plan ', label: '/plan <goal>', description: 'Explain strategy, harness & estimated cost before running' },
+  { cmd: '/plan ', label: '/plan <goal>', description: 'Preview steps & estimated cost before running' },
   { cmd: '/draft ', label: '/draft', description: 'Open Copilot Drafts or draft an external message' },
   { cmd: '/note ', label: '/note', description: 'Open personal Markdown Notes' },
-  { cmd: '/automate', label: '/automate', description: 'Open Automations & scheduled Interval/Cron triggers' },
-  { cmd: '/promote ', label: '/promote', description: 'Promote this conversation to a governed Task' },
+  { cmd: '/automate', label: '/automate', description: 'Open Automations & schedules' },
+  { cmd: '/promote ', label: '/promote', description: 'Turn this chat into a Task' },
   { cmd: '/coding', label: '/coding', description: 'Handoff to Coding Workbench' },
   { cmd: '/research', label: '/research', description: 'Handoff to Research Workbench' },
   { cmd: '/quant', label: '/quant', description: 'Handoff to Quant Workbench' },
@@ -89,21 +85,8 @@ export const UnifiedComposer: React.FC<UnifiedComposerProps> = ({
   autonomyTier,
   onChangeAutonomyTier,
 }) => {
-  const navigate = useNavigate();
-  const { activeWorkspaceId } = useAppContext();
   const { personas } = useGovernance();
   const [menuIndex, setMenuIndex] = useState(0);
-
-  const handleDelegateToBoss = () => {
-    const draft = inputText.trim();
-    navigate(
-      buildBossRoomRoute({
-        personaId: 'boss',
-        workspaceId: session.workspaceId || activeWorkspaceId || undefined,
-        prompt: draft || undefined,
-      }),
-    );
-  };
 
   // Auto-resize textarea height cleanly between 1 and 8 lines
   useEffect(() => {
@@ -194,6 +177,18 @@ export const UnifiedComposer: React.FC<UnifiedComposerProps> = ({
   const nextAutonomy = () =>
     onChangeAutonomyTier(autonomyTier === 'supervised' ? 'balanced' : autonomyTier === 'balanced' ? 'auto' : 'supervised');
 
+  const contextBudget = useMemo(() => {
+    const m = (displayModel || '').toLowerCase();
+    const limit = m.includes('gemini') ? 1_000_000
+      : m.includes('claude') || m.includes('gpt-5') || m.includes('gpt-6') || m.includes('o3') || m.includes('o4') ? 200_000
+      : 128_000;
+    const msgChars = (session.messages || []).reduce((acc, item) => acc + (item.text?.length || 0), 0);
+    const liveChars = (liveMessage?.text?.length || 0) + inputText.length;
+    const usedTokens = Math.max(0, Math.ceil((msgChars + liveChars) / 4));
+    const pct = Math.min(100, (usedTokens / limit) * 100);
+    return { usedTokens, limit, pct };
+  }, [displayModel, session.messages, liveMessage?.text, inputText]);
+
   const box = (
     <div className="relative w-full">
       {/* @ Mention or / Slash Popover */}
@@ -254,19 +249,9 @@ export const UnifiedComposer: React.FC<UnifiedComposerProps> = ({
         </div>
       )}
 
-      <div className={`bg-surface-1/95 border border-border-subtle rounded-2xl transition-all focus-within:border-workbench-accent/50 focus-within:ring-1 focus-within:ring-workbench-accent/20 shadow-xl ${
-        variant === 'welcome' ? 'p-3' : 'px-3 py-1.5 flex items-end gap-2'
+      <div className={`conversation-welcome-composer bg-surface-1/95 border border-border-default/80 rounded-2xl transition-all focus-within:border-workbench-accent/45 focus-within:ring-2 focus-within:ring-workbench-accent/15 shadow-[var(--shadow-soft)] ${
+        variant === 'welcome' ? 'p-3.5' : 'px-3.5 pt-2.5 pb-2'
       }`}>
-        {variant === 'docked' && (
-          <div className="relative mb-0.5">
-            <button type="button" onClick={() => setIsPlusMenuOpen((p) => !p)} title="Attach file or skills"
-              className="size-8 rounded-full hover:bg-surface-2 text-fg-muted hover:text-fg-editor flex items-center justify-center transition cursor-pointer">
-              <Plus className="size-4" />
-            </button>
-            <ComposerPlusMenu isOpen={isPlusMenuOpen} onClose={() => setIsPlusMenuOpen(false)} onAddFilesOrPhotos={onTriggerFileInput} onOpenSkills={onOpenSkills} onAddPlugins={onOpenPlugins} position="top" />
-          </div>
-        )}
-
         <textarea
           ref={textareaRef}
           rows={variant === 'welcome' ? 3 : 1}
@@ -279,47 +264,56 @@ export const UnifiedComposer: React.FC<UnifiedComposerProps> = ({
               ? canSteer
                 ? 'Agent running… Type guidance to steer or press Esc to stop.'
                 : 'Running… Press Esc or Stop to cancel.'
-              : mode === 'copilot'
-              ? 'Ask Custos, delegate with @bot, or type /plan...'
-              : 'Ask Custos or assign next task step...'
+              : 'Ask Custos…'
           }
           className={`w-full bg-transparent border-none outline-none focus:outline-none focus:ring-0 text-fg-editor placeholder-fg-subtle resize-none leading-relaxed ${
-            variant === 'welcome' ? 'text-[14px] min-h-[64px]' : 'flex-1 text-[13.5px] py-1.5 max-h-42 min-h-[28px]'
+            variant === 'welcome' ? 'text-[14px] min-h-[64px]' : 'text-[13.5px] max-h-[168px] min-h-[26px]'
           }`}
         />
 
-        <div className={`flex items-center justify-between gap-1.5 ${variant === 'welcome' ? 'pt-2 mt-1' : 'shrink-0 mb-0.5'}`}>
-          {variant === 'welcome' && (
-            <div className="relative flex items-center gap-1.5">
-              <button type="button" onClick={() => setIsPlusMenuOpen((p) => !p)} title="Attach file or skills"
-                className="size-8 rounded-full hover:bg-surface-2 text-fg-muted hover:text-fg-editor flex items-center justify-center transition cursor-pointer">
-                <Plus className="size-4" />
-              </button>
-              <ComposerPlusMenu isOpen={isPlusMenuOpen} onClose={() => setIsPlusMenuOpen(false)} onAddFilesOrPhotos={onTriggerFileInput} onOpenSkills={onOpenSkills} onAddPlugins={onOpenPlugins} position="top" />
-            </div>
-          )}
+        <div className={`conversation-welcome-toolbar flex items-center justify-between gap-2 ${variant === 'welcome' ? 'pt-2 mt-1' : 'pt-1.5'}`}>
+          <div className="relative flex items-center gap-1.5">
+            <button type="button" onClick={() => setIsPlusMenuOpen((p) => !p)} title="Attach file or skills"
+              className="size-8 rounded-full hover:bg-surface-2 text-fg-muted hover:text-fg-editor flex items-center justify-center transition cursor-pointer">
+              <Plus className="size-4" />
+            </button>
+            <ComposerPlusMenu isOpen={isPlusMenuOpen} onClose={() => setIsPlusMenuOpen(false)} onAddFilesOrPhotos={onTriggerFileInput} onOpenSkills={onOpenSkills} onAddPlugins={onOpenPlugins} position="top" />
+          </div>
 
           <div className="flex items-center gap-1.5">
-            {mode === 'copilot' && (
+            {mode === 'copilot' && inputText.trimStart().startsWith('@') && (
               <button
                 type="button"
                 onClick={nextAutonomy}
-                title={`Autonomy tier: ${autonomyTier} (click to cycle)`}
+                title={`Bot dispatch risk tier: ${autonomyTier} (click to cycle)`}
                 className="inline-flex items-center gap-1 rounded-full border border-border-subtle bg-surface-2/70 px-2 py-0.5 text-[10.5px] font-medium text-fg-muted hover:text-fg-editor cursor-pointer capitalize"
               >
                 <Shield className="size-3 text-workbench-accent" />
                 {autonomyTier}
               </button>
             )}
-            <button
-              type="button"
-              onClick={handleDelegateToBoss}
-              title="Hand off cross-workbench or multi-bot tasks to Boss in Team"
-              className="inline-flex items-center gap-1 rounded-full border border-border-subtle bg-surface-2/70 px-2 py-0.5 text-[10.5px] font-medium text-fg-muted hover:border-workbench-accent/50 hover:text-fg-editor transition cursor-pointer"
-            >
-              <Crown className="size-3 text-emerald-500 dark:text-amber-400" />
-              <span>Boss →</span>
-            </button>
+            {contextBudget.usedTokens > 0 && (
+              <span
+                className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md text-[10px] font-mono text-fg-subtle select-none"
+                title={`Estimated context: ~${contextBudget.usedTokens >= 1000 ? `${(contextBudget.usedTokens / 1000).toFixed(1)}k` : contextBudget.usedTokens} / ${Math.round(contextBudget.limit / 1000)}k tokens (${contextBudget.pct.toFixed(1)}%)`}
+              >
+                <svg width={13} height={13} viewBox="0 0 16 16" className="-rotate-90 shrink-0" aria-hidden="true">
+                  <circle cx="8" cy="8" r="5.5" fill="none" stroke="currentColor" strokeOpacity={0.2} strokeWidth="2" />
+                  <circle
+                    cx="8"
+                    cy="8"
+                    r="5.5"
+                    fill="none"
+                    stroke={contextBudget.pct >= 85 ? 'var(--color-task-failed)' : contextBudget.pct >= 65 ? 'var(--color-task-blocked)' : 'var(--color-task-active)'}
+                    strokeWidth="2"
+                    strokeLinecap="round"
+                    strokeDasharray={34.56}
+                    strokeDashoffset={34.56 * (1 - Math.min(1, Math.max(0.04, contextBudget.pct / 100)))}
+                  />
+                </svg>
+                <span>{contextBudget.pct < 1 ? '<1%' : `${Math.round(contextBudget.pct)}%`}</span>
+              </span>
+            )}
             <ModelSelector currentModel={displayModel} onSelectModel={onSelectModel} />
             <button
               type="button"
@@ -339,7 +333,7 @@ export const UnifiedComposer: React.FC<UnifiedComposerProps> = ({
                     ? 'bg-task-blocked text-on-accent'
                     : 'bg-task-failed text-on-accent'
                   : inputText.trim() || attachedFiles.length > 0
-                  ? 'bg-task-done hover:opacity-90 text-on-accent'
+                  ? 'bg-workbench-accent hover:opacity-90 text-on-accent'
                   : 'bg-surface-2 text-fg-subtle cursor-not-allowed'
               }`}
               title={liveMessage ? (canSteer && inputText.trim() ? 'Steer agent' : 'Stop run (Esc)') : 'Send message'}
@@ -369,7 +363,6 @@ export const UnifiedComposer: React.FC<UnifiedComposerProps> = ({
               mode === 'research' ? 'Research Copilot'
                 : mode === 'quant' ? 'Quant Strategist'
                 : mode === 'copilot' ? 'Personal Copilot'
-                : session.nativeHarnessId ? `Coding Agent (${session.nativeHarnessId})`
                 : 'Coding Assistant'
             }
             currentActivity={liveMessage.activities?.[liveMessage.activities.length - 1]}

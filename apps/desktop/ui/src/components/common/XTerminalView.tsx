@@ -15,13 +15,14 @@ export function getClientPlatform(): ClientPlatform {
 export interface XTerminalViewProps {
   sessionId: string;
   onSessionTerminated?: () => void;
+  onAgentStatusChange?: (status: string | null) => void;
   className?: string;
   autoFocus?: boolean;
   visible?: boolean;
   clearToken?: number;
 }
 
-export const XTerminalView = ({ sessionId, onSessionTerminated, className = '', autoFocus = true, visible = true, clearToken = 0 }: XTerminalViewProps) => {
+export const XTerminalView = ({ sessionId, onSessionTerminated, onAgentStatusChange, className = '', autoFocus = true, visible = true, clearToken = 0 }: XTerminalViewProps) => {
   const containerRef = useRef<HTMLDivElement>(null);
   const termRef = useRef<Terminal | null>(null);
   const fitRef = useRef<FitAddon | null>(null);
@@ -29,6 +30,11 @@ export const XTerminalView = ({ sessionId, onSessionTerminated, className = '', 
   visibleRef.current = visible;
   const exitRef = useRef(onSessionTerminated);
   exitRef.current = onSessionTerminated;
+  const statusRef = useRef(onAgentStatusChange);
+  statusRef.current = onAgentStatusChange;
+  const resumeDrainRef = useRef<(() => void) | null>(null);
+  const pauseDrainRef = useRef<(() => void) | null>(null);
+  const lastStatusRef = useRef<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [retry, setRetry] = useState(0);
   const platform = getClientPlatform();
@@ -50,6 +56,7 @@ export const XTerminalView = ({ sessionId, onSessionTerminated, className = '', 
     if (!containerRef.current || !sessionId) return;
     let disposed = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
+    let inputWakeTimer: ReturnType<typeof setTimeout> | undefined;
     let resizeFrame = 0;
     let cursor = 0;
     let failures = 0;
@@ -92,43 +99,129 @@ export const XTerminalView = ({ sessionId, onSessionTerminated, className = '', 
     };
     scheduleFit();
     if (autoFocus && visibleRef.current) term.focus();
-    const input = term.onData(data => {
-      if (!visibleRef.current) return;
-      void daemonClient.writeTerminal(sessionId, data).catch(reason => {
-        if (!disposed) setError('Terminal input was not confirmed: ' + String(reason));
-      });
-    });
-    const poll = async () => {
-      if (disposed) return;
+    let inFlight = false;
+    let pendingWake = false;
+    let ended = false;
+    const drain = async () => {
+      if (disposed || ended || inFlight || !visibleRef.current || document.hidden) return;
+      inFlight = true;
+      pendingWake = false;
       let eof = false;
+      let hasChunkData = false;
       try {
         const chunk = await daemonClient.readTerminal(sessionId, cursor, 65536);
         if (disposed) return;
         const next = chunk.next_seq ?? chunk.nextSeq ?? cursor;
         const start = chunk.start_seq ?? chunk.startSeq ?? cursor;
         if (start > cursor) term.writeln('\r\n[Earlier output is no longer retained]\r\n');
-        if (chunk.data) await new Promise<void>(resolve => term.write(chunk.data, resolve));
+        hasChunkData = Boolean(chunk.data && chunk.data.length > 0);
+        if (hasChunkData) await new Promise<void>(resolve => term.write(chunk.data, resolve));
         if (disposed) return;
         cursor = next;
         failures = 0;
         setError(null);
+        const reportedStatus = chunk.agent_status ?? chunk.agentStatus ?? null;
+        if (reportedStatus !== lastStatusRef.current) {
+          lastStatusRef.current = reportedStatus;
+          statusRef.current?.(reportedStatus);
+        }
         eof = chunk.is_eof ?? chunk.isEof ?? false;
-        if (eof) exitRef.current?.();
+        if (eof) {
+          ended = true;
+          lastStatusRef.current = null;
+          statusRef.current?.(null);
+          exitRef.current?.();
+        }
       } catch (reason) {
         if (disposed) return;
         failures++;
         setError('Terminal connection interrupted. Reconnecting… ' + String(reason));
+      } finally {
+        inFlight = false;
       }
-      if (!disposed && !eof) timer = setTimeout(() => void poll(), failures ? Math.min(5000, 500 * 2 ** Math.min(failures, 4)) : visibleRef.current ? 80 : 500);
+      if (!disposed && !ended && !eof && visibleRef.current && !document.hidden) {
+        clearTimeout(timer);
+        const nextDelay = failures > 0
+          ? Math.min(5000, 500 * 2 ** Math.min(failures, 4))
+          : hasChunkData || pendingWake
+          ? 16
+          : 5_000;
+        pendingWake = false;
+        timer = setTimeout(() => void drain(), nextDelay);
+      }
     };
-    void poll();
+    const wakeDrain = () => {
+      if (disposed || ended || !visibleRef.current || document.hidden) return;
+      if (inFlight) {
+        pendingWake = true;
+        return;
+      }
+      clearTimeout(timer);
+      timer = undefined;
+      void drain();
+    };
+    const scheduleInputWake = () => {
+      if (disposed || ended || !visibleRef.current || document.hidden) return;
+      clearTimeout(inputWakeTimer);
+      inputWakeTimer = setTimeout(() => {
+        inputWakeTimer = undefined;
+        wakeDrain();
+      }, 25);
+    };
+    const input = term.onData(data => {
+      if (!visibleRef.current) return;
+      void daemonClient.writeTerminal(sessionId, data)
+        .then(() => scheduleInputWake())
+        .catch(reason => {
+          if (!disposed) setError('Terminal input was not confirmed: ' + String(reason));
+        });
+      scheduleInputWake();
+    });
+    const unsubscribeEvents = daemonClient.subscribeGlobalEvents(ev => {
+      if (
+        (ev.type === 'terminal_output_ready' && (!ev.session_id || ev.session_id === sessionId)) ||
+        ev.type === 'lagged'
+      ) {
+        wakeDrain();
+      }
+    });
+    const pauseDrain = () => {
+      pendingWake = false;
+      clearTimeout(timer);
+      timer = undefined;
+      clearTimeout(inputWakeTimer);
+      inputWakeTimer = undefined;
+    };
+    const resumeDrain = () => {
+      clearTimeout(timer);
+      timer = undefined;
+      if (!disposed && !ended && visibleRef.current && !document.hidden) {
+        wakeDrain();
+      }
+    };
+    pauseDrainRef.current = pauseDrain;
+    resumeDrainRef.current = resumeDrain;
+    const onVisibilityChange = () => {
+      if (document.hidden) {
+        pauseDrain();
+      } else if (visibleRef.current) {
+        scheduleFit();
+        resumeDrain();
+      }
+    };
+    document.addEventListener('visibilitychange', onVisibilityChange);
+    resumeDrain();
     const resizeObserver = new ResizeObserver(scheduleFit);
     resizeObserver.observe(containerRef.current);
     window.addEventListener('resize', scheduleFit);
     return () => {
       disposed = true;
-      clearTimeout(timer);
+      pauseDrain();
+      unsubscribeEvents();
+      pauseDrainRef.current = null;
+      resumeDrainRef.current = null;
       cancelAnimationFrame(resizeFrame);
+      document.removeEventListener('visibilitychange', onVisibilityChange);
       window.removeEventListener('resize', scheduleFit);
       resizeObserver.disconnect();
       themeObserver.disconnect();
@@ -138,7 +231,14 @@ export const XTerminalView = ({ sessionId, onSessionTerminated, className = '', 
     };
   }, [sessionId, fontFamily, platform, fit, retry, autoFocus]);
 
-  useEffect(() => { if (visible) fit(); }, [visible, fit]);
+  useEffect(() => {
+    if (visible) {
+      fit();
+      resumeDrainRef.current?.();
+    } else {
+      pauseDrainRef.current?.();
+    }
+  }, [visible, fit]);
   useEffect(() => { if (clearToken) termRef.current?.clear(); }, [clearToken]);
 
   return <div className={'flex h-full min-h-0 flex-col bg-canvas ' + className}>

@@ -1,16 +1,21 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Task, TaskStatus, ExecutionWorkspace } from '@/types/domain';
 import { Session } from '@/types';
 import { getPackInfo, getTaskBucket } from './types';
+import { useAppContext } from '@/context/AppContext';
 import {
   ArrowLeft,
+  Check,
   CircleDot,
   CheckCircle2,
   MessageSquare,
   FolderGit2,
   ListChecks,
+  Pencil,
   Plus,
   ExternalLink,
+  Trash2,
+  X,
 } from 'lucide-react';
 
 interface TaskDetailViewProps {
@@ -24,6 +29,7 @@ interface TaskDetailViewProps {
   onCompleteTask: (taskId: string, summary?: string) => Promise<void>;
   onCancelTask: (taskId: string, reason?: string) => Promise<void>;
   onAttachWorkspace?: (taskId: string, workspaceId: string) => Promise<void>;
+  onDeleteTask?: (taskId: string) => Promise<void>;
 }
 
 export const TaskDetailView: React.FC<TaskDetailViewProps> = ({
@@ -37,16 +43,46 @@ export const TaskDetailView: React.FC<TaskDetailViewProps> = ({
   onCompleteTask,
   onCancelTask,
   onAttachWorkspace,
+  onDeleteTask,
 }) => {
   const bucket = getTaskBucket(task.status);
   const packInfo = getPackInfo(task.contract?.pack_id || task.metadata?.pack_id);
   const criteria = task.contract?.criteria || [];
   const taskSessions = sessions.filter((s) => (s.task_id || s.taskId) === task.id);
 
+  const { updateTask } = useAppContext();
   const [isUpdatingStatus, setIsUpdatingStatus] = useState(false);
+  const [isEditingTitle, setIsEditingTitle] = useState(false);
+  const [titleDraft, setTitleDraft] = useState(task.title || '');
   const [selectedWorkspaceId, setSelectedWorkspaceId] = useState<string>(
     task.metadata?.workspace_id || ''
   );
+
+  useEffect(() => {
+    setSelectedWorkspaceId(task.metadata?.workspace_id || '');
+    setTitleDraft(task.title || '');
+    setIsEditingTitle(false);
+  }, [task.id, task.title, task.metadata?.workspace_id]);
+
+  const commitTitleRename = async () => {
+    const trimmed = titleDraft.trim();
+    setIsEditingTitle(false);
+    if (!trimmed || trimmed === task.title) return;
+    try {
+      await updateTask(task.id, { title: trimmed });
+    } catch {}
+  };
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !document.querySelector('[aria-modal="true"]')) {
+        e.preventDefault();
+        onBack();
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [onBack]);
 
   const boundWorkspace = workspaces.find(
     (w) => w.id === (task.metadata?.workspace_id || selectedWorkspaceId)
@@ -88,8 +124,6 @@ export const TaskDetailView: React.FC<TaskDetailViewProps> = ({
             <span>Tasks</span>
           </button>
 
-          <span className="font-mono text-xs text-fg-muted/70">#{task.id}</span>
-
           <span
             className={`inline-flex items-center rounded-md border px-2 py-0.5 text-[10px] font-medium uppercase tracking-wide ${packInfo.badgeClass}`}
           >
@@ -110,13 +144,13 @@ export const TaskDetailView: React.FC<TaskDetailViewProps> = ({
               })()}
               disabled={isUpdatingStatus}
               onChange={(e) => handleStatusChange(e.target.value)}
-              className="bg-transparent font-medium text-fg-editor focus:outline-none cursor-pointer"
+              className="rounded bg-surface-1 font-medium text-fg-editor focus:outline-none focus-visible:ring-2 focus-visible:ring-workbench-accent/35 cursor-pointer"
             >
               <option value="draft">Draft</option>
               <option value="queued">Queued</option>
-              <option value="running">In Progress (Active)</option>
-              <option value="blocked">Needs Review (Blocked)</option>
-              <option value="succeeded">Done (Succeeded)</option>
+              <option value="running">In Progress</option>
+              <option value="blocked">Needs Review</option>
+              <option value="succeeded">Done</option>
               <option value="failed">Failed</option>
               <option value="cancelled">Cancelled</option>
             </select>
@@ -139,17 +173,78 @@ export const TaskDetailView: React.FC<TaskDetailViewProps> = ({
         <div className="lg:col-span-2 space-y-6">
           {/* Title & Description Box */}
           <div className="rounded-xl border border-border-default bg-surface-1 p-5 shadow-xs">
-            <h1 className="text-xl font-semibold tracking-tight text-fg-editor">
-              {task.title}
-            </h1>
+            {isEditingTitle ? (
+              <div className="flex items-center gap-2">
+                <input
+                  type="text"
+                  value={titleDraft}
+                  onChange={(e) => setTitleDraft(e.target.value)}
+                  autoFocus
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault();
+                      void commitTitleRename();
+                    } else if (e.key === 'Escape') {
+                      e.preventDefault();
+                      setTitleDraft(task.title || '');
+                      setIsEditingTitle(false);
+                    }
+                  }}
+                  onBlur={() => void commitTitleRename()}
+                  className="flex-1 rounded-lg border border-border-default bg-canvas px-2.5 py-1 text-lg font-semibold text-fg-editor outline-none"
+                />
+                <button
+                  type="button"
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={() => void commitTitleRename()}
+                  className="p-1.5 rounded-lg text-task-active hover:bg-surface-2 cursor-pointer"
+                  aria-label="Save task title"
+                >
+                  <Check className="size-4" />
+                </button>
+                <button
+                  type="button"
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={() => {
+                    setTitleDraft(task.title || '');
+                    setIsEditingTitle(false);
+                  }}
+                  className="p-1.5 rounded-lg text-fg-muted hover:bg-surface-2 cursor-pointer"
+                  aria-label="Cancel rename"
+                >
+                  <X className="size-4" />
+                </button>
+              </div>
+            ) : (
+              <div className="group/title flex items-center gap-2">
+                <h1
+                  onClick={() => setIsEditingTitle(true)}
+                  title="Click to rename task"
+                  className="text-xl font-semibold tracking-tight text-fg-editor cursor-pointer hover:underline"
+                >
+                  {task.title}
+                </h1>
+                <button
+                  type="button"
+                  onClick={() => setIsEditingTitle(true)}
+                  className="p-1 rounded text-fg-subtle opacity-0 group-hover/title:opacity-100 hover:text-fg-editor hover:bg-surface-2 transition cursor-pointer"
+                  aria-label="Rename task"
+                >
+                  <Pencil className="size-3.5" />
+                </button>
+              </div>
+            )}
 
-            {task.contract?.description ? (
+            {task.contract?.description &&
+            !/^(?:engineering|assistant|coding|copilot|research|quant)\s+conversation\s+task$/i.test(
+              task.contract.description.trim(),
+            ) ? (
               <div className="mt-4 text-xs leading-relaxed text-fg-muted whitespace-pre-wrap">
                 {task.contract.description}
               </div>
             ) : (
               <p className="mt-3 text-xs italic text-fg-muted/60">
-                No specification details provided for this task contract.
+                No description.
               </p>
             )}
           </div>
@@ -163,9 +258,11 @@ export const TaskDetailView: React.FC<TaskDetailViewProps> = ({
                   Acceptance Criteria
                 </h2>
               </div>
-              <span className="font-mono text-[11px] text-fg-muted tabular-nums">
-                {criteria.length} {criteria.length === 1 ? 'criterion' : 'criteria'}
-              </span>
+              {criteria.length > 0 && (
+                <span className="font-mono text-[11px] text-fg-muted tabular-nums">
+                  {criteria.length} {criteria.length === 1 ? 'criterion' : 'criteria'}
+                </span>
+              )}
             </div>
 
             {criteria.length === 0 ? (
@@ -253,21 +350,28 @@ export const TaskDetailView: React.FC<TaskDetailViewProps> = ({
                       <MessageSquare className="size-3.5 text-workbench-accent shrink-0" />
                       <div className="truncate">
                         <div className="text-xs font-medium text-fg-editor group-hover:text-workbench-accent truncate">
-                          {session.title || 'Untitled Session'}
+                          {session.title || 'Untitled conversation'}
                         </div>
-                        <div className="text-[10px] text-fg-muted font-mono">
-                          {session.id}
-                        </div>
+                        {session.preview && !/^status:\s*/i.test(session.preview.trim()) && (
+                          <div className="text-[10.5px] text-fg-muted truncate">
+                            {session.preview}
+                          </div>
+                        )}
                       </div>
                     </div>
 
                     <div className="flex items-center gap-2 shrink-0">
-                      <span className="text-[10px] text-fg-muted">
-                        {new Date(session.created_at || session.time || Date.now()).toLocaleDateString(undefined, {
-                          month: 'short',
-                          day: 'numeric',
-                        })}
-                      </span>
+                      {(() => {
+                        const raw = session.created_at || session.time;
+                        if (!raw) return null;
+                        const d = new Date(raw);
+                        if (Number.isNaN(d.getTime())) return null;
+                        return (
+                          <span className="text-[10px] text-fg-muted">
+                            {d.toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}
+                          </span>
+                        );
+                      })()}
                       <span className="inline-flex items-center gap-1 rounded bg-surface-3 px-2 py-0.5 text-[11px] text-fg-editor group-hover:bg-workbench-accent group-hover:text-on-accent transition-colors">
                         <span>Open</span>
                         <ExternalLink className="size-2.5" />
@@ -282,15 +386,15 @@ export const TaskDetailView: React.FC<TaskDetailViewProps> = ({
 
         {/* Right Column: Execution Workspace, Metadata, Budget (Span 1) */}
         <div className="space-y-6">
-          {/* Execution Workspace Card */}
+          {/* Workspace Card */}
           <div className="rounded-xl border border-border-default bg-surface-1 p-4 shadow-xs space-y-3">
             <div className="flex items-center gap-2 text-xs font-semibold text-fg-editor">
               <FolderGit2 className="size-4 text-workbench-accent" />
-              <span>Execution Workspace</span>
+              <span>Workspace</span>
             </div>
 
             <div className="space-y-1.5">
-              <label className="text-[10px] uppercase tracking-wider text-fg-muted">Bound Worktree / Repo</label>
+              <label className="text-[10px] uppercase tracking-wider text-fg-muted">Repository</label>
               <select
                 value={selectedWorkspaceId}
                 disabled={!onAttachWorkspace}
@@ -328,26 +432,28 @@ export const TaskDetailView: React.FC<TaskDetailViewProps> = ({
             )}
           </div>
 
-          {/* Budget & Economics */}
-          <div className="rounded-xl border border-border-default bg-surface-1 p-4 shadow-xs space-y-3">
-            <h3 className="text-xs font-semibold text-fg-editor">Budget & Governance</h3>
-            <div className="space-y-2 text-xs">
-              <div className="flex items-center justify-between text-fg-muted">
-                <span>Token Headroom:</span>
-                <span className="font-mono text-fg-editor">
-                  {task.contract?.budget_tokens
-                    ? `${(task.contract.budget_tokens / 1000).toFixed(0)}k tokens`
-                    : 'Uncapped'}
-                </span>
-              </div>
-              <div className="flex items-center justify-between text-fg-muted">
-                <span>Max Cost:</span>
-                <span className="font-mono text-fg-editor">
-                  {task.contract?.max_cost_usd ? `$${task.contract.max_cost_usd}` : 'Default policy'}
-                </span>
+          {/* Budget (only when explicitly configured) */}
+          {(task.contract?.budget_tokens || task.contract?.max_cost_usd) && (
+            <div className="rounded-xl border border-border-default bg-surface-1 p-4 shadow-xs space-y-3">
+              <h3 className="text-xs font-semibold text-fg-editor">Limits</h3>
+              <div className="space-y-2 text-xs">
+                {task.contract?.budget_tokens && (
+                  <div className="flex items-center justify-between text-fg-muted">
+                    <span>Token Limit:</span>
+                    <span className="font-mono text-fg-editor">
+                      {(task.contract.budget_tokens / 1000).toFixed(0)}k tokens
+                    </span>
+                  </div>
+                )}
+                {task.contract?.max_cost_usd && (
+                  <div className="flex items-center justify-between text-fg-muted">
+                    <span>Max Cost:</span>
+                    <span className="font-mono text-fg-editor">${task.contract.max_cost_usd}</span>
+                  </div>
+                )}
               </div>
             </div>
-          </div>
+          )}
 
           {/* Task Info & Timestamps */}
           <div className="rounded-xl border border-border-default bg-surface-1 p-4 shadow-xs space-y-2 text-[11px] text-fg-muted">
@@ -365,18 +471,28 @@ export const TaskDetailView: React.FC<TaskDetailViewProps> = ({
             </div>
           </div>
 
-          {/* Danger zone: Cancel Task */}
-          {!['cancelled', 'succeeded', 'failed', 'completed'].includes(task.status.toLowerCase()) && (
-            <div className="pt-2">
+          {/* Danger zone: Cancel or Delete Task */}
+          <div className="pt-2 space-y-2">
+            {!['cancelled', 'canceled', 'succeeded', 'failed', 'completed', 'done'].includes(task.status.toLowerCase()) && (
               <button
                 type="button"
-                onClick={() => onCancelTask(task.id, 'User cancelled task')}
-                className="w-full rounded-lg border border-task-failed/20 bg-task-failed/5 px-3 py-2 text-xs font-medium text-task-failed hover:bg-task-failed/10 hover:border-task-failed/30 transition-colors"
+                onClick={() => void onCancelTask(task.id, 'User cancelled task')}
+                className="w-full rounded-lg border border-border-default bg-surface-1 px-3 py-2 text-xs font-medium text-fg-muted hover:bg-surface-2 hover:text-fg-editor transition-colors cursor-pointer"
               >
-                Cancel This Task
+                Cancel Task
               </button>
-            </div>
-          )}
+            )}
+            {onDeleteTask && (
+              <button
+                type="button"
+                onClick={() => void onDeleteTask(task.id)}
+                className="w-full inline-flex items-center justify-center gap-1.5 rounded-lg border border-task-failed/20 bg-task-failed/5 px-3 py-2 text-xs font-medium text-task-failed hover:bg-task-failed/10 hover:border-task-failed/30 transition-colors cursor-pointer"
+              >
+                <Trash2 className="size-3.5" />
+                <span>Delete Task</span>
+              </button>
+            )}
+          </div>
         </div>
       </div>
     </div>

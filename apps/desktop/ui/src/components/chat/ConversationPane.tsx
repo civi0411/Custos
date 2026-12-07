@@ -1,7 +1,7 @@
 import React, { useRef, useState, useEffect, useMemo, useCallback, useSyncExternalStore } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { buildBossRoomRoute } from '@/architecture/bossNavigation';
-import { AlertCircle, ArrowDown, Bot, Settings2 } from 'lucide-react';
+import { AlertCircle, Bot, Settings2 } from 'lucide-react';
 import { WorkbenchOwlIcon } from '@/components/workbenches/WorkbenchMascotIcon';
 import type { Session, ChatMessage } from '@/types';
 import type { ActiveWorkbench } from '@/types/workbench';
@@ -10,6 +10,7 @@ import type { OrcaTabId } from '@/components/workbenches/OrcaTabbedContainer';
 import { CopilotLiveDesk } from './CopilotLiveDesk';
 import { ConversationDockedComposer } from './ConversationDockedComposer';
 import { ConversationMessageRow } from './ConversationMessageRow';
+import { ArtifactPreviewPane, useStudioArtifactPane } from './artifacts';
 import { PlanPreviewCard, type PlanPreviewData } from './PlanPreviewCard';
 import { UnifiedComposer, type AutonomyTier } from './UnifiedComposer';
 import { TaskAnchorBanner } from '@/components/shell/TaskAnchorBanner';
@@ -92,12 +93,15 @@ export function ConversationPane({
   const scrollRef = useRef<HTMLDivElement>(null);
 
   const {
+    activeWorkspaceId,
     selectedModel,
+    selectedModelAccountId,
+    selectedReasoningEffort,
     handleSelectModel,
     handleStopRun,
     openSkills,
     openPlugins,
-    openSettings,
+    openSetup,
     setActiveWorkbench,
     setIsInspectorOpen,
   } = useAppContext();
@@ -179,12 +183,18 @@ export function ConversationPane({
   };
 
   const dispatchAskPersona = async (personaId: string, prompt: string, targetWorkbench?: string) => {
+    const targetP = personas.find((p) => p.id === personaId);
+    const usePinned = Boolean(targetP?.preferred_model);
+    const routedModel = !usePinned && selectedModel && !selectedModel.startsWith('native:') ? selectedModel : undefined;
     const res = await daemonClient.personas.askPersona({
       persona_id: personaId,
       prompt,
       workbench: targetWorkbench || (mode === 'copilot' ? 'assistant' : mode === 'engineering' ? 'coding' : mode),
-      workspace_id: boundWorkspace?.id,
+      workspace_id: boundWorkspace?.id || activeWorkspaceId || undefined,
       requested_risk: autonomyTier === 'auto' ? 'medium' : 'low',
+      model: routedModel,
+      provider_account_id: routedModel && selectedModelAccountId && !selectedModelAccountId.startsWith('ai-local') ? selectedModelAccountId : undefined,
+      reasoning_effort: routedModel && selectedReasoningEffort ? selectedReasoningEffort : undefined,
     });
     setBotDispatchNotice({
       personaId,
@@ -192,7 +202,7 @@ export function ConversationPane({
       taskId: res?.task_id || '',
       summary: res?.status === 'awaiting_biometric_approval'
         ? 'Awaiting explicit approval in Action Inbox before execution.'
-        : `Dispatched to @${personaId} (${res?.topology || 'single_run'}).`,
+        : `Dispatched to @${personaId}.`,
     });
     void refreshGovernance();
     if (res?.status === 'awaiting_biometric_approval') setIsInspectorOpen(true);
@@ -331,22 +341,13 @@ export function ConversationPane({
     finally { submitting.current = false; setIsSubmitting(false); }
   };
 
-  const onStopClick = (runId: string) => {
-    if (handleStopRun) {
-      handleStopRun(runId);
-    }
-  };
+  const onStopClick = (runId: string) => { handleStopRun?.(runId); };
+  const artifactPane = useStudioArtifactPane(session.id || mode, session.messages ?? [], liveMessage?.runId, liveSnapshot);
 
   return (
-    <div className={`flex flex-col h-full overflow-hidden bg-canvas relative select-text min-w-0 ${isCompact ? 'text-[12.5px]' : ''}`}>
-      {/* Hidden file input */}
-      <input
-        type="file"
-        ref={fileInputRef}
-        onChange={handleFileChange}
-        className="hidden"
-        multiple
-      />
+    <div className={`flex flex-row h-full overflow-hidden bg-canvas relative select-text min-w-0 ${isCompact ? 'text-[12.5px]' : ''}`}>
+      <div className="flex flex-1 flex-col h-full min-w-0 overflow-hidden relative">
+      <input type="file" ref={fileInputRef} onChange={handleFileChange} className="hidden" multiple />
 
       {/* Task Anchor Banner docked cleanly above scroll container */}
       {boundTask && (
@@ -370,32 +371,24 @@ export function ConversationPane({
       <div
         ref={scrollRef}
         onScroll={handleScroll}
-        className="conversation-scroll flex-1 overflow-y-auto px-4 py-4 min-h-0 relative select-text"
+        className="conversation-scroll flex-1 overflow-y-auto px-5 pt-6 pb-8 min-h-0 relative select-text"
       >
         {/* Empty State / Welcome Starters */}
-        {!hasMessages ? (
+        {!hasMessages ? (() => {
+          const hero = mode === 'research'
+            ? { title: 'Explore a study', copy: 'Review papers, check claims, or run a notebook experiment.' }
+            : mode === 'quant'
+            ? { title: 'Test a strategy', copy: 'Explore alpha ideas, inspect tearsheets, and check risk.' }
+            : mode === 'copilot'
+            ? { title: 'What can we work on?', copy: 'Ask a question, draft a note, or plan your next task.' }
+            : { title: 'Ready to build', copy: 'Ask about this codebase, plan a change, or start a coding task.' };
+          return (
           <div className="conversation-welcome flex flex-col items-center justify-center min-h-full py-6 max-w-2xl mx-auto px-4 select-none">
             <div className="mb-3 flex items-center justify-center">
               <WorkbenchOwlIcon workbench={mode} className="size-16 drop-shadow-sm" />
             </div>
-            <h2 className="text-xl font-semibold text-fg-editor tracking-tight mb-2">
-              {mode === 'research'
-                ? 'Research Workbench'
-                : mode === 'quant'
-                ? 'Quant Workbench'
-                : mode === 'copilot'
-                ? 'Personal Copilot'
-                : 'Coding Workbench'}
-            </h2>
-            <p className="text-xs text-fg-muted text-center max-w-md mb-6 leading-relaxed">
-              {mode === 'research'
-                ? 'Explore literature, extract scientific claims, and run empirical tests in notebooks.'
-                : mode === 'quant'
-                ? 'Synthesize alpha factors, run lookahead-clean backtests, and audit execution risk.'
-                : mode === 'copilot'
-                ? 'Core assistant for dialogue, task coordination, and installing specialized workbenches on demand.'
-                : 'Engineering discussion, assign agent tasks, and modify code in isolated worktrees.'}
-            </p>
+            <h2 className="text-[22px] font-semibold text-fg-editor tracking-tight mb-1.5">{hero.title}</h2>
+            <p className="text-[12.5px] text-fg-muted text-center max-w-md mb-6 leading-relaxed">{hero.copy}</p>
 
             {llmConfigured === false && (
               <div className="w-full mb-4 flex items-center justify-between gap-3 rounded-xl border border-task-blocked/25 bg-task-blocked/8 px-3.5 py-2.5 text-xs text-task-blocked">
@@ -405,7 +398,7 @@ export function ConversationPane({
                 </div>
                 <button
                   type="button"
-                  onClick={() => openSettings('providers')}
+                  onClick={() => openSetup('models')}
                   className="shrink-0 inline-flex items-center gap-1.5 rounded-md bg-task-blocked/20 hover:bg-task-blocked/30 border border-task-blocked/30 px-2.5 py-1 text-[11px] font-medium text-task-blocked transition cursor-pointer"
                 >
                   <Settings2 className="size-3" />
@@ -459,17 +452,8 @@ export function ConversationPane({
 
             {botDispatchNotice && (
               <div className="w-full mt-3 flex items-center justify-between gap-2 rounded-xl border border-workbench-accent/30 bg-surface-1 px-3 py-2 text-xs">
-                <div className="flex items-center gap-2 min-w-0">
-                  <Bot className="size-3.5 text-workbench-accent shrink-0" />
-                  <span className="truncate text-fg-editor">{botDispatchNotice.summary}</span>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => navigate(buildBossRoomRoute({ personaId: botDispatchNotice.personaId }))}
-                  className="shrink-0 text-[11px] font-medium text-workbench-accent hover:underline cursor-pointer"
-                >
-                  Open Bot →
-                </button>
+                <span className="truncate text-fg-editor"><Bot className="inline size-3.5 mr-1.5 text-workbench-accent" />{botDispatchNotice.summary}</span>
+                <button type="button" onClick={() => navigate(buildBossRoomRoute({ personaId: botDispatchNotice.personaId, workspaceId: boundWorkspace?.id || activeWorkspaceId || undefined }))} className="shrink-0 text-[11px] font-medium text-workbench-accent hover:underline cursor-pointer">Open Bot →</button>
               </div>
             )}
 
@@ -483,7 +467,8 @@ export function ConversationPane({
               />
             )}
           </div>
-        ) : (
+          );
+        })() : (
           <div className="space-y-7 max-w-[740px] mx-auto w-full pb-4">
             {session.messages.map((msg, i) => {
               const isLive = Boolean(liveMessage?.runId && msg.runId === liveMessage.runId);
@@ -502,7 +487,10 @@ export function ConversationPane({
                   text={text}
                   runStatus={runStatus}
                   activities={activities}
-                  uiSurfaces={isLive ? liveSnapshot?.ui_surfaces : undefined}
+                  uiSurfaces={isLive ? liveSnapshot?.ui_surfaces : (msg as any).uiSurfaces}
+                  artifacts={artifactPane.byTurn[String(msg.id || i)]}
+                  activeArtifactKey={artifactPane.activeArtifact?.key ?? null}
+                  onOpenArtifact={artifactPane.openArtifact}
                   liveError={liveError}
                   activeLiveRunId={liveMessage?.runId}
                   onOpenTab={onOpenTab}
@@ -528,26 +516,12 @@ export function ConversationPane({
             {botDispatchNotice && (
               <div className="flex items-center justify-between gap-2 rounded-xl border border-workbench-accent/30 bg-surface-1 px-3 py-2 text-xs">
                 <span className="truncate text-fg-editor"><Bot className="inline size-3.5 mr-1.5 text-workbench-accent" />{botDispatchNotice.summary}</span>
-                <button type="button" onClick={() => navigate(buildBossRoomRoute({ personaId: botDispatchNotice.personaId }))} className="shrink-0 text-[11px] font-medium text-workbench-accent hover:underline cursor-pointer">Open Bot →</button>
+                <button type="button" onClick={() => navigate(buildBossRoomRoute({ personaId: botDispatchNotice.personaId, workspaceId: boundWorkspace?.id || activeWorkspaceId || undefined }))} className="shrink-0 text-[11px] font-medium text-workbench-accent hover:underline cursor-pointer">Open Bot →</button>
               </div>
             )}
           </div>
         )}
       </div>
-
-      {/* Jump to latest button when scrolled up */}
-      {hasMessages && scrollEdges.bottom && (
-        <button
-          type="button"
-          onClick={() => {
-            isPinnedToBottomRef.current = true;
-            if (scrollRef.current) scrollRef.current.scrollTop = scrollRef.current.scrollHeight;
-          }}
-          className="absolute bottom-24 right-6 z-20 inline-flex items-center gap-1 rounded-full border border-border-default bg-surface-1/95 px-2.5 py-1 text-[11px] font-medium text-fg-editor shadow-lg hover:bg-surface-2 cursor-pointer"
-        >
-          <ArrowDown className="size-3" /> Latest
-        </button>
-      )}
 
       {/* Scroll blur cue (top only — bottom has docked composer) */}
       {hasMessages && (
@@ -557,6 +531,11 @@ export function ConversationPane({
       {/* DOCKED BOTTOM COMPOSER - When hasMessages */}
       {hasMessages && (
         <ConversationDockedComposer
+          showJumpToLatest={scrollEdges.bottom}
+          onJumpToLatest={() => {
+            isPinnedToBottomRef.current = true;
+            if (scrollRef.current) scrollRef.current.scrollTop = scrollRef.current.scrollHeight;
+          }}
           mode={mode}
           session={session as Session}
           liveMessage={
@@ -586,6 +565,17 @@ export function ConversationPane({
           onStopClick={onStopClick}
           autonomyTier={autonomyTier}
           onChangeAutonomyTier={setAutonomyTier}
+        />
+      )}
+      </div>
+      {artifactPane.activeArtifact && (
+        <ArtifactPreviewPane
+          artifact={artifactPane.activeArtifact}
+          versions={artifactPane.activeVersions}
+          workspaceId={boundWorkspace?.id || activeWorkspaceId || undefined}
+          onSelectVersion={artifactPane.openArtifact}
+          onClose={artifactPane.closeArtifact}
+          onAskToFix={(errMsg, art) => { void handleSend(`Fix the runtime error in artifact "${art.title}" (${art.artifactId}): ${errMsg}`); }}
         />
       )}
     </div>
