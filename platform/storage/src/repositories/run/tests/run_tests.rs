@@ -182,11 +182,19 @@ fn test_reconcile_runs_on_startup() {
             [],
         ).unwrap();
         c.execute(
+            "INSERT INTO runs (id, task_id, status, attempt, current_span_num, started_at, metadata_json) VALUES ('run_remote', 'task_rec_test', 'active', 1, 1, 'now', '{\"backend\":\"remote\"}')",
+            [],
+        ).unwrap();
+        c.execute(
+            "INSERT INTO worker_runs (id, run_id, task_id, worker_id, attempt_id, max_attempts, status, started_at) VALUES ('wrun_remote', 'run_remote', 'task_rec_test', 'worker_beta', 1, 3, 'active', 'now')",
+            [],
+        ).unwrap();
+        c.execute(
             "INSERT INTO dispatch_claims (id, task_id, node_id, assignee, depth, status, claimed_at) VALUES ('claim_stale', 'task_rec_test', '', 'worker_alpha', 1, 'dispatched', 'now')",
             [],
         ).unwrap();
         c.execute(
-            "INSERT INTO dispatch_claims (id, task_id, node_id, assignee, depth, status, claimed_at) VALUES ('claim_remote', 'task_rec_test', 'node_ext_1', 'worker_beta', 1, 'dispatched', 'now')",
+            "INSERT INTO dispatch_claims (id, task_id, node_id, assignee, depth, status, claimed_at, worker_run_id) VALUES ('claim_remote', 'task_rec_test', 'node_ext_1', 'worker_beta', 1, 'dispatched', 'now', 'wrun_remote')",
             [],
         ).unwrap();
     }
@@ -195,7 +203,7 @@ fn test_reconcile_runs_on_startup() {
     let reconciled_count = repo
         .reconcile_runs_on_startup()
         .expect("Reconcile should succeed");
-    assert_eq!(reconciled_count, 2);
+    assert_eq!(reconciled_count, 4);
 
     let wrun = repo.get_worker_run("wrun_stale").unwrap().unwrap();
     assert_eq!(wrun.status, RunStatus::Failed);

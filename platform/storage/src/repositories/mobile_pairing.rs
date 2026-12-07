@@ -23,6 +23,17 @@ pub struct HostPairingState {
     pub authority_epoch: u64,
 }
 
+#[derive(Debug, Clone)]
+pub struct NewPairedDevice<'a> {
+    pub device_id: &'a str,
+    pub device_name: &'a str,
+    pub public_key_hex: &'a str,
+    pub raw_token: &'a str,
+    pub push_token: Option<&'a str>,
+    pub paired_at: u64,
+    pub authority_epoch: u64,
+}
+
 #[derive(Clone)]
 pub struct MobilePairingRepository {
     db: DbConnection,
@@ -60,30 +71,21 @@ impl MobilePairingRepository {
         .map_err(|e| DomainError::Validation(e.to_string()))
     }
 
-    pub fn insert_device(
-        &self,
-        device_id: &str,
-        device_name: &str,
-        public_key_hex: &str,
-        raw_token: &str,
-        push_token: Option<&str>,
-        paired_at: u64,
-        authority_epoch: u64,
-    ) -> Result<(), DomainError> {
-        let token_hash = digest(raw_token.as_bytes());
+    pub fn insert_device(&self, device: &NewPairedDevice<'_>) -> Result<(), DomainError> {
+        let token_hash = digest(device.raw_token.as_bytes());
         let conn = self.db.lock()?;
         conn.execute(
             "INSERT INTO mobile_paired_devices
              (device_id, device_name, public_key_hex, device_token_hash, push_token, paired_at, authority_epoch, revoked)
              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, 0)",
             params![
-                device_id,
-                device_name,
-                public_key_hex,
+                device.device_id,
+                device.device_name,
+                device.public_key_hex,
                 token_hash,
-                push_token,
-                paired_at as i64,
-                authority_epoch as i64,
+                device.push_token,
+                device.paired_at as i64,
+                device.authority_epoch as i64,
             ],
         )
         .map_err(|e| DomainError::Validation(e.to_string()))?;
@@ -166,6 +168,7 @@ impl MobilePairingRepository {
 
 #[cfg(test)]
 mod tests {
+    use super::NewPairedDevice;
     use crate::SqliteTaskStore;
 
     #[test]
@@ -175,8 +178,16 @@ mod tests {
         let host = repo.ensure_host_state("host-1", "pk-hex-1").unwrap();
         assert_eq!(host.authority_epoch, 1);
 
-        repo.insert_device("mob-1", "iPhone", "mob-pk", "tok-secret", None, 100, 1)
-            .unwrap();
+        repo.insert_device(&NewPairedDevice {
+            device_id: "mob-1",
+            device_name: "iPhone",
+            public_key_hex: "mob-pk",
+            raw_token: "tok-secret",
+            push_token: None,
+            paired_at: 100,
+            authority_epoch: 1,
+        })
+        .unwrap();
         assert!(repo.validate_device_token("tok-secret").unwrap());
         assert!(!repo.validate_device_token("wrong-tok").unwrap());
 

@@ -15,12 +15,12 @@ impl SessionRepository {
     }
 
     pub fn get_session(&self, session_id: &SessionId) -> Result<Option<Session>, DomainError> {
-        let conn = self.db.lock()?;
+        let conn = self.db.reader()?;
         Self::read_session(&conn, session_id)
     }
 
     pub fn list_sessions(&self) -> Result<Vec<Session>, DomainError> {
-        let conn = self.db.lock()?;
+        let conn = self.db.reader()?;
         let mut stmt = conn
             .prepare(
                 "SELECT session_id, mode, status, current_goal, promotion_score,
@@ -52,11 +52,16 @@ impl SessionRepository {
             .transaction()
             .map_err(|e| DomainError::Validation(e.to_string()))?;
 
-        tx.execute(
-            "DELETE FROM session_journal WHERE session_id = ?1",
+        let _ = tx.execute(
+            "UPDATE persona_rooms SET active_session_id = NULL WHERE active_session_id = ?1",
             params![session_id.0],
-        )
-        .map_err(|e| DomainError::Validation(e.to_string()))?;
+        );
+        for tbl in ["session_journal", "session_messages", "promotions", "attachments"] {
+            let _ = tx.execute(
+                &format!("DELETE FROM {tbl} WHERE session_id = ?1"),
+                params![session_id.0],
+            );
+        }
 
         let deleted = tx
             .execute(
@@ -91,7 +96,7 @@ impl SessionRepository {
         &self,
         session_id: &SessionId,
     ) -> Result<Vec<SessionJournalEntry>, DomainError> {
-        let conn = self.db.lock()?;
+        let conn = self.db.reader()?;
         let mut stmt = conn
             .prepare(
                 "SELECT entry_id, session_id, entry_type, entry_data, occurred_at

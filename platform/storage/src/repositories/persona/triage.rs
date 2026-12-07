@@ -310,41 +310,39 @@ fn decode_item_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<Result<PersonaIt
     let updated_at: String = row.get(14)?;
     let resolved_at: Option<String> = row.get(15)?;
 
-    Ok((|| {
-        let ask_questions: Vec<PersonaAskQuestion> =
-            serde_json::from_str(&ask_raw).unwrap_or_default();
-        let payload_json: serde_json::Value =
-            serde_json::from_str(&payload_raw).unwrap_or(serde_json::Value::Object(Default::default()));
-        let source_ref = match (source_kind, source_id) {
-            (Some(k), Some(i)) => Some(PersonaItemSource {
-                source_kind: k,
-                source_id: i,
-            }),
-            _ => None,
-        };
-        Ok(PersonaItem {
-            id,
-            persona_id,
-            bucket: str_to_bucket(&bucket_raw),
-            kind: str_to_kind(&kind_raw),
-            title,
-            summary,
-            ask_questions,
-            source_ref,
-            task_id,
-            run_id,
-            priority,
-            payload_json,
-            created_at,
-            updated_at,
-            resolved_at,
-        })
-    })())
+    let ask_questions: Vec<PersonaAskQuestion> = serde_json::from_str(&ask_raw).unwrap_or_default();
+    let payload_json: serde_json::Value =
+        serde_json::from_str(&payload_raw).unwrap_or(serde_json::Value::Object(Default::default()));
+    let source_ref = match (source_kind, source_id) {
+        (Some(k), Some(i)) => Some(PersonaItemSource {
+            source_kind: k,
+            source_id: i,
+        }),
+        _ => None,
+    };
+    Ok(Ok(PersonaItem {
+        id,
+        persona_id,
+        bucket: str_to_bucket(&bucket_raw),
+        kind: str_to_kind(&kind_raw),
+        title,
+        summary,
+        ask_questions,
+        source_ref,
+        task_id,
+        run_id,
+        priority,
+        payload_json,
+        created_at,
+        updated_at,
+        resolved_at,
+    }))
 }
 
 fn bucket_to_str(b: PersonaItemBucket) -> &'static str {
     match b {
         PersonaItemBucket::NeedsYou => "needs_you",
+        PersonaItemBucket::Working => "working",
         PersonaItemBucket::UpNext => "up_next",
         PersonaItemBucket::Handled => "handled",
     }
@@ -352,6 +350,7 @@ fn bucket_to_str(b: PersonaItemBucket) -> &'static str {
 
 fn str_to_bucket(s: &str) -> PersonaItemBucket {
     match s {
+        "working" => PersonaItemBucket::Working,
         "up_next" => PersonaItemBucket::UpNext,
         "handled" => PersonaItemBucket::Handled,
         _ => PersonaItemBucket::NeedsYou,
@@ -365,6 +364,7 @@ fn kind_to_str(k: PersonaItemKind) -> &'static str {
         PersonaItemKind::MemoryProposal => "memory_proposal",
         PersonaItemKind::LookAroundFinding => "look_around_finding",
         PersonaItemKind::TaskResult => "task_result",
+        PersonaItemKind::Deliverable => "deliverable",
     }
 }
 
@@ -374,6 +374,7 @@ fn str_to_kind(s: &str) -> PersonaItemKind {
         "memory_proposal" => PersonaItemKind::MemoryProposal,
         "look_around_finding" => PersonaItemKind::LookAroundFinding,
         "task_result" => PersonaItemKind::TaskResult,
+        "deliverable" => PersonaItemKind::Deliverable,
         _ => PersonaItemKind::PermitApproval,
     }
 }

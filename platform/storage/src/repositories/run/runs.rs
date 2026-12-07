@@ -127,6 +127,50 @@ impl RunRepository {
         Ok(run)
     }
 
+    pub fn list_all_runs(&self) -> Result<Vec<Run>, DomainError> {
+        let conn = self.db.lock()?;
+        let mut stmt = conn
+            .prepare(
+                "SELECT id, task_id, workflow_revision, status, attempt, current_span_num, started_at, ended_at, metadata_json, state_version
+                 FROM runs ORDER BY started_at ASC",
+            )
+            .map_err(|e| DomainError::Validation(e.to_string()))?;
+
+        let rows = stmt
+            .query_map([], Self::map_run)
+            .map_err(|e| DomainError::Validation(e.to_string()))?;
+
+        let mut runs = Vec::new();
+        for row in rows {
+            runs.push(row.map_err(|e| DomainError::Validation(e.to_string()))?);
+        }
+        Ok(runs)
+    }
+
+    pub fn list_recent_runs_bounded(
+        &self,
+        limit: usize,
+    ) -> Result<Vec<custos_contracts::Run>, DomainError> {
+        let clamped = limit.clamp(1, 5_000) as i64;
+        let conn = self.db.reader()?;
+        let mut stmt = conn
+            .prepare(
+                "SELECT id, task_id, workflow_revision, status, attempt, current_span_num, started_at, ended_at, metadata_json, state_version
+                 FROM runs ORDER BY started_at DESC LIMIT ?1",
+            )
+            .map_err(|e| DomainError::Validation(e.to_string()))?;
+
+        let rows = stmt
+            .query_map(params![clamped], Self::map_run)
+            .map_err(|e| DomainError::Validation(e.to_string()))?;
+
+        let mut runs = Vec::new();
+        for row in rows {
+            runs.push(row.map_err(|e| DomainError::Validation(e.to_string()))?);
+        }
+        Ok(runs)
+    }
+
     pub fn list_runs_for_task(&self, task_id: &str) -> Result<Vec<Run>, DomainError> {
         let conn = self.db.lock()?;
         let mut stmt = conn
@@ -210,11 +254,11 @@ impl RunRepository {
             )
             .map_err(|e| DomainError::Validation(e.to_string()))?;
 
-        // Release all non-remote dispatch claims (including local DAG node_id claims) so restarted tasks never stay bricked.
+        // Release all undispatched ('pending') orphan claims and non-remote 'dispatched' claims so restarted tasks never stay bricked.
         conn.execute(
             "UPDATE dispatch_claims SET status = 'released', released_at = ?1 \
-             WHERE status IN ('pending', 'dispatched') \
-               AND (worker_run_id IS NULL OR worker_run_id NOT IN (SELECT id FROM worker_runs WHERE status = 'uncertain'))",
+             WHERE status = 'pending' \
+                OR (status = 'dispatched' AND (worker_run_id IS NULL OR worker_run_id NOT IN (SELECT id FROM worker_runs WHERE status = 'uncertain')))",
             params![now],
         )
         .map_err(|e| DomainError::Validation(e.to_string()))?;
@@ -277,5 +321,31 @@ impl RunRepository {
             ended_at,
             metadata,
         })
+    }
+}
+
+#[cfg(test)]
+mod bounded_tests {
+    use crate::SqliteTaskStore;
+    use custos_contracts::{Run, Task};
+
+    #[test]
+    fn list_recent_runs_bounded_returns_newest_first_up_to_limit() {
+        let store = SqliteTaskStore::new_in_memory().unwrap();
+        let task = Task::new("t-bounded".into(), "Bounded Runs".into());
+        store.tasks().save_task(&task).unwrap();
+
+        let base = chrono::Utc::now();
+        for idx in 0..4 {
+            let mut run = Run::new("t-bounded".into(), (idx + 1) as u32);
+            run.id = format!("r-{idx}");
+            run.started_at = base + chrono::Duration::seconds(idx);
+            store.runs().save_run(&mut run).unwrap();
+        }
+
+        let recent = store.runs().list_recent_runs_bounded(2).unwrap();
+        assert_eq!(recent.len(), 2);
+        assert_eq!(recent[0].id, "r-3");
+        assert_eq!(recent[1].id, "r-2");
     }
 }
