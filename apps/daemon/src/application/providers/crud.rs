@@ -9,29 +9,7 @@ impl LocalApiDispatcher {
         let Some(repo) = self.providers.repo.as_ref() else {
             return (None, None);
         };
-        let Ok(list) = repo.list_providers() else {
-            return (None, None);
-        };
-        let active = list
-            .iter()
-            .find(|p| matches!(p.status.as_str(), "active" | "configured") && p.default_model.as_deref().is_some_and(|m| !m.trim().is_empty()))
-            .or_else(|| list.iter().find(|p| matches!(p.status.as_str(), "active" | "configured")))
-            .or_else(|| list.first());
-        let Some(cfg) = active else {
-            return (None, None);
-        };
-        let model = cfg
-            .default_model
-            .clone()
-            .filter(|m| !m.trim().is_empty())
-            .unwrap_or_else(|| match cfg.service_type.as_str() {
-                "anthropic" => "claude-sonnet-4-5".into(),
-                "openai" | "codex" => "gpt-4.1".into(),
-                "gemini" | "google" => "gemini-2.5-flash".into(),
-                "deepseek" => "deepseek-chat".into(),
-                _ => "llama3.2".into(),
-            });
-        (Some(model), Some(cfg.id.clone()))
+        crate::application::personas::model_routing::resolve_verified_default_model_and_account(repo)
     }
 
     pub(crate) async fn handle_providers_crud(&self, req: ApiRequest) -> ApiResponse {
