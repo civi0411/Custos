@@ -5,16 +5,15 @@ import { daemonClient } from '../api/daemon_client';
 import { useAppearanceSlice } from './app/appearance';
 import { useTasksSlice } from './app/tasks';
 import { useWorkspacesSlice } from './app/workspaces';
-import { useCanvasLayoutSlice, type ActiveWorkbench, getDefaultTabForMode } from './app/canvas_layout';
+import { useCanvasLayoutSlice, type ActiveWorkbench } from './app/canvas_layout';
 import { useModalsSlice } from './app/modals';
 import { useProvidersSlice } from './app/providers';
 import { useSessionsSlice } from './app/sessions';
 
 import type { AppContextType, WorkbenchPackageState } from './app/types';
-import { defaultProbeBaseUrl } from './app/providers_utils';
+import { isPrimaryMod, isTerminalTarget } from '../lib/utils';
 
 export type { ActiveWorkbench, AppContextType };
-export { getDefaultTabForMode, defaultProbeBaseUrl };
 
 
 
@@ -22,8 +21,8 @@ const AppContext = createContext<AppContextType | null>(null);
 
 export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   // Projects & Sessions state
-  const [projectData, setProjectData] = useState<ProjectData>({ 'AgentHub': [] });
-  const [currentProject, setCurrentProject] = useState<string>('AgentHub');
+  const [projectData, setProjectData] = useState<ProjectData>({ Workspace: [] });
+  const [currentProject, setCurrentProject] = useState<string>('Workspace');
   const [activeSessionId, setActiveSessionId] = useState<string>('');
 
   // Toast state
@@ -158,11 +157,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
   }, [workbenchesLoaded, activeWorkbench, installedWorkbenches, setActiveWorkbench]);
 
-  const [isRightExplorerOpen, setIsRightExplorerOpen] = useState<boolean>(true);
-  const toggleRightExplorer = useCallback(() => {
-    setIsRightExplorerOpen((prev) => !prev);
-  }, []);
-
   // Modals slice
   const modalsSlice = useModalsSlice({ showToast });
 
@@ -182,9 +176,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setTasks,
     refreshTasks,
     createTask,
+    updateTask,
     advanceTask,
     completeTask,
     cancelTask,
+    deleteTask,
   } = useTasksSlice(showToast);
 
   const providersSliceRef = useRef<ReturnType<typeof useProvidersSlice> | null>(null);
@@ -199,6 +195,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     activeWorkspace,
     refreshWorkspaces,
     activeDetection,
+    setActiveDetection,
     refreshWorkspaceDetection,
     handleProjectOpened,
     handleOpenFolderDirect,
@@ -230,7 +227,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     activeWorkbench,
     activeWorkspaceId,
     activeSessionId,
-    isSidebarCollapsed: modalsSlice.isSidebarCollapsed,
   });
 
   // Active session object
@@ -262,7 +258,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     selectedModelAccountId: providersSlice.selectedModelAccountId,
     selectedReasoningEffort: providersSlice.selectedReasoningEffort,
     selectedModelAvailable: providersSlice.selectedModelAvailable,
-    combos: providersSlice.combos,
     connectedAccounts: providersSlice.connectedAccounts,
     setConnectedAccounts: providersSlice.setConnectedAccounts,
     workspaces,
@@ -284,7 +279,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         setSavedWorkError(null);
         const isOnline = await daemonClient.checkHealth();
         if (!isOnline) {
-          setSavedWorkError('Custos daemon is offline. Saved work could not be loaded.');
+          setSavedWorkError('Local service is offline. Saved work could not be loaded.');
           return;
         }
 
@@ -321,8 +316,18 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
         setTasks(fetchedTasks);
 
+        const makerSessions = fetchedSessions.filter((s) => {
+          const attachedId = s.task_id || s.attached_to || (typeof s.mode === 'object' ? s.mode.attached?.task_id : undefined);
+          const task = fetchedTasks.find((tk) => tk.id === attachedId);
+          if (task?.metadata?.persona_id) return false;
+          const label = task?.title || s.title || s.current_goal || '';
+          return !/^\[(Boss|Room:)\b/i.test(label) && !/^Delegated to\s+/i.test(label);
+        });
+
+        // Hydrate journals only for the 12 most recent sessions on boot to prevent unbounded N-session RPC storms.
+        const recentSessionsForBoot = makerSessions.slice(0, 12);
         const journalResults = await Promise.allSettled(
-          fetchedSessions.map(async (session) => {
+          recentSessionsForBoot.map(async (session) => {
             try {
               const journal = await daemonClient.getSessionJournal(session.id);
               return [session.id, journal] as const;
@@ -339,8 +344,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           }
         }
 
-        if (fetchedSessions.length > 0) {
-          const projectedSessions: Session[] = fetchedSessions.map((domainSession) => {
+        if (makerSessions.length > 0) {
+          const projectedSessions: Session[] = makerSessions.map((domainSession) => {
             const attachedTaskId = domainSession.task_id || domainSession.attached_to
               || (typeof domainSession.mode === 'object' ? domainSession.mode.attached?.task_id : undefined);
             const t = fetchedTasks.find((task) => task.id === attachedTaskId);
@@ -387,16 +392,22 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
               taskStatus: t ? String(t.status) : undefined,
               sessionId,
               pack: t?.metadata?.kind === 'native_coding_agent' ? 'engineering' : t?.contract?.pack_id || t?.contract?.pack || 'assistant',
-              title: t?.title || domainSession.title || domainSession.current_goal || `Conversation ${sessionId.slice(0, 8)}`,
+              title: (() => {
+                const raw = t?.title || domainSession.title || domainSession.current_goal || '';
+                if (raw && !/^(Conversation|Session)\s+ses_/i.test(raw)) return raw;
+                const firstUser = journalList.find((j) => j.role === 'user' || j.entry_type === 'user' || j.entry_type === 'user_message');
+                const snippet = (firstUser?.content || firstUser?.entry_data || '').trim().split('\n')[0]?.slice(0, 48);
+                return snippet || 'New chat';
+              })(),
               time: 'Live',
-              preview: t ? `Status: ${t.status} | Contract: ${t.contract?.pack_id || 'general'}` : 'Unbound conversation',
+              preview: t ? `Status: ${t.status}` : 'Ready',
               model: t?.metadata?.kind === 'native_coding_agent' ? t.metadata.harness_id : selection.model ?? (t?.contract as any)?.model ?? providersSlice.selectedModel ?? '',
               modelAccountId: selection.accountId || providersSlice.selectedModelAccountId,
               reasoningEffort: selection.effort || providersSlice.selectedReasoningEffort,
               fileName: '',
               diffHunk: '',
               diffLinesCount: '',
-              summary: t ? `Task ${t.id}: ${t.status}` : 'No Task bound',
+              summary: t ? `${t.title}: ${t.status}` : 'No Task bound',
               messages: journalList.filter((j) =>
                 j.entry_type === 'user_message' || j.entry_type === 'assistant_message' ||
                 j.entry_type === 'user' || j.entry_type === 'assistant' ||
@@ -410,7 +421,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
                   id: j.id || String(j.entry_id || `${sessionId}-${j.occurred_at}`),
                   recordedAt: j.occurred_at,
                   role: isUser ? 'user' : 'assistant',
-                  author: isUser ? 'You' : (j.author || 'Custos Kernel'),
+                  author: isUser ? 'You' : (j.author && j.author !== 'Custos Kernel' ? j.author : 'Custos'),
                   badge: j.badge,
                   stepName: j.step_name,
                   duration: j.duration,
@@ -422,7 +433,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           });
 
           const allProjected = projectedSessions;
-          const targetProject = currentProjectRef.current || currentProject || 'AgentHub';
+          const targetProject = currentProjectRef.current || currentProject || 'Workspace';
           setProjectData((prev) => ({
             ...prev,
             [targetProject]: allProjected,
@@ -459,7 +470,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           setActiveSessionId((previous) => allProjected.some((session) => session.id === previous)
             ? previous : (allProjected[0]?.id || ''));
         } else {
-          const targetProject = currentProjectRef.current || currentProject || 'AgentHub';
+          const targetProject = currentProjectRef.current || currentProject || 'Workspace';
           setProjectData((previous) => ({ ...previous, [targetProject]: [] }));
           setActiveSessionId('');
         }
@@ -475,25 +486,38 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   // Global Keyboard Shortcuts
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
-      if ((e.metaKey || e.ctrlKey) && e.key === ',') {
-        e.preventDefault();
-        modalsSlice.setIsSettingsOpen((prev) => !prev);
-      }
-      if ((e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'b') {
-        e.preventDefault();
-        modalsSlice.setIsSidebarCollapsed((prev) => !prev);
-      }
-      if ((e.metaKey || e.ctrlKey) && (e.key === '=' || e.key === '+')) {
-        e.preventDefault();
-        handleStepUiScale(10);
-      }
-      if ((e.metaKey || e.ctrlKey) && (e.key === '-' || e.key === '_')) {
-        e.preventDefault();
-        handleStepUiScale(-10);
-      }
-      if ((e.metaKey || e.ctrlKey) && e.key === '0') {
-        e.preventDefault();
-        handleSetUiScale(100);
+      if (!isTerminalTarget(e.target) && isPrimaryMod(e)) {
+        if (e.key === ',' || e.key === '<') {
+          e.preventDefault();
+          if (e.shiftKey) {
+            modalsSlice.setIsSettingsOpen(false);
+            modalsSlice.setIsSetupOpen((prev) => !prev);
+          } else {
+            modalsSlice.setIsSetupOpen(false);
+            modalsSlice.setIsSettingsOpen((prev) => !prev);
+          }
+          return;
+        }
+        if (!e.shiftKey && !e.altKey && e.key.toLowerCase() === 'b') {
+          e.preventDefault();
+          modalsSlice.setIsSidebarCollapsed((prev) => !prev);
+          return;
+        }
+        if (e.key === '=' || e.key === '+') {
+          e.preventDefault();
+          handleStepUiScale(10);
+          return;
+        }
+        if (e.key === '-' || e.key === '_') {
+          e.preventDefault();
+          handleStepUiScale(-10);
+          return;
+        }
+        if (e.key === '0') {
+          e.preventDefault();
+          handleSetUiScale(100);
+          return;
+        }
       }
       if (e.key === 'Escape' && !e.defaultPrevented) {
         if (modalsSlice.isNewSessionOpen) {
@@ -519,26 +543,25 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const contextValue = useMemo<AppContextType>(() => ({
     projectData, setProjectData, currentProject, setCurrentProject,
     activeSessionId, setActiveSessionId, activeSession, currentSessions,
-    tasks, refreshTasks, createTask, advanceTask, completeTask, cancelTask,
+    tasks, refreshTasks, createTask, updateTask, advanceTask, completeTask, cancelTask, deleteTask,
     workspaces, activeWorkspaceId, setActiveWorkspaceId, activeWorkspace, refreshWorkspaces,
     currentTab, setCurrentTab, activeWorkbench, setActiveWorkbench,
     installedWorkbenches, workbenchStates, refreshInstalledWorkbenches,
     isWorkbenchLibraryOpen, setIsWorkbenchLibraryOpen,
-    isRightExplorerOpen, setIsRightExplorerOpen, toggleRightExplorer,
     ...modalsSlice, ...canvasSlice,
     appearance, resolvedTheme, updateAppearance, uiScale, handleSetUiScale, handleStepUiScale,
     toastMessage, showToast, savedWorkError, retrySavedWork,
-    activeDetection, refreshWorkspaceDetection, handleProjectOpened, handleOpenFolderDirect,
+    activeDetection, setActiveDetection, refreshWorkspaceDetection, handleProjectOpened, handleOpenFolderDirect,
     ...providersSlice, ...sessionsSlice,
   }), [
     projectData, currentProject, activeSessionId, activeSession, currentSessions,
-    tasks, refreshTasks, createTask, advanceTask, completeTask, cancelTask,
+    tasks, refreshTasks, createTask, updateTask, advanceTask, completeTask, cancelTask, deleteTask,
     workspaces, activeWorkspaceId, activeWorkspace, refreshWorkspaces,
     currentTab, activeWorkbench, setActiveWorkbench, installedWorkbenches, workbenchStates,
-    refreshInstalledWorkbenches, isWorkbenchLibraryOpen, isRightExplorerOpen, toggleRightExplorer,
+    refreshInstalledWorkbenches, isWorkbenchLibraryOpen,
     modalsSlice, canvasSlice, appearance, resolvedTheme, updateAppearance, uiScale,
     handleSetUiScale, handleStepUiScale, toastMessage, showToast, savedWorkError, retrySavedWork,
-    activeDetection, refreshWorkspaceDetection, handleProjectOpened, handleOpenFolderDirect,
+    activeDetection, setActiveDetection, refreshWorkspaceDetection, handleProjectOpened, handleOpenFolderDirect,
     providersSlice, sessionsSlice,
   ]);
 

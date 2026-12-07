@@ -458,13 +458,13 @@
 
 .conversation-user-message {
   width: fit-content;
-  max-width: 82%;
+  max-width: 80%;
   min-width: 0;
   margin-left: auto;
-  padding: 10px 16px;
-  border-radius: 20px;
-  border: 1px solid color-mix(in srgb, var(--fg-editor) 8%, transparent);
-  background: color-mix(in srgb, var(--fg-editor) 7%, var(--bg-canvas));
+  padding: 10px 15px;
+  border-radius: 18px 18px 6px 18px;
+  border: 1px solid var(--color-border-subtle);
+  background: var(--color-surface-2);
 }
 
 .conversation-markdown h1 { font-size: 1.35em; font-weight: 650; margin: 1.1em 0 0.45em; line-height: 1.35; }

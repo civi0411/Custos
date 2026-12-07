@@ -43,6 +43,9 @@ export interface PersonaSummaryItem {
   autonomy_level?: string;
   avatar?: { mascot: string; color: string; outfit?: string | null } | null;
   default_workbench?: string;
+  preferred_model?: string | null;
+  preferred_account_id?: string | null;
+  preferred_effort?: string | null;
   enabled?: boolean;
 }
 
@@ -94,6 +97,14 @@ export interface GovernanceState {
 
 const GovernanceContext = createContext<GovernanceState | null>(null);
 
+function unwrapSnapshotList<T>(raw: unknown, nestedKey?: string): T[] {
+  if (Array.isArray(raw)) return raw as T[];
+  if (nestedKey && raw && typeof raw === 'object' && Array.isArray((raw as Record<string, unknown>)[nestedKey])) {
+    return (raw as Record<string, unknown>)[nestedKey] as T[];
+  }
+  return [];
+}
+
 export const GovernanceProvider: React.FC<React.PropsWithChildren> = ({ children }) => {
   const [loading, setLoading] = useState(false);
   const [hasLoadedOnce, setHasLoadedOnce] = useState(false);
@@ -111,6 +122,8 @@ export const GovernanceProvider: React.FC<React.PropsWithChildren> = ({ children
   const [resolvingIds, setResolvingIds] = useState<Record<string, boolean>>({});
   const inFlightRef = useRef(false);
   const dirtyRef = useRef(false);
+  const hasLoadedOnceRef = useRef(false);
+  const lastSnapshotSigRef = useRef('');
 
   const refresh = useCallback(async () => {
     if (inFlightRef.current) {
@@ -119,39 +132,56 @@ export const GovernanceProvider: React.FC<React.PropsWithChildren> = ({ children
     }
     inFlightRef.current = true;
     dirtyRef.current = false;
-    setLoading(true);
+    const isInitialLoad = !hasLoadedOnceRef.current;
+    if (isInitialLoad) setLoading(true);
     try {
-      const results = await Promise.allSettled([
-        daemonClient.listPendingHooks(),
-        daemonClient.personas.listPersonaItems(undefined, 'needs_you', 30),
-        daemonClient.personas.listPersonaItems(undefined, 'handled', 20),
-        daemonClient.listMemoryProposals('pending', 20),
-        daemonClient.listOutbox(),
-        daemonClient.listAuthorityGrants(),
-        daemonClient.personas.listPersonas(),
-        daemonClient.personas.listPersonaRooms(),
-        daemonClient.listSupervisionRuns({ limit: 15 }),
-        daemonClient.listHeadlessJobs(),
-        daemonClient.getSessionMetrics(),
-      ]);
-
-      if (results[0].status === 'fulfilled') setPendingHooks(results[0].value || []);
-      if (results[1].status === 'fulfilled') setBotEscalations(results[1].value?.items || []);
-      if (results[2].status === 'fulfilled') setBotHandledItems(results[2].value?.items || []);
-      if (results[3].status === 'fulfilled') setMemoryProposals(results[3].value?.proposals || []);
-      if (results[4].status === 'fulfilled') setOutboxActions(results[4].value || []);
-      if (results[5].status === 'fulfilled') setActiveGrants(results[5].value?.grants || []);
-      if (results[6].status === 'fulfilled') setPersonas(results[6].value?.personas || []);
-      if (results[7].status === 'fulfilled') setRooms(results[7].value?.rooms || []);
-      if (results[8].status === 'fulfilled') setRecentRuns(results[8].value?.runs || []);
-      if (results[9].status === 'fulfilled') setAutomations(results[9].value || []);
-      if (results[10].status === 'fulfilled') setGlobalMetrics(results[10].value || null);
-      setHasLoadedOnce(true);
+      const snap = await daemonClient.shared.getGovernanceSnapshot();
+      if (snap && typeof snap === 'object') {
+        const sig = JSON.stringify(snap);
+        if (sig !== lastSnapshotSigRef.current) {
+          lastSnapshotSigRef.current = sig;
+          setPendingHooks(unwrapSnapshotList<PendingHookApprovalItem>(snap.pending_hooks ?? snap.pendingHooks, 'hooks'));
+          setBotEscalations(
+            unwrapSnapshotList<PersonaInboxItem>(
+              snap.bot_escalations ?? snap.needs_you_items ?? snap.escalations ?? snap.botEscalations,
+              'items',
+            ),
+          );
+          setBotHandledItems(
+            unwrapSnapshotList<PersonaInboxItem>(
+              snap.bot_handled_items ?? snap.handled_items ?? snap.botHandledItems,
+              'items',
+            ),
+          );
+          setMemoryProposals(
+            unwrapSnapshotList<MemoryProposalItem>(snap.memory_proposals ?? snap.memoryProposals, 'proposals'),
+          );
+          setOutboxActions(
+            unwrapSnapshotList<OutboxActionItem>(snap.outbox_actions ?? snap.outbox ?? snap.outboxActions, 'items'),
+          );
+          setActiveGrants(
+            unwrapSnapshotList<AuthorityGrantItem>(
+              snap.active_grants ?? snap.authority_grants ?? snap.grants ?? snap.activeGrants,
+              'grants',
+            ),
+          );
+          setPersonas(unwrapSnapshotList<PersonaSummaryItem>(snap.personas, 'personas'));
+          setRooms(unwrapSnapshotList<PersonaRoomSummaryItem>(snap.rooms, 'rooms'));
+          setRecentRuns(unwrapSnapshotList<SupervisionRunRecord>(snap.recent_runs ?? snap.runs ?? snap.recentRuns, 'runs'));
+          setAutomations(unwrapSnapshotList<HeadlessAutomationJob>(snap.automations ?? snap.headless_jobs, 'jobs'));
+          const metricsRaw = snap.global_metrics ?? snap.session_metrics ?? snap.metrics ?? null;
+          setGlobalMetrics(metricsRaw && typeof metricsRaw === 'object' ? (metricsRaw as GovernanceMetrics) : null);
+        }
+      }
+      if (!hasLoadedOnceRef.current) {
+        hasLoadedOnceRef.current = true;
+        setHasLoadedOnce(true);
+      }
     } catch {
       // Preserve last real snapshot if daemon is still starting.
     } finally {
       inFlightRef.current = false;
-      setLoading(false);
+      if (isInitialLoad) setLoading(false);
       if (dirtyRef.current) {
         dirtyRef.current = false;
         void refresh();
@@ -167,7 +197,7 @@ export const GovernanceProvider: React.FC<React.PropsWithChildren> = ({ children
       debounceTimer = window.setTimeout(() => {
         debounceTimer = null;
         void refresh();
-      }, 300);
+      }, 250);
     };
     const GOVERNANCE_EVENTS = new Set([
       'hook_permission_requested',
@@ -178,25 +208,27 @@ export const GovernanceProvider: React.FC<React.PropsWithChildren> = ({ children
       'grant_updated',
       'run_updated',
       'automation_job_dispatched',
+      'blackboard_updated',
+      'lagged',
     ]);
     const unsubscribeGlobal = daemonClient.subscribeGlobalEvents((ev) => {
       if (!ev?.type || GOVERNANCE_EVENTS.has(ev.type)) scheduleRefresh();
     });
     const onMutated = () => scheduleRefresh();
     const onVisible = () => {
-      if (!document.hidden) void refresh();
+      if (!document.hidden) scheduleRefresh();
     };
     window.addEventListener('custos:workspace-mutated', onMutated);
     document.addEventListener('visibilitychange', onVisible);
-    const safetyTimer = window.setInterval(() => {
+    const reconciliationTimer = window.setInterval(() => {
       if (!document.hidden) void refresh();
-    }, 30_000);
+    }, 180_000);
     return () => {
       if (debounceTimer !== null) window.clearTimeout(debounceTimer);
       unsubscribeGlobal();
       window.removeEventListener('custos:workspace-mutated', onMutated);
       document.removeEventListener('visibilitychange', onVisible);
-      window.clearInterval(safetyTimer);
+      window.clearInterval(reconciliationTimer);
     };
   }, [refresh]);
 
@@ -204,6 +236,7 @@ export const GovernanceProvider: React.FC<React.PropsWithChildren> = ({ children
     setResolvingIds((prev) => ({ ...prev, [key]: true }));
     try {
       await fn();
+      lastSnapshotSigRef.current = '';
       await refresh();
     } finally {
       setResolvingIds((prev) => {
@@ -263,10 +296,14 @@ export const GovernanceProvider: React.FC<React.PropsWithChildren> = ({ children
     [outboxActions]
   );
 
-  const pendingCount = useMemo(
-    () => pendingHooks.length + botEscalations.length + memoryProposals.length + pendingOutbox.length,
-    [pendingHooks.length, botEscalations.length, memoryProposals.length, pendingOutbox.length]
-  );
+  const pendingCount = useMemo(() => {
+    // Deduplicate Bot escalations that mirror an already-counted hook permission or memory proposal.
+    const uniqueBotEscalations = botEscalations.filter((item) => {
+      const k = String(item.kind || '').toLowerCase();
+      return !(k === 'hook_permission' || k === 'memory_proposal');
+    });
+    return pendingHooks.length + uniqueBotEscalations.length + memoryProposals.length + pendingOutbox.length;
+  }, [pendingHooks.length, botEscalations, memoryProposals.length, pendingOutbox.length]);
 
   const value = useMemo<GovernanceState>(() => ({
     loading,

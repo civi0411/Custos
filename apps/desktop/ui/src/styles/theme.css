@@ -9,7 +9,7 @@
 @theme {
   /* ── Typography ─────────────────────────────────────────── */
   /* Use the platform UI font first; no locally bundled Söhne/Inter asset exists. */
-  --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", "Inter", "Helvetica Neue", sans-serif;
+  --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI Variable", "Segoe UI", "Inter", "Helvetica Neue", sans-serif;
   --font-mono: "SFMono-Regular", "SF Mono", "Cascadia Mono", "Cascadia Code", "Roboto Mono", Menlo, Consolas, monospace;
   --font-size-caption: 0.6875rem;
   --font-size-body: 0.8125rem;
@@ -31,10 +31,10 @@
   --font-size-xl: 1.125rem;
 
   /* ── Canonical Radii ─────────────────────────────────────── */
-  --radius-sm: 4px;
-  --radius-md: 6px;
-  --radius-lg: 8px;
-  --radius-xl: 12px;
+  --radius-sm: 6px;
+  --radius-md: 8px;
+  --radius-lg: 10px;
+  --radius-xl: 14px;
 
   /* Use CSS variables defined in :root for light/dark mode support */
   --color-canvas: var(--bg-canvas);

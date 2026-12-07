@@ -103,13 +103,19 @@ export function useAppearanceSlice(showToast?: (msg: string) => void): Appearanc
     }
   }, [uiScale, showToast]);
 
-  const handleSetUiScale = (val: number) => {
+  const handleSetUiScale = useCallback((val: number) => {
     applyUiScale(val);
-  };
+  }, [applyUiScale]);
 
-  const handleStepUiScale = (delta: number) => {
-    handleSetUiScale(uiScale + delta);
-  };
+  const handleStepUiScale = useCallback((delta: number) => {
+    setUiScale((prev) => {
+      const next = prev + delta;
+      const rounded = Math.round((Number.isFinite(next) ? next : 100) / 10) * 10;
+      const clamped = Math.min(160, Math.max(70, rounded));
+      localStorage.setItem('custos_ui_scale', clamped.toString());
+      return clamped;
+    });
+  }, []);
 
   return {
     appearance,

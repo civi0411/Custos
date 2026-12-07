@@ -1,19 +1,60 @@
-import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
-import type { OrcaTab, ResourceTabsState } from '@/components/workbenches/OrcaTabbedContainer';
+import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import {
+  canonicalTabType,
+  releaseTabResources,
+  type OrcaTab,
+  type OrcaTabId,
+  type ResourceTabsState,
+} from '@/components/workbenches/OrcaTabbedContainer';
+import { workbenchRegistry } from '@/architecture/workbenchRegistry';
 
 export type ActiveWorkbench = 'copilot' | 'engineering' | 'research' | 'quant';
 
-export const getDefaultTabForMode = (_mode: ActiveWorkbench): { tabs: OrcaTab[]; activeTabId: string } => ({
-  tabs: [{ id: 'conversation', type: 'conversation', title: 'Conversation', url: 'custos://chat' }],
+const MULTI_INSTANCE_TYPES = new Set<string>(['terminal', 'browser', 'emulator', 'agents', 'conversation', 'files']);
+
+export const getDefaultTabForMode = (_mode: ActiveWorkbench, workspaceId?: string): { tabs: OrcaTab[]; activeTabId: string } => ({
+  tabs: [{ id: 'conversation', type: 'conversation', title: 'Chat', url: 'custos://chat', ...(workspaceId ? { workspaceId } : {}) }],
   activeTabId: 'conversation',
 });
+
+export function sanitizeScopeTabs(scopeKey: string, tabs: OrcaTab[], activeTabId: string): { tabs: OrcaTab[]; activeTabId: string } {
+  let scopeWorkbench: ActiveWorkbench | null = null;
+  try {
+    const parsed = JSON.parse(scopeKey);
+    if (Array.isArray(parsed) && typeof parsed[1] === 'string') {
+      scopeWorkbench = workbenchRegistry.resolve(parsed[1]).id;
+    }
+  } catch { /* legacy key */ }
+
+  const seenSingletons = new Set<string>();
+  const seenChatSessionKeys = new Set<string>();
+  const cleaned: OrcaTab[] = [];
+  for (const raw of tabs) {
+    if (raw.type === 'bots') continue;
+    const type = canonicalTabType((raw.type || 'conversation') as OrcaTabId);
+    if (type === 'unsupported') continue;
+    const owner = workbenchRegistry.resolveOwnerForTab(type);
+    if (scopeWorkbench && owner && owner !== scopeWorkbench) continue;
+    if (scopeWorkbench && !workbenchRegistry.isTabAllowed(scopeWorkbench, type)) continue;
+    if (type === 'conversation') {
+      const chatKey = raw.sessionId || '__unbound__';
+      if (seenChatSessionKeys.has(chatKey)) continue;
+      seenChatSessionKeys.add(chatKey);
+    } else if (!MULTI_INSTANCE_TYPES.has(type)) {
+      if (seenSingletons.has(type)) continue;
+      seenSingletons.add(type);
+    }
+    cleaned.push(type === raw.type ? raw : { ...raw, type });
+  }
+  const nextActive = cleaned.some((t) => t.id === activeTabId) ? activeTabId : (cleaned[0]?.id || '');
+  return { tabs: cleaned, activeTabId: nextActive };
+}
 
 export interface CanvasLayoutDeps {
   currentProject: string;
   activeWorkbench: ActiveWorkbench;
   activeWorkspaceId: string;
   activeSessionId: string;
-  isSidebarCollapsed: boolean;
 }
 
 export function useCanvasLayoutSlice({
@@ -21,11 +62,11 @@ export function useCanvasLayoutSlice({
   activeWorkbench,
   activeWorkspaceId,
   activeSessionId,
-  isSidebarCollapsed,
 }: CanvasLayoutDeps) {
+  const workspaceScope = activeWorkbench === 'copilot' ? '' : (activeWorkspaceId || '');
   const tabScope = useMemo(
-    () => JSON.stringify([currentProject, activeWorkbench]),
-    [currentProject, activeWorkbench]
+    () => JSON.stringify([currentProject, activeWorkbench, workspaceScope]),
+    [currentProject, activeWorkbench, workspaceScope]
   );
   const [canvasViews, setCanvasViews] = useState<Record<string, { open: boolean; expanded: boolean }>>(() => {
     try {
@@ -58,8 +99,8 @@ export function useCanvasLayoutSlice({
     try {
       const saved = localStorage.getItem('custos.inspector-open');
       if (saved !== null) return saved === 'true';
-      // Default Right Dock closed on <=1679px so Center Canvas starts wide; badge on toggle surfaces pending items.
-      return typeof window !== 'undefined' && window.innerWidth >= 1680;
+      // Default Right Inspector closed across all viewports so the main workspace starts calm and wide.
+      return false;
     } catch {
       return false;
     }
@@ -76,6 +117,11 @@ export function useCanvasLayoutSlice({
   }, []);
 
   const toggleInspector = useCallback(() => setIsInspectorOpenPersisted((previous) => !previous), [setIsInspectorOpenPersisted]);
+  const [requestedInspectorTab, setRequestedInspectorTab] = useState<{ tab: string; nonce: number } | null>(null);
+  const openInspectorTab = useCallback((tab: string) => {
+    setIsInspectorOpenPersisted(true);
+    setRequestedInspectorTab({ tab, nonce: Date.now() });
+  }, [setIsInspectorOpenPersisted]);
   const [isResourcePickerOpen, setIsResourcePickerOpen] = useState<boolean>(false);
 
   const [tabStates, setTabStates] = useState<Record<string, { tabs: OrcaTab[]; activeTabId: string }>>(() => {
@@ -88,12 +134,7 @@ export function useCanvasLayoutSlice({
           && new Set(value.tabs.map(tab => tab?.id)).size === value.tabs.length
           && value.tabs.every(tab => tab && typeof tab.id === 'string' && typeof tab.title === 'string' && typeof tab.url === 'string' && typeof tab.type === 'string' && ['workspaceId', 'sessionId', 'taskId', 'agentId', 'runId', 'artifactId', 'sourceId', 'revision'].every(key => tab[key as keyof OrcaTab] === undefined || typeof tab[key as keyof OrcaTab] === 'string'));
       }).map(([scopeKey, value]) => {
-        // Migrate legacy Studio 'bots' tabs out of Studio canvas (Room 2 now lives at /bots).
-        const filtered = value.tabs.filter((tab) => tab.type !== 'bots');
-        const activeTabId = filtered.some((t) => t.id === value.activeTabId)
-          ? value.activeTabId
-          : (filtered[0]?.id || '');
-        return [scopeKey, { tabs: filtered, activeTabId }];
+        return [scopeKey, sanitizeScopeTabs(scopeKey, value.tabs, value.activeTabId)];
       }));
     } catch { return {}; }
   });
@@ -104,47 +145,113 @@ export function useCanvasLayoutSlice({
     } catch { /* Ignore */ }
   }, [tabStates]);
 
+  // Purge persisted tab scopes & live PTY bindings whenever projects/worktrees are closed or deleted
+  useEffect(() => {
+    const onProjectsRemoved = (ev: Event) => {
+      const detail = (ev as CustomEvent<{ workspaceIds?: string[] }>).detail;
+      const removedIds = new Set((detail?.workspaceIds || []).filter(Boolean));
+      if (removedIds.size === 0) return;
+      setTabStates((prev) => {
+        let changed = false;
+        const next: Record<string, { tabs: OrcaTab[]; activeTabId: string }> = {};
+        for (const [scopeKey, state] of Object.entries(prev)) {
+          let scopeWs = '';
+          let scopeWb = '';
+          try {
+            const parsed = JSON.parse(scopeKey);
+            if (Array.isArray(parsed)) {
+              scopeWb = String(parsed[1] || '');
+              scopeWs = String(parsed[2] || '');
+            }
+          } catch {}
+          if (scopeWs && removedIds.has(scopeWs)) {
+            changed = true;
+            for (const t of state.tabs) releaseTabResources(t.id);
+            try { localStorage.removeItem(`custos.canvas.v1:${scopeKey}`); } catch {}
+            continue;
+          }
+          if (scopeWb === 'engineering' && !scopeWs) {
+            changed = true;
+            for (const t of state.tabs) releaseTabResources(t.id);
+            try { localStorage.removeItem(`custos.canvas.v1:${scopeKey}`); } catch {}
+            continue;
+          }
+          const filteredTabs = state.tabs.filter((t) => {
+            if (t.workspaceId && removedIds.has(t.workspaceId)) {
+              releaseTabResources(t.id);
+              changed = true;
+              return false;
+            }
+            return true;
+          });
+          next[scopeKey] = filteredTabs.length === state.tabs.length
+            ? state
+            : {
+                tabs: filteredTabs,
+                activeTabId: filteredTabs.some((t) => t.id === state.activeTabId)
+                  ? state.activeTabId
+                  : (filteredTabs[0]?.id || ''),
+              };
+        }
+        return changed ? next : prev;
+      });
+    };
+    window.addEventListener('custos:projects-removed', onProjectsRemoved);
+    return () => window.removeEventListener('custos:projects-removed', onProjectsRemoved);
+  }, []);
+
   const currentTabState = useMemo(() => {
-    const state = tabStates[tabScope] ?? getDefaultTabForMode(activeWorkbench);
-const SESSION_INDEPENDENT_TABS = new Set([
-  'notes',
-  'drafts',
-  'outbox',
-  'automations',
-  'connections',
-  'bots',
-  'fleet',
-]);
+    let rawState = tabStates[tabScope];
+    if (!rawState && workspaceScope) {
+      for (const [scopeKey, candidate] of Object.entries(tabStates)) {
+        try {
+          const parsed = JSON.parse(scopeKey);
+          if (Array.isArray(parsed) && parsed[1] === activeWorkbench && parsed[2] === workspaceScope) {
+            rawState = candidate;
+            break;
+          }
+        } catch {}
+      }
+    }
+    const baseState = rawState ?? getDefaultTabForMode(activeWorkbench, workspaceScope || undefined);
+    const state = sanitizeScopeTabs(tabScope, baseState.tabs, baseState.activeTabId);
+    const SESSION_INDEPENDENT_TABS = new Set([
+      'tasks',
+      'notes',
+      'drafts',
+      'outbox',
+      'automations',
+      'connections',
+      'fleet',
+    ]);
 
     return {
       ...state,
-      tabs: state.tabs.map(tab => tab.type === 'bots'
-        ? { ...tab, workspaceId: undefined, sessionId: undefined, taskId: undefined }
-        : {
-            ...tab,
-            workspaceId: tab.workspaceId || activeWorkspaceId || undefined,
-            sessionId: SESSION_INDEPENDENT_TABS.has(tab.type || '')
-              ? tab.sessionId
-              : tab.sessionId || activeSessionId || undefined,
-          }),
+      tabs: state.tabs.map((tab) => ({
+        ...tab,
+        workspaceId: tab.workspaceId || workspaceScope || activeWorkspaceId || undefined,
+        sessionId: SESSION_INDEPENDENT_TABS.has(tab.type || '')
+          ? tab.sessionId
+          : tab.sessionId || activeSessionId || undefined,
+      })),
     };
-  }, [tabStates, tabScope, activeWorkbench, activeWorkspaceId, activeSessionId]);
+  }, [tabStates, tabScope, activeWorkbench, workspaceScope, activeWorkspaceId, activeSessionId]);
 
   const setTabs = useCallback((update: React.SetStateAction<OrcaTab[]>) => {
     setTabStates((previous) => {
-      const current = previous[tabScope] ?? getDefaultTabForMode(activeWorkbench);
+      const current = previous[tabScope] ?? getDefaultTabForMode(activeWorkbench, workspaceScope || undefined);
       const tabs = typeof update === 'function' ? update(current.tabs) : update;
       return { ...previous, [tabScope]: { ...current, tabs } };
     });
-  }, [tabScope, activeWorkbench]);
+  }, [tabScope, activeWorkbench, workspaceScope]);
 
   const setActiveTabId = useCallback((update: React.SetStateAction<string>) => {
     setTabStates((previous) => {
-      const current = previous[tabScope] ?? getDefaultTabForMode(activeWorkbench);
+      const current = previous[tabScope] ?? getDefaultTabForMode(activeWorkbench, workspaceScope || undefined);
       const activeTabId = typeof update === 'function' ? update(current.activeTabId) : update;
       return { ...previous, [tabScope]: { ...current, activeTabId } };
     });
-  }, [tabScope, activeWorkbench]);
+  }, [tabScope, activeWorkbench, workspaceScope]);
 
   const [splitPercent, setSplitPercent] = useState<number>(() => {
     try {
@@ -170,93 +277,6 @@ const SESSION_INDEPENDENT_TABS = new Set([
     setPendingSplit({ tabId, nonce: Date.now() + Math.random() });
   }, []);
   const [splitRatio, setSplitRatio] = useState<number>(50);
-  const [column2Width, setColumn2Width] = useState<number>(() => {
-    try {
-      const saved = localStorage.getItem('custos_column2_width');
-      if (saved) {
-        const val = parseInt(saved, 10);
-        if (!isNaN(val) && val >= 260 && val <= 1600) return val;
-      }
-    } catch {}
-    return Math.max(360, Math.min(1100, Math.round((window.innerWidth - 296) * 0.58)));
-  });
-
-  const [isResizingColumn, setIsResizingColumn] = useState<boolean>(false);
-
-  useEffect(() => {
-    try {
-      localStorage.setItem('custos_column2_width', column2Width.toString());
-    } catch {}
-  }, [column2Width]);
-
-  const dragStartCollapsedRef = useRef<boolean>(false);
-
-  const handleStartResizeColumn2 = useCallback((e: React.MouseEvent) => {
-    e.preventDefault();
-    e.stopPropagation();
-    dragStartCollapsedRef.current = !isWebTabOpen;
-    setIsResizingColumn(true);
-  }, [isWebTabOpen]);
-
-  const handleResetColumn2Width = useCallback(() => {
-    const def = Math.max(360, Math.min(1100, Math.round((window.innerWidth - 296) * 0.58)));
-    setColumn2Width(def);
-    setIsWebTabOpen(true);
-  }, [setIsWebTabOpen]);
-
-  // Global mousemove and mouseup listeners when isResizingColumn is true
-  useEffect(() => {
-    if (!isResizingColumn) return;
-
-    const handleMouseMove = (e: MouseEvent) => {
-      const rawWidth = Math.round(window.innerWidth - e.clientX);
-      const minCol2 = 240;
-      const leftReserved = (isSidebarCollapsed ? 44 : 44 + 256) + 320;
-      const maxCol2 = Math.max(minCol2, window.innerWidth - leftReserved);
-
-      if (dragStartCollapsedRef.current) {
-        if (rawWidth > 40) {
-          setIsWebTabOpen(true);
-          const clamped = Math.min(Math.max(rawWidth, minCol2), maxCol2);
-          setColumn2Width(clamped);
-          setSplitPercent(Math.round(((window.innerWidth - clamped) / window.innerWidth) * 100));
-        }
-      } else {
-        if (rawWidth < 180) {
-          setIsWebTabOpen(false);
-        } else {
-          setIsWebTabOpen(true);
-          const clamped = Math.min(Math.max(rawWidth, 180), maxCol2);
-          setColumn2Width(clamped);
-          setSplitPercent(Math.round(((window.innerWidth - clamped) / window.innerWidth) * 100));
-        }
-      }
-    };
-
-    const handleMouseUp = (e: MouseEvent) => {
-      const rawWidth = Math.round(window.innerWidth - e.clientX);
-      if (rawWidth < 200) {
-        setIsWebTabOpen(false);
-        const def = Math.max(360, Math.min(1100, Math.round((window.innerWidth - 296) * 0.58)));
-        setColumn2Width(def);
-      } else {
-        setIsWebTabOpen(true);
-        const minCol2 = 240;
-        const leftReserved = (isSidebarCollapsed ? 44 : 44 + 256) + 320;
-        const maxCol2 = Math.max(minCol2, window.innerWidth - leftReserved);
-        const clamped = Math.min(Math.max(rawWidth, minCol2), maxCol2);
-        setColumn2Width(clamped);
-      }
-      setIsResizingColumn(false);
-    };
-
-    window.addEventListener('mousemove', handleMouseMove);
-    window.addEventListener('mouseup', handleMouseUp);
-    return () => {
-      window.removeEventListener('mousemove', handleMouseMove);
-      window.removeEventListener('mouseup', handleMouseUp);
-    };
-  }, [isResizingColumn, isSidebarCollapsed, setIsWebTabOpen]);
 
   const toggleSplitTab = useCallback((tabId: string) => {
     setSplitTabId((prev) => {
@@ -320,6 +340,8 @@ const SESSION_INDEPENDENT_TABS = new Set([
     isInspectorOpen,
     setIsInspectorOpen: setIsInspectorOpenPersisted,
     toggleInspector,
+    requestedInspectorTab,
+    openInspectorTab,
     isResourcePickerOpen,
     setIsResourcePickerOpen,
     tabStates,
@@ -335,10 +357,5 @@ const SESSION_INDEPENDENT_TABS = new Set([
     setSplitRatio,
     toggleSplitTab,
     closeSplitTab,
-    column2Width,
-    setColumn2Width,
-    isResizingColumn,
-    handleStartResizeColumn2,
-    handleResetColumn2Width,
   };
 }

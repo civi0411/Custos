@@ -1,5 +1,6 @@
 import { useState, useCallback, useEffect } from 'react';
 import { daemonClient } from '@/api/daemon_client';
+import { githubClient } from '@/api/github_client';
 
 export interface UserProfile {
   name: string;
@@ -14,10 +15,55 @@ export interface ModalsDeps {
   showToast: (msg: string) => void;
 }
 
+const SETUP_ROUTED_TABS = new Set([
+  'overview',
+  'github',
+  'account',
+  'repos',
+  'providers',
+  'cloud',
+  'connections',
+  'models',
+  'oauth',
+  'local',
+  'runtime',
+  'tools',
+  'mcp',
+  'plugins',
+  'skills',
+  'extensions',
+  'daemon',
+  'companion',
+  'mobile',
+  'sync',
+  'diagnostics',
+]);
+
+function buildGitHubProfile(user: { login: string; name?: string | null; avatar_url?: string | null }): UserProfile {
+  const finalName = user.name || user.login;
+  const initials =
+    finalName
+      .split(' ')
+      .filter(Boolean)
+      .map((p: string) => p[0])
+      .join('')
+      .slice(0, 2)
+      .toUpperCase() || user.login.slice(0, 2).toUpperCase();
+  return {
+    name: finalName,
+    initials,
+    tier: 'GitHub',
+    githubUsername: user.login,
+    avatarUrl: user.avatar_url || `https://github.com/${encodeURIComponent(user.login)}.png`,
+    isAuthenticated: true,
+  };
+}
+
 export function useModalsSlice({ showToast }: ModalsDeps) {
   const [isSettingsOpen, setIsSettingsOpen] = useState<boolean>(false);
   const [settingsTab, setSettingsTab] = useState<string>('general');
-  const [isAiSetupOpen, setIsAiSetupOpen] = useState<boolean>(false);
+  const [isSetupOpen, setIsSetupOpen] = useState<boolean>(false);
+  const [setupTab, setSetupTab] = useState<string>('overview');
   const [aiSetupTab, setAiSetupTab] = useState<
     'local' | 'cloud' | 'routing' | 'subagents' | 'quotas' | 'tools' | 'environments' | 'diagnostics'
   >('local');
@@ -45,12 +91,7 @@ export function useModalsSlice({ showToast }: ModalsDeps) {
       const saved = localStorage.getItem('custos_user_profile');
       if (saved) {
         const parsed = JSON.parse(saved);
-        if (
-          parsed &&
-          typeof parsed === 'object' &&
-          parsed.isAuthenticated &&
-          parsed.githubUsername
-        ) {
+        if (parsed && typeof parsed === 'object' && parsed.isAuthenticated && parsed.githubUsername) {
           return parsed as UserProfile;
         }
       }
@@ -71,6 +112,33 @@ export function useModalsSlice({ showToast }: ModalsDeps) {
     } catch {}
   }, [userProfile]);
 
+  // Auto-hydrate real GitHub CLI account on startup unless user explicitly hid it.
+  useEffect(() => {
+    let cancelled = false;
+    const hiddenByUser = (() => {
+      try {
+        return sessionStorage.getItem('custos_github_hidden') === '1';
+      } catch {
+        return false;
+      }
+    })();
+    if (hiddenByUser) return;
+
+    githubClient
+      .getOverview()
+      .then((overview) => {
+        if (cancelled) return;
+        if (overview?.authenticated && overview.viewer?.login) {
+          setUserProfile(buildGitHubProfile(overview.viewer));
+        }
+      })
+      .catch(() => {});
+
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
   const handleGitHubLogin = useCallback(
     async (account: { username: string; name?: string; avatar_url?: string }) => {
       try {
@@ -78,34 +146,15 @@ export function useModalsSlice({ showToast }: ModalsDeps) {
         if (!status.authenticated || !status.user?.login || status.user.login !== account.username) {
           throw new Error(status.error || 'GitHub account has not been verified by the daemon.');
         }
-        const finalName = status.user.name || status.user.login;
-        const finalAvatar = status.user.avatar_url;
-
-        const initials =
-          finalName
-            .split(' ')
-            .filter(Boolean)
-            .map((p: string) => p[0])
-            .join('')
-            .slice(0, 2)
-            .toUpperCase() || account.username.slice(0, 2).toUpperCase();
-
-        const updated: UserProfile = {
-          name: finalName,
-          initials,
-          tier: 'GitHub',
-          githubUsername: account.username,
-          avatarUrl: finalAvatar || `https://github.com/${encodeURIComponent(account.username)}.png`,
-          isAuthenticated: true,
-        };
-
+        const updated = buildGitHubProfile(status.user);
         setUserProfile(updated);
         try {
+          sessionStorage.removeItem('custos_github_hidden');
           localStorage.setItem('custos_user_profile', JSON.stringify(updated));
           localStorage.removeItem('custos_github_token');
         } catch {}
 
-        showToast(`Logged in as @${account.username}`);
+        showToast(`Connected GitHub account @${account.username}`);
         return true;
       } catch (err: any) {
         showToast(`GitHub login failed: ${err?.message || err}`);
@@ -126,24 +175,43 @@ export function useModalsSlice({ showToast }: ModalsDeps) {
     };
     setUserProfile(unauthProfile);
     try {
+      sessionStorage.setItem('custos_github_hidden', '1');
       localStorage.setItem('custos_user_profile', JSON.stringify(unauthProfile));
       localStorage.removeItem('custos_github_token');
     } catch {}
     showToast('Account hidden in Custos. GitHub CLI credentials remain on this machine.');
   }, [showToast]);
 
-  const openSettings = useCallback((tab?: string) => {
-    // Preserve aliases so Settings can select the requested connection subtab.
-    setSettingsTab(tab || 'general');
-    setIsAiSetupOpen(false);
-    setIsSettingsOpen(true);
+  const openSetup = useCallback((tab?: string) => {
+    setSetupTab(tab || 'overview');
+    setIsSettingsOpen(false);
+    setIsSetupOpen(true);
   }, []);
+
+  const openSettings = useCallback(
+    (tab?: string) => {
+      const normalized = (tab || 'general').toLowerCase();
+      // Route setup-domain aliases (providers, models, mcp, github, daemon) cleanly to Setup Hub.
+      if (SETUP_ROUTED_TABS.has(normalized)) {
+        openSetup(normalized);
+        return;
+      }
+      setSettingsTab(normalized);
+      setIsSetupOpen(false);
+      setIsSettingsOpen(true);
+    },
+    [openSetup]
+  );
 
   const openAiSetup = useCallback(
     (tab?: 'local' | 'cloud' | 'routing' | 'subagents' | 'quotas' | 'tools' | 'environments' | 'diagnostics') => {
-      openSettings(tab);
+      if (tab === 'quotas') {
+        openSettings('usage');
+        return;
+      }
+      openSetup(tab || 'models');
     },
-    [openSettings]
+    [openSettings, openSetup]
   );
 
   return {
@@ -152,8 +220,13 @@ export function useModalsSlice({ showToast }: ModalsDeps) {
     settingsTab,
     setSettingsTab,
     openSettings,
-    isAiSetupOpen,
-    setIsAiSetupOpen,
+    isSetupOpen,
+    setIsSetupOpen,
+    setupTab,
+    setSetupTab,
+    openSetup,
+    isAiSetupOpen: isSetupOpen,
+    setIsAiSetupOpen: setIsSetupOpen,
     aiSetupTab,
     setAiSetupTab,
     openAiSetup,

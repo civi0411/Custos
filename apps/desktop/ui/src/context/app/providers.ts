@@ -2,7 +2,6 @@ import { useState, useCallback, useEffect, useRef } from 'react';
 import type {
   ProviderItem,
   ClientApiKey,
-  ModelCombo,
   ConnectedAccount,
   ProjectData,
   Session,
@@ -63,24 +62,6 @@ export function useProvidersSlice({
 }: ProvidersSliceDeps) {
   const [providers, setProviders] = useState<ProviderItem[]>([]);
   const [clientKeys, setClientKeys] = useState<ClientApiKey[]>([]);
-
-  const [combos, setCombos] = useState<ModelCombo[]>(() => {
-    try {
-      const saved = localStorage.getItem('custos_combos');
-      return saved ? JSON.parse(saved) : [];
-    } catch {
-      return [];
-    }
-  });
-
-  useEffect(() => {
-    try {
-      localStorage.setItem('custos_combos', JSON.stringify(combos));
-    } catch (e) {
-      console.warn('Failed to save combos to localStorage', e);
-    }
-  }, [combos]);
-
   const [connectedAccounts, setConnectedAccounts] = useState<ConnectedAccount[]>([]);
 
   const [selectedModel, setSelectedModel] = useState<string>(() => {
@@ -411,8 +392,17 @@ export function useProvidersSlice({
   }, [selectedModel, selectedReasoningEffort, connectedAccounts]);
 
   useEffect(() => {
-    const timer = window.setInterval(() => { if (!document.hidden) void refreshCatalogAvailability(); }, 5000);
-    return () => window.clearInterval(timer);
+    if (!document.hidden && localAccountsRef.current.length > 0) {
+      void refreshCatalogAvailability();
+    }
+    const unsubscribe = daemonClient.subscribeGlobalEvents((ev) => {
+      if (ev.type === 'grant_updated' || ev.type === 'hook_permission_resolved') {
+        void refreshCatalogAvailability();
+      }
+    });
+    return () => {
+      unsubscribe();
+    };
   }, [refreshCatalogAvailability]);
 
   const {
@@ -421,9 +411,6 @@ export function useProvidersSlice({
     handleTestConnection,
     handleGenerateClientKey,
     handleRevokeClientKey,
-    handleCreateCombo,
-    handleUpdateCombo,
-    handleDeleteCombo,
     handleConnectOAuth,
     handleDeleteAccount,
   } = useProvidersActions({
@@ -431,12 +418,8 @@ export function useProvidersSlice({
     setProviders,
     clientKeys,
     setClientKeys,
-    combos,
-    setCombos,
     connectedAccounts,
     setConnectedAccounts,
-    selectedModel,
-    setSelectedModel,
     refreshProviderState,
     setIsAddProviderOpen,
     showToast,
@@ -451,8 +434,6 @@ export function useProvidersSlice({
     setProviders,
     clientKeys,
     setClientKeys,
-    combos,
-    setCombos,
     connectedAccounts,
     setConnectedAccounts,
     selectedModel,
@@ -466,9 +447,6 @@ export function useProvidersSlice({
     refreshCatalogAvailability,
     refreshModels,
     handleSelectModel,
-    handleCreateCombo,
-    handleUpdateCombo,
-    handleDeleteCombo,
     handleConnectOAuth,
     handleDeleteAccount,
     handleSaveProvider,

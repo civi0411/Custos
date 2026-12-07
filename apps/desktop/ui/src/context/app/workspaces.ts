@@ -4,6 +4,113 @@ import type { ExecutionWorkspace, WorkspaceDetectionResult } from '@/types/domai
 
 const STORAGE_KEY_ACTIVE_WORKSPACE = 'custos.active_workspace_id';
 const LEGACY_STORAGE_KEY_ACTIVE_WORKSPACE = 'custos_active_workspace_id';
+export const STORAGE_KEY_REMOVED_PATHS = 'custos.removed_project_paths.v1';
+export const STORAGE_KEY_RECENT_PROJECTS = 'custos.recent_projects.v1';
+
+export interface RecentProjectEntry {
+  name: string;
+  path: string;
+  isGit?: boolean;
+  branch?: string;
+}
+
+export function readRecentProjects(): RecentProjectEntry[] {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY_RECENT_PROJECTS);
+    if (!raw) return [];
+    const arr = JSON.parse(raw);
+    if (!Array.isArray(arr)) return [];
+    return arr
+      .filter((item): item is RecentProjectEntry => Boolean(item && typeof item.path === 'string' && item.path.trim()))
+      .map((item) => ({
+        name: String(item.name || item.path.split('/').filter(Boolean).pop() || 'Project'),
+        path: item.path.trim().replace(/\/+$/, ''),
+        isGit: Boolean(item.isGit),
+        branch: typeof item.branch === 'string' ? item.branch : undefined,
+      }));
+  } catch {
+    return [];
+  }
+}
+
+export function recordRecentProject(entry: RecentProjectEntry): void {
+  try {
+    const cleanPath = (entry.path || '').trim().replace(/\/+$/, '');
+    if (!cleanPath) return;
+    const prev = readRecentProjects().filter((item) => item.path !== cleanPath);
+    const next: RecentProjectEntry[] = [
+      {
+        name: entry.name || cleanPath.split('/').filter(Boolean).pop() || 'Project',
+        path: cleanPath,
+        isGit: entry.isGit,
+        branch: entry.branch,
+      },
+      ...prev,
+    ].slice(0, 10);
+    localStorage.setItem(STORAGE_KEY_RECENT_PROJECTS, JSON.stringify(next));
+  } catch {}
+}
+
+export function removeRecentProject(targetPath: string): void {
+  try {
+    const clean = (targetPath || '').trim().replace(/\/+$/, '');
+    if (!clean) return;
+    const next = readRecentProjects().filter(
+      (item) => item.path !== clean && !item.path.startsWith(`${clean}/`)
+    );
+    localStorage.setItem(STORAGE_KEY_RECENT_PROJECTS, JSON.stringify(next));
+  } catch {}
+}
+
+export function readRemovedProjectPaths(): Set<string> {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY_REMOVED_PATHS);
+    if (!raw) return new Set();
+    const arr = JSON.parse(raw);
+    return Array.isArray(arr) ? new Set(arr.map((p: string) => String(p).replace(/\/+$/, ''))) : new Set();
+  } catch {
+    return new Set();
+  }
+}
+
+export function isProjectPathRemoved(removedPaths: Set<string> | undefined, rawPath?: string | null): boolean {
+  if (!removedPaths || removedPaths.size === 0 || !rawPath) return false;
+  const clean = String(rawPath).trim().replace(/\/+$/, '');
+  if (!clean) return false;
+  if (removedPaths.has(clean)) return true;
+  for (const rem of removedPaths) {
+    if (rem && clean.startsWith(`${rem}/`)) return true;
+  }
+  return false;
+}
+
+export function addRemovedProjectPaths(paths: string[]): void {
+  try {
+    const cur = readRemovedProjectPaths();
+    for (const p of paths) {
+      const clean = (p || '').trim().replace(/\/+$/, '');
+      if (clean) cur.add(clean);
+    }
+    localStorage.setItem(STORAGE_KEY_REMOVED_PATHS, JSON.stringify(Array.from(cur)));
+    localStorage.setItem('custos.workspaces_initialized.v1', '1');
+  } catch {}
+}
+
+export function clearRemovedProjectPath(targetPath: string): void {
+  try {
+    const clean = (targetPath || '').trim().replace(/\/+$/, '');
+    if (!clean) return;
+    const cur = readRemovedProjectPaths();
+    for (const item of Array.from(cur)) {
+      if (item === clean || item.startsWith(`${clean}/`) || clean.startsWith(`${item}/`)) {
+        cur.delete(item);
+      }
+    }
+    localStorage.setItem(STORAGE_KEY_REMOVED_PATHS, JSON.stringify(Array.from(cur)));
+    localStorage.removeItem('custos.user_cleared_projects');
+    localStorage.setItem('custos.workspaces_initialized.v1', '1');
+  } catch {}
+}
 
 function getStoredActiveWorkspaceId(): string {
   try {
@@ -80,9 +187,19 @@ export function useWorkspacesSlice({
       const list = await daemonClient.listWorkspaces();
       if (seq !== refreshSeqRef.current) return list;
 
+      const removedSet =
+        typeof readRemovedProjectPaths === 'function' ? readRemovedProjectPaths() : new Set<string>();
       const valid = list.filter((w) => {
         const s = typeof w.status === 'string' ? w.status : (w.status as any)?.setup_failed ? 'failed' : 'unknown';
-        return s !== 'archived';
+        if (s === 'archived') return false;
+        if (typeof isProjectPathRemoved === 'function' && removedSet.size > 0) {
+          const wPath = w.path || (w.kind?.type === 'folder' ? w.kind.path : w.kind?.type === 'git' ? w.kind.repo_path : '');
+          const repoPath = w.kind?.type === 'git' ? w.kind.repo_path : '';
+          if (isProjectPathRemoved(removedSet, wPath) || (repoPath && isProjectPathRemoved(removedSet, repoPath))) {
+            return false;
+          }
+        }
+        return true;
       });
 
       // Live sync dirty manifest for active workspace so left badge, header, and diff are always synchronized
@@ -116,16 +233,22 @@ export function useWorkspacesSlice({
 
   const activeWorkspace = workspaces.find((w) => w.id === activeWorkspaceId) || null;
 
-  // Poll dirty git worktrees only on engineering/quant lenses while visible; avoid 4s poll storm in Copilot/Research.
+  // Poll dirty git worktrees only on engineering/quant lenses while visible (15s cadence), with 5s focus throttle.
   useEffect(() => {
+    let lastRefreshAt = Date.now();
     void refreshWorkspaces();
     const shouldPollDirty = activeWorkbench === 'engineering' || activeWorkbench === 'quant';
     const interval = shouldPollDirty
       ? setInterval(() => {
-          if (!document.hidden) void refreshWorkspaces();
-        }, 4000)
+          if (!document.hidden) {
+            lastRefreshAt = Date.now();
+            void refreshWorkspaces();
+          }
+        }, 15000)
       : null;
     const onFocus = () => {
+      if (document.hidden || Date.now() - lastRefreshAt < 5_000) return;
+      lastRefreshAt = Date.now();
       void refreshWorkspaces();
     };
     window.addEventListener('focus', onFocus);
@@ -139,13 +262,28 @@ export function useWorkspacesSlice({
   const refreshWorkspaceDetection = useCallback(async () => {
     const seq = ++detectionSeqRef.current;
     try {
+      if (localStorage.getItem('custos.user_cleared_projects') === '1') {
+        setActiveDetection(null);
+        return;
+      }
       const currentPath = localStorage.getItem('custos_current_project_path');
-      if (!currentPath) return;
+      if (!currentPath) {
+        setActiveDetection(null);
+        return;
+      }
+      const removed = readRemovedProjectPaths();
+      if (isProjectPathRemoved(removed, currentPath)) {
+        setActiveDetection(null);
+        return;
+      }
       const det = await daemonClient.detectWorkspace(currentPath);
       if (seq !== detectionSeqRef.current) return;
-      setActiveDetection(det);
-      if (det.name && det.name !== 'Project') {
-        setCurrentProject(det.name);
+      const filteredDet = det?.sub_repositories?.length
+        ? { ...det, sub_repositories: det.sub_repositories.filter((s) => !isProjectPathRemoved(removed, s.path)) }
+        : det;
+      setActiveDetection(filteredDet);
+      if (filteredDet?.name && filteredDet.name !== 'Project') {
+        setCurrentProject(filteredDet.name);
       }
     } catch (e) {
       console.warn('Failed to detect workspace:', e);
@@ -159,8 +297,13 @@ export function useWorkspacesSlice({
       onProjectRegistered(project.name);
       setCurrentProject(project.name);
       try {
+        if (project.path) {
+          if (typeof clearRemovedProjectPath === 'function') clearRemovedProjectPath(project.path);
+          if (typeof recordRecentProject === 'function') recordRecentProject(project);
+        }
         localStorage.setItem('custos_current_project', project.name);
         localStorage.setItem('custos_current_project_path', project.path);
+        window.dispatchEvent(new CustomEvent('custos:project-opened', { detail: project }));
       } catch {}
       if (project.path) {
         daemonClient
@@ -180,6 +323,7 @@ export function useWorkspacesSlice({
     try {
       const chosen = await daemonClient.pickFolder();
       if (!chosen || seq !== detectionSeqRef.current) return;
+      if (typeof clearRemovedProjectPath === 'function') clearRemovedProjectPath(chosen);
       const detection = await daemonClient.detectWorkspace(chosen);
       if (seq !== detectionSeqRef.current) return;
       setActiveDetection(detection);
@@ -189,6 +333,7 @@ export function useWorkspacesSlice({
         let firstWsId: string | null = null;
         for (const sub of detection.sub_repositories) {
           if (seq !== detectionSeqRef.current) return;
+          if (typeof clearRemovedProjectPath === 'function') clearRemovedProjectPath(sub.path);
           try {
             const ws = await daemonClient.createWorkspace({
               name: sub.name,
@@ -228,26 +373,28 @@ export function useWorkspacesSlice({
       const name = detection.name || projectName;
       const isGit = detection.is_git;
       const branch = detection.branch || 'main';
+      const targetRoot = detection.root_path || chosen;
+      if (typeof clearRemovedProjectPath === 'function') clearRemovedProjectPath(targetRoot);
 
       const ws = await daemonClient.createWorkspace({
         name,
-        path: detection.root_path || chosen,
+        path: targetRoot,
         kind: isGit
           ? {
               type: 'git',
-              repo_path: detection.root_path || chosen,
+              repo_path: targetRoot,
               branch,
             }
           : {
               type: 'folder',
-              path: detection.root_path || chosen,
+              path: targetRoot,
             },
       });
 
       if (seq !== detectionSeqRef.current) return;
       handleProjectOpened({
         name: projectName,
-        path: detection.root_path || chosen,
+        path: targetRoot,
         isGit,
         branch: isGit ? branch : undefined,
       });
@@ -272,39 +419,75 @@ export function useWorkspacesSlice({
     }
   }, [handleProjectOpened, onOpenProjectFallback, refreshWorkspaces, setActiveWorkspaceId, showToast]);
 
-  // Initial detection and auto-registration
+  // Initial detection: honor explicit user close/remove state and never resurrect CWD projects once initialized
   useEffect(() => {
     let cancelled = false;
     const seq = ++detectionSeqRef.current;
     const initWorkspace = async () => {
       let currentPath: string | null = null;
-      try { currentPath = localStorage.getItem('custos_current_project_path'); } catch {}
-      const candidates = [
-        currentPath,
-        '.',
-        '..',
-      ].filter(Boolean) as string[];
+      let userCleared = false;
+      const removedPaths = new Set<string>();
+      try {
+        currentPath = localStorage.getItem('custos_current_project_path');
+        userCleared = localStorage.getItem('custos.user_cleared_projects') === '1';
+        const rawRemoved = localStorage.getItem('custos.removed_project_paths.v1');
+        if (rawRemoved) {
+          const parsed = JSON.parse(rawRemoved);
+          if (Array.isArray(parsed)) {
+            parsed.forEach((p: string) => removedPaths.add(String(p).replace(/\/+$/, '')));
+          }
+        }
+      } catch {}
+      const isRemovedLocal = (raw?: string | null) => {
+        const clean = String(raw || '').trim().replace(/\/+$/, '');
+        if (!clean || removedPaths.size === 0) return false;
+        if (removedPaths.has(clean)) return true;
+        for (const rem of removedPaths) {
+          if (rem && clean.startsWith(`${rem}/`)) return true;
+        }
+        return false;
+      };
+      if (userCleared) {
+        try { localStorage.removeItem('custos_current_project_path'); } catch {}
+        return;
+      }
+      if (currentPath && isRemovedLocal(currentPath)) {
+        try { localStorage.removeItem('custos_current_project_path'); } catch {}
+        return;
+      }
+      if (!currentPath) {
+        return;
+      }
+      const candidates = [currentPath];
 
       for (const probePath of candidates) {
         try {
           const det = await daemonClient.detectWorkspace(probePath);
           if (cancelled || seq !== detectionSeqRef.current) return;
-          if (det && ((det.sub_repositories && det.sub_repositories.length > 0) || det.is_git)) {
-            setActiveDetection(det);
+          if (det && ((det.sub_repositories && det.sub_repositories.length > 0) || det.is_git || currentPath)) {
             const detectedPath = det.root_path || det.path || probePath;
+            if (isRemovedLocal(detectedPath)) continue;
+            const visibleSubs = det.sub_repositories
+              ? det.sub_repositories.filter((s) => !isRemovedLocal(s.path))
+              : undefined;
+            if (det.sub_repositories && det.sub_repositories.length > 0 && (!visibleSubs || visibleSubs.length === 0)) {
+              continue;
+            }
+            setActiveDetection(visibleSubs ? { ...det, sub_repositories: visibleSubs } : det);
             try {
               localStorage.setItem('custos_current_project_path', detectedPath);
+              localStorage.setItem('custos.workspaces_initialized.v1', '1');
             } catch {}
             const projName = (det.name && det.name !== 'Project') ? det.name : detectedPath.split('/').filter(Boolean).pop() || 'Project';
             setCurrentProject(projName);
             onProjectRegistered(projName);
 
-            if (det.sub_repositories && det.sub_repositories.length > 0) {
+            if (visibleSubs && visibleSubs.length > 0) {
               const existingList = await daemonClient.listWorkspaces();
               if (cancelled || seq !== detectionSeqRef.current) return;
-              for (const sub of det.sub_repositories) {
+              for (const sub of visibleSubs) {
                 if (cancelled || seq !== detectionSeqRef.current) return;
-                const found = existingList.find((w) => w.path === sub.path);
+                const found = existingList.find((w) => w.path === sub.path && w.status !== 'archived');
                 if (!found) {
                   await daemonClient.createWorkspace({
                     name: sub.name,

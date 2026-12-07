@@ -1,5 +1,5 @@
 import { useCallback } from 'react';
-import type { ProviderItem, ClientApiKey, ModelCombo, ConnectedAccount } from '@/types';
+import type { ProviderItem, ClientApiKey, ConnectedAccount } from '@/types';
 import type { ProviderConfigRecord } from '@/types/domain';
 import { daemonClient } from '@/api/daemon_client';
 import { getErrorMessage } from '@/lib/utils';
@@ -16,12 +16,8 @@ export interface ProvidersActionsDeps {
   setProviders: React.Dispatch<React.SetStateAction<ProviderItem[]>>;
   clientKeys: ClientApiKey[];
   setClientKeys: React.Dispatch<React.SetStateAction<ClientApiKey[]>>;
-  combos: ModelCombo[];
-  setCombos: React.Dispatch<React.SetStateAction<ModelCombo[]>>;
   connectedAccounts: ConnectedAccount[];
   setConnectedAccounts: React.Dispatch<React.SetStateAction<ConnectedAccount[]>>;
-  selectedModel: string;
-  setSelectedModel: React.Dispatch<React.SetStateAction<string>>;
   refreshProviderState: () => Promise<{ providers: ProviderConfigRecord[]; keys: Parameters<typeof mapBackendKey>[0][]; accounts: ConnectedAccount[] }>;
   setIsAddProviderOpen: (open: boolean) => void;
   showToast: (msg: string) => void;
@@ -30,10 +26,7 @@ export interface ProvidersActionsDeps {
 export function useProvidersActions({
   providers,
   setClientKeys,
-  setCombos,
   connectedAccounts: _connectedAccounts,
-  selectedModel,
-  setSelectedModel,
   refreshProviderState,
   setIsAddProviderOpen,
   showToast,
@@ -143,32 +136,6 @@ export function useProvidersActions({
     }
   };
 
-  const handleCreateCombo = useCallback((comboData: Omit<ModelCombo, 'id' | 'createdAt'>) => {
-    const newCombo: ModelCombo = {
-      ...comboData,
-      id: `combo-${Date.now()}`,
-      createdAt: new Date().toISOString(),
-    };
-    setCombos((prev) => [newCombo, ...prev]);
-    showToast(`Routing Combo "${newCombo.name}" created!`);
-  }, [setCombos, showToast]);
-
-  const handleUpdateCombo = useCallback((id: string, updates: Partial<ModelCombo>) => {
-    setCombos((prev) =>
-      prev.map((c) => (c.id === id ? { ...c, ...updates, updatedAt: new Date().toISOString() } : c))
-    );
-    showToast('Routing Combo updated');
-  }, [setCombos, showToast]);
-
-  const handleDeleteCombo = useCallback((id: string) => {
-    setCombos((prev) => prev.filter((c) => c.id !== id));
-    if (selectedModel === id) {
-      setSelectedModel('');
-      localStorage.setItem('custos_selected_model', '');
-    }
-    showToast('Routing Combo deleted');
-  }, [selectedModel, setCombos, setSelectedModel, showToast]);
-
   const ensureOAuthProviderRecord = useCallback(async (
     providerId: string,
     accountName?: string
@@ -222,9 +189,6 @@ export function useProvidersActions({
     handleTestConnection,
     handleGenerateClientKey,
     handleRevokeClientKey,
-    handleCreateCombo,
-    handleUpdateCombo,
-    handleDeleteCombo,
     handleConnectOAuth,
     handleDeleteAccount,
   };
