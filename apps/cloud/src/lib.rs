@@ -116,8 +116,8 @@ mod tests {
             source: "github".into(),
             event_key: "gh-ev-1".into(),
         };
-        assert_eq!(rt.enqueue_wake(sig.clone()).unwrap(), true);
-        assert_eq!(rt.enqueue_wake(sig).unwrap(), false); // deduplicated
+        assert!(rt.enqueue_wake(sig.clone()).unwrap());
+        assert!(!rt.enqueue_wake(sig).unwrap()); // deduplicated
         assert_eq!(rt.drain_host_wakes("host-1").len(), 1);
     }
 

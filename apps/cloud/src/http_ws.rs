@@ -15,10 +15,13 @@ use tokio::sync::mpsc;
 
 const WS_MAGIC_GUID: &str = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11";
 
+type FrameSender = mpsc::Sender<(u8, Vec<u8>)>;
+type SessionSenderMap = HashMap<String, FrameSender>;
+
 #[derive(Default)]
 pub struct RelaySpliceHub {
-    host_txs: Mutex<HashMap<String, mpsc::Sender<(u8, Vec<u8>)>>>,
-    mobile_txs: Mutex<HashMap<String, mpsc::Sender<(u8, Vec<u8>)>>>,
+    host_txs: Mutex<SessionSenderMap>,
+    mobile_txs: Mutex<SessionSenderMap>,
 }
 
 impl RelaySpliceHub {
@@ -59,7 +62,7 @@ fn sha1_digest(data: &[u8]) -> [u8; 20] {
         msg.push(0);
     }
     msg.extend_from_slice(&bit_len.to_be_bytes());
-    for chunk in msg.chunks_exact(64) {
+    for chunk in msg.as_chunks::<64>().0 {
         let mut w = [0u32; 80];
         for i in 0..16 {
             w[i] = u32::from_be_bytes([chunk[i * 4], chunk[i * 4 + 1], chunk[i * 4 + 2], chunk[i * 4 + 3]]);
@@ -103,6 +106,22 @@ async fn write_http(stream: &mut TcpStream, status: &str, body: &str) -> std::io
     );
     stream.write_all(resp.as_bytes()).await?;
     stream.flush().await
+}
+
+fn is_cloud_token_authorized(auth_header: Option<&str>) -> bool {
+    let Some(expected) = std::env::var("CUSTOS_CLOUD_TOKEN")
+        .ok()
+        .map(|v| v.trim().to_string())
+        .filter(|v| !v.is_empty())
+    else {
+        return true;
+    };
+    let provided = auth_header.and_then(|h| {
+        h.strip_prefix("Bearer ")
+            .or_else(|| h.strip_prefix("bearer "))
+            .map(str::trim)
+    });
+    provided == Some(expected.as_str())
 }
 
 async fn read_ws_frame(stream: &mut tokio::net::tcp::OwnedReadHalf) -> std::io::Result<Option<(u8, Vec<u8>)>> {
@@ -219,10 +238,13 @@ pub async fn handle_http_or_ws(
     }
     let (method, path) = (parts[0], parts[1]);
     let mut ws_key = None;
+    let mut auth_header = None;
     for line in lines {
         if let Some((k, v)) = line.split_once(':') {
             if k.trim().eq_ignore_ascii_case("sec-websocket-key") {
                 ws_key = Some(v.trim().to_string());
+            } else if k.trim().eq_ignore_ascii_case("authorization") {
+                auth_header = Some(v.trim().to_string());
             }
         }
     }
@@ -232,6 +254,14 @@ pub async fn handle_http_or_ws(
     }
 
     if method == "POST" && path == "/v1/push/register" {
+        if !is_cloud_token_authorized(auth_header.as_deref()) {
+            return write_http(
+                &mut stream,
+                "401 Unauthorized",
+                r#"{"ok":false,"error":"Unauthorized: valid CUSTOS_CLOUD_TOKEN required"}"#,
+            )
+            .await;
+        }
         if !rt.config.role.enables_push() {
             return write_http(&mut stream, "403 Forbidden", r#"{"ok":false,"error":"Role does not enable push"}"#).await;
         }
@@ -245,6 +275,14 @@ pub async fn handle_http_or_ws(
     }
 
     if method == "POST" && path == "/v1/push" {
+        if !is_cloud_token_authorized(auth_header.as_deref()) {
+            return write_http(
+                &mut stream,
+                "401 Unauthorized",
+                r#"{"ok":false,"error":"Unauthorized: valid CUSTOS_CLOUD_TOKEN required"}"#,
+            )
+            .await;
+        }
         if !rt.config.role.enables_push() {
             return write_http(&mut stream, "403 Forbidden", r#"{"ok":false,"error":"Role does not enable push"}"#).await;
         }
@@ -257,6 +295,63 @@ pub async fn handle_http_or_ws(
                 Err(e) => write_http(&mut stream, "502 Bad Gateway", &serde_json::json!({"ok":false,"error":e}).to_string()).await,
             },
             Err(e) => write_http(&mut stream, "400 Bad Request", &serde_json::json!({"ok":false,"error":e.to_string()}).to_string()).await,
+        };
+    }
+
+    if method == "POST" && path == "/v1/relay/admit" {
+        if !is_cloud_token_authorized(auth_header.as_deref()) {
+            return write_http(
+                &mut stream,
+                "401 Unauthorized",
+                r#"{"ok":false,"error":"Unauthorized: valid CUSTOS_CLOUD_TOKEN required"}"#,
+            )
+            .await;
+        }
+        if !rt.config.role.enables_relay() {
+            return write_http(
+                &mut stream,
+                "403 Forbidden",
+                r#"{"ok":false,"error":"Role does not enable relay"}"#,
+            )
+            .await;
+        }
+        let parsed = serde_json::from_str::<serde_json::Value>(body_part).ok();
+        let Some(session_id) = parsed
+            .as_ref()
+            .and_then(|v| v.get("session_id"))
+            .and_then(|v| v.as_str())
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        else {
+            return write_http(
+                &mut stream,
+                "400 Bad Request",
+                r#"{"ok":false,"error":"Missing session_id"}"#,
+            )
+            .await;
+        };
+        return match rt.admit_session(session_id.to_string()) {
+            Ok(state) => {
+                write_http(
+                    &mut stream,
+                    "200 OK",
+                    &serde_json::json!({
+                        "ok": true,
+                        "session_id": session_id,
+                        "state": state,
+                    })
+                    .to_string(),
+                )
+                .await
+            }
+            Err(e) => {
+                write_http(
+                    &mut stream,
+                    "403 Forbidden",
+                    &serde_json::json!({ "ok": false, "error": e }).to_string(),
+                )
+                .await
+            }
         };
     }
 
@@ -340,6 +435,16 @@ mod tests {
         hub.unregister("sess-1", "mobile", &tx_m);
         hub.forward("sess-1", "host", 2, b"after-reconnect".to_vec());
         assert_eq!(rx_m2.try_recv().unwrap(), (2, b"after-reconnect".to_vec()));
+    }
+
+    #[test]
+    fn cloud_token_authorizer_enforces_bearer_when_configured() {
+        std::env::set_var("CUSTOS_CLOUD_TOKEN", "cloud-secret-xyz");
+        assert!(!is_cloud_token_authorized(None));
+        assert!(!is_cloud_token_authorized(Some("Bearer wrong")));
+        assert!(is_cloud_token_authorized(Some("Bearer cloud-secret-xyz")));
+        std::env::remove_var("CUSTOS_CLOUD_TOKEN");
+        assert!(is_cloud_token_authorized(None));
     }
 }
 
