@@ -4,6 +4,15 @@ use custos_contracts::contracts::harness::RunObserver;
 use serde_json::Value;
 use std::sync::Arc;
 
+pub fn extract_opencode_session_id(value: &Value) -> Option<&str> {
+    value
+        .get("sessionID")
+        .or_else(|| value.get("session_id"))
+        .or_else(|| value.pointer("/part/sessionID"))
+        .or_else(|| value.pointer("/part/session_id"))
+        .and_then(Value::as_str)
+}
+
 pub fn normalize_opencode(value: &Value, observer: &Arc<dyn RunObserver>) -> Option<String> {
     let mut text: Option<String> = None;
     let kind = value["type"].as_str().unwrap_or("");

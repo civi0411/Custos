@@ -5,6 +5,14 @@ use serde_json::Value;
 use std::collections::HashMap;
 use std::sync::Arc;
 
+pub fn extract_codex_session_id(value: &Value) -> Option<&str> {
+    value
+        .get("thread_id")
+        .or_else(|| value.get("session_id"))
+        .or_else(|| value.pointer("/thread/id"))
+        .and_then(Value::as_str)
+}
+
 pub fn normalize_codex(
     value: &Value,
     observer: &Arc<dyn RunObserver>,

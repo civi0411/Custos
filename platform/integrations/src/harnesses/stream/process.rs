@@ -7,10 +7,82 @@ use custos_contracts::DomainError;
 use serde_json::Value;
 use std::{collections::HashMap, process::Stdio, sync::Arc, time::Duration};
 use tokio::{
-    io::{AsyncRead, AsyncReadExt},
+    io::{AsyncRead, AsyncReadExt, AsyncWriteExt},
     process::Command,
-    sync::mpsc,
+    sync::{mpsc, Mutex},
 };
+
+/// Thread-safe registry mapping active `run_id`s to their live child `stdin` frame senders.
+#[derive(Clone, Default)]
+pub struct ActiveStdinRegistry {
+    inner: Arc<Mutex<HashMap<String, mpsc::Sender<Vec<u8>>>>>,
+}
+
+impl std::ops::Deref for ActiveStdinRegistry {
+    type Target = Arc<Mutex<HashMap<String, mpsc::Sender<Vec<u8>>>>>;
+    fn deref(&self) -> &Self::Target {
+        &self.inner
+    }
+}
+
+impl ActiveStdinRegistry {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    pub async fn register(&self, run_id: String, tx: mpsc::Sender<Vec<u8>>) -> ActiveStdinGuard {
+        self.inner.lock().await.insert(run_id.clone(), tx);
+        ActiveStdinGuard {
+            inner: self.inner.clone(),
+            run_id,
+            released: false,
+        }
+    }
+
+    pub async fn sender(&self, run_id: &str) -> Option<mpsc::Sender<Vec<u8>>> {
+        self.inner.lock().await.get(run_id).cloned()
+    }
+
+    pub async fn send_json_rpc_line(&self, run_id: &str, trimmed_line: &str) -> bool {
+        let Some(tx) = self.sender(run_id).await else {
+            return false;
+        };
+        tx.send(format!("{trimmed_line}\n").into_bytes())
+            .await
+            .is_ok()
+    }
+}
+
+/// RAII removal guard evicting `run_id` from [`ActiveStdinRegistry`] on process exit or task drop.
+pub struct ActiveStdinGuard {
+    inner: Arc<Mutex<HashMap<String, mpsc::Sender<Vec<u8>>>>>,
+    run_id: String,
+    released: bool,
+}
+
+impl ActiveStdinGuard {
+    pub async fn release(mut self) {
+        self.released = true;
+        self.inner.lock().await.remove(&self.run_id);
+    }
+}
+
+impl Drop for ActiveStdinGuard {
+    fn drop(&mut self) {
+        if self.released {
+            return;
+        }
+        if let Ok(mut map) = self.inner.try_lock() {
+            map.remove(&self.run_id);
+        } else if let Ok(handle) = tokio::runtime::Handle::try_current() {
+            let inner = self.inner.clone();
+            let run_id = std::mem::take(&mut self.run_id);
+            handle.spawn(async move {
+                inner.lock().await.remove(&run_id);
+            });
+        }
+    }
+}
 
 async fn read_pipe<R: AsyncRead + Unpin>(
     mut pipe: R,
@@ -32,11 +104,26 @@ async fn read_pipe<R: AsyncRead + Unpin>(
 }
 
 pub async fn run_observed_process_with_protocol(
-    mut command: Command,
+    command: Command,
     observer: Arc<dyn RunObserver>,
     protocol: StreamProtocol,
     timeout: Duration,
 ) -> Result<HarnessExecutionResult, DomainError> {
+    run_observed_process_with_stdin(command, observer, protocol, timeout, None).await
+}
+
+pub async fn run_observed_process_with_stdin(
+    mut command: Command,
+    observer: Arc<dyn RunObserver>,
+    protocol: StreamProtocol,
+    timeout: Duration,
+    stdin_rx: Option<mpsc::Receiver<Vec<u8>>>,
+) -> Result<HarnessExecutionResult, DomainError> {
+    if stdin_rx.is_some() {
+        command.stdin(Stdio::piped());
+    } else {
+        command.stdin(Stdio::null());
+    }
     command
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
@@ -46,6 +133,25 @@ pub async fn run_observed_process_with_protocol(
     let mut child = command
         .spawn()
         .map_err(|e| DomainError::Validation(format!("Failed to spawn native harness: {e}")))?;
+    let mut stdin_writer = if let Some(mut rx) = stdin_rx {
+        let mut child_stdin = child
+            .stdin
+            .take()
+            .ok_or_else(|| DomainError::Validation("Missing native stdin".into()))?;
+        Some(tokio::spawn(async move {
+            while let Some(frame) = rx.recv().await {
+                if child_stdin.write_all(&frame).await.is_err() {
+                    break;
+                }
+                if child_stdin.flush().await.is_err() {
+                    break;
+                }
+            }
+            let _ = child_stdin.shutdown().await;
+        }))
+    } else {
+        None
+    };
     let stdout = child
         .stdout
         .take()
@@ -62,6 +168,7 @@ pub async fn run_observed_process_with_protocol(
     let mut pending = Vec::new();
     let mut parts = HashMap::new();
     let mut answer = String::new();
+    let mut external_session_id: Option<String> = None;
     let deadline = tokio::time::Instant::now() + timeout;
     let mut cancelled = false;
     loop {
@@ -73,16 +180,29 @@ pub async fn run_observed_process_with_protocol(
             chunk = rx.recv() => {
                 let Some((stderr, bytes)) = chunk else { break; };
                 let target = if stderr { &mut errors } else { &mut output };
-                if target.len().saturating_add(bytes.len()) > 2 * 1024 * 1024 {
-                    cancelled = true;
-                    break;
+                const MAX_RETAINED_BYTES: usize = 4 * 1024 * 1024;
+                if target.len() < MAX_RETAINED_BYTES {
+                    let take = bytes.len().min(MAX_RETAINED_BYTES - target.len());
+                    target.extend_from_slice(&bytes[..take]);
                 }
-                target.extend_from_slice(&bytes);
                 if !stderr {
-                    pending.extend_from_slice(&bytes);
+                    if pending.len() + bytes.len() > MAX_RETAINED_BYTES
+                        && !bytes.contains(&b'\n')
+                    {
+                        if protocol == StreamProtocol::PlainText && !pending.is_empty() {
+                            let text = String::from_utf8_lossy(&pending);
+                            observer.emit("text_delta", serde_json::json!({"text": text}));
+                        }
+                        pending.clear();
+                    }
+                    let cap_take = bytes.len().min(MAX_RETAINED_BYTES.saturating_sub(pending.len()));
+                    pending.extend_from_slice(&bytes[..cap_take]);
                     while let Some(end) = pending.iter().position(|b| *b == b'\n') {
                         let line: Vec<_> = pending.drain(..=end).collect();
                         if let Ok(value) = serde_json::from_slice::<Value>(&line) {
+                            if let Some(sid) = super::extract_session_id(&value, protocol) {
+                                external_session_id = Some(sid);
+                            }
                             super::normalize(&value, protocol, &observer, &mut parts, &mut answer);
                         } else if protocol == StreamProtocol::PlainText {
                             let text = String::from_utf8_lossy(&line);
@@ -90,6 +210,15 @@ pub async fn run_observed_process_with_protocol(
                                 observer.emit("text_delta", serde_json::json!({"text": text}));
                             }
                         }
+                    }
+                    if cap_take < bytes.len() {
+                        let rest = &bytes[cap_take..];
+                        let tail = match rest.iter().rposition(|b| *b == b'\n') {
+                            Some(pos) => &rest[pos + 1..],
+                            None => &[][..],
+                        };
+                        let keep = tail.len().min(MAX_RETAINED_BYTES.saturating_sub(pending.len()));
+                        pending.extend_from_slice(&tail[..keep]);
                     }
                 }
             },
@@ -102,6 +231,9 @@ pub async fn run_observed_process_with_protocol(
         }
     }
     if cancelled {
+        if let Some(writer) = stdin_writer.take() {
+            writer.abort();
+        }
         #[cfg(windows)]
         if let Some(pid) = child.id() {
             let _ = Command::new("taskkill")
@@ -126,6 +258,9 @@ pub async fn run_observed_process_with_protocol(
             _ = tokio::time::sleep(Duration::from_millis(50)) => {
                 if observer.is_cancelled() || tokio::time::Instant::now() >= deadline {
                     cancelled = true;
+                    if let Some(writer) = stdin_writer.take() {
+                        writer.abort();
+                    }
                     #[cfg(windows)]
                     if let Some(pid) = child.id() {
                         let _ = Command::new("taskkill")
@@ -146,6 +281,9 @@ pub async fn run_observed_process_with_protocol(
             }
         }
     };
+    if let Some(writer) = stdin_writer.take() {
+        writer.abort();
+    }
     if cancelled {
         out_reader.abort();
         err_reader.abort();
@@ -168,6 +306,9 @@ pub async fn run_observed_process_with_protocol(
     }
     if !pending.is_empty() {
         if let Ok(value) = serde_json::from_slice(&pending) {
+            if let Some(sid) = super::extract_session_id(&value, protocol) {
+                external_session_id = Some(sid);
+            }
             super::normalize(&value, protocol, &observer, &mut parts, &mut answer);
         } else if protocol == StreamProtocol::PlainText {
             let text = String::from_utf8_lossy(&pending);
@@ -191,6 +332,7 @@ pub async fn run_observed_process_with_protocol(
             "native_turn",
         ),
         mediation_level: ToolMediationLevel::ProviderGoverned,
+        external_session_id,
     })
 }
 
