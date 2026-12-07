@@ -1,10 +1,20 @@
+<div align="center">
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/banner-dark.png">
+  <source media="(prefers-color-scheme: light)" srcset="assets/banner.png">
+  <img alt="Custos Documentation Hub" src="assets/banner.png" width="100%">
+</picture>
+
+</div>
+
 # Custos Documentation Hub (SADE)
 
 > **System Classification:** Supervised Agent Development Environment (SADE)  
 > **Master Specification (SSOT):** [`../Custos.md`](../Custos.md)  
-> **Vietnamese Mirror:** [`i18n/README.vi.md`](i18n/README.vi.md)
+> **Vietnamese README:** [`i18n/README.vi.md`](i18n/README.vi.md)
 
-Custos is a **local-first, evidence-bound, human-governed** runtime and desktop studio for autonomous agents. This hub organizes the living documentation into three focused suites:
+Custos is a **local-first, evidence-bound, human-governed** runtime and desktop studio for autonomous agents. This hub organizes all living documentation into three focused suites:
 
 | Suite | Purpose | Entrypoint |
 | :--- | :--- | :--- |
@@ -14,20 +24,20 @@ Custos is a **local-first, evidence-bound, human-governed** runtime and desktop 
 
 ---
 
-## System Overview
+## System Architecture
 
 ```mermaid
 flowchart TD
-    UI["Desktop UI (React 19 / Tauri v2)\nWork · Team · Supervision"] --> Proto["Local API (JSON-RPC / SSE) · MCP"]
-    Proto --> Daemon["custos-daemon (Composition Root)"]
-    Daemon --> Engine["platform/engine\nTask Kernel · Authority Gate · OI · Evidence"]
-    Daemon --> Integ["platform/integrations\nProviders · Sandboxes · PTY · Compute Relay"]
-    Daemon --> Store["platform/storage\nSingle-Writer SQLite WAL & CAS"]
-    Daemon --> WB["workbenches/\nCopilot · Coding · Research · Quant"]
-    Engine --> Contracts["platform/contracts (Ring 0 · Zero I/O)"]
-    Integ --> Contracts
-    Store --> Contracts
-    WB --> Contracts
+    UI["Desktop Studio (Tauri v2 · React 19 · Tailwind v4)<br/>Work (/studio) · Team (/bots) · Supervision (/dashboard)"] --> API["Local HTTP · SSE · JSON-RPC · MCP"]
+    API --> Daemon["custos-daemon (Sole Composition Root)"]
+    Daemon --> Eng["platform/engine (Ring 2)<br/>Task Kernel · Authority Gate · Evidence Gate · OI"]
+    Daemon --> Int["platform/integrations (Ring 1)<br/>LLM/ACP · OS Sandboxes · PTY · Git Worktrees"]
+    Daemon --> Sto["platform/storage (Ring 1)<br/>Single-Writer SQLite WAL · CAS · Scoped Memory"]
+    Daemon --> WB["workbenches/*<br/>Copilot · Coding · Research · Quant"]
+    Eng --> C["platform/contracts (Ring 0 · Zero I/O · ActionIntent · ExecutionPermit · Evidence)"]
+    Int --> C
+    Sto --> C
+    WB --> C
 ```
 
 ---

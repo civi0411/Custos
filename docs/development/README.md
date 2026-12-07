@@ -1,6 +1,6 @@
 # Custos Developer Hub & Engineering Manual
 
-> **Source of Truth:** [`../../Custos.md`](../../Custos.md) · **Docs Hub:** [`../README.md`](../README.md)
+> **Source of Truth:** [`../../Custos.md`](../../Custos.md) · **Docs Hub:** [`../README.md`](../README.md) · **Architecture:** [`../architecture/README.md`](../architecture/README.md) · **Reference:** [`../reference/README.md`](../reference/README.md)
 
 This directory is the practical engineering manual for contributors working across the Custos Rust workspace and Tauri/React desktop application.
 

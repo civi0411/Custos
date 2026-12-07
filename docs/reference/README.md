@@ -1,8 +1,6 @@
 # Custos Reference Documentation
 
-> **Classification:** Normative Technical Reference Suite  
-> **Source of Truth:** Authoritatively defined in [Custos Master Specification](../../Custos.md).  
-> **Repository Documentation Hub:** See [Custos Documentation Overview](../README.md).
+> **Source of Truth:** [`../../Custos.md`](../../Custos.md) · **Docs Hub:** [`../README.md`](../README.md) · **Architecture:** [`../architecture/README.md`](../architecture/README.md) · **Developer Hub:** [`../development/README.md`](../development/README.md)
 
 The `docs/reference/` directory serves as the definitive technical dictionary and lookup center for the Custos platform. Unlike architectural blueprints (`docs/architecture/`) or development guides (`docs/development/`), reference documents contain concise, information-dense, normative specifications designed for rapid developer lookup.
 

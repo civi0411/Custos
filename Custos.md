@@ -1675,7 +1675,7 @@ Mỗi execution path phải công bố riêng: `loop_owner`, `workspace_owner`, 
 
 **Desktop interaction and settings truth:** ba nút đổi Copilot/Coding/Research dùng biểu tượng với nhãn truy cập và tooltip, không lặp chữ trên thanh hẹp. Bộ chọn resource là overlay tạm thời; mở nó không thay tab đang xem, chỉ chọn resource mới mở tab. Settings tách `Models & accounts` (provider/model và account routing), `Agent runtimes` (native executable discovery) và `Usage & limits` (attempt/remote quota quan sát được). Usage không xuất hiện lần hai trong Providers; routing preset chưa được daemon thi hành không được trình bày như policy đang chạy. Dashboard/Chains không hiển thị số liệu hoặc failover pipeline giả.
 
-Kế hoạch tương tác desktop lấy Orca làm đối chiếu, các sửa chữa hiện có, quality gates và native acceptance còn mở được ghi tại [orca-desktop-interaction-plan.md](docs/development/orca-desktop-interaction-plan.md); không xem build pass là bằng chứng thay cho kiểm thử trực quan/native.
+Kế hoạch tương tác desktop, bản đồ 3 Room và các cổng nghiệm thu được chuẩn hóa tại [desktop-core-interaction-map.md](docs/architecture/desktop-core-interaction-map.md); không xem build pass là bằng chứng thay cho kiểm thử trực quan/native.
 
 Settings modal là cấu trúc điều hướng duy nhất; sidebar settings cũ không được mount cần loại bỏ để không còn hai taxonomy cạnh tranh. Route cũ mở modal hiện có, không tạo một policy engine UI riêng.
 
@@ -2962,7 +2962,7 @@ Khi Người dùng và Agent thống nhất bất kỳ thay đổi nào về ki�
    - Định vị đúng Package tại `docs/development/codebase-architecture.md`.
    - Thêm dòng vào bảng danh mục file theo định dạng chuẩn 4 cột:
      `| Cột 1: Link file mã nguồn | Cột 2: Số dòng | Cột 3: Vai trò kiến trúc | Cột 4: Struct / Trait / Hàm cốt lõi |`
-     (ví dụ cụ thể: `| [`authority/action.rs`](platform/domain/src/authority/action.rs) | <actual lines> | Vai trò... | Các Struct... |`)
+     (ví dụ cụ thể: ``| `platform/contracts/src/authority/action.rs` | <actual lines> | Vai trò... | Các Struct... |``)
    - Cập nhật số lượng file và tổng số dòng mã của Crate đó.
 5. **Bước 5 — Triển khai Code & Xác thực:** Viết code, chạy `cargo check --workspace` và `cargo test`.
    - **LỆNH CẤM BẤT BIẾN:** AI Agent tuyệt đối không được viết mã nguồn làm thay đổi ranh giới hoặc cấu trúc file khi chưa hoàn thành Bước 1 đến Bước 4.

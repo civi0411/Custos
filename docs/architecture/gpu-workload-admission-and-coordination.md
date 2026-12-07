@@ -80,7 +80,7 @@ Following the inviolable **Ring 0 Zero-I/O Invariant**, all domain representatio
 
 ## 4. Verification & Golden Test Coverage
 
-The implementation is verified by Golden Acceptance Test [`tests/e2e/tests/gpu_workload_admission_golden_test.rs`](file:///Users/mac/Project/AgentHub/Custos/tests/e2e/tests/gpu_workload_admission_golden_test.rs) (6/6 PASS):
+The implementation is verified by Golden Acceptance Test [`tests/e2e/tests/gpu_workload_admission_golden_test.rs`](../../tests/e2e/tests/gpu_workload_admission_golden_test.rs) (6/6 PASS):
 - `test_scenario_1_device_inventory_discovery`: CPU, MPS, and CUDA hardware profiling.
 - `test_scenario_2_exclusive_mutual_exclusion_anti_dual_launch`: Zero duplicate runs on exclusive accelerators.
 - `test_scenario_3_training_holds_gpu_blocks_notebook_execution`: Fail-closed collision avoidance between training and notebook execution.
