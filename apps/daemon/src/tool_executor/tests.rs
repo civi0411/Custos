@@ -228,3 +228,317 @@ async fn look_around_and_boss_delegation_enforce_mechanical_security_boundaries(
         1
     );
 }
+
+#[tokio::test]
+async fn progressive_mcp_tool_disclosure_and_look_around_stripping() {
+    use super::mcp_tool_search::{
+        compile_mcp_tool_declarations, is_mcp_mutation_tool, search_federated_mcp_tools,
+        unwrap_mcp_call_tool,
+    };
+    use custos_engine::agent::runtime_port::{GovernedToolExecutor, InvocationContext};
+    use custos_integrations::tool::ToolDefinition;
+    use std::sync::Arc;
+
+    let make_mcp_tools = |count: usize| -> Vec<ToolDefinition> {
+        (0..count)
+            .map(|i| ToolDefinition {
+                name: format!("srv__{}_item_{i}", if i % 2 == 0 { "get" } else { "delete" }),
+                description: format!("Tool description {i} for repository issues"),
+                parameters: serde_json::json!({ "type": "object", "properties": { "id": { "type": "string" } } }),
+                output_schema: None,
+                ui_resource_uri: None,
+            })
+            .collect()
+    };
+
+    // <= 12 MCP tools: direct injection
+    let small = compile_mcp_tool_declarations(make_mcp_tools(6));
+    assert_eq!(small.len(), 6);
+    assert_eq!(small[0]["function"]["name"], "srv__get_item_0");
+
+    // > 12 MCP tools: progressive disclosure collapses to 2 meta-tools with index summary
+    let many_defs = make_mcp_tools(20);
+    let progressive = compile_mcp_tool_declarations(many_defs.clone());
+    assert_eq!(progressive.len(), 2);
+    assert_eq!(progressive[0]["function"]["name"], "mcp_search_tools");
+    assert!(progressive[0]["function"]["description"]
+        .as_str()
+        .unwrap()
+        .contains("srv__get_item_0"));
+    assert_eq!(progressive[1]["function"]["name"], "mcp_call_tool");
+
+    let search_res = search_federated_mcp_tools(&many_defs, "get_item_4");
+    let matches = search_res["matches"].as_array().unwrap();
+    assert!(!matches.is_empty() && matches.len() <= 8);
+    assert_eq!(matches[0]["name"], "srv__get_item_4");
+
+    // Security gate: mcp_call_tool unwraps to underlying namespaced tool & enforces LookAround / dangerous gates
+    assert!(is_mcp_mutation_tool("srv__delete_item_1"));
+    assert!(!is_mcp_mutation_tool("srv__get_item_0"));
+    let call_params = serde_json::json!({
+        "tool_name": "srv__delete_item_1",
+        "arguments": { "id": "42" }
+    });
+    let (unwrapped_name, unwrapped_args) =
+        unwrap_mcp_call_tool("mcp_call_tool", &call_params).unwrap();
+    assert_eq!(unwrapped_name, "srv__delete_item_1");
+    assert_eq!(unwrapped_args["id"], "42");
+
+    let store = Arc::new(custos_storage::SqliteTaskStore::new_in_memory().unwrap());
+    let kernel = Arc::new(custos_engine::task::TrustedKernel::new(store.clone()));
+    let sandbox = Arc::new(custos_integrations::sandbox::SovereignDeveloperAdapter::new(
+        std::env::temp_dir(),
+    ));
+    let exec = DaemonGovernedToolExecutor::new(sandbox, kernel, store.outbox().clone())
+        .with_sqlite_store(store);
+
+    let look_ctx = InvocationContext {
+        task_id: "t-look".into(),
+        run_id: "r-look".into(),
+        actor: "look_around:patrol-1".into(),
+        scope: None,
+    };
+    // LookAround must reject MCP mutation called through mcp_call_tool
+    assert!(exec
+        .authorize(&look_ctx, "mcp_call_tool", &call_params)
+        .await
+        .is_err());
+    // LookAround allows read-only MCP tool called through mcp_call_tool
+    let read_call_params = serde_json::json!({
+        "tool_name": "srv__get_item_0",
+        "arguments": { "id": "42" }
+    });
+    assert!(exec
+        .authorize(&look_ctx, "mcp_call_tool", &read_call_params)
+        .await
+        .is_ok());
+
+    let look_tools = exec.dynamic_tools_for_actor("look_around:patrol-1").await;
+    let names: Vec<&str> = look_tools
+        .iter()
+        .filter_map(|t| t["function"]["name"].as_str())
+        .collect();
+    assert!(names.contains(&"read_file"));
+    assert!(!names.contains(&"write_file"));
+    assert!(!names.contains(&"publish_blackboard_artifact"));
+    assert!(!names.contains(&"spawn_worker"));
+    assert!(!names.contains(&"spawn_candidate_race"));
+}
+
+#[tokio::test]
+async fn spawn_candidate_race_declaration_and_boss_only_authorization() {
+    use super::boss_delegation::boss_delegation_tool_declarations;
+    use custos_contracts::oi::{builtin_superbot_templates, PersonaRoleTier};
+    use custos_contracts::PersonaRegistryPort;
+    use custos_engine::agent::runtime_port::{GovernedToolExecutor, InvocationContext};
+    use std::sync::Arc;
+
+    let decls = boss_delegation_tool_declarations();
+    assert!(decls
+        .iter()
+        .any(|d| d["function"]["name"] == "spawn_candidate_race"));
+
+    let store = Arc::new(custos_storage::SqliteTaskStore::new_in_memory().unwrap());
+    let kernel = Arc::new(custos_engine::task::TrustedKernel::new(store.clone()));
+    let sandbox = Arc::new(custos_integrations::sandbox::SovereignDeveloperAdapter::new(
+        std::env::temp_dir(),
+    ));
+    let exec = DaemonGovernedToolExecutor::new(sandbox, kernel, store.outbox().clone())
+        .with_sqlite_store(store.clone());
+
+    for tpl in builtin_superbot_templates().into_iter().take(2) {
+        let p = tpl.into_profile(None, None);
+        store.personas().upsert_persona(&p).await.unwrap();
+    }
+    let _ = PersonaRoleTier::Boss;
+
+    let has_race = |tools: &[serde_json::Value]| {
+        tools
+            .iter()
+            .any(|t| t["function"]["name"] == "spawn_candidate_race")
+    };
+    assert!(has_race(&exec.dynamic_tools_for_actor("persona:boss").await));
+    assert!(!has_race(
+        &exec.dynamic_tools_for_actor("persona:pr-guardian").await
+    ));
+    assert!(!has_race(
+        &exec.dynamic_tools_for_actor("persona_sub:boss").await
+    ));
+    assert!(!has_race(
+        &exec.dynamic_tools_for_actor("look_around:job-1").await
+    ));
+
+    let valid_params = serde_json::json!({
+        "goal": "Optimize SSE terminal push",
+        "candidates": [
+            { "label": "ring-buffer", "approach": "Peek sequence cursor" },
+            { "label": "notify-channel", "approach": "Watch broadcast" }
+        ]
+    });
+
+    let boss_ctx = InvocationContext {
+        task_id: "t-boss".into(),
+        run_id: "r-boss".into(),
+        actor: "persona:boss".into(),
+        scope: None,
+    };
+    assert!(exec
+        .authorize(&boss_ctx, "spawn_candidate_race", &valid_params)
+        .await
+        .is_ok());
+
+    for denied_actor in ["persona:pr-guardian", "persona_sub:boss", "look_around:job-1"] {
+        let ctx = InvocationContext {
+            actor: denied_actor.into(),
+            ..boss_ctx.clone()
+        };
+        assert!(matches!(
+            exec.authorize(&ctx, "spawn_candidate_race", &valid_params).await,
+            Err(DomainError::Unauthorized(_))
+        ));
+        assert!(matches!(
+            exec.execute_boss_or_verifier_tool(&ctx, "spawn_candidate_race", &valid_params)
+                .await,
+            Err(DomainError::Unauthorized(_))
+        ));
+    }
+
+    let one_cand = serde_json::json!({
+        "goal": "Too few",
+        "candidates": [{ "label": "only-one", "approach": "Single" }]
+    });
+    assert!(matches!(
+        exec.execute_boss_or_verifier_tool(&boss_ctx, "spawn_candidate_race", &one_cand)
+            .await,
+        Err(DomainError::Validation(_))
+    ));
+}
+
+#[tokio::test]
+async fn spawn_candidate_race_provisions_isolated_worktrees_and_blackboard_plan_spec() {
+    use custos_contracts::oi::{builtin_superbot_templates, PersonaItemBucket};
+    use custos_contracts::{
+        PersonaRegistryPort, PersonaTriagePort, WorkflowPort, WorkspaceKind,
+    };
+    use custos_engine::agent::runtime_port::InvocationContext;
+    use custos_engine::workspace::{CreateWorkspaceRequest, WorkspaceCoordinator};
+    use custos_integrations::workspace::LocalWorkspaceProvider;
+    use std::sync::Arc;
+
+    let temp = tempfile::tempdir().unwrap();
+    let repo = temp.path().join("race_repo");
+    std::fs::create_dir(&repo).unwrap();
+    let git = |args: &[&str]| {
+        let out = std::process::Command::new("git")
+            .current_dir(&repo)
+            .env("GIT_CONFIG_GLOBAL", "/dev/null")
+            .env("GIT_CONFIG_NOSYSTEM", "1")
+            .args(["-c", "user.name=Test", "-c", "user.email=t@e.invalid", "-c", "commit.gpgsign=false"])
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(out.status.success());
+    };
+    git(&["init", "-b", "main"]);
+    std::fs::write(repo.join("main.rs"), "fn main() {}\n").unwrap();
+    git(&["add", "."]);
+    git(&["commit", "-m", "init"]);
+
+    let store = Arc::new(custos_storage::SqliteTaskStore::new_in_memory().unwrap());
+    let coord = Arc::new(WorkspaceCoordinator::new(
+        store.clone(),
+        Arc::new(LocalWorkspaceProvider::new()),
+    ));
+    let _base_ws = coord
+        .create_workspace(CreateWorkspaceRequest {
+            name: "race-primary".into(),
+            kind: WorkspaceKind::Git {
+                repo_path: repo.to_string_lossy().into_owned(),
+                branch: "main".into(),
+                base_commit: None,
+            },
+            path: repo.to_string_lossy().into_owned(),
+            lineage: None,
+            owner_task_id: None,
+            metadata: None,
+            setup_script: None,
+        })
+        .await
+        .unwrap();
+
+    for tpl in builtin_superbot_templates().into_iter().take(2) {
+        store.personas().upsert_persona(&tpl.into_profile(None, None)).await.unwrap();
+    }
+
+    let (bus, _rx) = tokio::sync::broadcast::channel(32);
+    let kernel = Arc::new(custos_engine::task::TrustedKernel::new(store.clone()));
+    let sandbox = Arc::new(custos_integrations::sandbox::SovereignDeveloperAdapter::new(
+        temp.path().to_path_buf(),
+    ));
+    let wf: Arc<dyn WorkflowPort> = Arc::new(
+        custos_engine::workflow::TaskRuntime::new()
+            .with_run_store(store.clone())
+            .with_model(Arc::new(
+                custos_integrations::cloud::fake::FakeProvider::with_default_text(
+                    "test",
+                    "Candidate finished.",
+                ),
+            )),
+    );
+    let exec = DaemonGovernedToolExecutor::new(sandbox, kernel, store.outbox().clone())
+        .with_sqlite_store(store.clone())
+        .with_workspace_coordinator(coord)
+        .with_event_bus(bus);
+    exec.attach_workflow(&wf);
+
+    let ctx = InvocationContext {
+        task_id: "task_parent_race".into(),
+        run_id: "run_parent_race".into(),
+        actor: "persona:boss".into(),
+        scope: None,
+    };
+    let out = exec
+        .execute_boss_or_verifier_tool(
+            &ctx,
+            "spawn_candidate_race",
+            &serde_json::json!({
+                "goal": "Implement zero-copy frame parser",
+                "candidates": [
+                    { "label": "Nom Parser", "approach": "Combinator slice parser", "persona_id": "pr-guardian" },
+                    { "label": "Handrolled FSM", "approach": "Byte state machine" }
+                ]
+            }),
+        )
+        .await
+        .unwrap();
+
+    assert_eq!(out["status"], "racing");
+    let race_id = out["race_group_id"].as_str().unwrap();
+    assert!(race_id.starts_with("race"));
+    let cands = out["candidates"].as_array().unwrap();
+    assert_eq!(cands.len(), 2);
+    assert!(cands[0]["branch"].as_str().unwrap().starts_with("race/"));
+    assert!(cands[1]["branch"].as_str().unwrap().starts_with("race/"));
+    assert_ne!(cands[0]["workspace_id"], cands[1]["workspace_id"]);
+
+    let items = store.personas().list_items(Some("boss"), None).await.unwrap();
+    assert_eq!(items.len(), 2);
+    for item in &items {
+        assert_eq!(item.payload_json["race_group_id"], race_id);
+        assert!(matches!(
+            item.bucket,
+            PersonaItemBucket::Working | PersonaItemBucket::UpNext | PersonaItemBucket::Handled
+        ));
+    }
+
+    let bb = crate::application::personas::blackboard::list_blackboard_artifacts_sync(
+        &store,
+        Some("task_parent_race"),
+        None,
+        Some("plan_spec"),
+        10,
+    )
+    .unwrap();
+    assert_eq!(bb.len(), 1);
+    assert!(bb[0]["title"].as_str().unwrap().contains("Candidate Race"));
+}

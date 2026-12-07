@@ -65,9 +65,43 @@ impl DaemonGovernedToolExecutor {
                 ));
             }
         }
+        let mut ws_path_fallback: Option<String> = None;
+        if let Some(ref store) = self.sqlite_store {
+            if let Ok(Some(run)) = store.runs().get_run(&ctx.run_id) {
+                if let Some(root) = run
+                    .metadata
+                    .get("workspace_root")
+                    .and_then(|v| v.as_str())
+                    .filter(|s| !s.trim().is_empty())
+                {
+                    ws_path_fallback = Some(root.to_string());
+                } else if let Some(ws_id) = run
+                    .metadata
+                    .get("workspace_id")
+                    .and_then(|v| v.as_str())
+                    .filter(|s| !s.trim().is_empty())
+                {
+                    if let Some(ref coord) = self.workspace_coordinator {
+                        if let Ok(Some(ws)) = coord
+                            .get_workspace(&custos_contracts::WorkspaceId::new(ws_id))
+                            .await
+                        {
+                            ws_path_fallback = Some(ws.path);
+                        }
+                    }
+                }
+            }
+        }
         if let Some(obj) = proof.as_object_mut() {
             obj.entry("task_id".to_string())
                 .or_insert_with(|| serde_json::json!(ctx.task_id));
+            if let Some(ws_path) = ws_path_fallback {
+                obj.entry("workspace_path".to_string())
+                    .or_insert_with(|| serde_json::json!(ws_path));
+            }
+            if let Some(tf) = obj.get("test_filter").cloned() {
+                obj.entry("filter".to_string()).or_insert(tf);
+            }
         }
 
         let bundle = EvidenceBundle::new(
