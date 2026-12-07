@@ -1,6 +1,7 @@
 import { useState, useEffect, useCallback } from 'react';
 import { ShieldCheck, CheckCircle2, AlertTriangle, XCircle, RotateCw } from 'lucide-react';
-import { WorkbenchPane, WorkbenchEmptyState } from '@/components/common/WorkbenchPane';
+import { WorkbenchPane } from '@/components/common/WorkbenchPane';
+import { HumanAgentGuide, useAgentSurfaceSync } from '@/components/common/HumanAgentGuide';
 import { daemonClient } from '@/api/daemon_client';
 import { useQuantSelection } from './quantSelectionStore';
 import type { OrcaTabId } from '../workbenchResources';
@@ -8,7 +9,9 @@ import type { OrcaTabId } from '../workbenchResources';
 interface RiskAuditPaneProps {
   taskId?: string;
   scopeKey?: string;
+  onEnsureTask?: (label: string) => Promise<string | undefined>;
   onShowToast?: (message: string) => void;
+  onAskAgent?: (draft: string) => void;
   onOpenTab?: (id: OrcaTabId) => void;
 }
 
@@ -66,7 +69,7 @@ interface PboResultView {
   status: string;
 }
 
-export function RiskAuditPane({ taskId, scopeKey, onShowToast, onOpenTab }: RiskAuditPaneProps) {
+export function RiskAuditPane({ taskId, scopeKey, onEnsureTask, onShowToast, onAskAgent, onOpenTab }: RiskAuditPaneProps) {
   const selection = useQuantSelection(scopeKey);
   const [loading, setLoading] = useState<boolean>(false);
   const [gateResult, setGateResult] = useState<GateOutcomeView | null>(null);
@@ -84,20 +87,21 @@ export function RiskAuditPane({ taskId, scopeKey, onShowToast, onOpenTab }: Risk
       const sym = selection.symbol || 'SPY';
       const tf = selection.timeframe || '1d';
       const stratId = selection.strategyId || '';
+      const effectiveTaskId = taskId || (stratId ? await onEnsureTask?.(`Quant Risk Audit · ${stratId}`) : undefined);
 
       // 1. Pre-trade decision gate using real latest ingested bar price + real SQLite daily notional
       try {
         const barsRes = await daemonClient.getQuantMarketBars({ symbol: sym, timeframe: tf, limit: 1 });
         const latestPrice = barsRes?.bars?.[barsRes.bars.length - 1]?.close;
-        if (taskId && stratId && latestPrice && latestPrice > 0) {
+        if (effectiveTaskId && stratId && latestPrice && latestPrice > 0) {
           const gate = await daemonClient.evaluateQuantGate({
-            task_id: taskId,
+            task_id: effectiveTaskId,
             strategy_id: stratId,
             symbol: sym,
             direction: 'buy',
             estimated_price: latestPrice,
             quantity: 10,
-            daily_executed_notional: undefined, // Daemon resolves the persisted daily total.
+            daily_executed_notional: undefined,
             current_drawdown: undefined,
             consecutive_losses: undefined,
           });
@@ -111,11 +115,11 @@ export function RiskAuditPane({ taskId, scopeKey, onShowToast, onOpenTab }: Risk
       }
 
       // 2. Post-trade FIFO review strictly from persisted quant_fills in SQLite (Zero-Mock)
-      if (stratId && taskId) {
+      if (stratId && effectiveTaskId) {
         try {
           const review = await daemonClient.computeQuantReview({
             strategy_id: stratId,
-            task_id: taskId,
+            task_id: effectiveTaskId,
             symbol: 'ALL',
             fills: [],
           });
@@ -129,9 +133,9 @@ export function RiskAuditPane({ taskId, scopeKey, onShowToast, onOpenTab }: Risk
       }
 
       // 3. Real CSCV PBO computed from persisted backtest equity curves across registered strategies
-      if (!taskId) {
+      if (!effectiveTaskId) {
         setPboResult(null);
-        setPboNotice('Bind this Quant audit to a Task to load task-scoped tearsheets.');
+        setPboNotice('Run a strategy backtest in Alpha Studio to audit Pre-Trade Gates, FIFO Net PnL, and CSCV Overfitting probability.');
       } else {
       try {
         const list = await daemonClient.listQuantStrategies();
@@ -139,7 +143,7 @@ export function RiskAuditPane({ taskId, scopeKey, onShowToast, onOpenTab }: Risk
         const returnRows: number[][] = [];
         for (const s of strategies.slice(0, 8)) {
           try {
-            const sheet = await daemonClient.getQuantTearsheet(s.id, taskId);
+            const sheet = await daemonClient.getQuantTearsheet(s.id, effectiveTaskId);
             const curve = sheet?.equity_curve ?? [];
             if (curve.length >= 6) {
               const rets: number[] = [];
@@ -190,6 +194,10 @@ export function RiskAuditPane({ taskId, scopeKey, onShowToast, onOpenTab }: Risk
     void runFullAudit();
   }, [runFullAudit, selection.revision]);
 
+  useAgentSurfaceSync(() => {
+    void runFullAudit();
+  });
+
   return (
     <WorkbenchPane
       toolbar={
@@ -198,34 +206,51 @@ export function RiskAuditPane({ taskId, scopeKey, onShowToast, onOpenTab }: Risk
             <ShieldCheck size={14} className="text-workbench-accent shrink-0" />
             <span className="truncate">Risk &amp; PBO Audit</span>
           </div>
-          <button
-            type="button"
-            disabled={loading}
-            onClick={() => void runFullAudit()}
-            className="flex shrink-0 items-center gap-1.5 px-2 py-1 rounded bg-[var(--color-surface-2)] hover:bg-[var(--color-surface-3)] text-xs font-medium text-[var(--color-fg-muted)] transition-colors"
-          >
-            <RotateCw size={12} className={loading ? 'animate-spin' : ''} />
-            <span>Re-evaluate</span>
-          </button>
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              disabled={loading}
+              onClick={() => void runFullAudit()}
+              className="flex shrink-0 items-center gap-1.5 px-2 py-1 rounded bg-[var(--color-surface-2)] hover:bg-[var(--color-surface-3)] text-xs font-medium text-[var(--color-fg-muted)] transition-colors cursor-pointer"
+            >
+              <RotateCw size={12} className={loading ? 'animate-spin' : ''} />
+              <span>Re-evaluate</span>
+            </button>
+            {(gateResult || reviewReport || selection.strategyId) && onOpenTab && (
+              <button
+                type="button"
+                onClick={() => onOpenTab('execution')}
+                className="px-2.5 py-1 rounded-md bg-workbench-accent text-on-accent text-[11px] font-medium hover:opacity-90 cursor-pointer"
+              >
+                Open Execution
+              </button>
+            )}
+          </div>
         </div>
       }
     >
       <div className="flex h-full min-h-0 flex-col overflow-y-auto p-4 space-y-4 bg-[var(--color-canvas)] text-[var(--color-fg)]">
         {!gateResult && !reviewReport && !pboResult ? (
-          <WorkbenchEmptyState
-            title={loading ? 'Auditing Quant Risk State…' : 'No Risk Data Recorded Yet'}
-            description={pboNotice || 'Ingest market bars and run backtests or paper fills to audit real Pre-Trade Gates, FIFO Net PnL cohorts, and CSCV Overfitting probability.'}
-            action={
+          <HumanAgentGuide
+            stage="Quant · Step 3 of 4"
+            title={loading ? 'Auditing Quant Risk State' : 'Pre-Trade Gate, Overfitting (PBO) & FIFO Audit'}
+            summary={pboNotice || 'Verifies pre-trade notional/drawdown limits, Combinatorially Symmetric Cross-Validation (PBO), and realized FIFO Net PnL.'}
+            humanRole="After running a backtest in Alpha Studio, inspect whether the Pre-Trade Gate passes before proceeding to Execution."
+            agentRole="The Quant Agent evaluates pre-trade risk gates and CSCV PBO across persisted strategies — verdicts update here automatically."
+            busy={loading}
+            askAgentLabel="Ask Agent to Audit Risk"
+            askAgentPrompt="Audit the active strategy's pre-trade risk gate, drawdown limits, and overfitting probability before paper execution."
+            onAskAgent={onAskAgent}
+            primaryAction={
               <button
                 type="button"
                 onClick={() => onOpenTab?.('alpha')}
                 className="canvas-open-button"
               >
                 <ShieldCheck size={14} />
-                <span>Open Alpha Studio</span>
+                <span>Go to Step 1 · Alpha Studio</span>
               </button>
             }
-            busy={loading}
           />
         ) : (
           <>

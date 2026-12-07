@@ -18,8 +18,9 @@ export interface NotebookWorkbenchPaneProps {
 }
 // Presentation buffers only. Executed output and saved cells remain daemon-owned.
 const notebookEdits = new Map<string, NotebookCell[]>();
+const trustedNotebookScopes = new Set<string>();
 export function editNotebookCell(cell: NotebookCell, source: string, cellType = cell.cell_type): NotebookCell {
-  return cell.source === source && cell.cell_type === cellType ? cell : { ...cell, source, cell_type: cellType, status: 'idle', execution_count: null,
+  return cell.source === source && cell.cell_type === cellType ? cell : { ...cell, source, cell_type: cellType, cell_version: undefined, status: 'idle', execution_count: null,
     stdout: null, stderr: null, output_image: null, wall_ms: null };
 }
 export function notebookSourceLines(source: string): string[] {
@@ -123,7 +124,7 @@ export const NotebookWorkbenchPane: React.FC<NotebookWorkbenchPaneProps> = ({ se
     setDirty(true);
     window.dispatchEvent(new CustomEvent('custos:notebook-cells-change', { detail: { key, cells: indexed } }));
   };
-  const save = async () => {
+  const save = async (options?: { returnCells?: boolean }): Promise<NotebookCell[] | boolean> => {
     if (!sessionId || loadStatus !== 'loaded' || saveInFlight.current) return false;
     const epoch = generation.current;
     saveInFlight.current = true;
@@ -134,9 +135,16 @@ export const NotebookWorkbenchPane: React.FC<NotebookWorkbenchPaneProps> = ({ se
       if (!result.saved) throw new Error('Notebook was not saved.');
       if (notebookEdits.get(key) === cells) notebookEdits.delete(key);
       const hasNewEdits = notebookEdits.has(key);
-      if (!hasNewEdits) window.dispatchEvent(new CustomEvent('custos:notebook-cells-change', { detail: { key, cells } }));
+      const nextCells = Array.isArray(result.cells) ? result.cells : cells;
+      if (!hasNewEdits && epoch === generation.current) {
+        if (typeof setCells === 'function') setCells(nextCells);
+        window.dispatchEvent(new CustomEvent('custos:notebook-cells-change', { detail: { key, cells: nextCells } }));
+      } else if (!hasNewEdits) {
+        window.dispatchEvent(new CustomEvent('custos:notebook-cells-change', { detail: { key, cells: nextCells } }));
+      }
       if (epoch === generation.current) setDirty(hasNewEdits);
-      return epoch === generation.current && !hasNewEdits;
+      if (epoch !== generation.current || hasNewEdits) return false;
+      return options?.returnCells ? nextCells : true;
     } catch (reason) {
       if (epoch === generation.current) setError(String(reason));
       return false;
@@ -148,23 +156,28 @@ export const NotebookWorkbenchPane: React.FC<NotebookWorkbenchPaneProps> = ({ se
     if (!sessionId || busy.current || saveInFlight.current || loadStatus !== 'loaded') return;
     change([...cells, { id: crypto.randomUUID(), session_id: sessionId, notebook_id: notebookId, cell_index: cells.length, cell_type: cellType, source: '', execution_count: null, status: 'idle', epoch: kernel?.epoch || 0, updated_at: Math.floor(Date.now() / 1000) }]);
   };
-  const run = async () => {
-    const cell = cells.find(item => item.id === previewCellId);
+  const trustScopeKey = `${sessionId || ''}::${workspace?.id || ''}`;
+  const run = async (targetCellId: string | null = previewCellId) => {
+    const cell = cells.find(item => item.id === targetCellId);
     if (!sessionId || !workspace || !cell || cell.cell_type !== 'code' || busy.current || saveInFlight.current || loadStatus !== 'loaded') return;
+    if (typeof trustedNotebookScopes !== 'undefined') trustedNotebookScopes.add(`${sessionId}::${workspace.id || ''}`);
     busy.current = true; setPreviewCellId(null); setRunning(cell.id);
     const epoch = generation.current;
     try {
-      if (!await save() || epoch !== generation.current) return;
+      const savedCells = await save({ returnCells: true });
+      if (!savedCells || epoch !== generation.current) return;
+      const latestCell = (Array.isArray(savedCells) ? savedCells.find(c => c.id === cell.id) : undefined) || cell;
       const result = await daemonClient.executeNotebookCell({
         session_id: sessionId,
         notebook_id: notebookId,
         cell_id: cell.id,
-        code: cell.source,
-        cell_version: cell.cell_version ?? undefined,
+        code: latestCell.source,
+        cell_version: latestCell.cell_version ?? undefined,
         workspace_id: workspace.id,
       });
       if (epoch !== generation.current) return;
-      setCells(previous => previous.map(item => item.id === cell.id && item.source === cell.source ? { ...item,
+      setCells(previous => previous.map(item => item.id === cell.id && item.source === latestCell.source ? { ...item,
+        cell_version: result.cell_version ?? latestCell.cell_version,
         execution_count: result.execution_count, status: result.status, stdout: result.stdout, stderr: result.stderr,
         output_image: result.output_image, wall_ms: result.wall_ms, epoch: result.epoch } : item));
       const state = await daemonClient.getNotebookKernelStatus(sessionId, notebookId);
@@ -173,6 +186,13 @@ export const NotebookWorkbenchPane: React.FC<NotebookWorkbenchPaneProps> = ({ se
       onShowToast?.(`Cell ${result.status} · ${result.wall_ms} ms`);
     } catch (reason) { if (epoch === generation.current) setError(String(reason)); }
     finally { if (epoch === generation.current) { busy.current = false; setRunning(null); } }
+  };
+  const requestRunCell = (cellId: string) => {
+    if (trustedNotebookScopes.has(trustScopeKey)) {
+      void run(cellId);
+    } else {
+      setPreviewCellId(cellId);
+    }
   };
   const reset = async () => {
     if (!sessionId || busy.current || saveInFlight.current || loadStatus !== 'loaded') return;
@@ -352,9 +372,9 @@ export const NotebookWorkbenchPane: React.FC<NotebookWorkbenchPaneProps> = ({ se
               <button
                 type="button"
                 aria-label={`Run cell ${index + 1}`}
-                title="Run cell"
+                title="Run cell (Shift+Enter)"
                 disabled={disabled || !workspace || !cell.source.trim()}
-                onClick={() => setPreviewCellId(cell.id)}
+                onClick={() => requestRunCell(cell.id)}
                 className="size-7 rounded-full flex items-center justify-center bg-surface-2 hover:bg-surface-3 text-fg-editor disabled:opacity-30 transition cursor-pointer"
               >
                 <Play size={12} className="ml-0.5" />
@@ -383,7 +403,7 @@ export const NotebookWorkbenchPane: React.FC<NotebookWorkbenchPaneProps> = ({ se
               )
             ) : (
               <>
-                <textarea aria-label={`Cell ${index+1} source`} value={cell.source} disabled={disabled} spellCheck={false} rows={Math.max(2, Math.min(18, cell.source.split('\n').length))} onChange={event => change(cells.map(item => item.id === cell.id ? editNotebookCell(item, event.target.value) : item))} onKeyDown={event => { if ((event.shiftKey || event.metaKey || event.ctrlKey) && event.key === 'Enter') { event.preventDefault(); if (!disabled && workspace && cell.source.trim()) setPreviewCellId(cell.id); } else if (event.key === 'Tab') { event.preventDefault(); const el = event.currentTarget; const start = el.selectionStart; const end = el.selectionEnd; const next = `${cell.source.slice(0, start)}  ${cell.source.slice(end)}`; change(cells.map(item => item.id === cell.id ? editNotebookCell(item, next) : item)); requestAnimationFrame(() => { el.selectionStart = el.selectionEnd = start + 2; }); } }} className="w-full resize-y p-3 text-xs font-mono bg-transparent outline-none select-text" />
+                <textarea aria-label={`Cell ${index+1} source`} value={cell.source} disabled={disabled} spellCheck={false} rows={Math.max(2, Math.min(18, cell.source.split('\n').length))} onChange={event => change(cells.map(item => item.id === cell.id ? editNotebookCell(item, event.target.value) : item))} onKeyDown={event => { if ((event.shiftKey || event.metaKey || event.ctrlKey) && event.key === 'Enter') { event.preventDefault(); if (!disabled && workspace && cell.source.trim()) requestRunCell(cell.id); } else if (event.key === 'Tab') { event.preventDefault(); const el = event.currentTarget; const start = el.selectionStart; const end = el.selectionEnd; const next = `${cell.source.slice(0, start)}  ${cell.source.slice(end)}`; change(cells.map(item => item.id === cell.id ? editNotebookCell(item, next) : item)); requestAnimationFrame(() => { el.selectionStart = el.selectionEnd = start + 2; }); } }} className="w-full resize-y p-3 text-xs font-mono bg-transparent outline-none select-text" />
                 {(cell.stdout || cell.stderr || cell.output_image) && <div className="border-t border-border-subtle bg-canvas-inset p-3 text-xs select-text space-y-2 relative group/out">
                   <button type="button" onClick={() => setCells(prev => prev.map(item => item.id === cell.id ? { ...item, stdout: null, stderr: null, output_image: null, execution_count: null, wall_ms: null } : item))} className="absolute top-2 right-2 px-1.5 py-0.5 rounded text-[10px] text-fg-muted hover:text-fg-editor hover:bg-surface-3 opacity-0 group-hover/out:opacity-100 transition-opacity" title="Clear output">Clear</button>
                   {cell.stdout && <pre className="whitespace-pre-wrap break-words">{cell.stdout}</pre>}{cell.stderr && <pre className="text-task-failed whitespace-pre-wrap break-words">{cell.stderr}</pre>}
@@ -397,10 +417,10 @@ export const NotebookWorkbenchPane: React.FC<NotebookWorkbenchPaneProps> = ({ se
       </section>)}
     </div>
     {preview && <div className="absolute inset-0 z-40 bg-canvas/95 p-5 overflow-auto" role="dialog" aria-modal="true" aria-label="Review notebook execution" onKeyDown={e => { if (e.key === 'Escape') setPreviewCellId(null); }}>
-      <h3 className="text-sm font-medium mb-3">Run this code locally?</h3><p className="text-xs text-fg-muted mb-3 break-all">Workspace: {workspace?.name} · {workspace?.path}</p>
+      <h3 className="text-sm font-medium mb-2">Trust Python execution in this workspace?</h3><p className="text-xs text-fg-muted mb-3 break-all">Workspace: {workspace?.name} · {workspace?.path}</p>
       <pre className="rounded border border-border-default bg-surface-1 p-3 text-xs whitespace-pre-wrap select-text">{preview.source}</pre>
-      <p className="text-[11px] text-fg-muted my-2">Runs in session Python worker; can modify workspace files.</p>
-      <div className="flex gap-2"><button type="button" autoFocus className="canvas-open-button" onClick={() => setPreviewCellId(null)}>Cancel</button><button type="button" className="canvas-open-button" onClick={() => void run()}>Run cell</button></div>
+      <p className="text-[11px] text-fg-muted my-2">Once trusted for this session, Shift+Enter runs cells directly without prompting again.</p>
+      <div className="flex gap-2"><button type="button" className="canvas-open-button" onClick={() => setPreviewCellId(null)}>Cancel</button><button type="button" autoFocus className="canvas-open-button" onClick={() => void run()}>Trust &amp; Run</button></div>
     </div>}
     <input ref={fileInputRef} type="file" accept=".ipynb,application/json" className="hidden" onChange={handleImportIpynb} />
   </div>;

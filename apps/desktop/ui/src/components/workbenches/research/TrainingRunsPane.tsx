@@ -1,15 +1,26 @@
-import { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { RefreshCw, Search } from 'lucide-react';
 import { daemonClient } from '@/api/daemon_client';
 import type { CheckpointResumeAssessment, ResearchExecutionRecord } from '@/types/research';
 import { contextMenuService } from '@/components/common/context-menu/ContextMenuService';
+import { HumanAgentGuide, useAgentSurfaceSync } from '@/components/common/HumanAgentGuide';
 
 type Attempt = ResearchExecutionRecord & { recipeName: string };
 const readable = (value: string) => value.replace(/_/g, ' ');
 const step = (value?: number | null) => value == null ? 'Unknown' : value.toLocaleString();
 
 /** Read-only durable metadata. This view never starts a runner or allocates compute. */
-export function TrainingRunsPane({ sessionId }: { sessionId?: string }) {
+export function TrainingRunsPane({
+  sessionId,
+  toolbarNavigation,
+  toolbarExtra,
+  onAskAgent,
+}: {
+  sessionId?: string;
+  toolbarNavigation?: React.ReactNode;
+  toolbarExtra?: React.ReactNode;
+  onAskAgent?: (draft: string) => void;
+}) {
   const [attempts, setAttempts] = useState<Attempt[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [search, setSearch] = useState('');
@@ -20,6 +31,7 @@ export function TrainingRunsPane({ sessionId }: { sessionId?: string }) {
   const [assessment, setAssessment] = useState<{ id: string; result: CheckpointResumeAssessment } | null>(null);
   const [assessmentError, setAssessmentError] = useState<{ id: string; message: string } | null>(null);
   const searchRef = useRef<HTMLInputElement>(null);
+  useAgentSurfaceSync(() => setRevision((v) => v + 1));
 
   useEffect(() => {
     let active = true;
@@ -78,15 +90,30 @@ export function TrainingRunsPane({ sessionId }: { sessionId?: string }) {
     }}>
     <div className="pane-bar flex h-9 shrink-0 items-center justify-between gap-2 border-b border-border-subtle bg-canvas-subtle px-3 text-xs">
       <div className="flex items-center gap-2 min-w-0">
+        {toolbarNavigation}
         <span className="font-medium text-fg-editor shrink-0">{attempts.length} attempts</span>
-        <span className="text-[11px] text-fg-muted truncate">· metadata only</span>
+        <span className="text-[11px] text-fg-muted truncate">· checkpoint monitor</span>
       </div>
-      <button type="button" className="wb-icon-button" disabled={isLoading || !sessionId} onClick={() => setRevision(value => value + 1)} aria-label="Refresh training metadata" title="Refresh training metadata"><RefreshCw size={13} className={isLoading ? 'animate-spin' : ''} aria-hidden="true" /></button>
+      <div className="flex items-center gap-1.5 shrink-0">
+        {toolbarExtra}
+        <button type="button" className="wb-icon-button" disabled={isLoading || !sessionId} onClick={() => setRevision(value => value + 1)} aria-label="Refresh training metadata" title="Refresh training metadata"><RefreshCw size={13} className={isLoading ? 'animate-spin' : ''} aria-hidden="true" /></button>
+      </div>
     </div>
     {!sessionId ? <p className="p-4 text-xs text-fg-muted">Open a Research conversation to inspect its training attempts.</p>
       : isLoading ? <p role="status" className="p-4 text-xs text-fg-muted">Loading recorded attempts…</p>
       : error ? <div role="alert" className="wb-error"><span className="flex-1">Unable to read training records: {error}</span><button type="button" className="canvas-open-button" onClick={() => setRevision(value => value + 1)}>Retry</button></div>
-      : !attempts.length ? <div className="p-6 text-xs text-fg-muted space-y-2 max-w-md mx-auto my-auto text-center"><p className="text-sm font-medium text-fg-editor">No training attempts recorded</p><p>This inspector reads saved execution records. Cloud launch, Unsloth runner and automatic GPU handoff are not connected yet. Ordinary notebook commands remain in Runs.</p></div>
+      : !attempts.length ? (
+        <HumanAgentGuide
+          stage="Research · Checkpointed Training"
+          title="No Checkpointed Training Attempts Yet"
+          summary="Inspects long-running training steps, local vs. protected checkpoints, and state-resume eligibility without allocating compute."
+          humanRole="Review step progress, checkpoint precision, and continuation blockers before resuming a training job."
+          agentRole="When a recorded Method runs with checkpoint metadata, the Agent's execution attempts and resume checks appear here automatically."
+          askAgentLabel="Ask Agent to Plan Training Recipe"
+          askAgentPrompt="Prepare a reproducible training recipe with checkpoint saving and resume safeguards for this study."
+          onAskAgent={onAskAgent}
+        />
+      )
       : <div className="wb-split flex flex-1 min-h-0">
         <aside className="wb-master flex flex-col min-h-0 border-r border-border-subtle">
           <label className="wb-search">

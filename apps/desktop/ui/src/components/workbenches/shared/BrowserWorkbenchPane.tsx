@@ -49,6 +49,23 @@ const PRESETS = [
   { label: 'Desktop 1080p (1920 x 1080)', width: 1920, height: 1080 },
 ];
 
+export function resolveFallbackIframeSandbox(targetUrl: string): string {
+  const lower = targetUrl.trim().toLowerCase();
+  if (!lower || lower.startsWith('blob:') || lower.startsWith('data:') || lower.startsWith('javascript:')) {
+    return 'allow-scripts allow-forms allow-popups';
+  }
+  try {
+    const hostOrigin = typeof window !== 'undefined' ? window.location.origin : '';
+    const parsed = new URL(targetUrl, hostOrigin || 'http://localhost');
+    if ((parsed.protocol !== 'http:' && parsed.protocol !== 'https:') || (hostOrigin && parsed.origin === hostOrigin)) {
+      return 'allow-scripts allow-forms allow-popups';
+    }
+    return 'allow-scripts allow-same-origin allow-forms allow-popups allow-modals';
+  } catch {
+    return 'allow-scripts allow-forms allow-popups';
+  }
+}
+
 export const BrowserWorkbenchPane: React.FC<Props> = ({ tabId, url, active, onUrlChange, onAskAgent }) => {
   const [address, setAddress] = useState(url === 'about:blank' ? '' : url);
   const [committedUrl, setCommittedUrl] = useState(url === 'about:blank' ? '' : url);
@@ -58,8 +75,6 @@ export const BrowserWorkbenchPane: React.FC<Props> = ({ tabId, url, active, onUr
   const [isDevDrawerOpen, setIsDevDrawerOpen] = useState(false);
   const [consoleLogs, setConsoleLogs] = useState<ConsoleLogItem[]>([]);
   const [pickMode, setPickMode] = useState(false);
-  const pickModeRef = useRef(false);
-  pickModeRef.current = pickMode;
   const [pickSelector, setPickSelector] = useState('');
   const [pickNote, setPickNote] = useState('');
   const iframeRef = useRef<HTMLIFrameElement>(null);
@@ -105,6 +120,7 @@ export const BrowserWorkbenchPane: React.FC<Props> = ({ tabId, url, active, onUr
       const display = target === 'about:blank' ? '' : target;
       setAddress(display);
       setCommittedUrl(display);
+      if (!native) onUrlChange(target);
       void act('navigate', { url: target });
     } catch (reason) {
       setError(String(reason));
@@ -362,48 +378,14 @@ export const BrowserWorkbenchPane: React.FC<Props> = ({ tabId, url, active, onUr
           }}
         />
 
-        {!native ? (
-          committedUrl && committedUrl !== 'about:blank' ? (
-            <iframe
-              ref={iframeRef}
-              src={committedUrl}
-              title="Browser Preview"
-              className="w-full h-full border-0 bg-white"
-              sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-modals"
-              onLoad={() => {
-                try {
-                  const doc = iframeRef.current?.contentDocument;
-                  if (!doc) return;
-                  doc.addEventListener('click', (ev) => {
-                    if (!pickModeRef.current) return;
-                    ev.preventDefault();
-                    ev.stopPropagation();
-                    const el = ev.target as HTMLElement | null;
-                    if (!el) return;
-                    const attrs: Record<string, string> = {};
-                    for (const attr of Array.from(el.attributes)) {
-                      attrs[attr.name] = attr.value;
-                    }
-                    const sanitized = sanitizeGrabPayload({
-                      url: doc.location?.href || address,
-                      tagName: el.tagName,
-                      textContent: el.textContent || '',
-                      attributes: attrs,
-                    });
-                    onAskAgent?.(formatGrabForAgent(sanitized));
-                    setPickMode(false);
-                  }, true);
-                } catch {
-                  // Cross-origin iframe: manual selector bar above remains available.
-                }
-              }}
-            />
-          ) : (
-            <div className="absolute inset-0 flex flex-col items-center justify-center p-6 text-[var(--color-fg-muted)] gap-2">
-              <Globe className="h-8 w-8 text-fg-subtle" />
-              <p className="text-sm font-semibold text-fg-editor">Browser Preview</p>
-            </div>
-          )
+        {!native && committedUrl && committedUrl !== 'about:blank' ? (
+          <iframe
+            ref={iframeRef}
+            src={committedUrl}
+            title="Browser Preview"
+            className="w-full h-full border-0 bg-white"
+            sandbox={resolveFallbackIframeSandbox(committedUrl)}
+          />
         ) : error ? (
           <div role="alert" className="absolute inset-0 flex flex-col items-center justify-center gap-3 p-6 bg-[var(--color-canvas)]">
             <AlertCircle size={24} className="text-task-failed" />
@@ -412,7 +394,7 @@ export const BrowserWorkbenchPane: React.FC<Props> = ({ tabId, url, active, onUr
               Retry connection
             </button>
           </div>
-        ) : (!browser.currentUrl || browser.currentUrl === 'about:blank') ? (
+        ) : (!native || !browser.currentUrl || browser.currentUrl === 'about:blank') ? (
           <div className="absolute inset-0 bg-[var(--color-canvas)] flex flex-col items-center justify-center p-8 text-center z-10 overflow-y-auto">
             <div className="size-12 rounded-xl bg-surface-2/60 border border-border-subtle flex items-center justify-center text-fg-editor shadow-md mb-3">
               <Globe size={24} />

@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react';
 import { BarChart3, ArrowUpRight, ArrowDownRight, Sparkles, CheckCircle2, AlertTriangle } from 'lucide-react';
-import { WorkbenchPane, WorkbenchEmptyState, WorkbenchError } from '@/components/common/WorkbenchPane';
+import { WorkbenchPane, WorkbenchError } from '@/components/common/WorkbenchPane';
+import { HumanAgentGuide, useAgentSurfaceSync } from '@/components/common/HumanAgentGuide';
 import { daemonClient } from '@/api/daemon_client';
 import { useQuantSelection } from './quantSelectionStore';
 import type { OrcaTabId } from '../workbenchResources';
@@ -9,7 +10,9 @@ interface TearsheetPaneProps {
   taskId?: string;
   scopeKey?: string;
   initialStrategyId?: string;
+  onEnsureTask?: (label: string) => Promise<string | undefined>;
   onShowToast?: (message: string) => void;
+  onAskAgent?: (draft: string) => void;
   onOpenTab?: (id: OrcaTabId) => void;
 }
 
@@ -41,11 +44,13 @@ function fmtDate(ts: number | null): string {
   return new Date(ts * 1000).toISOString().slice(0, 10);
 }
 
-export function TearsheetPane({ taskId, scopeKey, initialStrategyId, onShowToast, onOpenTab }: TearsheetPaneProps) {
+export function TearsheetPane({ taskId, scopeKey, initialStrategyId, onEnsureTask, onShowToast, onAskAgent, onOpenTab }: TearsheetPaneProps) {
   const selection = useQuantSelection(scopeKey);
   const [metrics, setMetrics] = useState<TearsheetView | null>(null);
   const [loading, setLoading] = useState<boolean>(true);
   const [error, setError] = useState<string | null>(null);
+  const [syncNonce, setSyncNonce] = useState(0);
+  useAgentSurfaceSync(() => setSyncNonce((v) => v + 1));
 
   useEffect(() => {
     let mounted = true;
@@ -55,16 +60,17 @@ export function TearsheetPane({ taskId, scopeKey, initialStrategyId, onShowToast
 
     const resolveAndLoad = async () => {
       try {
-        if (!taskId) {
-          if (mounted) setError('Bind this Quant view to a Task to load its tearsheet.');
-          return;
-        }
         const targetId = initialStrategyId || selection.strategyId;
         if (!targetId) {
           if (mounted) setMetrics(null);
           return;
         }
-        const sheet = await daemonClient.getQuantTearsheet(targetId, taskId);
+        const effectiveTaskId = taskId || (await onEnsureTask?.(`Quant Tearsheet · ${targetId}`));
+        if (!effectiveTaskId) {
+          if (mounted) setMetrics(null);
+          return;
+        }
+        const sheet = await daemonClient.getQuantTearsheet(targetId, effectiveTaskId);
         if (mounted && sheet) {
           setMetrics({
             strategyId: sheet.strategy_id,
@@ -103,7 +109,7 @@ export function TearsheetPane({ taskId, scopeKey, initialStrategyId, onShowToast
     return () => {
       mounted = false;
     };
-  }, [selection.strategyId, selection.revision, initialStrategyId, taskId]);
+  }, [selection.strategyId, selection.revision, initialStrategyId, taskId, syncNonce]);
 
   const equityPointsSvg = (() => {
     if (!metrics || metrics.equityCurve.length < 2) return null;
@@ -169,20 +175,26 @@ export function TearsheetPane({ taskId, scopeKey, initialStrategyId, onShowToast
     >
       <WorkbenchError message={error} />
       {!metrics ? (
-        <WorkbenchEmptyState
-          title={loading ? 'Loading Strategy Tearsheet…' : 'No Strategy Tearsheet Recorded'}
-          description="Run a zero-lookahead backtest from Alpha Studio to persist real equity curves, Deflated Sharpe Ratio (DSR), Sortino, Omega, and CVaR."
-          action={
+        <HumanAgentGuide
+          stage="Quant · Step 2 of 4"
+          title={loading ? 'Loading Strategy Tearsheet' : 'Backtest Tearsheet & Equity Curve'}
+          summary="Displays zero-lookahead equity curves, underwater drawdowns, Deflated Sharpe Ratio (DSR), Sortino, Omega, and CVaR."
+          humanRole="Select a factor in Alpha Studio and click 'Run Zero-Lookahead Backtest', then review distribution metrics and click 'Verify Risk'."
+          agentRole="When the Quant Agent runs a backtest tool in Chat, the persisted tearsheet and monthly returns heatmap render here automatically."
+          busy={loading}
+          askAgentLabel="Ask Agent to Backtest SPY"
+          askAgentPrompt="Run a zero-lookahead backtest on SPY (1d) and summarize its Deflated Sharpe Ratio, Max Drawdown, and tail risk."
+          onAskAgent={onAskAgent}
+          primaryAction={
             <button
               type="button"
               onClick={() => onOpenTab?.('alpha')}
               className="canvas-open-button"
             >
               <Sparkles size={13} />
-              <span>Open Alpha Studio</span>
+              <span>Go to Step 1 · Alpha Studio</span>
             </button>
           }
-          busy={loading}
         />
       ) : (
         <div className="flex h-full min-h-0 flex-col overflow-y-auto p-4 space-y-4 bg-canvas text-fg-editor">

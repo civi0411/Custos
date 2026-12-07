@@ -1,11 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { AlertTriangle, Check, Copy, RefreshCw, Search, Send, ShieldAlert, X } from 'lucide-react';
+import { AlertTriangle, Check, Copy, Play, RefreshCw, Search, Send, ShieldAlert, Sparkles, X } from 'lucide-react';
 import { daemonClient } from '@/api/daemon_client';
 import { useAppContext } from '@/context/AppContext';
 import { useMasterListVisibility } from '@/hooks/useSpatialLayout';
 import { SecuritySurface } from '@/components/common/SecuritySurface';
 import { WorkbenchPane, WorkbenchEmptyState, WorkbenchError } from '@/components/common/WorkbenchPane';
+import { HumanAgentGuide, useAgentSurfaceSync } from '@/components/common/HumanAgentGuide';
 import type { OutboxActionItem } from '@/types/domain';
+import type { OrcaTabId } from '../OrcaTabbedContainer';
 import { contextMenuService } from '@/components/common/context-menu/ContextMenuService';
 
 export interface OutboxPaneProps {
@@ -13,6 +15,7 @@ export interface OutboxPaneProps {
   initialActionId?: string;
   supportedOperations?: string[];
   onShowToast?: (message: string) => void;
+  onOpenTab?: (id: OrcaTabId) => void;
 }
 
 export function outboxActions(status: string, operations: string[]) {
@@ -139,8 +142,8 @@ function extractHumanText(rawJson?: string | null): string | null {
   return null;
 }
 
-export function OutboxPane({ taskId, initialActionId, supportedOperations = [], onShowToast }: OutboxPaneProps) {
-  const { isInspectorOpen } = useAppContext();
+export function OutboxPane({ taskId, initialActionId, supportedOperations = [], onShowToast, onOpenTab }: OutboxPaneProps) {
+  const { isInspectorOpen, refreshTasks } = useAppContext();
   const { showList, autoHidden, toggleList } = useMasterListVisibility(isInspectorOpen);
   const [items, setItems] = useState<OutboxActionItem[]>([]);
   const [requestedActionId, setRequestedActionId] = useState(initialActionId || '');
@@ -149,6 +152,7 @@ export function OutboxPane({ taskId, initialActionId, supportedOperations = [], 
   const [loading, setLoading] = useState(true);
   const [acting, setActing] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [resumedBanner, setResumedBanner] = useState<{ actionId: string; runId?: string | null; sessionId?: string | null } | null>(null);
   const [viewMode, setViewMode] = useState<'extracted' | 'json'>('extracted');
   const epoch = useRef(0);
   const actionPending = useRef(false);
@@ -182,11 +186,15 @@ export function OutboxPane({ taskId, initialActionId, supportedOperations = [], 
     return () => { epoch.current++; unsub(); };
   }, [refresh]);
 
+  useAgentSurfaceSync(refresh);
+
   const active = items.find(item => item.id === selectedId);
   const requestedActionMissing = Boolean(requestedActionId && !loading && !error && !items.some((item) => item.id === requestedActionId));
   const selectAction = (id: string) => { requestedActionIdRef.current = ''; setRequestedActionId(''); setSelectedId(id); };
   const filtered = items.filter(item => (item.title + ' ' + item.recipient + ' ' + item.status).toLowerCase().includes(query.toLowerCase()));
   const actions = outboxActions(active?.status || '', supportedOperations);
+  const canDispatch = outboxActions('approved', supportedOperations).dispatch;
+  const canApproveAndExecute = actions.approve && canDispatch;
 
   const protocol = useMemo(() => {
     if (!active) return { label: 'Outbox', tag: 'dispatch', badgeClass: 'bg-surface-2 text-fg-muted border border-border-subtle' };
@@ -201,13 +209,50 @@ export function OutboxPane({ taskId, initialActionId, supportedOperations = [], 
     catch { return rawJson; }
   }, [rawJson, active?.payload_summary]);
 
-  const act = async (kind: 'approve' | 'reject' | 'dispatch') => {
-    if (!active || actionPending.current || !actions[kind]) return;
-    actionPending.current = true; setActing(true);
+  const notifyDispatchOutcome = (actionItem: OutboxActionItem, dispatchRes: any, chained: boolean) => {
+    const resumedRunId = dispatchRes?.resumed_run_id ?? dispatchRes?.resumedRunId ?? null;
+    const resumedSessionId = dispatchRes?.resumed_session_id ?? dispatchRes?.resumedSessionId ?? null;
+    window.dispatchEvent(
+      new CustomEvent('custos:agent-surface-sync', {
+        detail: {
+          action_id: actionItem.id,
+          task_id: actionItem.task_id,
+          resumed_run_id: resumedRunId,
+          resumed_session_id: resumedSessionId,
+        },
+      })
+    );
+    window.dispatchEvent(new CustomEvent('custos:workspace-mutated'));
+    void refreshTasks?.();
+    if (resumedRunId || resumedSessionId) {
+      setResumedBanner({ actionId: actionItem.id, runId: resumedRunId, sessionId: resumedSessionId });
+      onShowToast?.('Action executed — Agent resumed in chat');
+    } else {
+      onShowToast?.(chained ? 'Action approved and executed.' : 'Dispatch requested. Check the recorded outcome.');
+    }
+  };
+
+  const act = async (kind: 'approve' | 'reject' | 'dispatch' | 'approve_and_execute') => {
+    if (!active || actionPending.current) return;
+    if (kind === 'approve_and_execute' ? !canApproveAndExecute : !actions[kind]) return;
+    actionPending.current = true; setActing(true); setError(null);
     try {
-      if (kind === 'approve') { await daemonClient.approveOutbox(active.id, active.payload_digest); onShowToast?.('Approval recorded.'); }
-      else if (kind === 'reject') { await daemonClient.rejectOutbox(active.id); onShowToast?.('Action rejected.'); }
-      else { await daemonClient.dispatchOutbox(active.id); onShowToast?.('Dispatch requested. Check the recorded outcome.'); }
+      if (kind === 'approve_and_execute') {
+        await daemonClient.approveOutbox(active.id, active.payload_digest);
+        const dispatchRes = await daemonClient.dispatchOutbox(active.id);
+        notifyDispatchOutcome(active, dispatchRes, true);
+      } else if (kind === 'approve') {
+        await daemonClient.approveOutbox(active.id, active.payload_digest);
+        onShowToast?.('Approval recorded.');
+        window.dispatchEvent(new CustomEvent('custos:agent-surface-sync', { detail: { action_id: active.id, task_id: active.task_id } }));
+      } else if (kind === 'reject') {
+        await daemonClient.rejectOutbox(active.id);
+        onShowToast?.('Action rejected.');
+        window.dispatchEvent(new CustomEvent('custos:agent-surface-sync', { detail: { action_id: active.id, task_id: active.task_id } }));
+      } else {
+        const dispatchRes = await daemonClient.dispatchOutbox(active.id);
+        notifyDispatchOutcome(active, dispatchRes, false);
+      }
       await refresh();
     } catch (reason) { setError(String(reason)); }
     finally { actionPending.current = false; setActing(false); }
@@ -288,7 +333,18 @@ export function OutboxPane({ taskId, initialActionId, supportedOperations = [], 
                 pending={acting}
                 pendingLabel="Submitting outbox decision…"
               >
-                <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center gap-2">
+                  {canApproveAndExecute && (
+                    <button
+                      type="button"
+                      className="canvas-open-button bg-task-done/20 text-task-done border-task-done/40 hover:bg-task-done/30 hover:border-task-done/60 font-semibold"
+                      disabled={acting}
+                      onClick={() => void act('approve_and_execute')}
+                    >
+                      <Play size={12} />
+                      Approve &amp; Execute
+                    </button>
+                  )}
                   {actions.approve && (
                     <button
                       type="button"
@@ -297,7 +353,7 @@ export function OutboxPane({ taskId, initialActionId, supportedOperations = [], 
                       onClick={() => void act('approve')}
                     >
                       <Check size={12} />
-                      Approve Action
+                      {canApproveAndExecute ? 'Approve Only' : 'Approve Action'}
                     </button>
                   )}
                   {actions.reject && (
@@ -324,6 +380,12 @@ export function OutboxPane({ taskId, initialActionId, supportedOperations = [], 
                   )}
                 </div>
               </SecuritySurface>
+            </div>
+          )}
+          {resumedBanner?.actionId === active.id && (
+            <div role="status" className="flex items-center gap-2 p-2.5 mb-3 rounded border border-task-done/35 bg-task-done/10 text-task-done text-xs">
+              <Sparkles size={14} className="shrink-0" />
+              <span>Action executed — Agent resumed in chat</span>
             </div>
           )}
           <div className="flex items-center gap-2 mb-1.5">
@@ -395,7 +457,23 @@ export function OutboxPane({ taskId, initialActionId, supportedOperations = [], 
           {!actions.approve && !actions.dispatch && (
             <p className="wb-meta">This view shows the stored action and receipt. Available controls follow the daemon's supported operations and the action's current state.</p>
           )}
-        </article> : <WorkbenchEmptyState title="Outbound actions" description="Messages and other external actions appear here with their actual delivery status and receipts." />}
+        </article> : (
+          <HumanAgentGuide
+            stage="Copilot · Step 2 · Outbound Security Gate"
+            title="Governed Outbox & Delivery Receipts"
+            summary="Every external message, MCP write call, or A2A dispatch stops here first until you verify its exact payload digest."
+            humanRole="Inspect the exact payload, click 'Approve Action' to sign a permit, then click 'Dispatch Action' and verify the delivery receipt."
+            agentRole="Agents cannot send external side-effects directly — any outbound action requested by an Agent or queued from Drafts lands here as Pending Approval."
+            primaryAction={
+              onOpenTab ? (
+                <button type="button" onClick={() => onOpenTab('drafts')} className="canvas-open-button">
+                  <Send size={12} />
+                  <span>Compose in Drafts</span>
+                </button>
+              ) : undefined
+            }
+          />
+        )}
       </main>
     </div>
   </WorkbenchPane>;

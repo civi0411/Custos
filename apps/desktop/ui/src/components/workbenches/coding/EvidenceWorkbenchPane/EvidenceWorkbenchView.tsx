@@ -7,7 +7,8 @@ import { ReviewsLedgerList } from './ReviewsLedgerList';
 import { ReviewInspectorDetail } from './ReviewInspectorDetail';
 import { RecordReviewModal } from './RecordReviewModal';
 
-export const EvidenceWorkbenchView: React.FC<EvidenceWorkbenchPaneProps> = ({ initialRunId, onShowToast }) => {
+export const EvidenceWorkbenchView: React.FC<EvidenceWorkbenchPaneProps> = ({ initialRunId, selectedRunId, onShowToast }) => {
+  const effectiveRunId = selectedRunId ?? initialRunId;
   const [reviews, setReviews] = useState<ReviewerRecord[]>([]);
   const [selectedReviewId, setSelectedReviewId] = useState<string | null>(null);
   const [loading, setLoading] = useState<boolean>(true);
@@ -32,8 +33,8 @@ export const EvidenceWorkbenchView: React.FC<EvidenceWorkbenchPaneProps> = ({ in
       setError(null);
       const list = await daemonClient.listReviews();
       setReviews(list);
-      const matched = initialRunId
-        ? list.find((r) => r.target_id === initialRunId || r.targetId === initialRunId || r.id === initialRunId)
+      const matched = effectiveRunId
+        ? list.find((r) => r.target_id === effectiveRunId || r.targetId === effectiveRunId || r.id === effectiveRunId)
         : undefined;
       if (matched) {
         setSelectedReviewId(matched.id);
@@ -45,7 +46,7 @@ export const EvidenceWorkbenchView: React.FC<EvidenceWorkbenchPaneProps> = ({ in
     } finally {
       setLoading(false);
     }
-  }, [initialRunId]);
+  }, [effectiveRunId]);
 
   useEffect(() => {
     fetchReviews();

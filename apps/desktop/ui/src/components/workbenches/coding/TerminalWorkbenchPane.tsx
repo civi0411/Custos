@@ -28,6 +28,7 @@ export function TerminalWorkbenchPane({ tabId = 'terminal', initialWorkspaceId, 
   const [clearToken, setClearToken] = useState(0);
   const [sessionsLoading, setSessionsLoading] = useState(false);
   const sessionsRequest = useRef(0);
+  const autoStartedWsRef = useRef<string>('');
   const refreshSessions = useCallback(async () => {
     if (!workspaceId) return;
     const requestId = ++sessionsRequest.current;
@@ -46,6 +47,20 @@ export function TerminalWorkbenchPane({ tabId = 'terminal', initialWorkspaceId, 
     setListError(null);
   }, [workspaceId]);
   useEffect(() => { if (isActive) void refreshSessions(); }, [refreshSessions, isActive, terminal.session?.id]);
+  useEffect(() => {
+    if (
+      isActive &&
+      workspaceId &&
+      workspace &&
+      autoStartedWsRef.current !== workspaceId &&
+      !terminal.session &&
+      !terminal.busy &&
+      !terminal.error
+    ) {
+      autoStartedWsRef.current = workspaceId;
+      void terminal.start().then(() => refreshSessions()).catch(() => {});
+    }
+  }, [isActive, workspaceId, workspace, terminal.session, terminal.busy, terminal.error, terminal.start, refreshSessions]);
   const running = terminal.session?.status.type === 'active';
   const start = async () => { await terminal.start(); await refreshSessions(); };
   const stop = async () => { await terminal.stop(); await refreshSessions(); };

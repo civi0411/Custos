@@ -43,6 +43,7 @@ export function AgentsWorkbenchPane({ sessionId, runId, tabId = 'agents', initia
   const [run, setRun] = useState<{ handle: RunHandle; sessionId: string } | null>(null);
   const [snapshot, setSnapshot] = useState<LiveRunSnapshot | null>(null);
   const [clearToken, setClearToken] = useState(0);
+  const [oscAgentStatus, setOscAgentStatus] = useState<string | null>(null);
   const mounted = useRef(true);
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
   useEffect(() => {
@@ -121,7 +122,7 @@ export function AgentsWorkbenchPane({ sessionId, runId, tabId = 'agents', initia
       {harness && getAgentBrandIcon(harness.id, 12, 'shrink-0')}
       <span className="truncate font-medium text-fg-editor">{harness?.name || 'Agent'}</span>
       <span className="ml-auto font-mono text-[10px]">
-        {mode === 'terminal' ? (terminal.session?.status.type || 'idle') : (snapshot?.status || (runActive ? 'running' : 'chat'))}
+        {mode === 'terminal' ? (oscAgentStatus || terminal.session?.agent_status || terminal.session?.status.type || 'idle') : (snapshot?.status || (runActive ? 'running' : 'chat'))}
       </span>
     </div>
   );
@@ -142,9 +143,8 @@ export function AgentsWorkbenchPane({ sessionId, runId, tabId = 'agents', initia
       <div className="flex items-center gap-2">
         <span className="wb-meta min-w-0 flex-1 truncate" title={currentRunId}>{currentRunId ? 'Run ' + currentRunId.slice(-12) : '⌘ / Ctrl + Enter to start'}</span>
         {runActive ? <button type="button" className="canvas-open-button" disabled={starting || cancelling || !harness?.profile.supports_cancel} onClick={() => void cancelRun()}><Square size={12} />{cancelling ? 'Stopping…' : 'Stop run'}</button>
-          : <button type="submit" className="canvas-open-button" disabled={!!unavailable || !instruction.trim() || loading || harness?.maturity === 'discovered_cli'}><Play size={12} />Start task</button>}
+          : <button type="submit" className="canvas-open-button" disabled={!!unavailable || !instruction.trim() || loading}><Play size={12} />Start task</button>}
       </div>
-      {harness?.maturity === 'discovered_cli' && <p className="wb-meta mt-1.5">This CLI supports interactive Terminal mode. Task-run integration is not available.</p>}
     </form>
   );
 
@@ -159,13 +159,19 @@ export function AgentsWorkbenchPane({ sessionId, runId, tabId = 'agents', initia
         leading: (
           <span
             role="status"
-            title={`${harness?.name || 'Agent'} · ${mode === 'terminal' ? (terminal.busy ? 'Connecting…' : terminal.session?.status.type || 'idle') : (snapshot?.status || (runActive ? 'running' : 'ready'))}`}
+            title={`${harness?.name || 'Agent'} · ${mode === 'terminal' ? (terminal.busy ? 'Connecting…' : oscAgentStatus || terminal.session?.agent_status || terminal.session?.status.type || 'idle') : (snapshot?.status || (runActive ? 'running' : 'ready'))}`}
             className={`mx-1 size-1.5 rounded-full shrink-0 ${
-              (mode === 'terminal' ? terminalRunning : runActive)
-                ? 'bg-task-active'
-                : (terminal.busy || starting || snapshot?.reconnecting)
-                  ? 'bg-task-blocked animate-pulse'
-                  : 'bg-fg-subtle'
+              mode === 'terminal' && (oscAgentStatus === 'waiting_approval' || terminal.session?.agent_status === 'waiting_approval')
+                ? 'bg-task-blocked animate-pulse'
+                : mode === 'terminal' && (oscAgentStatus === 'error' || terminal.session?.agent_status === 'error')
+                  ? 'bg-task-failed'
+                  : mode === 'terminal' && (oscAgentStatus === 'working' || terminal.session?.agent_status === 'working')
+                    ? 'bg-task-active animate-pulse'
+                    : (mode === 'terminal' ? terminalRunning : runActive)
+                      ? 'bg-task-active'
+                      : (terminal.busy || starting || snapshot?.reconnecting)
+                        ? 'bg-task-blocked animate-pulse'
+                        : 'bg-fg-subtle'
             }`}
           />
         ),
@@ -207,7 +213,7 @@ export function AgentsWorkbenchPane({ sessionId, runId, tabId = 'agents', initia
       {mode === 'terminal' ? (
         terminal.session ? (
           <div className="min-h-0 flex-1 overflow-hidden">
-            <XTerminalView sessionId={terminal.session.id} visible={isActive} clearToken={clearToken} onSessionTerminated={onExit} />
+            <XTerminalView sessionId={terminal.session.id} visible={isActive} clearToken={clearToken} onSessionTerminated={onExit} onAgentStatusChange={setOscAgentStatus} />
           </div>
         ) : (
           <WorkbenchEmptyState

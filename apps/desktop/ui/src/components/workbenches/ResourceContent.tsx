@@ -13,6 +13,7 @@ import {
   CanonicalWorkbenchId,
   WorkbenchNotInstalledPlaceholder,
 } from './registry';
+import { workbenchRegistry } from '@/architecture/workbenchRegistry';
 import { findScopedResourceTab, getTabType, urlFor, useResourceCatalog, workbenchResourceIds, type OrcaTab, type OrcaTabId, type ResourceDefinition, type ResourceTabsState } from './workbenchResources';
 import type { DomainPaneContext } from './shared/DomainPaneContext';
 
@@ -49,7 +50,6 @@ const LAZY_WORKBENCH_ROUTERS: Partial<
 const TasksPane = React.lazy(() => import('@/components/tasks/TasksPane').then(module => ({ default: module.TasksPane })));
 const BotsWorkbenchPane = React.lazy(() => import('./bots/BotsWorkbenchPane').then(module => ({ default: module.BotsWorkbenchPane })));
 const NotesWorkbenchPane = React.lazy(() => import('./shared/NotesWorkbenchPane').then(module => ({ default: module.NotesWorkbenchPane })));
-const RemoteFleetWorkbenchPane = React.lazy(() => import('./shared/RemoteFleetWorkbenchPane').then(module => ({ default: module.RemoteFleetWorkbenchPane })));
 const BrowserWorkbenchPane = React.lazy(() => import('./shared/BrowserWorkbenchPane').then(module => ({ default: module.BrowserWorkbenchPane })));
 const MobileSimulatorWorkbenchPane = React.lazy(() => import('./shared/MobileSimulatorWorkbenchPane').then(module => ({ default: module.MobileSimulatorWorkbenchPane })));
 
@@ -92,6 +92,8 @@ export interface OrcaTabbedContainerProps {
   onAdvanceStatus?: (taskId: string, status: import('@/types/domain').TaskStatus) => Promise<void>;
   onCompleteTask?: (taskId: string, summary?: string) => Promise<void>;
   onCancelTask?: (taskId: string, reason?: string) => Promise<void>;
+  onAttachWorkspace?: (taskId: string, workspaceId: string) => Promise<void>;
+  onDeleteTask?: (taskId: string) => Promise<void>;
   onRefreshTasks?: () => Promise<import('@/types/domain').Task[]>;
 }
 
@@ -126,6 +128,8 @@ export const ResourceContent: React.FC<OrcaTabbedContainerProps> = ({
   onAdvanceStatus,
   onCompleteTask,
   onCancelTask,
+  onAttachWorkspace,
+  onDeleteTask,
   onRefreshTasks,
 }) => {
   const { installedWorkbenches, workbenchStates, refreshInstalledWorkbenches, setIsWorkbenchLibraryOpen } = useAppContext();
@@ -240,29 +244,30 @@ export const ResourceContent: React.FC<OrcaTabbedContainerProps> = ({
       </div>
     );
 
-    // Workbench installation check: render placeholder if domain pack is not installed
-    const responsibleWorkbench = getWorkbenchForTabType(tabType);
-    if (responsibleWorkbench) {
+    // Workbench installation check: only domain-exclusive tabs require their domain pack; shared tools (files, terminal, chat, tasks) stay usable across all workbenches.
+    const requiredOwner = workbenchRegistry.resolveOwnerForTab(tabType);
+    const requiredWorkbench = requiredOwner ? canonicalWorkbenchId(requiredOwner) : null;
+    if (requiredWorkbench && requiredWorkbench !== 'assistant') {
       const isInstalled = (installedWorkbenches || []).some(
-        (id) => canonicalWorkbenchId(id) === responsibleWorkbench
+        (id) => canonicalWorkbenchId(id) === requiredWorkbench
       );
       if (!isInstalled) {
         const pkgState =
-          workbenchStates?.[responsibleWorkbench] === 'disabled' ? 'disabled' : 'not_installed';
+          workbenchStates?.[requiredWorkbench] === 'disabled' ? 'disabled' : 'not_installed';
         return (
           <WorkbenchNotInstalledPlaceholder
-            workbenchId={responsibleWorkbench}
+            workbenchId={requiredWorkbench}
             packageState={pkgState}
-            activating={activatingWb === responsibleWorkbench}
+            activating={activatingWb === requiredWorkbench}
             error={wbError}
             onActivate={async () => {
-              setActivatingWb(responsibleWorkbench);
+              setActivatingWb(requiredWorkbench);
               setWbError(null);
               try {
                 if (pkgState !== 'disabled') {
-                  await daemonClient.installPackage(responsibleWorkbench);
+                  await daemonClient.installPackage(requiredWorkbench);
                 }
-                await daemonClient.enablePackage(responsibleWorkbench);
+                await daemonClient.enablePackage(requiredWorkbench);
                 await refreshInstalledWorkbenches();
               } catch (err) {
                 setWbError(err instanceof Error ? err.message : String(err));
@@ -275,6 +280,7 @@ export const ResourceContent: React.FC<OrcaTabbedContainerProps> = ({
         );
       }
     }
+    const responsibleWorkbench = getWorkbenchForTabType(tabType);
 
     // Core Conversation Peer Mapping
     if (tabType === 'conversation' || tabType === 'chat') {
@@ -356,7 +362,7 @@ export const ResourceContent: React.FC<OrcaTabbedContainerProps> = ({
       return frameTabResource(
         <NotesWorkbenchPane
           key={tab.id}
-          sessionId={tabSession?.id}
+          sessionId={undefined}
           initialNoteId={initialNoteId}
           onShowToast={onShowToast}
           onAskAgent={onAskAgent}
@@ -364,22 +370,10 @@ export const ResourceContent: React.FC<OrcaTabbedContainerProps> = ({
       );
     }
 
-    if (tabType === 'fleet') {
-      const autoOps = resources.find((r) => r.id === 'automations')?.supportedOperations ?? [];
-      const mergedOps = Array.from(new Set([...(tabResource?.supportedOperations ?? []), ...autoOps]));
-      return frameTabResource(
-        <RemoteFleetWorkbenchPane
-          onShowToast={onShowToast}
-          supportedOperations={mergedOps}
-          capabilityReason={tabResource?.reason}
-        />
-      );
-    }
-
     // Tasks & Timeline Mapping
     if (tabType === 'tasks' || tabType === 'task' || tabType === 'kanban') {
       if (!onCreateTask || !onAdvanceStatus || !onCompleteTask || !onCancelTask || !onRefreshTasks) {
-        return <WorkbenchEmptyState title="Task actions unavailable" description="This view is missing one or more daemon task commands. Reconnect the daemon and reopen Tasks." />;
+        return <WorkbenchEmptyState title="Task actions unavailable" description="Tasks are temporarily unavailable. Reconnect and reopen Tasks." />;
       }
       return frameTabResource(
         <TasksPane
@@ -394,59 +388,12 @@ export const ResourceContent: React.FC<OrcaTabbedContainerProps> = ({
           onAdvanceStatus={onAdvanceStatus}
           onCompleteTask={onCompleteTask}
           onCancelTask={onCancelTask}
+          onAttachWorkspace={onAttachWorkspace}
+          onDeleteTask={onDeleteTask}
           onRefreshTasks={onRefreshTasks}
         />
       );
     }
-
-    // Domain-Specific Workbench Mappings
-    const domainContext: DomainPaneContext = {
-      tab,
-      tabType,
-      tabResource,
-      session: tabSession,
-      tasks,
-      allSessions,
-      workspaces: _workspaces,
-      activeWorkspaceId,
-      initialAgentWorkspaceId,
-      initialFilesWorkspaceId,
-      initialTerminalWorkspaceId,
-      setInitialAgentWorkspaceId,
-      setInitialFilesWorkspaceId,
-      setInitialTerminalWorkspaceId,
-      isResourceActive,
-      resourceTabs,
-      frameTabResource,
-      onShowToast,
-      onAskAgent,
-      onOpenTab,
-      onSelectWorkspace,
-      onHandoffToCoding,
-    };
-
-    if (responsibleWorkbench) {
-      const LazyRouter = LAZY_WORKBENCH_ROUTERS[responsibleWorkbench];
-      if (LazyRouter) {
-        return (
-          <React.Suspense
-            fallback={
-              <div
-                role="status"
-                aria-label={`Loading ${responsibleWorkbench} workbench`}
-                className="h-full p-8 bg-canvas space-y-5 motion-safe:animate-pulse"
-              >
-                <div className="h-7 w-2/3 bg-surface-2 rounded" />
-                <div className="h-32 bg-surface-1 rounded" />
-              </div>
-            }
-          >
-            <LazyRouter ctx={domainContext} />
-          </React.Suspense>
-        );
-      }
-    }
-
 
     // Shared Browser & Emulator
     if (tabType === 'browser') {
@@ -497,6 +444,57 @@ export const ResourceContent: React.FC<OrcaTabbedContainerProps> = ({
           />
         </React.Suspense>
       );
+    }
+
+    // Domain-Specific Workbench Mappings
+    const domainContext: DomainPaneContext = {
+      tab,
+      tabType,
+      tabResource,
+      session: tabSession,
+      tasks,
+      selectedTaskId,
+      allSessions,
+      workspaces: _workspaces,
+      activeWorkspaceId,
+      initialAgentWorkspaceId,
+      initialFilesWorkspaceId,
+      initialTerminalWorkspaceId,
+      setInitialAgentWorkspaceId,
+      setInitialFilesWorkspaceId,
+      setInitialTerminalWorkspaceId,
+      isResourceActive,
+      resourceTabs,
+      frameTabResource,
+      onShowToast,
+      onAskAgent,
+      onOpenTab,
+      onSelectWorkspace,
+      onSelectTask,
+      onCreateTask,
+      onHandoffToCoding,
+    };
+
+    if (responsibleWorkbench) {
+      const LazyRouter = LAZY_WORKBENCH_ROUTERS[responsibleWorkbench];
+      if (LazyRouter) {
+        return (
+          <React.Suspense
+            fallback={
+              <div
+                role="status"
+                aria-label={`Loading ${responsibleWorkbench} workbench`}
+                className="h-full p-8 bg-canvas space-y-5 motion-safe:animate-pulse"
+              >
+                <div className="h-7 w-2/3 bg-surface-2 rounded" />
+                <div className="h-32 bg-surface-1 rounded" />
+              </div>
+            }
+          >
+            <LazyRouter ctx={domainContext} />
+          </React.Suspense>
+        );
+      }
     }
 
     return tabResource

@@ -1,6 +1,7 @@
 import { useState, useEffect, useMemo, useCallback, useRef } from 'react';
-import { Shield, RotateCw, Play } from 'lucide-react';
+import { Shield, RotateCw, Play, Sparkles } from 'lucide-react';
 import { WorkbenchPane } from '@/components/common/WorkbenchPane';
+import { useAgentSurfaceSync } from '@/components/common/HumanAgentGuide';
 import { daemonClient } from '@/api/daemon_client';
 import { quantSelectionStore, useQuantSelection } from '../quantSelectionStore';
 import type { ExecutionPaneProps, OrderTicketItem, PositionItem, MarketBar, OrderBookLevel } from './types';
@@ -11,9 +12,10 @@ import { OrderTicketForm } from './OrderTicketForm';
 import { PositionsTable } from './PositionsTable';
 import { OrderTicketsQueue } from './OrderTicketsQueue';
 
-export function ExecutionView({ taskId, scopeKey, onShowToast }: ExecutionPaneProps) {
+export function ExecutionView({ taskId, scopeKey, onEnsureTask, onShowToast, onAskAgent, onOpenTab }: ExecutionPaneProps) {
   const selection = useQuantSelection(scopeKey);
-  const activeTaskId = taskId;
+  const [resolvedAutoTaskId, setResolvedAutoTaskId] = useState<string | undefined>(undefined);
+  const activeTaskId = taskId || resolvedAutoTaskId;
   const activeStrategyId = selection.strategyId;
   const [loading, setLoading] = useState<boolean>(false);
   const listRequestSequence = useRef(0);
@@ -93,7 +95,7 @@ export function ExecutionView({ taskId, scopeKey, onShowToast }: ExecutionPanePr
         timeframe: targetTf,
         bars: VERIFIED_HISTORICAL_BENCHMARK_BARS,
       });
-      onShowToast?.(`Stored ${VERIFIED_HISTORICAL_BENCHMARK_BARS.length} verified SPY benchmark bars in SQLite data store.`);
+      onShowToast?.(`Stored ${VERIFIED_HISTORICAL_BENCHMARK_BARS.length} verified SPY benchmark bars in local market store.`);
       await loadMarketBars('SPY', targetTf);
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : String(err);
@@ -213,15 +215,22 @@ export function ExecutionView({ taskId, scopeKey, onShowToast }: ExecutionPanePr
   }, [ticketSymbol, ticketDirection, ticketQty, ticketPrice, activeStrategyId, activeTaskId]);
 
   const handleEvaluateGate = async () => {
-    if (!activeTaskId || !activeStrategyId) {
+    if (!activeStrategyId) {
       setGateVerdict(null);
-      onShowToast?.('Select a Task and strategy before checking the pre-trade gate.');
+      onShowToast?.('Select a strategy in Alpha Studio or the sidebar before checking the pre-trade gate.');
       return;
     }
     try {
+      const effectiveTaskId = activeTaskId || (await onEnsureTask?.(`Quant Execution · ${ticketSymbol}`));
+      if (!effectiveTaskId) {
+        setGateVerdict(null);
+        onShowToast?.('Could not initialize a Quant Task for pre-trade verification.');
+        return;
+      }
+      if (!activeTaskId) setResolvedAutoTaskId(effectiveTaskId);
       onShowToast?.(`Checking Pre-Trade Risk Gate for ${ticketSymbol}...`);
       const res = await daemonClient.evaluateQuantGate({
-        task_id: activeTaskId,
+        task_id: effectiveTaskId,
         strategy_id: activeStrategyId,
         symbol: ticketSymbol,
         direction: ticketDirection,
@@ -364,6 +373,10 @@ export function ExecutionView({ taskId, scopeKey, onShowToast }: ExecutionPanePr
   ];
 
   const [activeSection, setActiveSection] = useState<'trade' | 'positions' | 'guards'>('trade');
+  useAgentSurfaceSync(() => {
+    void fetchOrdersAndPositions();
+    void loadMarketBars(ticketSymbol, timeframe);
+  });
 
   return (
     <WorkbenchPane
@@ -417,9 +430,32 @@ export function ExecutionView({ taskId, scopeKey, onShowToast }: ExecutionPanePr
       }
     >
       <div className="flex h-full min-h-0 flex-col overflow-y-auto p-4 space-y-4 bg-canvas text-fg-editor">
-        {(!activeTaskId || !activeStrategyId) && (
-          <div role="status" className="rounded-lg border border-task-blocked/30 bg-task-blocked/10 px-3 py-2 text-xs text-fg-muted">
-            Select a real Task and strategy to load scoped orders and positions. Order actions stay unavailable until risk evidence passes.
+        {!activeStrategyId && (
+          <div role="status" className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border-subtle bg-surface-1 px-3.5 py-2.5 text-xs text-fg-muted">
+            <span>
+              <strong className="text-fg-editor">Step 4 · Paper Execution Desk:</strong> Select a backtested strategy in Alpha Studio first so orders attach to verified risk permits (Agent-drafted orders require your explicit Approve before fill).
+            </span>
+            <div className="flex items-center gap-1.5 shrink-0">
+              {onOpenTab && (
+                <button
+                  type="button"
+                  onClick={() => onOpenTab('alpha')}
+                  className="rounded-md bg-workbench-accent px-2.5 py-1 text-[11px] font-medium text-on-accent hover:opacity-90 cursor-pointer"
+                >
+                  Select Strategy in Alpha Studio
+                </button>
+              )}
+              {onAskAgent && (
+                <button
+                  type="button"
+                  onClick={() => onAskAgent(`Prepare a paper trade plan for ${ticketSymbol} (${timeframe}) and check pre-trade risk gates.`)}
+                  className="inline-flex items-center gap-1 rounded-md border border-border-subtle bg-surface-2 px-2.5 py-1 text-[11px] font-medium text-fg-editor hover:bg-surface-3 cursor-pointer"
+                >
+                  <Sparkles size={11} className="text-workbench-accent" />
+                  <span>Ask Agent</span>
+                </button>
+              )}
+            </div>
           </div>
         )}
 

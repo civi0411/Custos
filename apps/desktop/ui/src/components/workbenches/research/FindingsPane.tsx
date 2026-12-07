@@ -21,13 +21,16 @@ import type { ReviewerRecord } from '@/types/domain';
 import type { ResearchClaim, ClaimGroundingLevel } from '@/types/research';
 import { daemonClient } from '@/api/daemon_client';
 import { useAppContext } from '@/context/AppContext';
+import { useMasterListVisibility } from '@/hooks/useSpatialLayout';
 import type { OrcaTabId } from '@/components/workbenches/OrcaTabbedContainer';
 import { contextMenuService } from '@/components/common/context-menu/ContextMenuService';
+import { HumanAgentGuide, useAgentSurfaceSync } from '@/components/common/HumanAgentGuide';
 
 export interface FindingsPaneProps {
   sessionId?: string;
   initialClaimId?: string;
   onShowToast?: (msg: string) => void;
+  onAskAgent?: (draft: string) => void;
   onOpenTab?: (id: OrcaTabId, url?: string, title?: string) => void;
 }
 
@@ -35,6 +38,7 @@ export const FindingsPane: React.FC<FindingsPaneProps> = ({
   sessionId: _sessionId,
   initialClaimId,
   onShowToast,
+  onAskAgent,
   onOpenTab,
 }) => {
   const [claims, setClaims] = useState<ResearchClaim[]>([]);
@@ -47,8 +51,8 @@ export const FindingsPane: React.FC<FindingsPaneProps> = ({
   const [loadError, setLoadError] = useState<string | null>(null);
   const [showSecondaryMenu, setShowSecondaryMenu] = useState<boolean>(false);
   const { isInspectorOpen } = useAppContext();
+  const { showList: isSidebarOpen, toggleList: toggleSidebarList } = useMasterListVisibility(isInspectorOpen);
   const [validating, setValidating] = useState<boolean>(false);
-  const [isSidebarOpen, setIsSidebarOpen] = useState<boolean>(() => !isInspectorOpen);
   const [copiedProof, setCopiedProof] = useState<boolean>(false);
 
   // New claim modal state
@@ -78,6 +82,7 @@ export const FindingsPane: React.FC<FindingsPaneProps> = ({
   useEffect(() => {
     loadClaims();
   }, []);
+  useAgentSurfaceSync(loadClaims);
 
   const activeClaim = claims.find((c) => c.id === selectedClaimId) ?? claims[0];
 
@@ -190,7 +195,7 @@ export const FindingsPane: React.FC<FindingsPaneProps> = ({
         <div className="flex items-center gap-2 min-w-0">
           <button
             type="button"
-            onClick={() => setIsSidebarOpen((v) => !v)}
+            onClick={toggleSidebarList}
             className="wb-icon-button shrink-0"
             title={isSidebarOpen ? 'Hide claims list' : 'Show claims list'}
             aria-label={isSidebarOpen ? 'Hide claims list' : 'Show claims list'}
@@ -495,10 +500,22 @@ export const FindingsPane: React.FC<FindingsPaneProps> = ({
               </div>
             </>
           ) : (
-            <div className="flex h-64 flex-col items-center justify-center text-center text-[var(--color-fg-subtle)] space-y-2">
-              <ShieldCheck className="h-8 w-8 text-[var(--color-border-default)]" />
-              <div className="text-xs font-medium text-[var(--color-editor-fg)]">No claim selected</div>
-            </div>
+            <HumanAgentGuide
+              stage="Research · Step 2 · Empirical Claims"
+              title="Evidence-Grounded Claims Ledger"
+              summary="Tracks research hypotheses from L0 Ungrounded → L1 Cited → L2 Verified → L3 Sealed before engineering handoff."
+              humanRole="Log a claim manually, inspect linked citations & experiment evidence, or click 'Prepare in Synthesis' on verified claims."
+              agentRole="As the Research Agent reads sources and runs notebook experiments, it logs and upgrades claim grounding levels here live."
+              askAgentLabel="Ask Agent to Extract Claims"
+              askAgentPrompt="Extract empirical claims from our saved literature and notebook runs, linking supporting evidence."
+              onAskAgent={onAskAgent}
+              primaryAction={
+                <button type="button" onClick={() => setIsNewClaimOpen(true)} className="canvas-open-button">
+                  <Plus className="h-3 w-3" />
+                  <span>Log Claim</span>
+                </button>
+              }
+            />
           )}
         </div>
       </div>

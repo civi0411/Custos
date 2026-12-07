@@ -4,6 +4,7 @@ import { daemonClient } from '@/api/daemon_client';
 import { useAppContext } from '@/context/AppContext';
 import type { HeadlessAutomationJob, HeadlessTrigger } from '@/types/domain';
 import { WorkbenchPane, WorkbenchEmptyState, WorkbenchError } from '@/components/common/WorkbenchPane';
+import { HumanAgentGuide } from '@/components/common/HumanAgentGuide';
 
 export function validateAutomationSchedule(
   kind: 'manual' | 'cron' | 'interval' | 'webhook',
@@ -28,9 +29,10 @@ const LEGACY_CALENDAR_KEY = 'custos.copilot.calendar.roster';
 
 export interface AutomationsPaneProps {
   onShowToast?: (msg: string) => void;
+  onAskAgent?: (draft: string) => void;
 }
 
-export const AutomationsPane: React.FC<AutomationsPaneProps> = ({ onShowToast }) => {
+export const AutomationsPane: React.FC<AutomationsPaneProps> = ({ onShowToast, onAskAgent }) => {
   const { activeWorkspaceId } = useAppContext();
   const [jobs, setJobs] = useState<HeadlessAutomationJob[]>([]);
   const [personas, setPersonas] = useState<Array<{ id: string; name: string }>>([]);
@@ -334,14 +336,20 @@ export const AutomationsPane: React.FC<AutomationsPaneProps> = ({ onShowToast })
         {loading && jobs.length === 0 ? (
           <WorkbenchEmptyState title="Loading automations…" busy />
         ) : jobs.length === 0 ? (
-          <WorkbenchEmptyState
-            title="No automations scheduled"
-            description="Create a cron schedule, webhook trigger, or on-demand routine backed by Custos TaskService."
-            action={
+          <HumanAgentGuide
+            stage="Copilot · Background Routines"
+            title="Scheduled & Webhook Automations"
+            summary="Run recurring briefings, repo checks, or webhook-triggered routines headlessly via the background daemon."
+            humanRole="Schedule a 5-field cron expression, interval, or local webhook endpoint, and Pause/Resume or 'Run Now' anytime."
+            agentRole="Copilot or your chosen Bot Persona executes on schedule in the background and posts completion alerts to Activity & Notifications."
+            askAgentLabel="Ask Agent to Design Schedule"
+            askAgentPrompt="Help me design a weekday morning briefing automation and suggest the exact cron schedule and instruction."
+            onAskAgent={onAskAgent}
+            primaryAction={
               !showCreate ? (
                 <button type="button" onClick={() => setShowCreate(true)} className="canvas-open-button">
                   <Plus size={12} />
-                  New Automation
+                  <span>New Automation</span>
                 </button>
               ) : undefined
             }

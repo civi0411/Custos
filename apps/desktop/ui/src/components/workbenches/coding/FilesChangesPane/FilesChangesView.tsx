@@ -32,10 +32,11 @@ export const FilesChangesView: React.FC<FilesChangesPaneProps> = ({
   initialViewMode,
   activeWorkspaceId: propActiveWorkspaceId,
   onSelectWorkspace: _propOnSelectWorkspace,
+  onFileSelected,
   onShowToast,
   onOpenTab,
 }) => {
-  const { handleOpenFolderDirect, activeWorkspaceId: ctxActiveWorkspaceId, workspaces: ctxWorkspaces } = useAppContext();
+  const { handleOpenFolderDirect, activeWorkspaceId: ctxActiveWorkspaceId, workspaces: ctxWorkspaces, openInspectorTab } = useAppContext();
   const activeWorkspaceId = propActiveWorkspaceId ?? ctxActiveWorkspaceId;
 
   const [workspaces, setWorkspaces] = useState<ExecutionWorkspace[]>([]);
@@ -51,6 +52,7 @@ export const FilesChangesView: React.FC<FilesChangesPaneProps> = ({
 
   // Files & Diff state
   const [diffSummary, setDiffSummary] = useState<WorkspaceDiffSummary | null>(null);
+  const [workspaceFiles, setWorkspaceFiles] = useState<string[]>([]);
 
   // Active selected file (never a folder)
   const [selectedPath, setSelectedPath] = useState<string | null>(initialFilePath || null);
@@ -185,10 +187,11 @@ export const FilesChangesView: React.FC<FilesChangesPaneProps> = ({
       ]);
       if (generation !== treeGeneration.current) return;
       const files: WorkspaceFileEntry[] = (tree && Array.isArray(tree.entries)) ? tree.entries : [];
+      setWorkspaceFiles(files.filter((file) => !checkIsDir(file)).map((file) => file.path));
       setDiffSummary(diff || null);
 
-      // Keep the first two directory levels visible, including inferred parents from flat path listings.
-      setSelectedPath(previous => previous || diff?.files?.[0]?.path || files.find(file => !checkIsDir(file))?.path || null);
+      // Only preserve an explicitly chosen or URL-addressed file; blank Code Editor opens Quick File Open.
+      setSelectedPath((previous) => previous || initialFilePath || null);
     } catch (error) {
       if (generation !== treeGeneration.current) return;
       setDataLoadError(error instanceof Error ? error.message : String(error));
@@ -295,16 +298,22 @@ export const FilesChangesView: React.FC<FilesChangesPaneProps> = ({
   const changedFileList = useMemo(() => diffSummary?.files || [], [diffSummary]);
   const currentDiffIndex = changedFileList.findIndex((f) => f.path === selectedPath);
 
+  const selectFileAndSyncTab = (nextPath: string) => {
+    setSelectedPath(nextPath);
+    const hasDiff = Boolean(diffSummary?.files?.some((f) => f.path === nextPath));
+    onFileSelected?.(nextPath, hasDiff);
+  };
+
   const handlePrevDiff = () => {
     if (changedFileList.length === 0) return;
     const prev = currentDiffIndex <= 0 ? changedFileList.length - 1 : currentDiffIndex - 1;
-    setSelectedPath(changedFileList[prev].path);
+    selectFileAndSyncTab(changedFileList[prev].path);
   };
 
   const handleNextDiff = () => {
     if (changedFileList.length === 0) return;
     const next = currentDiffIndex >= changedFileList.length - 1 ? 0 : currentDiffIndex + 1;
-    setSelectedPath(changedFileList[next].path);
+    selectFileAndSyncTab(changedFileList[next].path);
   };
 
   const diffStats = useMemo(() => {
@@ -537,9 +546,11 @@ export const FilesChangesView: React.FC<FilesChangesPaneProps> = ({
             ) : (
               <EmptyCanvasView
                 type="no-file-selected"
+                onOpenExplorer={() => openInspectorTab('files')}
                 onOpenTab={onOpenTab}
                 changedFileList={changedFileList}
-                onSelectPath={setSelectedPath}
+                workspaceFiles={workspaceFiles}
+                onSelectPath={selectFileAndSyncTab}
                 workspaceId={selectedWorkspaceId}
               />
             )}

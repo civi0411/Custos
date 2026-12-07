@@ -71,7 +71,23 @@ export interface OrcaTab {
   sourceId?: string;
   artifactId?: string;
   revision?: string;
+  isPreview?: boolean;
   ref?: ResourceRef;
+}
+
+export function canonicalTabType(id: OrcaTabId): OrcaTabId {
+  switch (id) {
+    case 'chat': return 'conversation';
+    case 'task': return 'tasks';
+    case 'claims': return 'findings';
+    case 'notebook':
+    case 'experiments': return 'lab';
+    case 'alphastudio': return 'alpha';
+    case 'riskaudit': return 'risk_audit';
+    case 'dag': return 'activity';
+    case 'changes': return 'files';
+    default: return id;
+  }
 }
 
 export function getTabType(tab: OrcaTab | { id: string; type?: OrcaTabId }): OrcaTabId {
@@ -142,18 +158,18 @@ export const DEFAULT_RESOURCES: ResourceDefinition[] = [
   // Core Conversation
   {
     id: 'conversation',
-    title: 'Chat / Agent Session',
-    description: 'Peer conversation, task steering and thought stream.',
+    title: 'Chat',
+    description: 'Agent conversation, steering and reasoning stream.',
     icon: MessageSquare,
     group: 'Shared',
     status: 'available',
   },
   {
     id: 'tasks',
-    title: 'Tasks & Timeline',
+    title: 'Tasks',
     description: 'Long-term task orchestration, criteria and outcomes.',
     icon: CheckSquare,
-    group: 'Shared',
+    group: 'Copilot',
     status: 'available',
   },
   // Coding Workbench
@@ -168,8 +184,8 @@ export const DEFAULT_RESOURCES: ResourceDefinition[] = [
   },
   {
     id: 'activity',
-    title: 'Activity',
-    description: 'Agent runs, DAG, and tests.',
+    title: 'Runs & Diffs',
+    description: 'Agent runs, diffs, and checks.',
     icon: Activity,
     group: 'Engineering',
     status: 'available',
@@ -210,14 +226,6 @@ export const DEFAULT_RESOURCES: ResourceDefinition[] = [
     status: 'available',
   },
   {
-    id: 'bots',
-    title: 'Team',
-    description: 'Sovereign personas, group rooms, triage inbox, and 10 starter templates.',
-    icon: Bot,
-    group: 'Shared',
-    status: 'available',
-  },
-  {
     id: 'emulator',
     title: 'Phone Simulator',
     description: 'Mobile viewport simulator with authentic hardware chassis.',
@@ -245,8 +253,8 @@ export const DEFAULT_RESOURCES: ResourceDefinition[] = [
   },
   {
     id: 'lab',
-    title: 'Notebook',
-    description: 'Notebook cells and observed Python output.',
+    title: 'Lab & Notebook',
+    description: 'Interactive Python notebook, experiment runs, training, and methods.',
     icon: FlaskConical,
     group: 'Research',
     status: 'available',
@@ -272,8 +280,8 @@ export const DEFAULT_RESOURCES: ResourceDefinition[] = [
   },
   {
     id: 'synthesis',
-    title: 'Handoff',
-    description: 'Research-to-coding synthesis.',
+    title: 'Synthesis & Handoff',
+    description: 'Synthesize verified findings into coding specs and tasks.',
     icon: ArrowRight,
     group: 'Research',
     status: 'available',
@@ -310,7 +318,7 @@ export const DEFAULT_RESOURCES: ResourceDefinition[] = [
   {
     id: 'connections',
     title: 'Connectors',
-    description: 'MCP tool servers, federated tools, and paired companion devices.',
+    description: 'MCP tool servers and paired companion devices.',
     icon: Plug,
     group: 'Copilot',
     status: 'available',
@@ -368,12 +376,23 @@ export const DEFAULT_RESOURCES: ResourceDefinition[] = [
 ];
 
 export function workbenchResourceIds(mode: string, includeShared = true): OrcaTabId[] {
-  const shared: OrcaTabId[] = includeShared ? ['conversation', 'tasks', 'notes', 'fleet', 'browser', 'emulator'] : [];
-  return [...(mode === 'code' || mode === 'engineering'
-    ? ['files', 'activity', 'terminal', 'worktrees', 'agents']
-    : mode === 'research' ? ['literature', 'findings', 'lab', 'runs', 'training', 'knowledge', 'artifacts', 'synthesis', 'terminal', 'files']
-    : mode === 'quant' ? ['alpha', 'tearsheet', 'risk_audit', 'execution', 'terminal', 'files']
-      : ['drafts', 'outbox', 'automations', 'connections']) as OrcaTabId[], ...shared];
+  const isCoding = mode === 'code' || mode === 'engineering';
+  const domain: OrcaTabId[] = isCoding
+    ? ['files', 'terminal', 'agents']
+    : mode === 'research'
+      ? ['literature', 'findings', 'lab', 'runs', 'training', 'knowledge', 'artifacts', 'synthesis', 'terminal', 'files']
+      : mode === 'quant'
+        ? ['alpha', 'tearsheet', 'risk_audit', 'execution', 'terminal', 'files']
+        : ['drafts', 'outbox', 'automations'];
+  if (!includeShared) return domain;
+  const shared: OrcaTabId[] = isCoding
+    ? ['conversation', 'browser', 'emulator', 'fleet']
+    : mode === 'research'
+      ? ['conversation', 'notes']
+      : mode === 'quant'
+        ? ['conversation', 'fleet']
+        : ['conversation', 'tasks', 'notes'];
+  return [...domain, ...shared];
 }
 
 /** The daemon is authoritative for executable resources; native previews are host-scoped. */
@@ -399,7 +418,7 @@ export function resolveResources(
       return {
         ...def,
         status: 'unavailable',
-        reason: failed ? 'Cannot reach the Custos daemon.' : 'Checking daemon capabilities.',
+        reason: failed ? 'Cannot reach local service.' : 'Checking availability…',
         supportedOperations: [],
       };
     }
@@ -410,7 +429,7 @@ export function resolveResources(
       return {
         ...def,
         status: 'unavailable',
-        reason: 'The daemon does not advertise this resource.',
+        reason: 'This tool is not available in the current profile.',
         supportedOperations: [],
       };
     }
@@ -466,13 +485,13 @@ export const getTabIcon = (
     case 'findings':
     case 'evidence':
     case 'claims': return <ShieldCheck className={cls} />;
-    case 'dag': return <Activity className={cls} />;
+    case 'dag':
+    case 'runs': return <Activity className={cls} />;
     case 'lab':
-    case 'notebook':
-    case 'runs':
-    case 'knowledge': return <FlaskConical className={cls} />;
+    case 'notebook': return <FlaskConical className={cls} />;
+    case 'knowledge': return <Layers className={cls} />;
     case 'experiments': return <NotebookTabs className={cls} />;
-    case 'synthesis': return <Layers className={cls} />;
+    case 'synthesis': return <ArrowRight className={cls} />;
     case 'artifacts': return <FileCode className={cls} />;
     case 'drafts': return <FileText className={cls} />;
     case 'outbox': return <Send className={cls} />;
