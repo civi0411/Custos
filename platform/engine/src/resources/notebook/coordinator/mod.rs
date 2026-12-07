@@ -29,6 +29,7 @@ pub(crate) struct ActiveKernel {
     pub(crate) work_dir: Option<PathBuf>,
     pub(crate) recent_requests: HashMap<String, ExecuteCellResult>,
     pub(crate) active_lease_id: Option<String>,
+    pub(crate) active_device_id: Option<String>,
     pub(crate) last_used_at: Instant,
 }
 
@@ -124,6 +125,7 @@ impl PythonKernelCoordinator {
                     work_dir: None,
                     recent_requests: HashMap::new(),
                     active_lease_id: None,
+                    active_device_id: None,
                     last_used_at: Instant::now(),
                 },
             );
@@ -153,6 +155,7 @@ impl PythonKernelCoordinator {
                     work_dir: None,
                     recent_requests: HashMap::new(),
                     active_lease_id: None,
+                    active_device_id: None,
                     last_used_at: Instant::now(),
                 },
             );
@@ -175,6 +178,7 @@ impl PythonKernelCoordinator {
         if let Some(k) = kernels.get_mut(&key) {
             k.last_used_at = Instant::now();
             lease_to_release = k.active_lease_id.take();
+            k.active_device_id = None;
             if let Some(worker) = k.worker.take() {
                 worker.interrupt();
                 k.epoch += 1;
@@ -274,10 +278,12 @@ impl PythonKernelCoordinator {
             work_dir: None,
             recent_requests: HashMap::new(),
             active_lease_id: None,
+            active_device_id: None,
             last_used_at: Instant::now(),
         });
 
         let lease_to_release = entry.active_lease_id.take();
+        entry.active_device_id = None;
 
         // Terminate active worker actor process if any
         if let Some(worker) = entry.worker.take() {
