@@ -18,7 +18,8 @@ impl PersonaRepository {
                 "SELECT id, name, role, default_workbench, memory_scope,
                         allowed_triggers_json, acts_for_policy_json, sovereign_instructions,
                         look_around_job_id, max_up_next_items, enabled,
-                        role_tier, autonomy_level, avatar_json, default_topology
+                        role_tier, autonomy_level, avatar_json, default_topology,
+                        preferred_model, preferred_account_id, preferred_effort
                  FROM personas WHERE id = ?1",
                 params![persona_id],
                 decode_persona_row,
@@ -35,7 +36,8 @@ impl PersonaRepository {
                 "SELECT id, name, role, default_workbench, memory_scope,
                         allowed_triggers_json, acts_for_policy_json, sovereign_instructions,
                         look_around_job_id, max_up_next_items, enabled,
-                        role_tier, autonomy_level, avatar_json, default_topology
+                        role_tier, autonomy_level, avatar_json, default_topology,
+                        preferred_model, preferred_account_id, preferred_effort
                  FROM personas
                  ORDER BY CASE WHEN role_tier = 'boss' THEN 0 ELSE 1 END, name ASC",
             )
@@ -68,8 +70,9 @@ impl PersonaRepository {
              (id, name, role, default_workbench, memory_scope, allowed_triggers_json,
               acts_for_policy_json, sovereign_instructions, look_around_job_id,
               max_up_next_items, enabled, role_tier, autonomy_level, avatar_json,
-              default_topology, created_at, updated_at)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?16)
+              default_topology, preferred_model, preferred_account_id, preferred_effort,
+              created_at, updated_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?19)
              ON CONFLICT(id) DO UPDATE SET
                name = excluded.name,
                role = excluded.role,
@@ -85,6 +88,9 @@ impl PersonaRepository {
                autonomy_level = excluded.autonomy_level,
                avatar_json = excluded.avatar_json,
                default_topology = excluded.default_topology,
+               preferred_model = excluded.preferred_model,
+               preferred_account_id = excluded.preferred_account_id,
+               preferred_effort = excluded.preferred_effort,
                updated_at = excluded.updated_at",
             params![
                 &profile.id,
@@ -102,6 +108,9 @@ impl PersonaRepository {
                 profile.autonomy_level.as_str(),
                 avatar_json.as_deref(),
                 &profile.default_topology,
+                profile.preferred_model.as_deref().filter(|s| !s.trim().is_empty()),
+                profile.preferred_account_id.as_deref().filter(|s| !s.trim().is_empty()),
+                profile.preferred_effort.as_deref().filter(|s| !s.trim().is_empty()),
                 &now,
             ],
         )
@@ -160,6 +169,9 @@ fn decode_persona_row(
     let default_topology: String = row
         .get(14)
         .unwrap_or_else(|_| "t1_single_worker".to_string());
+    let preferred_model: Option<String> = row.get(15).unwrap_or(None);
+    let preferred_account_id: Option<String> = row.get(16).unwrap_or(None);
+    let preferred_effort: Option<String> = row.get(17).unwrap_or(None);
 
     Ok((|| {
         let allowed_triggers: WhoCanAskPolicy = serde_json::from_str(&triggers_raw)
@@ -186,6 +198,9 @@ fn decode_persona_row(
             acts_for,
             sovereign_instructions,
             look_around_job_id,
+            preferred_model: preferred_model.filter(|s| !s.trim().is_empty()),
+            preferred_account_id: preferred_account_id.filter(|s| !s.trim().is_empty()),
+            preferred_effort: preferred_effort.filter(|s| !s.trim().is_empty()),
             max_up_next_items: u8::try_from(max_up_next_items.clamp(0, 50)).unwrap_or(5),
             enabled: enabled != 0,
         })

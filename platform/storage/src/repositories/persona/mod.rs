@@ -3,6 +3,8 @@ mod rooms;
 mod ticket_bindings;
 mod triage;
 
+pub use rooms::PersonaRoomPatch;
+
 use crate::connection::DbConnection;
 use async_trait::async_trait;
 use custos_contracts::oi::{
@@ -119,6 +121,9 @@ mod tests {
             acts_for: ActsForTrustPolicy::default(),
             sovereign_instructions: "Never exceed drawdown limits.".into(),
             look_around_job_id: Some("job-1".into()),
+            preferred_model: None,
+            preferred_account_id: None,
+            preferred_effort: None,
             max_up_next_items: 5,
             enabled: true,
         };
@@ -187,6 +192,7 @@ mod tests {
             title: "Morning Standup".into(),
             member_persona_ids: vec!["persona-quant".into()],
             default_workbench: Some(WorkbenchId::new(WorkbenchId::QUANT)),
+            workspace_id: None,
             active_session_id: None,
             allow_bot_handoff: false,
             max_handoff_depth: 3,

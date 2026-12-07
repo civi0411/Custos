@@ -24,6 +24,17 @@ pub struct MemoryProposalRecord {
     pub resolved_at: Option<DateTime<Utc>>,
 }
 
+type StoredProposalRow = (
+    String,
+    String,
+    String,
+    String,
+    f32,
+    String,
+    Option<String>,
+    String,
+);
+
 impl MemoryRepository {
     pub fn list_proposals(
         &self,
@@ -105,7 +116,7 @@ impl MemoryRepository {
         let tx = conn
             .transaction()
             .map_err(|e| DomainError::Validation(format!("Failed to start transaction: {e}")))?;
-        let row: Option<(String, String, String, String, f32, String, Option<String>, String)> = tx
+        let row: Option<StoredProposalRow> = tx
             .query_row(
                 "SELECT worker_run_id, subject, predicate, object, confidence, evidence_refs_json, persona_scope, status
                  FROM memory_fact_proposals WHERE proposal_id = ?1",
