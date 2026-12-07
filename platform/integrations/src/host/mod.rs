@@ -2,6 +2,7 @@ pub mod binaries;
 pub mod caffeinate;
 pub mod integrations;
 pub mod packages;
+pub mod shell_env;
 pub mod telemetry;
 pub mod worker;
 
@@ -9,6 +10,7 @@ pub use binaries::*;
 pub use caffeinate::*;
 pub use integrations::*;
 pub use packages::*;
+pub use shell_env::*;
 pub use telemetry::*;
 pub use worker::*;
 

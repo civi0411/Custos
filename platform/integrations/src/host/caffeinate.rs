@@ -67,14 +67,14 @@ fn spawn_awake_assertion() -> Option<std::process::Child> {
     #[cfg(target_os = "macos")]
     {
         let pid = std::process::id().to_string();
-        return std::process::Command::new("caffeinate")
+        std::process::Command::new("caffeinate")
             .args(["-i", "-s", "-w", &pid])
             .spawn()
-            .ok();
+            .ok()
     }
     #[cfg(target_os = "linux")]
     {
-        return std::process::Command::new("systemd-inhibit")
+        std::process::Command::new("systemd-inhibit")
             .args([
                 "--what=sleep:handle-lid-switch",
                 "--mode=block",
@@ -83,7 +83,7 @@ fn spawn_awake_assertion() -> Option<std::process::Child> {
             ])
             .stdin(std::process::Stdio::piped())
             .spawn()
-            .ok();
+            .ok()
     }
     #[cfg(not(any(target_os = "macos", target_os = "linux")))]
     {

@@ -137,6 +137,16 @@ impl SovereignDeveloperAdapter {
             ))
         })?;
 
+        let start_line = params
+            .get("start_line")
+            .and_then(|v| v.as_u64())
+            .map(|v| v as usize);
+        let end_line = params
+            .get("end_line")
+            .and_then(|v| v.as_u64())
+            .map(|v| v as usize);
+        let (sliced, resolved_start, resolved_end, total_lines) =
+            super::developer_helpers::slice_lines_1based(&content, start_line, end_line);
         let digest_val = format!("sha256:{}", digest(content.as_bytes()));
 
         Ok(serde_json::json!({
@@ -144,10 +154,13 @@ impl SovereignDeveloperAdapter {
             "action": "read_file",
             "target": path_str,
             "path": safe_path.to_string_lossy(),
-            "bytes_read": content.len(),
+            "bytes_read": sliced.len(),
             "bytes": content.len(),
+            "start_line": resolved_start,
+            "end_line": resolved_end,
+            "total_lines": total_lines,
             "digest": digest_val,
-            "content": content,
+            "content": sliced,
         }))
     }
 
@@ -244,6 +257,104 @@ impl SovereignDeveloperAdapter {
         }))
     }
 
+    async fn handle_edit(
+        &self,
+        params: &serde_json::Value,
+    ) -> Result<serde_json::Value, DomainError> {
+        let old_opt = params
+            .get("old_str")
+            .or_else(|| params.get("target"))
+            .and_then(|v| v.as_str());
+        if old_opt.is_none() && params.get("content").is_some() {
+            return self.handle_write(params).await;
+        }
+        let path_str = params
+            .get("path")
+            .or_else(|| params.get("file"))
+            .or_else(|| params.get("target_file"))
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| DomainError::Validation("Missing 'path' parameter for edit_file".into()))?;
+        let old_str = old_opt.ok_or_else(|| {
+            DomainError::Validation("Missing 'old_str' (or full 'content') for edit_file".into())
+        })?;
+        let new_str = params
+            .get("new_str")
+            .or_else(|| params.get("replacement"))
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| DomainError::Validation("Missing 'new_str' parameter for edit_file".into()))?;
+        let replace_all = params
+            .get("replace_all")
+            .and_then(|v| v.as_bool())
+            .unwrap_or(false);
+
+        let safe_path = self.canonicalize_safe_path(path_str).await?;
+        let existing = tokio::fs::read_to_string(&safe_path).await.map_err(|e| {
+            DomainError::Validation(format!(
+                "Failed to read file '{}' for surgical edit: {}",
+                safe_path.display(),
+                e
+            ))
+        })?;
+        let (updated, replacements) =
+            super::developer_helpers::apply_surgical_edit(&existing, old_str, new_str, replace_all)?;
+        tokio::fs::write(&safe_path, &updated).await.map_err(|e| {
+            DomainError::InvariantViolation(format!(
+                "Failed to write edited file '{}': {}",
+                safe_path.display(),
+                e
+            ))
+        })?;
+        Ok(serde_json::json!({
+            "path": safe_path.to_string_lossy(),
+            "replacements": replacements,
+            "bytes_written": updated.len(),
+            "status": "edited",
+        }))
+    }
+
+    async fn handle_grep(
+        &self,
+        params: &serde_json::Value,
+    ) -> Result<serde_json::Value, DomainError> {
+        use custos_contracts::contracts::skill::{Skill, SkillContext};
+        let pattern = params
+            .get("pattern")
+            .or_else(|| params.get("query"))
+            .and_then(|v| v.as_str())
+            .filter(|s| !s.is_empty())
+            .ok_or_else(|| DomainError::Validation("Missing 'pattern' parameter for grep_search".into()))?;
+        let path_str = params.get("path").and_then(|v| v.as_str()).unwrap_or(".");
+        let safe_path = self.canonicalize_safe_path(path_str).await?;
+        let max_matches = params
+            .get("max_matches")
+            .and_then(|v| v.as_u64())
+            .unwrap_or(80)
+            .clamp(1, 250);
+        let is_regex = params
+            .get("is_regex")
+            .and_then(|v| v.as_bool())
+            .unwrap_or(false);
+        let ctx = SkillContext {
+            task_id: "sandbox_grep".into(),
+            worker_run_id: "sandbox_grep".into(),
+            provider_id: "developer".into(),
+            pack_id: Some("engineering".into()),
+            scope_root: None,
+            args: serde_json::json!({
+                "pattern": pattern,
+                "path": safe_path.to_string_lossy(),
+                "max_matches": max_matches,
+                "is_regex": is_regex,
+            }),
+        };
+        let skill = crate::filesystem::operations::search::lexical_search::LexicalSearchSkill;
+        let out = skill
+            .run(&ctx)
+            .await
+            .map_err(|e| DomainError::Validation(format!("grep_search failed: {e}")))?;
+        Ok(out.result)
+    }
+
     async fn handle_list(
         &self,
         params: &serde_json::Value,
@@ -301,6 +412,7 @@ impl SovereignDeveloperAdapter {
         let mut cmd = tokio::process::Command::new("sh");
         cmd.arg("-c").arg(command);
         cmd.current_dir(&self.workspace_root);
+        cmd.env("PATH", crate::host::hydrated_path_os());
         for sensitive in [
             "CUSTOS_IPC_TOKEN",
             "OPENAI_API_KEY",
@@ -311,6 +423,8 @@ impl SovereignDeveloperAdapter {
             cmd.env_remove(sensitive);
         }
         cmd.kill_on_drop(true);
+        #[cfg(unix)]
+        cmd.process_group(0);
         cmd.stdout(std::process::Stdio::piped());
         cmd.stderr(std::process::Stdio::piped());
 
@@ -318,9 +432,11 @@ impl SovereignDeveloperAdapter {
         let child = cmd.spawn().map_err(|e| {
             DomainError::InvariantViolation(format!("Failed to spawn shell process: {}", e))
         })?;
+        let mut pg_guard = super::developer_helpers::ProcessGroupKillGuard::new(child.id());
 
         let output = match tokio::time::timeout(timeout_secs, child.wait_with_output()).await {
             Ok(res) => {
+                pg_guard.disarm();
                 res.map_err(|e| DomainError::InvariantViolation(format!("Process error: {}", e)))?
             }
             Err(_) => {
@@ -332,8 +448,11 @@ impl SovereignDeveloperAdapter {
         };
 
         let duration_ms = start.elapsed().as_millis() as u64;
-        let stdout = String::from_utf8_lossy(&output.stdout).to_string();
-        let stderr = String::from_utf8_lossy(&output.stderr).to_string();
+        const MAX_STREAM_BYTES: usize = 64 * 1024;
+        let raw_stdout = String::from_utf8_lossy(&output.stdout);
+        let raw_stderr = String::from_utf8_lossy(&output.stderr);
+        let stdout = super::developer_helpers::truncate_head_tail(&raw_stdout, MAX_STREAM_BYTES);
+        let stderr = super::developer_helpers::truncate_head_tail(&raw_stderr, MAX_STREAM_BYTES);
         let exit_code = output.status.code().unwrap_or(-1);
 
         Ok(serde_json::json!({
@@ -365,9 +484,11 @@ impl SandboxPort for SovereignDeveloperAdapter {
         // 3. Dispatch specific developer tool based on action name
         let execution_result = match action.name.as_str() {
             "developer__read" | "read_file" | "read" => self.handle_read(&action.parameters).await,
-            "developer__write" | "write_file" | "write" | "edit_file" => {
+            "developer__write" | "write_file" | "write" => {
                 self.handle_write(&action.parameters).await
             }
+            "edit_file" | "developer__edit" => self.handle_edit(&action.parameters).await,
+            "grep_search" | "grep" | "search_files" => self.handle_grep(&action.parameters).await,
             "developer__list" | "list_dir" | "list_files" | "ls" => {
                 self.handle_list(&action.parameters).await
             }

@@ -138,3 +138,49 @@ async fn test_sovereign_developer_adapter_rejects_path_traversal() {
 
     let _ = tokio::fs::remove_dir_all(&temp_dir).await;
 }
+
+#[tokio::test]
+async fn surgical_edit_line_ranged_read_and_grep_work_end_to_end() {
+    let root = tempfile::tempdir().unwrap();
+    let adapter = SovereignDeveloperAdapter::new(root.path());
+    adapter
+        .handle_write(&serde_json::json!({
+            "path": "src/main.rs",
+            "content": "fn alpha() {}\nfn beta() { let x = 1; }\nfn gamma() {}\n",
+        }))
+        .await
+        .unwrap();
+
+    // Surgical edit replaces only old_str without clobbering alpha/gamma
+    let edited = adapter
+        .handle_edit(&serde_json::json!({
+            "path": "src/main.rs",
+            "old_str": "let x = 1;",
+            "new_str": "let x = 42;",
+        }))
+        .await
+        .unwrap();
+    assert_eq!(edited["replacements"], 1);
+
+    // Line-ranged read returns 1-based numbered slice
+    let ranged = adapter
+        .handle_read(&serde_json::json!({
+            "path": "src/main.rs",
+            "start_line": 2,
+            "end_line": 2,
+        }))
+        .await
+        .unwrap();
+    assert_eq!(ranged["content"], "2: fn beta() { let x = 42; }");
+    assert_eq!(ranged["total_lines"], 3);
+
+    // Lexical grep finds the updated line
+    let grep = adapter
+        .handle_grep(&serde_json::json!({
+            "pattern": "x = 42",
+            "path": "src",
+        }))
+        .await
+        .unwrap();
+    assert_eq!(grep["matches_count"], 1);
+}
