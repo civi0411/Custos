@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import type { OpsAndDomainSnapshot, TriageSnapshot } from '@mobile-core/index';
 import { useMobileCore } from '../providers/MobileCoreProvider';
-import { CheckIcon, CloseIcon, ShieldAlertIcon } from '../components/MobileIcons';
+import { CheckIcon, CloseIcon, RefreshIcon, ShieldAlertIcon } from '../components/MobileIcons';
 import { MobileSetupSheet } from '../components/MobileSetupSheet';
 import { MobileSettingsSheet } from '../components/MobileSettingsSheet';
 
@@ -39,9 +39,18 @@ export const OpsScreen: React.FC<{ isActive?: boolean }> = ({ isActive = true })
         <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
           <button
             type="button"
+            aria-label="Refresh ops"
+            onClick={() => void load().then(() => showToast('Ops refreshed'))}
+            className="mob-btn"
+            style={{ minHeight: 36, width: 36, padding: 0, borderRadius: 10 }}
+          >
+            <RefreshIcon size={15} />
+          </button>
+          <button
+            type="button"
             onClick={() => setSetupOpen(true)}
             className="mob-pill"
-            style={{ fontSize: 12, fontWeight: 600, color: 'var(--fg-editor)' }}
+            style={{ minHeight: 36, fontSize: 12, fontWeight: 600, color: 'var(--fg-editor)' }}
           >
             Setup &amp; GitHub
           </button>
@@ -49,7 +58,7 @@ export const OpsScreen: React.FC<{ isActive?: boolean }> = ({ isActive = true })
             type="button"
             onClick={() => setSettingsOpen(true)}
             className="mob-pill"
-            style={{ fontSize: 12, fontWeight: 600, color: 'var(--fg-editor)' }}
+            style={{ minHeight: 36, fontSize: 12, fontWeight: 600, color: 'var(--fg-editor)' }}
           >
             Settings
           </button>
@@ -267,7 +276,62 @@ export const OpsScreen: React.FC<{ isActive?: boolean }> = ({ isActive = true })
             </div>
           )}
 
-          {pending === 0 && !(triage?.quantEnabled || ops?.quantEnabled) && (
+          {/* Workbench Pulse Cards (Quant, Research, Copilot) */}
+          {ops && (ops.quantStrategies.length > 0 || ops.quantOrders.length > 0) && (
+            <div className="mob-card" style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+              <div style={{ fontSize: 12.5, fontWeight: 700, color: 'var(--wb-quant)' }}>
+                Quant Strategies &amp; Draft Tickets
+              </div>
+              {ops.quantStrategies.slice(0, 3).map((s) => (
+                <div key={s.id} style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12.5 }}>
+                  <span>{s.name}</span>
+                  <span className="mob-mono" style={{ color: 'var(--fg-muted)', fontSize: 11.5 }}>{s.status}</span>
+                </div>
+              ))}
+              {ops.quantOrders.slice(0, 3).map((o) => (
+                <div key={o.id} className="mob-mono" style={{ display: 'flex', justifyContent: 'space-between', fontSize: 11.5, color: 'var(--fg-subtle)' }}>
+                  <span>{o.direction.toUpperCase()} {o.qty} {o.symbol}</span>
+                  <span>{o.status}</span>
+                </div>
+              ))}
+            </div>
+          )}
+
+          {ops && (ops.researchClaims.length > 0 || ops.researchAttempts.length > 0) && (
+            <div className="mob-card" style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+              <div style={{ fontSize: 12.5, fontWeight: 700, color: 'var(--wb-research)' }}>
+                Research Claims &amp; Experiments
+              </div>
+              {ops.researchClaims.slice(0, 3).map((c) => (
+                <div key={c.id} style={{ fontSize: 12.5, color: 'var(--fg-subtle)' }}>
+                  {c.statement}
+                </div>
+              ))}
+              {ops.researchAttempts.length > 0 && (
+                <div className="mob-mono" style={{ fontSize: 11.5, color: 'var(--fg-muted)' }}>
+                  {ops.researchAttempts.length} compute experiment{ops.researchAttempts.length === 1 ? '' : 's'}
+                </div>
+              )}
+            </div>
+          )}
+
+          {ops && ops.assistantDrafts.length > 0 && (
+            <div className="mob-card" style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+              <div style={{ fontSize: 12.5, fontWeight: 700, color: 'var(--wb-copilot)' }}>
+                Copilot Drafts ({ops.assistantDrafts.length})
+              </div>
+              {ops.assistantDrafts.slice(0, 3).map((d) => (
+                <div key={d.id} style={{ display: 'flex', justifyContent: 'space-between', gap: 8, fontSize: 12.5 }}>
+                  <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{d.title}</span>
+                  <span className="mob-mono" style={{ color: 'var(--fg-muted)', fontSize: 11 }}>{d.kind}</span>
+                </div>
+              ))}
+            </div>
+          )}
+
+          {pending === 0 &&
+            !(triage?.quantEnabled || ops?.quantEnabled) &&
+            !(ops && (ops.researchClaims.length > 0 || ops.assistantDrafts.length > 0)) && (
             <div className="mob-card" style={{ fontSize: 13, color: 'var(--fg-muted)', textAlign: 'center', padding: 20 }}>
               All clear
             </div>

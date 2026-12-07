@@ -1,26 +1,20 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
-import type { MobileFileEntry } from '@mobile-core/index';
+import React, { useEffect, useRef, useState } from 'react';
 import { useMobileCore } from '../../providers/MobileCoreProvider';
-import { BottomSearchBar } from '../../components/BottomSearchBar';
-import {
-  BackIcon,
-  CloseIcon,
-  CopyIcon,
-  FileIcon,
-  FolderIcon,
-  SendIcon,
-} from '../../components/MobileIcons';
+import { SendIcon } from '../../components/MobileIcons';
+
+export { MobileFileExplorerDrawer } from './MobileFileExplorerDrawer';
 
 /**
  * Real PTY Terminal Pane with Custos Virtual Terminal Keybar:
- * Esc · Tab · Sticky Ctrl · Sticky Alt · ↑ ↓ ← → · ⌫ · | / - ~ · Ctrl+C · Ctrl+L
+ * Esc · Tab · Sticky Ctrl · Sticky Alt · ↑ ↓ ← → · ⌫ · | / - ~ . · Ctrl+C · Clear
  */
 export const MobileTerminalPane: React.FC<{
   terminalId: string;
   workspaceName: string;
   isActive?: boolean;
-}> = ({ terminalId, workspaceName, isActive = true }) => {
-  const { core, showToast } = useMobileCore();
+  onAskAgent?: (snippet: string) => void;
+}> = ({ terminalId, workspaceName, isActive = true, onAskAgent }) => {
+  const { core, liveTick, showToast } = useMobileCore();
   const [output, setOutput] = useState('');
   const [cmdInput, setCmdInput] = useState('');
   const [ctrlLatch, setCtrlLatch] = useState<'off' | 'once' | 'locked'>('off');
@@ -34,7 +28,7 @@ export const MobileTerminalPane: React.FC<{
 
   useEffect(() => {
     if (isActive) wakeRef.current?.();
-  }, [isActive]);
+  }, [isActive, liveTick]);
 
   useEffect(() => {
     seqRef.current = 0;
@@ -103,6 +97,7 @@ export const MobileTerminalPane: React.FC<{
   const sendRaw = async (raw: string) => {
     try {
       await core.ops.writeTerminal(terminalId, raw);
+      wakeRef.current?.();
     } catch (e) {
       showToast(e instanceof Error ? e.message : String(e));
     }
@@ -149,13 +144,30 @@ export const MobileTerminalPane: React.FC<{
     <div style={{ display: 'flex', flexDirection: 'column', height: '100%', minHeight: 0 }}>
       {/* Quick Command Bar */}
       <div className="mob-scroll-x" style={{ padding: '6px 10px', borderBottom: '1px solid var(--border-subtle)' }}>
+        {onAskAgent && (
+          <button
+            type="button"
+            onClick={() => {
+              const tail = (output || `${workspaceName} shell`)
+                .trim()
+                .split('\n')
+                .slice(-25)
+                .join('\n');
+              onAskAgent(`Help with this terminal output in \`${workspaceName}\`:\n\`\`\`text\n${tail}\n\`\`\``);
+            }}
+            className="mob-pill"
+            style={{ minHeight: 32, fontSize: 11.5, fontWeight: 650, color: 'var(--accent)', borderColor: 'var(--accent)' }}
+          >
+            Ask Agent
+          </button>
+        )}
         {QUICK_COMMANDS.map((q) => (
           <button
             key={q}
             type="button"
             onClick={() => void sendRaw(`${q}\r`)}
             className="mob-pill mob-mono"
-            style={{ fontSize: 11 }}
+            style={{ minHeight: 32, fontSize: 11 }}
           >
             $ {q}
           </button>
@@ -231,6 +243,12 @@ export const MobileTerminalPane: React.FC<{
         <button type="button" className="mob-key-btn mob-mono" onClick={() => setCmdInput((p) => `${p}-`)}>
           -
         </button>
+        <button type="button" className="mob-key-btn mob-mono" onClick={() => setCmdInput((p) => `${p}~`)}>
+          ~
+        </button>
+        <button type="button" className="mob-key-btn mob-mono" onClick={() => setCmdInput((p) => `${p}.`)}>
+          .
+        </button>
         <button
           type="button"
           className="mob-key-btn mob-mono"
@@ -271,216 +289,12 @@ export const MobileTerminalPane: React.FC<{
           spellCheck={false}
           placeholder="Type command into terminal…"
           className="mob-input mob-mono"
-          style={{ flex: 1, fontSize: 15, padding: '8px 11px' }}
+          style={{ flex: 1, fontSize: 16, padding: '8px 11px' }}
         />
-        <button type="submit" aria-label="Send to terminal" className="mob-btn mob-btn-primary" style={{ width: 40, padding: 0 }}>
+        <button type="submit" aria-label="Send to terminal" className="mob-btn mob-btn-primary" style={{ width: 40, minHeight: 40, padding: 0 }}>
           <SendIcon size={15} />
         </button>
       </form>
-    </div>
-  );
-};
-
-/**
- * File Explorer Sheet with Breadcrumb Path Bar + Line-Numbered Reader + "Send @file to Chat"
- */
-export const MobileFileExplorerDrawer: React.FC<{
-  workspaceId: string;
-  workspaceName: string;
-  onClose: () => void;
-  onMentionFileInChat: (filePath: string) => void;
-}> = ({ workspaceId, workspaceName: _workspaceName, onClose, onMentionFileInChat }) => {
-  const { core, showToast } = useMobileCore();
-  const [currentDir, setCurrentDir] = useState('');
-  const [entries, setEntries] = useState<MobileFileEntry[]>([]);
-  const [query, setQuery] = useState('');
-  const [preview, setPreview] = useState<{ path: string; content: string } | null>(null);
-  const [wrap, setWrap] = useState(false);
-
-  const loadDir = useCallback(
-    async (dir: string) => {
-      try {
-        const list = await core.sourceControl.listFiles(workspaceId, dir || undefined);
-        setEntries(list);
-        setCurrentDir(dir);
-      } catch (e) {
-        showToast(e instanceof Error ? e.message : String(e));
-      }
-    },
-    [core.sourceControl, showToast, workspaceId],
-  );
-
-  useEffect(() => {
-    void loadDir('');
-  }, [loadDir]);
-
-  const segments = currentDir.split('/').filter(Boolean);
-  const filtered = query.trim()
-    ? entries.filter((e) => e.path.toLowerCase().includes(query.trim().toLowerCase()))
-    : entries;
-
-  return (
-    <div className="mob-sheet-backdrop" onClick={onClose}>
-      <div
-        className="mob-sheet"
-        style={{ height: '90dvh', maxHeight: '90dvh', display: 'flex', flexDirection: 'column', gap: 10, paddingBottom: 0 }}
-        onClick={(e) => e.stopPropagation()}
-      >
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
-          {preview ? (
-            <button type="button" onClick={() => setPreview(null)} className="mob-btn" style={{ minHeight: 34, width: 34, padding: 0 }}>
-              <BackIcon size={16} />
-            </button>
-          ) : null}
-          <div style={{ minWidth: 0, flex: 1 }}>
-            <div style={{ fontSize: 15.5, fontWeight: 700, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-              {preview ? preview.path.split('/').pop() : 'Files'}
-            </div>
-          </div>
-          {preview && (
-            <button
-              type="button"
-              onClick={() => {
-                onMentionFileInChat(`@${preview.path} `);
-                onClose();
-              }}
-              className="mob-btn mob-btn-primary"
-              style={{ minHeight: 34, fontSize: 12 }}
-            >
-              Send to Chat
-            </button>
-          )}
-          <button type="button" onClick={onClose} className="mob-btn" style={{ minHeight: 34, width: 34, padding: 0 }}>
-            <CloseIcon size={16} />
-          </button>
-        </div>
-
-        {preview ? (
-          <>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-              <span className="mob-mono" style={{ fontSize: 11.5, color: 'var(--fg-muted)', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                {preview.path}
-              </span>
-              <div style={{ display: 'flex', gap: 6 }}>
-                <button type="button" onClick={() => setWrap((v) => !v)} className="mob-pill" style={{ fontSize: 11 }}>
-                  {wrap ? 'Unwrap' : 'Wrap'}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    void navigator.clipboard?.writeText(preview.content);
-                    showToast('Copied file contents');
-                  }}
-                  className="mob-pill"
-                  style={{ fontSize: 11 }}
-                >
-                  <CopyIcon size={12} /> Copy
-                </button>
-              </div>
-            </div>
-            <div
-              className="mob-mono"
-              style={{
-                flex: 1,
-                minHeight: 0,
-                overflow: 'auto',
-                borderRadius: 11,
-                border: '1px solid var(--border-default)',
-                background: 'var(--surface-0)',
-                padding: '8px 10px',
-                fontSize: 11.5,
-                lineHeight: 1.55,
-                display: 'flex',
-                marginBottom: 14,
-              }}
-            >
-              {!wrap && (
-                <div
-                  aria-hidden="true"
-                  style={{
-                    userSelect: 'none',
-                    paddingRight: 10,
-                    marginRight: 10,
-                    borderRight: '1px solid var(--border-subtle)',
-                    color: 'var(--fg-muted)',
-                    textAlign: 'right',
-                    flexShrink: 0,
-                  }}
-                >
-                  {preview.content.split('\n').map((_, idx) => (
-                    <div key={idx}>{idx + 1}</div>
-                  ))}
-                </div>
-              )}
-              <pre style={{ margin: 0, flex: 1, whiteSpace: wrap ? 'pre-wrap' : 'pre' }}>
-                {preview.content}
-              </pre>
-            </div>
-          </>
-        ) : (
-          <>
-            {/* Tappable Breadcrumb Path Bar (only when inside a subdirectory) */}
-            {segments.length > 0 && (
-              <div className="mob-scroll-x" style={{ alignItems: 'center' }}>
-                <button
-                  type="button"
-                  onClick={() => void loadDir('')}
-                  className="mob-pill mob-mono"
-                  style={{ fontSize: 11.5 }}
-                >
-                  /
-                </button>
-                {segments.map((seg, i) => {
-                  const sub = segments.slice(0, i + 1).join('/');
-                  return (
-                    <React.Fragment key={sub}>
-                      <span style={{ color: 'var(--fg-muted)', fontSize: 12 }}>/</span>
-                      <button
-                        type="button"
-                        onClick={() => void loadDir(sub)}
-                        className="mob-pill mob-mono"
-                        style={{ fontSize: 11.5, color: i === segments.length - 1 ? 'var(--accent)' : undefined }}
-                      >
-                        {seg}
-                      </button>
-                    </React.Fragment>
-                  );
-                })}
-              </div>
-            )}
-
-            <div style={{ flex: 1, minHeight: 0, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 7 }}>
-              {filtered.map((entry) => (
-                <button
-                  key={entry.path}
-                  type="button"
-                  onClick={async () => {
-                    if (entry.isDir) {
-                      await loadDir(entry.path);
-                    } else {
-                      const content = await core.sourceControl.readFile(workspaceId, entry.path);
-                      setPreview({ path: entry.path, content });
-                    }
-                  }}
-                  className="mob-card"
-                  style={{ width: '100%', textAlign: 'left', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 9, padding: '10px 12px' }}
-                >
-                  {entry.isDir ? (
-                    <FolderIcon size={16} color="var(--accent)" />
-                  ) : (
-                    <FileIcon size={16} color="var(--fg-muted)" />
-                  )}
-                  <span className="mob-mono" style={{ fontSize: 12.5, flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                    {entry.name}{entry.isDir ? '/' : ''}
-                  </span>
-                </button>
-              ))}
-            </div>
-
-            <BottomSearchBar value={query} onChange={setQuery} placeholder="Search files…" />
-          </>
-        )}
-      </div>
     </div>
   );
 };

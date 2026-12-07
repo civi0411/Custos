@@ -14,6 +14,7 @@ import {
   ShieldCheck,
 } from 'lucide-react';
 import { NativeSelect } from '@/components/common/NativeSelect';
+import { daemonClient } from '@/api/daemon_client';
 import { normalizeBrowserUrl } from '@/api/native_browser';
 import { useNativeBrowser } from '@/hooks/useNativeBrowser';
 
@@ -63,6 +64,7 @@ export const MobileSimulatorWorkbenchPane: React.FC<MobileSimulatorWorkbenchPane
   const [canvasSize, setCanvasSize] = useState({ width: 0, height: 0 });
   const [touchMode, setTouchMode] = useState(true);
   const [touchCursor, setTouchCursor] = useState<{ x: number; y: number; active: boolean } | null>(null);
+  const [launchingMobile, setLaunchingMobile] = useState(false);
 
   const canvas = useRef<HTMLDivElement>(null);
   const viewport = useRef<HTMLDivElement>(null);
@@ -157,6 +159,26 @@ export const MobileSimulatorWorkbenchPane: React.FC<MobileSimulatorWorkbenchPane
     setTouchCursor(null);
   };
 
+  const handleOpenCustosMobile = async () => {
+    if (launchingMobile) return;
+    setLaunchingMobile(true);
+    browser.setError(null);
+    try {
+      const lan = await daemonClient.remote.toggleMobilePairingLan(true);
+      const offer = await daemonClient.createMobilePairingOffer(lan.lan_endpoint ?? undefined);
+      const targetUrl =
+        lan.port && offer.uri
+          ? `http://127.0.0.1:${lan.port}/?pair=${encodeURIComponent(offer.uri)}`
+          : offer.mobile_web_pair_url ||
+            (lan.port ? `http://127.0.0.1:${lan.port}/` : 'http://127.0.0.1:3001/');
+      navigate(targetUrl);
+    } catch {
+      navigate('http://127.0.0.1:3001/');
+    } finally {
+      setLaunchingMobile(false);
+    }
+  };
+
   const handleSendToAgent = () => {
     if (!onAskAgent) return;
     const snippet = `[Mobile Simulator Context]
@@ -213,6 +235,17 @@ User Agent: ${mobileUserAgent || 'Default Mobile'}`;
           </button>
 
           <div className="h-4 w-px bg-border-muted mx-0.5" />
+
+          <button
+            type="button"
+            disabled={launchingMobile}
+            className="flex items-center gap-1.5 px-2 py-1 rounded border border-border-default bg-surface-2 hover:bg-surface-3 text-editor-fg font-medium text-[11px] transition-all cursor-pointer disabled:opacity-50"
+            title="Auto-pair and open Custos Mobile 2.0 inside Simulator"
+            onClick={() => void handleOpenCustosMobile()}
+          >
+            {launchingMobile ? <Loader2 size={12} className="animate-spin" /> : <Smartphone size={12} />}
+            <span>Custos Mobile</span>
+          </button>
 
           <button
             className="flex items-center gap-1.5 px-2 py-1 rounded bg-[var(--color-accent)] hover:opacity-90 text-on-accent font-medium text-[11px] transition-all cursor-pointer"
@@ -351,6 +384,19 @@ User Agent: ${mobileUserAgent || 'Default Mobile'}`;
                       {width} × {height} CSS px • {device.dpr}x DPR
                     </p>
                   </div>
+                  <button
+                    type="button"
+                    disabled={launchingMobile}
+                    className="flex items-center gap-2 rounded bg-[var(--color-accent)] hover:opacity-90 text-on-accent px-3.5 py-1.5 text-xs font-medium transition-all cursor-pointer disabled:opacity-50"
+                    onClick={() => void handleOpenCustosMobile()}
+                  >
+                    {launchingMobile ? (
+                      <Loader2 size={14} className="animate-spin" />
+                    ) : (
+                      <Smartphone size={14} />
+                    )}
+                    <span>Open Custos Mobile</span>
+                  </button>
                   <div className="flex flex-wrap justify-center gap-1.5">
                     <button
                       type="button"

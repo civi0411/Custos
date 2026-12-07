@@ -89,11 +89,17 @@ export const WorkspaceSessionStage: React.FC<{
       const existingTerms: MobileTerminalSession[] = workspace
         ? await core.ops.listTerminals(workspace.id).catch(() => [])
         : [];
-      const termTabs: StageTab[] = existingTerms.filter((t) => t.alive).map((t) => ({
+      const aliveTerms = existingTerms.filter((t) => t.alive);
+      const termTabs: StageTab[] = aliveTerms.map((t, idx) => ({
         kind: 'terminal',
         id: `term-${t.id}`,
         terminalId: t.id,
-        title: t.title || 'Terminal',
+        title:
+          !t.title || t.title === 'Terminal'
+            ? aliveTerms.length > 1
+              ? `Terminal ${idx + 1}`
+              : 'Terminal 1'
+            : t.title,
       }));
       setTabs([chatTab, ...termTabs]);
       setActiveTabId(chatTab.id);
@@ -174,18 +180,47 @@ export const WorkspaceSessionStage: React.FC<{
     }
     try {
       const term = await core.ops.spawnTerminal(workspace.id, workspace.path);
-      const next: StageTab = {
-        kind: 'terminal',
-        id: `term-${term.id}`,
-        terminalId: term.id,
-        title: term.title || 'Terminal',
-      };
-      setTabs((prev) => [...prev, next]);
-      setActiveTabId(next.id);
+      setTabs((prev) => {
+        const nextNum = prev.filter((t) => t.kind === 'terminal').length + 1;
+        const label =
+          !term.title || term.title === 'Terminal' ? `Terminal ${nextNum}` : term.title;
+        const next: StageTab = {
+          kind: 'terminal',
+          id: `term-${term.id}`,
+          terminalId: term.id,
+          title: label,
+        };
+        setActiveTabId(next.id);
+        return [...prev, next];
+      });
       setSidebarOpen(false);
     } catch (e) {
       showToast(e instanceof Error ? e.message : String(e));
     }
+  };
+
+  const switchWorkbenchInStage = async (wb: MobileWorkbenchId) => {
+    const active = tabs.find((t) => t.id === activeTabId) ?? tabs[0];
+    if (active && active.kind === 'chat') {
+      const lens = wb === 'copilot' ? 'assistant' : wb;
+      await core.transport
+        .call('v1.sessions.open_in_lens', { session_id: active.sessionId, lens })
+        .catch(() => {});
+      setTabs((prev) =>
+        prev.map((t) => (t.id === active.id && t.kind === 'chat' ? { ...t, workbench: wb } : t)),
+      );
+      setSidebarOpen(false);
+      return;
+    }
+    const existingChat = tabs.find(
+      (t): t is Extract<StageTab, { kind: 'chat' }> => t.kind === 'chat' && t.workbench === wb,
+    );
+    if (existingChat) {
+      setActiveTabId(existingChat.id);
+      setSidebarOpen(false);
+      return;
+    }
+    await spawnNewChatTab(wb);
   };
 
   const activeRun = runs.find((r) => r.status === 'active' || r.status === 'running');
@@ -216,6 +251,7 @@ export const WorkspaceSessionStage: React.FC<{
           if (t.id === activeTab?.id && remaining[0]) setActiveTabId(remaining[0].id);
         }}
         onSpawnChat={(wb) => void spawnNewChatTab(wb)}
+        onSwitchWorkbench={(wb) => void switchWorkbenchInStage(wb)}
         onSpawnTerminal={() => void spawnNewTerminalTab()}
         onOpenSourceControl={() => {
           setSidebarOpen(false);
@@ -326,6 +362,12 @@ export const WorkspaceSessionStage: React.FC<{
             terminalId={activeTab.terminalId}
             workspaceName={workspace?.name || 'Workspace'}
             isActive={!scOpen && !filesOpen && !sidebarOpen}
+            onAskAgent={(snippet) => {
+              setInsertQuote(snippet);
+              const firstChat = tabs.find((t) => t.kind === 'chat');
+              if (firstChat) setActiveTabId(firstChat.id);
+              else void spawnNewChatTab(currentWb);
+            }}
           />
         ) : (
           <div style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' }}>

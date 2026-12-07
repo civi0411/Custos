@@ -167,6 +167,59 @@ test('Mobile enforces Expo entry/config hygiene, triage normalization, sequentia
   assert.match(rpc, /es\.onopen\s*=/);
 });
 
+test('Mobile 2.0 enforces Auto Model default, right-origin Spatial Stage, 1-level file tree + search/edit, and batch HITL', () => {
+  const composer = fs.readFileSync(
+    path.join(MOBILE_ROOT, 'ui/src/components/PowerComposer.tsx'),
+    'utf8',
+  );
+  assert.match(composer, /Auto \(Host Default\)/);
+  assert.doesNotMatch(composer, /setSelectedModel\(list\[0\]\.id\)/);
+
+  const css = fs.readFileSync(path.join(MOBILE_ROOT, 'ui/src/styles/mobile.css'), 'utf8');
+  assert.match(css, /transform-origin:\s*right center/);
+  assert.match(css, /translateX\(calc\(-100%\s*\+\s*72px\)\)\s*scale\(0\.91\)/);
+
+  const app = fs.readFileSync(path.join(MOBILE_ROOT, 'ui/src/App.tsx'), 'utf8');
+  assert.match(app, /tab === 'ops' \? 'flex' : 'none'/);
+
+  const scService = fs.readFileSync(
+    path.join(MOBILE_ROOT, 'native/core/application/SourceControlService.ts'),
+    'utf8',
+  );
+  assert.match(scService, /max_depth:\s*1/);
+  assert.match(scService, /v1\.workspace\.files\.search/);
+  assert.match(scService, /v1\.workspace\.files\.write/);
+  assert.match(scService, /v1\.workspace\.git\.discard/);
+
+  const fileDrawer = fs.readFileSync(
+    path.join(MOBILE_ROOT, 'ui/src/screens/workspace-stage/MobileFileExplorerDrawer.tsx'),
+    'utf8',
+  );
+  assert.match(fileDrawer, /Repo Search Matches/);
+  assert.match(fileDrawer, /handleSaveEdit/);
+
+  const triage = fs.readFileSync(
+    path.join(MOBILE_ROOT, 'native/core/application/TriageService.ts'),
+    'utf8',
+  );
+  assert.match(triage, /v1\.personas\.items\.batch_resolve/);
+
+  const feed = fs.readFileSync(path.join(MOBILE_ROOT, 'ui/src/screens/FeedScreen.tsx'), 'utf8');
+  assert.match(feed, /Approve All/);
+
+  const checkedCodeFiles = [
+    ...walkSourceFiles(path.join(MOBILE_ROOT, 'ui/src')),
+    ...walkSourceFiles(path.join(MOBILE_ROOT, 'native/core')),
+  ].filter((f) => /\.(ts|tsx|css)$/.test(f));
+  for (const file of checkedCodeFiles) {
+    const lineCount = fs.readFileSync(file, 'utf8').split('\n').length;
+    assert.ok(
+      lineCount <= 600,
+      `${path.relative(ROOT, file)} exceeds 600 lines (${lineCount})`,
+    );
+  }
+});
+
 test('Mobile production dist bundle exists for custos-daemon mobile_bundle.rs', () => {
   assert.ok(fs.existsSync(path.join(MOBILE_ROOT, 'ui/dist/index.html')));
 });
