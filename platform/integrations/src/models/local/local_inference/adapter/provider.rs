@@ -170,6 +170,7 @@ impl Provider for LocalInferenceProvider {
             struct InFlightGuard(ModelSlotHandle);
             impl Drop for InFlightGuard {
                 fn drop(&mut self) {
+                    self.0.touch();
                     self.0
                         .active_requests
                         .fetch_sub(1, std::sync::atomic::Ordering::SeqCst);
@@ -244,7 +245,10 @@ impl Provider for LocalInferenceProvider {
                                 Ok(custos_contracts::WorkloadAdmissionVerdict::Admitted {
                                     lease,
                                 }) => {
-                                    let mut l_guard = model_slot.lease_id.lock().unwrap();
+                                    let mut l_guard = match model_slot.lease_id.lock() {
+                                        Ok(g) => g,
+                                        Err(p) => p.into_inner(),
+                                    };
                                     *l_guard = Some(lease.lease_id);
                                 }
                                 Ok(custos_contracts::WorkloadAdmissionVerdict::Queued {

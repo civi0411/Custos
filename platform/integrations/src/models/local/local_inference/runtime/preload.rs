@@ -132,7 +132,10 @@ pub async fn preload_model_with_profile(
             .map_err(|e| ProviderError::ExecutionError(e.to_string()))?;
         match verdict {
             custos_contracts::WorkloadAdmissionVerdict::Admitted { lease } => {
-                let mut l_guard = model_slot.lease_id.lock().unwrap();
+                let mut l_guard = match model_slot.lease_id.lock() {
+                    Ok(g) => g,
+                    Err(p) => p.into_inner(),
+                };
                 *l_guard = Some(lease.lease_id);
             }
             custos_contracts::WorkloadAdmissionVerdict::Queued { reason, .. } => {
@@ -242,6 +245,7 @@ pub async fn preload_model_with_profile(
             None
         },
     };
+    model_slot.touch();
     model_slot.notify.notify_waiters();
     drop(cold_load_guard);
 

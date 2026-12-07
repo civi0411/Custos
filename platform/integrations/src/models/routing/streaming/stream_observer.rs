@@ -223,7 +223,7 @@ pub fn stream_response_observed(
         response,
         req.request_id.clone(),
         wire,
-        Duration::from_secs(45),
+        Duration::from_secs(180),
         Some((resolver, req)),
     )
 }

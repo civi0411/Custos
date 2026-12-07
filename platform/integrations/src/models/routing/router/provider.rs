@@ -21,6 +21,7 @@ impl RouterModelProvider {
             codex_endpoint: "https://chatgpt.com/backend-api/codex/responses".into(),
             http_client: reqwest::Client::builder()
                 .connect_timeout(std::time::Duration::from_secs(30))
+                .read_timeout(std::time::Duration::from_secs(180))
                 .build()
                 .unwrap_or_default(),
             native_local: None,
@@ -45,6 +46,25 @@ impl RouterModelProvider {
     pub(crate) fn responses_payload(req: &ProviderRequest, model: &str) -> serde_json::Value {
         super::classification::responses_payload(req, model)
     }
+}
+
+fn is_failover_eligible(err_str: &str) -> bool {
+    let lower = err_str.to_ascii_lowercase();
+    err_str.contains("429")
+        || err_str.contains("401")
+        || err_str.contains("403")
+        || err_str.contains("500")
+        || err_str.contains("502")
+        || err_str.contains("503")
+        || err_str.contains("504")
+        || err_str.contains("529")
+        || lower.contains("resource_exhausted")
+        || lower.contains("quota exhausted")
+        || lower.contains("rate limit")
+        || lower.contains("model unavailable")
+        || lower.contains("overloaded")
+        || lower.contains("connection failed")
+        || lower.contains("timed out")
 }
 
 #[async_trait]
@@ -73,34 +93,34 @@ impl ModelProvider for RouterModelProvider {
                 .await?;
         }
 
-        let max_retries = 3;
+        let max_retries = 4;
         let mut attempts = 0;
+        let mut tried_accounts = std::collections::HashSet::new();
         loop {
             attempts += 1;
+            if let Some(ref acc) = routed.provider_account_id {
+                tried_accounts.insert(acc.clone());
+            }
             match self.dispatch_stream_attempt(&routed).await {
                 Ok(rx) => return Ok(rx),
                 Err(err) => {
                     let err_str = err.to_string();
-                    let is_rate_or_quota = err_str.contains("429")
-                        || err_str.contains("RESOURCE_EXHAUSTED")
-                        || err_str.contains("quota exhausted")
-                        || err_str.contains("rate limited")
-                        || err_str.contains("temporary rate limit")
-                        || err_str.contains("Model unavailable");
-
-                    if is_rate_or_quota && attempts < max_retries && service != "native-local" {
+                    if is_failover_eligible(&err_str)
+                        && attempts < max_retries
+                        && service != "native-local"
+                    {
                         if let Ok(Some(next_account)) = self
                             .resolver
                             .select_account(candidate_service, &routed.model)
                             .await
                         {
-                            if routed.provider_account_id.as_deref() != Some(&next_account) {
+                            if !tried_accounts.contains(&next_account) {
                                 tracing::info!(
                                     service,
                                     model = %routed.model,
                                     previous_account = ?routed.provider_account_id,
                                     failover_account = %next_account,
-                                    "Rate limit/429 encountered; auto-failing over to next available account in pool"
+                                    "Transient/account error encountered; auto-failing over to next available account in pool"
                                 );
                                 routed.provider_account_id = Some(next_account);
                                 continue;
@@ -130,34 +150,34 @@ impl ModelProvider for RouterModelProvider {
                 .await?;
         }
 
-        let max_retries = 3;
+        let max_retries = 4;
         let mut attempts = 0;
+        let mut tried_accounts = std::collections::HashSet::new();
         loop {
             attempts += 1;
+            if let Some(ref acc) = routed.provider_account_id {
+                tried_accounts.insert(acc.clone());
+            }
             match self.dispatch_generate_attempt(&routed).await {
                 Ok(resp) => return Ok(resp),
                 Err(err) => {
                     let err_str = err.to_string();
-                    let is_rate_or_quota = err_str.contains("429")
-                        || err_str.contains("RESOURCE_EXHAUSTED")
-                        || err_str.contains("quota exhausted")
-                        || err_str.contains("rate limited")
-                        || err_str.contains("temporary rate limit")
-                        || err_str.contains("Model unavailable");
-
-                    if is_rate_or_quota && attempts < max_retries && service != "native-local" {
+                    if is_failover_eligible(&err_str)
+                        && attempts < max_retries
+                        && service != "native-local"
+                    {
                         if let Ok(Some(next_account)) = self
                             .resolver
                             .select_account(candidate_service, &routed.model)
                             .await
                         {
-                            if routed.provider_account_id.as_deref() != Some(&next_account) {
+                            if !tried_accounts.contains(&next_account) {
                                 tracing::info!(
                                     service,
                                     model = %routed.model,
                                     previous_account = ?routed.provider_account_id,
                                     failover_account = %next_account,
-                                    "Rate limit/429 encountered; auto-failing over to next available account in pool"
+                                    "Transient/account error encountered; auto-failing over to next available account in pool"
                                 );
                                 routed.provider_account_id = Some(next_account);
                                 continue;
@@ -290,13 +310,19 @@ impl custos_contracts::inference::ModelPort for RouterModelProvider {
         let mut internal_rx = <Self as ModelProvider>::stream(self, &internal_req).await?;
         let (tx, rx) = tokio::sync::mpsc::channel(16);
         tokio::spawn(async move {
-            while let Some(ev) = internal_rx.recv().await {
-                if let Ok(mapped) = serde_json::from_value::<
-                    custos_contracts::inference::ProviderEvent,
-                >(serde_json::to_value(&ev).unwrap_or_default())
-                {
-                    if tx.send(mapped).await.is_err() {
-                        break;
+            loop {
+                tokio::select! {
+                    _ = tx.closed() => break,
+                    maybe_ev = internal_rx.recv() => {
+                        let Some(ev) = maybe_ev else { break; };
+                        if let Ok(mapped) = serde_json::from_value::<
+                            custos_contracts::inference::ProviderEvent,
+                        >(serde_json::to_value(&ev).unwrap_or_default())
+                        {
+                            if tx.send(mapped).await.is_err() {
+                                break;
+                            }
+                        }
                     }
                 }
             }

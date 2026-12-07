@@ -5,13 +5,19 @@ use crate::{ProviderEvent, ProviderEventType, TokenUsage, ToolCall};
 use custos_contracts::DomainError;
 use serde_json::Value;
 
+use std::collections::HashMap;
+
 #[derive(Default)]
 pub(crate) struct Decoder {
     pub(crate) model: Option<String>,
     pub(crate) text: String,
     pub(crate) input: Option<usize>,
     pub(crate) output: Option<usize>,
+    pub(crate) cached_read: Option<usize>,
+    pub(crate) cache_write: Option<usize>,
     pub(crate) completed: bool,
+    openai_tool_meta: HashMap<usize, (String, String)>,
+    claude_tool_meta: HashMap<usize, (String, String)>,
 }
 
 impl Decoder {
@@ -22,6 +28,8 @@ impl Decoder {
             Some(TokenUsage {
                 input_tokens: self.input,
                 output_tokens: self.output,
+                cached_read_tokens: self.cached_read,
+                cache_write_tokens: self.cache_write,
             }),
         );
         event.model_id = self.model;
@@ -55,7 +63,7 @@ impl Decoder {
             ));
         }
         let mut events = vec![];
-        let previous_usage = (self.input, self.output);
+        let previous_usage = (self.input, self.output, self.cached_read, self.cache_write);
         self.model = actual_model(wire, &value).or(self.model.take());
 
         match wire {
@@ -75,6 +83,8 @@ impl Decoder {
                 }
                 self.input = count(&value, "/usage/prompt_tokens").or(self.input);
                 self.output = count(&value, "/usage/completion_tokens").or(self.output);
+                self.cached_read = count(&value, "/usage/prompt_tokens_details/cached_tokens")
+                    .or(self.cached_read);
                 if value
                     .pointer("/choices/0/finish_reason")
                     .is_some_and(|v| !v.is_null())
@@ -85,19 +95,31 @@ impl Decoder {
                     .pointer("/choices/0/delta/tool_calls")
                     .and_then(Value::as_array)
                 {
-                    for call in calls {
+                    for (pos, call) in calls.iter().enumerate() {
+                        let idx = call
+                            .get("index")
+                            .and_then(Value::as_u64)
+                            .map(|v| v as usize)
+                            .unwrap_or(pos);
+                        let entry = self
+                            .openai_tool_meta
+                            .entry(idx)
+                            .or_insert_with(|| (format!("call-{idx}"), "tool".into()));
+                        if let Some(cid) = call.get("id").and_then(Value::as_str).filter(|s| !s.is_empty()) {
+                            entry.0 = cid.to_string();
+                        }
+                        if let Some(fname) = call
+                            .pointer("/function/name")
+                            .and_then(Value::as_str)
+                            .filter(|s| !s.is_empty())
+                        {
+                            entry.1 = fname.to_string();
+                        }
+                        let (resolved_id, resolved_name) = entry.clone();
                         let mut e = event(id, ProviderEventType::ToolCall, None);
                         e.tool_calls = Some(vec![ToolCall {
-                            call_id: call
-                                .get("id")
-                                .and_then(Value::as_str)
-                                .unwrap_or("pending")
-                                .into(),
-                            name: call
-                                .pointer("/function/name")
-                                .and_then(Value::as_str)
-                                .unwrap_or("tool")
-                                .into(),
+                            call_id: resolved_id,
+                            name: resolved_name,
                             arguments: serde_json::json!({"partial_json":call.pointer("/function/arguments")}),
                         }]);
                         events.push(e);
@@ -129,10 +151,16 @@ impl Decoder {
                     && value.pointer("/delta/type").and_then(Value::as_str)
                         == Some("input_json_delta")
                 {
+                    let idx = value.get("index").and_then(Value::as_u64).unwrap_or(0) as usize;
+                    let (resolved_id, resolved_name) = self
+                        .claude_tool_meta
+                        .get(&idx)
+                        .cloned()
+                        .unwrap_or_else(|| (format!("block-{idx}"), "tool".into()));
                     let mut e = event(id, ProviderEventType::ToolCall, None);
                     e.tool_calls = Some(vec![ToolCall {
-                        call_id: format!("block-{}", value["index"]),
-                        name: "tool".into(),
+                        call_id: resolved_id,
+                        name: resolved_name,
                         arguments: serde_json::json!({"partial_json":value.pointer("/delta/partial_json")}),
                     }]);
                     events.push(e);
@@ -142,10 +170,18 @@ impl Decoder {
                         == Some("tool_use")
                 {
                     let block = &value["content_block"];
+                    let idx = value.get("index").and_then(Value::as_u64).unwrap_or(0) as usize;
+                    let cid: String = block["id"]
+                        .as_str()
+                        .map(str::to_string)
+                        .unwrap_or_else(|| format!("block-{idx}"));
+                    let fname: String = block["name"].as_str().unwrap_or("tool").into();
+                    self.claude_tool_meta
+                        .insert(idx, (cid.clone(), fname.clone()));
                     let mut e = event(id, ProviderEventType::ToolCall, None);
                     e.tool_calls = Some(vec![ToolCall {
-                        call_id: block["id"].as_str().unwrap_or("pending").into(),
-                        name: block["name"].as_str().unwrap_or("tool").into(),
+                        call_id: cid,
+                        name: fname,
                         arguments: block["input"].clone(),
                     }]);
                     events.push(e);
@@ -156,6 +192,12 @@ impl Decoder {
                 self.output = count(&value, "/usage/output_tokens")
                     .or(count(&value, "/message/usage/output_tokens"))
                     .or(self.output);
+                self.cached_read = count(&value, "/message/usage/cache_read_input_tokens")
+                    .or(count(&value, "/usage/cache_read_input_tokens"))
+                    .or(self.cached_read);
+                self.cache_write = count(&value, "/message/usage/cache_creation_input_tokens")
+                    .or(count(&value, "/usage/cache_creation_input_tokens"))
+                    .or(self.cache_write);
                 if kind == "message_stop" {
                     self.completed = true;
                 }
@@ -213,6 +255,12 @@ impl Decoder {
                     self.completed = true;
                     self.input = count(&value, "/response/usage/input_tokens");
                     self.output = count(&value, "/response/usage/output_tokens");
+                    self.cached_read =
+                        count(&value, "/response/usage/input_tokens_details/cached_tokens")
+                            .or_else(|| {
+                                count(&value, "/response/usage/prompt_tokens_details/cached_tokens")
+                            })
+                            .or(self.cached_read);
                     let canonical = value
                         .pointer("/response/output")
                         .and_then(Value::as_array)
@@ -319,16 +367,20 @@ impl Decoder {
                 }
                 self.input = count(v, "/usageMetadata/promptTokenCount").or(self.input);
                 self.output = count(v, "/usageMetadata/candidatesTokenCount").or(self.output);
+                self.cached_read =
+                    count(v, "/usageMetadata/cachedContentTokenCount").or(self.cached_read);
                 if v.pointer("/candidates/0/finishReason").is_some() {
                     self.completed = true;
                 }
             }
         }
-        if previous_usage != (self.input, self.output) {
+        if previous_usage != (self.input, self.output, self.cached_read, self.cache_write) {
             let mut usage = event(id, ProviderEventType::Usage, None);
             usage.usage = Some(TokenUsage {
                 input_tokens: self.input,
                 output_tokens: self.output,
+                cached_read_tokens: self.cached_read,
+                cache_write_tokens: self.cache_write,
             });
             events.push(usage);
         }
@@ -346,13 +398,15 @@ pub fn unary_completion(id: &str, wire: Wire, value: &Value) -> Result<ProviderE
         return Err(DomainError::Validation("Provider reported failure".into()));
     }
     let v = value.get("response").unwrap_or(value);
-    let (text, input, output) = match wire {
+    let (text, input, output, cached_read, cache_write) = match wire {
         Wire::OpenAi => (
             v.pointer("/choices/0/message/content")
                 .and_then(Value::as_str)
                 .map(str::to_string),
             count(v, "/usage/prompt_tokens"),
             count(v, "/usage/completion_tokens"),
+            count(v, "/usage/prompt_tokens_details/cached_tokens"),
+            None,
         ),
         Wire::Claude => (
             v["content"].as_array().map(|blocks| {
@@ -364,6 +418,8 @@ pub fn unary_completion(id: &str, wire: Wire, value: &Value) -> Result<ProviderE
             }),
             count(v, "/usage/input_tokens"),
             count(v, "/usage/output_tokens"),
+            count(v, "/usage/cache_read_input_tokens"),
+            count(v, "/usage/cache_creation_input_tokens"),
         ),
         Wire::Ollama => (
             v.pointer("/message/content")
@@ -371,6 +427,8 @@ pub fn unary_completion(id: &str, wire: Wire, value: &Value) -> Result<ProviderE
                 .map(str::to_string),
             count(v, "/prompt_eval_count"),
             count(v, "/eval_count"),
+            None,
+            None,
         ),
         Wire::Google => (
             v.pointer("/candidates/0/content/parts")
@@ -384,6 +442,8 @@ pub fn unary_completion(id: &str, wire: Wire, value: &Value) -> Result<ProviderE
                 }),
             count(v, "/usageMetadata/promptTokenCount"),
             count(v, "/usageMetadata/candidatesTokenCount"),
+            count(v, "/usageMetadata/cachedContentTokenCount"),
+            None,
         ),
         Wire::Codex => (
             v["output"].as_array().map(|items| {
@@ -397,6 +457,9 @@ pub fn unary_completion(id: &str, wire: Wire, value: &Value) -> Result<ProviderE
             }),
             count(v, "/usage/input_tokens"),
             count(v, "/usage/output_tokens"),
+            count(v, "/usage/input_tokens_details/cached_tokens")
+                .or_else(|| count(v, "/usage/prompt_tokens_details/cached_tokens")),
+            None,
         ),
     };
     let text = text
@@ -408,6 +471,8 @@ pub fn unary_completion(id: &str, wire: Wire, value: &Value) -> Result<ProviderE
         Some(TokenUsage {
             input_tokens: input,
             output_tokens: output,
+            cached_read_tokens: cached_read,
+            cache_write_tokens: cache_write,
         }),
     );
     event.model_id = actual_model(wire, v);

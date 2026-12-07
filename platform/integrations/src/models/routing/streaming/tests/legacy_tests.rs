@@ -129,3 +129,52 @@ fn ollama_claude_google_and_public_summary_usage() {
         .unwrap();
     assert_eq!(events[0].event_type, ProviderEventType::ReasoningSummary);
 }
+
+#[test]
+fn cache_telemetry_populates_cached_read_and_write_across_anthropic_openai_and_gemini() {
+    // Anthropic streaming
+    let mut claude = Decoder::default();
+    claude
+        .decode(
+            "req-c",
+            Wire::Claude,
+            r#"{"type":"message_start","message":{"usage":{"input_tokens":120,"cache_read_input_tokens":900,"cache_creation_input_tokens":150}}}"#,
+        )
+        .unwrap();
+    claude
+        .decode(
+            "req-c",
+            Wire::Claude,
+            r#"{"type":"message_delta","usage":{"output_tokens":45}}"#,
+        )
+        .unwrap();
+    let done_c = claude.completion("req-c");
+    let usage_c = done_c.usage.unwrap();
+    assert_eq!(usage_c.input_tokens, Some(120));
+    assert_eq!(usage_c.output_tokens, Some(45));
+    assert_eq!(usage_c.cached_read_tokens, Some(900));
+    assert_eq!(usage_c.cache_write_tokens, Some(150));
+
+    // OpenAI streaming
+    let mut oai = Decoder::default();
+    oai.decode(
+        "req-o",
+        Wire::OpenAi,
+        r#"{"choices":[{"finish_reason":"stop"}],"usage":{"prompt_tokens":500,"completion_tokens":30,"prompt_tokens_details":{"cached_tokens":384}}}"#,
+    )
+    .unwrap();
+    let usage_o = oai.completion("req-o").usage.unwrap();
+    assert_eq!(usage_o.cached_read_tokens, Some(384));
+    assert_eq!(usage_o.cache_write_tokens, None);
+
+    // Gemini streaming
+    let mut gem = Decoder::default();
+    gem.decode(
+        "req-g",
+        Wire::Google,
+        r#"{"candidates":[{"content":{"parts":[{"text":"hi"}]},"finishReason":"STOP"}],"usageMetadata":{"promptTokenCount":800,"candidatesTokenCount":20,"cachedContentTokenCount":640}}"#,
+    )
+    .unwrap();
+    let usage_g = gem.completion("req-g").usage.unwrap();
+    assert_eq!(usage_g.cached_read_tokens, Some(640));
+}

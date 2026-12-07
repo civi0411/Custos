@@ -62,22 +62,338 @@ pub fn classify_provider(model: &str) -> &'static str {
     }
 }
 
+/// True when an OpenAI-family model uses reasoning tokens and rejects arbitrary `temperature` / `max_tokens`.
+pub(crate) fn is_openai_reasoning_family(model: &str) -> bool {
+    let lower = model.trim().to_ascii_lowercase();
+    let bare = lower.rsplit('/').next().unwrap_or(&lower);
+    bare.starts_with("o1")
+        || bare.starts_with("o3")
+        || bare.starts_with("o4")
+        || bare.starts_with("gpt-5")
+        || bare.starts_with("gpt-6")
+}
+
+/// True when a `/chat/completions` endpoint model accepts the `reasoning_effort` field without 400 error.
+pub(crate) fn supports_chat_reasoning_effort(service: &str, model: &str) -> bool {
+    if is_openai_reasoning_family(model) {
+        return true;
+    }
+    let lower = model.trim().to_ascii_lowercase();
+    let bare = lower.rsplit('/').next().unwrap_or(&lower);
+    bare.contains("reasoner")
+        || bare.contains("deepseek-r1")
+        || bare.starts_with("qwq")
+        || bare.starts_with("qwen3")
+        || bare.starts_with("grok-3-mini")
+        || bare.starts_with("grok-4")
+        || service == "openrouter"
+}
+
+/// Maps `reasoning_effort` to Anthropic Claude `budget_tokens` on thinking-capable Claude 3.7 / Claude 4 models.
+pub(crate) fn anthropic_thinking_budget(model: &str, effort: Option<&str>) -> Option<usize> {
+    let effort = effort?.trim().to_ascii_lowercase();
+    if matches!(effort.as_str(), "" | "none") {
+        return None;
+    }
+    let lower = model.trim().to_ascii_lowercase();
+    let supports = lower.contains("claude-3-7")
+        || lower.contains("claude-3.7")
+        || lower.contains("claude-sonnet-4")
+        || lower.contains("claude-opus-4")
+        || lower.contains("claude-haiku-4")
+        || lower.contains("claude-4");
+    if !supports {
+        return None;
+    }
+    Some(match effort.as_str() {
+        "minimal" | "extra-low" | "low" => 4_096,
+        "medium" => 10_000,
+        "high" => 16_000,
+        "xhigh" | "max" | "ultra" => 24_000,
+        _ => 8_192,
+    })
+}
+
+pub(crate) fn clamp_responses_effort(model: &str, effort: &str) -> String {
+    let lower_effort = effort.trim().to_ascii_lowercase();
+    let lower_model = model.trim().to_ascii_lowercase();
+    if lower_model.contains("gpt-6") {
+        return lower_effort;
+    }
+    match lower_effort.as_str() {
+        "minimal" | "extra-low" => "low".to_string(),
+        "xhigh" | "max" | "ultra" if !lower_model.contains("gpt-5") => "high".to_string(),
+        "max" | "ultra" => "high".to_string(),
+        _ => lower_effort,
+    }
+}
+
+fn extract_message_text(msg: &serde_json::Value) -> String {
+    match msg.get("content") {
+        Some(serde_json::Value::String(s)) => s.clone(),
+        Some(serde_json::Value::Array(blocks)) => blocks
+            .iter()
+            .filter_map(|b| b.get("text").and_then(|t| t.as_str()))
+            .collect::<Vec<_>>()
+            .join("\n"),
+        _ => String::new(),
+    }
+}
+
+/// Builds OpenAI-compatible `messages` array, preferring non-empty multi-turn `req.messages`.
+pub(crate) fn build_chat_messages(req: &ProviderRequest) -> Vec<serde_json::Value> {
+    if let Some(msgs) = req.messages.as_ref().filter(|m| !m.is_empty()) {
+        let has_system = msgs
+            .iter()
+            .any(|m| m.get("role").and_then(|r| r.as_str()) == Some("system"));
+        let mut out = Vec::with_capacity(msgs.len() + 1);
+        if !has_system {
+            if let Some(sys) = req.system.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+                out.push(serde_json::json!({"role": "system", "content": sys}));
+            }
+        }
+        out.extend(msgs.iter().cloned());
+        return out;
+    }
+    let mut out = Vec::new();
+    if let Some(sys) = req.system.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+        out.push(serde_json::json!({"role": "system", "content": sys}));
+    }
+    out.push(serde_json::json!({"role": "user", "content": req.prompt}));
+    out
+}
+
+/// Builds Anthropic `/v1/messages` `messages` array and extracted `system` string,
+/// normalizing any OpenAI-style `tool` / `tool_calls` multi-turn entries cleanly.
+pub(crate) fn build_anthropic_messages_and_system(
+    req: &ProviderRequest,
+) -> (Vec<serde_json::Value>, Option<String>) {
+    let explicit_sys = req
+        .system
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_string);
+    let Some(msgs) = req.messages.as_ref().filter(|m| !m.is_empty()) else {
+        return (
+            vec![serde_json::json!({"role": "user", "content": req.prompt})],
+            explicit_sys,
+        );
+    };
+
+    let mut sys_parts = Vec::new();
+    if let Some(s) = explicit_sys {
+        sys_parts.push(s);
+    }
+    let mut out = Vec::with_capacity(msgs.len());
+    for msg in msgs {
+        let role = msg.get("role").and_then(|r| r.as_str()).unwrap_or("user");
+        if role == "system" {
+            let text = extract_message_text(msg);
+            if !text.trim().is_empty() && sys_parts.is_empty() {
+                sys_parts.push(text);
+            }
+            continue;
+        }
+        if role == "tool" {
+            let tool_use_id = msg
+                .get("tool_call_id")
+                .and_then(|v| v.as_str())
+                .unwrap_or("call_0");
+            out.push(serde_json::json!({
+                "role": "user",
+                "content": [{
+                    "type": "tool_result",
+                    "tool_use_id": tool_use_id,
+                    "content": extract_message_text(msg),
+                }]
+            }));
+            continue;
+        }
+        if role == "assistant" {
+            if let Some(calls) = msg.get("tool_calls").and_then(|v| v.as_array()).filter(|c| !c.is_empty()) {
+                let mut blocks = Vec::new();
+                let text = extract_message_text(msg);
+                if !text.trim().is_empty() {
+                    blocks.push(serde_json::json!({"type": "text", "text": text}));
+                }
+                for call in calls {
+                    let f = call.get("function").unwrap_or(call);
+                    let id = call.get("id").and_then(|v| v.as_str()).unwrap_or("call_0");
+                    let name = f.get("name").and_then(|v| v.as_str()).unwrap_or("tool");
+                    let input = match f.get("arguments") {
+                        Some(serde_json::Value::String(s)) => {
+                            serde_json::from_str(s).unwrap_or_else(|_| serde_json::json!({}))
+                        }
+                        Some(v) => v.clone(),
+                        None => serde_json::json!({}),
+                    };
+                    blocks.push(serde_json::json!({
+                        "type": "tool_use",
+                        "id": id,
+                        "name": name,
+                        "input": input,
+                    }));
+                }
+                out.push(serde_json::json!({"role": "assistant", "content": blocks}));
+                continue;
+            }
+        }
+        out.push(msg.clone());
+    }
+    if out.is_empty() {
+        out.push(serde_json::json!({"role": "user", "content": req.prompt}));
+    }
+    let final_sys = (!sys_parts.is_empty()).then(|| sys_parts.join("\n\n"));
+    (out, final_sys)
+}
+
+/// Converts OpenAI/generic tool schemas into Anthropic `/v1/messages` tool declarations with trailing `cache_control`.
+pub(crate) fn build_anthropic_tools(tools: &[serde_json::Value]) -> Vec<serde_json::Value> {
+    let mut anthropic_tools: Vec<serde_json::Value> = tools
+        .iter()
+        .filter_map(|t| {
+            let f = t.get("function").unwrap_or(t);
+            let name = f.get("name")?.as_str()?;
+            Some(serde_json::json!({
+                "name": name,
+                "description": f.get("description").and_then(|d| d.as_str()).unwrap_or(""),
+                "input_schema": f.get("parameters").cloned().unwrap_or_else(|| serde_json::json!({"type": "object", "properties": {}})),
+            }))
+        })
+        .collect();
+    if let Some(last_tool) = anthropic_tools.last_mut() {
+        last_tool["cache_control"] = serde_json::json!({ "type": "ephemeral" });
+    }
+    anthropic_tools
+}
+
+/// Applies Anthropic-dialect `cache_control` breakpoints when supported by `(service, model)`.
+pub(crate) fn maybe_apply_cache_breakpoints(
+    service: &str,
+    model: &str,
+    payload: &mut serde_json::Value,
+) {
+    let use_breakpoints = crate::cache_semantics::CacheSemantics::for_model(service, model)
+        .uses_explicit_breakpoints()
+        || (matches!(service, "openrouter" | "litellm")
+            && (model.starts_with("anthropic/") || model.to_ascii_lowercase().contains("claude")));
+    if use_breakpoints {
+        crate::cache_semantics::apply_chat_payload_breakpoints(payload);
+    }
+}
+
 pub(crate) fn responses_payload(req: &ProviderRequest, model: &str) -> serde_json::Value {
-    let mut payload = serde_json::json!({
-        "model": model,
-        "input": [{
+    let mut sys_override: Option<String> = None;
+    let input: Vec<serde_json::Value> = if let Some(msgs) =
+        req.messages.as_ref().filter(|m| !m.is_empty())
+    {
+        let mut items = Vec::with_capacity(msgs.len());
+        for msg in msgs {
+            if msg.get("type").is_some() && msg.get("role").is_none() {
+                items.push(msg.clone());
+                continue;
+            }
+            let role = msg.get("role").and_then(|r| r.as_str()).unwrap_or("user");
+            match role {
+                "system" => {
+                    let t = extract_message_text(msg);
+                    if !t.trim().is_empty() && sys_override.is_none() {
+                        sys_override = Some(t);
+                    }
+                }
+                "tool" => {
+                    let call_id = msg
+                        .get("tool_call_id")
+                        .and_then(|v| v.as_str())
+                        .unwrap_or("call_0");
+                    items.push(serde_json::json!({
+                        "type": "function_call_output",
+                        "call_id": call_id,
+                        "output": extract_message_text(msg),
+                    }));
+                }
+                "assistant" => {
+                    let text = extract_message_text(msg);
+                    if !text.is_empty() {
+                        items.push(serde_json::json!({
+                            "role": "assistant",
+                            "content": [{"type": "output_text", "text": text}]
+                        }));
+                    }
+                    if let Some(calls) = msg.get("tool_calls").and_then(|v| v.as_array()) {
+                        for call in calls {
+                            let f = call.get("function").unwrap_or(call);
+                            let call_id = call.get("id").and_then(|v| v.as_str()).unwrap_or("call_0");
+                            let name = f.get("name").and_then(|v| v.as_str()).unwrap_or("tool");
+                            let args = match f.get("arguments") {
+                                Some(serde_json::Value::String(s)) => s.clone(),
+                                Some(v) => v.to_string(),
+                                None => "{}".to_string(),
+                            };
+                            items.push(serde_json::json!({
+                                "type": "function_call",
+                                "call_id": call_id,
+                                "name": name,
+                                "arguments": args,
+                            }));
+                        }
+                    }
+                }
+                _ => {
+                    items.push(serde_json::json!({
+                        "role": "user",
+                        "content": [{"type": "input_text", "text": extract_message_text(msg)}]
+                    }));
+                }
+            }
+        }
+        if items.is_empty() {
+            vec![serde_json::json!({
+                "role": "user",
+                "content": [{"type": "input_text", "text": req.prompt}]
+            })]
+        } else {
+            items
+        }
+    } else {
+        vec![serde_json::json!({
             "role": "user",
             "content": [{
                 "type": "input_text",
                 "text": req.prompt
             }]
-        }],
-        "instructions": "You are a helpful assistant.",
+        })]
+    };
+
+    let instructions = req
+        .system
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .or(sys_override.as_deref())
+        .unwrap_or("You are a helpful assistant.");
+    let mut payload = serde_json::json!({
+        "model": model,
+        "input": input,
+        "instructions": instructions,
         "store": false,
         "stream": true
     });
-    if let Some(effort) = &req.reasoning_effort {
-        payload["reasoning"] = serde_json::json!({ "effort": effort });
+    if let Some(cache_key) = req
+        .prompt_cache_key
+        .as_deref()
+        .map(str::trim)
+        .filter(|k| !k.is_empty())
+    {
+        payload["prompt_cache_key"] = serde_json::json!(cache_key);
+    }
+    if let Some(effort) = req.reasoning_effort.as_deref().filter(|s| !s.is_empty() && *s != "none") {
+        let clamped = clamp_responses_effort(model, effort);
+        payload["reasoning"] = serde_json::json!({
+            "effort": clamped,
+            "summary": "auto"
+        });
     }
     if let Some(tools) = req.tools.as_ref().filter(|t| !t.is_empty()) {
         let responses_tools: Vec<serde_json::Value> = tools

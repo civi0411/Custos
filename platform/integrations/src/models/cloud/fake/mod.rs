@@ -92,6 +92,7 @@ impl ModelProvider for FakeProvider {
                     Some(TokenUsage {
                         input_tokens: Some(req_id.len()),
                         output_tokens: Some(resp.tokens_used),
+                        ..Default::default()
                     }),
                 ))
                 .await;

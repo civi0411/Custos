@@ -162,13 +162,20 @@ impl ModelAvailability {
                 "access",
                 "Provider denied access; refresh models or reconnect",
             )
+        } else if matches!(status, 500 | 502 | 503 | 504 | 529) {
+            (
+                model,
+                "overloaded",
+                "Provider temporarily overloaded; retrying shortly",
+            )
         } else {
             return Ok(());
         };
-        let retry_at = if kind == "rate" {
-            Some(retry_at.unwrap_or_else(|| chrono::Utc::now().timestamp_millis() + 30_000))
-        } else {
-            retry_at
+        let now_ms = chrono::Utc::now().timestamp_millis();
+        let retry_at = match kind {
+            "rate" => Some(retry_at.unwrap_or(now_ms + 30_000)),
+            "offline" | "overloaded" => Some(retry_at.unwrap_or(now_ms + 15_000)),
+            _ => retry_at,
         };
         self.entries
             .write()

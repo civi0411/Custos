@@ -1,13 +1,15 @@
-use crate::{ModelResponse, ProviderRequest};
+use crate::{ModelResponse, ProviderRequest, ToolCall};
 use custos_contracts::DomainError;
 use tracing::{debug, error, info};
 
-use super::classification::{format_provider_error, parse_codex_sse_stream, responses_payload};
-use super::provider::RouterModelProvider;
-use super::wire_types::{
-    AnthropicMessageItem, AnthropicMessagesRequest, AnthropicMessagesResponse, OpenAiChatRequest,
-    OpenAiChatRequestMessage, OpenAiChatResponse,
+use super::classification::{
+    anthropic_thinking_budget, build_anthropic_messages_and_system, build_anthropic_tools,
+    build_chat_messages, classify_provider, format_provider_error, is_openai_reasoning_family,
+    maybe_apply_cache_breakpoints, parse_codex_sse_stream, responses_payload,
+    supports_chat_reasoning_effort,
 };
+use super::provider::RouterModelProvider;
+use super::wire_types::{AnthropicMessagesResponse, OpenAiChatResponse};
 
 impl RouterModelProvider {
     pub(crate) async fn execute_openai_compatible(
@@ -19,16 +21,52 @@ impl RouterModelProvider {
         provider_label: &str,
     ) -> Result<ModelResponse, DomainError> {
         let endpoint = format!("{}/chat/completions", base_url.trim_end_matches('/'));
-        let payload = OpenAiChatRequest {
-            model: model.to_string(),
-            messages: vec![OpenAiChatRequestMessage {
-                role: "user".to_string(),
-                content: req.prompt.clone(),
-            }],
-            temperature: req.temperature,
-            max_tokens: req.max_tokens,
-            reasoning_effort: req.reasoning_effort.clone(),
+        let service = if provider_label == "OpenRouter" {
+            "openrouter"
+        } else if provider_label == "LiteLLM" {
+            "litellm"
+        } else {
+            classify_provider(model)
         };
+        let is_o_reasoning = is_openai_reasoning_family(model);
+        let messages = build_chat_messages(req);
+        let mut payload = serde_json::json!({
+            "model": model,
+            "messages": messages,
+        });
+        if !is_o_reasoning {
+            if let Some(temp) = req.temperature {
+                payload["temperature"] = serde_json::json!(temp);
+            }
+        }
+        if let Some(max_tok) = req.max_tokens {
+            if is_o_reasoning {
+                payload["max_completion_tokens"] = serde_json::json!(max_tok);
+            } else {
+                payload["max_tokens"] = serde_json::json!(max_tok);
+            }
+        }
+        if let Some(effort) = req
+            .reasoning_effort
+            .as_deref()
+            .filter(|s| !s.is_empty() && *s != "none" && supports_chat_reasoning_effort(service, model))
+        {
+            payload["reasoning_effort"] = serde_json::json!(effort);
+        }
+        if let Some(tools) = req.tools.as_ref().filter(|t| !t.is_empty()) {
+            payload["tools"] = serde_json::json!(tools);
+        }
+        if service == "openai" {
+            if let Some(cache_key) = req
+                .prompt_cache_key
+                .as_deref()
+                .map(str::trim)
+                .filter(|k| !k.is_empty())
+            {
+                payload["prompt_cache_key"] = serde_json::json!(cache_key);
+            }
+        }
+        maybe_apply_cache_breakpoints(service, model, &mut payload);
 
         info!(
             provider = %provider_label,
@@ -77,6 +115,29 @@ impl RouterModelProvider {
         })?;
 
         let content = choice.message.content.unwrap_or_default();
+        let tool_calls: Vec<ToolCall> = choice
+            .message
+            .tool_calls
+            .into_iter()
+            .enumerate()
+            .filter_map(|(idx, tc)| {
+                let func = tc.function?;
+                let name = func.name?.trim().to_string();
+                if name.is_empty() {
+                    return None;
+                }
+                let arguments = func
+                    .arguments
+                    .as_deref()
+                    .and_then(|s| serde_json::from_str(s).ok())
+                    .unwrap_or_else(|| serde_json::json!({}));
+                Some(ToolCall {
+                    call_id: tc.id.unwrap_or_else(|| format!("call-{idx}")),
+                    name,
+                    arguments,
+                })
+            })
+            .collect();
         let usage = res_body.usage;
         let input = usage.as_ref().and_then(|u| u.prompt_tokens);
         let output = usage.as_ref().and_then(|u| u.completion_tokens);
@@ -92,8 +153,10 @@ impl RouterModelProvider {
             "Received live response from {provider_label}"
         );
 
-        Ok(ModelResponse::text(content, resolved_model, tokens_used)
-            .with_usage(input, output, total))
+        let mut resp = ModelResponse::text(content, resolved_model, tokens_used)
+            .with_usage(input, output, total);
+        resp.tool_calls = tool_calls;
+        Ok(resp)
     }
 
     pub(crate) async fn execute_ollama(
@@ -293,15 +356,41 @@ impl RouterModelProvider {
             model
         };
 
-        let payload = AnthropicMessagesRequest {
-            model: target_model.to_string(),
-            max_tokens: req.max_tokens.unwrap_or(4096),
-            messages: vec![AnthropicMessageItem {
-                role: "user".to_string(),
-                content: req.prompt.clone(),
-            }],
-            temperature: req.temperature,
+        let thinking_budget =
+            anthropic_thinking_budget(target_model, req.reasoning_effort.as_deref());
+        let base_max = req.max_tokens.unwrap_or(16_384);
+        let max_tokens = match thinking_budget {
+            Some(budget) => base_max.max(budget + 8_192),
+            None => base_max,
         };
+        let (messages, resolved_sys) = build_anthropic_messages_and_system(req);
+        let mut payload = serde_json::json!({
+            "model": target_model,
+            "max_tokens": max_tokens,
+            "messages": messages,
+        });
+        if let Some(sys) = resolved_sys {
+            payload["system"] = serde_json::json!([{
+                "type": "text",
+                "text": sys,
+                "cache_control": { "type": "ephemeral" }
+            }]);
+        }
+        if let Some(budget) = thinking_budget {
+            payload["thinking"] = serde_json::json!({
+                "type": "enabled",
+                "budget_tokens": budget
+            });
+        } else if let Some(temp) = req.temperature {
+            payload["temperature"] = serde_json::json!(temp);
+        }
+        if let Some(tools) = req.tools.as_ref().filter(|t| !t.is_empty()) {
+            let anthropic_tools = build_anthropic_tools(tools);
+            if !anthropic_tools.is_empty() {
+                payload["tools"] = serde_json::json!(anthropic_tools);
+            }
+        }
+        crate::cache_semantics::apply_chat_payload_breakpoints(&mut payload);
 
         info!(
             model = %target_model,
@@ -346,19 +435,31 @@ impl RouterModelProvider {
             DomainError::Validation(format!("Failed to parse Anthropic JSON response: {e}"))
         })?;
 
-        let content = res_body
-            .content
-            .into_iter()
-            .filter_map(|b| b.text)
-            .collect::<Vec<_>>()
-            .join("");
+        let mut text_parts = Vec::new();
+        let mut tool_calls = Vec::new();
+        for (idx, block) in res_body.content.into_iter().enumerate() {
+            if block.kind.as_deref() == Some("tool_use") {
+                if let Some(name) = block.name.filter(|n| !n.trim().is_empty()) {
+                    tool_calls.push(ToolCall {
+                        call_id: block.id.unwrap_or_else(|| format!("block-{idx}")),
+                        name,
+                        arguments: block.input.unwrap_or_else(|| serde_json::json!({})),
+                    });
+                }
+            } else if let Some(t) = block.text {
+                text_parts.push(t);
+            }
+        }
+        let content = text_parts.join("");
 
         let input = res_body.usage.as_ref().and_then(|u| u.input_tokens);
         let output = res_body.usage.as_ref().and_then(|u| u.output_tokens);
         let tokens_used = input.unwrap_or(0).saturating_add(output.unwrap_or(0));
         let resolved_model = res_body.model.unwrap_or_else(|| target_model.to_string());
 
-        Ok(ModelResponse::text(content, resolved_model, tokens_used)
-            .with_usage(input, output, None))
+        let mut resp = ModelResponse::text(content, resolved_model, tokens_used)
+            .with_usage(input, output, None);
+        resp.tool_calls = tool_calls;
+        Ok(resp)
     }
 }

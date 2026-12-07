@@ -258,20 +258,15 @@ async fn drain_diagnostics<R>(
     use tokio::io::{AsyncBufReadExt, BufReader};
     let mut lines = BufReader::new(reader).lines();
     // Drain continuously until process EOF; dropping the pipe early kills llama-server with SIGPIPE.
-    loop {
-        match lines.next_line().await {
-            Ok(Some(line)) => {
-                let truncated: String = line.chars().take(2048).collect();
-                tracing::debug!(sidecar_stream = stream, message = %truncated, "llama-server diagnostic");
-                if let Some(buf) = &buffer {
-                    let mut b = buf.lock().await;
-                    if b.len() >= 30 {
-                        b.pop_front();
-                    }
-                    b.push_back(truncated);
-                }
+    while let Ok(Some(line)) = lines.next_line().await {
+        let truncated: String = line.chars().take(2048).collect();
+        tracing::debug!(sidecar_stream = stream, message = %truncated, "llama-server diagnostic");
+        if let Some(buf) = &buffer {
+            let mut b = buf.lock().await;
+            if b.len() >= 30 {
+                b.pop_front();
             }
-            Ok(None) | Err(_) => break,
+            b.push_back(truncated);
         }
     }
 }

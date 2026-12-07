@@ -5,6 +5,22 @@ use super::models::supports_tiered_reasoning;
 use super::project::discover_project;
 use super::transport::cloud_call;
 
+fn shared_stream_client() -> &'static reqwest::Client {
+    static CLIENT: std::sync::OnceLock<reqwest::Client> = std::sync::OnceLock::new();
+    CLIENT.get_or_init(|| {
+        reqwest::Client::builder()
+            .connect_timeout(std::time::Duration::from_secs(30))
+            .read_timeout(std::time::Duration::from_secs(180))
+            .pool_idle_timeout(std::time::Duration::from_secs(90))
+            .tcp_keepalive(std::time::Duration::from_secs(30))
+            .http2_keep_alive_interval(Some(std::time::Duration::from_secs(20)))
+            .http2_keep_alive_timeout(std::time::Duration::from_secs(10))
+            .http2_keep_alive_while_idle(true)
+            .build()
+            .unwrap_or_default()
+    })
+}
+
 pub(crate) fn codeassist_payload(
     service: &str,
     project: &str,
@@ -35,6 +51,11 @@ pub(crate) fn codeassist_payload(
         "contents": [{"role": "user", "parts": [{"text": req.prompt}]}],
         "generationConfig": generation
     });
+    if let Some(sys) = req.system.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+        request_obj["systemInstruction"] = serde_json::json!({
+            "parts": [{"text": sys}]
+        });
+    }
     if let Some(ref tools) = req.tools {
         let decls: Vec<serde_json::Value> = tools
             .iter()
@@ -75,10 +96,7 @@ pub async fn stream_codeassist(
     let mut body = codeassist_payload(service, "", req)?;
     let project = discover_project(service, base, token).await?;
     body["project"] = serde_json::json!(project);
-    let client = reqwest::Client::builder()
-        .connect_timeout(std::time::Duration::from_secs(30))
-        .build()
-        .map_err(|e| DomainError::Validation(e.to_string()))?;
+    let client = shared_stream_client();
     let fallback = if service == "antigravity"
         && base.trim_end_matches('/') == "https://cloudcode-pa.googleapis.com"
     {
