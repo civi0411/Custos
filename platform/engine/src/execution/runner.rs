@@ -261,11 +261,79 @@ impl AgentRuntimePort for SupervisedAgentRunner {
         self.inner.steer_run(run_id, guidance).await
     }
 
+    async fn send_protocol_response(
+        &self,
+        run_id: &str,
+        json_rpc_line: &str,
+    ) -> Result<bool, DomainError> {
+        self.inner.send_protocol_response(run_id, json_rpc_line).await
+    }
+
     async fn run_native(
         &self,
         instruction: &str,
         cwd: &Path,
     ) -> Result<HarnessExecutionResult, DomainError> {
         self.inner.run_native(instruction, cwd).await
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use custos_contracts::contracts::harness::ToolMediationLevel;
+    use custos_contracts::contracts::supervision::NoopSupervisionSink;
+    use std::sync::Mutex;
+
+    struct ProtocolMockHarness {
+        forwarded: Mutex<Vec<(String, String)>>,
+    }
+
+    #[async_trait]
+    impl AgentRuntimePort for ProtocolMockHarness {
+        fn harness_id(&self) -> &str {
+            "mock-rpc"
+        }
+
+        fn profile(&self) -> HarnessProfile {
+            HarnessProfile::new("mock-rpc", ToolMediationLevel::CustosMediated)
+        }
+
+        async fn execute_turn(
+            &self,
+            _worker_run: &WorkerRun,
+            _context_pack: &ContextPack,
+        ) -> Result<Vec<ActionIntent>, DomainError> {
+            Ok(Vec::new())
+        }
+
+        async fn send_protocol_response(
+            &self,
+            run_id: &str,
+            json_rpc_line: &str,
+        ) -> Result<bool, DomainError> {
+            self.forwarded
+                .lock()
+                .unwrap()
+                .push((run_id.to_string(), json_rpc_line.to_string()));
+            Ok(true)
+        }
+    }
+
+    #[tokio::test]
+    async fn supervised_runner_forwards_send_protocol_response() {
+        let inner = Arc::new(ProtocolMockHarness {
+            forwarded: Mutex::new(Vec::new()),
+        });
+        let runner = SupervisedAgentRunner::new(inner.clone(), Arc::new(NoopSupervisionSink));
+        let delivered = runner
+            .send_protocol_response("run_42", "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"ok\":true}}")
+            .await
+            .unwrap();
+        assert!(delivered);
+        let calls = inner.forwarded.lock().unwrap();
+        assert_eq!(calls.len(), 1);
+        assert_eq!(calls[0].0, "run_42");
+        assert!(calls[0].1.contains("\"id\":1"));
     }
 }

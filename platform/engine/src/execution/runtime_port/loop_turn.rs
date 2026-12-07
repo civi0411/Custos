@@ -159,16 +159,19 @@ impl AgentRuntimePort for GovernedAgentRuntime {
                     span_num: worker_run.attempt_id,
                     prompt: prompt_content,
                     model: self.provider.provider_id().to_string(),
+                    system: None,
                     provider_account_id: None,
                     reasoning_effort: None,
                     temperature: Some(0.2),
-                    max_tokens: Some(4096),
+                    max_tokens: Some(16384),
                     tools: if active_tools.is_empty() {
                         None
                     } else {
                         Some(active_tools.clone())
                     },
                     response_format: None,
+                    messages: None,
+                    prompt_cache_key: None,
                 };
                 let response = self.provider.generate(&request).await?;
                 let mut action_intents = Vec::new();
@@ -217,12 +220,15 @@ impl AgentRuntimePort for GovernedAgentRuntime {
                 span_num: worker_run.attempt_id.saturating_add(iteration as u32),
                 prompt: current_prompt,
                 model: self.provider.provider_id().to_string(),
+                system: None,
                 provider_account_id: None,
                 reasoning_effort: None,
                 temperature: Some(0.2),
-                max_tokens: Some(4096),
+                max_tokens: Some(16384),
                 tools: Some(active_tools.clone()),
                 response_format: None,
+                messages: None,
+                prompt_cache_key: None,
             };
 
             let response = self.provider.generate(&request).await?;

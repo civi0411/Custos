@@ -115,13 +115,15 @@ impl KernelPort for TrustedKernel {
                 permit_id, existing.capability, intent.name
             )));
         }
-        if let Some(ref task_id) = intent.task_id {
-            if &existing.task_id != task_id {
-                return Err(DomainError::Unauthorized(format!(
-                    "Permit '{}' belongs to task '{}', not '{}'",
-                    permit_id, existing.task_id, task_id
-                )));
-            }
+        if !existing.task_id.is_empty()
+            && existing.task_id != "global"
+            && existing.task_id != "*"
+            && intent.task_id.as_deref() != Some(existing.task_id.as_str())
+        {
+            return Err(DomainError::Unauthorized(format!(
+                "Permit '{}' belongs to task '{}', not '{:?}'",
+                permit_id, existing.task_id, intent.task_id
+            )));
         }
         self.authority
             .permits

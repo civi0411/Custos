@@ -160,12 +160,17 @@ impl DomainPackRegistry {
             .unwrap_or_default()
     }
 
-    /// Lists all tool declarations across all registered packs.
+    /// Lists all tool declarations across all registered packs in deterministic sorted order.
     pub fn list_all_tools(&self) -> Vec<serde_json::Value> {
-        self.packs
-            .read()
-            .map(|p| p.values().flat_map(|p| p.tool_declarations()).collect())
-            .unwrap_or_default()
+        let Ok(packs) = self.packs.read() else {
+            return Vec::new();
+        };
+        let mut keys: Vec<_> = packs.keys().cloned().collect();
+        keys.sort();
+        keys.into_iter()
+            .filter_map(|k| packs.get(&k))
+            .flat_map(|p| p.tool_declarations())
+            .collect()
     }
 
     /// Finds the domain pack that declares the given tool name.

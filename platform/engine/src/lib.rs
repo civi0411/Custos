@@ -42,6 +42,7 @@ pub use compute::{
     CheckpointRelayCoordinator, LocalTrainingRunner, ModelEvaluationRunner,
     OptionalConsumerPlacementEngine, RemoteExecutionCoordinator, WorkloadAdmissionCoordinator,
 };
+pub use context::RepoMapCompiler;
 pub use contracts::skill;
 pub use contracts::tool_gate::{ExecutionResult, ToolGate};
 pub use conversation::bridge;

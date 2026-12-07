@@ -71,6 +71,9 @@ impl SessionManager {
         if let Some(ref store) = self.store {
             if let Ok(Some(session)) = store.get_session(id).await {
                 let mut sess_lock = self.sessions.write().await;
+                if sess_lock.len() >= 128 {
+                    sess_lock.clear();
+                }
                 sess_lock.insert(id.clone(), session.clone());
                 return Some(session);
             }
@@ -92,6 +95,9 @@ impl SessionManager {
                 let mut journal = SessionJournal::new(id.clone());
                 journal.entries = entries;
                 let mut journ_lock = self.journals.write().await;
+                if journ_lock.len() >= 64 {
+                    journ_lock.clear();
+                }
                 journ_lock.insert(id.clone(), journal.clone());
                 return Some(journal);
             }
@@ -152,6 +158,37 @@ impl SessionManager {
 
         if let Some(ref store) = self.store {
             store.append_journal(&entry).await?;
+        }
+
+        // Auto-populate session goal/title from the first user prompt if unset.
+        let first_line = message
+            .lines()
+            .map(str::trim)
+            .find(|l| !l.is_empty())
+            .map(|l| l.chars().take(56).collect::<String>());
+        if let Some(snippet) = first_line {
+            let maybe_updated = {
+                let mut sess_lock = self.sessions.write().await;
+                if let Some(sess) = sess_lock.get_mut(id) {
+                    let needs_title = sess
+                        .current_goal
+                        .as_deref()
+                        .map(|g| g.trim().is_empty())
+                        .unwrap_or(true);
+                    if needs_title {
+                        sess.current_goal = Some(snippet);
+                        sess.updated_at = chrono::Utc::now().to_rfc3339();
+                        Some(sess.clone())
+                    } else {
+                        None
+                    }
+                } else {
+                    None
+                }
+            };
+            if let (Some(updated), Some(store)) = (maybe_updated, self.store.as_ref()) {
+                let _ = store.save_session(&updated).await;
+            }
         }
 
         self.update_promotion_score(id, tool_call_count).await?;
@@ -294,6 +331,37 @@ impl SessionManager {
             store.save_session(&session).await?;
         }
 
+        Ok(session)
+    }
+
+    pub async fn update_session_metadata(
+        &self,
+        id: &SessionId,
+        title: Option<String>,
+        status: Option<SessionStatus>,
+    ) -> Result<Session, DomainError> {
+        self.ensure_session_loaded(id).await?;
+        let session = {
+            let mut sess_lock = self.sessions.write().await;
+            let sess = sess_lock.get_mut(id).ok_or_else(|| DomainError::NotFound {
+                kind: "Session".into(),
+                id: id.to_string(),
+            })?;
+            if let Some(t) = title {
+                let trimmed = t.trim();
+                if !trimmed.is_empty() {
+                    sess.current_goal = Some(trimmed.to_string());
+                }
+            }
+            if let Some(next_status) = status {
+                sess.status = next_status;
+            }
+            sess.updated_at = chrono::Utc::now().to_rfc3339();
+            sess.clone()
+        };
+        if let Some(ref store) = self.store {
+            store.save_session(&session).await?;
+        }
         Ok(session)
     }
 
