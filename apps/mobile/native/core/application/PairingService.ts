@@ -1,11 +1,40 @@
-import type { HostRecord, HostVaultPort, PairingOfferInput } from '../domain/pairing/PairingModels';
-import type { DaemonTransportPort } from '../domain/transport/TransportPorts';
+import type { HostRecord, HostVaultPort, ParsedPairingUri } from '../domain/MobileModels';
+import type { DaemonTransportPort } from '../domain/TransportPorts';
+
+function generateRandomPublicKeyHex(): string {
+  const bytes = new Uint8Array(32);
+  globalThis.crypto.getRandomValues(bytes);
+  return Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
+}
 
 export class PairingService {
   constructor(
     private readonly vault: HostVaultPort,
-    private readonly transport: DaemonTransportPort
+    private readonly transport: DaemonTransportPort,
   ) {}
+
+  /** Parses a `custos://pair?host=...&pk=...&epoch=...&ticket=...&lan=...` QR/paste URI. */
+  static parsePairingUri(raw: string): ParsedPairingUri | null {
+    const trimmed = raw.trim();
+    if (!trimmed.toLowerCase().startsWith('custos://pair')) return null;
+    try {
+      const normalized = trimmed.replace(/^custos:\/\//i, 'https://custos.local/');
+      const url = new URL(normalized);
+      const ticket = (url.searchParams.get('ticket') || '').trim();
+      const lan = (url.searchParams.get('lan') || url.searchParams.get('endpoint') || '').trim();
+      if (!ticket || !lan) return null;
+      const epochRaw = url.searchParams.get('epoch');
+      return {
+        endpoint: lan.replace(/\/+$/, ''),
+        ticket,
+        hostId: url.searchParams.get('host') || undefined,
+        publicKeyHex: url.searchParams.get('pk') || undefined,
+        epoch: epochRaw ? Number(epochRaw) : undefined,
+      };
+    } catch {
+      return null;
+    }
+  }
 
   async listHosts(): Promise<HostRecord[]> {
     return this.vault.listHosts();
@@ -17,8 +46,7 @@ export class PairingService {
       this.vault.getActiveHostId(),
     ]);
     if (hosts.length === 0) return null;
-    const match = activeId ? hosts.find((h) => h.id === activeId) : undefined;
-    return match ?? hosts[0];
+    return (activeId ? hosts.find((h) => h.id === activeId) : undefined) ?? hosts[0];
   }
 
   async activateHost(hostId: string): Promise<HostRecord | null> {
@@ -30,20 +58,20 @@ export class PairingService {
     return host;
   }
 
-  async connectLocalDaemon(endpoint = 'http://127.0.0.1:3000'): Promise<HostRecord> {
+  async connectLocalComputer(endpoint = 'http://127.0.0.1:3000'): Promise<HostRecord> {
     const clean = endpoint.trim().replace(/\/+$/, '');
     const res = await fetch(`${clean}/api/health`);
     if (!res.ok) {
-      throw new Error(`Daemon health check failed (${res.status})`);
+      throw new Error("Couldn't connect to Custos on this computer.");
     }
     const host: HostRecord = {
-      id: 'local-custos-daemon',
-      name: 'Local Custos Daemon',
+      id: 'local-computer',
+      name: 'This Computer',
       endpoint: clean,
-      deviceId: 'web-local-operator',
+      deviceId: 'local-mobile-web',
       deviceToken: '',
-      transport: 'direct_lan',
       authorityEpoch: 1,
+      isLocal: true,
       lastConnectedAt: Date.now(),
     };
     await this.vault.saveHost(host);
@@ -52,34 +80,70 @@ export class PairingService {
     return host;
   }
 
-  async exchangePairingOffer(input: PairingOfferInput): Promise<HostRecord> {
+  async pairWithTicket(input: {
+    endpoint: string;
+    ticket: string;
+    deviceName?: string;
+    hostName?: string;
+    publicKeyHex?: string;
+  }): Promise<HostRecord> {
     const clean = input.endpoint.trim().replace(/\/+$/, '');
-    this.transport.configure(clean, '');
-    const exchanged = await this.transport.call<{
-      device_id: string;
-      device_token: string;
-      authority_epoch?: number;
-      host_name?: string;
-    }>('v1.pairing.exchange', {
-      offer_id: input.offerId,
-      exchange_secret: input.exchangeSecret,
-      device_name: input.deviceName ?? 'Custos Mobile',
-    });
+    const ticket = input.ticket.trim();
+    if (!clean || !ticket) {
+      throw new Error('Enter both the computer address and pairing code');
+    }
+    const prevHost = await this.getActiveHost();
+    const prevEndpoint = this.transport.getEndpoint() || prevHost?.endpoint || '';
+    const prevToken = this.transport.getDeviceToken?.() ?? prevHost?.deviceToken ?? '';
+    const publicKeyHex = input.publicKeyHex?.trim() || generateRandomPublicKeyHex();
 
+    this.transport.configure(clean, '');
+    let exchanged: {
+      device_id?: string;
+      deviceId?: string;
+      device_token: string;
+      host_id?: string;
+      authority_epoch?: number;
+    };
+    try {
+      exchanged = await this.transport.call('v1.pairing.exchange', {
+        ticket,
+        device_name: input.deviceName?.trim() || 'Custos Mobile',
+        public_key_hex: publicKeyHex,
+      });
+    } catch (err) {
+      this.transport.configure(prevEndpoint, prevToken);
+      throw err;
+    }
+
+    const deviceId = exchanged.device_id || exchanged.deviceId || `mob_${Date.now()}`;
     const host: HostRecord = {
-      id: `paired-${exchanged.device_id}`,
-      name: exchanged.host_name ?? 'Paired Custos Host',
+      id: `paired-${deviceId}`,
+      name: input.hostName?.trim() || this.friendlyHostLabel(clean),
       endpoint: clean,
-      deviceId: exchanged.device_id,
+      deviceId,
       deviceToken: exchanged.device_token,
-      transport: 'direct_lan',
       authorityEpoch: exchanged.authority_epoch ?? 1,
+      isLocal: false,
       lastConnectedAt: Date.now(),
     };
     await this.vault.saveHost(host);
     await this.vault.setActiveHostId(host.id);
     this.transport.configure(host.endpoint, host.deviceToken);
     return host;
+  }
+
+  async pairWithUri(rawUri: string, deviceName?: string): Promise<HostRecord> {
+    const parsed = PairingService.parsePairingUri(rawUri);
+    if (!parsed) {
+      throw new Error('Invalid pairing link. Copy the pairing link from Desktop Settings.');
+    }
+    return this.pairWithTicket({
+      endpoint: parsed.endpoint,
+      ticket: parsed.ticket,
+      deviceName,
+      publicKeyHex: parsed.publicKeyHex,
+    });
   }
 
   async reconnectActiveHost(): Promise<boolean> {
@@ -88,10 +152,6 @@ export class PairingService {
     this.transport.configure(host.endpoint, host.deviceToken);
     await this.transport.call('v1.health', {});
     return true;
-  }
-
-  async disconnectHost(): Promise<void> {
-    this.transport.configure('', '');
   }
 
   async forgetHost(hostId: string): Promise<void> {
@@ -103,5 +163,14 @@ export class PairingService {
       this.transport.configure('', '');
     }
   }
-}
 
+  private friendlyHostLabel(endpoint: string): string {
+    try {
+      const host = new URL(endpoint).hostname;
+      if (host === '127.0.0.1' || host === 'localhost') return 'This Computer';
+      return `Desktop (${host})`;
+    } catch {
+      return 'Paired Desktop';
+    }
+  }
+}
