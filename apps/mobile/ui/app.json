@@ -25,9 +25,9 @@
       "de": "./locales/de.json"
     },
     "splash": {
-      "image": "./assets/splash-icon.png",
+      "image": "./assets/custos-owl.png",
       "resizeMode": "contain",
-      "backgroundColor": "#111111"
+      "backgroundColor": "#171716"
     },
     "ios": {
       "supportsTablet": true,
@@ -86,8 +86,8 @@
     },
     "android": {
       "adaptiveIcon": {
-        "foregroundImage": "./assets/adaptive-icon.png",
-        "backgroundColor": "#111111"
+        "foregroundImage": "./assets/custos-owl.png",
+        "backgroundColor": "#171716"
       },
       "usesCleartextTraffic": true,
       "allowBackup": false,
@@ -98,8 +98,7 @@
         "android.permission.USE_FINGERPRINT"
       ],
       "package": "dev.custos.app",
-      "versionCode": 35,
-      "googleServicesFile": "../native/google-services.json"
+      "versionCode": 35
     },
     "plugins": [
       "expo-router",
@@ -131,8 +130,8 @@
       [
         "expo-splash-screen",
         {
-          "image": "./assets/splash-icon.png",
-          "backgroundColor": "#111111"
+          "image": "./assets/custos-owl.png",
+          "backgroundColor": "#171716"
         }
       ],
       [
