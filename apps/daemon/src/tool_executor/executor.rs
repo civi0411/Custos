@@ -1,5 +1,6 @@
 use super::boss_delegation::boss_and_read_tool_schemas;
 use super::copilot_tools::native_copilot_tool_schemas;
+use super::gate::redact_sensitive_json;
 use super::parsing::{parse_tool_invocation, parse_tool_with_registry};
 use custos_contracts::{DomainError, PersonaRegistryPort};
 use custos_integrations::sandbox::SovereignDeveloperAdapter;
@@ -12,40 +13,13 @@ pub struct DaemonGovernedToolExecutor {
     developer_adapter: Arc<SovereignDeveloperAdapter>,
     pub(crate) kernel: Arc<dyn custos_engine::contracts::kernel::KernelPort>,
     pub(crate) outbox: custos_storage::repositories::outbox::OutboxRepository,
-    mcp_hub: Option<Arc<custos_integrations::mcp::McpFederationHub>>,
+    pub(crate) mcp_hub: Option<Arc<custos_integrations::mcp::McpFederationHub>>,
     pack_registry: Option<Arc<custos_engine::DomainPackRegistry>>,
     supervision: Option<Arc<dyn custos_engine::contracts::supervision::SupervisionTraceSink>>,
     pub(crate) sqlite_store: Option<Arc<custos_storage::SqliteTaskStore>>,
     pub(crate) event_bus: Option<crate::api::contexts::GlobalEventBus>,
-    workspace_coordinator: Option<Arc<custos_engine::workspace::WorkspaceCoordinator>>,
+    pub(crate) workspace_coordinator: Option<Arc<custos_engine::workspace::WorkspaceCoordinator>>,
     pub(crate) workflow: OnceLock<Weak<dyn custos_contracts::WorkflowPort>>,
-}
-
-fn redact_sensitive_json(val: &serde_json::Value) -> serde_json::Value {
-    match val {
-        serde_json::Value::Object(map) => {
-            let mut out = serde_json::Map::with_capacity(map.len());
-            for (k, v) in map {
-                let lower = k.to_ascii_lowercase();
-                if lower.contains("token")
-                    || lower.contains("secret")
-                    || lower.contains("password")
-                    || lower.contains("api_key")
-                    || lower.contains("credential")
-                    || lower.contains("authorization")
-                {
-                    out.insert(k.clone(), serde_json::json!("[REDACTED]"));
-                } else {
-                    out.insert(k.clone(), redact_sensitive_json(v));
-                }
-            }
-            serde_json::Value::Object(out)
-        }
-        serde_json::Value::Array(arr) => {
-            serde_json::Value::Array(arr.iter().map(redact_sensitive_json).collect())
-        }
-        other => other.clone(),
-    }
 }
 
 fn risk_rank(r: custos_contracts::RiskLevel) -> u8 {
@@ -190,9 +164,11 @@ impl custos_engine::agent::runtime_port::GovernedToolExecutor for DaemonGoverned
     async fn authorize(
         &self,
         ctx: &custos_engine::agent::runtime_port::InvocationContext,
-        name: &str,
-        params: &serde_json::Value,
+        raw_name: &str,
+        raw_params: &serde_json::Value,
     ) -> Result<(), DomainError> {
+        let (name, params) =
+            super::mcp_tool_search::unwrap_mcp_call_tool(raw_name, raw_params)?;
         let (action_name, risk_level, _target) =
             Self::parse_tool_with_registry(name, params, self.pack_registry.as_deref())?;
 
@@ -201,17 +177,27 @@ impl custos_engine::agent::runtime_port::GovernedToolExecutor for DaemonGoverned
                 "Tool '{name}' is forbidden by kernel policy (critical risk)"
             )));
         }
+        self.authorize_boss_race_if_needed(&ctx.actor, action_name.as_str()).await?;
 
         // Mechanical read-only enforcement for proactive LookAround patrol runs (L3 Consultant).
         if ctx.actor.starts_with("look_around:") {
-            let cap = match action_name.as_str() {
-                "read_file" | "list_dir" => "fs_read".to_string(),
-                "list_notes" | "recall_memory" | "list_team_bots" => "read_only".to_string(),
-                other => other.to_string(),
+            let (cap, effective_look_risk) = match action_name.as_str() {
+                "read_file" | "list_dir" | "grep_search" => {
+                    ("fs_read".to_string(), risk_level)
+                }
+                "list_notes" | "recall_memory" | "list_team_bots" | "list_workspaces"
+                | "mcp_search_tools" => ("read_only".to_string(), risk_level),
+                other
+                    if other.contains("__")
+                        && !super::mcp_tool_search::is_mcp_mutation_tool(other) =>
+                {
+                    ("read_only".to_string(), custos_contracts::RiskLevel::Low)
+                }
+                other => (other.to_string(), risk_level),
             };
             custos_engine::orchestration::oi::LookAroundSandboxPolicy::enforce_read_only(
                 &[cap],
-                risk_level,
+                effective_look_risk,
             )?;
         }
 
@@ -228,13 +214,24 @@ impl custos_engine::agent::runtime_port::GovernedToolExecutor for DaemonGoverned
                             "Persona '{persona_id}' is disabled"
                         )));
                     }
-                    if risk_rank(risk_level) > risk_rank(profile.acts_for.max_autonomous_risk) {
+                    let floor = match profile.autonomy_level {
+                        custos_contracts::oi::AutonomyLevel::L2Collaborator => custos_contracts::RiskLevel::High,
+                        custos_contracts::oi::AutonomyLevel::L3Consultant => custos_contracts::RiskLevel::Medium,
+                        custos_contracts::oi::AutonomyLevel::L4Approver => custos_contracts::RiskLevel::Low,
+                    };
+                    let effective_max_risk = if risk_rank(profile.acts_for.max_autonomous_risk) < risk_rank(floor) {
+                        floor
+                    } else {
+                        profile.acts_for.max_autonomous_risk
+                    };
+                    if risk_rank(risk_level) > risk_rank(effective_max_risk) {
                         return Err(DomainError::Conflict(format!(
-                            "Tool '{name}' ({risk_level:?}) exceeds persona '{}' autonomous risk ceiling ({:?})",
-                            profile.name, profile.acts_for.max_autonomous_risk
+                            "Tool '{name}' ({risk_level:?}) exceeds persona '{}' autonomous risk ceiling ({effective_max_risk:?})",
+                            profile.name
                         )));
                     }
                     if profile.acts_for.require_biometric_for_mutations
+                        && profile.autonomy_level == custos_contracts::oi::AutonomyLevel::L4Approver
                         && risk_rank(risk_level) >= risk_rank(custos_contracts::RiskLevel::Medium)
                     {
                         return Err(DomainError::Conflict(format!(
@@ -244,18 +241,18 @@ impl custos_engine::agent::runtime_port::GovernedToolExecutor for DaemonGoverned
                     }
                     if !profile.acts_for.allowed_capabilities.is_empty() {
                         let required_cap = match action_name.as_str() {
-                            "read_file" | "list_dir" => Some("fs_read"),
+                            "read_file" | "list_dir" | "grep_search" => Some("fs_read"),
                             "write_file" | "edit_file" => Some("fs_write"),
                             "bash" => Some("shell"),
                             _ => None,
                         };
                         if let Some(cap) = required_cap {
-                            if !profile
-                                .acts_for
-                                .allowed_capabilities
-                                .iter()
-                                .any(|c| c == cap || c == "*")
-                            {
+                            let allowed = profile.acts_for.allowed_capabilities.iter().any(|c| {
+                                c == cap
+                                    || c == "*"
+                                    || (cap == "shell" && c == "shell_exec")
+                            });
+                            if !allowed {
                                 return Err(DomainError::Conflict(format!(
                                     "Tool '{name}' requires capability '{cap}' which is not granted autonomously to persona '{}'",
                                     profile.name
@@ -345,6 +342,20 @@ impl custos_engine::agent::runtime_port::GovernedToolExecutor for DaemonGoverned
     }
 
     async fn dynamic_tools(&self) -> Vec<serde_json::Value> {
+        let mut out = self.base_non_mcp_tools();
+        out.extend(self.list_mcp_declarations_for_actor("").await);
+        out
+    }
+
+    async fn dynamic_tools_for_actor(&self, actor: &str) -> Vec<serde_json::Value> {
+        let mut tools = self.filter_tools_for_actor(actor, self.base_non_mcp_tools()).await;
+        tools.extend(self.list_mcp_declarations_for_actor(actor).await);
+        tools
+    }
+}
+
+impl DaemonGovernedToolExecutor {
+    fn base_non_mcp_tools(&self) -> Vec<serde_json::Value> {
         let mut out = Vec::new();
         if self.sqlite_store.is_some() {
             out.extend(native_copilot_tool_schemas());
@@ -360,37 +371,17 @@ impl custos_engine::agent::runtime_port::GovernedToolExecutor for DaemonGoverned
                 !matches!(name, "search_literature" | "schedule_task")
             }));
         }
-        if let Some(ref hub) = self.mcp_hub {
-            match hub.list_federated_tools().await {
-                Ok(tools) => out.extend(tools.into_iter().map(|t| {
-                    serde_json::json!({
-                        "type": "function",
-                        "function": {
-                            "name": t.name,
-                            "description": t.description,
-                            "parameters": t.parameters,
-                        }
-                    })
-                })),
-                Err(err) => tracing::warn!("Failed to list federated MCP tools: {err}"),
-            }
-        }
         out
     }
 
-    async fn dynamic_tools_for_actor(&self, actor: &str) -> Vec<serde_json::Value> {
-        let tools = self.dynamic_tools().await;
-        self.filter_tools_for_actor(actor, tools).await
-    }
-}
-
-impl DaemonGovernedToolExecutor {
     async fn execute_inner(
         &self,
         ctx: &custos_engine::agent::runtime_port::InvocationContext,
-        name: &str,
-        params: &serde_json::Value,
+        raw_name: &str,
+        raw_params: &serde_json::Value,
     ) -> Result<custos_engine::agent::runtime_port::ToolResult, DomainError> {
+        let (name, params) =
+            super::mcp_tool_search::unwrap_mcp_call_tool(raw_name, raw_params)?;
         let (action_name, risk_level, target) =
             Self::parse_tool_with_registry(name, params, self.pack_registry.as_deref())?;
 
@@ -477,20 +468,31 @@ impl DaemonGovernedToolExecutor {
         custos_engine::contracts::storage::OutboxPort::enqueue(&self.outbox, outbox_entry).await?;
 
         // 4. Unified dispatch + settlement across all 4 tool classes
-        let receipt_res = if matches!(
+        let is_boss_tool = matches!(
             name,
-            "save_note"
-                | "list_notes"
-                | "save_draft"
-                | "queue_outbox"
-                | "propose_memory"
-                | "recall_memory"
-                | "present_ui"
-                | "list_team_bots"
-                | "delegate_to_bot"
-                | "run_verifier"
-        ) {
-            let val_res = if matches!(name, "list_team_bots" | "delegate_to_bot" | "run_verifier") {
+            "list_workspaces" | "spawn_worker" | "spawn_candidate_race" | "manage_work_item"
+                | "propose_specialist_bot" | "list_team_bots" | "delegate_to_bot" | "run_verifier"
+        );
+        let is_native_copilot = matches!(
+            name,
+            "save_note" | "list_notes" | "save_draft" | "queue_outbox"
+                | "propose_memory" | "recall_memory" | "present_ui"
+                | "publish_artifact" | "publish_blackboard_artifact"
+        );
+        let receipt_res = if name == "mcp_search_tools" {
+            self.execute_mcp_search_tools(&ctx.actor, params)
+                .await
+                .map(|val| {
+                    Self::build_receipt(
+                        &permit.id,
+                        &action_intent.id,
+                        custos_contracts::ReceiptStatus::Success,
+                        val,
+                        None,
+                    )
+                })
+        } else if is_boss_tool || is_native_copilot {
+            let val_res = if is_boss_tool {
                 self.execute_boss_or_verifier_tool(ctx, name, params).await
             } else {
                 self.execute_native_copilot_tool(ctx, name, params).await
@@ -535,7 +537,7 @@ impl DaemonGovernedToolExecutor {
                 })
         } else if !matches!(
             name,
-            "read_file" | "write_file" | "edit_file" | "list_dir" | "bash" | "patch_preview"
+            "read_file" | "write_file" | "edit_file" | "list_dir" | "grep_search" | "bash" | "patch_preview"
         ) && self
             .pack_registry
             .as_ref()

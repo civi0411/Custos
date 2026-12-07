@@ -1,6 +1,33 @@
 use super::DaemonGovernedToolExecutor;
 use custos_contracts::{DomainError, PersonaTriagePort};
 
+pub(crate) fn redact_sensitive_json(val: &serde_json::Value) -> serde_json::Value {
+    match val {
+        serde_json::Value::Object(map) => {
+            let mut out = serde_json::Map::with_capacity(map.len());
+            for (k, v) in map {
+                let lower = k.to_ascii_lowercase();
+                if lower.contains("token")
+                    || lower.contains("secret")
+                    || lower.contains("password")
+                    || lower.contains("api_key")
+                    || lower.contains("credential")
+                    || lower.contains("authorization")
+                {
+                    out.insert(k.clone(), serde_json::json!("[REDACTED]"));
+                } else {
+                    out.insert(k.clone(), redact_sensitive_json(v));
+                }
+            }
+            serde_json::Value::Object(out)
+        }
+        serde_json::Value::Array(arr) => {
+            serde_json::Value::Array(arr.iter().map(redact_sensitive_json).collect())
+        }
+        other => other.clone(),
+    }
+}
+
 impl DaemonGovernedToolExecutor {
     pub(crate) async fn settle_attempt(
         &self,
