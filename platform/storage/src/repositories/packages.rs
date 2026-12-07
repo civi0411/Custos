@@ -351,15 +351,17 @@ mod tests {
         let db = DbConnection::open_in_memory().unwrap();
         let repo = PackageRepository::new(db);
 
-        // 1. Initial base seed contains only assistant
+        // 1. Initial SADE seed activates all 4 canonical built-in workbenches; custom packs start absent
         let enabled = repo.list_enabled_components().unwrap();
         assert!(enabled.contains(&"assistant".to_string()));
-        assert!(!enabled.contains(&"coding".to_string()));
-        assert!(!enabled.contains(&"research".to_string()));
-        assert!(!enabled.contains(&"quant".to_string()));
+        assert!(enabled.contains(&"coding".to_string()));
+        assert!(enabled.contains(&"research".to_string()));
+        assert!(enabled.contains(&"quant".to_string()));
         assert!(!enabled.contains(&"custom_bench".to_string()));
 
-        // 2. Seeding Developer preset activates coding
+        // 2. Disabling research/quant and seeding Developer preset keeps assistant + coding active
+        repo.disable("research").unwrap();
+        repo.disable("quant").unwrap();
         repo.seed_preset(custos_contracts::packages::DistributionPreset::Developer)
             .unwrap();
         let enabled_dev = repo.list_enabled_components().unwrap();
