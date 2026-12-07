@@ -82,7 +82,7 @@ pub async fn handle_sse_events(
             || (replay.events.is_empty()
                 && matches!(
                     replay.snapshot.status.as_str(),
-                    "completed" | "failed" | "cancelled" | "interrupted"
+                    "completed" | "failed" | "cancelled" | "interrupted" | "suspended"
                 ))
         {
             cursor = replay.snapshot.cursor;
@@ -105,7 +105,7 @@ pub async fn handle_sse_events(
         }
         if matches!(
             replay.snapshot.status.as_str(),
-            "completed" | "failed" | "cancelled" | "interrupted"
+            "completed" | "failed" | "cancelled" | "interrupted" | "suspended"
         ) {
             break;
         }
@@ -116,6 +116,25 @@ pub async fn handle_sse_events(
         tokio::time::sleep(Duration::from_millis(50)).await;
     }
     Ok(())
+}
+
+pub(crate) fn serialize_daemon_broadcast_event(
+    event: &crate::api::contexts::DaemonBroadcastEvent,
+) -> std::io::Result<String> {
+    let payload = match event {
+        crate::api::contexts::DaemonBroadcastEvent::TerminalOutputReady {
+            session_id,
+            next_seq,
+            is_eof,
+        } => serde_json::json!({
+            "type": "terminal_output_ready",
+            "session_id": session_id,
+            "next_seq": next_seq,
+            "is_eof": is_eof,
+        }),
+        other => serde_json::to_value(other).map_err(std::io::Error::other)?,
+    };
+    serde_json::to_string(&payload).map_err(std::io::Error::other)
 }
 
 /// Zero-polling global daemon event stream backed by `tokio::sync::broadcast`.
@@ -138,7 +157,7 @@ pub async fn handle_global_events(
         tokio::select! {
             ev = rx.recv() => match ev {
                 Ok(event) => {
-                    let data = serde_json::to_string(&event).map_err(std::io::Error::other)?;
+                    let data = serialize_daemon_broadcast_event(&event)?;
                     if write_live(stream, format!("event: daemon\ndata: {data}\n\n").as_bytes()).await.is_err() {
                         break;
                     }
@@ -159,4 +178,30 @@ pub async fn handle_global_events(
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::api::contexts::DaemonBroadcastEvent;
+
+    #[test]
+    fn terminal_output_ready_serializes_expected_sse_json() {
+        let ev = DaemonBroadcastEvent::TerminalOutputReady {
+            session_id: "term_abc".into(),
+            next_seq: 128,
+            is_eof: false,
+        };
+        let raw = serialize_daemon_broadcast_event(&ev).unwrap();
+        let parsed: serde_json::Value = serde_json::from_str(&raw).unwrap();
+        assert_eq!(
+            parsed,
+            serde_json::json!({
+                "type": "terminal_output_ready",
+                "session_id": "term_abc",
+                "next_seq": 128,
+                "is_eof": false
+            })
+        );
+    }
 }

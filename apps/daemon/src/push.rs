@@ -43,10 +43,14 @@ impl ZeroPiiPushAdapter for RelayZeroPiiPushAdapter {
             );
             return Ok(());
         };
-        let resp = self
-            .client
-            .post(url)
-            .json(cmd)
+        let mut req = self.client.post(url).json(cmd);
+        if let Ok(tok) = std::env::var("CUSTOS_CLOUD_TOKEN") {
+            let trimmed = tok.trim();
+            if !trimmed.is_empty() {
+                req = req.bearer_auth(trimmed);
+            }
+        }
+        let resp = req
             .send()
             .await
             .map_err(|e| format!("Relay push request failed: {e}"))?;

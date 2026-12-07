@@ -151,7 +151,10 @@ impl CustosRuntime {
         // Phase 2: Background OAuth Sweeper and Uncertain Runs Reconciler
         crate::bootstrap::spawn_background_sweepers(credentials.clone(), store.clone());
 
-        let workspace_root = std::env::current_dir().unwrap_or_else(|_| ".".into());
+        let workspace_root = custos_protocol::profile::custos_home_dir()
+            .join("runtime")
+            .join("scratch");
+        let _ = std::fs::create_dir_all(&workspace_root);
 
         // Phase 3: Kernel and Isolation Services
         let kernel_services =
@@ -212,7 +215,7 @@ impl CustosRuntime {
             sandbox: kernel_services.sandbox,
             model,
             harness: wb_setup.harness,
-            harnesses: wb_setup.harnesses,
+            harnesses: coords.harnesses,
             workflow: coords.workflow,
             lease_manager: coords.lease_manager,
             workspace_coordinator: coords.workspace_coordinator,

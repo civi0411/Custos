@@ -2,11 +2,60 @@ use custos_daemon::{
     ApiRequest, ApiResponse, CustosRuntime, DaemonLock, DaemonLockError, ProfileResolver,
 };
 use std::sync::Arc;
-use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+use tokio::io::{AsyncBufRead, AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::net::TcpListener;
+
+async fn read_bounded_line<R: AsyncBufRead + Unpin>(
+    reader: &mut R,
+    buf: &mut Vec<u8>,
+    max_bytes: usize,
+) -> std::io::Result<Option<bool>> {
+    buf.clear();
+    loop {
+        let available = reader.fill_buf().await?;
+        if available.is_empty() {
+            return Ok((!buf.is_empty()).then_some(false));
+        }
+        if let Some(nl_pos) = available.iter().position(|&b| b == b'\n') {
+            let take_len = nl_pos + 1;
+            if buf.len() + nl_pos <= max_bytes {
+                buf.extend_from_slice(&available[..nl_pos]);
+                reader.consume(take_len);
+                if buf.last() == Some(&b'\r') {
+                    buf.pop();
+                }
+                return Ok(Some(false));
+            }
+            reader.consume(take_len);
+            buf.clear();
+            return Ok(Some(true));
+        }
+        let avail_len = available.len();
+        if buf.len() + avail_len > max_bytes {
+            reader.consume(avail_len);
+            loop {
+                let rem = reader.fill_buf().await?;
+                if rem.is_empty() {
+                    buf.clear();
+                    return Ok(Some(true));
+                }
+                if let Some(pos) = rem.iter().position(|&b| b == b'\n') {
+                    reader.consume(pos + 1);
+                    buf.clear();
+                    return Ok(Some(true));
+                }
+                let n = rem.len();
+                reader.consume(n);
+            }
+        }
+        buf.extend_from_slice(available);
+        reader.consume(avail_len);
+    }
+}
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
+    custos_integrations::host::spawn_login_shell_path_hydration();
     let profile = ProfileResolver::from_env();
     let lock_path = profile.lock_path();
 
@@ -90,12 +139,24 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             let expected_token = expected_ipc_token.clone();
             tokio::spawn(async move {
                 let (reader, mut writer) = socket.split();
-                let mut lines = BufReader::new(tokio::io::AsyncReadExt::take(
-                    reader,
-                    MAX_TCP_LINE_BYTES as u64,
-                ))
-                .lines();
-                while let Ok(Some(line)) = lines.next_line().await {
+                let mut buf_reader = BufReader::new(reader);
+                let mut line_buf = Vec::with_capacity(4096);
+                while let Ok(Some(exceeded)) =
+                    read_bounded_line(&mut buf_reader, &mut line_buf, MAX_TCP_LINE_BYTES).await
+                {
+                    if exceeded {
+                        let resp = ApiResponse::error(
+                            "",
+                            "Payload Too Large: TCP line exceeds 10 MiB limit",
+                        );
+                        if let Ok(mut encoded) = serde_json::to_vec(&resp) {
+                            encoded.push(b'\n');
+                            let _ = writer.write_all(&encoded).await;
+                            let _ = writer.flush().await;
+                        }
+                        continue;
+                    }
+                    let line = String::from_utf8_lossy(&line_buf);
                     if line.trim().is_empty() {
                         continue;
                     }

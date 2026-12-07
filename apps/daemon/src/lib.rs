@@ -14,11 +14,8 @@ pub mod http_server;
 pub mod profile;
 pub mod push;
 pub mod relay_client;
-#[cfg(feature = "roaming")]
-pub mod roaming_bridge;
 pub mod runtime;
 pub mod tool_executor;
-pub mod tool_relay;
 
 pub use api::*;
 pub use auth::credential_store;

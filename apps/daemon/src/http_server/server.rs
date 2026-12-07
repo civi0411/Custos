@@ -41,9 +41,10 @@ pub async fn start_http_server(
                 continue;
             };
             let api = api.clone();
+            let peer_ip = peer.ip();
             tokio::spawn(async move {
                 let _permit = permit;
-                let _ = handle_http_client(socket, api).await;
+                let _ = handle_http_client(socket, peer_ip, api).await;
             });
         }
     });

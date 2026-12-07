@@ -336,10 +336,11 @@ impl OAuthCallbackServer {
 
                         if let Some(auth_code) = code {
                             if state.as_deref() != Some(context.state.as_str()) {
-                                let _ = status_tx.send(CallbackServerStatus::Failed {
-                                    error: "OAuth state mismatch or missing state".into(),
-                                });
-                                break;
+                                let bad_req =
+                                    "HTTP/1.1 400 Bad Request\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
+                                let _ = socket.write_all(bad_req.as_bytes()).await;
+                                let _ = socket.flush().await;
+                                continue;
                             }
 
                             // Send clean HTML response to browser
