@@ -23,20 +23,18 @@ pub trait ModelProvider: Send + Sync {
     ) -> Result<mpsc::Receiver<ProviderEvent>, DomainError> {
         let (tx, rx) = mpsc::channel(4);
         let resp = self.generate(req).await?;
-        let req_id = req.request_id.clone();
-        tokio::spawn(async move {
-            let mut event = ProviderEvent::completed(
-                req_id,
-                Some(resp.content),
-                Some(crate::inference::events::TokenUsage {
-                    input_tokens: resp.input_tokens,
-                    output_tokens: resp.output_tokens,
-                }),
-            );
-            event.model_id = Some(resp.model_id);
-            event.tokens_used = Some(resp.tokens_used);
-            let _ = tx.send(event).await;
-        });
+        let mut event = ProviderEvent::completed(
+            req.request_id.clone(),
+            Some(resp.content),
+            Some(crate::inference::events::TokenUsage {
+                input_tokens: resp.input_tokens,
+                output_tokens: resp.output_tokens,
+                ..Default::default()
+            }),
+        );
+        event.model_id = Some(resp.model_id);
+        event.tokens_used = Some(resp.tokens_used);
+        let _ = tx.try_send(event);
         Ok(rx)
     }
 
@@ -84,72 +82,62 @@ pub trait ModelProvider: Send + Sync {
         );
 
         let resp_res = self.generate(&legacy_req).await;
-        tokio::spawn(async move {
-            match resp_res {
-                Ok(resp) => {
-                    let _ = tx
-                        .send(crate::inference::turn::ModelTurnEvent {
-                            attempt_id,
-                            sequence: 1,
-                            actual_provider: Some(provider_id.clone()),
-                            actual_model: Some(requested_model),
-                            actual_transport: Some("legacy_bridge".to_string()),
-                            delta: crate::inference::turn::TurnDelta::Text { text: resp.content },
-                            usage_certainty: Some("estimated".to_string()),
-                            provider_response_id: None,
-                        })
-                        .await;
-                    let _ = tx
-                        .send(crate::inference::turn::ModelTurnEvent {
-                            attempt_id,
-                            sequence: 2,
-                            actual_provider: Some(provider_id),
-                            actual_model: None,
-                            actual_transport: None,
-                            delta: crate::inference::turn::TurnDelta::Usage {
-                                input_tokens: 0,
-                                output_tokens: resp.tokens_used as u64,
-                                cache_read_tokens: None,
-                                cache_write_tokens: None,
-                            },
-                            usage_certainty: Some("estimated".to_string()),
-                            provider_response_id: None,
-                        })
-                        .await;
-                    let _ = tx
-                        .send(crate::inference::turn::ModelTurnEvent {
-                            attempt_id,
-                            sequence: 3,
-                            actual_provider: None,
-                            actual_model: None,
-                            actual_transport: None,
-                            delta: crate::inference::turn::TurnDelta::Completed {
-                                finish_reason: Some("stop".to_string()),
-                            },
-                            usage_certainty: None,
-                            provider_response_id: None,
-                        })
-                        .await;
-                }
-                Err(err) => {
-                    let _ = tx
-                        .send(crate::inference::turn::ModelTurnEvent {
-                            attempt_id,
-                            sequence: 1,
-                            actual_provider: Some(provider_id),
-                            actual_model: Some(requested_model),
-                            actual_transport: None,
-                            delta: crate::inference::turn::TurnDelta::Failed {
-                                error_class: "bridge_error".to_string(),
-                                message: err.to_string(),
-                            },
-                            usage_certainty: None,
-                            provider_response_id: None,
-                        })
-                        .await;
-                }
+        match resp_res {
+            Ok(resp) => {
+                let _ = tx.try_send(crate::inference::turn::ModelTurnEvent {
+                    attempt_id,
+                    sequence: 1,
+                    actual_provider: Some(provider_id.clone()),
+                    actual_model: Some(requested_model),
+                    actual_transport: Some("legacy_bridge".to_string()),
+                    delta: crate::inference::turn::TurnDelta::Text { text: resp.content },
+                    usage_certainty: Some("estimated".to_string()),
+                    provider_response_id: None,
+                });
+                let _ = tx.try_send(crate::inference::turn::ModelTurnEvent {
+                    attempt_id,
+                    sequence: 2,
+                    actual_provider: Some(provider_id),
+                    actual_model: None,
+                    actual_transport: None,
+                    delta: crate::inference::turn::TurnDelta::Usage {
+                        input_tokens: 0,
+                        output_tokens: resp.tokens_used as u64,
+                        cache_read_tokens: None,
+                        cache_write_tokens: None,
+                    },
+                    usage_certainty: Some("estimated".to_string()),
+                    provider_response_id: None,
+                });
+                let _ = tx.try_send(crate::inference::turn::ModelTurnEvent {
+                    attempt_id,
+                    sequence: 3,
+                    actual_provider: None,
+                    actual_model: None,
+                    actual_transport: None,
+                    delta: crate::inference::turn::TurnDelta::Completed {
+                        finish_reason: Some("stop".to_string()),
+                    },
+                    usage_certainty: None,
+                    provider_response_id: None,
+                });
             }
-        });
+            Err(err) => {
+                let _ = tx.try_send(crate::inference::turn::ModelTurnEvent {
+                    attempt_id,
+                    sequence: 1,
+                    actual_provider: Some(provider_id),
+                    actual_model: Some(requested_model),
+                    actual_transport: None,
+                    delta: crate::inference::turn::TurnDelta::Failed {
+                        error_class: "bridge_error".to_string(),
+                        message: err.to_string(),
+                    },
+                    usage_certainty: None,
+                    provider_response_id: None,
+                });
+            }
+        }
         Ok(rx)
     }
 }

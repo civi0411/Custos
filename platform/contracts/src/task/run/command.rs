@@ -43,6 +43,14 @@ pub struct StartRunCommand {
     pub root_request_id: Option<String>,
     #[serde(default)]
     pub room_seq: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub system_prompt: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub allocated_budget_tokens: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub external_session_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub checkpoint_messages: Option<Vec<serde_json::Value>>,
 }
 
 impl StartRunCommand {
@@ -68,6 +76,10 @@ impl StartRunCommand {
             room_id: None,
             root_request_id: None,
             room_seq: None,
+            system_prompt: None,
+            allocated_budget_tokens: None,
+            external_session_id: None,
+            checkpoint_messages: None,
         }
     }
 

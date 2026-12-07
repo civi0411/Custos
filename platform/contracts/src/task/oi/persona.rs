@@ -160,6 +160,12 @@ pub struct AgentPersonaProfile {
     #[serde(default)]
     pub sovereign_instructions: String,
     pub look_around_job_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub preferred_model: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub preferred_account_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub preferred_effort: Option<String>,
     #[serde(default = "default_max_up_next")]
     pub max_up_next_items: u8,
     #[serde(default = "default_true")]
