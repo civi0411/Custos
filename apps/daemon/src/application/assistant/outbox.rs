@@ -4,7 +4,7 @@
 
 use crate::api::*;
 use custos_contracts::authority::action::Assurance;
-use custos_contracts::{new_id, DomainError, ExecutionReceipt, ReceiptStatus};
+use custos_contracts::{new_id, ExecutionReceipt, ReceiptStatus};
 use custos_engine::contracts::storage::{OutboxEntry, OutboxPort};
 
 pub async fn handle_list(dispatcher: &LocalApiDispatcher, req: ApiRequest) -> ApiResponse {
@@ -256,6 +256,14 @@ pub async fn handle_approve(dispatcher: &LocalApiDispatcher, req: ApiRequest) ->
                     status: "approved".into(),
                 },
             );
+            if req
+                .params
+                .get("auto_dispatch")
+                .and_then(|v| v.as_bool())
+                == Some(true)
+            {
+                return handle_dispatch(dispatcher, req).await;
+            }
             ApiResponse::success(
                 req.id,
                 serde_json::json!({
@@ -374,151 +382,8 @@ pub async fn handle_dispatch(dispatcher: &LocalApiDispatcher, req: ApiRequest) -
 
     // Execute outbound action with durable receipt verification
     let started = std::time::Instant::now();
-    let recipient = entry.recipient.as_deref().unwrap_or("unknown");
-
-    // Execute based on recipient type (fail-closed on unsupported schemes)
-    let exec_result: Result<serde_json::Value, String> = if recipient.starts_with("mcp://") {
-        let tool_path = recipient.trim_start_matches("mcp://");
-        let namespaced_tool = tool_path.replace('/', "__");
-        let args: Option<serde_json::Value> = serde_json::from_str(payload_str).ok();
-        let ctx = custos_integrations::mcp::ToolCallContext::new(&entry.id, &entry.id);
-
-        match dispatcher
-            .workbenches
-            .mcp_hub
-            .dispatch_call(&namespaced_tool, args, &ctx)
-            .await
-        {
-            Ok(res) => {
-                if res.is_error == Some(true) {
-                    Err(format!(
-                        "MCP tool '{}' returned error: {:?}",
-                        namespaced_tool, res.content
-                    ))
-                } else {
-                    Ok(serde_json::to_value(&res).unwrap_or_else(|_| {
-                        serde_json::json!({
-                            "success": true,
-                            "tool": namespaced_tool
-                        })
-                    }))
-                }
-            }
-            Err(DomainError::Validation(msg)) if msg.contains("timed out") => {
-                let _ = outbox.mark_uncertain(entry_id).await;
-                return ApiResponse::error(
-                    req.id,
-                    format!("MCP tool call timed out; marked uncertain: {msg}"),
-                );
-            }
-            Err(e) => Err(format!("MCP dispatch failed: {e}")),
-        }
-    } else if recipient.starts_with("http://") || recipient.starts_with("https://") {
-        if let Err(e) = custos_contracts::execution::validate_browser_url(recipient) {
-            let _ = outbox.mark_uncertain(entry_id).await;
-            return ApiResponse::error(
-                req.id,
-                format!("Outbox HTTP recipient rejected by SSRF guard: {e}"),
-            );
-        }
-        let client = reqwest::Client::builder()
-            .redirect(reqwest::redirect::Policy::none())
-            .timeout(std::time::Duration::from_secs(15))
-            .build()
-            .unwrap_or_default();
-        let body: serde_json::Value = serde_json::from_str(payload_str)
-            .unwrap_or_else(|_| serde_json::json!({"payload": payload_str}));
-        match client.post(recipient).json(&body).send().await {
-            Ok(resp) if resp.status().is_success() => {
-                let json_val = resp
-                    .json::<serde_json::Value>()
-                    .await
-                    .unwrap_or_else(|_| serde_json::json!({"status": "ok"}));
-                Ok(json_val)
-            }
-            Ok(resp) => Err(format!(
-                "HTTP dispatch failed with status: {}",
-                resp.status()
-            )),
-            Err(e) => {
-                let _ = outbox.mark_uncertain(entry_id).await;
-                return ApiResponse::error(
-                    req.id,
-                    format!("Dispatch connection dropped or timed out; marked uncertain: {e}"),
-                );
-            }
-        }
-    } else if recipient.starts_with("a2a://") {
-        let target_url = recipient.trim_start_matches("a2a://");
-        let endpoint = if target_url.starts_with("http://") || target_url.starts_with("https://") {
-            target_url.to_string()
-        } else {
-            format!("http://{target_url}")
-        };
-        if let Err(e) = custos_contracts::execution::validate_browser_url(&endpoint) {
-            let _ = outbox.mark_uncertain(entry_id).await;
-            return ApiResponse::error(
-                req.id,
-                format!("Outbox A2A endpoint rejected by SSRF guard: {e}"),
-            );
-        }
-
-        let a2a_client = custos_integrations::a2a::A2aClient::new();
-        let task_payload: custos_integrations::a2a::A2aTaskPayload =
-            serde_json::from_str(payload_str).unwrap_or_else(|_| {
-                custos_integrations::a2a::A2aTaskPayload {
-                    task_id: entry.action_id.clone(),
-                    context_id: None,
-                    state: custos_integrations::a2a::A2aTaskState::Submitted,
-                    artifacts: vec![serde_json::json!({ "raw": payload_str })],
-                    parent_task_id: None,
-                    parent_run_id: None,
-                    generation: None,
-                    budget: None,
-                    error_message: None,
-                }
-            });
-
-        match a2a_client
-            .delegate_task(&endpoint, &task_payload, None)
-            .await
-        {
-            Ok(res) => {
-                if res.state == custos_integrations::a2a::A2aTaskState::Failed {
-                    Err(res
-                        .error_message
-                        .unwrap_or_else(|| "A2A sub-task reported failure".to_string()))
-                } else {
-                    Ok(serde_json::to_value(&res).unwrap_or_else(|_| {
-                        serde_json::json!({
-                            "success": true,
-                            "task_id": res.task_id,
-                            "state": res.state.as_str()
-                        })
-                    }))
-                }
-            }
-            Err(DomainError::Validation(msg)) if msg.contains("timed out") => {
-                let _ = outbox.mark_uncertain(entry_id).await;
-                return ApiResponse::error(
-                    req.id,
-                    format!("A2A delegation timed out; marked uncertain: {msg}"),
-                );
-            }
-            Err(e) => Err(format!("A2A dispatch failed: {e}")),
-        }
-    } else if recipient.starts_with("sandbox://") {
-        let tool_name = recipient.trim_start_matches("sandbox://").trim_matches('/');
-        super::outbox_dispatch::dispatch_sandbox_recipient(dispatcher, &entry, tool_name, payload_str)
-            .await
-    } else {
-        let err = format!("Unsupported outbox recipient protocol '{recipient}'. Fail-closed: mediated dispatch only supports mcp://, a2a://, sandbox://, and http(s):// destinations");
-        let _ = outbox.mark_failed(entry_id, &err).await;
-        return ApiResponse::error(req.id, err);
-    };
-
-    match exec_result {
-        Ok(res_val) => {
+    match super::outbox_dispatch::dispatch_outbox_recipient(dispatcher, &entry, payload_str).await {
+        super::outbox_dispatch::OutboxDispatchOutcome::Receipted(res_val) => {
             let duration_ms = started.elapsed().as_millis() as u64;
             let out_str = res_val.to_string();
             let receipt = ExecutionReceipt {
@@ -547,16 +412,31 @@ pub async fn handle_dispatch(dispatcher: &LocalApiDispatcher, req: ApiRequest) -
                 },
             );
 
+            let (resumed_run_id, resumed_session_id) =
+                auto_resume_studio_session(dispatcher, &entry, &out_str).await;
+
             ApiResponse::success(
                 req.id,
                 serde_json::json!({
                     "id": entry_id,
                     "status": "receipted",
                     "receipt": receipt,
+                    "resumed_run_id": resumed_run_id,
+                    "resumed_session_id": resumed_session_id,
                 }),
             )
         }
-        Err(err_msg) => {
+        super::outbox_dispatch::OutboxDispatchOutcome::Uncertain(msg) => {
+            let _ = outbox.mark_uncertain(entry_id).await;
+            let _ = dispatcher.kernel.event_bus.send(
+                crate::api::contexts::DaemonBroadcastEvent::OutboxUpdated {
+                    id: entry_id.to_string(),
+                    status: "uncertain".into(),
+                },
+            );
+            ApiResponse::error(req.id, msg)
+        }
+        super::outbox_dispatch::OutboxDispatchOutcome::Failed(err_msg) => {
             let _ = outbox.mark_failed(entry_id, &err_msg).await;
             let _ = dispatcher.kernel.event_bus.send(
                 crate::api::contexts::DaemonBroadcastEvent::OutboxUpdated {
@@ -570,4 +450,106 @@ pub async fn handle_dispatch(dispatcher: &LocalApiDispatcher, req: ApiRequest) -
             )
         }
     }
+}
+
+async fn auto_resume_studio_session(
+    dispatcher: &LocalApiDispatcher,
+    entry: &OutboxEntry,
+    out_str: &str,
+) -> (Option<String>, Option<String>) {
+    let Some(ref store) = dispatcher.kernel.sqlite_store else {
+        return (None, None);
+    };
+    let Ok(runs) = store.runs().list_runs_for_task(&entry.task_id) else {
+        return (None, None);
+    };
+    let Some(mut run) = runs.into_iter().last() else {
+        return (None, None);
+    };
+    let has_persona = run
+        .metadata
+        .get("persona_id")
+        .and_then(|v| v.as_str())
+        .is_some_and(|s| !s.trim().is_empty());
+    if has_persona {
+        return (None, None);
+    }
+    let session_id = run
+        .metadata
+        .get("session_id")
+        .and_then(|v| v.as_str())
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_string);
+    let was_suspended = run.status == custos_contracts::RunStatus::Suspended;
+    if !was_suspended && session_id.is_none() {
+        return (None, None);
+    }
+
+    if was_suspended {
+        let _ = run.transition(custos_contracts::RunStatus::Active);
+        let _ = store.runs().save_run(&mut run);
+        let _ = run.transition(custos_contracts::RunStatus::Completed);
+        let _ = store.runs().save_run(&mut run);
+    }
+
+    let str_meta = |key: &str| {
+        run.metadata
+            .get(key)
+            .and_then(|v| v.as_str())
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_string)
+    };
+    let workspace_id = str_meta("workspace_id");
+    let workspace_root = str_meta("workspace_root");
+    let model_id = str_meta("model_id")
+        .or_else(|| str_meta("requested_model"))
+        .or_else(|| str_meta("model"));
+    let provider_account_id = str_meta("provider_account_id");
+    let reasoning_effort = str_meta("reasoning_effort");
+
+    let (Some(workflow), Some(sid)) = (dispatcher.kernel.workflow.as_ref(), session_id) else {
+        return (None, None);
+    };
+    if sid.is_empty() {
+        return (None, None);
+    }
+
+    let prompt = format!(
+        "[Approved Outbox Action Executed: {}]\nOutput:\n{}\n\nContinue assisting the user with this execution result.",
+        entry.recipient.as_deref().unwrap_or("outbox"),
+        out_str.chars().take(6000).collect::<String>()
+    );
+    let mut cmd = custos_contracts::StartRunCommand::new(entry.task_id.clone(), "outbox_resume")
+        .with_prompt(prompt)
+        .with_session_id(sid.clone())
+        .with_preferred_mode("model");
+    if let Some(ws_id) = workspace_id {
+        cmd = cmd.with_workspace_id(ws_id);
+    }
+    if let Some(ws_root) = workspace_root {
+        cmd = cmd.with_workspace_root(ws_root);
+    }
+    cmd.model = model_id;
+    cmd.provider_account_id = provider_account_id;
+    cmd.reasoning_effort = reasoning_effort;
+
+    let handle = match workflow.start_run_background(cmd.clone()).await {
+        Ok(h) => Some(h),
+        Err(_) => {
+            if let Ok(cont_task) = dispatcher
+                .kernel
+                .task_service
+                .create_task(format!("Outbox resume: {}", entry.action_id))
+                .await
+            {
+                cmd.task_id = cont_task.id;
+                workflow.start_run_background(cmd).await.ok()
+            } else {
+                None
+            }
+        }
+    };
+    (handle.map(|h| h.run_id), Some(sid))
 }

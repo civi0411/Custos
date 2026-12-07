@@ -6,6 +6,7 @@
 pub mod backtest;
 pub mod market;
 pub mod orders;
+pub mod public_feed;
 
 use crate::api::*;
 
@@ -16,6 +17,8 @@ impl LocalApiDispatcher {
         }
 
         match req.method.as_str() {
+            METHOD_QUANT_MARKET_FETCH_PUBLIC => self.handle_quant_fetch_public(req).await,
+
             METHOD_QUANT_BACKTEST_SUBMIT
             | METHOD_QUANT_TEARSHEET_GET
             | METHOD_QUANT_PBO_COMPUTE

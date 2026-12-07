@@ -5,24 +5,28 @@ use base64::{engine::general_purpose::STANDARD as B64, Engine as _};
 use sha2::{Digest, Sha256};
 use std::path::{Component, Path, PathBuf};
 
-fn resolve_bundle_root() -> PathBuf {
+pub(crate) fn resolve_bundle_root() -> PathBuf {
     if let Ok(dir) = std::env::var("CUSTOS_MOBILE_WEB_DIR") {
         let p = PathBuf::from(dir.trim());
         if p.is_dir() {
             return p;
         }
     }
+    let manifest_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
     let candidates = [
         PathBuf::from("apps/mobile/ui/dist"),
+        PathBuf::from("../mobile/ui/dist"),
         PathBuf::from("../mobile/dist"),
         PathBuf::from("apps/desktop/ui/dist-mobile-web"),
+        manifest_dir.join("../mobile/ui/dist"),
+        manifest_dir.join("../desktop/ui/dist-mobile-web"),
     ];
     for c in candidates {
         if c.is_dir() {
             return c;
         }
     }
-    PathBuf::from("apps/desktop/ui/dist-mobile-web")
+    manifest_dir.join("../mobile/ui/dist")
 }
 
 fn sha256_hex(bytes: &[u8]) -> String {
@@ -52,7 +56,7 @@ fn collect_bundle_files(root: &Path, dir: &Path, out: &mut Vec<serde_json::Value
     }
 }
 
-fn safe_relative_path(raw: &str) -> Option<PathBuf> {
+pub(crate) fn safe_relative_path(raw: &str) -> Option<PathBuf> {
     let p = Path::new(raw);
     if p.is_absolute() {
         return None;

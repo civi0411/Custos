@@ -6,12 +6,15 @@ pub mod capabilities;
 mod compute;
 mod environment;
 mod execution;
+mod governance;
 mod integrations;
 pub mod mcp_registry;
 pub mod mobile_bundle;
 mod oi;
 mod packs;
 pub mod pairing;
+pub mod pairing_lan;
+pub mod pairing_qr;
 pub(crate) mod personas;
 mod pipeline;
 mod providers;
@@ -132,6 +135,10 @@ impl LocalApiDispatcher {
             "memory" => self.handle_memory(req).await,
             // Group: Authority & Grants
             "authority" => self.handle_authority(req).await,
+            // Group: Zero-Polling Governance Snapshot
+            "governance" => self.handle_governance(req).await,
+            // Group: Typed Multi-Agent Artifact Blackboard
+            "blackboard" => self.handle_blackboard(req).await,
             // Group: Held Permission Hooks (Claude Code / CLI)
             "hooks" => self.handle_hooks(req).await,
             // Group: Sovereign Personas ("Digital Colleagues")

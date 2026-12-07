@@ -1,5 +1,6 @@
 //! Research-workbench application handlers (sources, claims, experiment runs, recipes & synthesis).
 
+pub mod lookup;
 pub mod reviews;
 pub mod runs;
 pub mod sources;
@@ -12,6 +13,8 @@ impl LocalApiDispatcher {
             return denied;
         }
         match req.method.as_str() {
+            METHOD_RESEARCH_SOURCES_LOOKUP => self.handle_research_lookup(req).await,
+
             METHOD_RESEARCH_SOURCES_LIST
             | METHOD_RESEARCH_SOURCES_SAVE
             | METHOD_RESEARCH_ANCHORS_LIST

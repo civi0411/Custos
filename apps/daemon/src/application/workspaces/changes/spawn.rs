@@ -177,13 +177,13 @@ impl LocalApiDispatcher {
         let mut failed_workspaces = Vec::new();
         let batch_command_id = command_id;
         let base_path = std::path::Path::new(&base_repo_path);
-        let (Some(parent), Some(repo_name)) = (base_path.parent(), base_path.file_name()) else {
+        let (Some(_), Some(repo_name)) = (base_path.parent(), base_path.file_name()) else {
             return ApiResponse::error(req.id, "Candidate base must have a named parent directory");
         };
         for i in 1..=count {
             let branch = format!("custos/candidate/{task_id}/{i}");
-            let candidate_path = parent
-                .join(".custos-worktrees")
+            let candidate_path = custos_protocol::profile::custos_home_dir()
+                .join("worktrees")
                 .join(repo_name)
                 .join(&task_id)
                 .join(format!("candidate-{}", i))

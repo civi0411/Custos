@@ -54,6 +54,40 @@ impl LocalApiDispatcher {
                     Err(e) => ApiResponse::error(req.id, e.to_string()),
                 }
             }
+            "v1.sessions.update" | "v1.sessions.rename" => {
+                let Some(id_str) = req
+                    .params
+                    .get("session_id")
+                    .or_else(|| req.params.get("id"))
+                    .and_then(|v| v.as_str())
+                else {
+                    return ApiResponse::error(req.id, "Missing session_id param");
+                };
+                let title = req
+                    .params
+                    .get("title")
+                    .or_else(|| req.params.get("current_goal"))
+                    .and_then(|v| v.as_str())
+                    .map(str::to_string);
+                let status = match req.params.get("status").and_then(|v| v.as_str()) {
+                    Some("active") => Some(SessionStatus::Active),
+                    Some("paused") => Some(SessionStatus::Paused),
+                    Some("closed") | Some("archived") => Some(SessionStatus::Closed),
+                    _ => None,
+                };
+                match self
+                    .kernel
+                    .session_manager
+                    .update_session_metadata(&SessionId(id_str.to_string()), title, status)
+                    .await
+                {
+                    Ok(s) => match serde_json::to_value(&s) {
+                        Ok(val) => ApiResponse::success(req.id, val),
+                        Err(e) => ApiResponse::error(req.id, e.to_string()),
+                    },
+                    Err(e) => ApiResponse::error(req.id, e.to_string()),
+                }
+            }
             "v1.sessions.promote" => {
                 let session_id = match req.params.get("session_id").and_then(|v| v.as_str()) {
                     Some(id) => SessionId(id.to_string()),
@@ -113,10 +147,30 @@ impl LocalApiDispatcher {
                 }
             }
             "v1.sessions.list" => match self.kernel.session_manager.list_sessions().await {
-                Ok(sessions) => match serde_json::to_value(&sessions) {
-                    Ok(val) => ApiResponse::success(req.id, val),
-                    Err(e) => ApiResponse::error(req.id, e.to_string()),
-                },
+                Ok(sessions) => {
+                    // Exclude internal persona room/thread SSE transport sessions from user session listings.
+                    let internal_sids: std::collections::HashSet<String> =
+                        if let Some(store) = self.kernel.sqlite_store.as_ref() {
+                            store
+                                .personas()
+                                .list_rooms()
+                                .await
+                                .unwrap_or_default()
+                                .into_iter()
+                                .filter_map(|r| r.active_session_id)
+                                .collect()
+                        } else {
+                            std::collections::HashSet::new()
+                        };
+                    let visible: Vec<_> = sessions
+                        .into_iter()
+                        .filter(|s| !internal_sids.contains(&s.id.0))
+                        .collect();
+                    match serde_json::to_value(&visible) {
+                        Ok(val) => ApiResponse::success(req.id, val),
+                        Err(e) => ApiResponse::error(req.id, e.to_string()),
+                    }
+                }
                 Err(e) => ApiResponse::error(req.id, e.to_string()),
             },
             "v1.sessions.journal" => {
@@ -222,12 +276,26 @@ impl LocalApiDispatcher {
             }
             "v1.sessions.metrics" | "v1.session.metrics" => {
                 let session_opt = req.params.get("session_id").and_then(|v| v.as_str());
-                let Some(store) = &self.kernel.usage_runs else {
+                let all_runs = if let Some(ref sqlite) = self.kernel.sqlite_store {
+                    match sqlite.runs().list_all_runs() {
+                        Ok(runs) => runs,
+                        Err(e) => return ApiResponse::error(req.id, e.to_string()),
+                    }
+                } else if let Some(store) = &self.kernel.usage_runs {
+                    let tasks = match self.kernel.task_service.list_tasks().await {
+                        Ok(tasks) => tasks,
+                        Err(e) => return ApiResponse::error(req.id, e.to_string()),
+                    };
+                    let mut acc = Vec::new();
+                    for task in tasks {
+                        match store.list_runs_for_task(&task.id).await {
+                            Ok(task_runs) => acc.extend(task_runs),
+                            Err(e) => return ApiResponse::error(req.id, e.to_string()),
+                        }
+                    }
+                    acc
+                } else {
                     return ApiResponse::error(req.id, "Run store unavailable");
-                };
-                let tasks = match self.kernel.task_service.list_tasks().await {
-                    Ok(tasks) => tasks,
-                    Err(e) => return ApiResponse::error(req.id, e.to_string()),
                 };
                 let mut tokens_in: u64 = 0;
                 let mut tokens_out: u64 = 0;
@@ -239,72 +307,66 @@ impl LocalApiDispatcher {
                 let mut matching_task_ids: std::collections::HashSet<String> =
                     std::collections::HashSet::new();
 
-                for task in tasks {
-                    let task_runs = match store.list_runs_for_task(&task.id).await {
-                        Ok(runs) => runs,
-                        Err(e) => return ApiResponse::error(req.id, e.to_string()),
+                for run in all_runs {
+                    let matches_session = match session_opt {
+                        Some(s) if !s.is_empty() => {
+                            run.metadata.get("session_id").and_then(|v| v.as_str()) == Some(s)
+                        }
+                        _ => true,
                     };
-                    for run in task_runs {
-                        let matches_session = match session_opt {
-                            Some(s) if !s.is_empty() => {
-                                run.metadata.get("session_id").and_then(|v| v.as_str()) == Some(s)
-                            }
-                            _ => true,
-                        };
-                        if !matches_session {
-                            continue;
+                    if !matches_session {
+                        continue;
+                    }
+                    matching_task_ids.insert(run.task_id.clone());
+
+                    if !run.status.is_terminal() {
+                        active_runs += 1;
+                    }
+
+                    if let Some(usage) = run.metadata.get("usage") {
+                        let input_tokens = usage.get("input_tokens").and_then(|v| v.as_u64());
+                        let output_tokens = usage.get("output_tokens").and_then(|v| v.as_u64());
+                        let reported_total = usage.get("total_tokens").and_then(|v| v.as_u64());
+                        tokens_in = tokens_in.saturating_add(input_tokens.unwrap_or(0));
+                        tokens_out = tokens_out.saturating_add(output_tokens.unwrap_or(0));
+                        let run_total = reported_total.or_else(|| {
+                            input_tokens
+                                .zip(output_tokens)
+                                .map(|(input, output)| input.saturating_add(output))
+                        });
+                        if let Some(run_total) = run_total {
+                            total_tokens = total_tokens.saturating_add(run_total);
+                        } else {
+                            total_tokens_are_known = false;
                         }
-                        matching_task_ids.insert(task.id.clone());
 
-                        if !run.status.is_terminal() {
-                            active_runs += 1;
-                        }
-
-                        if let Some(usage) = run.metadata.get("usage") {
-                            let input_tokens = usage.get("input_tokens").and_then(|v| v.as_u64());
-                            let output_tokens = usage.get("output_tokens").and_then(|v| v.as_u64());
-                            let reported_total = usage.get("total_tokens").and_then(|v| v.as_u64());
-                            tokens_in = tokens_in.saturating_add(input_tokens.unwrap_or(0));
-                            tokens_out = tokens_out.saturating_add(output_tokens.unwrap_or(0));
-                            let run_total = reported_total.or_else(|| {
-                                input_tokens
-                                    .zip(output_tokens)
-                                    .map(|(input, output)| input.saturating_add(output))
-                            });
-                            if let Some(run_total) = run_total {
-                                total_tokens = total_tokens.saturating_add(run_total);
-                            } else {
-                                total_tokens_are_known = false;
-                            }
-
-                            if let (Some(input), Some(output)) = (input_tokens, output_tokens) {
-                                let model_id = run
-                                    .metadata
-                                    .get("model_id")
-                                    .or_else(|| run.metadata.get("requested_model"))
-                                    .and_then(|value| value.as_str());
-                                let price = model_id
-                                    .and_then(custos_integrations::catalog::lookup_model_pricing);
-                                if let Some(price) = price {
-                                    estimated_cost_usd +=
-                                        custos_integrations::catalog::calculate_token_cost(
-                                            &price, input, output, None, None,
-                                        );
-                                } else {
-                                    cost_is_known = false;
-                                }
+                        if let (Some(input), Some(output)) = (input_tokens, output_tokens) {
+                            let model_id = run
+                                .metadata
+                                .get("model_id")
+                                .or_else(|| run.metadata.get("requested_model"))
+                                .and_then(|value| value.as_str());
+                            let price =
+                                model_id.and_then(custos_integrations::catalog::lookup_model_pricing);
+                            if let Some(price) = price {
+                                estimated_cost_usd +=
+                                    custos_integrations::catalog::calculate_token_cost(
+                                        &price, input, output, None, None,
+                                    );
                             } else {
                                 cost_is_known = false;
                             }
-                        } else if run
-                            .metadata
-                            .get("actual_mode")
-                            .and_then(|value| value.as_str())
-                            == Some("model")
-                        {
-                            total_tokens_are_known = false;
+                        } else {
                             cost_is_known = false;
                         }
+                    } else if run
+                        .metadata
+                        .get("actual_mode")
+                        .and_then(|value| value.as_str())
+                        == Some("model")
+                    {
+                        total_tokens_are_known = false;
+                        cost_is_known = false;
                     }
                 }
 

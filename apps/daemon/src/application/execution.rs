@@ -102,10 +102,26 @@ impl LocalApiDispatcher {
                     .spawn(workspace_id, &working_dir_path, command, cols, rows)
                     .await
                 {
-                    Ok(session) => match serde_json::to_value(&session) {
-                        Ok(val) => ApiResponse::success(req.id, val),
-                        Err(e) => ApiResponse::error(req.id, e.to_string()),
-                    },
+                    Ok(session) => {
+                        let (next_seq, is_eof) = self
+                            .env
+                            .terminal
+                            .read_output(&session.id, u64::MAX, 1)
+                            .await
+                            .map(|c| (c.next_seq, c.is_eof))
+                            .unwrap_or((0, false));
+                        let _ = self.kernel.event_bus.send(
+                            crate::api::contexts::DaemonBroadcastEvent::TerminalOutputReady {
+                                session_id: session.id.clone(),
+                                next_seq,
+                                is_eof,
+                            },
+                        );
+                        match serde_json::to_value(&session) {
+                            Ok(val) => ApiResponse::success(req.id, val),
+                            Err(e) => ApiResponse::error(req.id, e.to_string()),
+                        }
+                    }
                     Err(e) => ApiResponse::error(req.id, e.to_string()),
                 }
             }
@@ -121,6 +137,20 @@ impl LocalApiDispatcher {
 
                 match self.env.terminal.write(session_id, data.as_bytes()).await {
                     Ok(written) => {
+                        let (next_seq, is_eof) = self
+                            .env
+                            .terminal
+                            .read_output(session_id, u64::MAX, 1)
+                            .await
+                            .map(|c| (c.next_seq, c.is_eof))
+                            .unwrap_or((0, false));
+                        let _ = self.kernel.event_bus.send(
+                            crate::api::contexts::DaemonBroadcastEvent::TerminalOutputReady {
+                                session_id: session_id.to_string(),
+                                next_seq,
+                                is_eof,
+                            },
+                        );
                         ApiResponse::success(req.id, serde_json::json!({ "written": written }))
                     }
                     Err(e) => ApiResponse::error(req.id, e.to_string()),

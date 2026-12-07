@@ -22,7 +22,14 @@ impl LocalApiDispatcher {
                 "Local registered Git checkout required; remote-host Git routing is not available here",
             );
         }
-        let _guard = self.env.candidate_mutation.lock().await;
+        let _guard = if matches!(
+            req.method.as_str(),
+            METHOD_GIT_REPOSITORY | METHOD_GIT_GITHUB
+        ) {
+            None
+        } else {
+            Some(self.env.candidate_mutation.lock().await)
+        };
         let path = std::path::Path::new(&ws.path);
         let gh = resolve_gh_binary();
         let result: Result<serde_json::Value, DomainError> = async {
@@ -66,8 +73,35 @@ impl LocalApiDispatcher {
                         .params
                         .get("remote")
                         .and_then(|v| v.as_str())
-                        .ok_or_else(|| DomainError::Validation("Explicit remote required".into()))?;
+                        .unwrap_or("origin");
                     git::fetch_remote(path, gh.as_deref(), remote).await
+                }
+                METHOD_GIT_PULL => {
+                    let remote = req
+                        .params
+                        .get("remote")
+                        .and_then(|v| v.as_str())
+                        .unwrap_or("origin");
+                    custos_integrations::github_hub::pull_remote(path, gh.as_deref(), remote).await
+                }
+                METHOD_GIT_PUSH => {
+                    let remote = req
+                        .params
+                        .get("remote")
+                        .and_then(|v| v.as_str())
+                        .unwrap_or("origin");
+                    let set_upstream = req
+                        .params
+                        .get("set_upstream")
+                        .and_then(|v| v.as_bool())
+                        .unwrap_or(true);
+                    custos_integrations::github_hub::push_remote(
+                        path,
+                        gh.as_deref(),
+                        remote,
+                        set_upstream,
+                    )
+                    .await
                 }
                 METHOD_GIT_SWITCH => {
                     let branch = req

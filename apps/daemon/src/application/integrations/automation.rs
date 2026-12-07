@@ -234,7 +234,8 @@ impl LocalApiDispatcher {
                         task.id.clone(),
                         format!("automation:{}", job.id),
                     )
-                    .with_prompt(prompt);
+                    .with_prompt(prompt)
+                    .with_preferred_mode("model");
                     cmd.persona_id = target_persona_id;
                     let (default_model, default_account) = self.resolve_default_model_and_account();
                     cmd.model = default_model;
