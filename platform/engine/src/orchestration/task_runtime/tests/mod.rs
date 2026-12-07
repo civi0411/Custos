@@ -5,6 +5,7 @@ use custos_contracts::StartRunCommand;
 
 mod approval_conflict;
 mod background;
+mod fast_path_and_repo_map;
 
 #[tokio::test]
 async fn cancel_only_changes_workers_of_the_selected_run() {
@@ -117,6 +118,7 @@ impl AgentRuntimePort for RecordingHarness {
             stderr: String::new(),
             observed_effects: Vec::new(),
             mediation_level: ToolMediationLevel::ProviderGoverned,
+            external_session_id: None,
         })
     }
 }

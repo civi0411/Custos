@@ -277,6 +277,16 @@ impl LiveRuns {
         }
     }
 
+    /// Evicts finished run replay buffers older than `RETENTION` (`300s`), returning evicted count.
+    pub fn evict_expired(&self) -> usize {
+        let Ok(mut runs) = self.0.lock() else {
+            return 0;
+        };
+        let before = runs.len();
+        runs.retain(|_, p| p.terminal_at.is_none_or(|time| time.elapsed() < RETENTION));
+        before.saturating_sub(runs.len())
+    }
+
     pub fn observer(&self, run: &str, token: CancellationToken) -> Arc<dyn RunObserver> {
         Arc::new(LiveObserver {
             runs: self.clone(),
@@ -457,6 +467,8 @@ mod tests {
         live.emit(&run.id, "result", serde_json::json!({"status":"failed"}));
         live.0.lock().unwrap().get_mut(&run.id).unwrap().terminal_at =
             Some(Instant::now() - RETENTION);
+        assert_eq!(live.evict_expired(), 1);
+        assert_eq!(live.evict_expired(), 0);
         assert!(live.replay("session", &run.id, 0).is_err());
     }
 }

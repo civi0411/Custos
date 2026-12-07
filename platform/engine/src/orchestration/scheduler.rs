@@ -328,7 +328,7 @@ fn cron_field_matches(field: &str, value: u32, min: u32, max: u32) -> bool {
             }
             (exact, max)
         };
-        if value >= start && value <= end && (value - start) % step == 0 {
+        if value >= start && value <= end && (value - start).is_multiple_of(step) {
             return true;
         }
     }

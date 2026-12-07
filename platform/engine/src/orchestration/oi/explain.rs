@@ -6,6 +6,7 @@
 use super::compiler::PlanCompiler;
 use super::hard_filters::HardFilters;
 pub use custos_contracts::oi::{CandidateExplanation, ExplainReport};
+pub type DecisionExplain = ExplainReport;
 use custos_contracts::oi::{DecisionSnapshot, StrategyProposal};
 use custos_contracts::DomainError;
 
@@ -91,7 +92,19 @@ impl ExplainService {
         }
 
         let chosen = Selector::select(candidates, snapshot)?;
-        let revision = PlanCompiler::compile(&chosen, 1);
+        let mut revision = PlanCompiler::compile(&chosen, 1);
+        if let Some((conf, _)) = super::selector::parse_s1_calibration(&chosen.reasoning) {
+            if conf < crate::execution::s1::calibration::ABSTAIN_CONFIDENCE_THRESHOLD
+                && !revision
+                    .obligations
+                    .iter()
+                    .any(|o| o == "s2_deliberation_escalation")
+            {
+                revision
+                    .obligations
+                    .push("s2_deliberation_escalation".to_string());
+            }
+        }
         let preview_nodes = revision.nodes.into_iter().map(|n| n.step_name).collect();
 
         let cost_range_tokens = if min_tokens == u64::MAX {

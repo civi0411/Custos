@@ -25,32 +25,96 @@ impl CandidateFactory for BaselineCandidateFactory {
     }
 }
 
-/// Topology factory contributing `T0Direct`, `T3ReadFanOut`, `T4Worktree`, and `T5LeadWorker`.
+/// Topology factory contributing `T0Direct`..`T6RepairLoop` candidates based on snapshot capabilities.
 pub struct TopologyCandidateFactory;
 
 impl CandidateFactory for TopologyCandidateFactory {
     fn generate(&self, snapshot: &DecisionSnapshot) -> Vec<Candidate> {
-        let primary = snapshot
-            .available_executors
-            .first()
-            .cloned()
-            .unwrap_or_else(|| "custos-agent".to_string());
-        let mut out = vec![candidate(ExecutionTopology::T0Direct, &primary)];
-        if snapshot.required_capabilities.is_empty() {
-            out.push(candidate(ExecutionTopology::T1SingleWorker, &primary));
-            return out;
-        }
-        let is_read_only = snapshot
+        let is_local_only = snapshot.required_capabilities.iter().any(|c| {
+            c.eq_ignore_ascii_case("LocalOnly") || c.eq_ignore_ascii_case("local-only")
+        }) || snapshot
+            .egress_rules
+            .iter()
+            .any(|r| r == "no-external-egress" || r.eq_ignore_ascii_case("local-only"));
+
+        let primary = if let Some(ref pin) = snapshot.pinned_model {
+            pin.clone()
+        } else if let Some(first) = snapshot.available_executors.first() {
+            first.clone()
+        } else if is_local_only {
+            "custos-local".to_string()
+        } else {
+            "custos-agent".to_string()
+        };
+
+        let mut topologies = vec![
+            ExecutionTopology::T0Direct,
+            ExecutionTopology::T1SingleWorker,
+        ];
+        let push_topo = |list: &mut Vec<ExecutionTopology>, topo: ExecutionTopology| {
+            if !list.contains(&topo) {
+                list.push(topo);
+            }
+        };
+
+        let tool_caps: Vec<&str> = snapshot
             .required_capabilities
             .iter()
-            .all(|c| c == "fs_read" || c == "read_only");
-        if is_read_only {
-            out.push(candidate(ExecutionTopology::T3ReadFanOut, &primary));
-        } else {
-            out.push(candidate(ExecutionTopology::T4Worktree, &primary));
-            out.push(candidate(ExecutionTopology::T5LeadWorker, &primary));
+            .map(String::as_str)
+            .filter(|c| {
+                !c.eq_ignore_ascii_case("LocalOnly") && !c.eq_ignore_ascii_case("local-only")
+            })
+            .collect();
+
+        if !tool_caps.is_empty() {
+            for cap in &tool_caps {
+                match *cap {
+                    "topology:t2_staged_pipeline" | "staged_pipeline" => {
+                        push_topo(&mut topologies, ExecutionTopology::T2StagedPipeline);
+                    }
+                    "topology:t3_read_fan_out" | "topology:parallel_dag" | "parallel_read" => {
+                        push_topo(&mut topologies, ExecutionTopology::T3ReadFanOut);
+                    }
+                    "topology:t4_worktree" | "worktree_isolation" => {
+                        push_topo(&mut topologies, ExecutionTopology::T4Worktree);
+                    }
+                    "topology:t5_lead_worker" | "lead_worker" => {
+                        push_topo(&mut topologies, ExecutionTopology::T5LeadWorker);
+                    }
+                    "topology:t6_repair_loop" | "repair_loop" => {
+                        push_topo(&mut topologies, ExecutionTopology::T6RepairLoop);
+                    }
+                    _ => {}
+                }
+            }
+
+            let is_read_only = tool_caps.iter().all(|c| {
+                matches!(
+                    *c,
+                    "fs_read"
+                        | "read_only"
+                        | "parallel_read"
+                        | "topology:t3_read_fan_out"
+                        | "claim_verify"
+                        | "pdf_extract"
+                        | "calendar_read"
+                )
+            });
+
+            if is_read_only {
+                push_topo(&mut topologies, ExecutionTopology::T3ReadFanOut);
+            } else {
+                push_topo(&mut topologies, ExecutionTopology::T2StagedPipeline);
+                push_topo(&mut topologies, ExecutionTopology::T4Worktree);
+                push_topo(&mut topologies, ExecutionTopology::T5LeadWorker);
+                push_topo(&mut topologies, ExecutionTopology::T6RepairLoop);
+            }
         }
-        out
+
+        topologies
+            .into_iter()
+            .map(|topo| candidate(topo, &primary))
+            .collect()
     }
 }
 

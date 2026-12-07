@@ -79,10 +79,27 @@ impl ActsForTrustGuard {
                 .collect()
         };
 
-        let requires_biometric_approval =
-            risk_rank(requested_risk) > risk_rank(profile.acts_for.max_autonomous_risk)
-                || (profile.acts_for.require_biometric_for_mutations
-                    && risk_rank(requested_risk) >= risk_rank(RiskLevel::Medium));
+        let effective_max_risk = match profile.autonomy_level {
+            custos_contracts::oi::AutonomyLevel::L2Collaborator => {
+                if risk_rank(profile.acts_for.max_autonomous_risk) < risk_rank(RiskLevel::High) {
+                    RiskLevel::High
+                } else {
+                    profile.acts_for.max_autonomous_risk
+                }
+            }
+            custos_contracts::oi::AutonomyLevel::L3Consultant => {
+                if risk_rank(profile.acts_for.max_autonomous_risk) < risk_rank(RiskLevel::Medium) {
+                    RiskLevel::Medium
+                } else {
+                    profile.acts_for.max_autonomous_risk
+                }
+            }
+            custos_contracts::oi::AutonomyLevel::L4Approver => profile.acts_for.max_autonomous_risk,
+        };
+        let gate_mutations = profile.acts_for.require_biometric_for_mutations
+            && profile.autonomy_level == custos_contracts::oi::AutonomyLevel::L4Approver;
+        let requires_biometric_approval = risk_rank(requested_risk) > risk_rank(effective_max_risk)
+            || (gate_mutations && risk_rank(requested_risk) >= risk_rank(RiskLevel::Medium));
 
         Ok(ClampedAuthority {
             effective_capabilities,
@@ -110,7 +127,13 @@ impl PersonaDispatcher {
         oi: &dyn OiPlannerPort,
     ) -> Result<StrategyProposal, DomainError> {
         WhoCanAskGuard::check(profile, caller)?;
-        oi.plan(snapshot).await
+        let mut effective_snapshot = snapshot.clone();
+        apply_persona_topology_hint(
+            profile,
+            &profile.acts_for.allowed_capabilities,
+            &mut effective_snapshot,
+        );
+        oi.plan(&effective_snapshot).await
     }
 
     pub async fn plan_for_persona(
@@ -131,8 +154,49 @@ impl PersonaDispatcher {
         )?;
         let mut clamped_snapshot = snapshot.clone();
         clamped_snapshot.required_capabilities = authority.effective_capabilities.clone();
+        apply_persona_topology_hint(
+            profile,
+            &profile.acts_for.allowed_capabilities,
+            &mut clamped_snapshot,
+        );
         let proposal = oi.plan(&clamped_snapshot).await?;
         Ok((proposal, authority))
+    }
+}
+
+fn apply_persona_topology_hint(
+    profile: &AgentPersonaProfile,
+    allowed_caps: &[String],
+    snapshot: &mut DecisionSnapshot,
+) {
+    let norm = profile.default_topology.trim().to_ascii_lowercase();
+    if norm.is_empty() || matches!(norm.as_str(), "t0_direct" | "direct_model") {
+        return;
+    }
+    let strictly_read_only = !allowed_caps.is_empty()
+        && allowed_caps
+            .iter()
+            .all(|c| matches!(c.as_str(), "fs_read" | "read_only"));
+
+    let hint_tag = match norm.as_str() {
+        "t2_staged_pipeline" if !strictly_read_only => Some("topology:t2_staged_pipeline"),
+        "t2_staged_pipeline" => Some("topology:t3_read_fan_out"),
+        "t3_read_fan_out" | "parallel_dag" => Some("topology:t3_read_fan_out"),
+        "t4_worktree" if !strictly_read_only => Some("topology:t4_worktree"),
+        "t5_lead_worker" if !strictly_read_only => Some("topology:t5_lead_worker"),
+        "t6_repair_loop" if !strictly_read_only => Some("topology:t6_repair_loop"),
+        "t1_single_worker" | "native_baseline" if snapshot.required_capabilities.is_empty() => {
+            Some("topology:t1_single_worker")
+        }
+        _ => None,
+    };
+    if let Some(tag) = hint_tag {
+        if snapshot.required_capabilities.is_empty() {
+            snapshot.required_capabilities.push("fs_read".to_string());
+        }
+        if !snapshot.required_capabilities.iter().any(|c| c == tag) {
+            snapshot.required_capabilities.push(tag.to_string());
+        }
     }
 }
 
@@ -163,6 +227,9 @@ mod tests {
             },
             sovereign_instructions: String::new(),
             look_around_job_id: None,
+            preferred_model: None,
+            preferred_account_id: None,
+            preferred_effort: None,
             max_up_next_items: 5,
             enabled: true,
         }

@@ -174,7 +174,9 @@ impl Estimator {
             // Scale token & latency overhead by multi-worker topology fan-out
             let (tok_mult_num, tok_mult_den, lat_mult_num, lat_mult_den): (u64, u64, u64, u64) =
                 match cand.topology {
-                    custos_contracts::oi::ExecutionTopology::NativeBaseline
+                    custos_contracts::oi::ExecutionTopology::T0Direct
+                    | custos_contracts::oi::ExecutionTopology::DirectModel
+                    | custos_contracts::oi::ExecutionTopology::NativeBaseline
                     | custos_contracts::oi::ExecutionTopology::T1SingleWorker => {
                         (100, 100, 100, 100)
                     }
@@ -277,5 +279,18 @@ mod tests {
 
         // Complex tasks have more tokens AND lower cache hit rate → higher cost
         assert!(b[0].est_cost_usd_max > a[0].est_cost_usd_max);
+    }
+
+    #[test]
+    fn t0_direct_uses_baseline_multiplier_without_fanout_penalty() {
+        let mut t0 = vec![Candidate {
+            topology: ExecutionTopology::T0Direct,
+            ..cand("claude-code")
+        }];
+        let mut t1 = vec![cand("claude-code")];
+        Estimator::estimate(&mut t0);
+        Estimator::estimate(&mut t1);
+        assert_eq!(t0[0].est_tokens, t1[0].est_tokens);
+        assert_eq!(t0[0].est_latency_ms, t1[0].est_latency_ms);
     }
 }

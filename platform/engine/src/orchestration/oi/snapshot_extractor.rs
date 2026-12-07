@@ -48,7 +48,7 @@ impl DecisionSnapshotExtractor {
             (0, 0)
         };
 
-        let (criteria, required_capabilities) = if let Some(ref contract) = task.contract {
+        let (mut criteria, mut required_capabilities) = if let Some(ref contract) = task.contract {
             let crit = contract
                 .evidence_requirements
                 .iter()
@@ -59,6 +59,27 @@ impl DecisionSnapshotExtractor {
         } else {
             (Vec::new(), Vec::new())
         };
+        if task.contract.is_none() && required_capabilities.is_empty() {
+            required_capabilities = Self::infer_capabilities_from_task(task);
+        }
+
+        // Enrich snapshot with zero-mutation S1Scout discovery signals when workspace_root exists on disk.
+        if let Some(scout_report) = Self::inspect_workspace_s1(task) {
+            let eco_label = match scout_report.ecosystem {
+                crate::execution::s1::scout::ProjectEcosystem::RustCargo => "rust_cargo",
+                crate::execution::s1::scout::ProjectEcosystem::NodePackage => "node_package",
+                crate::execution::s1::scout::ProjectEcosystem::Python => "python",
+                crate::execution::s1::scout::ProjectEcosystem::GoModule => "go_module",
+                crate::execution::s1::scout::ProjectEcosystem::Generic => "generic",
+            };
+            criteria.push(format!("s1_ecosystem:{eco_label}"));
+            criteria.push(format!(
+                "s1_topology:{};is_workspace={};file_count={}",
+                scout_report.recommended_topology,
+                scout_report.is_workspace,
+                scout_report.file_count
+            ));
+        }
 
         let available_executors = executors
             .map(|reg| {
@@ -89,6 +110,105 @@ impl DecisionSnapshotExtractor {
             unknowns: Vec::new(),
             available_executors,
         })
+    }
+
+    /// Performs read-only `S1Scout` workspace discovery when `task.metadata["workspace_root"]` exists on disk.
+    /// Guaranteed zero-mutation (`write_set` strictly empty).
+    pub fn inspect_workspace_s1(
+        task: &Task,
+    ) -> Option<crate::execution::s1::scout::ScoutReport> {
+        let root_str = task
+            .metadata
+            .get("workspace_root")
+            .and_then(|v| v.as_str())
+            .map(str::trim)
+            .filter(|s| !s.is_empty())?;
+        let path = std::path::Path::new(root_str);
+        if !path.exists() {
+            return None;
+        }
+        let report = crate::execution::s1::scout::S1Scout::new()
+            .inspect(path)
+            .ok()?;
+        report.write_set.is_empty().then_some(report)
+    }
+
+    /// Infers lightweight capability & topology hints from the task title, active revision goal,
+    /// and metadata when no formal `TaskContract` is attached.
+    pub fn infer_capabilities_from_task(task: &Task) -> Vec<String> {
+        let mut combined = task.title.to_ascii_lowercase();
+        if let Some(ref rev) = task.active_revision {
+            combined.push(' ');
+            combined.push_str(&rev.goal.to_ascii_lowercase());
+        }
+        for key in ["goal", "prompt"] {
+            if let Some(s) = task.metadata.get(key).and_then(|v| v.as_str()) {
+                combined.push(' ');
+                combined.push_str(&s.to_ascii_lowercase());
+            }
+        }
+
+        let mut caps: Vec<String> = Vec::new();
+        let push_unique = |list: &mut Vec<String>, item: &str| {
+            if !list.iter().any(|existing| existing == item) {
+                list.push(item.to_string());
+            }
+        };
+
+        if let Some(default_topo) = task
+            .metadata
+            .get("default_topology")
+            .and_then(|v| v.as_str())
+            .map(|s| s.trim().to_ascii_lowercase())
+            .filter(|s| !s.is_empty() && !matches!(s.as_str(), "t0_direct" | "direct_model"))
+        {
+            push_unique(&mut caps, "fs_read");
+            push_unique(&mut caps, &format!("topology:{default_topo}"));
+        }
+
+        let has_any = |words: &[&str]| words.iter().any(|w| combined.contains(w));
+
+        let wants_worktree = has_any(&["worktree", "isolated branch"])
+            || (has_any(&["parallel", "concurrent"])
+                && has_any(&["implement", "refactor", "patch", "migrate", "write"]));
+        let wants_lead = has_any(&[
+            "lead worker",
+            "sub-worker",
+            "subworker",
+            "across crates",
+            "multi-agent",
+            "coordinate workers",
+        ]);
+        let wants_repair = has_any(&["review", "repair", "regression", "fix failing", "debug"]);
+        let wants_staged = has_any(&["implement", "refactor", "backtest", "pipeline", "migrate"]);
+        let wants_read_fanout = has_any(&["audit", "compare", "research", "parallel"]);
+
+        if wants_worktree {
+            push_unique(&mut caps, "fs_read");
+            push_unique(&mut caps, "file_write");
+            push_unique(&mut caps, "worktree_isolation");
+        }
+        if wants_lead {
+            push_unique(&mut caps, "fs_read");
+            push_unique(&mut caps, "file_write");
+            push_unique(&mut caps, "lead_worker");
+        }
+        if wants_repair {
+            push_unique(&mut caps, "fs_read");
+            push_unique(&mut caps, "file_write");
+            push_unique(&mut caps, "repair_loop");
+        }
+        if wants_staged {
+            push_unique(&mut caps, "fs_read");
+            push_unique(&mut caps, "file_write");
+            push_unique(&mut caps, "staged_pipeline");
+        }
+        if wants_read_fanout && !wants_worktree && !wants_lead && !wants_repair && !wants_staged {
+            push_unique(&mut caps, "fs_read");
+            push_unique(&mut caps, "parallel_read");
+        }
+
+        caps
     }
 }
 

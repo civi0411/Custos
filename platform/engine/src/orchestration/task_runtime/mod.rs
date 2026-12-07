@@ -33,6 +33,9 @@ pub struct TaskRuntime {
     supervision: Arc<dyn SupervisionTraceSink>,
     completion_hook: Option<Arc<dyn custos_contracts::RunCompletionHook>>,
     memory: Option<Arc<dyn custos_contracts::contracts::memory::MemoryPort>>,
+    cas: Option<Arc<dyn custos_contracts::CasPort>>,
+    files_port: Option<Arc<dyn custos_contracts::WorkspaceFilesPort>>,
+    repo_map_cache: Arc<std::sync::RwLock<HashMap<String, String>>>,
     tool_executor: Option<Arc<dyn crate::execution::runtime_port::GovernedToolExecutor>>,
     active_runs: Arc<RwLock<HashMap<String, Run>>>,
     active_workers: Arc<RwLock<HashMap<String, WorkerRun>>>,
@@ -60,6 +63,9 @@ impl TaskRuntime {
             supervision: Arc::new(NoopSupervisionSink),
             completion_hook: None,
             memory: None,
+            cas: None,
+            files_port: None,
+            repo_map_cache: Arc::new(std::sync::RwLock::new(HashMap::new())),
             tool_executor: None,
             active_runs: Arc::new(RwLock::new(HashMap::new())),
             active_workers: Arc::new(RwLock::new(HashMap::new())),
@@ -87,6 +93,9 @@ impl TaskRuntime {
             supervision: Arc::new(NoopSupervisionSink),
             completion_hook: None,
             memory: None,
+            cas: None,
+            files_port: None,
+            repo_map_cache: Arc::new(std::sync::RwLock::new(HashMap::new())),
             tool_executor: None,
             active_runs: Arc::new(RwLock::new(HashMap::new())),
             active_workers: Arc::new(RwLock::new(HashMap::new())),
@@ -113,6 +122,23 @@ impl TaskRuntime {
         memory: Arc<dyn custos_contracts::contracts::memory::MemoryPort>,
     ) -> Self {
         self.memory = Some(memory);
+        self
+    }
+
+    pub fn with_cas(mut self, cas: Arc<dyn custos_contracts::CasPort>) -> Self {
+        self.cas = Some(cas);
+        self
+    }
+
+    pub fn cas(&self) -> Option<&Arc<dyn custos_contracts::CasPort>> {
+        self.cas.as_ref()
+    }
+
+    pub fn with_files_port(
+        mut self,
+        files: Arc<dyn custos_contracts::WorkspaceFilesPort>,
+    ) -> Self {
+        self.files_port = Some(files);
         self
     }
 

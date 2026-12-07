@@ -274,3 +274,308 @@ async fn test_task_runtime_execute_candidate_race() {
     assert_eq!(result.candidate_reports.len(), 2);
     assert!(result.winner_candidate_id.is_some());
 }
+
+#[tokio::test]
+async fn model_turn_structured_messages_block_masking_checkpoint_and_budget() {
+    use crate::execution::runtime_port::{GovernedToolExecutor, InvocationContext, ToolResult};
+    use custos_contracts::inference::{ProviderEvent, TokenUsage, ToolCall};
+    use custos_contracts::{ArtifactKind, ArtifactRef, CasPort, TaskStore};
+
+    #[derive(Default)]
+    struct MemCas(Mutex<HashMap<String, Vec<u8>>>);
+    #[async_trait]
+    impl CasPort for MemCas {
+        async fn put(
+            &self,
+            data: &[u8],
+            mime: Option<String>,
+        ) -> Result<ArtifactRef, DomainError> {
+            let hash = custos_contracts::digest(data);
+            self.0.lock().unwrap().insert(hash.clone(), data.to_vec());
+            let mut r = ArtifactRef::new(
+                format!("cas_{hash}"),
+                ArtifactKind::DiagnosticLog,
+                hash,
+                "cas".into(),
+                data.len() as u64,
+            );
+            r.mime = mime;
+            Ok(r)
+        }
+        async fn get(&self, hash: &str) -> Result<Option<Vec<u8>>, DomainError> {
+            Ok(self.0.lock().unwrap().get(hash).cloned())
+        }
+        async fn exists(&self, hash: &str) -> Result<bool, DomainError> {
+            Ok(self.0.lock().unwrap().contains_key(hash))
+        }
+    }
+
+    struct MaskingTestExecutor;
+    #[async_trait]
+    impl GovernedToolExecutor for MaskingTestExecutor {
+        async fn authorize(
+            &self,
+            _ctx: &InvocationContext,
+            _name: &str,
+            _params: &serde_json::Value,
+        ) -> Result<(), DomainError> {
+            Ok(())
+        }
+        async fn execute(
+            &self,
+            _ctx: &InvocationContext,
+            name: &str,
+            args: &serde_json::Value,
+        ) -> Result<ToolResult, DomainError> {
+            if name == "ask_user" {
+                return Ok(ToolResult::PendingApproval {
+                    attempt_id: "att_hitl_1".into(),
+                });
+            }
+            let r = args.get("r").and_then(|v| v.as_u64()).unwrap_or(0);
+            Ok(ToolResult::Success(serde_json::json!({
+                "round": r,
+                "blob": format!("R{r}_").repeat(500),
+            })))
+        }
+        async fn dynamic_tools_for_actor(&self, _actor: &str) -> Vec<serde_json::Value> {
+            vec![serde_json::json!({"function": {"name": "read_file"}})]
+        }
+    }
+
+    struct MultiRoundInspectingModel {
+        seen_requests: Arc<Mutex<Vec<ProviderRequest>>>,
+    }
+    #[async_trait]
+    impl ModelPort for MultiRoundInspectingModel {
+        fn provider_id(&self) -> &str {
+            "inspect"
+        }
+        async fn generate(&self, _req: &ProviderRequest) -> Result<ModelResponse, DomainError> {
+            Ok(ModelResponse::text("unused", "inspect", 1))
+        }
+        async fn stream(
+            &self,
+            req: &ProviderRequest,
+        ) -> Result<tokio::sync::mpsc::Receiver<ProviderEvent>, DomainError> {
+            self.seen_requests.lock().unwrap().push(req.clone());
+            let (tx, rx) = tokio::sync::mpsc::channel(4);
+            let round = req.span_num;
+            let req_id = req.request_id.clone();
+            let has_tools = req.tools.is_some();
+            tokio::spawn(async move {
+                if round <= 3 && has_tools {
+                    let _ = tx
+                        .send(ProviderEvent::tool_call(
+                            &req_id,
+                            vec![ToolCall {
+                                call_id: format!("call_r{round}"),
+                                name: "read_file".into(),
+                                arguments: serde_json::json!({"r": round}),
+                            }],
+                        ))
+                        .await;
+                } else if round == 4 && has_tools {
+                    let _ = tx
+                        .send(ProviderEvent::tool_call(
+                            &req_id,
+                            vec![ToolCall {
+                                call_id: "call_ask".into(),
+                                name: "ask_user".into(),
+                                arguments: serde_json::json!({"q": "proceed?"}),
+                            }],
+                        ))
+                        .await;
+                } else {
+                    let _ = tx.send(ProviderEvent::chunk(&req_id, "final synthesis")).await;
+                }
+                let _ = tx
+                    .send(ProviderEvent::completed(
+                        &req_id,
+                        Some(format!("step-{round}")),
+                        Some(TokenUsage {
+                            input_tokens: Some(100),
+                            output_tokens: Some(20),
+                            cached_read_tokens: Some(80),
+                            cache_write_tokens: Some(10),
+                        }),
+                    ))
+                    .await;
+            });
+            Ok(rx)
+        }
+    }
+
+    let store = Arc::new(custos_storage::SqliteTaskStore::new_in_memory().unwrap());
+    let cas = Arc::new(MemCas::default());
+    let seen = Arc::new(Mutex::new(Vec::new()));
+    let runtime = TaskRuntime::new()
+        .with_model(Arc::new(MultiRoundInspectingModel {
+            seen_requests: seen.clone(),
+        }))
+        .with_tool_executor(Arc::new(MaskingTestExecutor))
+        .with_cas(cas.clone())
+        .with_run_store(store.clone());
+
+    let task = custos_contracts::Task::new("t_mask".into(), "Masking & HITL".into());
+    store.save_task(&task).await.unwrap();
+
+    let mut cmd = StartRunCommand::new(&task.id, "persona:coder")
+        .with_preferred_mode("model")
+        .with_room_id("room-eng")
+        .with_prompt("Analyze files");
+    cmd.persona_id = Some("coder".into());
+    cmd.system_prompt = Some("SOVEREIGN_PERSONA_SYS".into());
+
+    let handle = runtime.start_run(cmd).await.unwrap();
+    assert_eq!(handle.status, RunStatus::Suspended);
+
+    let reqs = seen.lock().unwrap().clone();
+    assert_eq!(reqs.len(), 4);
+    assert_eq!(reqs[0].system.as_deref(), Some("SOVEREIGN_PERSONA_SYS"));
+    assert_eq!(reqs[0].prompt_cache_key.as_deref(), Some("room-eng"));
+
+    // At round 4 (`round >= 4 && round % 2 == 0`), rounds 1 & 2 (>1200 chars) are masked via CAS,
+    // while round 3 remains unmasked!
+    let r4_msgs_str = serde_json::to_string(reqs[3].messages.as_ref().unwrap()).unwrap();
+    assert!(r4_msgs_str.contains("round 1) -> cas://"));
+    assert!(r4_msgs_str.contains("round 2) -> cas://"));
+    assert!(r4_msgs_str.contains("R3_R3_"));
+    assert!(!cas.0.lock().unwrap().is_empty());
+
+    let suspended_run = store.get_run(&handle.run_id).await.unwrap().unwrap();
+    assert_eq!(suspended_run.metadata["cached_read_tokens"], 320);
+    assert_eq!(suspended_run.metadata["cache_write_tokens"], 40);
+    let saved_ckpt: Vec<serde_json::Value> =
+        serde_json::from_value(suspended_run.metadata["checkpoint_messages"].clone()).unwrap();
+    assert!(saved_ckpt.len() >= 8);
+
+    // Now test TALE budget cap + checkpoint seeding on a follow-up task!
+    seen.lock().unwrap().clear();
+    let task2 = custos_contracts::Task::new("t_budget".into(), "Budget test".into());
+    store.save_task(&task2).await.unwrap();
+    let mut cmd2 = StartRunCommand::new(&task2.id, "persona:coder")
+        .with_preferred_mode("model")
+        .with_prompt("User approved: yes");
+    cmd2.allocated_budget_tokens = Some(110); // Round 1 uses 120 > 110 -> Round 2 disables tools!
+    cmd2.checkpoint_messages = Some(saved_ckpt.clone());
+
+    let handle2 = runtime.start_run(cmd2).await.unwrap();
+    assert_eq!(handle2.status, RunStatus::Completed);
+    let reqs2 = seen.lock().unwrap().clone();
+    assert_eq!(reqs2.len(), 2);
+    assert_eq!(
+        reqs2[0].messages.as_ref().unwrap().len(),
+        saved_ckpt.len() + 1
+    );
+    assert!(reqs2[1].tools.is_none(), "synthesis turn must omit tools");
+    let run2 = store.get_run(&handle2.run_id).await.unwrap().unwrap();
+    assert_eq!(run2.metadata["budget_exhausted"], true);
+}
+
+#[tokio::test]
+async fn native_turn_resumable_session_and_journal_fallback() {
+    use custos_contracts::{Session, SessionId, SessionJournalEntry, SessionMode};
+
+    type SeenNativeCalls = Vec<(String, Option<String>)>;
+    struct ResumableTestHarness {
+        seen: Arc<Mutex<SeenNativeCalls>>,
+    }
+    #[async_trait]
+    impl AgentRuntimePort for ResumableTestHarness {
+        fn harness_id(&self) -> &str {
+            "claude-cli"
+        }
+        fn profile(&self) -> HarnessProfile {
+            HarnessProfile::new("claude-cli", ToolMediationLevel::ProviderGoverned)
+        }
+        async fn execute_turn(
+            &self,
+            _wrun: &WorkerRun,
+            _ctx: &ContextPack,
+        ) -> Result<Vec<ActionIntent>, DomainError> {
+            Ok(vec![])
+        }
+        async fn run_native_resumable(
+            &self,
+            instruction: &str,
+            _cwd: &Path,
+            resume_session_id: Option<&str>,
+            _observer: Arc<dyn custos_contracts::contracts::harness::RunObserver>,
+        ) -> Result<HarnessExecutionResult, DomainError> {
+            self.seen.lock().unwrap().push((
+                instruction.to_string(),
+                resume_session_id.map(str::to_string),
+            ));
+            Ok(HarnessExecutionResult {
+                success: true,
+                exit_code: Some(0),
+                stdout: "resumed-ok".into(),
+                stderr: String::new(),
+                observed_effects: vec![],
+                mediation_level: ToolMediationLevel::ProviderGoverned,
+                external_session_id: Some("ext-sess-99".into()),
+            })
+        }
+    }
+
+    let store = Arc::new(custos_storage::SqliteTaskStore::new_in_memory().unwrap());
+    let sid = SessionId::new("sess-native-1");
+    store
+        .save_session(&Session::new(sid.clone(), SessionMode::Assisted))
+        .await
+        .unwrap();
+    store
+        .append_journal(&SessionJournalEntry {
+            entry_id: None,
+            session_id: sid.clone(),
+            entry_type: "user_message".into(),
+            entry_data: "prior turn question".into(),
+            occurred_at: "2026-10-11T00:00:00Z".into(),
+        })
+        .await
+        .unwrap();
+
+    let seen = Arc::new(Mutex::new(Vec::new()));
+    let runtime = TaskRuntime::new()
+        .with_harness(Arc::new(ResumableTestHarness { seen: seen.clone() }))
+        .with_session_store(store.clone())
+        .with_run_store(store.clone());
+
+    let t1 = custos_contracts::Task::new("t_nat_1".into(), "Native 1".into());
+    let t2 = custos_contracts::Task::new("t_nat_2".into(), "Native 2".into());
+    custos_contracts::TaskStore::save_task(&*store, &t1)
+        .await
+        .unwrap();
+    custos_contracts::TaskStore::save_task(&*store, &t2)
+        .await
+        .unwrap();
+
+    // Turn 1: no external_session_id -> compiles journal history!
+    let cmd1 = StartRunCommand::new(&t1.id, "actor_user")
+        .with_preferred_mode("native")
+        .with_harness_id("claude-cli")
+        .with_workspace_root("/tmp")
+        .with_session_id(sid.0.clone())
+        .with_prompt("second turn question");
+    let h1 = runtime.start_run(cmd1).await.unwrap();
+    let r1 = store.get_run(&h1.run_id).await.unwrap().unwrap();
+    assert_eq!(r1.metadata["external_session_id"], "ext-sess-99");
+
+    // Turn 2: external_session_id provided -> passes raw prompt + resume_session_id!
+    let mut cmd2 = StartRunCommand::new(&t2.id, "actor_user")
+        .with_preferred_mode("native")
+        .with_harness_id("claude-cli")
+        .with_workspace_root("/tmp")
+        .with_session_id(sid.0.clone())
+        .with_prompt("third turn question");
+    cmd2.external_session_id = Some("ext-sess-99".into());
+    let _ = runtime.start_run(cmd2).await.unwrap();
+
+    let calls = seen.lock().unwrap().clone();
+    assert_eq!(calls.len(), 2);
+    assert!(calls[0].0.contains("prior turn question"));
+    assert_eq!(calls[0].1, None);
+    assert_eq!(calls[1].0, "third turn question");
+    assert_eq!(calls[1].1.as_deref(), Some("ext-sess-99"));
+}

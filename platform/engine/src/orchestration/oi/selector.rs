@@ -89,8 +89,8 @@ impl Selector {
             .fold(f64::NEG_INFINITY, f64::max)
             .max(f64::EPSILON);
 
-        // Utility: U = w_q * Q - w_c * C_norm - w_t * T_norm
-        // Q reflects topology reasoning capability minus risk penalties (not inverted latency).
+        // Utility: U = w_q * Q - w_c * C_norm - w_t * T_norm + alignment_bonus
+        // Q reflects topology reasoning capability minus risk penalties, plus capability-driven topology fit.
         let score = |(c, _): &(Candidate, StrategyProposal)| -> f64 {
             let cost_norm = c.est_cost_usd_max as f64 / max_cost;
             let latency_norm = c.est_latency_ms as f64 / max_latency;
@@ -100,11 +100,16 @@ impl Selector {
                 custos_contracts::oi::ExecutionTopology::T1SingleWorker
                 | custos_contracts::oi::ExecutionTopology::NativeBaseline => 0.75,
                 custos_contracts::oi::ExecutionTopology::T2StagedPipeline => 0.88,
+                custos_contracts::oi::ExecutionTopology::T3ReadFanOut => 0.85,
+                custos_contracts::oi::ExecutionTopology::T4Worktree => 0.89,
+                custos_contracts::oi::ExecutionTopology::T5LeadWorker => 0.91,
+                custos_contracts::oi::ExecutionTopology::T6RepairLoop => 0.90,
                 custos_contracts::oi::ExecutionTopology::ParallelDag => 0.94,
                 _ => 0.82,
             };
+            let alignment = topology_alignment_bonus(c.topology, snapshot);
             let quality_proxy = (base_quality - 0.05 * c.risks.len() as f64).clamp(0.1, 1.0);
-            w.quality * quality_proxy - w.cost * cost_norm - w.latency * latency_norm
+            w.quality * quality_proxy + alignment - w.cost * cost_norm - w.latency * latency_norm
         };
 
         // Pick highest utility; on exact tie prefer lower cost
@@ -125,7 +130,7 @@ impl Selector {
                     .then(ai.cmp(bi).reverse()) // stable: prefer earlier index on full tie
             })
             .map(|(i, _)| i)
-            .unwrap(); // safe: admissible is non-empty
+            .unwrap_or(0); // admissible is guaranteed non-empty above
 
         let (best_cand, _) = admissible.remove(best_idx);
 
@@ -137,9 +142,28 @@ impl Selector {
             ));
         }
 
+        let judgment = Self::calibrate_candidate_s1(&best_cand, snapshot);
+        let mut assumptions = vec![
+            format!("s1_confidence={:.2}", judgment.confidence),
+            format!("s1_rationale={}", judgment.rationale),
+        ];
+        let mut s1_tags = Vec::new();
+        for crit in &snapshot.criteria {
+            if crit.starts_with("s1_ecosystem:") || crit.starts_with("s1_topology:") {
+                assumptions.push(crit.clone());
+                s1_tags.push(crit.clone());
+            }
+        }
+        let s1_suffix = if s1_tags.is_empty() {
+            String::new()
+        } else {
+            format!("; {}", s1_tags.join("; "))
+        };
+
         let reasoning = format!(
             "Pareto selection: U=w_q*{:.1}-w_c*{:.1}-w_t*{:.1}; \
-             chosen harness='{}' topology={:?} cost_max=${:.4} latency={}ms",
+             chosen harness='{}' topology={:?} cost_max=${:.4} latency={}ms; \
+             s1_confidence={:.2}; s1_rationale={}{}",
             w.quality,
             w.cost,
             w.latency,
@@ -147,12 +171,69 @@ impl Selector {
             best_cand.topology,
             best_cand.est_cost_usd_max,
             best_cand.est_latency_ms,
+            judgment.confidence,
+            judgment.rationale,
+            s1_suffix,
         );
 
-        Ok(
-            Self::candidate_to_proposal(&best_cand, snapshot, alternatives)
-                .with_reasoning(reasoning),
-        )
+        let mut proposal = Self::candidate_to_proposal(&best_cand, snapshot, alternatives)
+            .with_reasoning(reasoning);
+        proposal.assumptions = assumptions;
+        Ok(proposal)
+    }
+
+    /// Evaluates candidate selection confidence through `S1Judge` (`JudgmentPort` calibration).
+    pub fn calibrate_candidate_s1(
+        cand: &Candidate,
+        snapshot: &DecisionSnapshot,
+    ) -> custos_contracts::contracts::judgment::JudgmentResult {
+        let judge = crate::execution::s1::judge::S1Judge::new();
+        let status = if snapshot.uncertain_effects_count > 0 || snapshot.unknowns.len() >= 4 {
+            "uncertain"
+        } else {
+            "admissible"
+        };
+        let filtered_criteria: Vec<String> = snapshot
+            .criteria
+            .iter()
+            .filter(|c| !c.to_ascii_lowercase().starts_with("contains:"))
+            .cloned()
+            .collect();
+        let criteria = if filtered_criteria.is_empty() {
+            vec!["clean".to_string()]
+        } else {
+            filtered_criteria
+        };
+        let mut candidate_payload = serde_json::json!({
+            "harness_id": cand.harness_id,
+            "topology": format!("{:?}", cand.topology),
+            "status": status,
+            "exit_code": 0,
+            "risks": cand.risks,
+        });
+        if cand.risks.is_empty() {
+            candidate_payload["output"] = serde_json::json!(format!(
+                "est_tokens={} cost_max={:.4} latency_ms={}",
+                cand.est_tokens, cand.est_cost_usd_max, cand.est_latency_ms
+            ));
+        }
+        let req = custos_contracts::contracts::judgment::JudgmentRequest {
+            judgment_id: custos_contracts::new_id("s1j"),
+            task_id: snapshot.task_id.clone(),
+            criteria,
+            candidate: candidate_payload,
+            context: None,
+        };
+        judge.judge_sync(req).unwrap_or_else(|_| {
+            custos_contracts::contracts::judgment::JudgmentResult {
+                judgment_id: "s1j_fallback".into(),
+                passed: false,
+                score: 0.0,
+                confidence: 0.50,
+                rationale: "S1 Abstain: fallback calibration".into(),
+                violations: None,
+            }
+        })
     }
 
     fn candidate_to_proposal(
@@ -173,6 +254,81 @@ impl Selector {
             context_strategy: Some(context_strategy_for(snapshot)),
         }
     }
+}
+
+/// Computes deterministic alignment bonus when snapshot capability hints target a specific topology.
+fn topology_alignment_bonus(
+    topology: custos_contracts::oi::ExecutionTopology,
+    snap: &DecisionSnapshot,
+) -> f64 {
+    use custos_contracts::oi::ExecutionTopology;
+    let has = |needle: &str| {
+        snap.required_capabilities
+            .iter()
+            .any(|c| c.eq_ignore_ascii_case(needle))
+    };
+
+    match topology {
+        ExecutionTopology::T2StagedPipeline
+            if has("topology:t2_staged_pipeline") || has("staged_pipeline") =>
+        {
+            0.28
+        }
+        ExecutionTopology::T3ReadFanOut
+            if has("topology:t3_read_fan_out")
+                || has("topology:parallel_dag")
+                || has("parallel_read") =>
+        {
+            0.28
+        }
+        ExecutionTopology::T4Worktree
+            if has("topology:t4_worktree") || has("worktree_isolation") =>
+        {
+            0.30
+        }
+        ExecutionTopology::T5LeadWorker
+            if has("topology:t5_lead_worker") || has("lead_worker") =>
+        {
+            0.32
+        }
+        ExecutionTopology::T6RepairLoop
+            if has("topology:t6_repair_loop") || has("repair_loop") =>
+        {
+            0.29
+        }
+        ExecutionTopology::T1SingleWorker if has("topology:t1_single_worker") => 0.15,
+        _ => {
+            let s1_topo = snap
+                .criteria
+                .iter()
+                .find_map(|c| c.strip_prefix("s1_topology:"))
+                .and_then(|rest| rest.split(';').next());
+            match (topology, s1_topo) {
+                (ExecutionTopology::T4Worktree, Some("T4Worktree")) => 0.12,
+                (ExecutionTopology::T3ReadFanOut, Some("T3ReadFanout")) => 0.12,
+                (ExecutionTopology::T1SingleWorker, Some("T1SingleWorker")) => 0.05,
+                _ => 0.0,
+            }
+        }
+    }
+}
+
+/// Parses `(s1_confidence, s1_rationale)` stamped into an OI `StrategyProposal` / `ExplainReport` reasoning string.
+pub fn parse_s1_calibration(reasoning: &str) -> Option<(f64, String)> {
+    let conf_marker = "s1_confidence=";
+    let conf_start = reasoning.find(conf_marker)? + conf_marker.len();
+    let after_conf = &reasoning[conf_start..];
+    let conf_str = after_conf.split(';').next()?.trim();
+    let conf: f64 = conf_str.parse().ok()?;
+
+    let rat_marker = "s1_rationale=";
+    let rationale = if let Some(rat_idx) = after_conf.find(rat_marker) {
+        let after_rat = &after_conf[rat_idx + rat_marker.len()..];
+        after_rat.split(';').next().unwrap_or("").trim().to_string()
+    } else {
+        String::new()
+    };
+    Some((conf, rationale))
 }
 
 /// Chooses a context windowing strategy based on snapshot complexity.

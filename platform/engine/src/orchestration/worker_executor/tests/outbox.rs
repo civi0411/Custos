@@ -190,7 +190,7 @@ impl KernelPort for WorkerTestKernel {
         Ok(custos_contracts::Permit::new(
             task_id.into(),
             intent.id.clone(),
-            "sandbox".into(),
+            intent.name.clone(),
             None,
             custos_contracts::RiskClass::Low,
             60,
@@ -207,7 +207,7 @@ impl KernelPort for WorkerTestKernel {
                 .clone()
                 .unwrap_or_else(|| "task_default".into()),
             intent.id.clone(),
-            "sandbox".into(),
+            intent.name.clone(),
             None,
             custos_contracts::RiskClass::Low,
             60,

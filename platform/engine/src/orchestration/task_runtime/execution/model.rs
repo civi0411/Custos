@@ -1,7 +1,13 @@
 use super::super::*;
+use super::model_helpers::{
+    apply_block_observation_masking, build_assistant_tool_turn, execute_tool_call_batches,
+    process_executed_tool_batches, reassemble_tool_calls, resolve_or_compile_repo_map,
+    resolve_prompt_cache_key, resolve_system_prompt, seed_turn_messages, try_fast_path_turn,
+    TrackedToolObservation,
+};
 use custos_contracts::contracts::harness::RunObserver;
 use custos_contracts::inference::{ModelResponse, ProviderEventType, ProviderRequest, TokenUsage};
-use custos_contracts::{new_id, SessionId, StartRunCommand};
+use custos_contracts::{new_id, SessionId, StartRunCommand, WorkspaceKind};
 
 impl TaskRuntime {
     pub(super) async fn execute_model_turn(
@@ -12,6 +18,15 @@ impl TaskRuntime {
         requested_mode: &str,
         observer: &Arc<dyn RunObserver>,
     ) -> Result<Option<String>, DomainError> {
+        if let Some(raw_prompt) = cmd.prompt.as_deref() {
+            if let Some(response) = try_fast_path_turn(cmd, raw_prompt, run, observer) {
+                if let Some(ref store) = self.run_store {
+                    store.save_run(run).await?;
+                    store.save_worker_run(wrun).await?;
+                }
+                return Ok(Some(response));
+            }
+        }
         let mut turn_output: Option<String> = None;
         if let Some(ref model) = self.model {
             let mut launch = custos_contracts::LaunchAttempt::new(&wrun.id, requested_mode)?;
@@ -47,9 +62,9 @@ impl TaskRuntime {
                 if cmd.persona_id.is_none() {
                     let journal = session_store.get_journal(&session_id).await?;
                     let compiled =
-                        crate::context::compile_session_history(&journal, &prompt_text, 12_000);
+                        crate::context::compile_session_history(&journal, &prompt_text, 48_000);
                     run.metadata["session_context"] = serde_json::json!({
-                        "compiler_version": "journal-recent-v1",
+                        "compiler_version": "journal-recent-v2",
                         "session_id": session_id.0,
                         "included_entry_ids": compiled.included_entry_ids,
                         "omitted_entry_ids": compiled.omitted_entry_ids,
@@ -60,8 +75,7 @@ impl TaskRuntime {
                 }
             }
 
-            // Inject recalled personal vault memory into non-persona model turns
-            // (persona runs already inject scoped memory via PersonaContextAssembler).
+            // Inject recalled personal vault memory AFTER stable session history so prefix KV caches stay warm.
             if cmd.persona_id.is_none() {
                 if let Some(ref memory) = self.memory {
                     let query = custos_contracts::context::memory::RecallQuery {
@@ -81,9 +95,8 @@ impl TaskRuntime {
                                 .map(|f| format!("- {}", f.content))
                                 .collect();
                             prompt_text = format!(
-                                "[Personal Memory Context]\n{}\n\n{}",
-                                mem_lines.join("\n"),
-                                prompt_text
+                                "{prompt_text}\n\n[Personal Memory Context]\n{}",
+                                mem_lines.join("\n")
                             );
                         }
                     }
@@ -95,6 +108,60 @@ impl TaskRuntime {
                 None => Vec::new(),
             };
 
+            // Resolve active workspace path & git branch for cache-friendly system instructions.
+            let mut resolved_ws_path = cmd.workspace_root.clone();
+            let mut resolved_branch: Option<String> = None;
+            let mut resolved_ws: Option<custos_contracts::ExecutionWorkspace> = None;
+            if let (Some(ws_id_str), Some(ref ws_coord)) =
+                (cmd.workspace_id.as_deref(), &self.workspace_coordinator)
+            {
+                if let Ok(Some(ws)) = ws_coord
+                    .get_workspace(&custos_contracts::WorkspaceId::new(ws_id_str))
+                    .await
+                {
+                    resolved_ws_path = Some(ws.path.clone());
+                    resolved_branch = match &ws.kind {
+                        WorkspaceKind::Git { branch, .. } => Some(branch.clone()),
+                        _ => ws.lineage.target_branch.clone(),
+                    };
+                    if !ws.is_archived() {
+                        resolved_ws = Some(ws);
+                    }
+                }
+            }
+            let mut system_prompt = resolve_system_prompt(
+                cmd,
+                resolved_ws_path.as_deref(),
+                resolved_branch.as_deref(),
+                !available_tools.is_empty(),
+            );
+            if let (Some(ref files_port), Some(ref ws)) = (&self.files_port, &resolved_ws) {
+                if let Some(repo_map) = resolve_or_compile_repo_map(
+                    files_port.as_ref(),
+                    &self.repo_map_cache,
+                    ws,
+                    resolved_branch.as_deref(),
+                    &raw_user_prompt,
+                )
+                .await
+                {
+                    system_prompt = Some(match system_prompt {
+                        Some(mut base) => {
+                            base.push_str("\n\n");
+                            base.push_str(&repo_map);
+                            base
+                        }
+                        None => repo_map,
+                    });
+                }
+            }
+            let prompt_cache_key = resolve_prompt_cache_key(cmd);
+            let mut turn_messages =
+                seed_turn_messages(cmd.checkpoint_messages.as_ref(), &prompt_text);
+            let mut tracked_observations: Vec<TrackedToolObservation> = Vec::new();
+            let allocated_budget = cmd.allocated_budget_tokens.filter(|b| *b > 0);
+            let mut budget_exhausted = false;
+
             let mut content = String::new();
             let mut usage = TokenUsage::default();
             let mut actual_model = target_model.to_string();
@@ -102,8 +169,20 @@ impl TaskRuntime {
             let mut recorded_activities: Vec<serde_json::Value> = Vec::new();
             let mut launched_once = false;
 
-            const MAX_TOOL_ROUNDS: u32 = 6;
+            const MAX_TOOL_ROUNDS: u32 = 8;
             for round in 1..=MAX_TOOL_ROUNDS {
+                if observer.is_cancelled() {
+                    return Err(DomainError::Validation("Run cancelled".into()));
+                }
+                apply_block_observation_masking(
+                    round,
+                    &mut tracked_observations,
+                    &mut turn_messages,
+                    &mut prompt_text,
+                    self.cas.as_ref(),
+                )
+                .await;
+
                 let mut req = ProviderRequest::new(
                     new_id("req"),
                     &cmd.task_id,
@@ -111,6 +190,9 @@ impl TaskRuntime {
                     prompt_text.clone(),
                     target_model,
                 );
+                req.system = system_prompt.clone();
+                req.prompt_cache_key = prompt_cache_key.clone();
+                req.messages = Some(turn_messages.clone());
                 req.reasoning_effort = run
                     .metadata
                     .get("reasoning_effort")
@@ -121,7 +203,7 @@ impl TaskRuntime {
                     .get("provider_account_id")
                     .and_then(|v| v.as_str())
                     .map(str::to_string);
-                if !available_tools.is_empty() {
+                if !available_tools.is_empty() && !budget_exhausted {
                     req.tools = Some(available_tools.clone());
                 }
 
@@ -177,12 +259,6 @@ impl TaskRuntime {
                             observer.emit("status", serde_json::json!({"status":"tool-running"}));
                             if let Some(ref calls) = event.tool_calls {
                                 round_tool_calls.extend(calls.clone());
-                                let call_payload = serde_json::json!({"calls": calls});
-                                observer.emit("tool_input", call_payload.clone());
-                                recorded_activities.push(serde_json::json!({
-                                    "kind": "tool_input",
-                                    "payload": call_payload,
-                                }));
                             }
                         }
                         ProviderEventType::ToolOutput => {
@@ -231,16 +307,28 @@ impl TaskRuntime {
                     }
                     if let Some(measured) = event.usage {
                         if let Some(inp) = measured.input_tokens {
-                            usage.input_tokens = Some(usage.input_tokens.unwrap_or(0).saturating_add(inp));
+                            usage.input_tokens =
+                                Some(usage.input_tokens.unwrap_or(0).saturating_add(inp));
                         }
                         if let Some(outp) = measured.output_tokens {
-                            usage.output_tokens = Some(usage.output_tokens.unwrap_or(0).saturating_add(outp));
+                            usage.output_tokens =
+                                Some(usage.output_tokens.unwrap_or(0).saturating_add(outp));
+                        }
+                        if let Some(cr) = measured.cached_read_tokens {
+                            usage.cached_read_tokens =
+                                Some(usage.cached_read_tokens.unwrap_or(0).saturating_add(cr));
+                        }
+                        if let Some(cw) = measured.cache_write_tokens {
+                            usage.cache_write_tokens =
+                                Some(usage.cache_write_tokens.unwrap_or(0).saturating_add(cw));
                         }
                         observer.emit(
                             "usage",
                             serde_json::json!({
                                 "input_tokens": usage.input_tokens,
                                 "output_tokens": usage.output_tokens,
+                                "cached_read_tokens": usage.cached_read_tokens,
+                                "cache_write_tokens": usage.cache_write_tokens,
                                 "total_tokens": usage.input_tokens.zip(usage.output_tokens).map(|(a, b)| a.saturating_add(b)),
                             }),
                         );
@@ -253,6 +341,21 @@ impl TaskRuntime {
                     return Err(DomainError::Validation(
                         "Provider stream ended without completion".into(),
                     ));
+                }
+
+                let cumulative_tokens = usage
+                    .input_tokens
+                    .unwrap_or(0)
+                    .saturating_add(usage.output_tokens.unwrap_or(0))
+                    .max(tokens_used.unwrap_or(0)) as u64;
+                if budget_exhausted {
+                    break;
+                }
+                if let Some(budget) = allocated_budget {
+                    if cumulative_tokens > budget {
+                        budget_exhausted = true;
+                        run.metadata["budget_exhausted"] = serde_json::json!(true);
+                    }
                 }
 
                 // Execute returned tool calls through GovernedToolExecutor and feed results back to model.
@@ -269,126 +372,71 @@ impl TaskRuntime {
                     actor: cmd.actor.clone(),
                     scope: cmd.session_id.clone(),
                 };
-                // Reassemble streamed partial_json chunks (OpenAI/Claude/Codex SSE) into complete ToolCalls.
                 let assembled_calls = reassemble_tool_calls(round_tool_calls);
-                let mut tool_feedback = Vec::new();
-                let mut awaiting_approval = false;
-
-                for call in assembled_calls {
-                    let started_ms = chrono::Utc::now().timestamp_millis();
-                    let exec_res = executor.execute(&inv_ctx, &call.name, &call.arguments).await;
-                    let ended_ms = chrono::Utc::now().timestamp_millis();
-                    let (status, out_val) = match exec_res {
-                        Ok(crate::execution::runtime_port::ToolResult::Success(val)) => {
-                            if call.name == "run_verifier" {
-                                if !run.metadata.is_object() {
-                                    run.metadata = serde_json::json!({});
-                                }
-                                if let Some(obj) = run.metadata.as_object_mut() {
-                                    let arr = obj
-                                        .entry("proof_receipts")
-                                        .or_insert_with(|| serde_json::json!([]));
-                                    if let Some(list) = arr.as_array_mut() {
-                                        list.push(val.clone());
-                                    }
-                                }
-                            }
-                            (custos_contracts::supervision::StepSpanStatus::Success, val)
-                        }
-                        Ok(crate::execution::runtime_port::ToolResult::PendingApproval { attempt_id }) => {
-                            awaiting_approval = true;
-                            run.metadata["pending_approval_attempt_id"] = serde_json::json!(attempt_id);
-                            run.metadata["pending_approval_reason"] =
-                                serde_json::json!(format!("Tool '{}' requires approval", call.name));
-                            if run.status == RunStatus::Active {
-                                let _ = run.transition(RunStatus::Suspended);
-                                let _ = wrun.transition(RunStatus::Suspended);
-                            }
-                            observer.emit(
-                                "approval_request",
-                                serde_json::json!({
-                                    "approval_id": attempt_id,
-                                    "action": call.name,
-                                    "title": format!("Approve tool '{}'", call.name),
-                                    "description": "High-risk action queued in Outbox for your review.",
-                                    "input": call.arguments,
-                                }),
-                            );
-                            (
-                                custos_contracts::supervision::StepSpanStatus::Success,
-                                serde_json::json!({ "status": "pending_approval", "attempt_id": attempt_id }),
-                            )
-                        }
-                        Ok(crate::execution::runtime_port::ToolResult::Error(err)) => (
-                            custos_contracts::supervision::StepSpanStatus::Error,
-                            serde_json::json!({ "error": err }),
-                        ),
-                        Err(err) => (
-                            custos_contracts::supervision::StepSpanStatus::Error,
-                            serde_json::json!({ "error": err.to_string() }),
-                        ),
-                    };
-
-                    self.supervision.record_span(custos_contracts::supervision::RunStepSpan {
-                        id: new_id("step"),
-                        run_id: run.id.clone(),
-                        worker_run_id: Some(wrun.id.clone()),
-                        parent_id: None,
-                        kind: custos_contracts::supervision::StepSpanKind::Tool,
-                        name: call.name.clone(),
-                        status,
-                        started_at_ms: started_ms,
-                        ended_at_ms: Some(ended_ms),
-                        duration_ms: Some(ended_ms.saturating_sub(started_ms)),
-                        metadata: serde_json::json!({ "call_id": call.call_id, "arguments": call.arguments }),
-                    });
-
-                    if let Some(surface) = crate::orchestration::surface_projector::SurfaceProjector::project(
-                        &call.name,
-                        &call.arguments,
-                        &out_val,
-                        cmd.workspace_id.as_deref(),
-                    ) {
-                        if let Ok(surface_val) = serde_json::to_value(&surface) {
-                            observer.emit("ui_surface", surface_val.clone());
-                            recorded_activities.push(serde_json::json!({
-                                "kind": "ui_surface",
-                                "payload": surface_val,
-                            }));
-                        }
-                    }
-
-                    let out_str = out_val.to_string();
-                    const MAX_TOOL_FEEDBACK_BYTES: usize = 32 * 1024;
-                    let bounded_out = if out_str.len() > MAX_TOOL_FEEDBACK_BYTES {
-                        let mut end = MAX_TOOL_FEEDBACK_BYTES;
-                        while end > 0 && !out_str.is_char_boundary(end) {
-                            end -= 1;
-                        }
-                        format!("{}...[truncated {} bytes]", &out_str[..end], out_str.len() - end)
-                    } else {
-                        out_str
-                    };
-                    let out_payload = serde_json::json!({
-                        "name": call.name,
-                        "call_id": call.call_id,
-                        "output": if bounded_out.len() < 4096 { out_val } else { serde_json::json!({ "summary": bounded_out.chars().take(2048).collect::<String>() }) },
-                    });
-                    observer.emit("tool_output", out_payload.clone());
+                if !assembled_calls.is_empty() {
+                    let call_payload = serde_json::json!({ "calls": &assembled_calls });
+                    observer.emit("tool_input", call_payload.clone());
                     recorded_activities.push(serde_json::json!({
-                        "kind": "tool_output",
-                        "payload": out_payload,
+                        "kind": "tool_input",
+                        "payload": call_payload,
                     }));
-                    tool_feedback.push(format!("[Tool Result: {}]\n{}", call.name, bounded_out));
                 }
+
+                let executed_batches =
+                    execute_tool_call_batches(executor, &inv_ctx, &assembled_calls).await;
+                let processed = process_executed_tool_batches(
+                    cmd,
+                    run,
+                    wrun,
+                    observer,
+                    &self.supervision,
+                    &mut recorded_activities,
+                    executed_batches,
+                );
+                let tool_feedback = processed.tool_feedback;
+                let round_raw_observations = processed.raw_observations;
+                let awaiting_approval = processed.awaiting_approval;
+
+                turn_messages.push(build_assistant_tool_turn(&round_content, &assembled_calls));
 
                 if awaiting_approval {
+                    run.metadata["checkpoint_messages"] = serde_json::json!(turn_messages);
                     break;
                 }
+
+                let continuation_instruction = if budget_exhausted {
+                    "Token budget reached. Provide your final synthesis summary directly without further tool calls."
+                } else {
+                    "Continue based on the tool results above."
+                };
+                let user_msg_idx = turn_messages.len();
+                let feedback_joined = tool_feedback.join("\n\n");
+                turn_messages.push(serde_json::json!({
+                    "role": "user",
+                    "content": format!("{feedback_joined}\n\n{continuation_instruction}"),
+                }));
+                for (call_header, raw_output, current_segment, raw_char_len) in
+                    round_raw_observations
+                {
+                    tracked_observations.push(TrackedToolObservation {
+                        round,
+                        message_index: user_msg_idx,
+                        call_header,
+                        raw_output,
+                        current_segment,
+                        raw_char_len,
+                        masked: false,
+                    });
+                }
+
+                let assistant_step = if round_content.trim().is_empty() {
+                    String::new()
+                } else {
+                    format!("\n\nAssistant: {}", round_content.trim())
+                };
                 prompt_text = format!(
-                    "{}\n\n{}\n\nContinue answering the user based on the tool results above.",
-                    prompt_text,
-                    tool_feedback.join("\n\n")
+                    "{}{}\n\n{}\n\n{}",
+                    prompt_text, assistant_step, feedback_joined, continuation_instruction
                 );
             }
             if !recorded_activities.is_empty() {
@@ -413,14 +461,22 @@ impl TaskRuntime {
                 serde_json::json!({
                     "input_tokens": resp.input_tokens,
                     "output_tokens": resp.output_tokens,
+                    "cached_read_tokens": usage.cached_read_tokens,
+                    "cache_write_tokens": usage.cache_write_tokens,
                     "total_tokens": resp.total_tokens,
                 }),
             );
             run.metadata["usage"] = serde_json::json!({
                 "input_tokens": resp.input_tokens,
                 "output_tokens": resp.output_tokens,
+                "cached_read_tokens": usage.cached_read_tokens,
+                "cache_write_tokens": usage.cache_write_tokens,
                 "total_tokens": resp.total_tokens,
             });
+            run.metadata["cached_read_tokens"] =
+                serde_json::json!(usage.cached_read_tokens.unwrap_or(0));
+            run.metadata["cache_write_tokens"] =
+                serde_json::json!(usage.cache_write_tokens.unwrap_or(0));
             run.metadata["output"] = serde_json::json!(resp.content);
             run.metadata["tokens_used"] = serde_json::json!(resp.tokens_used);
             run.metadata["model_id"] = serde_json::json!(resp.model_id);
@@ -432,49 +488,4 @@ impl TaskRuntime {
         }
         Ok(turn_output)
     }
-}
-
-/// Reassembles streamed `ToolCall` deltas (`{"partial_json": ...}`) into complete tool calls.
-fn reassemble_tool_calls(
-    raw: Vec<custos_contracts::inference::ToolCall>,
-) -> Vec<custos_contracts::inference::ToolCall> {
-    let mut assembled: Vec<(custos_contracts::inference::ToolCall, String)> = Vec::new();
-    for call in raw {
-        let partial = call
-            .arguments
-            .get("partial_json")
-            .and_then(|v| v.as_str())
-            .map(str::to_string);
-        if let Some(chunk) = partial {
-            if let Some(last) = assembled.last_mut().filter(|(c, _)| {
-                c.call_id == call.call_id || call.call_id == "pending" || call.name == "tool"
-            }) {
-                if last.0.name == "tool" && call.name != "tool" {
-                    last.0.name = call.name;
-                }
-                last.1.push_str(&chunk);
-            } else {
-                assembled.push((call, chunk));
-            }
-        } else if let Some(existing) = assembled
-            .iter_mut()
-            .find(|(c, _)| c.call_id == call.call_id && !call.call_id.is_empty())
-        {
-            existing.0.name = call.name;
-            existing.0.arguments = call.arguments;
-            existing.1.clear();
-        } else {
-            assembled.push((call, String::new()));
-        }
-    }
-    assembled
-        .into_iter()
-        .map(|(mut call, buf)| {
-            if !buf.is_empty() {
-                call.arguments = serde_json::from_str(&buf)
-                    .unwrap_or_else(|_| serde_json::json!({ "raw": buf }));
-            }
-            call
-        })
-        .collect()
 }
