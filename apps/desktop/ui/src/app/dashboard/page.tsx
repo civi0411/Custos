@@ -108,7 +108,7 @@ export const DashboardPage: React.FC = () => {
         read('Tasks', daemonClient.listTasks()),
       ]);
 
-      const work = sessions ? await loadSupervisionRuns(sessions.map(session => session.id), id => daemonClient.listSessionRuns(id)) : null;
+      const work = sessions ? await loadSupervisionRuns(sessions.slice(0, 20).map(session => session.id), id => daemonClient.listSessionRuns(id)) : null;
       if (!mounted.current) return;
       if (sessions) setRemoteSessions(sessions);
       if (overviewData) setOverview(overviewData);
@@ -135,7 +135,7 @@ export const DashboardPage: React.FC = () => {
     void refresh();
     const timer = window.setInterval(() => {
       if (!document.hidden) void refresh();
-    }, 10000);
+    }, 30000);
     return () => {
       mounted.current = false;
       window.clearInterval(timer);
@@ -184,10 +184,11 @@ export const DashboardPage: React.FC = () => {
           ? remote.status.promoted.task_id
           : undefined);
 
+      const parentTaskTitle = taskId ? tasks.find((t) => t.id === taskId)?.title : undefined;
       map.set(run.run_id, {
         ...run,
         taskId,
-        title: local?.session.title || remote?.title || run.sessionId,
+        title: (run as any).task_title || local?.session.title || remote?.title || parentTaskTitle || 'Conversation run',
         project: local?.project || app.currentProject,
         lens: local?.session.pack,
         workspaceId: local?.session.workspaceId,
@@ -214,7 +215,8 @@ export const DashboardPage: React.FC = () => {
           tokens: tr.tokens,
           cost_usd: tr.cost_usd,
           workbench_id: tr.workbench_id,
-          title: `Run ${tr.run_id.slice(0, 8)}`,
+          journal_occurred_at: tr.started_at_ms ? new Date(tr.started_at_ms).toISOString() : undefined,
+          title: tr.agent ? `${tr.agent} run` : (tr.workbench_id ? `${tr.workbench_id} run` : 'Background run'),
           findings: findingsByRun.get(tr.run_id) ?? [],
         });
       }
@@ -223,16 +225,7 @@ export const DashboardPage: React.FC = () => {
     return Array.from(map.values()).sort((a, b) =>
       (b.journal_occurred_at || '').localeCompare(a.journal_occurred_at || '')
     );
-  }, [
-    sessionRuns,
-    telemetryRuns,
-    findingsByRun,
-    scope,
-    visibleSessionIds,
-    indexed,
-    remoteSessions,
-    app.currentProject,
-  ]);
+  }, [sessionRuns, telemetryRuns, findingsByRun, scope, visibleSessionIds, indexed, remoteSessions, tasks, app.currentProject]);
 
   const taskIds = useMemo(() => new Set(items.map((i) => i.taskId).filter(Boolean)), [items]);
   const blockedTasks = useMemo(() => {
@@ -247,7 +240,10 @@ export const DashboardPage: React.FC = () => {
   const counts = useMemo(
     () => ({
       attention:
-        items.filter((item) => supervisionBucket(item.status) === 'attention' || (item.findings && item.findings.length > 0)).length +
+        items.filter((item) => {
+          const b = supervisionBucket(item.status);
+          return b === 'attention' || (b === 'running' && item.findings && item.findings.length > 0);
+        }).length +
         blockedTasks.length,
       running: items.filter((item) => supervisionBucket(item.status) === 'running').length,
       review: items.filter((item) => supervisionBucket(item.status) === 'review').length,
@@ -264,10 +260,11 @@ export const DashboardPage: React.FC = () => {
         const matches = target === 'coding' ? (wb.includes('coding') || wb.includes('engineering')) : wb.includes(target);
         if (!matches) return false;
       }
+      const itemBucket = supervisionBucket(item.status);
       const inBucket =
         bucket === 'attention'
-          ? supervisionBucket(item.status) === 'attention' || (item.findings && item.findings.length > 0)
-          : supervisionBucket(item.status) === bucket;
+          ? itemBucket === 'attention' || (itemBucket === 'running' && item.findings && item.findings.length > 0)
+          : itemBucket === bucket;
       if (!inBucket) return false;
       if (!search.trim()) return true;
       const q = search.toLowerCase();
@@ -332,8 +329,9 @@ export const DashboardPage: React.FC = () => {
 
   const totalRuns = items.length;
   const successRate = recordedSuccessRate(items);
-  const openFindingsCount = overview?.open_findings ?? allFindings.length;
-  const criticalFindingsCount = overview?.critical_findings ?? allFindings.filter((f) => f.severity === 'critical').length;
+  const liveFindings = items.filter((i) => supervisionBucket(i.status) === 'running' || supervisionBucket(i.status) === 'attention').flatMap((i) => i.findings || []);
+  const openFindingsCount = liveFindings.length;
+  const criticalFindingsCount = liveFindings.filter((f) => f.severity === 'critical').length;
   const currentWorkspace = app.workspaces.find((w) => w.id === selectedRun?.workspaceId);
 
   return (
@@ -351,12 +349,7 @@ export const DashboardPage: React.FC = () => {
           </button>
           <div className="flex items-center gap-2">
             <Activity size={18} className="text-task-done" />
-            <div>
-              <h1 className="text-xs font-semibold tracking-wide text-fg-editor">Supervision Console</h1>
-              <p className="text-[10px] text-fg-muted">
-                Hierarchical waterfalls, anomaly watchdogs & multi-workbench governance
-              </p>
-            </div>
+            <h1 className="text-xs font-semibold tracking-wide text-fg-editor">Activity</h1>
           </div>
         </div>
 
@@ -383,7 +376,7 @@ export const DashboardPage: React.FC = () => {
             className="rounded-lg border border-border-subtle bg-surface-0 px-2.5 py-1 text-xs text-fg-editor focus:border-task-done focus:outline-hidden"
           >
             <option value="project">Project: {app.currentProject}</option>
-            <option value="all">All Projects & Fleet</option>
+            <option value="all">All Projects</option>
           </select>
 
           <select
@@ -452,9 +445,11 @@ export const DashboardPage: React.FC = () => {
               }`}
             >
               <span>{label}</span>
-              <span className="ml-1.5 rounded-full bg-surface-2 px-1.5 py-0.5 font-mono text-[10px] text-fg-editor">
-                {count}
-              </span>
+              {count > 0 && (
+                <span className="ml-1.5 rounded-full bg-surface-2 px-1.5 py-0.5 font-mono text-[10px] text-fg-editor">
+                  {count}
+                </span>
+              )}
             </button>
           ))}
         </div>
@@ -474,7 +469,7 @@ export const DashboardPage: React.FC = () => {
       {/* 4. Notification Alerts */}
       {error && (
         <div role="alert" className="border-b border-task-failed/30 bg-task-failed/10 px-4 py-1.5 text-xs text-task-failed">
-          {error} · telemetry may be degraded.
+          {error}
         </div>
       )}
       {failures.length > 0 && (
@@ -514,7 +509,7 @@ export const DashboardPage: React.FC = () => {
                     </span>
                   </div>
                   <span className="mt-1 block text-[11px] text-fg-muted">
-                    Task {t.id.slice(0, 8)} · needs inspection
+                    Needs review before continuing
                   </span>
                 </button>
               ))}
@@ -587,7 +582,7 @@ export const DashboardPage: React.FC = () => {
               <Activity className="mx-auto mb-3 h-8 w-8 text-fg-subtle" />
               <h2 className="text-sm font-semibold text-fg-editor">Select Work to Inspect</h2>
               <p className="mt-2 leading-relaxed">
-                Choose a run or task from the queue to inspect its execution waterfall and correlated logs.
+                Choose a run or task from the list to inspect its step-by-step timeline and logs.
               </p>
             </div>
           )}

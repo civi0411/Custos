@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
-import { Activity, ArrowLeft, FolderGit2, ShieldCheck, X } from 'lucide-react';
+import { Activity, ShieldCheck } from 'lucide-react';
 import { daemonClient } from '@/api/daemon_client';
 import {
   buildBossRoomRoute,
@@ -14,7 +14,7 @@ import { BotCompanionPanel } from '@/components/shell/right-sidebar/BotCompanion
 import { BotScopeMemoryPanel } from '@/components/shell/right-sidebar/BotScopeMemoryPanel';
 import { useAppContext } from '@/context/AppContext';
 import { useGovernance } from '@/context/GovernanceContext';
-import { useResizableWidth } from '@/hooks/useSpatialLayout';
+import { useResizableWidth, useSpatialLayout } from '@/hooks/useSpatialLayout';
 
 type CompanionTab = 'command' | 'scope';
 
@@ -25,8 +25,21 @@ type CompanionTab = 'command' | 'scope';
 export const BotsRoomPage: React.FC = () => {
   const location = useLocation();
   const navigate = useNavigate();
-  const { workspaces, setActiveWorkspaceId, isSidebarCollapsed, isInspectorOpen, showToast } = useAppContext();
-  const { personas, rooms, refresh: refreshGov } = useGovernance();
+  const {
+    setActiveWorkspaceId,
+    isSidebarCollapsed,
+    setIsSidebarCollapsed,
+    isInspectorOpen,
+    setIsInspectorOpen,
+    showToast,
+  } = useAppContext();
+  useSpatialLayout({
+    isSidebarCollapsed,
+    setIsSidebarCollapsed,
+    isInspectorOpen,
+    setIsInspectorOpen,
+  });
+  const { personas, refresh: refreshGov } = useGovernance();
   const companionAsideRef = useRef<HTMLElement>(null);
   const companionSeqRef = useRef(0);
   const { width: companionWidth, startResize: startCompanionResize, resetWidth: resetCompanionWidth } = useResizableWidth(
@@ -51,21 +64,11 @@ export const BotsRoomPage: React.FC = () => {
   const [botItems, setBotItems] = useState<any[]>([]);
   const [loadingItems, setLoadingItems] = useState(false);
 
-  const boundWorkspace = useMemo(
-    () => (activeTarget.workspaceId ? workspaces.find((w) => w.id === activeTarget.workspaceId) ?? null : null),
-    [activeTarget.workspaceId, workspaces],
-  );
-
   const isBossSelected = useMemo(() => {
     if (!activeTarget.personaId) return false;
     const p = personas.find((item) => item.id === activeTarget.personaId);
     return activeTarget.personaId === 'boss' || p?.role_tier === 'boss';
   }, [activeTarget.personaId, personas]);
-
-  const activeRoom = useMemo(
-    () => (activeTarget.roomId ? rooms.find((r) => r.id === activeTarget.roomId) ?? null : null),
-    [activeTarget.roomId, rooms],
-  );
 
   const loadCompanionItems = useCallback(async () => {
     const seq = ++companionSeqRef.current;
@@ -76,24 +79,27 @@ export const BotsRoomPage: React.FC = () => {
     }
     setLoadingItems(true);
     try {
-      const personaFilter =
-        activeTarget.roomId || isBossSelected ? undefined : activeTarget.personaId;
-      const res = await daemonClient.personas.listPersonaItems(personaFilter, undefined, 50);
+      const personaFilter = isBossSelected ? undefined : activeTarget.personaId;
+      const [needsRes, workingRes, upNextRes, handledRes] = await Promise.all([
+        daemonClient.personas.listPersonaItems(personaFilter, 'needs_you', 30).catch(() => ({ items: [] })),
+        daemonClient.personas.listPersonaItems(personaFilter, 'working', 20).catch(() => ({ items: [] })),
+        daemonClient.personas.listPersonaItems(personaFilter, 'up_next', 20).catch(() => ({ items: [] })),
+        daemonClient.personas.listPersonaItems(personaFilter, 'handled', 20).catch(() => ({ items: [] })),
+      ]);
       if (seq !== companionSeqRef.current) return;
-      const rawItems = res?.items ?? [];
-      if (activeTarget.roomId) {
-        const members = new Set<string>(activeRoom?.member_persona_ids ?? []);
-        setBotItems(rawItems.filter((i: any) => i.persona_id && members.has(i.persona_id)));
-      } else {
-        setBotItems(rawItems);
-      }
+      setBotItems([
+        ...(needsRes?.items ?? []).filter((i: any) => !i.resolved_at),
+        ...(workingRes?.items ?? []).filter((i: any) => !i.resolved_at),
+        ...(upNextRes?.items ?? []).filter((i: any) => !i.resolved_at),
+        ...(handledRes?.items ?? []),
+      ]);
     } catch {
       if (seq !== companionSeqRef.current) return;
       setBotItems([]);
     } finally {
       if (seq === companionSeqRef.current) setLoadingItems(false);
     }
-  }, [activeTarget.createNew, activeTarget.roomId, activeTarget.personaId, isBossSelected, activeRoom]);
+  }, [activeTarget.createNew, activeTarget.personaId, isBossSelected]);
 
   useEffect(() => {
     void loadCompanionItems();
@@ -140,68 +146,55 @@ export const BotsRoomPage: React.FC = () => {
     [loadCompanionItems, refreshGov, showToast],
   );
 
-  const handleReturnToWorkspace = () => {
-    if (boundWorkspace) setActiveWorkspaceId(boundWorkspace.id);
-    navigate('/studio');
-  };
+  const handleOpenWorkspaceInStudio = useCallback(
+    (wsId?: string) => {
+      if (wsId) setActiveWorkspaceId(wsId);
+      navigate('/studio');
+    },
+    [setActiveWorkspaceId, navigate],
+  );
 
   return (
     <div className="flex h-full w-full min-h-0 overflow-hidden bg-canvas">
       {/* Column 1: Dedicated Boss & Bots Roster (toggled via PanelLeft / Cmd+B) */}
       {!isSidebarCollapsed && (
-        <BotsRoomSidebar activeTarget={activeTarget} onSelectTarget={handleSelectTarget} />
+        <BotsRoomSidebar
+          activeTarget={activeTarget}
+          onSelectTarget={handleSelectTarget}
+          onOpenWorkspaceInStudio={handleOpenWorkspaceInStudio}
+        />
       )}
 
-      {/* Column 2: Clean Boss / Bot / Room Chat Canvas */}
+      {/* Column 2: Clean Boss / Specialist Bot Chat Canvas (Zero repo picker) */}
       <div className="flex flex-1 min-w-0 min-h-0 flex-col">
-        {boundWorkspace && (
-          <div className="flex items-center justify-between gap-2 border-b border-border-subtle bg-surface-1/80 px-3 py-1.5 text-[11px]">
-            <div className="flex items-center gap-1.5 min-w-0 text-fg-editor">
-              <FolderGit2 className="size-3.5 shrink-0 text-emerald-500 dark:text-amber-400" />
-              <span className="text-fg-muted">Scoped workspace:</span>
-              <span className="truncate font-mono font-medium">{boundWorkspace.name}</span>
-              {boundWorkspace.active_branch && (
-                <span className="shrink-0 rounded bg-surface-2 px-1.5 py-0.5 font-mono text-[9.5px] text-fg-muted">
-                  {boundWorkspace.active_branch}
-                </span>
-              )}
-            </div>
-            <div className="flex items-center gap-1.5 shrink-0">
-              <button
-                type="button"
-                onClick={handleReturnToWorkspace}
-                className="inline-flex items-center gap-1 rounded-md border border-border-subtle bg-surface-2 px-2 py-0.5 text-[10.5px] text-fg-editor hover:bg-surface-3 cursor-pointer"
-              >
-                <ArrowLeft className="size-3" />
-                <span>Open in Workspaces</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => handleSelectTarget({ ...activeTarget, workspaceId: undefined })}
-                title="Clear workspace scope"
-                aria-label="Clear workspace scope"
-                className="rounded p-0.5 text-fg-muted hover:bg-surface-2 hover:text-fg-editor cursor-pointer"
-              >
-                <X className="size-3" />
-              </button>
-            </div>
-          </div>
-        )}
         <div className="flex-1 min-h-0">
           <BotsWorkbenchPane
             targetUrl={paneUrl}
             onShowToast={showToast}
-            onSelectTarget={(type, id) =>
+            onSelectTarget={(type, id, threadId) =>
               handleSelectTarget({
                 ...activeTarget,
                 personaId: type === 'persona' ? id : undefined,
                 roomId: type === 'room' ? id : undefined,
+                threadId: type === 'persona' ? threadId : undefined,
+                workspaceId: undefined,
+                prompt: undefined,
                 createNew: false,
               })
             }
-            onOpenWorkspaceInStudio={(wsId) => {
-              if (wsId) setActiveWorkspaceId(wsId);
-              navigate('/studio');
+            onConsumeUrlPrompt={() => {
+              if (activeTarget.prompt) {
+                navigate(buildBossRoomRoute({ ...activeTarget, prompt: undefined }), { replace: true });
+              }
+            }}
+            onOpenWorkspaceInStudio={handleOpenWorkspaceInStudio}
+            onOpenTab={(tabType, url, title) => {
+              handleOpenWorkspaceInStudio(activeTarget.workspaceId);
+              if (tabType && url) {
+                window.setTimeout(() => {
+                  window.dispatchEvent(new CustomEvent('custos:open-resource-tab', { detail: { id: tabType, title: title || tabType, url } }));
+                }, 60);
+              }
             }}
           />
         </div>
@@ -258,11 +251,12 @@ export const BotsRoomPage: React.FC = () => {
             {companionTab === 'command' ? (
               <BotCompanionPanel
                 inspectedTabUrl={paneUrl}
-                botItems={botItems.filter((i) => i.bucket === 'needs_you' || i.bucket === 'up_next')}
+                botItems={botItems}
                 isWaitingForScope={false}
                 loading={loadingItems}
                 onRefresh={() => { void loadCompanionItems(); }}
                 onResolveBotItem={(id, decision, opts) => { void handleResolveBotItem(id, decision, opts); }}
+                onOpenWorkspaceInStudio={handleOpenWorkspaceInStudio}
               />
             ) : (
               <BotScopeMemoryPanel

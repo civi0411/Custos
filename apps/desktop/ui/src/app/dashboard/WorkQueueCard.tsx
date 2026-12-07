@@ -18,13 +18,25 @@ export const WorkQueueCard: React.FC<WorkQueueCardProps> = ({
   onSelect,
 }) => {
   const strategy = resolveWorkbenchStrategy(item.lens || item.workbench_id);
-  const hasFindings = item.findings && item.findings.length > 0;
+  const isCompleted = item.status === 'success' || item.status === 'completed' || item.status === 'succeeded';
+  const hasFindings = !isCompleted && Boolean(item.findings && item.findings.length > 0);
+  const displayTitle = (item.title || 'Agent run')
+    .replace(/^Chat turn:\s*/i, '')
+    .replace(/^(Conversation|Session)\s+ses_[a-zA-Z0-9_-]+$/i, 'Conversation turn');
+  const proj = item.project || currentProject;
+  const scopeLabel = workspaceName && workspaceName.toLowerCase() !== proj.toLowerCase()
+    ? `${proj} / ${workspaceName}`
+    : proj;
+  const timeLabel = item.journal_occurred_at
+    ? new Date(item.journal_occurred_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+    : '';
 
   return (
     <button
       type="button"
       aria-pressed={isSelected}
       onClick={onSelect}
+      title={item.run_id}
       className={`block w-full rounded-lg border p-3 text-left transition ${
         isSelected
           ? 'border-task-done bg-surface-2'
@@ -32,7 +44,7 @@ export const WorkQueueCard: React.FC<WorkQueueCardProps> = ({
       }`}
     >
       <div className="flex items-center justify-between gap-2">
-        <span className="truncate text-xs font-semibold text-fg-editor">{item.title}</span>
+        <span className="truncate text-xs font-semibold text-fg-editor">{displayTitle}</span>
         <span
           className={`rounded px-1.5 py-0.5 font-mono text-[9px] uppercase font-medium border ${strategy.badgeClass}`}
         >
@@ -45,7 +57,7 @@ export const WorkQueueCard: React.FC<WorkQueueCardProps> = ({
           className={`font-semibold uppercase ${
             item.status === 'running' || item.status === 'active' || item.status === 'pending' || item.status === 'queued'
               ? 'text-task-blocked'
-              : item.status === 'success' || item.status === 'completed' || item.status === 'succeeded'
+              : isCompleted
               ? 'text-task-active'
               : 'text-task-failed'
           }`}
@@ -53,7 +65,7 @@ export const WorkQueueCard: React.FC<WorkQueueCardProps> = ({
           {item.status}
         </span>
         <span>·</span>
-        <span className="truncate">{item.model || 'Executor not reported'}</span>
+        <span className="truncate">{item.model || 'Custos'}</span>
         {item.duration_ms ? (
           <>
             <span>·</span>
@@ -62,12 +74,10 @@ export const WorkQueueCard: React.FC<WorkQueueCardProps> = ({
         ) : null}
       </div>
 
-      {/* 3-Tier Chip & Run ID */}
+      {/* Lineage & Timestamp */}
       <div className="mt-1.5 flex items-center justify-between font-mono text-[10px] text-fg-subtle">
-        <span className="truncate">
-          {item.project || currentProject} / {workspaceName || 'default'}
-        </span>
-        <span className="shrink-0 font-mono text-[9px] text-fg-subtle">{item.run_id.slice(0, 8)}</span>
+        <span className="truncate">{scopeLabel}</span>
+        {timeLabel && <span className="shrink-0 font-mono text-[9.5px] text-fg-subtle">{timeLabel}</span>}
       </div>
 
       {/* Anomaly Watchdog Pills */}

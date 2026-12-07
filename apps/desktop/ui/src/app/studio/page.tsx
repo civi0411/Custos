@@ -109,7 +109,8 @@ export function StudioPage() {
   };
 
   const sessionsForMode = (targetMode: ActiveWorkbench) => currentSessions.filter((session) =>
-    homeMode(session) === targetMode || hasOpenedLens(session, targetMode)
+    (session.id === sessionId || !/^\[(Boss|Room:)/i.test(session.title || '')) &&
+    (homeMode(session) === targetMode || hasOpenedLens(session, targetMode))
   );
 
   const selectSession = (id: string) => {
@@ -189,46 +190,17 @@ export function StudioPage() {
     }
   }, [activeSessionId, currentSessions, currentProject, mode, sessionLenses, lastSessionByLens]);
 
-  // Global Keyboard Shortcuts
+  // Listen for global Alt+1..4 workbench switch requests from RootLayout
+  const switchModeRef = useRef(switchMode);
+  switchModeRef.current = switchMode;
   useEffect(() => {
-    const onKeyDown = (e: KeyboardEvent) => {
-      const target = e.target as HTMLElement | null;
-      const isEditable = Boolean(
-        target && (
-          target.tagName === 'INPUT' ||
-          target.tagName === 'TEXTAREA' ||
-          target.tagName === 'SELECT' ||
-          target.isContentEditable ||
-          target.closest('.xterm')
-        )
-      );
-      const hasOpenModal = Boolean(document.querySelector('[aria-modal="true"]'));
-      // Option/Alt + 1/2/3/4 to switch workbench mode (use e.code for macOS Option-key safety)
-      if (e.altKey && !e.metaKey && !e.ctrlKey && !isEditable && !hasOpenModal) {
-        if (e.code === 'Digit1' || e.key === '1') {
-          e.preventDefault();
-          switchMode('engineering');
-        } else if (e.code === 'Digit2' || e.key === '2') {
-          e.preventDefault();
-          switchMode('research');
-        } else if (e.code === 'Digit3' || e.key === '3') {
-          e.preventDefault();
-          switchMode('copilot');
-        } else if (e.code === 'Digit4' || e.key === '4') {
-          e.preventDefault();
-          switchMode('quant');
-        }
-      }
-      if (e.key.toLowerCase() === 'f' && e.shiftKey && (e.metaKey || e.ctrlKey)) {
-        e.preventDefault();
-        setIsSidebarCollapsed(true);
-      }
+    const onSwitchWorkbench = (ev: Event) => {
+      const targetMode = (ev as CustomEvent<{ mode?: ActiveWorkbench }>).detail?.mode;
+      if (targetMode) switchModeRef.current(targetMode);
     };
-    window.addEventListener('keydown', onKeyDown);
-    return () => {
-      window.removeEventListener('keydown', onKeyDown);
-    };
-  }, [showToast, currentProject, currentSessions, sessionLenses, lastSessionByLens, setIsSidebarCollapsed]);
+    window.addEventListener('custos:switch-workbench', onSwitchWorkbench);
+    return () => window.removeEventListener('custos:switch-workbench', onSwitchWorkbench);
+  }, []);
 
   const previousMode = useRef(mode);
   useEffect(() => {
