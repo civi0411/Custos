@@ -8,6 +8,7 @@ pub mod contracts;
 pub mod domain;
 pub mod fixtures;
 pub mod jobs;
+pub mod lookup;
 pub mod pack;
 pub mod profile;
 pub mod repository;
@@ -41,6 +42,7 @@ pub use domain::synthesis::*;
 
 pub use fixtures::*;
 pub use jobs::*;
+pub use lookup::{HttpLiteratureLookupAdapter, LiteratureLookupPort, LiteratureMetadata};
 pub use pack::{get_descriptor, ResearchPack, ResearchPackDescriptor};
 pub use profile::research_profile;
 pub use roles::research_roles;

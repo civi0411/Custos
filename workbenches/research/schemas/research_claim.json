@@ -2,13 +2,43 @@
   "$schema": "http://json-schema.org/draft-07/schema#",
   "title": "ResearchClaim",
   "type": "object",
-  "required": ["id", "source_id", "statement", "grounding_level"],
+  "required": [
+    "id",
+    "statement",
+    "level",
+    "confidence_score",
+    "invariants",
+    "evidence_links",
+    "created_at"
+  ],
   "properties": {
     "id": { "type": "string" },
-    "source_id": { "type": "string" },
     "statement": { "type": "string" },
-    "grounding_level": { "type": "string", "enum": ["direct", "inferred", "extrapolated", "unsupported"] },
-    "verified": { "type": "boolean" },
-    "created_at": { "type": "string", "format": "date-time" }
+    "level": {
+      "type": "string",
+      "enum": ["l0_ungrounded", "l1_cited", "l2_verified", "l3_sealed"]
+    },
+    "confidence_score": { "type": "number", "minimum": 0.0, "maximum": 1.0 },
+    "invariants": {
+      "type": "array",
+      "items": { "type": "string" }
+    },
+    "evidence_links": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["passage_anchor_id", "relation", "rationale", "verified_by"],
+        "properties": {
+          "passage_anchor_id": { "type": "string" },
+          "source_title": { "type": ["string", "null"] },
+          "exact_text": { "type": ["string", "null"] },
+          "relation": { "type": "string", "enum": ["supports", "refutes", "qualifies"] },
+          "rationale": { "type": "string" },
+          "verified_by": { "type": "string" }
+        }
+      }
+    },
+    "created_at": { "type": "integer" },
+    "sealed_proof_uri": { "type": ["string", "null"] }
   }
 }

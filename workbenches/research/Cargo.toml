@@ -8,6 +8,9 @@ repository.workspace = true
 rust-version.workspace = true
 description = "Custos Sovereign Research Workbench (Academic literature, note-taking, notebooks, citation verification, experiment reproduction)"
 
+[features]
+test-support = []
+
 [dependencies]
 custos-contracts = { workspace = true }
 custos-engine = { workspace = true }

@@ -46,6 +46,13 @@ impl ResearchRepository {
             ],
         ).map_err(|e| DomainError::Validation(e.to_string()))?;
 
+        // Replace stale evidence links so removed links do not linger
+        conn.execute(
+            "DELETE FROM research_claim_evidence_links WHERE claim_id = ?1",
+            params![claim.id],
+        )
+        .map_err(|e| DomainError::Validation(e.to_string()))?;
+
         // Save evidence links
         for link in &claim.evidence_links {
             let rel_str = match link.relation {
@@ -78,8 +85,13 @@ impl ResearchRepository {
     }
 
     pub fn save_claim(&self, claim: &ResearchClaim) -> Result<(), DomainError> {
-        let conn = self.db.lock()?;
-        Self::save_claim_conn(&conn, claim)
+        let mut conn = self.db.lock()?;
+        let tx = conn
+            .transaction()
+            .map_err(|e| DomainError::Validation(e.to_string()))?;
+        Self::save_claim_conn(&tx, claim)?;
+        tx.commit()
+            .map_err(|e| DomainError::Validation(e.to_string()))
     }
 
     pub fn list_claims(&self) -> Result<Vec<ResearchClaim>, DomainError> {
@@ -136,7 +148,7 @@ impl ResearchRepository {
                 )
                 .map_err(|e| DomainError::Validation(e.to_string()))?;
 
-            let links = link_stmt
+            let link_rows = link_stmt
                 .query_map(params![id], |row| {
                     let rel_str: String = row.get(3)?;
                     let relation = match rel_str.as_str() {
@@ -144,18 +156,23 @@ impl ResearchRepository {
                         "qualifies" => EvidenceRelation::Qualifies,
                         _ => EvidenceRelation::Supports,
                     };
+                    let source_title = row.get::<_, Option<String>>(1)?.unwrap_or_default();
+                    let exact_text = row.get::<_, Option<String>>(2)?.unwrap_or_default();
                     Ok(ClaimEvidenceLink {
                         passage_anchor_id: row.get(0)?,
-                        source_title: row.get(1)?,
-                        exact_text: row.get(2)?,
+                        source_title: (!source_title.is_empty()).then_some(source_title),
+                        exact_text: (!exact_text.is_empty()).then_some(exact_text),
                         relation,
-                        rationale: row.get(4)?,
-                        verified_by: row.get(5)?,
+                        rationale: row.get::<_, Option<String>>(4)?.unwrap_or_default(),
+                        verified_by: row.get::<_, Option<String>>(5)?.unwrap_or_default(),
                     })
                 })
-                .map_err(|e| DomainError::Validation(e.to_string()))?
-                .filter_map(|r| r.ok())
-                .collect();
+                .map_err(|e| DomainError::Validation(e.to_string()))?;
+
+            let mut links = Vec::new();
+            for lr in link_rows {
+                links.push(lr.map_err(|e| DomainError::Validation(e.to_string()))?);
+            }
 
             claims.push(ResearchClaim {
                 id,
