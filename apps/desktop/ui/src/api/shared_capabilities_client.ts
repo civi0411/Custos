@@ -43,8 +43,8 @@ export class SharedCapabilitiesClient {
     sessionId: string,
     cells: NotebookCell[],
     notebookId?: string
-  ): Promise<{ saved: boolean; count: number }> {
-    return this.transport.request<{ saved: boolean; count: number }>('v1.notebook.cells.save', {
+  ): Promise<{ saved: boolean; count: number; cells?: NotebookCell[] }> {
+    return this.transport.request<{ saved: boolean; count: number; cells?: NotebookCell[] }>('v1.notebook.cells.save', {
       session_id: sessionId,
       cells,
       ...(notebookId ? { notebook_id: notebookId } : {}),
@@ -212,6 +212,11 @@ export class SharedCapabilitiesClient {
     return { ...detail, annotations: (detail.annotations || []).map(annotationFromWire) };
   }
 
+  getArtifactById = (
+    artifactId: string
+  ): Promise<{ content?: unknown; data?: unknown; [key: string]: unknown }> =>
+    this.transport.request('v1.artifacts.get', { artifact_id: artifactId });
+
   getArtifactLineageGraph = (path?: string): Promise<ArtifactLineageGraph> =>
     this.transport.request<ArtifactLineageGraph>('v1.artifacts.lineage_graph', {
       artifact_path: path,
@@ -235,5 +240,199 @@ export class SharedCapabilitiesClient {
 
   listNoteVersions = (noteId: string): Promise<NoteVersionRecord[]> =>
     this.transport.request<NoteVersionRecord[]>('v1.notes.history', { note_id: noteId });
+
+  // MCP Federation & Sandboxed App Resources
+  listMcpServers = (): Promise<{ servers: any[]; active_prefixes: string[] }> =>
+    this.transport.request('v1.mcp.servers.list', {});
+
+  saveMcpServer = (server: Record<string, any>): Promise<any> =>
+    this.transport.request('v1.mcp.servers.save', server);
+
+  toggleMcpServer = (prefix: string, enabled: boolean): Promise<any> =>
+    this.transport.request('v1.mcp.servers.toggle', { prefix, enabled });
+
+  deleteMcpServer = (prefix: string): Promise<any> =>
+    this.transport.request('v1.mcp.servers.delete', { prefix });
+
+  listMcpTools = (): Promise<{
+    tools: Array<{
+      name?: string;
+      namespaced_name?: string;
+      server_prefix?: string;
+      tool_name?: string;
+      description?: string;
+    }>;
+  }> => this.transport.request('v1.mcp.tools.list', {});
+
+  readMcpResource = (
+    serverId: string,
+    uri: string
+  ): Promise<{
+    contents?: Array<{ uri?: string; mimeType?: string; text?: string }>;
+    text?: string;
+    [key: string]: unknown;
+  }> => this.transport.request('v1.mcp.resources.read', { server_id: serverId, uri });
+
+  // Scoped Memory Governance
+  listScopedMemoryFacts = (params: {
+    limit?: number;
+    persona_scope?: string;
+    include_archived?: boolean;
+  }): Promise<{
+    facts: Array<{
+      id: string;
+      tier?: string;
+      subject: string;
+      predicate: string;
+      object: string;
+      content?: string;
+      confidence?: number;
+      recorded_at?: string;
+      persona_scope?: string;
+    }>;
+    archived_facts?: Array<{
+      id: string;
+      subject: string;
+      predicate: string;
+      object: string;
+      persona_scope?: string;
+    }>;
+  }> => this.transport.request('v1.memory.facts.list', params);
+
+  restoreMemoryFact = (id: string): Promise<{ id: string; restored?: boolean }> =>
+    this.transport.request('v1.memory.facts.restore', { id });
+
+  // Consolidated Governance Snapshot (1 RPC replacing 10 parallel polling RPCs)
+  getGovernanceSnapshot = (): Promise<GovernanceSnapshotResponse> =>
+    this.transport.request<GovernanceSnapshotResponse>('v1.governance.snapshot', {});
+
+  // Storage & Idle Hibernation Quota Controls
+  async getStorageQuotaPolicy(): Promise<StorageQuotaPolicy> {
+    const raw = await this.transport.request<Partial<StorageQuotaPolicy>>(
+      'v1.system.storage.quota.get',
+      {}
+    );
+    return {
+      ...raw,
+      cas_quota_mb: typeof raw?.cas_quota_mb === 'number' ? raw.cas_quota_mb : 2048,
+      worktree_ttl_hours: typeof raw?.worktree_ttl_hours === 'number' ? raw.worktree_ttl_hours : 24,
+      idle_hibernate_minutes:
+        typeof raw?.idle_hibernate_minutes === 'number' ? raw.idle_hibernate_minutes : 10,
+    };
+  }
+
+  async setStorageQuotaPolicy(policy: {
+    cas_quota_mb?: number;
+    worktree_ttl_hours?: number;
+    idle_hibernate_minutes?: number;
+  }): Promise<StorageQuotaPolicy> {
+    const raw = await this.transport.request<Partial<StorageQuotaPolicy>>(
+      'v1.system.storage.quota.set',
+      policy
+    );
+    return {
+      ...raw,
+      cas_quota_mb:
+        typeof raw?.cas_quota_mb === 'number'
+          ? raw.cas_quota_mb
+          : (policy.cas_quota_mb ?? 2048),
+      worktree_ttl_hours:
+        typeof raw?.worktree_ttl_hours === 'number'
+          ? raw.worktree_ttl_hours
+          : (policy.worktree_ttl_hours ?? 24),
+      idle_hibernate_minutes:
+        typeof raw?.idle_hibernate_minutes === 'number'
+          ? raw.idle_hibernate_minutes
+          : (policy.idle_hibernate_minutes ?? 10),
+    };
+  }
+
+  // Typed Multi-Agent Shared Blackboard Artifacts
+  async listBlackboardArtifacts(params?: {
+    task_id?: string;
+    room_id?: string;
+    limit?: number;
+  }): Promise<{ artifacts: BlackboardArtifactRecord[] }> {
+    const raw = await this.transport.request<any>('v1.blackboard.artifacts.list', params ?? {});
+    const list = Array.isArray(raw)
+      ? raw
+      : Array.isArray(raw?.artifacts)
+        ? raw.artifacts
+        : Array.isArray(raw?.items)
+          ? raw.items
+          : [];
+    return { artifacts: list };
+  }
+
+  async publishBlackboardArtifact(params: {
+    kind: string;
+    title: string;
+    summary: string;
+    content: string;
+    task_id?: string;
+    room_id?: string;
+    author_persona_id?: string;
+    workspace_id?: string;
+  }): Promise<{ artifact: BlackboardArtifactRecord }> {
+    const raw = await this.transport.request<any>('v1.blackboard.artifacts.publish', params);
+    return { artifact: (raw?.artifact ?? raw) as BlackboardArtifactRecord };
+  }
+}
+
+export interface GovernanceSnapshotResponse {
+  pending_hooks?: any[];
+  bot_escalations?: any[];
+  needs_you_items?: any[];
+  escalations?: any[];
+  bot_handled_items?: any[];
+  handled_items?: any[];
+  memory_proposals?: any[];
+  outbox_actions?: any[];
+  outbox?: any[];
+  active_grants?: any[];
+  authority_grants?: any[];
+  grants?: any[];
+  personas?: any[];
+  rooms?: any[];
+  recent_runs?: any[];
+  runs?: any[];
+  automations?: any[];
+  headless_jobs?: any[];
+  global_metrics?: any;
+  session_metrics?: any;
+  metrics?: any;
+  [key: string]: unknown;
+}
+
+export interface StorageQuotaPolicy {
+  cas_quota_mb: number;
+  worktree_ttl_hours: number;
+  idle_hibernate_minutes: number;
+  cas_used_bytes?: number;
+  hibernated_runtimes?: number;
+  [key: string]: unknown;
+}
+
+export type BlackboardArtifactKind =
+  | 'PlanSpec'
+  | 'InterfaceContract'
+  | 'CodePatch'
+  | 'TestVerdict'
+  | 'ResearchEvidence'
+  | string;
+
+export interface BlackboardArtifactRecord {
+  id: string;
+  kind: BlackboardArtifactKind;
+  title: string;
+  summary: string;
+  content: string;
+  task_id?: string | null;
+  room_id?: string | null;
+  author_persona_id?: string | null;
+  workspace_id?: string | null;
+  version?: number;
+  created_at?: string;
+  updated_at?: string;
 }
 

@@ -37,6 +37,11 @@ export interface WorkbenchModuleDescriptor {
   readonly taskPackId: 'code' | 'research' | 'quant' | 'copilot';
   readonly emptyState: { readonly title: string; readonly description: string };
   readonly defaultDeskResources: readonly OrcaTabId[];
+  /** Primary surfaces shown in section 1 of the '+' Quick Launch menu. */
+  readonly primaryTabTypes: readonly OrcaTabId[];
+  /** Secondary workspace tools shown in section 2 of the '+' Quick Launch menu. */
+  readonly toolTabTypes: readonly OrcaTabId[];
+  /** Strictly domain-owned tab types (opening from another workbench auto-switches here). */
   readonly ownedTabTypes: readonly string[];
   /** Panes that render an internal master-detail list (used by Single-List Spatial Budget). */
   readonly masterListTabTypes: readonly string[];
@@ -79,6 +84,24 @@ export class WorkbenchRegistry {
     return this.modules.get(owner ?? 'copilot')!;
   }
 
+  /** Returns the owning workbench for domain-specific tabs, or null for shared tabs (chat, files, terminal, etc.). */
+  resolveOwnerForTab(tabType?: string): ActiveWorkbench | null {
+    if (!tabType) return null;
+    return this.tabOwnerIndex.get(tabType) ?? null;
+  }
+
+  /** Checks whether a canonical tab type is permitted inside the given workbench's screen tab bar. */
+  isTabAllowed(mode: string | undefined, tabType?: string): boolean {
+    if (!tabType) return false;
+    if (tabType === 'conversation' || tabType === 'chat') return true;
+    const desc = this.resolve(mode);
+    return (
+      desc.primaryTabTypes.includes(tabType as OrcaTabId) ||
+      desc.toolTabTypes.includes(tabType as OrcaTabId) ||
+      desc.ownedTabTypes.includes(tabType)
+    );
+  }
+
   getInspectorTabs(mode?: string, isBotContext = false): InspectorTabDescriptor[] {
     if (isBotContext) return [...BOT_INSPECTOR_TABS];
     return [...this.resolve(mode).inspectorTabs];
@@ -101,10 +124,12 @@ export const workbenchRegistry = new WorkbenchRegistry()
     taskPackId: 'copilot',
     emptyState: {
       title: 'Copilot workspace',
-      description: 'Start a conversation or open Tasks, Drafts, Notes or Outbox with + above.',
+      description: 'Start a conversation or open Tasks, Notes, Drafts or Automations with + above.',
     },
     defaultDeskResources: ['tasks', 'drafts'],
-    ownedTabTypes: ['drafts', 'outbox', 'automations', 'connections', 'contacts', 'calendar', 'notes', 'conversation', 'chat', 'tasks', 'task'],
+    primaryTabTypes: ['conversation', 'tasks', 'notes', 'drafts'],
+    toolTabTypes: ['outbox', 'automations'],
+    ownedTabTypes: ['tasks', 'task', 'kanban', 'drafts', 'outbox', 'automations', 'connections', 'contacts', 'calendar'],
     masterListTabTypes: ['notes', 'drafts', 'outbox', 'tasks'],
     inspectorTabs: [
       { id: 'inbox', label: 'Inbox', icon: ShieldCheck, title: 'Unified Action Inbox (Approvals, Outbox & Memory)' },
@@ -119,14 +144,17 @@ export const workbenchRegistry = new WorkbenchRegistry()
     taskPackId: 'code',
     emptyState: {
       title: 'Coding workspace',
-      description: 'Open Files or Terminal with + above, or start a conversation to direct work in the selected worktree.',
+      description: 'Launch a Coding Agent, Terminal, Code Editor, or Browser Preview with + above.',
     },
     defaultDeskResources: ['terminal', 'files'],
-    ownedTabTypes: ['files', 'changes', 'checks', 'evidence', 'terminal', 'worktrees', 'agents', 'fleet', 'activity', 'dag'],
-    masterListTabTypes: ['activity', 'evidence', 'fleet'],
+    primaryTabTypes: ['conversation', 'terminal', 'files', 'browser'],
+    toolTabTypes: ['emulator'],
+    ownedTabTypes: ['changes', 'checks', 'worktrees', 'agents', 'activity', 'dag', 'evidence'],
+    masterListTabTypes: ['activity', 'fleet'],
     inspectorTabs: [
       { id: 'changes', label: 'Changes', icon: FileDiff, title: 'Staged, working changes & commit' },
       { id: 'files', label: 'Files', icon: FolderTree, title: 'Repository file explorer' },
+      { id: 'checks', label: 'PRs & CI', icon: ShieldCheck, title: 'Pull requests, issues, CI runs & verification checks' },
     ],
   })
   .register({
@@ -136,9 +164,11 @@ export const workbenchRegistry = new WorkbenchRegistry()
     taskPackId: 'research',
     emptyState: {
       title: 'Research workspace',
-      description: 'Open Sources, Notebook, Findings or Artifacts with + above. Start a conversation when you need an agent to help examine the study.',
+      description: 'Open Lab, Sources, Findings or Synthesis with + above, or ask the Research agent.',
     },
     defaultDeskResources: ['lab', 'literature'],
+    primaryTabTypes: ['conversation', 'lab', 'literature', 'findings', 'synthesis'],
+    toolTabTypes: ['artifacts', 'terminal', 'files'],
     ownedTabTypes: ['literature', 'findings', 'lab', 'knowledge', 'artifacts', 'synthesis', 'claims', 'experiments', 'runs', 'training', 'notebook'],
     masterListTabTypes: ['literature', 'findings', 'artifacts', 'synthesis', 'knowledge'],
     inspectorTabs: [
@@ -153,9 +183,11 @@ export const workbenchRegistry = new WorkbenchRegistry()
     taskPackId: 'quant',
     emptyState: {
       title: 'Quant workspace',
-      description: 'Open Alpha Studio, Tearsheet, Risk Audit or Execution with + above. Keep strategy research and its evidence in the main canvas.',
+      description: 'Open Alpha Studio, Tearsheet, Risk Audit or Execution with + above.',
     },
     defaultDeskResources: ['alpha', 'tearsheet'],
+    primaryTabTypes: ['conversation', 'alpha', 'tearsheet', 'risk_audit', 'execution'],
+    toolTabTypes: ['terminal', 'files'],
     ownedTabTypes: ['alpha', 'tearsheet', 'risk_audit', 'execution', 'alphastudio', 'riskaudit'],
     masterListTabTypes: ['alpha'],
     inspectorTabs: [

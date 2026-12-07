@@ -1,48 +1,22 @@
 import { invoke } from '@tauri-apps/api/core';
 import { createPersonasApi } from './personas_client';
 import {
-  Task,
-  Session,
-  SessionJournalEntry,
-  RunHandle,
-  SessionMode,
-  CreateTaskParams,
-  StartRunParams,
-  AttachSessionParams,
-  CancelRunParams,
-  ExecutionWorkspace,
-  CreateWorkspaceParams,
-  WorkspaceDetectionResult,
-  DirtyManifest,
-  SpawnTerminalParams,
-  TerminalOutputChunk,
-  TerminalSession,
-  CapabilityDescriptor,
-  SaveNoteParams,
-  PackageInventoryItem,
+  Task, Session, SessionJournalEntry, RunHandle, SessionMode,
+  CreateTaskParams, StartRunParams, AttachSessionParams, CancelRunParams,
+  ExecutionWorkspace, CreateWorkspaceParams, WorkspaceDetectionResult, DirtyManifest,
+  SpawnTerminalParams, TerminalOutputChunk, TerminalSession,
+  CapabilityDescriptor, SaveNoteParams, PackageInventoryItem,
 } from '../types/domain';
 import { ArtifactLineageNode } from '../types/research';
 
 import {
-  camelKey,
-  snakeKey,
-  mapKeysDeep,
-  fromDaemon,
-  toDaemon,
-  normalizeTerminalSession,
-  normalizeHarness,
-  annotationFromWire,
-  annotationToWire,
-  normalizeWorkspaceFile,
-  normalizeWorkspace,
+  camelKey, snakeKey, mapKeysDeep, fromDaemon, toDaemon,
+  normalizeTerminalSession, normalizeHarness, annotationFromWire, annotationToWire,
+  normalizeWorkspaceFile, normalizeWorkspace,
 } from './normalizers';
 import {
-  isReadMethod,
-  isRetrySafeMethod,
-  isTransportError,
-  generateCommandId,
-  prepareRequestParams,
-  evaluateRetry,
+  isReadMethod, isRetrySafeMethod, isTransportError,
+  generateCommandId, prepareRequestParams, evaluateRetry,
 } from './transport';
 
 import { QuantClient } from './workbenches/quant_client';
@@ -57,28 +31,17 @@ import { subscribeGlobalDaemonEvents, type GlobalDaemonEvent } from './global_ev
 import { normalizeSystemMetrics, type SystemMetricsSnapshot } from './system_metrics';
 
 export {
-  camelKey,
-  snakeKey,
-  mapKeysDeep,
-  fromDaemon,
-  toDaemon,
-  normalizeTerminalSession,
-  normalizeHarness,
-  annotationFromWire,
-  annotationToWire,
-  normalizeWorkspaceFile,
-  normalizeWorkspace,
-  isReadMethod,
-  isRetrySafeMethod,
-  isTransportError,
-  generateCommandId,
-  prepareRequestParams,
-  evaluateRetry,
+  camelKey, snakeKey, mapKeysDeep, fromDaemon, toDaemon,
+  normalizeTerminalSession, normalizeHarness, annotationFromWire, annotationToWire,
+  normalizeWorkspaceFile, normalizeWorkspace,
+  isReadMethod, isRetrySafeMethod, isTransportError,
+  generateCommandId, prepareRequestParams, evaluateRetry,
 };
 
 export class DaemonClient {
   private isTauri: boolean;
   private baseUrl: string = 'http://127.0.0.1:3000';
+  private ipcToken: string | null | undefined = undefined;
   private daemonOnline: boolean = false;
 
   readonly quant: QuantClient;
@@ -112,12 +75,22 @@ export class DaemonClient {
         if (parsed.protocol !== 'http:' || parsed.hostname !== '127.0.0.1') throw new Error('Invalid daemon HTTP endpoint');
         this.baseUrl = endpoint;
       } catch {
-        if (!this.baseUrl) {
-          this.baseUrl = 'http://127.0.0.1:3000';
-        }
+        if (!this.baseUrl) this.baseUrl = 'http://127.0.0.1:3000';
       }
     }
     return this.baseUrl || 'http://127.0.0.1:3000';
+  }
+
+  public async resolveIpcToken(): Promise<string | null> {
+    if (this.ipcToken !== undefined) return this.ipcToken;
+    if (!this.isTauri) return (this.ipcToken = null);
+    try {
+      const tok = await invoke<string | null>('custos_ipc_token');
+      this.ipcToken = tok && tok.trim() ? tok.trim() : null;
+    } catch {
+      this.ipcToken = null;
+    }
+    return this.ipcToken;
   }
 
   async watchRun(
@@ -126,35 +99,37 @@ export class DaemonClient {
     update: (snapshot: import('../types/domain').LiveRunSnapshot) => void,
     signal: AbortSignal
   ): Promise<void> {
-    return streamLiveRun(this, () => this.resolveHttpEndpoint(), session, run, update, signal);
+    return streamLiveRun(this, () => this.resolveHttpEndpoint(), session, run, update, signal, () => this.resolveIpcToken());
   }
 
   async getSessionMetrics(sessionId?: string): Promise<{
-    session_id?: string;
-    tokens_in: number;
-    tokens_out: number;
-    total_tokens: number | null;
-    estimated_cost_usd: number | null;
-    active_runs: number;
-    pending_approvals: number;
+    session_id?: string; tokens_in: number; tokens_out: number;
+    total_tokens: number | null; estimated_cost_usd: number | null;
+    active_runs: number; pending_approvals: number;
   }> {
     return this.request('v1.sessions.metrics', { session_id: sessionId });
   }
 
-  async getProviderUsage(includeQuota = false): Promise<import('../types/provider_types').ProviderUsageReport> {
-    return this.request('v1.providers.usage', { include_quota: includeQuota });
+  async getProviderUsage(includeQuota = false, forceRefresh = false): Promise<import('../types/provider_types').ProviderUsageReport> {
+    return this.request('v1.providers.usage', { include_quota: includeQuota, force_refresh: forceRefresh });
   }
 
   async getSystemMetrics(): Promise<SystemMetricsSnapshot> {
     return normalizeSystemMetrics(await this.request<unknown>('v1.system.metrics'));
   }
 
-  async setCaffeinate(mode: 'off' | 'agent' | 'always'): Promise<{
-    mode: 'off' | 'agent' | 'always';
-    active: boolean;
-  }> {
+  async setCaffeinate(mode: 'off' | 'agent' | 'always'): Promise<{ mode: 'off' | 'agent' | 'always'; active: boolean }> {
     return this.request('v1.system.caffeinate', { mode });
   }
+
+  getHealthInfo = (): Promise<{
+    status: string;
+    version?: string;
+    appVersion?: string;
+    protocolVersion?: string | number;
+    hostPlatform?: string;
+    [key: string]: unknown;
+  }> => this.request('v1.health', {});
 
   async checkHealth(): Promise<boolean> {
     if (this.isTauri) {
@@ -169,8 +144,10 @@ export class DaemonClient {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 4000);
     try {
-      const res = await fetch(`${await this.resolveHttpEndpoint()}/api/health`, {
+      const [endpoint, token] = await Promise.all([this.resolveHttpEndpoint(), this.resolveIpcToken()]);
+      const res = await fetch(`${endpoint}/api/health`, {
         method: 'GET',
+        headers: token ? { 'X-Custos-Token': token } : undefined,
         signal: controller.signal,
       });
       if (!res.ok) {
@@ -214,20 +191,16 @@ export class DaemonClient {
   }
 
   private async requestHttp<T>(method: string, params: Record<string, any> = {}): Promise<T> {
-    const baseUrl = await this.resolveHttpEndpoint();
+    const [baseUrl, token] = await Promise.all([this.resolveHttpEndpoint(), this.resolveIpcToken()]);
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), 60000);
     const reqId = params.command_id || `web_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
     try {
       const res = await fetch(`${baseUrl}/api/request`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', ...(token ? { 'X-Custos-Token': token } : {}) },
         signal: controller.signal,
-        body: JSON.stringify({
-          id: reqId,
-          method,
-          params,
-        }),
+        body: JSON.stringify({ id: reqId, method, params }),
       });
       if (!res.ok) {
         throw new Error(`HTTP ${res.status}: ${await res.text()}`);
@@ -247,30 +220,24 @@ export class DaemonClient {
   createTask = (params: CreateTaskParams): Promise<Task> => this.request<Task>('v1.tasks.create', params);
   getTask = (taskId: string): Promise<Task> => this.request<Task>('v1.tasks.get', { task_id: taskId });
   listTasks = (sessionId?: string): Promise<Task[]> => this.request<Task[]>('v1.tasks.list', { session_id: sessionId });
+  updateTask = (taskId: string, params: { title?: string; workspace_id?: string | null }): Promise<Task> => this.request<Task>('v1.tasks.update', { task_id: taskId, ...params });
   cancelTask = (taskId: string, reason?: string): Promise<Task> => this.request<Task>('v1.tasks.cancel', { task_id: taskId, reason });
   advanceTask = (taskId: string, status: Task['status']): Promise<Task> => this.request<Task>('v1.tasks.advance', { task_id: taskId, target_status: status });
   completeTask = (taskId: string, summary?: string, evidenceClaims: any[] = []): Promise<Task> => this.request<Task>('v1.tasks.complete', { task_id: taskId, summary, evidence_claims: evidenceClaims });
 
   // Workflow & Execution API
-  listSessionRuns = (sessionId: string) => this.request<Array<{ run_id: string; model?: string; status: string; journal_occurred_at?: string }>>('v1.workflow.session_runs', { session_id: sessionId });
+  listSessionRuns = (sessionId: string) => this.request<Array<{ run_id: string; task_id?: string; task_title?: string; model?: string; status: string; journal_occurred_at?: string }>>('v1.workflow.session_runs', { session_id: sessionId });
   startRun = (params: StartRunParams): Promise<RunHandle> => this.request<RunHandle>('v1.workflow.start_run', params);
   cancelRun = (params: CancelRunParams): Promise<void> => this.request<void>('v1.workflow.cancel_run', params);
 
   // Workflow Telemetry & Execution Supervision
-  getSupervisionOverview = (): Promise<import('../types/workflow_telemetry').SupervisionOverview> =>
-    this.request('v1.workflow.overview');
-  listSupervisionRuns = (params?: { workbench_id?: string; status?: string; limit?: number }): Promise<{ runs: import('../types/workflow_telemetry').SupervisionRunRecord[] }> =>
-    this.request('v1.workflow.runs', params || {});
-  getRunWaterfall = (runId: string): Promise<import('../types/workflow_telemetry').RunWaterfallView | null> =>
-    this.request('v1.workflow.inspect', { run_id: runId });
-  listSupervisionLogs = (params?: { run_id?: string; level?: string; span_id?: string; limit?: number }): Promise<{ logs: import('../types/workflow_telemetry').SupervisionLogEntry[] }> =>
-    this.request('v1.workflow.logs', params || {});
-  listSupervisionFindings = (params?: { run_id?: string; workbench_id?: string; severity?: string; unresolved_only?: boolean; limit?: number }): Promise<{ findings: import('../types/workflow_telemetry').SupervisionFinding[] }> =>
-    this.request('v1.workflow.findings', params || {});
-  listSupervisionErrors = (params?: { workbench_id?: string; limit?: number }): Promise<{ error_groups: import('../types/workflow_telemetry').ErrorGroupSummary[] }> =>
-    this.request('v1.workflow.errors', params || {});
-  listSupervisionProfiles = (): Promise<{ profiles: import('../types/workflow_telemetry').SupervisionProfile[] }> =>
-    this.request('v1.workflow.profiles');
+  getSupervisionOverview = (): Promise<import('../types/workflow_telemetry').SupervisionOverview> => this.request('v1.workflow.overview');
+  listSupervisionRuns = (params?: { workbench_id?: string; status?: string; limit?: number }): Promise<{ runs: import('../types/workflow_telemetry').SupervisionRunRecord[] }> => this.request('v1.workflow.runs', params || {});
+  getRunWaterfall = (runId: string): Promise<import('../types/workflow_telemetry').RunWaterfallView | null> => this.request('v1.workflow.inspect', { run_id: runId });
+  listSupervisionLogs = (params?: { run_id?: string; level?: string; span_id?: string; limit?: number }): Promise<{ logs: import('../types/workflow_telemetry').SupervisionLogEntry[] }> => this.request('v1.workflow.logs', params || {});
+  listSupervisionFindings = (params?: { run_id?: string; workbench_id?: string; severity?: string; unresolved_only?: boolean; limit?: number }): Promise<{ findings: import('../types/workflow_telemetry').SupervisionFinding[] }> => this.request('v1.workflow.findings', params || {});
+  listSupervisionErrors = (params?: { workbench_id?: string; limit?: number }): Promise<{ error_groups: import('../types/workflow_telemetry').ErrorGroupSummary[] }> => this.request('v1.workflow.errors', params || {});
+  listSupervisionProfiles = (): Promise<{ profiles: import('../types/workflow_telemetry').SupervisionProfile[] }> => this.request('v1.workflow.profiles');
 
   // Sessions API
   async createSession(mode: SessionMode = 'assisted'): Promise<Session> {
@@ -281,6 +248,9 @@ export class DaemonClient {
   getSession = (sessionId: string): Promise<Session> => this.request<Session>('v1.sessions.get', { session_id: sessionId });
   listSessions = (): Promise<Session[]> => this.request<Session[]>('v1.sessions.list', {});
   deleteSession = (sessionId: string): Promise<{ deleted: boolean; session_id: string }> => this.request<{ deleted: boolean; session_id: string }>('v1.sessions.delete', { session_id: sessionId });
+  deleteTask = (taskId: string): Promise<{ deleted: boolean }> => this.request<{ deleted: boolean }>('v1.tasks.delete', { task_id: taskId });
+  getStorageStats = (): Promise<any> => this.request<any>('v1.system.storage.stats', {});
+  pruneStorage = (opts: Record<string, unknown>): Promise<any> => this.request<any>('v1.system.storage.prune', opts);
   getSessionJournal = (sessionId: string): Promise<SessionJournalEntry[]> => this.request<SessionJournalEntry[]>('v1.sessions.journal', { session_id: sessionId });
   openSessionInLens = (sessionId: string, lens: 'assistant' | 'coding' | 'research' | 'quant'): Promise<void> => this.request<void>('v1.sessions.open_in_lens', { session_id: sessionId, lens });
   appendSessionMessage = (sessionId: string, role: string, content: string): Promise<void> => this.request<void>('v1.sessions.message', { session_id: sessionId, role, content });
@@ -312,6 +282,9 @@ export class DaemonClient {
     return records.map(normalizeWorkspace);
   }
   archiveWorkspace = (workspaceId: string, deletePhysical = false, force = false): Promise<void> => this.request<void>('v1.workspaces.archive', { workspace_id: workspaceId, delete_physical: deletePhysical, force });
+  deleteWorkspace = (workspaceIds: string | string[], deletePhysical = false, force = false): Promise<{ deleted: boolean; deleted_ids: string[] }> => this.request('v1.workspaces.delete', { workspace_ids: Array.isArray(workspaceIds) ? workspaceIds : [workspaceIds], delete_physical: deletePhysical, force });
+  updateWorkspace = (workspaceId: string, patch: { name?: string; metadata?: Record<string, unknown> }): Promise<ExecutionWorkspace> => this.request<unknown>('v1.workspaces.update', { workspace_id: workspaceId, ...patch }).then(normalizeWorkspace);
+  updateSession = (sessionId: string, patch: { title?: string; status?: 'active' | 'paused' | 'closed' }): Promise<unknown> => this.request('v1.sessions.update', { session_id: sessionId, ...patch });
   async inspectWorkspaceDirty(workspaceId: string): Promise<DirtyManifest> {
     return fromDaemon<DirtyManifest>(await this.request<unknown>('v1.workspaces.inspect_dirty', { workspace_id: workspaceId }));
   }
@@ -354,6 +327,7 @@ export class DaemonClient {
   // Shared Capabilities: Artifacts, Lineage, Notes, Notebooks, Reviews & Compute
   listArtifacts = () => this.shared.listArtifacts();
   getArtifact = (path: string, workspaceId?: string) => this.shared.getArtifact(path, workspaceId);
+  getArtifactById = (artifactId: string) => this.shared.getArtifactById(artifactId);
   getArtifactLineageGraph = (path?: string) => this.shared.getArtifactLineageGraph(path);
   recordArtifactLineage = (node: ArtifactLineageNode) => this.shared.recordArtifactLineage(node);
   listNotes = (sessionId?: string) => this.shared.listNotes(sessionId);
@@ -409,6 +383,7 @@ export class DaemonClient {
   evaluateQuantGrid = (params: Parameters<QuantClient['evaluateQuantGrid']>[0]) => this.quant.evaluateQuantGrid(params);
   getQuantMarketBars = (params: Parameters<QuantClient['getQuantMarketBars']>[0]) => this.quant.getQuantMarketBars(params);
   ingestQuantMarketBars = (params: Parameters<QuantClient['ingestQuantMarketBars']>[0]) => this.quant.ingestQuantMarketBars(params);
+  fetchPublicMarketBars = (params: Parameters<QuantClient['fetchPublicMarketBars']>[0]) => this.quant.fetchPublicMarketBars(params);
   getPipelineStatus = () => this.quant.getPipelineStatus();
   runPipeline = (params: Parameters<QuantClient['runPipeline']>[0]) => this.quant.runPipeline(params);
   computeQuantIndicators = (params: Parameters<QuantClient['computeQuantIndicators']>[0]) => this.quant.computeQuantIndicators(params);
@@ -429,7 +404,11 @@ export class DaemonClient {
   integrateCandidate = (params: Parameters<CodingClient['integrateCandidate']>[0]) => this.coding.integrateCandidate(params);
   getWorkspaceFileTree = (workspaceId: string, relativeDir?: string, maxDepth?: number) => this.coding.getWorkspaceFileTree(workspaceId, relativeDir, maxDepth);
   readWorkspaceFile = (workspaceId: string, path: string, maxBytes?: number) => this.coding.readWorkspaceFile(workspaceId, path, maxBytes);
-  writeWorkspaceFile = (params: Parameters<CodingClient['writeWorkspaceFile']>[0]) => this.coding.writeWorkspaceFile(params);
+  writeWorkspaceFile = (...args: Parameters<CodingClient['writeWorkspaceFile']>) => this.coding.writeWorkspaceFile(...args);
+  createWorkspaceDirectory = (workspaceId: string, path: string) => this.coding.createWorkspaceDirectory(workspaceId, path);
+  renameWorkspaceFile = (workspaceId: string, fromPath: string, toPath: string) => this.coding.renameWorkspaceFile(workspaceId, fromPath, toPath);
+  deleteWorkspaceFile = (workspaceId: string, path: string) => this.coding.deleteWorkspaceFile(workspaceId, path);
+  searchWorkspaceFiles = (workspaceId: string, query: string, caseSensitive = false, maxResults = 150) => this.coding.searchWorkspaceFiles(workspaceId, query, caseSensitive, maxResults);
   getWorkspaceDiff = (workspaceId: string, staged?: boolean) => this.coding.getWorkspaceDiff(workspaceId, staged);
   getWorkspaceFileDiff = (workspaceId: string, path: string, staged?: boolean) => this.coding.getWorkspaceFileDiff(workspaceId, path, staged);
   stageWorkspaceFile = (workspaceId: string, path: string) => this.coding.stageWorkspaceFile(workspaceId, path);
@@ -446,6 +425,7 @@ export class DaemonClient {
 
   // Research workbench
   listResearchSources = () => this.research.listResearchSources();
+  lookupResearchSource = (identifier: string) => this.research.lookupResearchSource(identifier);
   saveResearchSource = (source: Parameters<ResearchClient['saveResearchSource']>[0]) => this.research.saveResearchSource(source);
   listResearchAnchors = (sourceId: string) => this.research.listResearchAnchors(sourceId);
   saveResearchAnchor = (anchor: Parameters<ResearchClient['saveResearchAnchor']>[0]) => this.research.saveResearchAnchor(anchor);
@@ -557,6 +537,8 @@ export class DaemonClient {
     this.request<{ proposal_id: string; status: string }>('v1.memory.proposals.resolve', { proposal_id: proposalId, accept });
   listMemoryFacts = (limit = 50, personaScope?: string) =>
     this.request<{ facts: Array<{ id: string; tier: string; subject: string; predicate: string; object: string; content: string; confidence: number; recorded_at: string; persona_scope?: string }> }>('v1.memory.facts.list', { limit, ...(personaScope ? { persona_scope: personaScope } : {}) });
+  listScopedMemoryFacts = (params: Parameters<SharedCapabilitiesClient['listScopedMemoryFacts']>[0]) => this.shared.listScopedMemoryFacts(params);
+  restoreMemoryFact = (id: string) => this.shared.restoreMemoryFact(id);
   deleteMemoryFact = (id: string) => this.request<{ id: string; deleted: boolean }>('v1.memory.facts.delete', { id });
   listAuthorityGrants = (taskId?: string) =>
     this.request<{ grants: Array<{ id: string; task_id: string; grantee: string; capability: string; constraints?: Record<string, unknown>; granted_at: string; expires_at?: string | null }> }>('v1.authority.grants.list', { ...(taskId ? { task_id: taskId } : {}) });
@@ -569,24 +551,23 @@ export class DaemonClient {
   }) =>
     this.request<{ grant: { id: string; task_id: string; grantee: string; capability: string; constraints?: Record<string, unknown>; granted_at: string; expires_at?: string | null } }>('v1.authority.grants.create', params);
   revokeAuthorityGrant = (id: string) => this.request<{ id: string; revoked: boolean }>('v1.authority.grants.revoke', { id });
-  listMcpServers = () => this.request<{ servers: any[]; active_prefixes: string[] }>('v1.mcp.servers.list', {});
-  saveMcpServer = (server: Record<string, any>) => this.request<any>('v1.mcp.servers.save', server);
-  toggleMcpServer = (prefix: string, enabled: boolean) => this.request<any>('v1.mcp.servers.toggle', { prefix, enabled });
-  deleteMcpServer = (prefix: string) => this.request<any>('v1.mcp.servers.delete', { prefix });
-  listMcpTools = () =>
-    this.request<{ tools: Array<{ name?: string; namespaced_name?: string; server_prefix?: string; tool_name?: string; description?: string }> }>('v1.mcp.tools.list', {});
-  subscribeGlobalEvents = (listener: (event: GlobalDaemonEvent) => void) => subscribeGlobalDaemonEvents(() => this.resolveHttpEndpoint(), listener);
+  listMcpServers = () => this.shared.listMcpServers();
+  saveMcpServer = (server: Record<string, any>) => this.shared.saveMcpServer(server);
+  toggleMcpServer = (prefix: string, enabled: boolean) => this.shared.toggleMcpServer(prefix, enabled);
+  deleteMcpServer = (prefix: string) => this.shared.deleteMcpServer(prefix);
+  listMcpTools = () => this.shared.listMcpTools();
+  readMcpResource = (serverId: string, uri: string) => this.shared.readMcpResource(serverId, uri);
+  subscribeGlobalEvents = (listener: (event: GlobalDaemonEvent) => void) => subscribeGlobalDaemonEvents(() => this.resolveHttpEndpoint(), listener, () => this.resolveIpcToken());
   listPacksManifests = () => this.remote.listPacksManifests();
   listPacksJobs = (params?: Parameters<RemoteClient['listPacksJobs']>[0]) => this.remote.listPacksJobs(params);
   getPacksJob = (jobId: string) => this.remote.getPacksJob(jobId);
   listPacksRoles = (packId?: string) => this.remote.listPacksRoles(packId);
   runPacksJob = (params: Parameters<RemoteClient['runPacksJob']>[0]) => this.remote.runPacksJob(params);
-  createMobilePairingOffer = (lanEndpoint?: string, relayUrl?: string) =>
-    this.request<{ host_id: string; authority_epoch: number; ticket: string; uri: string }>('v1.pairing.offer.create', { lan_endpoint: lanEndpoint, relay_url: relayUrl });
-  listMobilePairingDevices = () =>
-    this.request<{ host_id: string; authority_epoch: number; devices: Array<{ device_id: string; device_name: string; authority_epoch: number; revoked: boolean }> }>('v1.pairing.devices.list');
-  revokeMobilePairingDevice = (deviceId: string) =>
-    this.request<{ revoked: boolean; authority_epoch: number }>('v1.pairing.devices.revoke', { device_id: deviceId });
+  createMobilePairingOffer = (lanEndpoint?: string, relayUrl?: string) => this.remote.createMobilePairingOffer(lanEndpoint, relayUrl);
+  listMobilePairingDevices = () => this.remote.listMobilePairingDevices();
+  revokeMobilePairingDevice = (deviceId: string) => this.remote.revokeMobilePairingDevice(deviceId);
+  getMobilePairingLanStatus = () => this.remote.getMobilePairingLanStatus();
+  toggleMobilePairingLan = (enabled: boolean) => this.remote.toggleMobilePairingLan(enabled);
   personas = createPersonasApi((method, params) => this.request(method, params));
 }
 

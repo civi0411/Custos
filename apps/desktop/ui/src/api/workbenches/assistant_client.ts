@@ -61,8 +61,22 @@ export class AssistantClient {
     return this.transport.request<any>('v1.assistant.outbox.reject', { id, reason });
   }
 
-  async dispatchOutbox(id: string): Promise<any> {
-    return this.transport.request<any>('v1.assistant.outbox.dispatch', { id });
+  async dispatchOutbox(id: string): Promise<{
+    status?: string;
+    receipt_id?: string;
+    resumed_run_id?: string | null;
+    resumed_session_id?: string | null;
+    [key: string]: any;
+  }> {
+    const raw = await this.transport.request<any>('v1.assistant.outbox.dispatch', { id });
+    if (raw && typeof raw === 'object') {
+      return {
+        ...raw,
+        resumed_run_id: raw.resumed_run_id ?? raw.resumedRunId ?? null,
+        resumed_session_id: raw.resumed_session_id ?? raw.resumedSessionId ?? null,
+      };
+    }
+    return raw;
   }
 
   async createOutbox(params: {

@@ -18,6 +18,33 @@ import type {
 } from '@/types/domain';
 import type { DaemonTransport } from './quant_client';
 
+export interface MobilePairingLanStatus {
+  enabled: boolean;
+  port: number | null;
+  lan_ip: string;
+  lan_endpoint: string | null;
+  mobile_web_url: string | null;
+}
+
+export interface MobilePairingDevice {
+  device_id: string;
+  device_name: string;
+  authority_epoch: number;
+  revoked: boolean;
+}
+
+export interface MobilePairingOffer {
+  host_id: string;
+  authority_epoch: number;
+  ticket: string;
+  uri: string;
+  lan_endpoint?: string | null;
+  qr_svg?: string | null;
+  mobile_web_pair_url?: string | null;
+  expires_in_secs?: number;
+  expires_at?: number | string;
+}
+
 export class RemoteClient {
   constructor(private transport: DaemonTransport) {}
 
@@ -234,5 +261,37 @@ export class RemoteClient {
       workspace_id: params.workspaceId,
       inputs: params.inputs ?? {},
     });
+  }
+
+  async createMobilePairingOffer(
+    lanEndpoint?: string,
+    relayUrl?: string
+  ): Promise<MobilePairingOffer> {
+    return this.transport.request<MobilePairingOffer>('v1.pairing.offer.create', {
+      lan_endpoint: lanEndpoint,
+      relay_url: relayUrl,
+    });
+  }
+
+  async listMobilePairingDevices(): Promise<{
+    host_id: string;
+    authority_epoch: number;
+    devices: MobilePairingDevice[];
+  }> {
+    return this.transport.request('v1.pairing.devices.list');
+  }
+
+  async revokeMobilePairingDevice(
+    deviceId: string
+  ): Promise<{ revoked: boolean; authority_epoch: number }> {
+    return this.transport.request('v1.pairing.devices.revoke', { device_id: deviceId });
+  }
+
+  async getMobilePairingLanStatus(): Promise<MobilePairingLanStatus> {
+    return this.transport.request<MobilePairingLanStatus>('v1.pairing.lan.status', {});
+  }
+
+  async toggleMobilePairingLan(enabled: boolean): Promise<MobilePairingLanStatus> {
+    return this.transport.request<MobilePairingLanStatus>('v1.pairing.lan.toggle', { enabled });
   }
 }

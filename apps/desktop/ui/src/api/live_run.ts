@@ -9,14 +9,18 @@ export async function streamLiveRun(
   session: string,
   run: string,
   update: (snapshot: LiveRunSnapshot) => void,
-  signal: AbortSignal
+  signal: AbortSignal,
+  resolveIpcToken?: () => Promise<string | null>
 ): Promise<void> {
   let snapshot: LiveRunSnapshot | null = null;
   let backoff = 1000;
 
   while (!signal.aborted) {
     try {
-      const base = await resolveHttpEndpoint();
+      const [base, token] = await Promise.all([
+        resolveHttpEndpoint(),
+        resolveIpcToken ? resolveIpcToken().catch(() => null) : Promise.resolve(null),
+      ]);
       const replay: { snapshot: LiveRunSnapshot } = await transport.request<{ snapshot: LiveRunSnapshot }>(
         'v1.workflow.live_run',
         { session_id: session, run_id: run, cursor: snapshot?.cursor || 0 }
@@ -27,7 +31,7 @@ export async function streamLiveRun(
 
       const response = await fetch(
         `${base}/api/events?session_id=${encodeURIComponent(session)}&run_id=${encodeURIComponent(run)}&cursor=${snapshot.cursor}`,
-        { signal, headers: { Accept: 'text/event-stream' } }
+        { signal, headers: { Accept: 'text/event-stream', ...(token ? { 'X-Custos-Token': token } : {}) } }
       );
       if (!response.ok || !response.body) throw new Error(`Live connection HTTP ${response.status}`);
 
@@ -93,7 +97,7 @@ export async function streamLiveRun(
     } catch (err) {
       if (signal.aborted) return;
       const msg = err instanceof Error ? err.message : String(err);
-      if (/403|404|Invalid|inaccessible|Mismatched/i.test(msg)) {
+      if (/401|403|404|Invalid|inaccessible|Mismatched/i.test(msg)) {
         update(snapshot
           ? { ...snapshot, status: 'failed', error: msg, reconnecting: false }
           : { run_id: run, task_id: '', session_id: session, turn_id: '', status: 'failed', cursor: 0, text: '', activities: [], error: msg, reconnecting: false });

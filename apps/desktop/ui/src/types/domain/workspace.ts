@@ -153,6 +153,8 @@ export interface TerminalSession {
   createdAt?: number;
   closed_at?: number | null;
   closedAt?: number | null;
+  agent_status?: string | null;
+  agentStatus?: string | null;
 }
 
 export interface TerminalOutputChunk {
@@ -165,6 +167,8 @@ export interface TerminalOutputChunk {
   data: string;
   is_eof: boolean;
   isEof?: boolean;
+  agent_status?: string | null;
+  agentStatus?: string | null;
 }
 
 export interface SpawnTerminalParams {

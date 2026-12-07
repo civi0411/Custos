@@ -1,87 +1,113 @@
-export const isReadMethod = (method: string): boolean => {
-  const m = method.toLowerCase();
-  return (
-    m === 'v1.ping' ||
-    m === 'v1.health' ||
-    m === 'packages.list_inventory' ||
-    m === 'v1.packages.list_inventory' ||
-    m === 'custos.packages.list_inventory' ||
-    m.endsWith('.get') ||
-    m.endsWith('.list') ||
-    m.endsWith('.read') ||
-    m.endsWith('.tree') ||
-    m.endsWith('.diff') ||
-    m.endsWith('.file') ||
-    m.endsWith('.repository') ||
-    m.endsWith('.account') ||
-    m.endsWith('.github') ||
-    m.endsWith('.accounts') ||
-    m.endsWith('.observe') ||
-    m.endsWith('.evaluate') ||
-    m.endsWith('.status') ||
-    m.endsWith('.history') ||
-    m.endsWith('.inspect_dirty') ||
-    m.endsWith('.detect') ||
-    m.endsWith('.pick_folder') ||
-    m.endsWith('.compare') ||
-    m.endsWith('.pricing') ||
-    m.endsWith('.probe') ||
-    m.endsWith('.catalog') ||
-    m.endsWith('.snapshot') ||
-    m.endsWith('.screenshot') ||
-    m.endsWith('.metrics') ||
-    m.endsWith('.usage') ||
-    m.endsWith('.journal') ||
-    m.endsWith('.overview') ||
-    m.endsWith('.runs') ||
-    m.endsWith('.inspect') ||
-    m.endsWith('.logs') ||
-    m.endsWith('.findings') ||
-    m.endsWith('.errors') ||
-    m.endsWith('.profiles') ||
-    m.endsWith('.session_runs') ||
-    m.endsWith('.hardware') ||
-    m.endsWith('.instances') ||
-    m.endsWith('.preflight') ||
-    m.endsWith('.viewer') ||
-    m.endsWith('.auth_status') ||
-    m.endsWith('.lineage_graph') ||
-    m.endsWith('.capabilities') ||
-    m.endsWith('.compute') ||
-    m.endsWith('.assess') ||
-    m.endsWith('.pending') ||
-    m.endsWith('.summary') ||
-    m.endsWith('.live_run') ||
-    m.endsWith('.waterfall') ||
-    m.endsWith('.spans') ||
-    m.endsWith('.explain') ||
-    m.endsWith('.pending_payload')
-  );
-};
+/**
+ * Declarative Local API method classification aligned 1-for-1 with Rust `MethodSpec`
+ * (`sdk/protocol/src/local_api/method_specs.rs` and `apps/daemon/src/api/commands.rs`).
+ */
+export const READ_EXACT_METHODS: readonly string[] = [
+  'v1.ping',
+  'v1.health',
+  'v1.governance.snapshot',
+  'v1.blackboard.artifacts.list',
+  'v1.system.storage.quota.get',
+  'packages.list_inventory',
+  'v1.packages.list_inventory',
+  'custos.packages.list_inventory',
+  'v1.terminal.write',
+  'v1.terminal.resize',
+];
+
+export const READ_SUFFIXES: readonly string[] = [
+  '.get',
+  '.list',
+  '.read',
+  '.tree',
+  '.diff',
+  '.file',
+  '.repository',
+  '.account',
+  '.github',
+  '.accounts',
+  '.observe',
+  '.evaluate',
+  '.status',
+  '.stats',
+  '.history',
+  '.inspect_dirty',
+  '.detect',
+  '.pick_folder',
+  '.compare',
+  '.pricing',
+  '.probe',
+  '.catalog',
+  '.snapshot',
+  '.screenshot',
+  '.metrics',
+  '.usage',
+  '.journal',
+  '.overview',
+  '.runs',
+  '.inspect',
+  '.logs',
+  '.findings',
+  '.errors',
+  '.profiles',
+  '.session_runs',
+  '.hardware',
+  '.instances',
+  '.preflight',
+  '.viewer',
+  '.auth_status',
+  '.lineage_graph',
+  '.capabilities',
+  '.compute',
+  '.assess',
+  '.pending',
+  '.summary',
+  '.live_run',
+  '.waterfall',
+  '.spans',
+  '.explain',
+  '.pending_payload',
+  '.telemetry',
+  '.discover',
+  '.search',
+  '.lookup',
+];
 
 /**
- * Endpoint semantics: Conservative check for methods that are strictly idempotent
+ * Endpoint semantics: Conservative suffixes for methods that are strictly idempotent
  * and safe to retry automatically on network blip without side effects or UI prompts.
- * Excludes `.probe`, `.detect`, `.compare`, `.pick_folder` and mutation commands.
+ * Excludes `.probe`, `.detect`, `.compare`, `.pick_folder`, `.lookup`, and mutation commands.
  */
+export const RETRY_SAFE_SUFFIXES: readonly string[] = [
+  '.get',
+  '.list',
+  '.read',
+  '.tree',
+  '.diff',
+  '.status',
+  '.stats',
+  '.history',
+  '.inspect_dirty',
+  '.pricing',
+  '.catalog',
+  '.snapshot',
+  '.screenshot',
+  '.pending_payload',
+  '.search',
+  '.telemetry',
+];
+
+export const isReadMethod = (method: string): boolean => {
+  const m = method.toLowerCase();
+  return READ_EXACT_METHODS.includes(m) || READ_SUFFIXES.some((suffix) => m.endsWith(suffix));
+};
+
 export const isRetrySafeMethod = (method: string): boolean => {
   const m = method.toLowerCase();
   return (
     m === 'v1.ping' ||
     m === 'v1.health' ||
-    m.endsWith('.get') ||
-    m.endsWith('.list') ||
-    m.endsWith('.read') ||
-    m.endsWith('.tree') ||
-    m.endsWith('.diff') ||
-    m.endsWith('.status') ||
-    m.endsWith('.history') ||
-    m.endsWith('.inspect_dirty') ||
-    m.endsWith('.pricing') ||
-    m.endsWith('.catalog') ||
-    m.endsWith('.snapshot') ||
-    m.endsWith('.screenshot') ||
-    m.endsWith('.pending_payload')
+    RETRY_SAFE_SUFFIXES.some((suffix) => m.endsWith(suffix))
   );
 };
 

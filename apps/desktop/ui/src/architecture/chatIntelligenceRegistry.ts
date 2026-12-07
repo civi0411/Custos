@@ -89,6 +89,15 @@ export type UiSurfacePayload =
       mime: string;
       title: string;
       preview?: string;
+    }
+  | {
+      surface_type: 'artifact';
+      artifact_id: string;
+      title: string;
+      kind: string;
+      content: string;
+      language?: string;
+      updated_at?: string;
     };
 
 export interface UiSurfaceEnvelope {
