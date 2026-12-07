@@ -1,12 +1,20 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { AlertTriangle, ArrowDown, Loader2, RefreshCw } from 'lucide-react';
 import { ConversationMarkdown } from '@/components/chat/ConversationMarkdown';
+import { ArtifactChipCard, type ArtifactRecord } from '@/components/chat/artifacts';
 import { IntelligenceTurnView } from '@/components/chat/intelligence/IntelligenceTurnView';
 import type { LiveRunSnapshot } from '@/types/domain';
 import type { OrcaTabId } from '../workbenchResources';
 import { BotAvatar } from './BotAvatar';
-import { BossIntelligenceStrip, type BossOiExplainSummary, type ProofReceiptSummary } from './BossIntelligenceStrip';
+import {
+  BossIntelligenceStrip,
+  extractLiveDualLedger,
+  mapDualLedger,
+  type BossOiExplainSummary,
+  type ProofReceiptSummary,
+} from './BossIntelligenceStrip';
 import { BotDelegationCluster, extractPairedDelegations } from './BotDelegationCluster';
+import type { BotProposalData } from './BotDelegationRow';
 import { BotRoomEmptyState } from './BotRoomEmptyState';
 import { BotTurnActionBar } from './BotTurnActionBar';
 
@@ -27,7 +35,11 @@ export interface BotMessageListProps {
   activeStreams: ActiveBotStream[];
   latestOiExplain?: BossOiExplainSummary | null;
   onSelectTarget?: (type: 'persona' | 'room', id: string) => void;
-  onOpenWorkspace?: () => void;
+  onOpenWorkspace?: (workspaceId?: string) => void;
+  onAcceptBotProposal?: (proposal: BotProposalData) => void;
+  artifactsByTurn?: Record<string, ArtifactRecord[]>;
+  activeArtifactKey?: string | null;
+  onOpenArtifact?: (artifact: ArtifactRecord) => void;
   onOpenTab?: (type: OrcaTabId, url?: string, title?: string) => void;
   onOpenLogs: (target: { runId: string; taskId?: string; sessionId?: string; status?: string }) => void;
   onSend: (text: string) => Promise<void>;
@@ -115,6 +127,10 @@ export const BotMessageList: React.FC<BotMessageListProps> = ({
   latestOiExplain,
   onSelectTarget,
   onOpenWorkspace,
+  onAcceptBotProposal,
+  artifactsByTurn,
+  activeArtifactKey,
+  onOpenArtifact,
   onOpenTab,
   onOpenLogs,
   onSend,
@@ -156,13 +172,6 @@ export const BotMessageList: React.FC<BotMessageListProps> = ({
     }
   }, [messages.length, streamSignature]);
 
-  const lastBotMsgIndex = (() => {
-    for (let i = messages.length - 1; i >= 0; i -= 1) {
-      if (messages[i].sender_kind !== 'owner') return i;
-    }
-    return -1;
-  })();
-
   const workbenchMode =
     target?.default_workbench === 'coding' ||
     target?.default_workbench === 'research' ||
@@ -175,23 +184,41 @@ export const BotMessageList: React.FC<BotMessageListProps> = ({
       <div
         ref={scrollRef}
         onScroll={handleScroll}
-        className="flex-1 overflow-y-auto px-4 py-4"
+        className="flex-1 overflow-y-auto px-5 pt-6 pb-8"
       >
-        <div className="max-w-[740px] mx-auto space-y-4">
+        <div className="max-w-[740px] mx-auto space-y-6">
           {messages.map((m, idx) => {
             const isOwner = m.sender_kind === 'owner';
             const senderId = m.sender || target.id;
             const senderPersona = personas.find((p) => p.id === senderId);
             const senderIsBoss = senderPersona?.role_tier === 'boss' || senderId === 'boss';
             const meta = m.metadata && typeof m.metadata === 'object' ? m.metadata : null;
+            const rawContent = String(m.content || '');
+            const isErrorTurn =
+              !isOwner &&
+              (meta?.is_error === true ||
+                /^(Validation failed:|Provider error:|Provider credentials expired)/.test(rawContent.trim()));
+            const prevOwnerPrompt = (() => {
+              if (!isErrorTurn) return null;
+              for (let j = idx - 1; j >= 0; j -= 1) {
+                if (messages[j]?.sender_kind === 'owner' && String(messages[j]?.content || '').trim()) {
+                  return String(messages[j].content);
+                }
+              }
+              return null;
+            })();
             const persistedDelegations = meta?.delegations
               ? extractPairedDelegations([], personas, meta.delegations)
               : [];
             const persistedProofs = normalizeProofs(meta?.proofs);
             const persistedSurfaces = Array.isArray(meta?.ui_surfaces) ? meta.ui_surfaces : [];
-            const turnExplain =
-              mapExplain(meta?.oi_explain) ??
-              (senderIsBoss && idx === lastBotMsgIndex && activeStreams.length === 0 ? latestOiExplain ?? null : null);
+            const turnExplain = mapExplain(meta?.oi_explain);
+            const turnDualLedger = mapDualLedger(
+              meta?.dual_ledger ?? meta?.mission_ledger,
+              meta?.usage,
+              persistedDelegations,
+              turnExplain?.selected_topology,
+            );
 
             return (
               <div key={m.id ?? idx} className={`group flex gap-2.5 ${isOwner ? 'justify-end' : 'justify-start'}`}>
@@ -207,27 +234,25 @@ export const BotMessageList: React.FC<BotMessageListProps> = ({
                 <div
                   className={
                     isOwner
-                      ? 'max-w-[82%] rounded-2xl border border-border-subtle/80 bg-surface-2/80 px-4 py-2.5 text-[14px] leading-[1.6] text-fg-editor'
+                      ? 'conversation-user-message text-[14px] leading-[1.6] text-fg-editor'
                       : 'max-w-[88%] flex-1 min-w-0 py-0.5 text-[14.5px] leading-[1.72] text-fg-editor space-y-2'
                   }
                 >
-                  {!isOwner && meta?.handoff_from && (
-                    <div className="text-[10.5px] font-mono text-fg-subtle">
-                      ↳ from @{meta.handoff_from} · step {meta.handoff_step ?? 1}/{meta.handoff_max ?? 3}
+                  {!isOwner && (
+                    <div className="flex items-center justify-between gap-3 text-[11px] text-fg-muted">
+                      <span className="font-semibold text-fg-editor">{senderPersona?.name || `@${senderId}`}</span>
+                      {m.created_at && (
+                        <span className="font-mono text-[10px] text-fg-subtle">
+                          {new Date(m.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                        </span>
+                      )}
                     </div>
                   )}
-                  <div className="flex items-center justify-between gap-3 text-[11px] text-fg-muted">
-                    <span className="font-semibold text-fg-editor">{isOwner ? 'You' : `@${senderId}`}</span>
-                    {m.created_at && (
-                      <span className="font-mono text-[10px] text-fg-subtle">
-                        {new Date(m.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
-                      </span>
-                    )}
-                  </div>
 
-                  {!isOwner && (turnExplain || persistedProofs.length > 0) && (
+                  {!isOwner && (Boolean(turnExplain) || Boolean(turnDualLedger) || persistedProofs.length > 0) && (
                     <BossIntelligenceStrip
                       explain={turnExplain}
+                      dualLedger={turnDualLedger}
                       proofs={persistedProofs}
                       autonomyLevel={senderPersona?.autonomy_level ?? target.autonomy_level}
                     />
@@ -239,6 +264,7 @@ export const BotMessageList: React.FC<BotMessageListProps> = ({
                       onJumpToBot={(pid) => onSelectTarget?.('persona', pid)}
                       onOpenLogs={(runId, taskId, status) => onOpenLogs({ runId, taskId, status })}
                       onOpenWorkspace={onOpenWorkspace}
+                      onAcceptBotProposal={onAcceptBotProposal}
                     />
                   )}
 
@@ -260,13 +286,50 @@ export const BotMessageList: React.FC<BotMessageListProps> = ({
                     />
                   )}
 
-                  <div className="conversation-markdown text-fg-editor break-words [overflow-wrap:anywhere]">
-                    <ConversationMarkdown text={m.content || ''} />
-                  </div>
+                  {isErrorTurn ? (
+                    <div
+                      role="alert"
+                      className="rounded-xl border border-task-failed/35 bg-task-failed/10 px-3.5 py-2.5 text-[12.5px] text-task-failed space-y-2"
+                    >
+                      <div className="flex items-start gap-2">
+                        <AlertTriangle className="size-4 shrink-0 mt-0.5" />
+                        <span className="break-words [overflow-wrap:anywhere]">{rawContent}</span>
+                      </div>
+                      {prevOwnerPrompt && (
+                        <div className="flex items-center gap-2 pl-6">
+                          <button
+                            type="button"
+                            onClick={() => void onSend(prevOwnerPrompt)}
+                            className="inline-flex items-center gap-1 rounded-md border border-task-failed/40 bg-surface-1 px-2.5 py-1 text-[11px] font-medium text-fg-editor hover:bg-surface-2 cursor-pointer transition"
+                          >
+                            <RefreshCw className="size-3" />
+                            Retry with active model
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  ) : (
+                    <div className="conversation-markdown text-fg-editor break-words [overflow-wrap:anywhere]">
+                      <ConversationMarkdown text={rawContent} />
+                    </div>
+                  )}
 
-                  {!isOwner && (
+                  {!isOwner && onOpenArtifact && (artifactsByTurn?.[`msg:${m.id ?? idx}`]?.length ?? 0) > 0 && (
+                    <div className="space-y-1.5 pt-1">
+                      {artifactsByTurn![`msg:${m.id ?? idx}`].map((art) => (
+                        <ArtifactChipCard
+                          key={art.key}
+                          artifact={art}
+                          active={activeArtifactKey === art.key}
+                          onOpen={onOpenArtifact}
+                        />
+                      ))}
+                    </div>
+                  )}
+
+                  {!isOwner && !isErrorTurn && (
                     <BotTurnActionBar
-                      content={m.content || ''}
+                      content={rawContent}
                       runId={m.run_id}
                       taskId={m.task_id}
                       isBoss={senderIsBoss}
@@ -289,13 +352,22 @@ export const BotMessageList: React.FC<BotMessageListProps> = ({
             const activities = Array.isArray(snap.activities) ? snap.activities : [];
             const liveDelegations = extractPairedDelegations(activities, personas);
             const liveProofs = extractLiveProofs(activities);
-            // Filter out delegation & verifier activities already rendered in dedicated cluster/strip
+            const streamExplain = streamIsBoss ? latestOiExplain : null;
+            const liveDualLedger = extractLiveDualLedger(
+              snap,
+              activities,
+              liveDelegations,
+              streamExplain?.selected_topology,
+            );
+            // Filter out delegation, worker dispatch, bot proposal, artifact & verifier/proof activities already rendered in dedicated cards
+            const dedicatedTools = new Set(['delegate_to_bot', 'spawn_worker', 'propose_specialist_bot', 'publish_artifact', 'run_verifier']);
             const nonDupActivities = activities.filter((act) => {
+              if (act?.kind === 'proof_receipt') return false;
               const p = act?.payload && typeof act.payload === 'object' ? act.payload : {};
               const tn = String(p.name || p.tool || p.tool_name || '').toLowerCase();
-              if (tn === 'delegate_to_bot' || tn === 'run_verifier') return false;
+              if (dedicatedTools.has(tn)) return false;
               if (act?.kind === 'tool_input' && Array.isArray(p.calls)) {
-                return p.calls.some((c: any) => String(c?.name || '').toLowerCase() !== 'delegate_to_bot');
+                return p.calls.some((c: any) => !dedicatedTools.has(String(c?.name || '').toLowerCase()));
               }
               return true;
             });
@@ -313,12 +385,7 @@ export const BotMessageList: React.FC<BotMessageListProps> = ({
                 <div className="max-w-[88%] flex-1 min-w-0 space-y-2.5 py-0.5 text-[14.5px] leading-[1.72]">
                   <div className="flex items-center gap-1.5 text-[10.5px] font-medium text-fg-muted">
                     <Loader2 className="size-3 animate-spin text-task-active" />
-                    <span>@{stream.personaId} · {snap.status}</span>
-                    {streamIsBoss && (
-                      <span className="ml-auto rounded bg-emerald-500/15 px-1.5 py-0.5 font-mono text-[8.5px] uppercase text-emerald-600 dark:bg-amber-400/15 dark:text-amber-300">
-                        Boss
-                      </span>
-                    )}
+                    <span>{streamPersona?.name || `@${stream.personaId}`} · {snap.status}</span>
                   </div>
 
                   {snap.reconnecting && (
@@ -335,9 +402,10 @@ export const BotMessageList: React.FC<BotMessageListProps> = ({
                     </div>
                   )}
 
-                  {streamIsBoss && (latestOiExplain || liveProofs.length > 0) && (
+                  {(Boolean(streamExplain) || Boolean(liveDualLedger) || liveProofs.length > 0) && (
                     <BossIntelligenceStrip
-                      explain={latestOiExplain}
+                      explain={streamExplain}
+                      dualLedger={liveDualLedger}
                       proofs={liveProofs}
                       autonomyLevel={streamPersona?.autonomy_level}
                     />
@@ -351,6 +419,7 @@ export const BotMessageList: React.FC<BotMessageListProps> = ({
                         onOpenLogs({ runId, taskId, sessionId: stream.sessionId, status })
                       }
                       onOpenWorkspace={onOpenWorkspace}
+                      onAcceptBotProposal={onAcceptBotProposal}
                     />
                   )}
 
@@ -386,6 +455,19 @@ export const BotMessageList: React.FC<BotMessageListProps> = ({
                     </div>
                   ) : (
                     <span className="text-[11px] text-fg-muted">Working on your request…</span>
+                  )}
+
+                  {onOpenArtifact && (artifactsByTurn?.[`stream:${stream.runId}`]?.length ?? 0) > 0 && (
+                    <div className="space-y-1.5 pt-1">
+                      {artifactsByTurn![`stream:${stream.runId}`].map((art) => (
+                        <ArtifactChipCard
+                          key={art.key}
+                          artifact={art}
+                          active={activeArtifactKey === art.key}
+                          onOpen={onOpenArtifact}
+                        />
+                      ))}
+                    </div>
                   )}
                 </div>
               </div>

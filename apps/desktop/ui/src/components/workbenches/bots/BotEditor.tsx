@@ -23,12 +23,34 @@ export interface BotEditorProps {
 const CAPABILITY_OPTIONS = [
   { id: 'fs_read', label: 'Read files' },
   { id: 'fs_write', label: 'Edit files' },
-  { id: 'shell_exec', label: 'Run commands' },
-  { id: 'network', label: 'Network / MCP' },
+  { id: 'shell', label: 'Run commands' },
+  { id: 'run_verifier', label: 'Run verifiers' },
+  { id: 'net_http', label: 'Network / HTTP' },
 ] as const;
 
+function normalizeCapabilities(raw: unknown): string[] {
+  if (!Array.isArray(raw) || raw.length === 0) return ['fs_read'];
+  const mapped = raw
+    .map((c) => String(c || '').trim())
+    .filter(Boolean)
+    .map((c) => (c === 'shell_exec' ? 'shell' : c === 'network' ? 'net_http' : c));
+  return Array.from(new Set(mapped));
+}
+
+export function defaultCapabilitiesForTemplate(tpl: any): string[] {
+  if (Array.isArray(tpl?.allowed_capabilities) && tpl.allowed_capabilities.length > 0) {
+    return normalizeCapabilities(tpl.allowed_capabilities);
+  }
+  if (tpl?.role_tier === 'boss') return ['fs_read', 'delegate_to_bot', 'run_verifier'];
+  const tid = String(tpl?.id || '');
+  if (tid === 'bug-hunter') return ['fs_read', 'fs_write', 'shell', 'run_verifier'];
+  if (tid === 'pr-guardian' || tid === 'ci-watch' || tid === 'incident-commander') return ['fs_read', 'shell', 'run_verifier'];
+  if (tid === 'paper-analyst') return ['fs_read', 'net_http'];
+  return ['fs_read'];
+}
+
 export function BotEditor({ templates, initialPersona, compact = false, onSave, onCancel }: BotEditorProps) {
-  const { installedWorkbenches } = useAppContext();
+  const { installedWorkbenches, connectedAccounts } = useAppContext();
   const activeWorkbenches = useMemo(
     () => getActiveContributions(installedWorkbenches),
     [installedWorkbenches],
@@ -55,10 +77,14 @@ export function BotEditor({ templates, initialPersona, compact = false, onSave, 
   const [instructions, setInstructions] = useState<string>(initialPersona?.sovereign_instructions ?? '');
   const [maxRisk, setMaxRisk] = useState<string>(initialPersona?.acts_for?.max_autonomous_risk ?? 'low');
   const [capabilities, setCapabilities] = useState<string[]>(
-    Array.isArray(initialPersona?.acts_for?.allowed_capabilities) && initialPersona.acts_for.allowed_capabilities.length > 0
-      ? initialPersona.acts_for.allowed_capabilities
-      : ['fs_read'],
+    normalizeCapabilities(initialPersona?.acts_for?.allowed_capabilities),
   );
+  const [preferredModelRoute, setPreferredModelRoute] = useState<string>(() => {
+    const pm = initialPersona?.preferred_model;
+    const pa = initialPersona?.preferred_account_id;
+    if (!pm) return '';
+    return pa ? `${pa}::${pm}` : `::${pm}`;
+  });
   const [allowMobile, setAllowMobile] = useState<boolean>(initialPersona?.acts_for?.allow_mobile_dispatch ?? true);
   const [requireBiometric, setRequireBiometric] = useState<boolean>(
     initialPersona?.acts_for?.require_biometric_for_mutations ?? true,
@@ -73,6 +99,26 @@ export function BotEditor({ templates, initialPersona, compact = false, onSave, 
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
 
+  const modelChoices = useMemo(() => {
+    const items: Array<{ key: string; accountId: string; modelId: string; label: string }> = [];
+    for (const acc of connectedAccounts) {
+      if (acc.status !== 'active') continue;
+      const acctLabel = acc.accountName || acc.providerId;
+      const catalog = Array.isArray(acc.catalogModels) && acc.catalogModels.length > 0
+        ? acc.catalogModels.map((m) => ({ id: m.id, label: m.label || m.id }))
+        : (acc.supportedModels ?? []).map((id) => ({ id, label: id }));
+      for (const m of catalog) {
+        items.push({
+          key: `${acc.id}::${m.id}`,
+          accountId: acc.id,
+          modelId: m.id,
+          label: `${acctLabel} · ${m.label}`,
+        });
+      }
+    }
+    return items;
+  }, [connectedAccounts]);
+
   const applyTemplate = (tpl: any) => {
     setId(tpl.id);
     setName(tpl.name);
@@ -82,6 +128,12 @@ export function BotEditor({ templates, initialPersona, compact = false, onSave, 
     setWorkbench(tpl.workbench ?? 'coding');
     setInstructions(tpl.sovereign_instructions ?? '');
     if (tpl.max_autonomous_risk) setMaxRisk(tpl.max_autonomous_risk);
+    setCapabilities(defaultCapabilitiesForTemplate(tpl));
+    if (tpl.preferred_model) {
+      setPreferredModelRoute(tpl.preferred_account_id ? `${tpl.preferred_account_id}::${tpl.preferred_model}` : `::${tpl.preferred_model}`);
+    } else {
+      setPreferredModelRoute('');
+    }
     if (typeof tpl.require_biometric_for_mutations === 'boolean') {
       setRequireBiometric(tpl.require_biometric_for_mutations);
     }
@@ -109,6 +161,18 @@ export function BotEditor({ templates, initialPersona, compact = false, onSave, 
     try {
       const avatarSpec = { mascot, color: avatarColor, outfit: outfit || null };
       const isBoss = roleTier === 'boss';
+      let preferredModel: string | null = null;
+      let preferredAccountId: string | null = null;
+      if (preferredModelRoute) {
+        const sep = preferredModelRoute.indexOf('::');
+        if (sep >= 0) {
+          const acc = preferredModelRoute.slice(0, sep);
+          preferredAccountId = acc && !acc.startsWith('ai-local') ? acc : null;
+          preferredModel = preferredModelRoute.slice(sep + 2) || null;
+        } else {
+          preferredModel = preferredModelRoute;
+        }
+      }
       await onSave({
         id: cleanId,
         name: name.trim(),
@@ -118,6 +182,9 @@ export function BotEditor({ templates, initialPersona, compact = false, onSave, 
         avatar: avatarSpec,
         default_topology: initialPersona?.default_topology ?? 't1_single_worker',
         default_workbench: workbench,
+        preferred_model: preferredModel,
+        preferred_account_id: preferredAccountId,
+        preferred_effort: initialPersona?.preferred_effort ?? null,
         memory_scope: initialPersona?.memory_scope || `persona:${cleanId}`,
         allowed_triggers: initialPersona?.allowed_triggers || { type: 'owner_only' },
         acts_for: {
@@ -341,18 +408,40 @@ export function BotEditor({ templates, initialPersona, compact = false, onSave, 
           </label>
         </div>
 
-        <label className="block text-xs">
-          <span className="text-fg-muted">Max Autonomous Risk</span>
-          <select
-            value={maxRisk}
-            onChange={(e) => setMaxRisk(e.target.value)}
-            className="mt-1 w-full px-2.5 py-1.5 rounded bg-canvas-inset border border-border-subtle text-fg-editor text-xs"
-          >
-            <option value="low">Low (Safe Read-Only)</option>
-            <option value="medium">Medium (Scoped Edits)</option>
-            <option value="high">High (Requires Approval)</option>
-          </select>
-        </label>
+        <div className={`grid ${compact ? 'grid-cols-1' : 'grid-cols-2'} gap-2.5`}>
+          <label className="block text-xs">
+            <span className="text-fg-muted">Preferred Model</span>
+            <select
+              value={preferredModelRoute}
+              onChange={(e) => setPreferredModelRoute(e.target.value)}
+              className="mt-1 w-full px-2.5 py-1.5 rounded bg-canvas-inset border border-border-subtle text-fg-editor text-xs"
+            >
+              <option value="">Follow active model (Default)</option>
+              {modelChoices.map((mc) => (
+                <option key={mc.key} value={mc.key}>
+                  {mc.label}
+                </option>
+              ))}
+              {preferredModelRoute && !modelChoices.some((mc) => mc.key === preferredModelRoute) && (
+                <option value={preferredModelRoute}>
+                  {preferredModelRoute.split('::').pop()} (pinned)
+                </option>
+              )}
+            </select>
+          </label>
+          <label className="block text-xs">
+            <span className="text-fg-muted">Max Autonomous Risk</span>
+            <select
+              value={maxRisk}
+              onChange={(e) => setMaxRisk(e.target.value)}
+              className="mt-1 w-full px-2.5 py-1.5 rounded bg-canvas-inset border border-border-subtle text-fg-editor text-xs"
+            >
+              <option value="low">Low (Safe Read-Only)</option>
+              <option value="medium">Medium (Scoped Edits)</option>
+              <option value="high">High (Requires Approval)</option>
+            </select>
+          </label>
+        </div>
 
         <div className="space-y-1.5">
           <div className="text-xs text-fg-muted">Allowed Capabilities</div>
@@ -393,7 +482,7 @@ export function BotEditor({ templates, initialPersona, compact = false, onSave, 
         </div>
 
         <label className="block text-xs">
-          <span className="text-fg-muted">Soul / Sovereign Instructions</span>
+          <span className="text-fg-muted">Instructions &amp; Behavior</span>
           <textarea
             value={instructions}
             onChange={(e) => setInstructions(e.target.value)}
