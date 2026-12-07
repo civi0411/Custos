@@ -8,6 +8,7 @@
 mod child_runner;
 mod race_dispatch;
 mod verifier;
+mod work_items;
 mod worker_dispatch;
 
 use custos_contracts::oi::PersonaRoleTier;
@@ -16,6 +17,13 @@ use serde::Deserialize;
 
 use super::DaemonGovernedToolExecutor;
 use child_runner::run_single_delegation;
+
+fn tool_fn_name(tool: &serde_json::Value) -> &str {
+    tool.get("function")
+        .and_then(|f| f.get("name"))
+        .and_then(|n| n.as_str())
+        .unwrap_or("")
+}
 
 pub(super) const MAX_PARALLEL_DELEGATIONS: usize = 4;
 pub(super) const DEFAULT_DELEGATION_TIMEOUT_SECS: u64 = 120;
@@ -253,11 +261,7 @@ impl DaemonGovernedToolExecutor {
     ) -> Vec<serde_json::Value> {
         if actor.starts_with("look_around:") {
             tools.retain(|tool| {
-                let name = tool
-                    .get("function")
-                    .and_then(|f| f.get("name"))
-                    .and_then(|n| n.as_str())
-                    .unwrap_or("");
+                let name = tool_fn_name(tool);
                 if name.contains("__") {
                     return !crate::tool_executor::mcp_tool_search::is_mcp_mutation_tool(name);
                 }
@@ -282,7 +286,12 @@ impl DaemonGovernedToolExecutor {
             .or_else(|| actor.strip_prefix("persona_sub:"))
         {
             if let Some(ref store) = self.sqlite_store {
-                store.personas().get_persona(persona_id).await.ok().flatten()
+                store
+                    .personas()
+                    .get_persona(persona_id)
+                    .await
+                    .ok()
+                    .flatten()
             } else {
                 None
             }
@@ -294,13 +303,8 @@ impl DaemonGovernedToolExecutor {
             .is_some_and(|p| p.role_tier == PersonaRoleTier::Boss);
         if !is_boss {
             tools.retain(|tool| {
-                let name = tool
-                    .get("function")
-                    .and_then(|f| f.get("name"))
-                    .and_then(|n| n.as_str())
-                    .unwrap_or("");
                 !matches!(
-                    name,
+                    tool_fn_name(tool),
                     "delegate_to_bot"
                         | "list_team_bots"
                         | "propose_specialist_bot"
@@ -310,13 +314,8 @@ impl DaemonGovernedToolExecutor {
         }
         if actor.starts_with(SUBAGENT_ACTOR_PREFIX) {
             tools.retain(|tool| {
-                let name = tool
-                    .get("function")
-                    .and_then(|f| f.get("name"))
-                    .and_then(|n| n.as_str())
-                    .unwrap_or("");
                 !matches!(
-                    name,
+                    tool_fn_name(tool),
                     "spawn_worker" | "spawn_candidate_race" | "delegate_to_bot"
                 )
             });
@@ -334,11 +333,7 @@ impl DaemonGovernedToolExecutor {
                 let allow_quant = wbs.contains(&"quant");
                 let allow_assistant = wbs.contains(&"assistant") || wbs.contains(&"copilot");
                 tools.retain(|tool| {
-                    let name = tool
-                        .get("function")
-                        .and_then(|f| f.get("name"))
-                        .and_then(|n| n.as_str())
-                        .unwrap_or("");
+                    let name = tool_fn_name(tool);
                     if matches!(name, "bash" | "edit_file" | "write_file" | "patch_preview") {
                         return allow_coding;
                     }
@@ -348,7 +343,10 @@ impl DaemonGovernedToolExecutor {
                     if name.starts_with("research_") {
                         return allow_research;
                     }
-                    if matches!(name, "save_note" | "list_notes" | "save_draft" | "queue_outbox") {
+                    if matches!(
+                        name,
+                        "save_note" | "list_notes" | "save_draft" | "queue_outbox"
+                    ) {
                         return allow_assistant;
                     }
                     true
@@ -446,7 +444,9 @@ impl DaemonGovernedToolExecutor {
                 .and_then(|v| v.as_str())
                 .filter(|s| !s.trim().trim_start_matches('@').is_empty())
                 .ok_or_else(|| {
-                    DomainError::Validation("delegate_to_bot requires 'persona_id' or non-empty 'delegations'".into())
+                    DomainError::Validation(
+                        "delegate_to_bot requires 'persona_id' or non-empty 'delegations'".into(),
+                    )
                 })?;
             let prompt = params
                 .get("prompt")
@@ -465,7 +465,13 @@ impl DaemonGovernedToolExecutor {
         };
         for spec in &mut specs {
             spec.persona_id = spec.persona_id.trim().trim_start_matches('@').to_string();
-            if spec.workspace_id.as_deref().map(str::trim).unwrap_or("").is_empty() {
+            if spec
+                .workspace_id
+                .as_deref()
+                .map(str::trim)
+                .unwrap_or("")
+                .is_empty()
+            {
                 spec.workspace_id = default_ws_id.clone();
             }
             if spec.isolate_worktree.is_none() {
@@ -480,26 +486,17 @@ impl DaemonGovernedToolExecutor {
             .flatten()
             .map(|r| r.metadata)
             .unwrap_or(serde_json::Value::Null);
-        let parent_ws_id = parent_meta
-            .get("workspace_id")
-            .and_then(|v| v.as_str())
-            .map(str::to_string);
-        let parent_ws_root = parent_meta
-            .get("workspace_root")
-            .and_then(|v| v.as_str())
-            .map(str::to_string);
-        let parent_model = parent_meta
-            .get("requested_model")
-            .and_then(|v| v.as_str())
-            .map(str::to_string);
-        let parent_account = parent_meta
-            .get("provider_account_id")
-            .and_then(|v| v.as_str())
-            .map(str::to_string);
-        let parent_room_id = parent_meta
-            .get("room_id")
-            .and_then(|v| v.as_str())
-            .map(str::to_string);
+        let meta_str = |k: &str| {
+            parent_meta
+                .get(k)
+                .and_then(|v| v.as_str())
+                .map(String::from)
+        };
+        let parent_ws_id = meta_str("workspace_id");
+        let parent_ws_root = meta_str("workspace_root");
+        let parent_model = meta_str("requested_model");
+        let parent_account = meta_str("provider_account_id");
+        let parent_room_id = meta_str("room_id");
         let parent_room_seq = parent_meta.get("room_seq").and_then(|v| v.as_i64());
 
         let mut join_set = tokio::task::JoinSet::new();

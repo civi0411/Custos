@@ -150,8 +150,7 @@ impl LocalApiDispatcher {
                     if provider.status == "unconfigured" {
                         continue;
                     }
-                    quotas
-                        .push(self.collect_provider_quota_snapshot(&repo, &provider).await);
+                    quotas.push(self.collect_provider_quota_snapshot(&repo, &provider).await);
                 }
             }
         }
@@ -182,8 +181,10 @@ impl LocalApiDispatcher {
         repo: &ProviderRepository,
         provider: &custos_contracts::ProviderConfig,
     ) -> serde_json::Value {
-        let is_local_service =
-            matches!(provider.service_type.as_str(), "local" | "ollama" | "lmstudio");
+        let is_local_service = matches!(
+            provider.service_type.as_str(),
+            "local" | "ollama" | "lmstudio"
+        );
         let mut snapshot = serde_json::json!({
             "account_id": provider.id,
             "status": if is_local_service { "not_applicable" } else { "unsupported" },
@@ -208,20 +209,19 @@ impl LocalApiDispatcher {
                     ) =>
             {
                 if token.is_expired(120) && token.refresh_token.is_some() {
-                    let refreshed =
-                        match custos_integrations::connectors::oauth::oauth_settings(
-                            &token.service_type,
-                        ) {
-                            Ok(settings) => {
-                                custos_integrations::connectors::oauth::OAuthPkceManager::new(
-                                    &settings.0,
-                                    &settings.1,
-                                )
-                                .refresh_token(&settings.2, &token)
-                                .await
-                            }
-                            Err(e) => Err(e),
-                        };
+                    let refreshed = match custos_integrations::connectors::oauth::oauth_settings(
+                        &token.service_type,
+                    ) {
+                        Ok(settings) => {
+                            custos_integrations::connectors::oauth::OAuthPkceManager::new(
+                                &settings.0,
+                                &settings.1,
+                            )
+                            .refresh_token(&settings.2, &token)
+                            .await
+                        }
+                        Err(e) => Err(e),
+                    };
                     match refreshed {
                         Ok(value) => {
                             if let Err(e) = self.refresh_provider_token(&token, &value).await {

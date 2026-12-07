@@ -144,7 +144,12 @@ async fn governance_snapshot_quota_policy_blackboard_and_batch_resume() {
         .await;
     assert!(ask_res.is_success(), "{:?}", ask_res.error);
     let ask_val = ask_res.result.unwrap();
-    assert!(ask_val["dual_ledger"]["allocated_budget_tokens"].as_u64().unwrap() > 0);
+    assert!(
+        ask_val["dual_ledger"]["allocated_budget_tokens"]
+            .as_u64()
+            .unwrap()
+            > 0
+    );
     let ask_run_id = ask_val["run_id"].as_str().unwrap();
     let persisted_run = store.runs().get_run(ask_run_id).unwrap().unwrap();
     assert!(persisted_run.metadata.get("dual_ledger").is_some());
@@ -239,7 +244,10 @@ async fn governance_snapshot_quota_policy_blackboard_and_batch_resume() {
         "automations",
         "global_metrics",
     ] {
-        assert!(snap.get(key).is_some(), "missing governance snapshot key: {key}");
+        assert!(
+            snap.get(key).is_some(),
+            "missing governance snapshot key: {key}"
+        );
     }
 
     // 7. Runtime storage reaper skips fresh files and respects quota policy

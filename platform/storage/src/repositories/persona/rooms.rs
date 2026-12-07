@@ -78,8 +78,9 @@ impl PersonaRepository {
             .transaction()
             .map_err(|e| DomainError::Validation(e.to_string()))?;
         let metadata_json = match &msg.metadata {
-            Some(val) => serde_json::to_string(val)
-                .map_err(|e| DomainError::Validation(e.to_string()))?,
+            Some(val) => {
+                serde_json::to_string(val).map_err(|e| DomainError::Validation(e.to_string()))?
+            }
             None => "{}".to_string(),
         };
         tx.execute(
@@ -106,7 +107,8 @@ impl PersonaRepository {
             params![&msg.created_at, &msg.room_id],
         )
         .map_err(|e| DomainError::Validation(format!("Failed to touch room updated_at: {e}")))?;
-        tx.commit().map_err(|e| DomainError::Validation(e.to_string()))?;
+        tx.commit()
+            .map_err(|e| DomainError::Validation(e.to_string()))?;
         Ok(())
     }
 
@@ -236,10 +238,11 @@ impl PersonaRepository {
         )
         .map_err(|e| DomainError::Validation(format!("Failed to ensure persona room: {e}")))?;
         drop(conn);
-        self.get_room_sync(&room.id)?.ok_or_else(|| DomainError::NotFound {
-            kind: "persona_room".into(),
-            id: room.id.clone(),
-        })
+        self.get_room_sync(&room.id)?
+            .ok_or_else(|| DomainError::NotFound {
+                kind: "persona_room".into(),
+                id: room.id.clone(),
+            })
     }
 
     pub fn set_room_session_if_empty_sync(
@@ -254,10 +257,15 @@ impl PersonaRepository {
         )
         .map_err(|e| DomainError::Validation(format!("Failed to attach room session: {e}")))?;
         drop(conn);
-        Ok(self.get_room_sync(room_id)?.and_then(|r| r.active_session_id))
+        Ok(self
+            .get_room_sync(room_id)?
+            .and_then(|r| r.active_session_id))
     }
 
-    pub fn remove_persona_from_all_rooms_sync(&self, persona_id: &str) -> Result<usize, DomainError> {
+    pub fn remove_persona_from_all_rooms_sync(
+        &self,
+        persona_id: &str,
+    ) -> Result<usize, DomainError> {
         let rooms = self.list_rooms_sync()?;
         let mut updated = 0usize;
         let now = chrono::Utc::now().to_rfc3339();
@@ -424,4 +432,3 @@ fn str_to_sender_kind(s: &str) -> PersonaRoomSenderKind {
         _ => PersonaRoomSenderKind::Owner,
     }
 }
-

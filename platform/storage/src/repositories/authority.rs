@@ -30,7 +30,8 @@ impl AuthorityRepository {
             .as_deref()
             .and_then(|s| DateTime::parse_from_rfc3339(s).ok())
             .map(|dt| dt.with_timezone(&Utc));
-        let constraints = serde_json::from_str(&constraints_raw).unwrap_or_else(|_| serde_json::json!({}));
+        let constraints =
+            serde_json::from_str(&constraints_raw).unwrap_or_else(|_| serde_json::json!({}));
 
         Ok(Grant {
             id,
@@ -160,6 +161,10 @@ mod tests {
         assert_eq!(loaded[0].id, grant.id);
         assert_eq!(loaded[0].grantee, "persona:pr-guardian");
         assert!(store.authority().revoke_grant(&grant.id).unwrap());
-        assert!(store.authority().list_grants(Some("task-g1")).unwrap().is_empty());
+        assert!(store
+            .authority()
+            .list_grants(Some("task-g1"))
+            .unwrap()
+            .is_empty());
     }
 }

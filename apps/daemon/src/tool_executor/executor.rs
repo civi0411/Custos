@@ -116,25 +116,17 @@ impl DaemonGovernedToolExecutor {
         let Some(run) = store.runs().get_run(&ctx.run_id)? else {
             return Ok(self.developer_adapter.clone());
         };
-        if let Some(lease_path) = run
-            .metadata
-            .get("lease_path")
-            .and_then(|v| v.as_str())
-            .filter(|s| !s.trim().is_empty())
-        {
-            return Ok(Arc::new(SovereignDeveloperAdapter::new(PathBuf::from(
-                lease_path,
-            ))));
-        }
-        if let Some(ws_root) = run
-            .metadata
-            .get("workspace_root")
-            .and_then(|v| v.as_str())
-            .filter(|s| !s.trim().is_empty())
-        {
-            return Ok(Arc::new(SovereignDeveloperAdapter::new(PathBuf::from(
-                ws_root,
-            ))));
+        for key in ["lease_path", "workspace_root"] {
+            if let Some(root) = run
+                .metadata
+                .get(key)
+                .and_then(|v| v.as_str())
+                .filter(|s| !s.trim().is_empty())
+            {
+                return Ok(Arc::new(SovereignDeveloperAdapter::new(PathBuf::from(
+                    root,
+                ))));
+            }
         }
         if let (Some(ws_id_str), Some(ref coord)) = (
             run.metadata
@@ -167,8 +159,7 @@ impl custos_engine::agent::runtime_port::GovernedToolExecutor for DaemonGoverned
         raw_name: &str,
         raw_params: &serde_json::Value,
     ) -> Result<(), DomainError> {
-        let (name, params) =
-            super::mcp_tool_search::unwrap_mcp_call_tool(raw_name, raw_params)?;
+        let (name, params) = super::mcp_tool_search::unwrap_mcp_call_tool(raw_name, raw_params)?;
         let (action_name, risk_level, _target) =
             Self::parse_tool_with_registry(name, params, self.pack_registry.as_deref())?;
 
@@ -177,14 +168,13 @@ impl custos_engine::agent::runtime_port::GovernedToolExecutor for DaemonGoverned
                 "Tool '{name}' is forbidden by kernel policy (critical risk)"
             )));
         }
-        self.authorize_boss_race_if_needed(&ctx.actor, action_name.as_str()).await?;
+        self.authorize_boss_race_if_needed(&ctx.actor, action_name.as_str())
+            .await?;
 
         // Mechanical read-only enforcement for proactive LookAround patrol runs (L3 Consultant).
         if ctx.actor.starts_with("look_around:") {
             let (cap, effective_look_risk) = match action_name.as_str() {
-                "read_file" | "list_dir" | "grep_search" => {
-                    ("fs_read".to_string(), risk_level)
-                }
+                "read_file" | "list_dir" | "grep_search" => ("fs_read".to_string(), risk_level),
                 "list_notes" | "recall_memory" | "list_team_bots" | "list_workspaces"
                 | "mcp_search_tools" => ("read_only".to_string(), risk_level),
                 other
@@ -215,15 +205,22 @@ impl custos_engine::agent::runtime_port::GovernedToolExecutor for DaemonGoverned
                         )));
                     }
                     let floor = match profile.autonomy_level {
-                        custos_contracts::oi::AutonomyLevel::L2Collaborator => custos_contracts::RiskLevel::High,
-                        custos_contracts::oi::AutonomyLevel::L3Consultant => custos_contracts::RiskLevel::Medium,
-                        custos_contracts::oi::AutonomyLevel::L4Approver => custos_contracts::RiskLevel::Low,
+                        custos_contracts::oi::AutonomyLevel::L2Collaborator => {
+                            custos_contracts::RiskLevel::High
+                        }
+                        custos_contracts::oi::AutonomyLevel::L3Consultant => {
+                            custos_contracts::RiskLevel::Medium
+                        }
+                        custos_contracts::oi::AutonomyLevel::L4Approver => {
+                            custos_contracts::RiskLevel::Low
+                        }
                     };
-                    let effective_max_risk = if risk_rank(profile.acts_for.max_autonomous_risk) < risk_rank(floor) {
-                        floor
-                    } else {
-                        profile.acts_for.max_autonomous_risk
-                    };
+                    let effective_max_risk =
+                        if risk_rank(profile.acts_for.max_autonomous_risk) < risk_rank(floor) {
+                            floor
+                        } else {
+                            profile.acts_for.max_autonomous_risk
+                        };
                     if risk_rank(risk_level) > risk_rank(effective_max_risk) {
                         return Err(DomainError::Conflict(format!(
                             "Tool '{name}' ({risk_level:?}) exceeds persona '{}' autonomous risk ceiling ({effective_max_risk:?})",
@@ -248,9 +245,7 @@ impl custos_engine::agent::runtime_port::GovernedToolExecutor for DaemonGoverned
                         };
                         if let Some(cap) = required_cap {
                             let allowed = profile.acts_for.allowed_capabilities.iter().any(|c| {
-                                c == cap
-                                    || c == "*"
-                                    || (cap == "shell" && c == "shell_exec")
+                                c == cap || c == "*" || (cap == "shell" && c == "shell_exec")
                             });
                             if !allowed {
                                 return Err(DomainError::Conflict(format!(
@@ -348,7 +343,9 @@ impl custos_engine::agent::runtime_port::GovernedToolExecutor for DaemonGoverned
     }
 
     async fn dynamic_tools_for_actor(&self, actor: &str) -> Vec<serde_json::Value> {
-        let mut tools = self.filter_tools_for_actor(actor, self.base_non_mcp_tools()).await;
+        let mut tools = self
+            .filter_tools_for_actor(actor, self.base_non_mcp_tools())
+            .await;
         tools.extend(self.list_mcp_declarations_for_actor(actor).await);
         tools
     }
@@ -380,8 +377,7 @@ impl DaemonGovernedToolExecutor {
         raw_name: &str,
         raw_params: &serde_json::Value,
     ) -> Result<custos_engine::agent::runtime_port::ToolResult, DomainError> {
-        let (name, params) =
-            super::mcp_tool_search::unwrap_mcp_call_tool(raw_name, raw_params)?;
+        let (name, params) = super::mcp_tool_search::unwrap_mcp_call_tool(raw_name, raw_params)?;
         let (action_name, risk_level, target) =
             Self::parse_tool_with_registry(name, params, self.pack_registry.as_deref())?;
 
@@ -431,7 +427,10 @@ impl DaemonGovernedToolExecutor {
         };
 
         // 2. Consume permit atomically (INV-04)
-        let permit = self.kernel.consume_permit(&permit.id, &action_intent).await?;
+        let permit = self
+            .kernel
+            .consume_permit(&permit.id, &action_intent)
+            .await?;
 
         // 3. Durable ledger admission: MUST succeed before dispatching side-effect
         let attempt_id = custos_contracts::new_id("att");
@@ -470,42 +469,47 @@ impl DaemonGovernedToolExecutor {
         // 4. Unified dispatch + settlement across all 4 tool classes
         let is_boss_tool = matches!(
             name,
-            "list_workspaces" | "spawn_worker" | "spawn_candidate_race" | "manage_work_item"
-                | "propose_specialist_bot" | "list_team_bots" | "delegate_to_bot" | "run_verifier"
+            "list_workspaces"
+                | "spawn_worker"
+                | "spawn_candidate_race"
+                | "manage_work_item"
+                | "propose_specialist_bot"
+                | "list_team_bots"
+                | "delegate_to_bot"
+                | "run_verifier"
         );
         let is_native_copilot = matches!(
             name,
-            "save_note" | "list_notes" | "save_draft" | "queue_outbox"
-                | "propose_memory" | "recall_memory" | "present_ui"
-                | "publish_artifact" | "publish_blackboard_artifact"
+            "save_note"
+                | "list_notes"
+                | "save_draft"
+                | "queue_outbox"
+                | "propose_memory"
+                | "recall_memory"
+                | "present_ui"
+                | "publish_artifact"
+                | "publish_blackboard_artifact"
         );
+        let ok_receipt = |val| {
+            Self::build_receipt(
+                &permit.id,
+                &action_intent.id,
+                custos_contracts::ReceiptStatus::Success,
+                val,
+                None,
+            )
+        };
         let receipt_res = if name == "mcp_search_tools" {
             self.execute_mcp_search_tools(&ctx.actor, params)
                 .await
-                .map(|val| {
-                    Self::build_receipt(
-                        &permit.id,
-                        &action_intent.id,
-                        custos_contracts::ReceiptStatus::Success,
-                        val,
-                        None,
-                    )
-                })
+                .map(ok_receipt)
         } else if is_boss_tool || is_native_copilot {
             let val_res = if is_boss_tool {
                 self.execute_boss_or_verifier_tool(ctx, name, params).await
             } else {
                 self.execute_native_copilot_tool(ctx, name, params).await
             };
-            val_res.map(|val| {
-                Self::build_receipt(
-                    &permit.id,
-                    &action_intent.id,
-                    custos_contracts::ReceiptStatus::Success,
-                    val,
-                    None,
-                )
-            })
+            val_res.map(ok_receipt)
         } else if name.contains("__") {
             let hub = self.mcp_hub.as_ref().ok_or_else(|| {
                 DomainError::Validation(
@@ -537,7 +541,13 @@ impl DaemonGovernedToolExecutor {
                 })
         } else if !matches!(
             name,
-            "read_file" | "write_file" | "edit_file" | "list_dir" | "grep_search" | "bash" | "patch_preview"
+            "read_file"
+                | "write_file"
+                | "edit_file"
+                | "list_dir"
+                | "grep_search"
+                | "bash"
+                | "patch_preview"
         ) && self
             .pack_registry
             .as_ref()

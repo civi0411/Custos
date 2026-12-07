@@ -117,24 +117,18 @@ mod tests {
 
     #[test]
     fn sandbox_rejects_mutations_and_allows_read_only() {
-        assert!(LookAroundSandboxPolicy::enforce_read_only(
-            &["fs_read".into()],
-            RiskLevel::Low
-        )
-        .is_ok());
+        assert!(
+            LookAroundSandboxPolicy::enforce_read_only(&["fs_read".into()], RiskLevel::Low).is_ok()
+        );
 
-        let write_err = LookAroundSandboxPolicy::enforce_read_only(
-            &["fs_write".into()],
-            RiskLevel::Low,
-        )
-        .unwrap_err();
+        let write_err =
+            LookAroundSandboxPolicy::enforce_read_only(&["fs_write".into()], RiskLevel::Low)
+                .unwrap_err();
         assert!(matches!(write_err, DomainError::Conflict(_)));
 
-        let risk_err = LookAroundSandboxPolicy::enforce_read_only(
-            &["fs_read".into()],
-            RiskLevel::Medium,
-        )
-        .unwrap_err();
+        let risk_err =
+            LookAroundSandboxPolicy::enforce_read_only(&["fs_read".into()], RiskLevel::Medium)
+                .unwrap_err();
         assert!(matches!(risk_err, DomainError::Conflict(_)));
     }
 
@@ -143,13 +137,18 @@ mod tests {
         let mut filter = LookAroundDedupFilter::default();
         let day_ms = 86_400_000_i64;
         let now = 100 * day_ms;
-        filter.accepted_at_epoch_ms.insert("k_acc".into(), now - 5 * day_ms);
-        filter.dismissed_at_epoch_ms.insert("k_dis".into(), now - 20 * day_ms);
-        filter.dismissed_at_epoch_ms.insert("k_old".into(), now - 31 * day_ms);
+        filter
+            .accepted_at_epoch_ms
+            .insert("k_acc".into(), now - 5 * day_ms);
+        filter
+            .dismissed_at_epoch_ms
+            .insert("k_dis".into(), now - 20 * day_ms);
+        filter
+            .dismissed_at_epoch_ms
+            .insert("k_old".into(), now - 31 * day_ms);
 
         assert!(filter.is_suppressed("k_acc", now));
         assert!(filter.is_suppressed("k_dis", now));
         assert!(!filter.is_suppressed("k_old", now));
     }
 }
-

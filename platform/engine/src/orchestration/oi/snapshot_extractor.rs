@@ -114,9 +114,7 @@ impl DecisionSnapshotExtractor {
 
     /// Performs read-only `S1Scout` workspace discovery when `task.metadata["workspace_root"]` exists on disk.
     /// Guaranteed zero-mutation (`write_set` strictly empty).
-    pub fn inspect_workspace_s1(
-        task: &Task,
-    ) -> Option<crate::execution::s1::scout::ScoutReport> {
+    pub fn inspect_workspace_s1(task: &Task) -> Option<crate::execution::s1::scout::ScoutReport> {
         let root_str = task
             .metadata
             .get("workspace_root")

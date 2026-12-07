@@ -26,14 +26,22 @@ pub struct RelaySpliceHub {
 
 impl RelaySpliceHub {
     pub fn register(&self, session_id: &str, role: &str, tx: mpsc::Sender<(u8, Vec<u8>)>) {
-        let map = if role == "host" { &self.host_txs } else { &self.mobile_txs };
+        let map = if role == "host" {
+            &self.host_txs
+        } else {
+            &self.mobile_txs
+        };
         if let Ok(mut g) = map.lock() {
             g.insert(session_id.to_string(), tx);
         }
     }
 
     pub fn forward(&self, session_id: &str, from_role: &str, opcode: u8, frame: Vec<u8>) {
-        let target_map = if from_role == "host" { &self.mobile_txs } else { &self.host_txs };
+        let target_map = if from_role == "host" {
+            &self.mobile_txs
+        } else {
+            &self.host_txs
+        };
         if let Ok(g) = target_map.lock() {
             if let Some(tx) = g.get(session_id) {
                 // Bounded backpressure: drop/signal slow consumers rather than OOMing the relay.
@@ -43,7 +51,11 @@ impl RelaySpliceHub {
     }
 
     pub fn unregister(&self, session_id: &str, role: &str, tx: &mpsc::Sender<(u8, Vec<u8>)>) {
-        let map = if role == "host" { &self.host_txs } else { &self.mobile_txs };
+        let map = if role == "host" {
+            &self.host_txs
+        } else {
+            &self.mobile_txs
+        };
         if let Ok(mut g) = map.lock() {
             if g.get(session_id).is_some_and(|cur| cur.same_channel(tx)) {
                 g.remove(session_id);
@@ -65,7 +77,12 @@ fn sha1_digest(data: &[u8]) -> [u8; 20] {
     for chunk in msg.as_chunks::<64>().0 {
         let mut w = [0u32; 80];
         for i in 0..16 {
-            w[i] = u32::from_be_bytes([chunk[i * 4], chunk[i * 4 + 1], chunk[i * 4 + 2], chunk[i * 4 + 3]]);
+            w[i] = u32::from_be_bytes([
+                chunk[i * 4],
+                chunk[i * 4 + 1],
+                chunk[i * 4 + 2],
+                chunk[i * 4 + 3],
+            ]);
         }
         for i in 16..80 {
             w[i] = (w[i - 3] ^ w[i - 8] ^ w[i - 14] ^ w[i - 16]).rotate_left(1);
@@ -78,14 +95,25 @@ fn sha1_digest(data: &[u8]) -> [u8; 20] {
                 40..=59 => ((b & c) | (b & d) | (c & d), 0x8F1BBCDCu32),
                 _ => (b ^ c ^ d, 0xCA62C1D6u32),
             };
-            let temp = a.rotate_left(5).wrapping_add(f).wrapping_add(e).wrapping_add(k).wrapping_add(wi);
+            let temp = a
+                .rotate_left(5)
+                .wrapping_add(f)
+                .wrapping_add(e)
+                .wrapping_add(k)
+                .wrapping_add(wi);
             e = d;
             d = c;
             c = b.rotate_left(30);
             b = a;
             a = temp;
         }
-        h = [h[0].wrapping_add(a), h[1].wrapping_add(b), h[2].wrapping_add(c), h[3].wrapping_add(d), h[4].wrapping_add(e)];
+        h = [
+            h[0].wrapping_add(a),
+            h[1].wrapping_add(b),
+            h[2].wrapping_add(c),
+            h[3].wrapping_add(d),
+            h[4].wrapping_add(e),
+        ];
     }
     let mut out = [0u8; 20];
     for (i, word) in h.iter().enumerate() {
@@ -124,7 +152,9 @@ fn is_cloud_token_authorized(auth_header: Option<&str>) -> bool {
     provided == Some(expected.as_str())
 }
 
-async fn read_ws_frame(stream: &mut tokio::net::tcp::OwnedReadHalf) -> std::io::Result<Option<(u8, Vec<u8>)>> {
+async fn read_ws_frame(
+    stream: &mut tokio::net::tcp::OwnedReadHalf,
+) -> std::io::Result<Option<(u8, Vec<u8>)>> {
     let mut hdr = [0u8; 2];
     if stream.read_exact(&mut hdr).await.is_err() {
         return Ok(None);
@@ -181,7 +211,9 @@ async fn write_ws_frame(
     stream.flush().await
 }
 
-async fn read_full_http_request(stream: &mut TcpStream) -> std::io::Result<Option<(String, Vec<u8>)>> {
+async fn read_full_http_request(
+    stream: &mut TcpStream,
+) -> std::io::Result<Option<(String, Vec<u8>)>> {
     let mut buf = Vec::with_capacity(4096);
     let mut chunk = [0u8; 4096];
     let header_end = loop {
@@ -194,7 +226,10 @@ async fn read_full_http_request(stream: &mut TcpStream) -> std::io::Result<Optio
             break pos;
         }
         if buf.len() > 64 * 1024 {
-            return Err(std::io::Error::new(std::io::ErrorKind::InvalidData, "HTTP headers too large"));
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::InvalidData,
+                "HTTP headers too large",
+            ));
         }
     };
     let head = String::from_utf8_lossy(&buf[..header_end]).into_owned();
@@ -250,7 +285,12 @@ pub async fn handle_http_or_ws(
     }
 
     if method == "GET" && path == "/health" {
-        return write_http(&mut stream, "200 OK", r#"{"status":"ok","service":"custos-cloud"}"#).await;
+        return write_http(
+            &mut stream,
+            "200 OK",
+            r#"{"status":"ok","service":"custos-cloud"}"#,
+        )
+        .await;
     }
 
     if method == "POST" && path == "/v1/push/register" {
@@ -263,14 +303,33 @@ pub async fn handle_http_or_ws(
             .await;
         }
         if !rt.config.role.enables_push() {
-            return write_http(&mut stream, "403 Forbidden", r#"{"ok":false,"error":"Role does not enable push"}"#).await;
+            return write_http(
+                &mut stream,
+                "403 Forbidden",
+                r#"{"ok":false,"error":"Role does not enable push"}"#,
+            )
+            .await;
         }
         return match serde_json::from_str::<crate::push::RegisteredPushDevice>(body_part) {
             Ok(dev) => match rt.push.devices.register(dev) {
                 Ok(()) => write_http(&mut stream, "200 OK", r#"{"ok":true}"#).await,
-                Err(e) => write_http(&mut stream, "500 Internal Server Error", &serde_json::json!({"ok":false,"error":e}).to_string()).await,
+                Err(e) => {
+                    write_http(
+                        &mut stream,
+                        "500 Internal Server Error",
+                        &serde_json::json!({"ok":false,"error":e}).to_string(),
+                    )
+                    .await
+                }
             },
-            Err(e) => write_http(&mut stream, "400 Bad Request", &serde_json::json!({"ok":false,"error":e.to_string()}).to_string()).await,
+            Err(e) => {
+                write_http(
+                    &mut stream,
+                    "400 Bad Request",
+                    &serde_json::json!({"ok":false,"error":e.to_string()}).to_string(),
+                )
+                .await
+            }
         };
     }
 
@@ -284,17 +343,41 @@ pub async fn handle_http_or_ws(
             .await;
         }
         if !rt.config.role.enables_push() {
-            return write_http(&mut stream, "403 Forbidden", r#"{"ok":false,"error":"Role does not enable push"}"#).await;
+            return write_http(
+                &mut stream,
+                "403 Forbidden",
+                r#"{"ok":false,"error":"Role does not enable push"}"#,
+            )
+            .await;
         }
         return match serde_json::from_str::<ZeroPiiPushCommand>(body_part) {
             Ok(cmd) => match rt.notify_zero_pii(cmd).await {
                 Ok(()) => write_http(&mut stream, "200 OK", r#"{"ok":true}"#).await,
                 Err(e) if e.contains("not registered") || e.contains("not found") => {
-                    write_http(&mut stream, "404 Not Found", &serde_json::json!({"ok":false,"error":e}).to_string()).await
+                    write_http(
+                        &mut stream,
+                        "404 Not Found",
+                        &serde_json::json!({"ok":false,"error":e}).to_string(),
+                    )
+                    .await
                 }
-                Err(e) => write_http(&mut stream, "502 Bad Gateway", &serde_json::json!({"ok":false,"error":e}).to_string()).await,
+                Err(e) => {
+                    write_http(
+                        &mut stream,
+                        "502 Bad Gateway",
+                        &serde_json::json!({"ok":false,"error":e}).to_string(),
+                    )
+                    .await
+                }
             },
-            Err(e) => write_http(&mut stream, "400 Bad Request", &serde_json::json!({"ok":false,"error":e.to_string()}).to_string()).await,
+            Err(e) => {
+                write_http(
+                    &mut stream,
+                    "400 Bad Request",
+                    &serde_json::json!({"ok":false,"error":e.to_string()}).to_string(),
+                )
+                .await
+            }
         };
     }
 
@@ -357,15 +440,34 @@ pub async fn handle_http_or_ws(
 
     if method == "GET" && (path.starts_with("/ws/host") || path.starts_with("/ws/mobile")) {
         let Some(key) = ws_key else {
-            return write_http(&mut stream, "400 Bad Request", r#"{"error":"Missing Sec-WebSocket-Key"}"#).await;
+            return write_http(
+                &mut stream,
+                "400 Bad Request",
+                r#"{"error":"Missing Sec-WebSocket-Key"}"#,
+            )
+            .await;
         };
-        let role = if path.starts_with("/ws/host") { "host" } else { "mobile" };
+        let role = if path.starts_with("/ws/host") {
+            "host"
+        } else {
+            "mobile"
+        };
         let session_id = path
             .split_once('?')
-            .and_then(|(_, q)| q.split('&').filter_map(|p| p.split_once('=')).find(|(k, _)| *k == "session_id").map(|(_, v)| v.to_string()))
+            .and_then(|(_, q)| {
+                q.split('&')
+                    .filter_map(|p| p.split_once('='))
+                    .find(|(k, _)| *k == "session_id")
+                    .map(|(_, v)| v.to_string())
+            })
             .unwrap_or_else(|| "default".into());
         if let Err(e) = rt.admit_session(session_id.clone()) {
-            return write_http(&mut stream, "403 Forbidden", &serde_json::json!({"error": e}).to_string()).await;
+            return write_http(
+                &mut stream,
+                "403 Forbidden",
+                &serde_json::json!({"error": e}).to_string(),
+            )
+            .await;
         }
         let accept = ws_accept_key(&key);
         let upgrade = format!(
@@ -447,4 +549,3 @@ mod tests {
         assert!(is_cloud_token_authorized(None));
     }
 }
-

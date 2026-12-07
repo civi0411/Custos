@@ -150,13 +150,22 @@ impl WebhookWakeRouter {
 
     pub fn enqueue(&self, signal: WebhookWakeSignal) -> Result<bool, String> {
         {
-            let mut seen = self.seen_keys.lock().map_err(|_| "lock poisoned".to_string())?;
+            let mut seen = self
+                .seen_keys
+                .lock()
+                .map_err(|_| "lock poisoned".to_string())?;
             if !seen.insert(signal.event_key.clone()) {
                 return Ok(false);
             }
         }
-        let mut pending = self.pending_by_host.lock().map_err(|_| "lock poisoned".to_string())?;
-        pending.entry(signal.host_id.clone()).or_default().push(signal);
+        let mut pending = self
+            .pending_by_host
+            .lock()
+            .map_err(|_| "lock poisoned".to_string())?;
+        pending
+            .entry(signal.host_id.clone())
+            .or_default()
+            .push(signal);
         Ok(true)
     }
 
@@ -178,13 +187,24 @@ mod tests {
         let secret = b"whsec_test_123";
         let body = br#"{"action":"opened"}"#;
         let gh_sig = format!("sha256={}", hex_encode_lower(&hmac_sha256(secret, body)));
-        assert!(WebhookEnvelopeScrubber::verify_github_signature(secret, body, &gh_sig));
-        assert!(!WebhookEnvelopeScrubber::verify_github_signature(secret, body, "sha256=deadbeef"));
+        assert!(WebhookEnvelopeScrubber::verify_github_signature(
+            secret, body, &gh_sig
+        ));
+        assert!(!WebhookEnvelopeScrubber::verify_github_signature(
+            secret,
+            body,
+            "sha256=deadbeef"
+        ));
 
         let ts = "1700000000";
         let slack_msg = format!("v0:{ts}:{}", std::str::from_utf8(body).unwrap());
-        let slack_sig = format!("v0={}", hex_encode_lower(&hmac_sha256(secret, slack_msg.as_bytes())));
-        assert!(WebhookEnvelopeScrubber::verify_slack_signature(secret, ts, body, &slack_sig));
+        let slack_sig = format!(
+            "v0={}",
+            hex_encode_lower(&hmac_sha256(secret, slack_msg.as_bytes()))
+        );
+        assert!(WebhookEnvelopeScrubber::verify_slack_signature(
+            secret, ts, body, &slack_sig
+        ));
 
         let scrubbed = WebhookEnvelopeScrubber::scrub_headers(&[
             ("Authorization".into(), "Bearer secret".into()),

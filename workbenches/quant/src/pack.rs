@@ -47,16 +47,12 @@ pub struct QuantPack {
 
 impl QuantPack {
     pub fn new() -> Self {
-        Self {
-            port: None,
-        }
+        Self { port: None }
     }
 
     /// Construct a live QuantPack bound to the daemon's lazily activated `QuantPort`.
     pub fn with_port(port: Arc<dyn QuantPort>) -> Self {
-        Self {
-            port: Some(port),
-        }
+        Self { port: Some(port) }
     }
 
     fn require_port(&self) -> Result<&dyn QuantPort, DomainError> {
@@ -116,7 +112,9 @@ impl PackVerifier for QuantEvidenceQualityVerifier {
             .get("observations")
             .cloned()
             .ok_or(())
-            .and_then(|v| serde_json::from_value::<Vec<crate::domain::EvidenceObservation>>(v).map_err(|_| ()))
+            .and_then(|v| {
+                serde_json::from_value::<Vec<crate::domain::EvidenceObservation>>(v).map_err(|_| ())
+            })
         else {
             return custos_engine::contracts::pack::VerificationResult::Unknown {
                 reason: "Missing or invalid 'observations' array in proof metadata".into(),
@@ -132,8 +130,11 @@ impl PackVerifier for QuantEvidenceQualityVerifier {
             .get("retrieved_at_ts")
             .and_then(|v| v.as_i64())
             .unwrap_or_else(|| chrono::Utc::now().timestamp());
-        let report =
-            crate::domain::assess_evidence_quality(&observations, &required_metrics, retrieved_at_ts);
+        let report = crate::domain::assess_evidence_quality(
+            &observations,
+            &required_metrics,
+            retrieved_at_ts,
+        );
         if report.confidence_cap >= 55.0 && report.quality_score >= 0.50 {
             custos_engine::contracts::pack::VerificationResult::Pass {
                 detail: format!(
@@ -424,9 +425,10 @@ impl DomainPack for QuantPack {
             }
             "run_backtest" => {
                 let port = self.require_port()?;
-                let req: SubmitBacktestRequest = serde_json::from_value(params.clone()).map_err(|e| {
-                    DomainError::Validation(format!("Invalid backtest params: {e}"))
-                })?;
+                let req: SubmitBacktestRequest =
+                    serde_json::from_value(params.clone()).map_err(|e| {
+                        DomainError::Validation(format!("Invalid backtest params: {e}"))
+                    })?;
                 if req.bars.is_none() && req.symbol.is_none() {
                     return Err(DomainError::Validation(
                         "run_backtest requires 'symbol' (with ingested SQLite bars) or explicit 'bars'; synthetic data generation is prohibited (Zero-Mock INV-11)".into(),
@@ -450,9 +452,14 @@ impl DomainPack for QuantPack {
                     .get("strategy_id")
                     .and_then(|v| v.as_str())
                     .map(str::to_string);
-                let task_id = params.get("task_id").and_then(|v| v.as_str()).map(str::to_string);
+                let task_id = params
+                    .get("task_id")
+                    .and_then(|v| v.as_str())
+                    .map(str::to_string);
                 if matches!(task_id.as_deref(), None | Some("")) {
-                    return Err(DomainError::Validation("Missing or empty 'task_id' parameter".into()));
+                    return Err(DomainError::Validation(
+                        "Missing or empty 'task_id' parameter".into(),
+                    ));
                 }
                 let positions = MarketService::list_positions(
                     ListPositionsRequest {
@@ -501,12 +508,16 @@ impl DomainPack for QuantPack {
                 let strategy_id = params
                     .get("strategy_id")
                     .and_then(|v| v.as_str())
-                    .ok_or_else(|| DomainError::Validation("Missing or empty 'strategy_id' parameter".into()))?
+                    .ok_or_else(|| {
+                        DomainError::Validation("Missing or empty 'strategy_id' parameter".into())
+                    })?
                     .to_string();
                 let task_id = params
                     .get("task_id")
                     .and_then(|v| v.as_str())
-                    .ok_or_else(|| DomainError::Validation("Missing or empty 'task_id' parameter".into()))?
+                    .ok_or_else(|| {
+                        DomainError::Validation("Missing or empty 'task_id' parameter".into())
+                    })?
                     .to_string();
                 let target_weight = params
                     .get("target_weight")

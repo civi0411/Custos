@@ -14,4 +14,3 @@ pub use push::{
 };
 pub use splice::{SpliceState, SpliceStateMachine};
 pub use transcript::HostProofTranscript;
-

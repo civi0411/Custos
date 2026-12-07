@@ -133,7 +133,10 @@ impl WorkflowScheduler {
             jobs: Arc::new(RwLock::new(HashMap::new())),
             generation: Arc::new(AtomicU64::new(1)),
             lanes: Arc::new(Mutex::new(HashMap::new())),
-            wake_gate: WakeSettleGate::new(WakeSettlePolicy::default(), Utc::now().timestamp_millis()),
+            wake_gate: WakeSettleGate::new(
+                WakeSettlePolicy::default(),
+                Utc::now().timestamp_millis(),
+            ),
         }
     }
 

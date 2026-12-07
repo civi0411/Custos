@@ -173,14 +173,15 @@ impl LocalApiDispatcher {
                         })
                         .clone();
                     if self.workbenches.pack_registry.has_pack("quant") {
-                        self.workbenches.pack_registry.register(Arc::new(
-                            custos_workbench_quant::QuantPack::with_port(repo),
-                        ));
+                        self.workbenches
+                            .pack_registry
+                            .register(Arc::new(custos_workbench_quant::QuantPack::with_port(repo)));
                     }
                 }
                 if let Ok(mut feed_guard) = self.workbenches.public_market_feed.write() {
                     if feed_guard.is_none() {
-                        *feed_guard = Some(Arc::new(contexts::IntegrationsMarketFeedAdapter::new()));
+                        *feed_guard =
+                            Some(Arc::new(contexts::IntegrationsMarketFeedAdapter::new()));
                     }
                 }
             }

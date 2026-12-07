@@ -10,8 +10,7 @@ fn is_primary_workspace_root(ws: &ExecutionWorkspace) -> bool {
             let target = std::path::Path::new(&ws.path);
             let repo = std::path::Path::new(repo_path);
             target == repo
-                || ws.path.trim_end_matches(['/', '\\'])
-                    == repo_path.trim_end_matches(['/', '\\'])
+                || ws.path.trim_end_matches(['/', '\\']) == repo_path.trim_end_matches(['/', '\\'])
                 || matches!(
                     (target.canonicalize(), repo.canonicalize()),
                     (Ok(a), Ok(b)) if a == b
@@ -318,7 +317,12 @@ impl LocalApiDispatcher {
                     .and_then(|v| v.as_str())
                 {
                     Some(g) if !g.trim().is_empty() => g,
-                    _ => return ApiResponse::error(req.id, "Missing guidance or instruction parameter"),
+                    _ => {
+                        return ApiResponse::error(
+                            req.id,
+                            "Missing guidance or instruction parameter",
+                        )
+                    }
                 };
                 let harness_id = req.params.get("harness_id").and_then(|v| v.as_str());
                 let run_id = req.params.get("run_id").and_then(|v| v.as_str());

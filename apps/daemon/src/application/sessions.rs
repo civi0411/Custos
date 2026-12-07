@@ -346,8 +346,8 @@ impl LocalApiDispatcher {
                                 .get("model_id")
                                 .or_else(|| run.metadata.get("requested_model"))
                                 .and_then(|value| value.as_str());
-                            let price =
-                                model_id.and_then(custos_integrations::catalog::lookup_model_pricing);
+                            let price = model_id
+                                .and_then(custos_integrations::catalog::lookup_model_pricing);
                             if let Some(price) = price {
                                 estimated_cost_usd +=
                                     custos_integrations::catalog::calculate_token_cost(

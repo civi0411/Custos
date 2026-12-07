@@ -54,7 +54,11 @@ pub struct SuperBotTemplate {
 
 impl SuperBotTemplate {
     /// Materializes a template into an `AgentPersonaProfile` ready for upsert.
-    pub fn into_profile(&self, custom_id: Option<String>, custom_name: Option<String>) -> AgentPersonaProfile {
+    pub fn into_profile(
+        &self,
+        custom_id: Option<String>,
+        custom_name: Option<String>,
+    ) -> AgentPersonaProfile {
         let id = custom_id.unwrap_or_else(|| self.id.clone());
         let name = custom_name.unwrap_or_else(|| self.name.clone());
         let allowed_workbenches = if self.role_tier == PersonaRoleTier::Boss {
@@ -70,7 +74,11 @@ impl SuperBotTemplate {
         let allowed_capabilities = if !self.allowed_capabilities.is_empty() {
             self.allowed_capabilities.clone()
         } else if self.role_tier == PersonaRoleTier::Boss {
-            vec!["fs_read".into(), "delegate_to_bot".into(), "run_verifier".into()]
+            vec![
+                "fs_read".into(),
+                "delegate_to_bot".into(),
+                "run_verifier".into(),
+            ]
         } else {
             vec!["fs_read".into()]
         };
@@ -329,4 +337,3 @@ pub fn builtin_superbot_templates() -> Vec<SuperBotTemplate> {
         },
     ]
 }
-

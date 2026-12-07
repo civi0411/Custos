@@ -36,73 +36,60 @@ impl LocalApiDispatcher {
         let (outbox_actions, outbox_pending_count) = self.collect_outbox_snapshot().await;
 
         let fleet_fallback = self.workbenches.fleet_automation.clone();
-        let (
-            bot_escalations,
-            bot_handled_items,
-            memory_proposals,
-            personas,
-            automations,
-            all_runs,
-        ) = if let Some(store) = self.kernel.sqlite_store.clone() {
-            match tokio::task::spawn_blocking(move || {
-                let escalations = store
-                    .personas()
-                    .list_recent_items_sync(None, Some(PersonaItemBucket::NeedsYou), 30)
-                    .unwrap_or_default();
-                let handled = store
-                    .personas()
-                    .list_recent_items_sync(None, Some(PersonaItemBucket::Handled), 20)
-                    .unwrap_or_default();
-                let proposals = store
-                    .memory()
-                    .list_proposals(Some(ProposalStatus::Pending), 20)
-                    .unwrap_or_default();
-                let persona_list = store.personas().list_personas_sync().unwrap_or_default();
-                let jobs = store
-                    .fleet_automation()
-                    .list_headless_jobs()
-                    .unwrap_or_default();
-                let runs = store.runs().list_all_runs().unwrap_or_default();
-                (escalations, handled, proposals, persona_list, jobs, runs)
-            })
-            .await
-            {
-                Ok(tuple) => tuple,
-                Err(e) => {
-                    return ApiResponse::error(
-                        req_id,
-                        format!("Governance snapshot worker failed: {e}"),
-                    );
-                }
-            }
-        } else {
-            let jobs = match fleet_fallback {
-                Some(fleet) => tokio::task::spawn_blocking(move || {
-                    fleet.list_headless_jobs().unwrap_or_default()
+        let (bot_escalations, bot_handled_items, memory_proposals, personas, automations, all_runs) =
+            if let Some(store) = self.kernel.sqlite_store.clone() {
+                match tokio::task::spawn_blocking(move || {
+                    let escalations = store
+                        .personas()
+                        .list_recent_items_sync(None, Some(PersonaItemBucket::NeedsYou), 30)
+                        .unwrap_or_default();
+                    let handled = store
+                        .personas()
+                        .list_recent_items_sync(None, Some(PersonaItemBucket::Handled), 20)
+                        .unwrap_or_default();
+                    let proposals = store
+                        .memory()
+                        .list_proposals(Some(ProposalStatus::Pending), 20)
+                        .unwrap_or_default();
+                    let persona_list = store.personas().list_personas_sync().unwrap_or_default();
+                    let jobs = store
+                        .fleet_automation()
+                        .list_headless_jobs()
+                        .unwrap_or_default();
+                    let runs = store.runs().list_all_runs().unwrap_or_default();
+                    (escalations, handled, proposals, persona_list, jobs, runs)
                 })
                 .await
-                .unwrap_or_default(),
-                None => Vec::new(),
-            };
-            let mut runs = Vec::new();
-            if let Some(ref run_port) = self.kernel.usage_runs {
-                if let Ok(tasks) = self.kernel.task_service.list_tasks().await {
-                    for task in tasks {
-                        if let Ok(t_runs) = run_port.list_runs_for_task(&task.id).await {
-                            runs.extend(t_runs);
+                {
+                    Ok(tuple) => tuple,
+                    Err(e) => {
+                        return ApiResponse::error(
+                            req_id,
+                            format!("Governance snapshot worker failed: {e}"),
+                        );
+                    }
+                }
+            } else {
+                let jobs = match fleet_fallback {
+                    Some(fleet) => tokio::task::spawn_blocking(move || {
+                        fleet.list_headless_jobs().unwrap_or_default()
+                    })
+                    .await
+                    .unwrap_or_default(),
+                    None => Vec::new(),
+                };
+                let mut runs = Vec::new();
+                if let Some(ref run_port) = self.kernel.usage_runs {
+                    if let Ok(tasks) = self.kernel.task_service.list_tasks().await {
+                        for task in tasks {
+                            if let Ok(t_runs) = run_port.list_runs_for_task(&task.id).await {
+                                runs.extend(t_runs);
+                            }
                         }
                     }
                 }
-            }
-            (
-                Vec::new(),
-                Vec::new(),
-                Vec::new(),
-                Vec::new(),
-                jobs,
-                runs,
-            )
-        };
+                (Vec::new(), Vec::new(), Vec::new(), Vec::new(), jobs, runs)
+            };
 
         let global_metrics = compute_global_metrics_json(
             &all_runs,

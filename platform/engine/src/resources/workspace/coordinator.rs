@@ -388,14 +388,14 @@ impl WorkspaceCoordinator {
         name: Option<&str>,
         metadata_patch: Option<serde_json::Value>,
     ) -> Result<ExecutionWorkspace, DomainError> {
-        let mut ws = self
-            .repository
-            .get_workspace(id)
-            .await?
-            .ok_or_else(|| DomainError::NotFound {
-                kind: "ExecutionWorkspace".into(),
-                id: id.to_string(),
-            })?;
+        let mut ws =
+            self.repository
+                .get_workspace(id)
+                .await?
+                .ok_or_else(|| DomainError::NotFound {
+                    kind: "ExecutionWorkspace".into(),
+                    id: id.to_string(),
+                })?;
         if let Some(n) = name.map(str::trim).filter(|s| !s.is_empty()) {
             ws.name = n.to_string();
         }

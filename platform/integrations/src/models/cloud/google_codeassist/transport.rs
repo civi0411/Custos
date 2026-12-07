@@ -8,7 +8,10 @@ pub(crate) async fn cloud_call(
     body: serde_json::Value,
 ) -> Result<serde_json::Value, DomainError> {
     let fallback = if service == "antigravity"
-        && matches!(method, "generateContent" | "fetchAvailableModels" | "loadCodeAssist")
+        && matches!(
+            method,
+            "generateContent" | "fetchAvailableModels" | "loadCodeAssist"
+        )
         && base.trim_end_matches('/') == "https://cloudcode-pa.googleapis.com"
     {
         Some("https://daily-cloudcode-pa.googleapis.com")
@@ -45,7 +48,8 @@ pub(crate) fn antigravity_user_agent() -> &'static str {
 fn detect_installed_antigravity_version() -> Option<String> {
     #[cfg(target_os = "macos")]
     {
-        let plist = std::fs::read_to_string("/Applications/Antigravity.app/Contents/Info.plist").ok()?;
+        let plist =
+            std::fs::read_to_string("/Applications/Antigravity.app/Contents/Info.plist").ok()?;
         let marker = "<key>CFBundleShortVersionString</key>";
         let after = plist.split_once(marker)?.1;
         let start = after.find("<string>")? + "<string>".len();

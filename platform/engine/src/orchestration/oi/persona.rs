@@ -5,7 +5,9 @@
 
 use custos_contracts::authority::action::RiskLevel;
 use custos_contracts::oi::{AgentPersonaProfile, CallerIdentity};
-use custos_contracts::{DecisionSnapshot, DomainError, OiPlannerPort, StrategyProposal, WorkbenchId};
+use custos_contracts::{
+    DecisionSnapshot, DomainError, OiPlannerPort, StrategyProposal, WorkbenchId,
+};
 
 /// Effective authority granted to a persona run after clamping against `ActsForTrustPolicy`.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -271,16 +273,22 @@ mod tests {
         assert!(ok.is_ok());
 
         let allow_list = sample_profile(WhoCanAskPolicy::AllowList(vec!["slack:ops".into()]));
-        assert!(
-            PersonaDispatcher::dispatch(&allow_list, &external_caller("slack:ops"), &snapshot, &oi)
-                .await
-                .is_ok()
-        );
-        assert!(
-            PersonaDispatcher::dispatch(&allow_list, &external_caller("slack:other"), &snapshot, &oi)
-                .await
-                .is_err()
-        );
+        assert!(PersonaDispatcher::dispatch(
+            &allow_list,
+            &external_caller("slack:ops"),
+            &snapshot,
+            &oi
+        )
+        .await
+        .is_ok());
+        assert!(PersonaDispatcher::dispatch(
+            &allow_list,
+            &external_caller("slack:other"),
+            &snapshot,
+            &oi
+        )
+        .await
+        .is_err());
     }
 
     #[tokio::test]

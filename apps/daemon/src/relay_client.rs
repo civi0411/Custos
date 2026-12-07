@@ -36,8 +36,9 @@ pub async fn connect_and_serve_relay(
     ws_url: &str,
     api: Arc<LocalApiDispatcher>,
 ) -> Result<(), String> {
-    let target = RelayTarget::parse_ws_url(ws_url)
-        .ok_or_else(|| format!("Unsupported relay WS URL (expected ws://host:port/path): {ws_url}"))?;
+    let target = RelayTarget::parse_ws_url(ws_url).ok_or_else(|| {
+        format!("Unsupported relay WS URL (expected ws://host:port/path): {ws_url}")
+    })?;
     let mut stream = TcpStream::connect(&target.host_port)
         .await
         .map_err(|e| format!("Relay TCP connect failed: {e}"))?;
@@ -165,4 +166,3 @@ mod tests {
         assert_eq!(t.path_and_query, "/ws/host?session_id=s1");
     }
 }
-

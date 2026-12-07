@@ -273,7 +273,9 @@ impl SovereignDeveloperAdapter {
             .or_else(|| params.get("file"))
             .or_else(|| params.get("target_file"))
             .and_then(|v| v.as_str())
-            .ok_or_else(|| DomainError::Validation("Missing 'path' parameter for edit_file".into()))?;
+            .ok_or_else(|| {
+                DomainError::Validation("Missing 'path' parameter for edit_file".into())
+            })?;
         let old_str = old_opt.ok_or_else(|| {
             DomainError::Validation("Missing 'old_str' (or full 'content') for edit_file".into())
         })?;
@@ -281,7 +283,9 @@ impl SovereignDeveloperAdapter {
             .get("new_str")
             .or_else(|| params.get("replacement"))
             .and_then(|v| v.as_str())
-            .ok_or_else(|| DomainError::Validation("Missing 'new_str' parameter for edit_file".into()))?;
+            .ok_or_else(|| {
+                DomainError::Validation("Missing 'new_str' parameter for edit_file".into())
+            })?;
         let replace_all = params
             .get("replace_all")
             .and_then(|v| v.as_bool())
@@ -295,8 +299,12 @@ impl SovereignDeveloperAdapter {
                 e
             ))
         })?;
-        let (updated, replacements) =
-            super::developer_helpers::apply_surgical_edit(&existing, old_str, new_str, replace_all)?;
+        let (updated, replacements) = super::developer_helpers::apply_surgical_edit(
+            &existing,
+            old_str,
+            new_str,
+            replace_all,
+        )?;
         tokio::fs::write(&safe_path, &updated).await.map_err(|e| {
             DomainError::InvariantViolation(format!(
                 "Failed to write edited file '{}': {}",
@@ -322,7 +330,9 @@ impl SovereignDeveloperAdapter {
             .or_else(|| params.get("query"))
             .and_then(|v| v.as_str())
             .filter(|s| !s.is_empty())
-            .ok_or_else(|| DomainError::Validation("Missing 'pattern' parameter for grep_search".into()))?;
+            .ok_or_else(|| {
+                DomainError::Validation("Missing 'pattern' parameter for grep_search".into())
+            })?;
         let path_str = params.get("path").and_then(|v| v.as_str()).unwrap_or(".");
         let safe_path = self.canonicalize_safe_path(path_str).await?;
         let max_matches = params

@@ -273,10 +273,14 @@ pub trait ExecutorRegistryPort: Send + Sync {
 /// ISP Persistence Port for Sovereign Persona Profiles.
 #[async_trait]
 pub trait PersonaRegistryPort: Send + Sync {
-    async fn get_persona(&self, persona_id: &str) -> Result<Option<AgentPersonaProfile>, DomainError>;
+    async fn get_persona(
+        &self,
+        persona_id: &str,
+    ) -> Result<Option<AgentPersonaProfile>, DomainError>;
     async fn list_personas(&self) -> Result<Vec<AgentPersonaProfile>, DomainError>;
     async fn upsert_persona(&self, profile: &AgentPersonaProfile) -> Result<(), DomainError>;
-    async fn set_persona_enabled(&self, persona_id: &str, enabled: bool) -> Result<(), DomainError>;
+    async fn set_persona_enabled(&self, persona_id: &str, enabled: bool)
+        -> Result<(), DomainError>;
 }
 
 /// ISP Persistence Port for Persona Action Queue (`persona_items`).
@@ -289,11 +293,7 @@ pub trait PersonaTriagePort: Send + Sync {
         bucket: Option<PersonaItemBucket>,
     ) -> Result<Vec<PersonaItem>, DomainError>;
     async fn upsert_item(&self, item: &PersonaItem) -> Result<(), DomainError>;
-    async fn resolve_item(
-        &self,
-        item_id: &str,
-        resolved_at: &str,
-    ) -> Result<(), DomainError>;
+    async fn resolve_item(&self, item_id: &str, resolved_at: &str) -> Result<(), DomainError>;
 }
 
 /// ISP Persistence Port for Multi-Persona `@mention` Group Rooms.

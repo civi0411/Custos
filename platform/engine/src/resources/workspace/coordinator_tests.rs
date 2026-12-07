@@ -326,7 +326,10 @@ async fn inspect_dirty_skips_redundant_saves_when_manifest_unchanged() {
         ) -> Result<(), DomainError> {
             Ok(())
         }
-        async fn inspect_dirty(&self, _w: &ExecutionWorkspace) -> Result<DirtyManifest, DomainError> {
+        async fn inspect_dirty(
+            &self,
+            _w: &ExecutionWorkspace,
+        ) -> Result<DirtyManifest, DomainError> {
             let mut ts = self.1.lock().unwrap();
             *ts += 15;
             let dirty = *self.0.lock().unwrap();
@@ -351,7 +354,9 @@ async fn inspect_dirty_skips_redundant_saves_when_manifest_unchanged() {
     let ws = coord
         .create_workspace(CreateWorkspaceRequest {
             name: "dedup-ws".into(),
-            kind: WorkspaceKind::Folder { path: "/tmp/d".into() },
+            kind: WorkspaceKind::Folder {
+                path: "/tmp/d".into(),
+            },
             path: "/tmp/d".into(),
             lineage: None,
             owner_task_id: None,

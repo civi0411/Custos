@@ -150,10 +150,8 @@ impl GrantStore {
                 if !grant.is_valid() {
                     return false;
                 }
-                if let Some(status_val) = grant
-                    .constraints
-                    .as_object()
-                    .and_then(|m| m.get("status"))
+                if let Some(status_val) =
+                    grant.constraints.as_object().and_then(|m| m.get("status"))
                 {
                     if !matches!(status_val.as_str(), Some("granted" | "approved" | "active")) {
                         return false;
@@ -244,11 +242,21 @@ mod tests {
         grant.id = "g1".into();
         store.insert(grant);
 
-        assert!(store.find_matching_tool_grant("Bash", Some("/repo/app/src")).is_some());
-        assert!(store.find_matching_tool_grant("Bash", Some("/repo/app-secrets")).is_none());
-        assert!(store.find_matching_tool_grant("Bash", Some("/repo/app/../../etc")).is_none());
-        assert!(store.find_matching_tool_grant("Bash", Some("/other")).is_none());
-        assert!(store.find_matching_tool_grant("Write", Some("/repo/app")).is_none());
+        assert!(store
+            .find_matching_tool_grant("Bash", Some("/repo/app/src"))
+            .is_some());
+        assert!(store
+            .find_matching_tool_grant("Bash", Some("/repo/app-secrets"))
+            .is_none());
+        assert!(store
+            .find_matching_tool_grant("Bash", Some("/repo/app/../../etc"))
+            .is_none());
+        assert!(store
+            .find_matching_tool_grant("Bash", Some("/other"))
+            .is_none());
+        assert!(store
+            .find_matching_tool_grant("Write", Some("/repo/app"))
+            .is_none());
     }
 
     #[test]
@@ -267,7 +275,9 @@ mod tests {
         store.insert(task_grant);
 
         // Single-task grant must not authorize unbound or foreign-task hook checks
-        assert!(store.find_matching_tool_grant("Bash", Some("/repo/app")).is_none());
+        assert!(store
+            .find_matching_tool_grant("Bash", Some("/repo/app"))
+            .is_none());
         assert!(store
             .find_matching_tool_grant_for_task(Some("task_02"), "Bash", Some("/repo/app"))
             .is_none());
@@ -285,6 +295,8 @@ mod tests {
         revoked.id = "g_revoked".into();
         store.insert(revoked);
 
-        assert!(store.find_matching_tool_grant("Bash", Some("/repo/app")).is_none());
+        assert!(store
+            .find_matching_tool_grant("Bash", Some("/repo/app"))
+            .is_none());
     }
 }

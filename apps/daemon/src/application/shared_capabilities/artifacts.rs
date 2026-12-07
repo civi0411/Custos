@@ -490,7 +490,9 @@ impl LocalApiDispatcher {
                     _ => return ApiResponse::error(req.id, "Missing id parameter"),
                 };
                 match shared.delete_note(id) {
-                    Ok(deleted) => ApiResponse::success(req.id, serde_json::json!({ "deleted": deleted })),
+                    Ok(deleted) => {
+                        ApiResponse::success(req.id, serde_json::json!({ "deleted": deleted }))
+                    }
                     Err(e) => ApiResponse::error(req.id, e.to_string()),
                 }
             }

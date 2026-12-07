@@ -4,8 +4,7 @@ use super::*;
 #[cfg(unix)]
 async fn test_terminal_coordinator_lifecycle() {
     let temp = tempfile::tempdir().unwrap();
-    let coord =
-        TerminalCoordinator::new(Arc::new(custos_integrations::terminal::NativePtyDriver));
+    let coord = TerminalCoordinator::new(Arc::new(custos_integrations::terminal::NativePtyDriver));
 
     // 1. Spawn echo command
     let session = coord
@@ -34,8 +33,7 @@ async fn test_terminal_coordinator_lifecycle() {
 
 #[tokio::test]
 async fn test_terminal_coordinator_rejects_missing_directory() {
-    let coord =
-        TerminalCoordinator::new(Arc::new(custos_integrations::terminal::NativePtyDriver));
+    let coord = TerminalCoordinator::new(Arc::new(custos_integrations::terminal::NativePtyDriver));
     let res = coord
         .spawn(
             "ws-test",

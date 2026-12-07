@@ -95,7 +95,8 @@ impl MemoryRepository {
                 &refs,
             )?;
         }
-        tx.commit().map_err(|e| DomainError::Validation(e.to_string()))?;
+        tx.commit()
+            .map_err(|e| DomainError::Validation(e.to_string()))?;
         Ok(ConsolidationReport {
             accepted_facts: draft.new_facts.len(),
             archived_facts: archived,
@@ -258,8 +259,11 @@ impl MemoryRepository {
                     },
                 )
                 .map_err(|e| DomainError::Validation(e.to_string()))?;
-            tx.execute("DELETE FROM memory_facts_fts WHERE id = ?1", params![fact_id])
-                .map_err(|e| DomainError::Validation(e.to_string()))?;
+            tx.execute(
+                "DELETE FROM memory_facts_fts WHERE id = ?1",
+                params![fact_id],
+            )
+            .map_err(|e| DomainError::Validation(e.to_string()))?;
             tx.execute(
                 "INSERT INTO memory_facts_fts (id, content, subject, predicate, object) VALUES (?1, ?2, ?3, ?4, ?5)",
                 params![fact_id, content, subject, predicate, object],
@@ -395,4 +399,3 @@ pub(super) fn parse_rfc3339(raw: &str) -> Result<DateTime<Utc>, DomainError> {
 #[cfg(test)]
 #[path = "../memory_tests.rs"]
 mod tests;
-

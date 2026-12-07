@@ -61,10 +61,8 @@ impl LocalApiDispatcher {
         req: ApiRequest,
         store: &SqliteTaskStore,
     ) -> ApiResponse {
-        let params: ListPersonaThreadsParams =
-            serde_json::from_value(req.params).unwrap_or(ListPersonaThreadsParams {
-                persona_id: None,
-            });
+        let params: ListPersonaThreadsParams = serde_json::from_value(req.params)
+            .unwrap_or(ListPersonaThreadsParams { persona_id: None });
         let filter_pid = params
             .persona_id
             .as_deref()
@@ -99,10 +97,7 @@ impl LocalApiDispatcher {
                 .iter()
                 .filter(|item| {
                     item.persona_id == owner_pid
-                        && item
-                            .payload_json
-                            .get("thread_id")
-                            .and_then(|v| v.as_str())
+                        && item.payload_json.get("thread_id").and_then(|v| v.as_str())
                             == Some(room.id.as_str())
                 })
                 .map(|item| {
@@ -121,10 +116,7 @@ impl LocalApiDispatcher {
                 .filter(|item| {
                     item.resolved_at.is_none()
                         && item.persona_id == owner_pid
-                        && item
-                            .payload_json
-                            .get("thread_id")
-                            .and_then(|v| v.as_str())
+                        && item.payload_json.get("thread_id").and_then(|v| v.as_str())
                             == Some(room.id.as_str())
                 })
                 .count();

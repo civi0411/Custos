@@ -95,15 +95,32 @@ impl LocalApiDispatcher {
                 Err(e) => ApiResponse::error(req.id, e.to_string()),
             },
             METHOD_PERSONAS_ROOMS_POST_MESSAGE => {
-                let caller_scope = req.params.get("caller_scope").and_then(|v| v.as_str()).unwrap_or("owner_desktop").to_string();
-                let is_paired_owner = req.params.get("is_paired_owner").and_then(|v| v.as_bool()).unwrap_or(true);
-                let params: PostPersonaRoomMessageParams = match serde_json::from_value(req.params) {
+                let caller_scope = req
+                    .params
+                    .get("caller_scope")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("owner_desktop")
+                    .to_string();
+                let is_paired_owner = req
+                    .params
+                    .get("is_paired_owner")
+                    .and_then(|v| v.as_bool())
+                    .unwrap_or(true);
+                let params: PostPersonaRoomMessageParams = match serde_json::from_value(req.params)
+                {
                     Ok(p) => p,
-                    Err(e) => return ApiResponse::error(req.id, format!("Invalid message params: {e}")),
+                    Err(e) => {
+                        return ApiResponse::error(req.id, format!("Invalid message params: {e}"))
+                    }
                 };
                 let room = match store.personas().get_room(&params.room_id).await {
                     Ok(Some(r)) => r,
-                    Ok(None) => return ApiResponse::error(req.id, format!("Persona room '{}' not found", params.room_id)),
+                    Ok(None) => {
+                        return ApiResponse::error(
+                            req.id,
+                            format!("Persona room '{}' not found", params.room_id),
+                        )
+                    }
                     Err(e) => return ApiResponse::error(req.id, e.to_string()),
                 };
 
@@ -163,12 +180,8 @@ impl LocalApiDispatcher {
                         params.content
                     )
                 };
-                let room_spill_refs = super::blackboard::load_blackboard_spill_refs(
-                    store,
-                    None,
-                    Some(&room.id),
-                    10,
-                );
+                let room_spill_refs =
+                    super::blackboard::load_blackboard_spill_refs(store, None, Some(&room.id), 10);
 
                 let room_seq = store
                     .personas()
@@ -223,10 +236,13 @@ impl LocalApiDispatcher {
                     if room_seq <= stopped_seq {
                         break;
                     }
-                    let Some(target_profile) = all_personas.iter().find(|p| &p.id == target_id) else {
+                    let Some(target_profile) = all_personas.iter().find(|p| &p.id == target_id)
+                    else {
                         continue;
                     };
-                    if !target_profile.enabled || WhoCanAskGuard::check(target_profile, &caller).is_err() {
+                    if !target_profile.enabled
+                        || WhoCanAskGuard::check(target_profile, &caller).is_err()
+                    {
                         continue;
                     }
                     let effective_wb = room
@@ -260,7 +276,8 @@ impl LocalApiDispatcher {
                         )
                         .await
                         .unwrap_or_default();
-                    let memory_lines: Vec<String> = recalled.into_iter().map(|m| m.content).collect();
+                    let memory_lines: Vec<String> =
+                        recalled.into_iter().map(|m| m.content).collect();
                     let actor_id = format!("persona:{target_id}");
                     let allocated_budget = super::model_routing::default_persona_budget_tokens(
                         Some(target_profile),
@@ -326,14 +343,12 @@ impl LocalApiDispatcher {
                         let mut dispatched_ok = true;
                         let mut launched_run_id: Option<String> = None;
                         if let Some(ref workflow) = self.kernel.workflow {
-                            let mut cmd = custos_contracts::StartRunCommand::new(
-                                task.id.clone(),
-                                actor_id,
-                            )
-                            .with_prompt(dynamic_prompt)
-                            .with_room_id(room.id.clone())
-                            .with_root_request_id(root_request_id.clone())
-                            .with_preferred_mode("model");
+                            let mut cmd =
+                                custos_contracts::StartRunCommand::new(task.id.clone(), actor_id)
+                                    .with_prompt(dynamic_prompt)
+                                    .with_room_id(room.id.clone())
+                                    .with_root_request_id(root_request_id.clone())
+                                    .with_preferred_mode("model");
                             cmd.system_prompt = Some(static_sys);
                             cmd.allocated_budget_tokens = Some(allocated_budget);
                             cmd.persona_id = Some(target_id.clone());
@@ -345,9 +360,21 @@ impl LocalApiDispatcher {
                             let (resolved_model, resolved_account, resolved_effort) = self
                                 .resolve_persona_model_and_account(
                                     Some(target_profile),
-                                    if has_pinned_model { None } else { params.model.as_deref() },
-                                    if has_pinned_model { None } else { params.provider_account_id.as_deref() },
-                                    if has_pinned_model { None } else { params.reasoning_effort.as_deref() },
+                                    if has_pinned_model {
+                                        None
+                                    } else {
+                                        params.model.as_deref()
+                                    },
+                                    if has_pinned_model {
+                                        None
+                                    } else {
+                                        params.provider_account_id.as_deref()
+                                    },
+                                    if has_pinned_model {
+                                        None
+                                    } else {
+                                        params.reasoning_effort.as_deref()
+                                    },
                                 );
                             cmd.model = resolved_model;
                             cmd.provider_account_id = resolved_account;
@@ -371,7 +398,10 @@ impl LocalApiDispatcher {
                                     );
                                     if let Some(ref mut item) = ws_binding.work_item {
                                         item.run_id = Some(handle.run_id.clone());
-                                        let _ = super::blackboard::upsert_persona_item_compat(store, item).await;
+                                        let _ = super::blackboard::upsert_persona_item_compat(
+                                            store, item,
+                                        )
+                                        .await;
                                     }
                                     launched_run_id = Some(handle.run_id);
                                 }
@@ -422,12 +452,21 @@ impl LocalApiDispatcher {
                 )
             }
             METHOD_PERSONAS_ROOMS_HISTORY => {
-                let params: ListPersonaRoomHistoryParams = match serde_json::from_value(req.params) {
+                let params: ListPersonaRoomHistoryParams = match serde_json::from_value(req.params)
+                {
                     Ok(p) => p,
-                    Err(e) => return ApiResponse::error(req.id, format!("Invalid history params: {e}")),
+                    Err(e) => {
+                        return ApiResponse::error(req.id, format!("Invalid history params: {e}"))
+                    }
                 };
-                match store.personas().list_room_messages(&params.room_id, params.limit.unwrap_or(50)).await {
-                    Ok(messages) => ApiResponse::success(req.id, serde_json::json!({ "messages": messages })),
+                match store
+                    .personas()
+                    .list_room_messages(&params.room_id, params.limit.unwrap_or(50))
+                    .await
+                {
+                    Ok(messages) => {
+                        ApiResponse::success(req.id, serde_json::json!({ "messages": messages }))
+                    }
                     Err(e) => ApiResponse::error(req.id, e.to_string()),
                 }
             }
@@ -435,7 +474,13 @@ impl LocalApiDispatcher {
                 let Some(room_id) = req.params.get("room_id").and_then(|v| v.as_str()) else {
                     return ApiResponse::error(req.id, "Missing 'room_id'");
                 };
-                let old_sid = store.personas().get_room(room_id).await.ok().flatten().and_then(|r| r.active_session_id);
+                let old_sid = store
+                    .personas()
+                    .get_room(room_id)
+                    .await
+                    .ok()
+                    .flatten()
+                    .and_then(|r| r.active_session_id);
                 match store.personas().delete_room_sync(room_id) {
                     Ok(deleted) => {
                         self.drop_room_session_if_present(old_sid, None).await;
@@ -449,7 +494,8 @@ impl LocalApiDispatcher {
                     return ApiResponse::error(req.id, "Missing 'room_id'");
                 };
                 // Bump stop sequence first so in-flight completions racing cancellation see the fence.
-                let stopped_through_seq = match store.personas().atomic_stop_sequence_sync(room_id) {
+                let stopped_through_seq = match store.personas().atomic_stop_sequence_sync(room_id)
+                {
                     Ok(seq) => seq,
                     Err(e) => return ApiResponse::error(req.id, e.to_string()),
                 };
@@ -462,19 +508,38 @@ impl LocalApiDispatcher {
             METHOD_PERSONAS_ROOMS_CLEAR => {
                 let params: ClearPersonaRoomParams = match serde_json::from_value(req.params) {
                     Ok(p) => p,
-                    Err(e) => return ApiResponse::error(req.id, format!("Invalid clear params: {e}")),
+                    Err(e) => {
+                        return ApiResponse::error(req.id, format!("Invalid clear params: {e}"))
+                    }
                 };
-                let old_sid = store.personas().get_room(&params.room_id).await.ok().flatten().and_then(|r| r.active_session_id);
-                let new_sess = self.kernel.session_manager.create_session(custos_contracts::SessionMode::Assisted).await;
-                match store.personas().clear_room_messages_sync(&params.room_id, Some(&new_sess.id.0)) {
+                let old_sid = store
+                    .personas()
+                    .get_room(&params.room_id)
+                    .await
+                    .ok()
+                    .flatten()
+                    .and_then(|r| r.active_session_id);
+                let new_sess = self
+                    .kernel
+                    .session_manager
+                    .create_session(custos_contracts::SessionMode::Assisted)
+                    .await;
+                match store
+                    .personas()
+                    .clear_room_messages_sync(&params.room_id, Some(&new_sess.id.0))
+                {
                     Ok(cleared_count) => {
-                        self.drop_room_session_if_present(old_sid, Some(&new_sess.id.0)).await;
-                        let persona_id = params.room_id.strip_prefix("dm:").unwrap_or("").to_string();
-                        let _ = self.kernel.event_bus.send(DaemonBroadcastEvent::PersonaRoomMessageAdded {
-                            room_id: params.room_id.clone(),
-                            message_id: String::new(),
-                            persona_id,
-                        });
+                        self.drop_room_session_if_present(old_sid, Some(&new_sess.id.0))
+                            .await;
+                        let persona_id =
+                            params.room_id.strip_prefix("dm:").unwrap_or("").to_string();
+                        let _ = self.kernel.event_bus.send(
+                            DaemonBroadcastEvent::PersonaRoomMessageAdded {
+                                room_id: params.room_id.clone(),
+                                message_id: String::new(),
+                                persona_id,
+                            },
+                        );
                         ApiResponse::success(
                             req.id,
                             serde_json::json!({
@@ -491,4 +556,3 @@ impl LocalApiDispatcher {
         }
     }
 }
-

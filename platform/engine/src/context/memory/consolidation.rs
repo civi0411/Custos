@@ -1,6 +1,4 @@
-use custos_contracts::{
-    ConsolidationPolicy, DomainError, MemoryConsolidationDraft,
-};
+use custos_contracts::{ConsolidationPolicy, DomainError, MemoryConsolidationDraft};
 
 /// Pure zero-I/O validator enforcing memory consolidation bounds before SQLite commit.
 pub struct ConsolidationValidator;
@@ -36,7 +34,8 @@ impl ConsolidationValidator {
         }
 
         if active_fact_count > 0 && !draft.archive_fact_ids.is_empty() {
-            let max_archive = ((active_fact_count as f32) * policy.max_archive_ratio).ceil() as usize;
+            let max_archive =
+                ((active_fact_count as f32) * policy.max_archive_ratio).ceil() as usize;
             let allowed = max_archive.max(1);
             if draft.archive_fact_ids.len() > allowed {
                 return Err(DomainError::Validation(format!(
@@ -81,4 +80,3 @@ mod tests {
         assert!(ConsolidationValidator::validate(&draft, 10, &policy).is_ok());
     }
 }
-

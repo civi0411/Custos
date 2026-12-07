@@ -36,9 +36,8 @@ pub fn init_kernel_services(store: Arc<SqliteTaskStore>, workspace_root: &Path) 
     supervision.ensure_started();
 
     let source_acq = Arc::new(SourceFetchAdapter::with_base_dir(workspace_root));
-    let grants = custos_engine::authority::GrantStore::with_persistence(Arc::new(
-        store.authority().clone(),
-    ));
+    let grants =
+        custos_engine::authority::GrantStore::with_persistence(Arc::new(store.authority().clone()));
     let authority = custos_engine::authority::AuthorityEngine::with_grants(
         Arc::new(custos_engine::authority::DefaultPolicyEvaluator),
         grants,

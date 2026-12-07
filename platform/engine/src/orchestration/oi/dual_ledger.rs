@@ -205,8 +205,7 @@ mod tests {
         );
         let explain = ExplainService::explain(&snap_staged).unwrap();
         let rev = PlanCompiler::compile(&prop_staged, 2);
-        let ledger =
-            DualLedgerSnapshot::from_revision(&t_staged.title, &rev, Some(&explain));
+        let ledger = DualLedgerSnapshot::from_revision(&t_staged.title, &rev, Some(&explain));
         assert_eq!(ledger.topology, "t2_staged_pipeline");
         assert_eq!(ledger.nodes.len(), 3);
         assert_eq!(ledger.replan_count, 1);
@@ -228,10 +227,9 @@ mod tests {
             "task-repair".into(),
             "Review and repair regression in auth".into(),
         );
-        let snap_repair =
-            DecisionSnapshotExtractor::extract_snapshot(&t_repair, None, 80_000, 5.0)
-                .await
-                .unwrap();
+        let snap_repair = DecisionSnapshotExtractor::extract_snapshot(&t_repair, None, 80_000, 5.0)
+            .await
+            .unwrap();
         let prop_repair = oi.plan(&snap_repair).await.unwrap();
         assert_eq!(prop_repair.chosen_topology, ExecutionTopology::T6RepairLoop);
     }
@@ -284,7 +282,10 @@ mod tests {
             .as_deref()
             .unwrap_or("")
             .contains("S1 Verified"));
-        assert!(ledger.verified_facts.iter().any(|f| f == "s1_confidence=0.85"));
+        assert!(ledger
+            .verified_facts
+            .iter()
+            .any(|f| f == "s1_confidence=0.85"));
         assert!(ledger
             .verified_facts
             .iter()

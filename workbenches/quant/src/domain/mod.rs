@@ -109,7 +109,10 @@ mod tests {
         // Negative Sharpe -> DSR near zero
         let dsr_neg = calculate_dsr(-0.5 / ppy.sqrt(), 10, 252, 0.0, 3.0, var_per_period);
         assert!(dsr_neg < 0.35, "Negative Sharpe must produce low DSR");
-        assert_eq!(calculate_dsr(f64::NAN, 1, 252, 0.0, 3.0, var_per_period), 0.0);
+        assert_eq!(
+            calculate_dsr(f64::NAN, 1, 252, 0.0, 3.0, var_per_period),
+            0.0
+        );
     }
 
     #[test]

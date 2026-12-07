@@ -35,12 +35,13 @@ pub(crate) fn reserve_available_provider_account(
         }
         let metadata = repo.credential_metadata(&account.id)?;
         let effective_service = account.service_type.as_str();
-        if !matches!(effective_service, "local" | "ollama" | "lmstudio" | "custom")
-            && !metadata.as_ref().is_some_and(|m| {
-                m.state == "active"
-                    && (m.has_refresh_token || m.expires_at > chrono::Utc::now().timestamp_millis())
-            })
-        {
+        if !matches!(
+            effective_service,
+            "local" | "ollama" | "lmstudio" | "custom"
+        ) && !metadata.as_ref().is_some_and(|m| {
+            m.state == "active"
+                && (m.has_refresh_token || m.expires_at > chrono::Utc::now().timestamp_millis())
+        }) {
             continue;
         }
         let oauth = metadata.as_ref().is_some_and(|m| {
@@ -87,7 +88,13 @@ fn default_endpoint_for_service(service: &str, oauth: bool) -> &'static str {
     match service {
         "openai" | "codex" => "https://api.openai.com/v1",
         "anthropic" | "claude" => "https://api.anthropic.com/v1",
-        "gemini" => if oauth { "https://cloudcode-pa.googleapis.com" } else { "https://generativelanguage.googleapis.com" },
+        "gemini" => {
+            if oauth {
+                "https://cloudcode-pa.googleapis.com"
+            } else {
+                "https://generativelanguage.googleapis.com"
+            }
+        }
         "copilot" => "https://api.githubcopilot.com",
         "antigravity" | "google" => "https://cloudcode-pa.googleapis.com",
         "deepseek" => "https://api.deepseek.com/v1",
@@ -113,7 +120,10 @@ pub(crate) fn provider_catalog_scope(
         .endpoint_url
         .as_deref()
         .filter(|s| !s.trim().is_empty())
-        .unwrap_or(default_endpoint_for_service(record.service_type.as_str(), oauth));
+        .unwrap_or(default_endpoint_for_service(
+            record.service_type.as_str(),
+            oauth,
+        ));
     Ok(custos_integrations::routing::probe::verified_catalog_key(
         account,
         endpoint,

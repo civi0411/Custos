@@ -56,7 +56,9 @@ impl Skill for ContactResolveSkill {
             (Some(query.to_string()), query.to_string(), 1.0, true)
         } else if let Some(contacts) = ctx.args.get("contacts").and_then(|v| v.as_object()) {
             // Resolve only against caller-supplied real workspace contacts; never synthesize addresses.
-            if let Some((name, email_val)) = contacts.iter().find(|(k, _)| k.eq_ignore_ascii_case(query)) {
+            if let Some((name, email_val)) =
+                contacts.iter().find(|(k, _)| k.eq_ignore_ascii_case(query))
+            {
                 if let Some(email) = email_val.as_str().filter(|e| email_re.is_match(e)) {
                     (Some(email.to_string()), name.clone(), 0.95, true)
                 } else {

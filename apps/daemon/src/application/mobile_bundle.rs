@@ -111,10 +111,15 @@ impl LocalApiDispatcher {
                             "content_base64": B64.encode(&bytes),
                         }),
                     ),
-                    Err(e) => ApiResponse::error(req.id, format!("Failed to read bundle file: {e}")),
+                    Err(e) => {
+                        ApiResponse::error(req.id, format!("Failed to read bundle file: {e}"))
+                    }
                 }
             }
-            _ => ApiResponse::error(req.id, format!("Unknown mobile bundle method: {}", req.method)),
+            _ => ApiResponse::error(
+                req.id,
+                format!("Unknown mobile bundle method: {}", req.method),
+            ),
         }
     }
 }
@@ -131,4 +136,3 @@ mod tests {
         assert!(safe_relative_path("/etc/passwd").is_none());
     }
 }
-

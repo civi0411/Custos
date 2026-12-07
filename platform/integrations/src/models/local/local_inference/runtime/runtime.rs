@@ -279,14 +279,21 @@ impl InferenceRuntime {
 
         let mut evicted = 0usize;
         for slot in slots {
-            if slot.active_requests.load(std::sync::atomic::Ordering::SeqCst) > 0 {
+            if slot
+                .active_requests
+                .load(std::sync::atomic::Ordering::SeqCst)
+                > 0
+            {
                 continue;
             }
             if slot.idle_elapsed() < max_idle {
                 continue;
             }
             let mut state = slot.state.lock().await;
-            if slot.active_requests.load(std::sync::atomic::Ordering::SeqCst) > 0
+            if slot
+                .active_requests
+                .load(std::sync::atomic::Ordering::SeqCst)
+                > 0
                 || slot.idle_elapsed() < max_idle
             {
                 continue;
@@ -534,8 +541,17 @@ mod tests {
 
         let evicted = runtime.evict_idle_models(Duration::from_secs(300)).await;
         assert_eq!(evicted, 1);
-        assert!(matches!(*idle_slot.state.lock().await, ModelSlotState::Empty));
-        assert!(matches!(*busy_slot.state.lock().await, ModelSlotState::Loaded { .. }));
-        assert!(matches!(*fresh_slot.state.lock().await, ModelSlotState::Loaded { .. }));
+        assert!(matches!(
+            *idle_slot.state.lock().await,
+            ModelSlotState::Empty
+        ));
+        assert!(matches!(
+            *busy_slot.state.lock().await,
+            ModelSlotState::Loaded { .. }
+        ));
+        assert!(matches!(
+            *fresh_slot.state.lock().await,
+            ModelSlotState::Loaded { .. }
+        ));
     }
 }

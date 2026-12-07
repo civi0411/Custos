@@ -111,11 +111,13 @@ pub async fn probe_account_quota(service: &str, token: &str) -> Result<Value, Do
                 crate::models::cloud::google_codeassist::transport::antigravity_user_agent(),
             )
             .json(&serde_json::json!({})),
-        _ => return Ok(serde_json::json!({
-            "status":"unsupported",
-            "windows":[],
-            "message":"No compatible live quota endpoint is configured for this provider."
-        })),
+        _ => {
+            return Ok(serde_json::json!({
+                "status":"unsupported",
+                "windows":[],
+                "message":"No compatible live quota endpoint is configured for this provider."
+            }))
+        }
     };
     let response = request
         .send()

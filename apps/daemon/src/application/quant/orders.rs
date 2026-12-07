@@ -155,7 +155,11 @@ impl LocalApiDispatcher {
                         "quant_order_approve",
                         &cmd.order_id,
                         serde_json::json!({ "order_id": cmd.order_id }),
-                        if cmd.execute_paper { RiskLevel::Low } else { RiskLevel::High },
+                        if cmd.execute_paper {
+                            RiskLevel::Low
+                        } else {
+                            RiskLevel::High
+                        },
                     )
                     .await
                 } else {
@@ -165,7 +169,11 @@ impl LocalApiDispatcher {
                         "quant_order_approve",
                         &cmd.order_id,
                         serde_json::json!({ "order_id": cmd.order_id }),
-                        if cmd.execute_paper { RiskLevel::Low } else { RiskLevel::High },
+                        if cmd.execute_paper {
+                            RiskLevel::Low
+                        } else {
+                            RiskLevel::High
+                        },
                     )
                     .await
                 };
@@ -196,7 +204,9 @@ impl LocalApiDispatcher {
                         )
                     }
                 };
-                if let Err(error) = OrderExecutionService::preflight_close_position(&cmd, quant).await {
+                if let Err(error) =
+                    OrderExecutionService::preflight_close_position(&cmd, quant).await
+                {
                     return ApiResponse::error(req.id, error.to_string());
                 }
                 let action_payload = serde_json::json!({
@@ -204,19 +214,24 @@ impl LocalApiDispatcher {
                     "quantity": cmd.quantity,
                     "direction": cmd.direction
                 });
-                let risk_level = if cmd.execute_paper { RiskLevel::Low } else { RiskLevel::High };
+                let risk_level = if cmd.execute_paper {
+                    RiskLevel::Low
+                } else {
+                    RiskLevel::High
+                };
                 let permit_result = match cmd.permit_id.as_deref() {
-                    Some("auto_issue") => self
-                        .mint_operator_permit(
+                    Some("auto_issue") => {
+                        self.mint_operator_permit(
                             &cmd.task_id,
                             "quant_position_close",
                             &cmd.symbol,
                             action_payload,
                             risk_level,
                         )
-                        .await,
-                    Some(permit_id) => self
-                        .consume_operator_permit(
+                        .await
+                    }
+                    Some(permit_id) => {
+                        self.consume_operator_permit(
                             &cmd.task_id,
                             permit_id,
                             "quant_position_close",
@@ -224,8 +239,11 @@ impl LocalApiDispatcher {
                             action_payload,
                             risk_level,
                         )
-                        .await,
-                    None => Err("A verified operator permit is required to close a position".into()),
+                        .await
+                    }
+                    None => {
+                        Err("A verified operator permit is required to close a position".into())
+                    }
                 };
                 match permit_result {
                     Ok(permit) => cmd.permit_id = Some(permit),

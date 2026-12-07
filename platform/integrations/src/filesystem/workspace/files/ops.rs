@@ -231,12 +231,12 @@ pub async fn rename_entry(
     let (canonical_root, sandbox) = canonical_root_and_sandbox(workspace).await?;
     let src = validate_sandbox_rel_path(&canonical_root, &sandbox, from_path)?;
     let dst = validate_sandbox_rel_path(&canonical_root, &sandbox, to_path)?;
-    let src_meta = tokio::fs::symlink_metadata(&src).await.map_err(|e| {
-        DomainError::NotFound {
+    let src_meta = tokio::fs::symlink_metadata(&src)
+        .await
+        .map_err(|e| DomainError::NotFound {
             kind: "WorkspaceEntry".into(),
             id: format!("{from_path} ({e})"),
-        }
-    })?;
+        })?;
     if src_meta.file_type().is_symlink() {
         if let Ok(canon_src) = tokio::fs::canonicalize(&src).await {
             if !canon_src.starts_with(&canonical_root) {
@@ -278,12 +278,12 @@ pub async fn delete_entry(
             "Refusing to delete workspace root".into(),
         ));
     }
-    let meta = tokio::fs::symlink_metadata(&resolved).await.map_err(|e| {
-        DomainError::NotFound {
+    let meta = tokio::fs::symlink_metadata(&resolved)
+        .await
+        .map_err(|e| DomainError::NotFound {
             kind: "WorkspaceEntry".into(),
             id: format!("{relative_path} ({e})"),
-        }
-    })?;
+        })?;
     let del_res = if meta.file_type().is_symlink() || meta.is_file() {
         tokio::fs::remove_file(&resolved).await
     } else if meta.is_dir() {
@@ -302,7 +302,8 @@ pub async fn delete_entry(
             "Unsupported filesystem entry type".into(),
         ));
     };
-    del_res.map_err(|e| DomainError::Validation(format!("Failed to delete '{relative_path}': {e}")))?;
+    del_res
+        .map_err(|e| DomainError::Validation(format!("Failed to delete '{relative_path}': {e}")))?;
     Ok(relative_path.to_string())
 }
 

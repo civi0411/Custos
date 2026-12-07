@@ -128,7 +128,12 @@ pub async fn handle_create(dispatcher: &LocalApiDispatcher, req: ApiRequest) -> 
             .await
         {
             Ok(task) => task.id,
-            Err(e) => return ApiResponse::error(req.id, format!("Failed to allocate task for outbox entry: {e}")),
+            Err(e) => {
+                return ApiResponse::error(
+                    req.id,
+                    format!("Failed to allocate task for outbox entry: {e}"),
+                )
+            }
         },
     };
     let recipient = req
@@ -191,13 +196,12 @@ pub async fn handle_create(dispatcher: &LocalApiDispatcher, req: ApiRequest) -> 
         created_at: chrono::Utc::now().to_rfc3339(),
     };
 
-    let _ = dispatcher
-        .kernel
-        .event_bus
-        .send(crate::api::contexts::DaemonBroadcastEvent::OutboxUpdated {
+    let _ = dispatcher.kernel.event_bus.send(
+        crate::api::contexts::DaemonBroadcastEvent::OutboxUpdated {
             id: action_item.id.clone(),
             status: action_item.status.clone(),
-        });
+        },
+    );
 
     ApiResponse::success(
         req.id,
@@ -256,12 +260,7 @@ pub async fn handle_approve(dispatcher: &LocalApiDispatcher, req: ApiRequest) ->
                     status: "approved".into(),
                 },
             );
-            if req
-                .params
-                .get("auto_dispatch")
-                .and_then(|v| v.as_bool())
-                == Some(true)
-            {
+            if req.params.get("auto_dispatch").and_then(|v| v.as_bool()) == Some(true) {
                 return handle_dispatch(dispatcher, req).await;
             }
             ApiResponse::success(

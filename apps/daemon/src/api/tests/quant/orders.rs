@@ -54,7 +54,10 @@ async fn test_quant_orders_lifecycle_and_outbox_governance() {
         })
         .await;
     assert!(!foreign_task_approval.is_success());
-    assert!(foreign_task_approval.error.unwrap().contains("Order for Task"));
+    assert!(foreign_task_approval
+        .error
+        .unwrap()
+        .contains("Order for Task"));
 
     // 2. List Orders
     let list_req = ApiRequest {
@@ -160,7 +163,10 @@ async fn test_quant_gate_evaluate_rpc() {
     let exit_resp = dispatcher.handle_request(exit_req).await;
     assert!(exit_resp.is_success(), "{:?}", exit_resp.error);
     let exit_res = exit_resp.result.unwrap();
-    assert_eq!(exit_res["is_allowed"], false, "caller-supplied exit immunity must not bypass server risk scope");
+    assert_eq!(
+        exit_res["is_allowed"], false,
+        "caller-supplied exit immunity must not bypass server risk scope"
+    );
     assert_eq!(exit_res["outcome"]["status"], "Reject");
 
     // 3. Test notional cap breach rejection
@@ -456,11 +462,11 @@ async fn test_quant_productized_closed_loop_and_pack_disable_isolation() {
     assert_ne!(approve_val["permit_id"], "auto_issue");
 
     let pos_resp = dispatcher
-        .handle_request(ApiRequest {
-            id: "prod_pos_open".into(),
-            method: METHOD_QUANT_POSITIONS_LIST.into(),
-            params: serde_json::json!({ "strategy_id": "strat_prod_loop", "task_id": task_id }),
-        })
+        .handle_request(ApiRequest::new(
+            "prod_pos_open",
+            METHOD_QUANT_POSITIONS_LIST,
+            serde_json::json!({ "strategy_id": "strat_prod_loop", "task_id": task_id }),
+        ))
         .await;
     assert!(pos_resp.is_success(), "{:?}", pos_resp.error);
     let open_positions = pos_resp.result.unwrap()["positions"]
@@ -472,72 +478,54 @@ async fn test_quant_productized_closed_loop_and_pack_disable_isolation() {
     assert_eq!(open_positions[0]["quantity"], 10.0);
 
     let foreign_task_positions = dispatcher
-        .handle_request(ApiRequest {
-            id: "prod_pos_foreign_task".into(),
-            method: METHOD_QUANT_POSITIONS_LIST.into(),
-            params: serde_json::json!({
-                "strategy_id": "strat_prod_loop",
-                "task_id": format!("{task_id}-other"),
-            }),
-        })
+        .handle_request(ApiRequest::new(
+            "prod_pos_foreign_task",
+            METHOD_QUANT_POSITIONS_LIST,
+            serde_json::json!({ "strategy_id": "strat_prod_loop", "task_id": format!("{task_id}-other") }),
+        ))
         .await;
     assert!(foreign_task_positions.is_success());
-    assert!(foreign_task_positions.result.unwrap()["positions"].as_array().unwrap().is_empty());
+    assert!(foreign_task_positions.result.unwrap()["positions"]
+        .as_array()
+        .unwrap()
+        .is_empty());
 
-    let oversized_close = dispatcher
-        .handle_request(ApiRequest {
-            id: "prod_pos_oversized_close".into(),
-            method: METHOD_QUANT_ORDERS_CLOSE_POSITION.into(),
-            params: serde_json::json!({
-                "strategy_id": "strat_prod_loop",
-                "task_id": task_id,
-                "symbol": "SPY",
-                "direction": "long",
-                "quantity": 11.0,
-                "mark_price": 525.0,
-                "permit_id": "auto_issue",
-                "execute_paper": true
+    let close_call = |id: &str, dir: &str, qty: f64| {
+        ApiRequest::new(
+            id,
+            METHOD_QUANT_ORDERS_CLOSE_POSITION,
+            serde_json::json!({
+                "strategy_id": "strat_prod_loop", "task_id": task_id, "symbol": "SPY",
+                "direction": dir, "quantity": qty, "mark_price": 525.0,
+                "permit_id": "auto_issue", "execute_paper": true
             }),
-        })
+        )
+    };
+    let oversized_close = dispatcher
+        .handle_request(close_call("prod_pos_oversized_close", "long", 11.0))
         .await;
     assert!(!oversized_close.is_success());
-    assert!(oversized_close.error.unwrap().contains("exceeds the Task position quantity"));
+    assert!(oversized_close
+        .error
+        .unwrap()
+        .contains("exceeds the Task position quantity"));
 
     let invalid_direction_close = dispatcher
-        .handle_request(ApiRequest {
-            id: "prod_pos_invalid_direction_close".into(),
-            method: METHOD_QUANT_ORDERS_CLOSE_POSITION.into(),
-            params: serde_json::json!({
-                "strategy_id": "strat_prod_loop",
-                "task_id": task_id,
-                "symbol": "SPY",
-                "direction": "sideways",
-                "quantity": 1.0,
-                "mark_price": 525.0,
-                "permit_id": "auto_issue",
-                "execute_paper": true
-            }),
-        })
+        .handle_request(close_call(
+            "prod_pos_invalid_direction_close",
+            "sideways",
+            1.0,
+        ))
         .await;
     assert!(!invalid_direction_close.is_success());
-    assert!(invalid_direction_close.error.unwrap().contains("expected long or short"));
+    assert!(invalid_direction_close
+        .error
+        .unwrap()
+        .contains("expected long or short"));
 
     // 5. Close position via Exit Immunity -> settles fill & clears position -> Review reads SQLite fills
     let close_resp = dispatcher
-        .handle_request(ApiRequest {
-            id: "prod_pos_close".into(),
-            method: METHOD_QUANT_ORDERS_CLOSE_POSITION.into(),
-            params: serde_json::json!({
-                "strategy_id": "strat_prod_loop",
-                "task_id": task_id,
-                "symbol": "SPY",
-                "direction": "long",
-                "quantity": 10.0,
-                "mark_price": 525.0,
-                "permit_id": "auto_issue",
-                "execute_paper": true
-            }),
-        })
+        .handle_request(close_call("prod_pos_close", "long", 10.0))
         .await;
     assert!(close_resp.is_success(), "{:?}", close_resp.error);
     assert_eq!(

@@ -258,31 +258,33 @@ impl LocalApiDispatcher {
                     return ApiResponse::error(&req.id, "Task store unavailable");
                 };
                 let params = req.params.clone();
-                let res = tokio::task::spawn_blocking(move || -> Result<custos_contracts::Task, String> {
-                    let mut task = store
-                        .tasks()
-                        .get_task(&task_id)
-                        .map_err(|e| e.to_string())?
-                        .ok_or_else(|| format!("Task {task_id} not found"))?;
-                    if let Some(title) = params.get("title").and_then(|v| v.as_str()) {
-                        if !title.trim().is_empty() {
-                            task.title = title.trim().to_string();
+                let res = tokio::task::spawn_blocking(
+                    move || -> Result<custos_contracts::Task, String> {
+                        let mut task = store
+                            .tasks()
+                            .get_task(&task_id)
+                            .map_err(|e| e.to_string())?
+                            .ok_or_else(|| format!("Task {task_id} not found"))?;
+                        if let Some(title) = params.get("title").and_then(|v| v.as_str()) {
+                            if !title.trim().is_empty() {
+                                task.title = title.trim().to_string();
+                            }
                         }
-                    }
-                    if let Some(ws_val) = params.get("workspace_id") {
-                        if !task.metadata.is_object() {
-                            task.metadata = serde_json::json!({});
+                        if let Some(ws_val) = params.get("workspace_id") {
+                            if !task.metadata.is_object() {
+                                task.metadata = serde_json::json!({});
+                            }
+                            if let Some(ws_id) = ws_val.as_str().filter(|s| !s.trim().is_empty()) {
+                                task.metadata["workspace_id"] = serde_json::json!(ws_id.trim());
+                            } else if let Some(obj) = task.metadata.as_object_mut() {
+                                obj.remove("workspace_id");
+                            }
                         }
-                        if let Some(ws_id) = ws_val.as_str().filter(|s| !s.trim().is_empty()) {
-                            task.metadata["workspace_id"] = serde_json::json!(ws_id.trim());
-                        } else if let Some(obj) = task.metadata.as_object_mut() {
-                            obj.remove("workspace_id");
-                        }
-                    }
-                    task.updated_at = chrono::Utc::now();
-                    store.tasks().save_task(&task).map_err(|e| e.to_string())?;
-                    Ok(task)
-                })
+                        task.updated_at = chrono::Utc::now();
+                        store.tasks().save_task(&task).map_err(|e| e.to_string())?;
+                        Ok(task)
+                    },
+                )
                 .await;
                 match res {
                     Ok(Ok(task)) => match serde_json::to_value(&task) {
@@ -301,8 +303,14 @@ impl LocalApiDispatcher {
                 let Some(store) = self.kernel.sqlite_store.clone() else {
                     return ApiResponse::error(req.id, "SqliteTaskStore not configured on daemon");
                 };
-                match tokio::task::spawn_blocking(move || store.maintenance().delete_task_cascade(&task_id)).await {
-                    Ok(Ok(deleted)) => ApiResponse::success(req.id, serde_json::json!({ "deleted": deleted })),
+                match tokio::task::spawn_blocking(move || {
+                    store.maintenance().delete_task_cascade(&task_id)
+                })
+                .await
+                {
+                    Ok(Ok(deleted)) => {
+                        ApiResponse::success(req.id, serde_json::json!({ "deleted": deleted }))
+                    }
                     Ok(Err(e)) => ApiResponse::error(req.id, e.to_string()),
                     Err(e) => ApiResponse::error(req.id, format!("Delete task failed: {e}")),
                 }

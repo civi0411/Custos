@@ -47,10 +47,18 @@ mod tests {
     fn writer_and_reader_pragmas_apply_cleanly() {
         let writer = Connection::open_in_memory().unwrap();
         apply_writer_pragmas(&writer).unwrap();
-        let autovac: i64 = writer.query_row("PRAGMA auto_vacuum", [], |r| r.get(0)).unwrap();
-        let jlimit: i64 = writer.query_row("PRAGMA journal_size_limit", [], |r| r.get(0)).unwrap();
-        let wcache: i64 = writer.query_row("PRAGMA cache_size", [], |r| r.get(0)).unwrap();
-        let wtemp: i64 = writer.query_row("PRAGMA temp_store", [], |r| r.get(0)).unwrap();
+        let autovac: i64 = writer
+            .query_row("PRAGMA auto_vacuum", [], |r| r.get(0))
+            .unwrap();
+        let jlimit: i64 = writer
+            .query_row("PRAGMA journal_size_limit", [], |r| r.get(0))
+            .unwrap();
+        let wcache: i64 = writer
+            .query_row("PRAGMA cache_size", [], |r| r.get(0))
+            .unwrap();
+        let wtemp: i64 = writer
+            .query_row("PRAGMA temp_store", [], |r| r.get(0))
+            .unwrap();
         assert_eq!(autovac, 2);
         assert_eq!(jlimit, 67_108_864);
         assert_eq!(wcache, -16000);
@@ -58,8 +66,12 @@ mod tests {
 
         let reader = Connection::open_in_memory().unwrap();
         apply_reader_pragmas(&reader).unwrap();
-        let rcache: i64 = reader.query_row("PRAGMA cache_size", [], |r| r.get(0)).unwrap();
-        let qonly: i64 = reader.query_row("PRAGMA query_only", [], |r| r.get(0)).unwrap();
+        let rcache: i64 = reader
+            .query_row("PRAGMA cache_size", [], |r| r.get(0))
+            .unwrap();
+        let qonly: i64 = reader
+            .query_row("PRAGMA query_only", [], |r| r.get(0))
+            .unwrap();
         assert_eq!(rcache, -4000);
         assert_eq!(qonly, 1);
     }

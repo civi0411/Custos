@@ -16,7 +16,9 @@ impl CloudRole {
             "relay" => Ok(Self::Relay),
             "push" => Ok(Self::Push),
             "webhook" => Ok(Self::Webhook),
-            other => Err(format!("Unsupported custos-cloud role '{other}' (expected all|relay|push|webhook)")),
+            other => Err(format!(
+                "Unsupported custos-cloud role '{other}' (expected all|relay|push|webhook)"
+            )),
         }
     }
 
@@ -47,4 +49,3 @@ impl Default for CloudConfig {
         }
     }
 }
-

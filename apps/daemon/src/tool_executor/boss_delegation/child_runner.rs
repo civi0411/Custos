@@ -266,8 +266,8 @@ pub(super) async fn run_single_delegation(
             false,
         );
 
-    let mut cmd = StartRunCommand::new(child_task_id.clone(), actor.clone())
-        .with_preferred_mode("model");
+    let mut cmd =
+        StartRunCommand::new(child_task_id.clone(), actor.clone()).with_preferred_mode("model");
     cmd.system_prompt = Some(static_sys);
     cmd.prompt = Some(dynamic_prompt);
     cmd.allocated_budget_tokens = Some(
@@ -370,8 +370,9 @@ pub(super) async fn run_single_delegation(
         if let Some(ref mut bus_rx) = rx {
             let _ = tokio::time::timeout(wait_step, async {
                 while let Ok(ev) = bus_rx.recv().await {
-                    if let crate::api::contexts::DaemonBroadcastEvent::RunUpdated { run_id, .. } =
-                        ev
+                    if let crate::api::contexts::DaemonBroadcastEvent::RunUpdated {
+                        run_id, ..
+                    } = ev
                     {
                         if run_id == child_run_id {
                             break;

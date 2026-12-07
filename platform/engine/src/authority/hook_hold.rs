@@ -105,7 +105,11 @@ impl HeldPermissionHookChannel {
     }
 
     /// Awaits user decision up to `HookHoldPolicy::budget_ms`.
-    pub async fn await_decision(&self, request_id: &str, rx: oneshot::Receiver<HookDecision>) -> HookDecision {
+    pub async fn await_decision(
+        &self,
+        request_id: &str,
+        rx: oneshot::Receiver<HookDecision>,
+    ) -> HookDecision {
         let timeout = Duration::from_millis(self.policy.budget_ms);
         match tokio::time::timeout(timeout, rx).await {
             Ok(Ok(decision)) => decision,
@@ -115,7 +119,9 @@ impl HeldPermissionHookChannel {
                 }
                 HookDecision {
                     behavior: HookBehavior::Deny,
-                    message: Some("Custos permission hold timed out; single-use permit denied".into()),
+                    message: Some(
+                        "Custos permission hold timed out; single-use permit denied".into(),
+                    ),
                 }
             }
         }
@@ -194,4 +200,3 @@ mod tests {
         assert!(channel.list_pending().is_empty());
     }
 }
-

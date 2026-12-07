@@ -155,9 +155,7 @@ impl ExperimentAttemptRepository {
             DomainError::InvariantViolation("experiment_attempt mutex poisoned".into())
         })?;
         let mut stmt = conn
-            .prepare(
-                "SELECT attempt_json FROM experiment_attempts ORDER BY created_at ASC, id ASC",
-            )
+            .prepare("SELECT attempt_json FROM experiment_attempts ORDER BY created_at ASC, id ASC")
             .map_err(|e| DomainError::Validation(e.to_string()))?;
         let rows = stmt
             .query_map([], |row| row.get::<_, String>(0))

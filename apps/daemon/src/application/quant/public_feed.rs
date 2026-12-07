@@ -51,10 +51,7 @@ impl LocalApiDispatcher {
         );
 
         let feed = self.public_market_feed_port();
-        let batch = match feed
-            .fetch_public_bars(&symbol, &timeframe, limit)
-            .await
-        {
+        let batch = match feed.fetch_public_bars(&symbol, &timeframe, limit).await {
             Ok(b) => b,
             Err(err) => return ApiResponse::error(req.id, err.to_string()),
         };

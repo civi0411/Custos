@@ -255,9 +255,13 @@ impl MarketService {
         quant_port: &dyn QuantPort,
     ) -> Result<Vec<QuantPositionRecord>, DomainError> {
         if matches!(req.task_id.as_deref(), None | Some("")) {
-            return Err(DomainError::Validation("Missing or empty 'task_id' parameter".into()));
+            return Err(DomainError::Validation(
+                "Missing or empty 'task_id' parameter".into(),
+            ));
         }
-        quant_port.list_positions(req.strategy_id.as_deref(), req.task_id.as_deref()).await
+        quant_port
+            .list_positions(req.strategy_id.as_deref(), req.task_id.as_deref())
+            .await
     }
 
     pub async fn list_fills(
@@ -265,10 +269,17 @@ impl MarketService {
         quant_port: &dyn QuantPort,
     ) -> Result<Vec<TradeFillRecord>, DomainError> {
         if matches!(req.task_id.as_deref(), None | Some("")) {
-            return Err(DomainError::Validation("Missing or empty 'task_id' parameter".into()));
+            return Err(DomainError::Validation(
+                "Missing or empty 'task_id' parameter".into(),
+            ));
         }
         quant_port
-            .list_fills(req.strategy_id.as_deref(), req.task_id.as_deref(), req.symbol.as_deref(), req.limit)
+            .list_fills(
+                req.strategy_id.as_deref(),
+                req.task_id.as_deref(),
+                req.symbol.as_deref(),
+                req.limit,
+            )
             .await
     }
 
@@ -297,7 +308,9 @@ impl MarketService {
         quant_port: &dyn QuantPort,
     ) -> Result<serde_json::Value, DomainError> {
         if req.task_id.trim().is_empty() || req.strategy_id.trim().is_empty() {
-            return Err(DomainError::Validation("A real Task ID and strategy ID are required for risk evaluation".into()));
+            return Err(DomainError::Validation(
+                "A real Task ID and strategy ID are required for risk evaluation".into(),
+            ));
         }
         let fills = quant_port
             .list_execution_fills(&req.strategy_id, &req.task_id, 2000)
@@ -332,7 +345,9 @@ impl MarketService {
             ));
         }
         if req.task_id.trim().is_empty() || req.strategy_id.trim().is_empty() {
-            return Err(DomainError::Validation("Missing or empty Task or strategy ID".into()));
+            return Err(DomainError::Validation(
+                "Missing or empty Task or strategy ID".into(),
+            ));
         }
         if req.quantity <= 0.0 || req.estimated_price <= 0.0 {
             return Err(DomainError::Validation(
@@ -387,7 +402,9 @@ impl MarketService {
     ) -> Result<PostTradeReviewReport, DomainError> {
         let fills = if req.fills.is_empty() {
             let task_id = req.task_id.as_deref().ok_or_else(|| {
-                DomainError::Validation("Missing or empty 'task_id' parameter for scoped review".into())
+                DomainError::Validation(
+                    "Missing or empty 'task_id' parameter for scoped review".into(),
+                )
             })?;
             let strat_filter = if req.strategy_id.trim().is_empty() {
                 None
@@ -434,7 +451,10 @@ mod risk_gate_tests {
             is_risk_reducing: false,
         };
 
-        let error = MarketService::evaluate_gate(req).expect_err("missing drawdown must fail closed");
-        assert!(error.to_string().contains("Current drawdown evidence is unavailable"));
+        let error =
+            MarketService::evaluate_gate(req).expect_err("missing drawdown must fail closed");
+        assert!(error
+            .to_string()
+            .contains("Current drawdown evidence is unavailable"));
     }
 }

@@ -69,7 +69,9 @@ impl MaintenanceRepository {
             .query_row("PRAGMA freelist_count", [], |r| r.get::<_, i64>(0))
             .unwrap_or(0) as u64;
         let count_tbl = |sql: &str| -> u64 {
-            conn.query_row(sql, [], |r| r.get::<_, i64>(0)).unwrap_or(0).max(0) as u64
+            conn.query_row(sql, [], |r| r.get::<_, i64>(0))
+                .unwrap_or(0)
+                .max(0) as u64
         };
         let now_ms = chrono::Utc::now().timestamp_millis();
         let now_iso = chrono::Utc::now().to_rfc3339();
@@ -203,18 +205,32 @@ impl MaintenanceRepository {
             "UPDATE persona_rooms SET active_session_id = NULL WHERE active_session_id = ?1",
             params![session_id],
         );
-        for tbl in ["session_journal", "session_messages", "promotions", "attachments"] {
-            let _ = tx.execute(&format!("DELETE FROM {tbl} WHERE session_id = ?1"), params![session_id]);
+        for tbl in [
+            "session_journal",
+            "session_messages",
+            "promotions",
+            "attachments",
+        ] {
+            let _ = tx.execute(
+                &format!("DELETE FROM {tbl} WHERE session_id = ?1"),
+                params![session_id],
+            );
         }
         let deleted = tx
-            .execute("DELETE FROM sessions WHERE session_id = ?1", params![session_id])
+            .execute(
+                "DELETE FROM sessions WHERE session_id = ?1",
+                params![session_id],
+            )
             .map_err(|e| DomainError::Validation(e.to_string()))?;
         tx.commit()
             .map_err(|e| DomainError::Validation(e.to_string()))?;
         Ok(deleted > 0)
     }
 
-    pub fn prune_storage(&self, opts: &StoragePruneOptions) -> Result<StoragePruneReport, DomainError> {
+    pub fn prune_storage(
+        &self,
+        opts: &StoragePruneOptions,
+    ) -> Result<StoragePruneReport, DomainError> {
         let bytes_before = self.storage_stats().map(|s| s.db_bytes).unwrap_or(0);
         let mut report = StoragePruneReport {
             bytes_before,
@@ -249,16 +265,28 @@ impl MaintenanceRepository {
             if let Some(days) = opts.prune_telemetry_older_than_days {
                 let cutoff_ms = now_ms - (days as i64 * 86_400_000);
                 let logs = conn
-                    .execute("DELETE FROM supervision_logs WHERE timestamp_ms < ?1", params![cutoff_ms])
+                    .execute(
+                        "DELETE FROM supervision_logs WHERE timestamp_ms < ?1",
+                        params![cutoff_ms],
+                    )
                     .unwrap_or(0);
                 let spans = conn
-                    .execute("DELETE FROM run_step_spans WHERE started_at_ms < ?1", params![cutoff_ms])
+                    .execute(
+                        "DELETE FROM run_step_spans WHERE started_at_ms < ?1",
+                        params![cutoff_ms],
+                    )
                     .unwrap_or(0);
                 let errors = conn
-                    .execute("DELETE FROM supervision_errors WHERE timestamp_ms < ?1", params![cutoff_ms])
+                    .execute(
+                        "DELETE FROM supervision_errors WHERE timestamp_ms < ?1",
+                        params![cutoff_ms],
+                    )
                     .unwrap_or(0);
                 let findings = conn
-                    .execute("DELETE FROM supervision_findings WHERE created_at_ms < ?1", params![cutoff_ms])
+                    .execute(
+                        "DELETE FROM supervision_findings WHERE created_at_ms < ?1",
+                        params![cutoff_ms],
+                    )
                     .unwrap_or(0);
                 let sup_runs = conn
                     .execute(
@@ -316,8 +344,16 @@ impl MaintenanceRepository {
                         .transaction()
                         .map_err(|e| DomainError::Validation(e.to_string()))?;
                     for sid in &session_ids {
-                        for tbl in ["session_journal", "session_messages", "promotions", "attachments"] {
-                            let _ = tx.execute(&format!("DELETE FROM {tbl} WHERE session_id = ?1"), params![sid]);
+                        for tbl in [
+                            "session_journal",
+                            "session_messages",
+                            "promotions",
+                            "attachments",
+                        ] {
+                            let _ = tx.execute(
+                                &format!("DELETE FROM {tbl} WHERE session_id = ?1"),
+                                params![sid],
+                            );
                         }
                         report.sessions_deleted += tx
                             .execute("DELETE FROM sessions WHERE session_id = ?1", params![sid])
@@ -379,7 +415,9 @@ fn delete_task_rows_in_tx(tx: &Connection, task_id: &str) -> Result<usize, Domai
         "supervision_runs",
     ] {
         let _ = tx.execute(
-            &format!("DELETE FROM {run_tbl} WHERE run_id IN (SELECT id FROM runs WHERE task_id = ?1)"),
+            &format!(
+                "DELETE FROM {run_tbl} WHERE run_id IN (SELECT id FROM runs WHERE task_id = ?1)"
+            ),
             params![task_id],
         );
     }
@@ -404,7 +442,10 @@ fn delete_task_rows_in_tx(tx: &Connection, task_id: &str) -> Result<usize, Domai
         "attachments",
         "task_events",
     ] {
-        let _ = tx.execute(&format!("DELETE FROM {tbl} WHERE task_id = ?1"), params![task_id]);
+        let _ = tx.execute(
+            &format!("DELETE FROM {tbl} WHERE task_id = ?1"),
+            params![task_id],
+        );
     }
     tx.execute("DELETE FROM tasks WHERE id = ?1", params![task_id])
         .map_err(|e| DomainError::Validation(e.to_string()))
@@ -412,8 +453,8 @@ fn delete_task_rows_in_tx(tx: &Connection, task_id: &str) -> Result<usize, Domai
 
 #[cfg(test)]
 mod tests {
-    use crate::SqliteTaskStore;
     use super::StoragePruneOptions;
+    use crate::SqliteTaskStore;
     use custos_contracts::Task;
 
     #[test]
@@ -440,18 +481,27 @@ mod tests {
         assert_eq!(before.command_ledger_expired, 1);
         assert_eq!(before.outbox_messages, 2);
 
-        let rep = store.maintenance().prune_storage(&StoragePruneOptions {
-            prune_expired_commands: true,
-            prune_outbox_messages: true,
-            vacuum: true,
-            ..Default::default()
-        }).unwrap();
+        let rep = store
+            .maintenance()
+            .prune_storage(&StoragePruneOptions {
+                prune_expired_commands: true,
+                prune_outbox_messages: true,
+                vacuum: true,
+                ..Default::default()
+            })
+            .unwrap();
         assert_eq!(rep.commands_deleted, 1);
         assert_eq!(rep.outbox_messages_deleted, 1);
-        assert_eq!(store.maintenance().storage_stats().unwrap().outbox_messages, 1);
+        assert_eq!(
+            store.maintenance().storage_stats().unwrap().outbox_messages,
+            1
+        );
         assert!(rep.vacuumed);
 
-        assert!(store.maintenance().delete_task_cascade("t-clean-1").unwrap());
+        assert!(store
+            .maintenance()
+            .delete_task_cascade("t-clean-1")
+            .unwrap());
         assert!(store.tasks().get_task("t-clean-1").unwrap().is_none());
     }
 

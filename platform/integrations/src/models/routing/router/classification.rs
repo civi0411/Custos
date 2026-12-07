@@ -148,7 +148,12 @@ pub(crate) fn build_chat_messages(req: &ProviderRequest) -> Vec<serde_json::Valu
             .any(|m| m.get("role").and_then(|r| r.as_str()) == Some("system"));
         let mut out = Vec::with_capacity(msgs.len() + 1);
         if !has_system {
-            if let Some(sys) = req.system.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+            if let Some(sys) = req
+                .system
+                .as_deref()
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+            {
                 out.push(serde_json::json!({"role": "system", "content": sys}));
             }
         }
@@ -156,7 +161,12 @@ pub(crate) fn build_chat_messages(req: &ProviderRequest) -> Vec<serde_json::Valu
         return out;
     }
     let mut out = Vec::new();
-    if let Some(sys) = req.system.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+    if let Some(sys) = req
+        .system
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
         out.push(serde_json::json!({"role": "system", "content": sys}));
     }
     out.push(serde_json::json!({"role": "user", "content": req.prompt}));
@@ -211,7 +221,11 @@ pub(crate) fn build_anthropic_messages_and_system(
             continue;
         }
         if role == "assistant" {
-            if let Some(calls) = msg.get("tool_calls").and_then(|v| v.as_array()).filter(|c| !c.is_empty()) {
+            if let Some(calls) = msg
+                .get("tool_calls")
+                .and_then(|v| v.as_array())
+                .filter(|c| !c.is_empty())
+            {
                 let mut blocks = Vec::new();
                 let text = extract_message_text(msg);
                 if !text.trim().is_empty() {
@@ -285,86 +299,86 @@ pub(crate) fn maybe_apply_cache_breakpoints(
 
 pub(crate) fn responses_payload(req: &ProviderRequest, model: &str) -> serde_json::Value {
     let mut sys_override: Option<String> = None;
-    let input: Vec<serde_json::Value> = if let Some(msgs) =
-        req.messages.as_ref().filter(|m| !m.is_empty())
-    {
-        let mut items = Vec::with_capacity(msgs.len());
-        for msg in msgs {
-            if msg.get("type").is_some() && msg.get("role").is_none() {
-                items.push(msg.clone());
-                continue;
-            }
-            let role = msg.get("role").and_then(|r| r.as_str()).unwrap_or("user");
-            match role {
-                "system" => {
-                    let t = extract_message_text(msg);
-                    if !t.trim().is_empty() && sys_override.is_none() {
-                        sys_override = Some(t);
-                    }
+    let input: Vec<serde_json::Value> =
+        if let Some(msgs) = req.messages.as_ref().filter(|m| !m.is_empty()) {
+            let mut items = Vec::with_capacity(msgs.len());
+            for msg in msgs {
+                if msg.get("type").is_some() && msg.get("role").is_none() {
+                    items.push(msg.clone());
+                    continue;
                 }
-                "tool" => {
-                    let call_id = msg
-                        .get("tool_call_id")
-                        .and_then(|v| v.as_str())
-                        .unwrap_or("call_0");
-                    items.push(serde_json::json!({
-                        "type": "function_call_output",
-                        "call_id": call_id,
-                        "output": extract_message_text(msg),
-                    }));
-                }
-                "assistant" => {
-                    let text = extract_message_text(msg);
-                    if !text.is_empty() {
-                        items.push(serde_json::json!({
-                            "role": "assistant",
-                            "content": [{"type": "output_text", "text": text}]
-                        }));
-                    }
-                    if let Some(calls) = msg.get("tool_calls").and_then(|v| v.as_array()) {
-                        for call in calls {
-                            let f = call.get("function").unwrap_or(call);
-                            let call_id = call.get("id").and_then(|v| v.as_str()).unwrap_or("call_0");
-                            let name = f.get("name").and_then(|v| v.as_str()).unwrap_or("tool");
-                            let args = match f.get("arguments") {
-                                Some(serde_json::Value::String(s)) => s.clone(),
-                                Some(v) => v.to_string(),
-                                None => "{}".to_string(),
-                            };
-                            items.push(serde_json::json!({
-                                "type": "function_call",
-                                "call_id": call_id,
-                                "name": name,
-                                "arguments": args,
-                            }));
+                let role = msg.get("role").and_then(|r| r.as_str()).unwrap_or("user");
+                match role {
+                    "system" => {
+                        let t = extract_message_text(msg);
+                        if !t.trim().is_empty() && sys_override.is_none() {
+                            sys_override = Some(t);
                         }
                     }
-                }
-                _ => {
-                    items.push(serde_json::json!({
-                        "role": "user",
-                        "content": [{"type": "input_text", "text": extract_message_text(msg)}]
-                    }));
+                    "tool" => {
+                        let call_id = msg
+                            .get("tool_call_id")
+                            .and_then(|v| v.as_str())
+                            .unwrap_or("call_0");
+                        items.push(serde_json::json!({
+                            "type": "function_call_output",
+                            "call_id": call_id,
+                            "output": extract_message_text(msg),
+                        }));
+                    }
+                    "assistant" => {
+                        let text = extract_message_text(msg);
+                        if !text.is_empty() {
+                            items.push(serde_json::json!({
+                                "role": "assistant",
+                                "content": [{"type": "output_text", "text": text}]
+                            }));
+                        }
+                        if let Some(calls) = msg.get("tool_calls").and_then(|v| v.as_array()) {
+                            for call in calls {
+                                let f = call.get("function").unwrap_or(call);
+                                let call_id =
+                                    call.get("id").and_then(|v| v.as_str()).unwrap_or("call_0");
+                                let name = f.get("name").and_then(|v| v.as_str()).unwrap_or("tool");
+                                let args = match f.get("arguments") {
+                                    Some(serde_json::Value::String(s)) => s.clone(),
+                                    Some(v) => v.to_string(),
+                                    None => "{}".to_string(),
+                                };
+                                items.push(serde_json::json!({
+                                    "type": "function_call",
+                                    "call_id": call_id,
+                                    "name": name,
+                                    "arguments": args,
+                                }));
+                            }
+                        }
+                    }
+                    _ => {
+                        items.push(serde_json::json!({
+                            "role": "user",
+                            "content": [{"type": "input_text", "text": extract_message_text(msg)}]
+                        }));
+                    }
                 }
             }
-        }
-        if items.is_empty() {
+            if items.is_empty() {
+                vec![serde_json::json!({
+                    "role": "user",
+                    "content": [{"type": "input_text", "text": req.prompt}]
+                })]
+            } else {
+                items
+            }
+        } else {
             vec![serde_json::json!({
                 "role": "user",
-                "content": [{"type": "input_text", "text": req.prompt}]
+                "content": [{
+                    "type": "input_text",
+                    "text": req.prompt
+                }]
             })]
-        } else {
-            items
-        }
-    } else {
-        vec![serde_json::json!({
-            "role": "user",
-            "content": [{
-                "type": "input_text",
-                "text": req.prompt
-            }]
-        })]
-    };
+        };
 
     let instructions = req
         .system
@@ -388,7 +402,11 @@ pub(crate) fn responses_payload(req: &ProviderRequest, model: &str) -> serde_jso
     {
         payload["prompt_cache_key"] = serde_json::json!(cache_key);
     }
-    if let Some(effort) = req.reasoning_effort.as_deref().filter(|s| !s.is_empty() && *s != "none") {
+    if let Some(effort) = req
+        .reasoning_effort
+        .as_deref()
+        .filter(|s| !s.is_empty() && *s != "none")
+    {
         let clamped = clamp_responses_effort(model, effort);
         payload["reasoning"] = serde_json::json!({
             "effort": clamped,

@@ -25,9 +25,14 @@ impl PersonaRepository {
                  WHERE (?1 IS NULL OR persona_id = ?1) AND (?2 IS NULL OR bucket = ?2)
                  ORDER BY updated_at DESC LIMIT ?3",
             )
-            .map_err(|e| DomainError::Validation(format!("Failed to prepare persona_items: {e}")))?;
+            .map_err(|e| {
+                DomainError::Validation(format!("Failed to prepare persona_items: {e}"))
+            })?;
         let rows = stmt
-            .query_map(params![persona_id, bucket_str, limit as i64], decode_item_row)
+            .query_map(
+                params![persona_id, bucket_str, limit as i64],
+                decode_item_row,
+            )
             .map_err(|e| DomainError::Validation(format!("Failed to list persona_items: {e}")))?;
         rows.map(|row| row.map_err(|e| DomainError::Validation(e.to_string()))?)
             .collect()
@@ -66,7 +71,9 @@ impl PersonaRepository {
                    AND (?2 IS NULL OR bucket = ?2)
                  ORDER BY priority DESC, updated_at DESC",
             )
-            .map_err(|e| DomainError::Validation(format!("Failed to prepare persona_items: {e}")))?;
+            .map_err(|e| {
+                DomainError::Validation(format!("Failed to prepare persona_items: {e}"))
+            })?;
         let rows = stmt
             .query_map(params![persona_id, bucket_str], decode_item_row)
             .map_err(|e| DomainError::Validation(format!("Failed to list persona_items: {e}")))?;
@@ -77,7 +84,10 @@ impl PersonaRepository {
         Ok(out)
     }
 
-    pub fn prune_handled_items_before_sync(&self, cutoff_rfc3339: &str) -> Result<usize, DomainError> {
+    pub fn prune_handled_items_before_sync(
+        &self,
+        cutoff_rfc3339: &str,
+    ) -> Result<usize, DomainError> {
         let conn = self.db.lock()?;
         let deleted = conn
             .execute(
@@ -378,4 +388,3 @@ fn str_to_kind(s: &str) -> PersonaItemKind {
         _ => PersonaItemKind::PermitApproval,
     }
 }
-

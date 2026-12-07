@@ -53,7 +53,9 @@ impl MemoryRepository {
                  ORDER BY created_at DESC
                  LIMIT ?2",
             )
-            .map_err(|e| DomainError::Validation(format!("Failed to prepare proposal query: {e}")))?;
+            .map_err(|e| {
+                DomainError::Validation(format!("Failed to prepare proposal query: {e}"))
+            })?;
         let rows = stmt
             .query_map(params![status_str, limit_i64], |row| {
                 Ok((
@@ -86,7 +88,8 @@ impl MemoryRepository {
                 status_raw,
                 created_raw,
                 resolved_raw,
-            ) = row.map_err(|e| DomainError::Validation(format!("Proposal row decode error: {e}")))?;
+            ) = row
+                .map_err(|e| DomainError::Validation(format!("Proposal row decode error: {e}")))?;
             let evidence_refs: Vec<String> = serde_json::from_str(&refs_json).unwrap_or_default();
             let created_at = parse_rfc3339(&created_raw)?;
             let resolved_at = resolved_raw.as_deref().map(parse_rfc3339).transpose()?;
@@ -284,4 +287,3 @@ impl MemoryRepository {
         })
     }
 }
-

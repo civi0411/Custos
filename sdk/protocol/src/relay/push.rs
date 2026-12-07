@@ -89,4 +89,3 @@ mod tests {
         assert_eq!(counters.snapshot(), (2, 0, 1));
     }
 }
-

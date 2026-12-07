@@ -51,7 +51,12 @@ pub(crate) fn codeassist_payload(
         "contents": [{"role": "user", "parts": [{"text": req.prompt}]}],
         "generationConfig": generation
     });
-    if let Some(sys) = req.system.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+    if let Some(sys) = req
+        .system
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
         request_obj["systemInstruction"] = serde_json::json!({
             "parts": [{"text": sys}]
         });

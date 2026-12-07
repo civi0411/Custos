@@ -103,4 +103,3 @@ mod tests {
         assert_eq!(sm.state(), SpliceState::Teardown);
     }
 }
-

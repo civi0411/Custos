@@ -81,8 +81,10 @@ pub fn init_workbenches_and_harness(
         let hub_ref = Arc::clone(&mcp_hub);
         if let Ok(handle) = tokio::runtime::Handle::try_current() {
             handle.spawn(async move {
-                crate::application::mcp_registry::register_enabled_mcp_servers(&store_ref, &hub_ref)
-                    .await;
+                crate::application::mcp_registry::register_enabled_mcp_servers(
+                    &store_ref, &hub_ref,
+                )
+                .await;
             });
         }
     }

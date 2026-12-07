@@ -63,10 +63,7 @@ mod tests {
             classify_method("v1.research.sources.lookup"),
             MethodKind::Read
         );
-        assert_eq!(
-            classify_method("v1.pairing.lan.status"),
-            MethodKind::Read
-        );
+        assert_eq!(classify_method("v1.pairing.lan.status"), MethodKind::Read);
         assert_eq!(
             classify_method("v1.workspace.files.create_dir"),
             MethodKind::Mutation

@@ -323,9 +323,12 @@ async fn test_git_worktree_cow_seeds_build_caches_without_env_secrets_or_symlink
     run_git_cmd(&["init"], &repo_dir).await;
     run_git_cmd(&["config", "user.name", "TestUser"], &repo_dir).await;
     run_git_cmd(&["config", "user.email", "test@test.com"], &repo_dir).await;
-    fs::write(repo_dir.join(".gitignore"), b"node_modules/\ntarget/\n.env*\n")
-        .await
-        .unwrap();
+    fs::write(
+        repo_dir.join(".gitignore"),
+        b"node_modules/\ntarget/\n.env*\n",
+    )
+    .await
+    .unwrap();
     fs::write(repo_dir.join("README.md"), b"cow").await.unwrap();
     run_git_cmd(&["add", ".gitignore", "README.md"], &repo_dir).await;
     run_git_cmd(&["commit", "-m", "init"], &repo_dir).await;

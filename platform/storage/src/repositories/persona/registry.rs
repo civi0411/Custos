@@ -41,7 +41,9 @@ impl PersonaRepository {
                  FROM personas
                  ORDER BY CASE WHEN role_tier = 'boss' THEN 0 ELSE 1 END, name ASC",
             )
-            .map_err(|e| DomainError::Validation(format!("Failed to prepare personas list: {e}")))?;
+            .map_err(|e| {
+                DomainError::Validation(format!("Failed to prepare personas list: {e}"))
+            })?;
         let rows = stmt
             .query_map([], decode_persona_row)
             .map_err(|e| DomainError::Validation(format!("Failed to list personas: {e}")))?;
@@ -206,4 +208,3 @@ fn decode_persona_row(
         })
     })())
 }
-

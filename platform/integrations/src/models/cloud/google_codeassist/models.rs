@@ -26,9 +26,9 @@ pub async fn probe_codeassist_models(
             _ => serde_json::json!({}),
         }
     } else {
-        let project = probe_project(service, base, token)
-            .await?
-            .ok_or_else(|| DomainError::Validation("Gemini account did not return a managed project".into()))?;
+        let project = probe_project(service, base, token).await?.ok_or_else(|| {
+            DomainError::Validation("Gemini account did not return a managed project".into())
+        })?;
         serde_json::json!({ "project": project })
     };
     let value = cloud_call(service, base, token, "fetchAvailableModels", body).await?;

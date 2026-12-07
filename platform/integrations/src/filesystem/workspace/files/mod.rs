@@ -59,9 +59,9 @@ pub fn resolve_safe_path(base_dir: &Path, rel_path: &str) -> Result<PathBuf, Dom
     let target = base_dir.join(clean_rel);
 
     // Verify canonical containment and reject dangling symlinks escaping the workspace
-    let canonical_base = base_dir.canonicalize().map_err(|e| {
-        DomainError::Validation(format!("Cannot canonicalize workspace root: {e}"))
-    })?;
+    let canonical_base = base_dir
+        .canonicalize()
+        .map_err(|e| DomainError::Validation(format!("Cannot canonicalize workspace root: {e}")))?;
     if let Ok(meta) = std::fs::symlink_metadata(&target) {
         if meta.file_type().is_symlink() {
             let canonical_target = target.canonicalize().map_err(|_| {

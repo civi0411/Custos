@@ -44,7 +44,10 @@ fn non_standard_openai_window_is_not_relabeled_as_five_hours() {
 fn missing_quota_is_unknown_and_windows_remain_distinct() {
     let empty = parse_account_quota("openai", &serde_json::json!({"rate_limit":{}}));
     assert_eq!(empty["status"], "unavailable");
-    assert_eq!(empty["message"], "Provider returned no recognized quota windows.");
+    assert_eq!(
+        empty["message"],
+        "Provider returned no recognized quota windows."
+    );
     let parsed = parse_account_quota(
         "openai",
         &serde_json::json!({"rate_limit":{"primary_window":{"used_percent":0,"reset_at":123},"secondary_window":{"used_percent":83}}}),
@@ -101,10 +104,16 @@ fn copilot_account_quota_schema_handles_camel_case_and_unlimited_entitlement() {
         }}),
     );
     let windows = parsed["windows"].as_array().unwrap();
-    let premium = windows.iter().find(|window| window["name"] == "premium_interactions").unwrap();
+    let premium = windows
+        .iter()
+        .find(|window| window["name"] == "premium_interactions")
+        .unwrap();
     assert_eq!(premium["is_unlimited"], true);
     assert_eq!(premium["resets_at"], "2026-12-01T00:00:00Z");
-    let chat = windows.iter().find(|window| window["name"] == "chat").unwrap();
+    let chat = windows
+        .iter()
+        .find(|window| window["name"] == "chat")
+        .unwrap();
     assert_eq!(chat["used_percent"], 58.0);
     assert_eq!(chat["is_unlimited"], false);
 }

@@ -121,25 +121,49 @@ impl RepoMapCompiler {
 }
 
 const VENDOR_DIRS: &[&str] = &[
-    "node_modules/", "target/", "dist/", "vendor/", ".git/", "__pycache__/", ".next/",
+    "node_modules/",
+    "target/",
+    "dist/",
+    "vendor/",
+    ".git/",
+    "__pycache__/",
+    ".next/",
 ];
 const TEST_SUFFIXES: &[&str] = &[
-    "_test.rs", "_tests.rs", "_test.go", ".test.ts", ".test.tsx", ".spec.ts", ".spec.tsx", ".test.js", ".spec.js",
+    "_test.rs",
+    "_tests.rs",
+    "_test.go",
+    ".test.ts",
+    ".test.tsx",
+    ".spec.ts",
+    ".spec.tsx",
+    ".test.js",
+    ".spec.js",
 ];
 const TS_PREFIXES: &[&str] = &[
-    "export async function ", "export function ", "export class ", "export abstract class ",
-    "export interface ", "export type ", "export const ", "export enum ",
+    "export async function ",
+    "export function ",
+    "export class ",
+    "export abstract class ",
+    "export interface ",
+    "export type ",
+    "export const ",
+    "export enum ",
 ];
 
 fn is_supported_source(path: &str) -> bool {
-    [".rs", ".ts", ".tsx", ".py", ".go", ".js"].iter().any(|ext| path.ends_with(ext))
+    [".rs", ".ts", ".tsx", ".py", ".go", ".js"]
+        .iter()
+        .any(|ext| path.ends_with(ext))
         && !path.ends_with(".min.js")
         && !path.ends_with(".d.ts")
 }
 
 fn is_vendor_or_lock(path: &str) -> bool {
     let lower = path.to_ascii_lowercase();
-    VENDOR_DIRS.iter().any(|seg| lower.starts_with(seg) || lower.contains(&format!("/{seg}")))
+    VENDOR_DIRS
+        .iter()
+        .any(|seg| lower.starts_with(seg) || lower.contains(&format!("/{seg}")))
         || lower.ends_with(".lock")
         || lower.ends_with("lock.json")
 }
@@ -199,15 +223,16 @@ fn extract_signatures(path: &str, content: &str) -> Vec<String> {
     if path.ends_with(".rs") {
         return StructuralExtractor::extract_rust_declarations(content);
     }
-    let prefixes: &[&str] = if path.ends_with(".ts") || path.ends_with(".tsx") || path.ends_with(".js") {
-        TS_PREFIXES
-    } else if path.ends_with(".py") {
-        &["async def ", "def ", "class "]
-    } else if path.ends_with(".go") {
-        &["func ", "type "]
-    } else {
-        return Vec::new();
-    };
+    let prefixes: &[&str] =
+        if path.ends_with(".ts") || path.ends_with(".tsx") || path.ends_with(".js") {
+            TS_PREFIXES
+        } else if path.ends_with(".py") {
+            &["async def ", "def ", "class "]
+        } else if path.ends_with(".go") {
+            &["func ", "type "]
+        } else {
+            return Vec::new();
+        };
 
     content
         .lines()

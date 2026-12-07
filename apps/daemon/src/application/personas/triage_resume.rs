@@ -110,26 +110,28 @@ impl LocalApiDispatcher {
                     if let Err(e) = store.memory().resolve_proposal(&src.source_id, is_accept) {
                         return ApiResponse::error(req_id, e.to_string());
                     }
-                    let _ = self.kernel.event_bus.send(
-                        DaemonBroadcastEvent::MemoryProposalResolved {
-                            proposal_id: src.source_id.clone(),
-                            accept: is_accept,
-                        },
-                    );
+                    let _ =
+                        self.kernel
+                            .event_bus
+                            .send(DaemonBroadcastEvent::MemoryProposalResolved {
+                                proposal_id: src.source_id.clone(),
+                                accept: is_accept,
+                            });
                 } else if src.source_kind == "hook_permission" {
-                    if let Err(e) = self
-                        .kernel
-                        .hook_channel
-                        .resolve(&src.source_id, is_accept, None)
+                    if let Err(e) =
+                        self.kernel
+                            .hook_channel
+                            .resolve(&src.source_id, is_accept, None)
                     {
                         return ApiResponse::error(req_id, e.to_string());
                     }
-                    let _ = self.kernel.event_bus.send(
-                        DaemonBroadcastEvent::HookPermissionResolved {
-                            request_id: src.source_id.clone(),
-                            allow: is_accept,
-                        },
-                    );
+                    let _ =
+                        self.kernel
+                            .event_bus
+                            .send(DaemonBroadcastEvent::HookPermissionResolved {
+                                request_id: src.source_id.clone(),
+                                allow: is_accept,
+                            });
                 } else if src.source_kind == "outbox_entry" {
                     #[cfg(feature = "custos-workbench-assistant")]
                     {
@@ -159,12 +161,16 @@ impl LocalApiDispatcher {
                     .ok()
                     .flatten();
                 if loaded.is_some() {
-                    let _ = store.personas().delete_pending_payload_sync(&params.item_id);
+                    let _ = store
+                        .personas()
+                        .delete_pending_payload_sync(&params.item_id);
                 }
                 loaded
             } else {
                 if item.kind == PersonaItemKind::PermitApproval {
-                    let _ = store.personas().delete_pending_payload_sync(&params.item_id);
+                    let _ = store
+                        .personas()
+                        .delete_pending_payload_sync(&params.item_id);
                 }
                 None
             };
@@ -217,7 +223,9 @@ impl LocalApiDispatcher {
                     } else {
                         String::new()
                     };
-                    format!("[Approved Tool Execution: {tool_name}]\nOutput:\n{truncated}{ans_suffix}")
+                    format!(
+                        "[Approved Tool Execution: {tool_name}]\nOutput:\n{truncated}{ans_suffix}"
+                    )
                 } else if let Some(ref payload) = pending_payload {
                     if !params.selected_options.is_empty() {
                         format!(

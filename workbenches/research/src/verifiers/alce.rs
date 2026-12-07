@@ -40,7 +40,9 @@ impl PackVerifier for AlceEntailmentEngine {
             .unwrap_or("");
         if premise.trim().is_empty() || hypothesis.trim().is_empty() {
             return VerificationResult::Unknown {
-                reason: "ALCE verifier requires non-empty 'premise' and 'hypothesis' in proof metadata".into(),
+                reason:
+                    "ALCE verifier requires non-empty 'premise' and 'hypothesis' in proof metadata"
+                        .into(),
             };
         }
         match self.evaluate_entailment(premise, hypothesis) {
@@ -59,10 +61,16 @@ impl PackVerifier for AlceEntailmentEngine {
                     self.confidence_threshold
                 ),
             },
-            EntailmentVerdict::Contradicted { confidence, rationale } => VerificationResult::Fail {
+            EntailmentVerdict::Contradicted {
+                confidence,
+                rationale,
+            } => VerificationResult::Fail {
                 reason: format!("ALCE contradicted (confidence={confidence:.2}): {rationale}"),
             },
-            EntailmentVerdict::Neutral { confidence, rationale } => VerificationResult::Unknown {
+            EntailmentVerdict::Neutral {
+                confidence,
+                rationale,
+            } => VerificationResult::Unknown {
                 reason: format!("ALCE neutral (confidence={confidence:.2}): {rationale}"),
             },
         }

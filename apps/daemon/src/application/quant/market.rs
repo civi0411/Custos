@@ -110,7 +110,12 @@ impl LocalApiDispatcher {
             METHOD_QUANT_POSITIONS_LIST => {
                 let cmd: ListPositionsRequest = match serde_json::from_value(req.params) {
                     Ok(cmd) => cmd,
-                    Err(error) => return ApiResponse::error(req.id, format!("Invalid positions query: {error}")),
+                    Err(error) => {
+                        return ApiResponse::error(
+                            req.id,
+                            format!("Invalid positions query: {error}"),
+                        )
+                    }
                 };
                 match MarketService::list_positions(cmd, quant).await {
                     Ok(positions) => {
@@ -123,7 +128,9 @@ impl LocalApiDispatcher {
             METHOD_QUANT_FILLS_LIST => {
                 let cmd: ListFillsRequest = match serde_json::from_value(req.params) {
                     Ok(cmd) => cmd,
-                    Err(error) => return ApiResponse::error(req.id, format!("Invalid fills query: {error}")),
+                    Err(error) => {
+                        return ApiResponse::error(req.id, format!("Invalid fills query: {error}"))
+                    }
                 };
                 match MarketService::list_fills(cmd, quant).await {
                     Ok(fills) => {

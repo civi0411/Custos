@@ -342,9 +342,9 @@ pub fn collect_system_telemetry_with_options(force_ports: bool) -> SystemTelemet
     let cpu_percent = if process_groups.is_empty() {
         None
     } else {
-        process_groups
-            .iter()
-            .try_fold(0.0, |total, process| process.cpu_percent.map(|cpu| total + cpu))
+        process_groups.iter().try_fold(0.0, |total, process| {
+            process.cpu_percent.map(|cpu| total + cpu)
+        })
     };
     let cpu_status = if cpu_percent.is_some() {
         TelemetryStatus::Available
@@ -470,6 +470,10 @@ fn collect_listening_ports_cached(
         Ok(g) => g,
         Err(p) => p.into_inner(),
     };
-    *guard = Some((Instant::now(), active_ports.clone(), listening_ports.clone()));
+    *guard = Some((
+        Instant::now(),
+        active_ports.clone(),
+        listening_ports.clone(),
+    ));
     (active_ports, listening_ports)
 }

@@ -107,7 +107,9 @@ async fn resolve_workspace_github_target(
             }
         }
     }
-    Err(error("This workspace does not have a GitHub remote configured"))
+    Err(error(
+        "This workspace does not have a GitHub remote configured",
+    ))
 }
 
 pub async fn read_git_identity() -> Value {
@@ -118,7 +120,11 @@ pub async fn read_git_identity() -> Value {
         match execute(&mut cmd).await {
             Ok((true, stdout, _)) => {
                 let s = String::from_utf8_lossy(&stdout).trim().to_string();
-                if s.is_empty() { None } else { Some(s) }
+                if s.is_empty() {
+                    None
+                } else {
+                    Some(s)
+                }
             }
             _ => None,
         }
@@ -305,8 +311,14 @@ pub async fn list_github_repos(
     if let Some(q) = query.map(str::trim).filter(|s| !s.is_empty()) {
         let needle = q.to_ascii_lowercase();
         repos.retain(|item| {
-            let name = item["nameWithOwner"].as_str().unwrap_or("").to_ascii_lowercase();
-            let desc = item["description"].as_str().unwrap_or("").to_ascii_lowercase();
+            let name = item["nameWithOwner"]
+                .as_str()
+                .unwrap_or("")
+                .to_ascii_lowercase();
+            let desc = item["description"]
+                .as_str()
+                .unwrap_or("")
+                .to_ascii_lowercase();
             name.contains(&needle) || desc.contains(&needle)
         });
     }
@@ -320,7 +332,9 @@ pub async fn clone_github_repo(
 ) -> Result<PathBuf, DomainError> {
     let (_, repo_name) = validate_repo_slug(full_name)?;
     if !parent_dir.is_absolute() {
-        return Err(error("Clone destination must be an absolute directory path"));
+        return Err(error(
+            "Clone destination must be an absolute directory path",
+        ));
     }
     tokio::fs::create_dir_all(parent_dir)
         .await
@@ -400,7 +414,16 @@ pub async fn create_repo_pr(
         return Err(error("Pull request title is required"));
     }
     let (repo_target, binding) = resolve_workspace_github_target(path).await?;
-    let mut args = vec!["pr", "create", "--repo", &repo_target, "--title", title, "--body", body];
+    let mut args = vec![
+        "pr",
+        "create",
+        "--repo",
+        &repo_target,
+        "--title",
+        title,
+        "--body",
+        body,
+    ];
     if let Some(base_branch) = base.map(str::trim).filter(|s| !s.is_empty()) {
         args.push("--base");
         args.push(base_branch);
@@ -537,7 +560,11 @@ pub async fn push_remote(
     if let Some(obj) = repo.as_object_mut() {
         let out = String::from_utf8_lossy(&stdout);
         let err = String::from_utf8_lossy(&stderr);
-        let summary = if out.trim().is_empty() { err.trim() } else { out.trim() };
+        let summary = if out.trim().is_empty() {
+            err.trim()
+        } else {
+            out.trim()
+        };
         obj.insert("sync_output".into(), json!(summary));
     }
     Ok(repo)
@@ -549,7 +576,10 @@ mod tests {
 
     #[test]
     fn validates_github_repo_slugs() {
-        assert_eq!(validate_repo_slug("civi0411/Custos").unwrap(), ("civi0411", "Custos"));
+        assert_eq!(
+            validate_repo_slug("civi0411/Custos").unwrap(),
+            ("civi0411", "Custos")
+        );
         assert!(validate_repo_slug("bad").is_err());
         assert!(validate_repo_slug("../evil/repo").is_err());
         assert!(validate_repo_slug("-flag/repo").is_err());

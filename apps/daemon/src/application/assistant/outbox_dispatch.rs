@@ -60,14 +60,14 @@ pub(crate) async fn dispatch_outbox_recipient(
                 "MCP tool '{}' returned error: {:?}",
                 namespaced_tool, res.content
             )),
-            Ok(res) => OutboxDispatchOutcome::Receipted(
-                serde_json::to_value(&res).unwrap_or_else(|_| {
+            Ok(res) => {
+                OutboxDispatchOutcome::Receipted(serde_json::to_value(&res).unwrap_or_else(|_| {
                     serde_json::json!({
                         "success": true,
                         "tool": namespaced_tool
                     })
-                }),
-            ),
+                }))
+            }
             Err(DomainError::Validation(msg)) if msg.contains("timed out") => {
                 OutboxDispatchOutcome::Uncertain(format!(
                     "MCP tool call timed out; marked uncertain: {msg}"
@@ -143,15 +143,15 @@ pub(crate) async fn dispatch_outbox_recipient(
                         .unwrap_or_else(|| "A2A sub-task reported failure".to_string()),
                 )
             }
-            Ok(res) => OutboxDispatchOutcome::Receipted(
-                serde_json::to_value(&res).unwrap_or_else(|_| {
+            Ok(res) => {
+                OutboxDispatchOutcome::Receipted(serde_json::to_value(&res).unwrap_or_else(|_| {
                     serde_json::json!({
                         "success": true,
                         "task_id": res.task_id,
                         "state": res.state.as_str()
                     })
-                }),
-            ),
+                }))
+            }
             Err(DomainError::Validation(msg)) if msg.contains("timed out") => {
                 OutboxDispatchOutcome::Uncertain(format!(
                     "A2A delegation timed out; marked uncertain: {msg}"
@@ -195,9 +195,8 @@ pub(crate) async fn dispatch_sandbox_recipient(
                 "MCP sandbox tool '{tool_name}' returned error: {:?}",
                 res.content
             )),
-            Ok(res) => Ok(serde_json::to_value(&res).unwrap_or_else(|_| {
-                serde_json::json!({ "success": true, "tool": tool_name })
-            })),
+            Ok(res) => Ok(serde_json::to_value(&res)
+                .unwrap_or_else(|_| serde_json::json!({ "success": true, "tool": tool_name }))),
             Err(e) => Err(format!("MCP sandbox dispatch failed: {e}")),
         };
     }
@@ -273,9 +272,7 @@ pub(crate) async fn dispatch_sandbox_recipient(
     };
 
     let sandbox: std::sync::Arc<dyn custos_engine::contracts::sandbox::SandboxPort> =
-        std::sync::Arc::new(
-            custos_integrations::sandbox::SovereignDeveloperAdapter::new(ws_root),
-        );
+        std::sync::Arc::new(custos_integrations::sandbox::SovereignDeveloperAdapter::new(ws_root));
     let target = args
         .get("path")
         .or_else(|| args.get("file"))
@@ -376,7 +373,8 @@ pub(crate) async fn settle_triage_outbox_entry(
         .map(|s| s.trim_matches('/').to_string())
         .unwrap_or_else(|| raw_recipient.to_string());
 
-    let (status_str, resume) = match dispatch_outbox_recipient(dispatcher, &entry, payload_str).await
+    let (status_str, resume) = match dispatch_outbox_recipient(dispatcher, &entry, payload_str)
+        .await
     {
         OutboxDispatchOutcome::Receipted(val) => {
             let out_str = val.to_string();
@@ -385,10 +383,7 @@ pub(crate) async fn settle_triage_outbox_entry(
                 permit_id: entry.permit_id.clone(),
                 action_id: entry.action_id.clone(),
                 status: custos_contracts::ReceiptStatus::Success,
-                output_digest: format!(
-                    "sha256:{}",
-                    custos_contracts::digest(out_str.as_bytes())
-                ),
+                output_digest: format!("sha256:{}", custos_contracts::digest(out_str.as_bytes())),
                 output_data: Some(val),
                 error_message: None,
                 duration_ms: None,

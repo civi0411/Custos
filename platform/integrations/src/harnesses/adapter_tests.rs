@@ -10,9 +10,8 @@ impl Drop for TempTestDir {
 
 #[tokio::test]
 async fn test_generic_cli_adapter_mock_mode() {
-    let temp = TempTestDir(
-        std::env::temp_dir().join(format!("custos_cli_test_{}", uuid::Uuid::new_v4())),
-    );
+    let temp =
+        TempTestDir(std::env::temp_dir().join(format!("custos_cli_test_{}", uuid::Uuid::new_v4())));
     std::fs::create_dir_all(&temp.0).unwrap();
 
     let adapter = CliHarness::claude_code(&temp.0).with_mock_mode();
@@ -208,9 +207,8 @@ async fn test_cli_harness_session_id_extraction_and_resumable_invocation() {
 #[cfg(unix)]
 #[tokio::test]
 async fn test_live_acp_bidirectional_stdin_permission_and_steer() {
-    let temp = TempTestDir(
-        std::env::temp_dir().join(format!("custos_acp_live_{}", uuid::Uuid::new_v4())),
-    );
+    let temp =
+        TempTestDir(std::env::temp_dir().join(format!("custos_acp_live_{}", uuid::Uuid::new_v4())));
     std::fs::create_dir_all(&temp.0).unwrap();
 
     let script_path = temp.0.join("acp_agent.sh");

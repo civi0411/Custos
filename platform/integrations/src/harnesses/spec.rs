@@ -194,7 +194,13 @@ mod tests {
         );
         assert_eq!(
             HeadlessArgs::Codex.build_args("hi"),
-            vec!["exec", "--json", "--full-auto", "--skip-git-repo-check", "hi"]
+            vec![
+                "exec",
+                "--json",
+                "--full-auto",
+                "--skip-git-repo-check",
+                "hi"
+            ]
         );
         assert_eq!(
             HeadlessArgs::OpenCode.build_args("hi"),
@@ -206,7 +212,13 @@ mod tests {
         );
         assert_eq!(
             HeadlessArgs::Aider.build_args("hi"),
-            vec!["--message", "hi", "--yes-always", "--no-pretty", "--no-stream"]
+            vec![
+                "--message",
+                "hi",
+                "--yes-always",
+                "--no-pretty",
+                "--no-stream"
+            ]
         );
         assert_eq!(HeadlessArgs::DashP.build_args("hi"), vec!["-p", "hi"]);
         assert_eq!(
@@ -234,7 +246,14 @@ mod tests {
         );
         assert_eq!(
             HeadlessArgs::Codex.build_args_resumable("next", Some("thr-456")),
-            vec!["exec", "resume", "--json", "--skip-git-repo-check", "thr-456", "next"]
+            vec![
+                "exec",
+                "resume",
+                "--json",
+                "--skip-git-repo-check",
+                "thr-456",
+                "next"
+            ]
         );
         assert_eq!(
             HeadlessArgs::OpenCode.build_args_resumable("next", Some("ses_789")),

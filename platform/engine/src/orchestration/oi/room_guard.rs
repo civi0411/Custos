@@ -29,7 +29,9 @@ impl GroupMentionParser {
             }
             let stripped = strip_inline_code(line);
             for token in stripped.split_whitespace() {
-                let clean = token.trim_matches(|c: char| matches!(c, ',' | '.' | ':' | ';' | '!' | '?' | ')' | '('));
+                let clean = token.trim_matches(|c: char| {
+                    matches!(c, ',' | '.' | ':' | ';' | '!' | '?' | ')' | '(')
+                });
                 if let Some(rest) = clean.strip_prefix('@') {
                     if rest.is_empty()
                         || rest.eq_ignore_ascii_case("everyone")
@@ -151,7 +153,12 @@ mod tests {
             RoomGuardVerdict::RejectLoop("max handoff depth (4) reached")
         );
         assert_eq!(
-            GroupMentionParser::evaluate_handoff("@bug-hunter @ci-watch", Some("bug-hunter"), &known, 1),
+            GroupMentionParser::evaluate_handoff(
+                "@bug-hunter @ci-watch",
+                Some("bug-hunter"),
+                &known,
+                1
+            ),
             RoomGuardVerdict::Allow {
                 targets: vec!["ci-watch".into()]
             }
@@ -200,4 +207,3 @@ mod tests {
         );
     }
 }
-

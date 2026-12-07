@@ -46,11 +46,9 @@ impl RouterModelProvider {
                 payload["max_tokens"] = serde_json::json!(max_tok);
             }
         }
-        if let Some(effort) = req
-            .reasoning_effort
-            .as_deref()
-            .filter(|s| !s.is_empty() && *s != "none" && supports_chat_reasoning_effort(service, model))
-        {
+        if let Some(effort) = req.reasoning_effort.as_deref().filter(|s| {
+            !s.is_empty() && *s != "none" && supports_chat_reasoning_effort(service, model)
+        }) {
             payload["reasoning_effort"] = serde_json::json!(effort);
         }
         if let Some(tools) = req.tools.as_ref().filter(|t| !t.is_empty()) {

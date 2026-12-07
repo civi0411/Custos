@@ -78,7 +78,9 @@ pub(super) async fn execute_with_timeout(
         .map_err(|_| error("Git/GitHub command timed out; refresh state before retrying"))?
 }
 
-pub(super) async fn execute(command: &mut Command) -> Result<(bool, Vec<u8>, Vec<u8>), DomainError> {
+pub(super) async fn execute(
+    command: &mut Command,
+) -> Result<(bool, Vec<u8>, Vec<u8>), DomainError> {
     execute_with_timeout(command, 10).await
 }
 pub(super) fn git_command(path: &Path, args: &[&str]) -> Command {
@@ -153,7 +155,10 @@ pub(super) fn clean_gh(command: &mut Command) {
     }
     command.env("GH_PROMPT_DISABLED", "1");
 }
-pub(super) async fn account_token(gh: &Path, binding: &GitHubBinding) -> Result<String, DomainError> {
+pub(super) async fn account_token(
+    gh: &Path,
+    binding: &GitHubBinding,
+) -> Result<String, DomainError> {
     binding.validate()?;
     let mut command = Command::new(gh);
     clean_gh(&mut command);
@@ -420,9 +425,8 @@ pub(super) async fn attach_remote_auth(
         {
             return Ok(());
         }
-        let url = url::Url::parse(trimmed).map_err(|_| {
-            error("Remote transport does not match the bound GitHub account host")
-        })?;
+        let url = url::Url::parse(trimmed)
+            .map_err(|_| error("Remote transport does not match the bound GitHub account host"))?;
         if url.scheme() != "https"
             || !url
                 .host_str()

@@ -5,22 +5,20 @@ use super::*;
 impl LocalApiDispatcher {
     pub(crate) async fn handle_system(&self, req: ApiRequest) -> ApiResponse {
         match req.method.as_str() {
-            "v1.ping" | "v1.health" => {
-                ApiResponse::success(
-                    req.id,
-                    serde_json::json!({
-                        "status": "ok",
-                        "protocolVersion": custos_protocol::local_api::PROTOCOL_SCHEMA_VERSION_V1,
-                        "minCompatibleMobileVersion": 1,
-                        "hostPlatform": match std::env::consts::OS {
-                            "macos" => "darwin",
-                            "windows" => "win32",
-                            platform => platform,
-                        },
-                        "appVersion": env!("CARGO_PKG_VERSION"),
-                    }),
-                )
-            }
+            "v1.ping" | "v1.health" => ApiResponse::success(
+                req.id,
+                serde_json::json!({
+                    "status": "ok",
+                    "protocolVersion": custos_protocol::local_api::PROTOCOL_SCHEMA_VERSION_V1,
+                    "minCompatibleMobileVersion": 1,
+                    "hostPlatform": match std::env::consts::OS {
+                        "macos" => "darwin",
+                        "windows" => "win32",
+                        platform => platform,
+                    },
+                    "appVersion": env!("CARGO_PKG_VERSION"),
+                }),
+            ),
             "v1.system.metrics" | "v1.system.telemetry" => {
                 let force_ports = req
                     .params
@@ -29,9 +27,10 @@ impl LocalApiDispatcher {
                     .unwrap_or(false);
                 let store_opt = self.kernel.sqlite_store.clone();
                 let (telemetry, active_runs) = match tokio::task::spawn_blocking(move || {
-                    let tel = custos_integrations::host::telemetry::collect_system_telemetry_with_options(
-                        force_ports,
-                    );
+                    let tel =
+                        custos_integrations::host::telemetry::collect_system_telemetry_with_options(
+                            force_ports,
+                        );
                     let active = store_opt
                         .as_ref()
                         .and_then(|s| s.maintenance().count_active_runs().ok())
@@ -102,10 +101,7 @@ impl LocalApiDispatcher {
                             "worktree_ttl_hours must be between 1 and 8760 hours",
                         );
                     }
-                    updates.insert(
-                        "storage.worktree_ttl_hours".to_string(),
-                        ttl_h.to_string(),
-                    );
+                    updates.insert("storage.worktree_ttl_hours".to_string(), ttl_h.to_string());
                 }
                 if let Some(idle_m) = req
                     .params
@@ -140,8 +136,12 @@ impl LocalApiDispatcher {
                 let Some(store) = self.kernel.sqlite_store.clone() else {
                     return ApiResponse::error(req.id, "SqliteTaskStore not configured on daemon");
                 };
-                match tokio::task::spawn_blocking(move || store.maintenance().storage_stats()).await {
-                    Ok(Ok(stats)) => ApiResponse::success(req.id, serde_json::to_value(stats).unwrap_or_default()),
+                match tokio::task::spawn_blocking(move || store.maintenance().storage_stats()).await
+                {
+                    Ok(Ok(stats)) => ApiResponse::success(
+                        req.id,
+                        serde_json::to_value(stats).unwrap_or_default(),
+                    ),
                     Ok(Err(e)) => ApiResponse::error(req.id, e.to_string()),
                     Err(e) => ApiResponse::error(req.id, format!("Storage stats task failed: {e}")),
                 }
@@ -150,8 +150,8 @@ impl LocalApiDispatcher {
                 let Some(store) = self.kernel.sqlite_store.clone() else {
                     return ApiResponse::error(req.id, "SqliteTaskStore not configured on daemon");
                 };
-                let opts: custos_storage::StoragePruneOptions =
-                    serde_json::from_value(req.params).unwrap_or(custos_storage::StoragePruneOptions {
+                let opts: custos_storage::StoragePruneOptions = serde_json::from_value(req.params)
+                    .unwrap_or(custos_storage::StoragePruneOptions {
                         prune_expired_commands: true,
                         prune_outbox_messages: true,
                         prune_terminal_tasks_older_than_days: None,
@@ -159,8 +159,13 @@ impl LocalApiDispatcher {
                         prune_telemetry_older_than_days: Some(14),
                         vacuum: true,
                     });
-                match tokio::task::spawn_blocking(move || store.maintenance().prune_storage(&opts)).await {
-                    Ok(Ok(report)) => ApiResponse::success(req.id, serde_json::to_value(report).unwrap_or_default()),
+                match tokio::task::spawn_blocking(move || store.maintenance().prune_storage(&opts))
+                    .await
+                {
+                    Ok(Ok(report)) => ApiResponse::success(
+                        req.id,
+                        serde_json::to_value(report).unwrap_or_default(),
+                    ),
                     Ok(Err(e)) => ApiResponse::error(req.id, e.to_string()),
                     Err(e) => ApiResponse::error(req.id, format!("Storage prune task failed: {e}")),
                 }
@@ -308,12 +313,7 @@ impl LocalApiDispatcher {
                 }
             }
             "v1.stats.summary" => {
-                let tasks_count = match self
-                    .kernel
-                    .task_service
-                    .list_tasks()
-                    .await
-                {
+                let tasks_count = match self.kernel.task_service.list_tasks().await {
                     Ok(tasks) => tasks.len(),
                     Err(error) => return ApiResponse::error(req.id, error.to_string()),
                 };

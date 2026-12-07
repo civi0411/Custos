@@ -165,7 +165,12 @@ impl TerminalCoordinator {
         let mut to_reap = Vec::new();
         for (id, inst) in sessions.iter() {
             let is_eof = inst.buffer.lock().map(|b| b.is_eof()).unwrap_or(false);
-            let exited_age = inst.exited_at.lock().ok().and_then(|g| *g).map(|t| t.elapsed());
+            let exited_age = inst
+                .exited_at
+                .lock()
+                .ok()
+                .and_then(|g| *g)
+                .map(|t| t.elapsed());
             let idle_age = inst
                 .last_activity_at
                 .lock()
@@ -425,11 +430,11 @@ impl TerminalPort for TerminalCoordinator {
             })?;
             buf.read_from(session_id, from_seq, max_bytes)
         };
-        chunk.agent_status = instance
-            .osc_status
-            .lock()
-            .ok()
-            .and_then(|g| g.as_ref().and_then(Osc7501Status::as_wire_str).map(str::to_string));
+        chunk.agent_status = instance.osc_status.lock().ok().and_then(|g| {
+            g.as_ref()
+                .and_then(Osc7501Status::as_wire_str)
+                .map(str::to_string)
+        });
         Ok(chunk)
     }
 
@@ -497,11 +502,11 @@ impl TerminalPort for TerminalCoordinator {
 
         for inst in lock.values() {
             let mut sess = inst.session.read().await.clone();
-            sess.agent_status = inst
-                .osc_status
-                .lock()
-                .ok()
-                .and_then(|g| g.as_ref().and_then(Osc7501Status::as_wire_str).map(str::to_string));
+            sess.agent_status = inst.osc_status.lock().ok().and_then(|g| {
+                g.as_ref()
+                    .and_then(Osc7501Status::as_wire_str)
+                    .map(str::to_string)
+            });
             if let Some(wid) = workspace_id {
                 if sess.workspace_id == wid {
                     result.push(sess);
@@ -528,11 +533,11 @@ impl TerminalPort for TerminalCoordinator {
         };
 
         let mut sess = inst.session.read().await.clone();
-        sess.agent_status = inst
-            .osc_status
-            .lock()
-            .ok()
-            .and_then(|g| g.as_ref().and_then(Osc7501Status::as_wire_str).map(str::to_string));
+        sess.agent_status = inst.osc_status.lock().ok().and_then(|g| {
+            g.as_ref()
+                .and_then(Osc7501Status::as_wire_str)
+                .map(str::to_string)
+        });
         Ok(sess)
     }
 }
