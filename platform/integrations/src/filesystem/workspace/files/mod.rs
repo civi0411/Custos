@@ -9,11 +9,12 @@ use std::path::{Component, Path, PathBuf};
 use custos_contracts::contracts::workspace_files::WorkspaceFilesPort;
 use custos_contracts::{
     DomainError, ExecutionWorkspace, WorkspaceDiffSummary, WorkspaceFileContent, WorkspaceFileDiff,
-    WorkspaceFileTree, WriteWorkspaceFileParams,
+    WorkspaceFileSearchResult, WorkspaceFileTree, WriteWorkspaceFileParams,
 };
 
 pub mod git;
 pub mod io;
+pub mod ops;
 
 #[cfg(test)]
 mod tests;
@@ -190,5 +191,49 @@ impl WorkspaceFilesPort for LocalWorkspaceFilesAdapter {
         message: &str,
     ) -> Result<String, DomainError> {
         git::commit(workspace, message).await
+    }
+
+    async fn create_dir(
+        &self,
+        workspace: &ExecutionWorkspace,
+        relative_path: &str,
+    ) -> Result<String, DomainError> {
+        ops::create_dir(workspace, relative_path).await
+    }
+
+    async fn rename_entry(
+        &self,
+        workspace: &ExecutionWorkspace,
+        from_path: &str,
+        to_path: &str,
+    ) -> Result<(String, String), DomainError> {
+        ops::rename_entry(workspace, from_path, to_path).await
+    }
+
+    async fn delete_entry(
+        &self,
+        workspace: &ExecutionWorkspace,
+        relative_path: &str,
+    ) -> Result<String, DomainError> {
+        ops::delete_entry(workspace, relative_path).await
+    }
+
+    async fn search_files(
+        &self,
+        workspace: &ExecutionWorkspace,
+        query: &str,
+        case_sensitive: bool,
+        max_results: usize,
+    ) -> Result<WorkspaceFileSearchResult, DomainError> {
+        ops::search_files(workspace, query, case_sensitive, max_results).await
+    }
+
+    async fn read_contained_file_bytes(
+        &self,
+        workspace: &ExecutionWorkspace,
+        candidate_path: &str,
+        max_bytes: u64,
+    ) -> Result<Option<(String, Vec<u8>)>, DomainError> {
+        io::read_contained_file_bytes(workspace, candidate_path, max_bytes).await
     }
 }

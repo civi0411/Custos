@@ -1,7 +1,7 @@
 //! File I/O operations for workspace files subsystem.
 
 use std::collections::HashSet;
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 use tokio::fs;
 use tokio::io::AsyncReadExt;
 
@@ -295,4 +295,76 @@ pub async fn write_file(
         params.content,
         false,
     ))
+}
+
+pub async fn read_contained_file_bytes(
+    workspace: &ExecutionWorkspace,
+    candidate_path: &str,
+    max_bytes: u64,
+) -> Result<Option<(String, Vec<u8>)>, DomainError> {
+    let trimmed = candidate_path.trim();
+    if trimmed.is_empty() {
+        return Err(DomainError::Validation("File path cannot be empty".into()));
+    }
+
+    let candidate = Path::new(trimmed);
+    if candidate
+        .components()
+        .any(|comp| matches!(comp, Component::ParentDir))
+    {
+        return Err(DomainError::Validation(
+            "Invalid local_path: parent directory '..' traversal is not permitted".into(),
+        ));
+    }
+
+    let Ok(canonical_ws_root) = fs::canonicalize(&workspace.path).await else {
+        return Ok(None);
+    };
+
+    let is_absolute = candidate.is_absolute();
+    let target = if is_absolute {
+        PathBuf::from(trimmed)
+    } else {
+        Path::new(&workspace.path).join(trimmed)
+    };
+
+    let canonical_path = fs::canonicalize(&target)
+        .await
+        .map_err(|e| DomainError::Validation(format!("Invalid local_path '{trimmed}': {e}")))?;
+
+    if !canonical_path.starts_with(&canonical_ws_root) {
+        if is_absolute {
+            return Ok(None);
+        }
+        return Err(DomainError::Validation(
+            "Access denied: symlink target escapes execution workspace boundary".into(),
+        ));
+    }
+
+    let meta = fs::metadata(&canonical_path)
+        .await
+        .map_err(|e| DomainError::Validation(format!("Invalid local_path '{trimmed}': {e}")))?;
+    if !meta.is_file() {
+        return Err(DomainError::Validation(
+            "Source local_path must refer to a regular file".into(),
+        ));
+    }
+    if meta.len() > max_bytes {
+        return Err(DomainError::Validation(format!(
+            "Source file exceeds {} MiB limit",
+            max_bytes / (1024 * 1024)
+        )));
+    }
+
+    let bytes = fs::read(&canonical_path)
+        .await
+        .map_err(|e| DomainError::Validation(format!("Failed to read file '{trimmed}': {e}")))?;
+    if bytes.len() as u64 > max_bytes {
+        return Err(DomainError::Validation(format!(
+            "Source file exceeds {} MiB limit",
+            max_bytes / (1024 * 1024)
+        )));
+    }
+
+    Ok(Some((canonical_path.to_string_lossy().into_owned(), bytes)))
 }
