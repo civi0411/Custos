@@ -7,13 +7,15 @@ use crate::mcp::adapters::client::{McpClientTrait, ToolCallContext};
 use crate::tool::ToolDefinition;
 use anyhow::Result;
 use custos_contracts::DomainError;
-use rmcp::model::CallToolResult;
+use rmcp::model::{CallToolResult, Tool};
 use serde_json::Value;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use tokio::sync::RwLock;
 use tracing::info;
+
+const TOOL_SCHEMA_CACHE_TTL: Duration = Duration::from_secs(300);
 
 /// Authorization gate for MCP tool calls.
 #[async_trait::async_trait]
@@ -26,8 +28,11 @@ pub trait McpToolGate: Send + Sync {
     ) -> Result<(), DomainError>;
 }
 
+type ToolSchemaCacheMap = HashMap<String, (Instant, Vec<Tool>)>;
+
 pub struct McpFederationHub {
     servers: Arc<RwLock<HashMap<String, Arc<dyn McpClientTrait>>>>,
+    tool_cache: Arc<RwLock<ToolSchemaCacheMap>>,
     gate: Arc<RwLock<Option<Arc<dyn McpToolGate>>>>,
 }
 
@@ -41,6 +46,7 @@ impl McpFederationHub {
     pub fn new() -> Self {
         Self {
             servers: Arc::new(RwLock::new(HashMap::new())),
+            tool_cache: Arc::new(RwLock::new(HashMap::new())),
             gate: Arc::new(RwLock::new(None)),
         }
     }
@@ -91,15 +97,34 @@ impl McpFederationHub {
         }
 
         info!("Registering MCP server under namespace prefix '{}'", prefix);
-        let mut guard = self.servers.write().await;
-        guard.insert(prefix, client);
+        {
+            let mut guard = self.servers.write().await;
+            guard.insert(prefix.clone(), client);
+        }
+        self.tool_cache.write().await.remove(&prefix);
         Ok(())
     }
 
     /// Unregister an MCP server by namespace prefix.
     pub async fn unregister_server(&self, prefix: &str) -> bool {
-        let mut guard = self.servers.write().await;
-        guard.remove(prefix).is_some()
+        let removed = {
+            let mut guard = self.servers.write().await;
+            guard.remove(prefix).is_some()
+        };
+        self.tool_cache.write().await.remove(prefix);
+        removed
+    }
+
+    /// Hibernates idle stdio MCP child processes whose `last_used` exceeds `max_idle`.
+    pub async fn reap_idle_connections(&self, max_idle: std::time::Duration) -> usize {
+        let clients: Vec<Arc<dyn McpClientTrait>> = {
+            let guard = self.servers.read().await;
+            guard.values().cloned().collect()
+        };
+        clients
+            .into_iter()
+            .filter(|client| client.hibernate_if_idle(max_idle))
+            .count()
     }
 
     /// Return all currently registered MCP server namespace prefixes.
@@ -121,44 +146,52 @@ impl McpFederationHub {
                 .collect()
         };
 
+        let mut cached_by_prefix: Vec<(String, Vec<Tool>)> = Vec::new();
+        let mut misses: Vec<(String, Arc<dyn McpClientTrait>)> = Vec::new();
+        {
+            let cache_guard = self.tool_cache.read().await;
+            for (prefix, client) in targets {
+                if let Some((cached_at, tools)) = cache_guard.get(&prefix) {
+                    if cached_at.elapsed() < TOOL_SCHEMA_CACHE_TTL {
+                        cached_by_prefix.push((prefix, tools.clone()));
+                        continue;
+                    }
+                }
+                misses.push((prefix, client));
+            }
+        }
+
         let mut join_set = tokio::task::JoinSet::new();
-        for (prefix, client) in targets {
+        for (prefix, client) in misses {
             join_set.spawn(async move {
-                let fetch_res =
-                    tokio::time::timeout(Duration::from_secs(10), client.list_tools(None)).await;
+                let fetch_res = tokio::time::timeout(Duration::from_secs(10), async {
+                    let mut all = Vec::new();
+                    let mut cursor = None;
+                    let mut seen = HashSet::new();
+                    for _ in 0..16 {
+                        let (page, next) = client.list_tools_page(cursor).await?;
+                        all.extend(page);
+                        match next.filter(|c| !c.is_empty()) {
+                            Some(c) if seen.insert(c.clone()) => cursor = Some(c),
+                            _ => break,
+                        }
+                    }
+                    Ok::<Vec<Tool>, anyhow::Error>(all)
+                })
+                .await;
                 (prefix, fetch_res)
             });
         }
 
-        let mut federated_tools = Vec::new();
+        let mut freshly_cached: Vec<(String, Vec<Tool>)> = Vec::new();
         while let Some(joined) = join_set.join_next().await {
             let Ok((prefix, fetch_res)) = joined else {
                 continue;
             };
             match fetch_res {
                 Ok(Ok(tools)) => {
-                    for tool in tools {
-                        let namespaced_name = format!("{}__{}", prefix, tool.name);
-                        let ui_resource_uri = tool.meta.as_ref().and_then(|meta| {
-                            let val = serde_json::to_value(meta).ok()?;
-                            val.pointer("/ui/resourceUri")
-                                .or_else(|| val.get("ui/resourceUri"))
-                                .and_then(|v| v.as_str())
-                                .filter(|s| s.starts_with("ui://"))
-                                .map(str::to_string)
-                        });
-                        let output_schema = tool
-                            .output_schema
-                            .as_ref()
-                            .and_then(|s| serde_json::to_value(s).ok());
-                        federated_tools.push(ToolDefinition {
-                            name: namespaced_name,
-                            description: tool.description.unwrap_or_default().to_string(),
-                            parameters: serde_json::to_value(tool.input_schema).unwrap_or_default(),
-                            output_schema,
-                            ui_resource_uri,
-                        });
-                    }
+                    freshly_cached.push((prefix.clone(), tools.clone()));
+                    cached_by_prefix.push((prefix, tools));
                 }
                 Ok(Err(err)) => {
                     tracing::warn!("Failed to list tools from MCP server '{}': {}", prefix, err);
@@ -166,6 +199,43 @@ impl McpFederationHub {
                 Err(_) => {
                     tracing::warn!("Timeout listing tools from MCP server '{}'", prefix);
                 }
+            }
+        }
+
+        if !freshly_cached.is_empty() {
+            let active_servers = self.servers.read().await;
+            let mut cache_guard = self.tool_cache.write().await;
+            let now = Instant::now();
+            for (prefix, tools) in freshly_cached {
+                if active_servers.contains_key(&prefix) {
+                    cache_guard.insert(prefix, (now, tools));
+                }
+            }
+        }
+
+        let mut federated_tools = Vec::new();
+        for (prefix, tools) in cached_by_prefix {
+            for tool in tools {
+                let namespaced_name = format!("{}__{}", prefix, tool.name);
+                let ui_resource_uri = tool.meta.as_ref().and_then(|meta| {
+                    let val = serde_json::to_value(meta).ok()?;
+                    val.pointer("/ui/resourceUri")
+                        .or_else(|| val.get("ui/resourceUri"))
+                        .and_then(|v| v.as_str())
+                        .filter(|s| s.starts_with("ui://"))
+                        .map(str::to_string)
+                });
+                let output_schema = tool
+                    .output_schema
+                    .as_ref()
+                    .and_then(|s| serde_json::to_value(s).ok());
+                federated_tools.push(ToolDefinition {
+                    name: namespaced_name,
+                    description: tool.description.unwrap_or_default().to_string(),
+                    parameters: serde_json::to_value(tool.input_schema).unwrap_or_default(),
+                    output_schema,
+                    ui_resource_uri,
+                });
             }
         }
 
@@ -394,5 +464,64 @@ mod tests {
         assert_eq!(tools.len(), 2);
         assert_eq!(tools[0].name, "a__a_tool");
         assert_eq!(tools[1].name, "z__z_tool");
+    }
+
+    #[tokio::test]
+    async fn test_federation_hub_caches_tool_schemas_and_invalidates_on_mutation() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+
+        struct CountingClient {
+            calls: AtomicUsize,
+            tool_name: String,
+        }
+
+        #[async_trait::async_trait]
+        impl McpClientTrait for CountingClient {
+            async fn list_tools(&self, _cursor: Option<String>) -> anyhow::Result<Vec<Tool>> {
+                self.calls.fetch_add(1, Ordering::SeqCst);
+                let tool: Tool = serde_json::from_value(serde_json::json!({
+                    "name": self.tool_name,
+                    "description": "cached",
+                    "inputSchema": {}
+                }))?;
+                Ok(vec![tool])
+            }
+            async fn call_tool(
+                &self,
+                _ctx: &ToolCallContext,
+                _name: &str,
+                _args: Option<Value>,
+            ) -> anyhow::Result<CallToolResult> {
+                Ok(CallToolResult::success(vec![]))
+            }
+        }
+
+        let hub = McpFederationHub::new();
+        let c1 = Arc::new(CountingClient {
+            calls: AtomicUsize::new(0),
+            tool_name: "v1".into(),
+        });
+        hub.register_server("srv", c1.clone()).await.unwrap();
+
+        let t1 = hub.list_federated_tools().await.unwrap();
+        let t2 = hub.list_federated_tools().await.unwrap();
+        assert_eq!(t1.len(), 1);
+        assert_eq!(t2[0].name, "srv__v1");
+        assert_eq!(c1.calls.load(Ordering::SeqCst), 1);
+
+        // Replacing server invalidates cache entry
+        let c2 = Arc::new(CountingClient {
+            calls: AtomicUsize::new(0),
+            tool_name: "v2".into(),
+        });
+        hub.register_server("srv", c2.clone()).await.unwrap();
+        let t3 = hub.list_federated_tools().await.unwrap();
+        assert_eq!(t3[0].name, "srv__v2");
+        assert_eq!(c2.calls.load(Ordering::SeqCst), 1);
+
+        // Unregistering server invalidates cache entry
+        assert!(hub.unregister_server("srv").await);
+        assert!(hub.list_federated_tools().await.unwrap().is_empty());
+        assert_eq!(hub.reap_idle_connections(Duration::ZERO).await, 0);
     }
 }

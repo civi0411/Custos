@@ -51,6 +51,9 @@ pub use connectors::mcp;
 pub use connectors::oauth;
 #[cfg(feature = "roaming")]
 pub use connectors::roaming;
+pub use protocols::ohlcv_feed::{
+    resolve_crypto_binance_symbol, FetchedOhlcvBatch, FetchedOhlcvCandle, HttpOhlcvFeedClient,
+};
 
 pub use host::binaries;
 pub use host::caffeinate;
@@ -66,6 +69,7 @@ pub use host::workspace;
 
 /// Re-export workspace github utilities for repository integration
 pub use host::workspace::github as repository_git;
+pub use host::workspace::github_hub;
 
 pub mod capabilities {
     pub use super::host::documents;
