@@ -19,13 +19,19 @@ pub struct PushDeviceRegistry {
 
 impl PushDeviceRegistry {
     pub fn register(&self, entry: RegisteredPushDevice) -> Result<(), String> {
-        let mut guard = self.tokens.lock().map_err(|_| "lock poisoned".to_string())?;
+        let mut guard = self
+            .tokens
+            .lock()
+            .map_err(|_| "lock poisoned".to_string())?;
         guard.insert(entry.device_id.clone(), entry);
         Ok(())
     }
 
     pub fn get(&self, device_id: &str) -> Option<RegisteredPushDevice> {
-        self.tokens.lock().ok().and_then(|g| g.get(device_id).cloned())
+        self.tokens
+            .lock()
+            .ok()
+            .and_then(|g| g.get(device_id).cloned())
     }
 }
 

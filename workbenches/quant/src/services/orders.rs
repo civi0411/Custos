@@ -23,9 +23,7 @@ async fn settle_paper_fill(
     let fill_price = match explicit_price.or(ticket.limit_price) {
         Some(p) if p > 0.0 => p,
         _ => {
-            let bars = quant_port
-                .get_market_bars(&ticket.symbol, "1d", 1)
-                .await?;
+            let bars = quant_port.get_market_bars(&ticket.symbol, "1d", 1).await?;
             bars.last()
                 .map(|b| b.close)
                 .filter(|&p| p > 0.0)
@@ -63,7 +61,9 @@ async fn settle_paper_fill(
         .await?;
 
     // Reconcile persisted position state in SQLite
-    let existing_positions = quant_port.list_positions(Some(&ticket.strategy_id), Some(task_id)).await?;
+    let existing_positions = quant_port
+        .list_positions(Some(&ticket.strategy_id), Some(task_id))
+        .await?;
     let (pos_dir, is_closing) = match ticket.direction {
         OrderDirection::Buy => ("long", false),
         OrderDirection::Sell => ("long", true),
@@ -78,6 +78,19 @@ async fn settle_paper_fill(
         .flatten()
         .map(|s| s.market)
         .unwrap_or_else(|| "USStock".to_string());
+
+    let make_pos = |dir: &str, qty: f64, pnl: f64| QuantPositionRecord {
+        id: new_id("pos"),
+        task_id: task_id.to_string(),
+        strategy_id: ticket.strategy_id.clone(),
+        symbol: ticket.symbol.clone(),
+        market: strat_market.clone(),
+        direction: dir.into(),
+        quantity: qty,
+        avg_entry_price: exec_price,
+        realized_pnl: pnl,
+        updated_at: now,
+    };
 
     if let Some(mut pos) = existing_positions
         .into_iter()
@@ -99,19 +112,9 @@ async fn settle_paper_fill(
             }
             if remaining_flip > 1e-9 {
                 let flip_dir = if pos_dir == "long" { "short" } else { "long" };
-                let flipped = QuantPositionRecord {
-                    id: new_id("pos"),
-                    task_id: task_id.to_string(),
-                    strategy_id: ticket.strategy_id.clone(),
-                    symbol: ticket.symbol.clone(),
-                    market: strat_market,
-                    direction: flip_dir.into(),
-                    quantity: remaining_flip,
-                    avg_entry_price: exec_price,
-                    realized_pnl: 0.0,
-                    updated_at: now,
-                };
-                quant_port.upsert_position(&flipped).await?;
+                quant_port
+                    .upsert_position(&make_pos(flip_dir, remaining_flip, 0.0))
+                    .await?;
             }
         } else {
             let new_qty = pos.quantity + ticket.quantity;
@@ -122,34 +125,14 @@ async fn settle_paper_fill(
             quant_port.upsert_position(&pos).await?;
         }
     } else if !is_closing {
-        let pos = QuantPositionRecord {
-            id: new_id("pos"),
-            task_id: task_id.to_string(),
-            strategy_id: ticket.strategy_id.clone(),
-            symbol: ticket.symbol.clone(),
-            market: strat_market,
-            direction: pos_dir.into(),
-            quantity: ticket.quantity,
-            avg_entry_price: exec_price,
-            realized_pnl: -commission,
-            updated_at: now,
-        };
-        quant_port.upsert_position(&pos).await?;
+        quant_port
+            .upsert_position(&make_pos(pos_dir, ticket.quantity, -commission))
+            .await?;
     } else if ticket.quantity > 1e-9 {
         let open_dir = if pos_dir == "long" { "short" } else { "long" };
-        let pos = QuantPositionRecord {
-            id: new_id("pos"),
-            task_id: task_id.to_string(),
-            strategy_id: ticket.strategy_id.clone(),
-            symbol: ticket.symbol.clone(),
-            market: strat_market,
-            direction: open_dir.into(),
-            quantity: ticket.quantity,
-            avg_entry_price: exec_price,
-            realized_pnl: -commission,
-            updated_at: now,
-        };
-        quant_port.upsert_position(&pos).await?;
+        quant_port
+            .upsert_position(&make_pos(open_dir, ticket.quantity, -commission))
+            .await?;
     }
 
     ticket.fill()?;
@@ -223,20 +206,32 @@ impl OrderExecutionService {
         quant_port: &dyn QuantPort,
     ) -> Result<(), DomainError> {
         if task_id.trim().is_empty() {
-            return Err(DomainError::Validation("Missing or empty 'task_id' parameter".into()));
+            return Err(DomainError::Validation(
+                "Missing or empty 'task_id' parameter".into(),
+            ));
         }
         let task_orders = quant_port.list_order_tickets(None, Some(task_id)).await?;
         if !task_orders.iter().any(|order| order.id == order_id) {
-            return Err(DomainError::NotFound { kind: "Order for Task".into(), id: order_id.into() });
+            return Err(DomainError::NotFound {
+                kind: "Order for Task".into(),
+                id: order_id.into(),
+            });
         }
         let ticket = quant_port
             .get_order_ticket(order_id)
             .await?
-            .ok_or_else(|| DomainError::NotFound { kind: "Order".into(), id: order_id.into() })?;
+            .ok_or_else(|| DomainError::NotFound {
+                kind: "Order".into(),
+                id: order_id.into(),
+            })?;
         let estimated_price = execution_price
             .or(ticket.limit_price)
             .filter(|price| price.is_finite() && *price > 0.0)
-            .ok_or_else(|| DomainError::Validation("A real positive execution price is required for risk evaluation".into()))?;
+            .ok_or_else(|| {
+                DomainError::Validation(
+                    "A real positive execution price is required for risk evaluation".into(),
+                )
+            })?;
         let gate = MarketService::evaluate_gate_with_store(
             EvaluateGateRequest {
                 task_id: task_id.into(),
@@ -253,8 +248,15 @@ impl OrderExecutionService {
             quant_port,
         )
         .await?;
-        if !gate.get("is_allowed").and_then(serde_json::Value::as_bool).unwrap_or(false) {
-            return Err(DomainError::Validation(format!("Pre-trade risk gate rejected order approval: {}", gate["outcome"])));
+        if !gate
+            .get("is_allowed")
+            .and_then(serde_json::Value::as_bool)
+            .unwrap_or(false)
+        {
+            return Err(DomainError::Validation(format!(
+                "Pre-trade risk gate rejected order approval: {}",
+                gate["outcome"]
+            )));
         }
         Ok(())
     }
@@ -264,7 +266,13 @@ impl OrderExecutionService {
         quant_port: &dyn QuantPort,
         outbox_port: Option<&dyn OutboxPort>,
     ) -> Result<serde_json::Value, DomainError> {
-        Self::preflight_order_approval(&req.order_id, &req.task_id, req.execution_price, quant_port).await?;
+        Self::preflight_order_approval(
+            &req.order_id,
+            &req.task_id,
+            req.execution_price,
+            quant_port,
+        )
+        .await?;
         if req.permit_id.trim().is_empty() {
             return Err(DomainError::Validation(
                 "Missing or empty 'permit_id' parameter for order approval".into(),
@@ -385,10 +393,18 @@ impl OrderExecutionService {
         quant_port: &dyn QuantPort,
     ) -> Result<QuantPositionRecord, DomainError> {
         if req.task_id.trim().is_empty() || req.strategy_id.trim().is_empty() {
-            return Err(DomainError::Validation("A real Task ID and strategy ID are required to close a position".into()));
+            return Err(DomainError::Validation(
+                "A real Task ID and strategy ID are required to close a position".into(),
+            ));
         }
-        if !req.mark_price.is_finite() || req.mark_price <= 0.0 || !req.quantity.is_finite() || req.quantity <= 0.0 {
-            return Err(DomainError::Validation("Close quantity and mark price must be positive finite values".into()));
+        if !req.mark_price.is_finite()
+            || req.mark_price <= 0.0
+            || !req.quantity.is_finite()
+            || req.quantity <= 0.0
+        {
+            return Err(DomainError::Validation(
+                "Close quantity and mark price must be positive finite values".into(),
+            ));
         }
         let expected_direction = match req.direction.trim().to_ascii_lowercase().as_str() {
             "long" => "long",
@@ -404,8 +420,15 @@ impl OrderExecutionService {
             .await?;
         let held_position = positions
             .into_iter()
-            .find(|position| position.symbol == req.symbol && position.direction.eq_ignore_ascii_case(expected_direction))
-            .ok_or_else(|| DomainError::Validation("No matching position exists in this Task and strategy".into()))?;
+            .find(|position| {
+                position.symbol == req.symbol
+                    && position.direction.eq_ignore_ascii_case(expected_direction)
+            })
+            .ok_or_else(|| {
+                DomainError::Validation(
+                    "No matching position exists in this Task and strategy".into(),
+                )
+            })?;
         if req.quantity > held_position.quantity {
             return Err(DomainError::Validation(format!(
                 "Close quantity {} exceeds the Task position quantity {}",

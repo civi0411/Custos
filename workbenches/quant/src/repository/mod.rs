@@ -52,12 +52,16 @@ impl QuantRepository {
                 [],
                 |row| row.get(0),
             )
-            .map_err(|e| DomainError::Validation(format!("Failed to inspect quant position schema: {e}")))?;
+            .map_err(|e| {
+                DomainError::Validation(format!("Failed to inspect quant position schema: {e}"))
+            })?;
         if has_task_scoped_positions == 0 {
             conn.execute_batch(include_str!(
                 "../../migrations/0044_quant_position_task_scope.sql"
             ))
-            .map_err(|e| DomainError::Validation(format!("Failed to scope quant positions to Tasks: {e}")))?;
+            .map_err(|e| {
+                DomainError::Validation(format!("Failed to scope quant positions to Tasks: {e}"))
+            })?;
         }
         Ok(())
     }
@@ -489,10 +493,14 @@ mod migration_tests {
         let db = Arc::new(Mutex::new(rusqlite::Connection::open_in_memory().unwrap()));
         {
             let conn = db.lock().unwrap();
-            conn.execute_batch(include_str!("../../migrations/0042_quant_live_pipeline.sql"))
-                .unwrap();
-            conn.execute_batch(include_str!("../../migrations/0043_quant_production_schema.sql"))
-                .unwrap();
+            conn.execute_batch(include_str!(
+                "../../migrations/0042_quant_live_pipeline.sql"
+            ))
+            .unwrap();
+            conn.execute_batch(include_str!(
+                "../../migrations/0043_quant_production_schema.sql"
+            ))
+            .unwrap();
             conn.execute(
                 "INSERT INTO quant_positions (id, strategy_id, symbol, market, direction, quantity, avg_entry_price, realized_pnl, updated_at) VALUES ('legacy-pos', 'strategy-a', 'SPY', 'USStock', 'long', 2.0, 100.0, 0.0, 1)",
                 [],
@@ -511,10 +519,16 @@ mod migration_tests {
                 |row| row.get(0),
             )
             .unwrap();
-        assert!(legacy_task.is_empty(), "legacy ownership must remain unknown");
+        assert!(
+            legacy_task.is_empty(),
+            "legacy ownership must remain unknown"
+        );
         let rows: i64 = conn
             .query_row("SELECT COUNT(*) FROM quant_positions", [], |row| row.get(0))
             .unwrap();
-        assert_eq!(rows, 1, "re-running schema setup must not duplicate or lose rows");
+        assert_eq!(
+            rows, 1,
+            "re-running schema setup must not duplicate or lose rows"
+        );
     }
 }

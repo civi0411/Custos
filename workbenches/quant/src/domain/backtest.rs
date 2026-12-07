@@ -73,9 +73,7 @@ impl BacktestTearsheet {
                 "BacktestTearsheet strategy_id cannot be empty".into(),
             ));
         }
-        if !annualized_sharpe.is_finite()
-            || !max_drawdown.is_finite()
-            || !total_return.is_finite()
+        if !annualized_sharpe.is_finite() || !max_drawdown.is_finite() || !total_return.is_finite()
         {
             return Err(DomainError::Validation(
                 "BacktestTearsheet metrics (sharpe, max_drawdown, total_return) must be finite"

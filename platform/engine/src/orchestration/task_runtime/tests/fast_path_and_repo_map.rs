@@ -34,8 +34,13 @@ impl ModelPort for ZeroCallCapturingModel {
     async fn generate(&self, req: &ProviderRequest) -> Result<ModelResponse, DomainError> {
         self.calls.fetch_add(1, Ordering::SeqCst);
         self.systems.lock().unwrap().push(req.system.clone());
-        Ok(ModelResponse::text("deliberative reply", "capturing-model", 25)
-            .with_usage(Some(15), Some(10), Some(25)))
+        Ok(
+            ModelResponse::text("deliberative reply", "capturing-model", 25).with_usage(
+                Some(15),
+                Some(10),
+                Some(25),
+            ),
+        )
     }
 }
 
@@ -62,7 +67,11 @@ async fn fast_path_slash_commands_complete_in_zero_tokens_for_model_and_native()
         .await
         .unwrap();
     assert_eq!(handle.status, RunStatus::Completed);
-    assert!(handle.output.as_deref().unwrap_or("").contains("/workbenches"));
+    assert!(handle
+        .output
+        .as_deref()
+        .unwrap_or("")
+        .contains("/workbenches"));
     assert_eq!(model.calls.load(Ordering::SeqCst), 0);
 
     let replay = runtime
@@ -92,7 +101,11 @@ async fn fast_path_slash_commands_complete_in_zero_tokens_for_model_and_native()
         .await
         .unwrap();
     assert_eq!(native_handle.status, RunStatus::Completed);
-    assert!(native_handle.output.as_deref().unwrap_or("").contains("pong"));
+    assert!(native_handle
+        .output
+        .as_deref()
+        .unwrap_or("")
+        .contains("pong"));
     assert!(harness_calls.lock().unwrap().is_empty());
 
     // 3. Non-slash `"git status"` and `look_around:` actors MUST NOT be hijacked by FastPath
@@ -129,7 +142,10 @@ impl WorkspaceRepository for InMemWorkspaceRepo {
         self.0.lock().unwrap().insert(ws.id.clone(), ws.clone());
         Ok(())
     }
-    async fn get_workspace(&self, id: &WorkspaceId) -> Result<Option<ExecutionWorkspace>, DomainError> {
+    async fn get_workspace(
+        &self,
+        id: &WorkspaceId,
+    ) -> Result<Option<ExecutionWorkspace>, DomainError> {
         Ok(self.0.lock().unwrap().get(id).cloned())
     }
     async fn list_workspaces(&self) -> Result<Vec<ExecutionWorkspace>, DomainError> {
@@ -212,26 +228,77 @@ impl WorkspaceFilesPort for CountingFilesPort {
             .get(relative_path)
             .cloned()
             .ok_or_else(|| DomainError::Validation("missing".into()))?;
-        Ok(WorkspaceFileContent::text(ws.id.clone(), relative_path, content, false))
+        Ok(WorkspaceFileContent::text(
+            ws.id.clone(),
+            relative_path,
+            content,
+            false,
+        ))
     }
 
-    async fn write_file(&self, _: &ExecutionWorkspace, _: WriteWorkspaceFileParams) -> Result<WorkspaceFileContent, DomainError> { unimplemented!() }
-    async fn get_diff(&self, _: &ExecutionWorkspace, _: Option<bool>) -> Result<WorkspaceDiffSummary, DomainError> { unimplemented!() }
-    async fn get_file_diff(&self, _: &ExecutionWorkspace, _: &str, _: Option<bool>) -> Result<WorkspaceFileDiff, DomainError> { unimplemented!() }
-    async fn stage_file(&self, _: &ExecutionWorkspace, _: &str) -> Result<(), DomainError> { unimplemented!() }
-    async fn unstage_file(&self, _: &ExecutionWorkspace, _: &str) -> Result<(), DomainError> { unimplemented!() }
-    async fn discard_file(&self, _: &ExecutionWorkspace, _: &str) -> Result<(), DomainError> { unimplemented!() }
-    async fn commit(&self, _: &ExecutionWorkspace, _: &str) -> Result<String, DomainError> { unimplemented!() }
-    async fn create_dir(&self, _: &ExecutionWorkspace, _: &str) -> Result<String, DomainError> { unimplemented!() }
-    async fn rename_entry(&self, _: &ExecutionWorkspace, _: &str, _: &str) -> Result<(String, String), DomainError> { unimplemented!() }
-    async fn delete_entry(&self, _: &ExecutionWorkspace, _: &str) -> Result<String, DomainError> { unimplemented!() }
-    async fn search_files(&self, _: &ExecutionWorkspace, _: &str, _: bool, _: usize) -> Result<WorkspaceFileSearchResult, DomainError> { unimplemented!() }
+    async fn write_file(
+        &self,
+        _: &ExecutionWorkspace,
+        _: WriteWorkspaceFileParams,
+    ) -> Result<WorkspaceFileContent, DomainError> {
+        unimplemented!()
+    }
+    async fn get_diff(
+        &self,
+        _: &ExecutionWorkspace,
+        _: Option<bool>,
+    ) -> Result<WorkspaceDiffSummary, DomainError> {
+        unimplemented!()
+    }
+    async fn get_file_diff(
+        &self,
+        _: &ExecutionWorkspace,
+        _: &str,
+        _: Option<bool>,
+    ) -> Result<WorkspaceFileDiff, DomainError> {
+        unimplemented!()
+    }
+    async fn stage_file(&self, _: &ExecutionWorkspace, _: &str) -> Result<(), DomainError> {
+        unimplemented!()
+    }
+    async fn unstage_file(&self, _: &ExecutionWorkspace, _: &str) -> Result<(), DomainError> {
+        unimplemented!()
+    }
+    async fn discard_file(&self, _: &ExecutionWorkspace, _: &str) -> Result<(), DomainError> {
+        unimplemented!()
+    }
+    async fn commit(&self, _: &ExecutionWorkspace, _: &str) -> Result<String, DomainError> {
+        unimplemented!()
+    }
+    async fn create_dir(&self, _: &ExecutionWorkspace, _: &str) -> Result<String, DomainError> {
+        unimplemented!()
+    }
+    async fn rename_entry(
+        &self,
+        _: &ExecutionWorkspace,
+        _: &str,
+        _: &str,
+    ) -> Result<(String, String), DomainError> {
+        unimplemented!()
+    }
+    async fn delete_entry(&self, _: &ExecutionWorkspace, _: &str) -> Result<String, DomainError> {
+        unimplemented!()
+    }
+    async fn search_files(
+        &self,
+        _: &ExecutionWorkspace,
+        _: &str,
+        _: bool,
+        _: usize,
+    ) -> Result<WorkspaceFileSearchResult, DomainError> {
+        unimplemented!()
+    }
 }
 
 #[tokio::test]
 async fn prefix_cached_repo_map_stays_byte_stable_across_turns() {
     let repo = Arc::new(InMemWorkspaceRepo(Mutex::new(HashMap::new())));
-    let ws_coord = Arc::new( crate::workspace::WorkspaceCoordinator::new(
+    let ws_coord = Arc::new(crate::workspace::WorkspaceCoordinator::new(
         repo,
         Arc::new(NoopWorkspaceProvider),
     ));
@@ -259,7 +326,8 @@ async fn prefix_cached_repo_map_stays_byte_stable_across_turns() {
     );
     contents.insert(
         "ui/src/daemon_client.ts".into(),
-        "export class DaemonClient {\n  connect() {}\n}\nexport async function fetchRun() {}\n".into(),
+        "export class DaemonClient {\n  connect() {}\n}\nexport async function fetchRun() {}\n"
+            .into(),
     );
     let files_port = Arc::new(CountingFilesPort {
         tree_calls: AtomicUsize::new(0),
@@ -295,5 +363,8 @@ async fn prefix_cached_repo_map_stays_byte_stable_across_turns() {
     assert!(sys1.contains("[Repository Structural Map]"));
     assert!(sys1.contains("ui/src/daemon_client.ts: export class DaemonClient"));
     assert!(sys1.contains("src/lib.rs: pub struct KernelCore"));
-    assert_eq!(sys1, sys2, "System prefix must remain 100% byte-identical across turns");
+    assert_eq!(
+        sys1, sys2,
+        "System prefix must remain 100% byte-identical across turns"
+    );
 }

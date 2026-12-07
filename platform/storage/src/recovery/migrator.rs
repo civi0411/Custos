@@ -223,7 +223,10 @@ pub fn run_migrations(conn: &Connection) -> Result<()> {
         .prepare("PRAGMA table_info(persona_room_messages)")?
         .query_map([], |row| row.get::<_, String>(1))?
         .collect::<Result<Vec<_>, _>>()?;
-    if !room_msg_columns.iter().any(|column| column == "metadata_json") {
+    if !room_msg_columns
+        .iter()
+        .any(|column| column == "metadata_json")
+    {
         let tx = conn.unchecked_transaction()?;
         tx.execute_batch(include_str!(
             "../../migrations/0055_persona_room_interactions.sql"

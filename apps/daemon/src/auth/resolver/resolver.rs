@@ -145,12 +145,13 @@ impl CredentialResolver for DaemonCredentialResolver {
                 }
                 // Serialize OAuth refresh per provider_id so parallel Bots never trigger refresh-token reuse revocation.
                 static REFRESH_LOCKS: std::sync::OnceLock<
-                    std::sync::Mutex<std::collections::HashMap<String, Arc<tokio::sync::Mutex<()>>>>,
+                    std::sync::Mutex<
+                        std::collections::HashMap<String, Arc<tokio::sync::Mutex<()>>>,
+                    >,
                 > = std::sync::OnceLock::new();
                 let acct_lock = {
-                    let map = REFRESH_LOCKS.get_or_init(|| {
-                        std::sync::Mutex::new(std::collections::HashMap::new())
-                    });
+                    let map = REFRESH_LOCKS
+                        .get_or_init(|| std::sync::Mutex::new(std::collections::HashMap::new()));
                     let mut guard = map.lock().unwrap_or_else(|e| e.into_inner());
                     guard
                         .entry(provider_id.to_string())

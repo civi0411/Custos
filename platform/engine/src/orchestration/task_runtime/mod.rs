@@ -134,10 +134,7 @@ impl TaskRuntime {
         self.cas.as_ref()
     }
 
-    pub fn with_files_port(
-        mut self,
-        files: Arc<dyn custos_contracts::WorkspaceFilesPort>,
-    ) -> Self {
+    pub fn with_files_port(mut self, files: Arc<dyn custos_contracts::WorkspaceFilesPort>) -> Self {
         self.files_port = Some(files);
         self
     }

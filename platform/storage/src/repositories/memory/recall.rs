@@ -216,4 +216,3 @@ fn build_fts_query(raw: &str) -> Option<String> {
         Some(tokens.join(" OR "))
     }
 }
-

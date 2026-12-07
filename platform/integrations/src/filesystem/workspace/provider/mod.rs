@@ -549,7 +549,10 @@ impl WorkspaceProvider for LocalWorkspaceProvider {
                     cmd.arg(&workspace.path);
 
                     let output = cmd.output().await.map_err(|e| {
-                        DomainError::Validation(format!("Failed to spawn git worktree remove: {}", e))
+                        DomainError::Validation(format!(
+                            "Failed to spawn git worktree remove: {}",
+                            e
+                        ))
                     })?;
 
                     if !output.status.success() {

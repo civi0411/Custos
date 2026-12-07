@@ -5,6 +5,10 @@ use custos_contracts::DomainError;
 
 use super::DaemonGovernedToolExecutor;
 
+fn str_arg<'a>(params: &'a serde_json::Value, key: &str) -> Option<&'a str> {
+    params.get(key).and_then(|v| v.as_str())
+}
+
 fn resolve_persona_memory_scope(
     store: &custos_storage::SqliteTaskStore,
     actor: &str,
@@ -255,7 +259,9 @@ impl DaemonGovernedToolExecutor {
             "present_ui" => {
                 let payload: custos_contracts::UiSurfacePayload =
                     serde_json::from_value(params.clone()).map_err(|err| {
-                        DomainError::Validation(format!("Invalid present_ui surface payload: {err}"))
+                        DomainError::Validation(format!(
+                            "Invalid present_ui surface payload: {err}"
+                        ))
                     })?;
                 let title = params
                     .get("title")
@@ -276,18 +282,45 @@ impl DaemonGovernedToolExecutor {
                 })
             }
             "publish_artifact" => {
-                let raw_id = params.get("artifact_id").and_then(|v| v.as_str()).unwrap_or("").trim();
-                let title = params.get("title").and_then(|v| v.as_str()).filter(|s| !s.trim().is_empty()).unwrap_or("Artifact").trim();
-                let kind = params.get("kind").and_then(|v| v.as_str()).unwrap_or("markdown").trim().to_ascii_lowercase();
-                if !matches!(kind.as_str(), "html" | "react" | "svg" | "mermaid" | "markdown" | "code") {
-                    return Err(DomainError::Validation(format!("Unsupported artifact kind: {kind}")));
+                let raw_id = params
+                    .get("artifact_id")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("")
+                    .trim();
+                let title = params
+                    .get("title")
+                    .and_then(|v| v.as_str())
+                    .filter(|s| !s.trim().is_empty())
+                    .unwrap_or("Artifact")
+                    .trim();
+                let kind = params
+                    .get("kind")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("markdown")
+                    .trim()
+                    .to_ascii_lowercase();
+                if !matches!(
+                    kind.as_str(),
+                    "html" | "react" | "svg" | "mermaid" | "markdown" | "code"
+                ) {
+                    return Err(DomainError::Validation(format!(
+                        "Unsupported artifact kind: {kind}"
+                    )));
                 }
                 let content = params.get("content").and_then(|v| v.as_str()).unwrap_or("");
                 if content.trim().is_empty() {
-                    return Err(DomainError::Validation("publish_artifact requires non-empty content".into()));
+                    return Err(DomainError::Validation(
+                        "publish_artifact requires non-empty content".into(),
+                    ));
                 }
                 let artifact_id = if raw_id.is_empty() {
-                    title.to_ascii_lowercase().chars().map(|c| if c.is_ascii_alphanumeric() { c } else { '-' }).collect::<String>().trim_matches('-').to_string()
+                    title
+                        .to_ascii_lowercase()
+                        .chars()
+                        .map(|c| if c.is_ascii_alphanumeric() { c } else { '-' })
+                        .collect::<String>()
+                        .trim_matches('-')
+                        .to_string()
                 } else {
                     raw_id.to_string()
                 };
@@ -313,59 +346,23 @@ impl DaemonGovernedToolExecutor {
                     .strip_prefix("persona:")
                     .or_else(|| ctx.actor.strip_prefix("persona_sub:"))
                     .map(String::from);
-                let room_id = params
-                    .get("room_id")
-                    .and_then(|v| v.as_str())
-                    .filter(|s| !s.trim().is_empty())
-                    .map(String::from)
-                    .or_else(|| {
-                        run_meta
-                            .get("room_id")
-                            .and_then(|v| v.as_str())
-                            .map(String::from)
-                    });
-                let workspace_id = params
-                    .get("workspace_id")
-                    .and_then(|v| v.as_str())
-                    .filter(|s| !s.trim().is_empty())
-                    .map(String::from)
-                    .or_else(|| {
-                        run_meta
-                            .get("workspace_id")
-                            .and_then(|v| v.as_str())
-                            .map(String::from)
-                    });
-                let input =
-                    crate::application::personas::blackboard::PublishBlackboardInput {
-                        artifact_id: params
-                            .get("artifact_id")
-                            .and_then(|v| v.as_str())
-                            .map(String::from),
-                        kind: params
-                            .get("kind")
-                            .and_then(|v| v.as_str())
-                            .unwrap_or("")
-                            .to_string(),
-                        title: params
-                            .get("title")
-                            .and_then(|v| v.as_str())
-                            .unwrap_or("")
-                            .to_string(),
-                        summary: params
-                            .get("summary")
-                            .and_then(|v| v.as_str())
-                            .unwrap_or("")
-                            .to_string(),
-                        content: params
-                            .get("content")
-                            .and_then(|v| v.as_str())
-                            .unwrap_or("")
-                            .to_string(),
-                        task_id: Some(ctx.task_id.clone()),
-                        room_id,
-                        author_persona_id: author,
-                        workspace_id,
-                    };
+                let non_empty_or_meta = |key: &str| {
+                    str_arg(params, key)
+                        .filter(|s| !s.trim().is_empty())
+                        .or_else(|| str_arg(&run_meta, key))
+                        .map(String::from)
+                };
+                let input = crate::application::personas::blackboard::PublishBlackboardInput {
+                    artifact_id: str_arg(params, "artifact_id").map(String::from),
+                    kind: str_arg(params, "kind").unwrap_or("").to_string(),
+                    title: str_arg(params, "title").unwrap_or("").to_string(),
+                    summary: str_arg(params, "summary").unwrap_or("").to_string(),
+                    content: str_arg(params, "content").unwrap_or("").to_string(),
+                    task_id: Some(ctx.task_id.clone()),
+                    room_id: non_empty_or_meta("room_id"),
+                    author_persona_id: author,
+                    workspace_id: non_empty_or_meta("workspace_id"),
+                };
                 crate::application::personas::blackboard::publish_blackboard_artifact_record(
                     store,
                     self.event_bus.as_ref(),

@@ -1,8 +1,8 @@
-use custos_cloud::http_ws::{RelaySpliceHub, handle_http_or_ws};
+use custos_cloud::http_ws::{handle_http_or_ws, RelaySpliceHub};
 use custos_cloud::policy::{CloudConfig, CloudRole};
 use custos_cloud::{
-    CloudRuntime,
     push::{EnvConfiguredPushAdapter, PushDeviceRegistry},
+    CloudRuntime,
 };
 use std::sync::Arc;
 use tokio::net::TcpListener;
@@ -61,4 +61,3 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
     Ok(())
 }
-

@@ -454,11 +454,19 @@ pub(crate) mod tests {
                 }),
             ))
             .await;
-        assert!(ok_resp.is_success(), "Expected success: {:?}", ok_resp.error);
+        assert!(
+            ok_resp.is_success(),
+            "Expected success: {:?}",
+            ok_resp.error
+        );
         let saved = repo.list_sources().unwrap();
         assert_eq!(saved.len(), 1);
         assert_eq!(saved[0].id, "src-contained");
-        assert!(saved[0].local_path.as_deref().unwrap().ends_with("quantum.txt"));
+        assert!(saved[0]
+            .local_path
+            .as_deref()
+            .unwrap()
+            .ends_with("quantum.txt"));
         assert!(saved[0].content_hash.starts_with("sha256:"));
     }
 }

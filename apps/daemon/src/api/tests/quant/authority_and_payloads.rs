@@ -13,7 +13,10 @@ async fn malformed_quant_operational_payloads_are_rejected() {
         })
         .await;
     assert!(!kill_switch.is_success());
-    assert!(kill_switch.error.unwrap().contains("Invalid kill-switch payload"));
+    assert!(kill_switch
+        .error
+        .unwrap()
+        .contains("Invalid kill-switch payload"));
 
     let orderbook = dispatcher
         .handle_request(ApiRequest {
@@ -23,7 +26,10 @@ async fn malformed_quant_operational_payloads_are_rejected() {
         })
         .await;
     assert!(!orderbook.is_success());
-    assert!(orderbook.error.unwrap().contains("Invalid orderbook payload"));
+    assert!(orderbook
+        .error
+        .unwrap()
+        .contains("Invalid orderbook payload"));
 }
 
 #[tokio::test]

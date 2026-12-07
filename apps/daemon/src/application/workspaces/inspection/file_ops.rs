@@ -100,9 +100,7 @@ impl LocalApiDispatcher {
                     Err(e) => ApiResponse::error(req.id, e.to_string()),
                 }
             }
-            unknown => {
-                ApiResponse::error(req.id, format!("Unknown workspace file op: {unknown}"))
-            }
+            unknown => ApiResponse::error(req.id, format!("Unknown workspace file op: {unknown}")),
         }
     }
 }

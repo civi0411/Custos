@@ -58,7 +58,10 @@ fn resolve_daemon_binary() -> PathBuf {
         .args(["build", "-p", "custos-daemon"])
         .status()
         .expect("spawn cargo build -p custos-daemon");
-    assert!(status.success(), "cargo build -p custos-daemon failed with {status}");
+    assert!(
+        status.success(),
+        "cargo build -p custos-daemon failed with {status}"
+    );
     workspace_root.join("target/debug/custos-daemon")
 }
 

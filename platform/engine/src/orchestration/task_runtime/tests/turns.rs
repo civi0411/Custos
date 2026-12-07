@@ -285,11 +285,7 @@ async fn model_turn_structured_messages_block_masking_checkpoint_and_budget() {
     struct MemCas(Mutex<HashMap<String, Vec<u8>>>);
     #[async_trait]
     impl CasPort for MemCas {
-        async fn put(
-            &self,
-            data: &[u8],
-            mime: Option<String>,
-        ) -> Result<ArtifactRef, DomainError> {
+        async fn put(&self, data: &[u8], mime: Option<String>) -> Result<ArtifactRef, DomainError> {
             let hash = custos_contracts::digest(data);
             self.0.lock().unwrap().insert(hash.clone(), data.to_vec());
             let mut r = ArtifactRef::new(
@@ -387,7 +383,9 @@ async fn model_turn_structured_messages_block_masking_checkpoint_and_budget() {
                         ))
                         .await;
                 } else {
-                    let _ = tx.send(ProviderEvent::chunk(&req_id, "final synthesis")).await;
+                    let _ = tx
+                        .send(ProviderEvent::chunk(&req_id, "final synthesis"))
+                        .await;
                 }
                 let _ = tx
                     .send(ProviderEvent::completed(

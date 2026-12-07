@@ -30,12 +30,13 @@ pub struct TopologyCandidateFactory;
 
 impl CandidateFactory for TopologyCandidateFactory {
     fn generate(&self, snapshot: &DecisionSnapshot) -> Vec<Candidate> {
-        let is_local_only = snapshot.required_capabilities.iter().any(|c| {
-            c.eq_ignore_ascii_case("LocalOnly") || c.eq_ignore_ascii_case("local-only")
-        }) || snapshot
-            .egress_rules
-            .iter()
-            .any(|r| r == "no-external-egress" || r.eq_ignore_ascii_case("local-only"));
+        let is_local_only =
+            snapshot.required_capabilities.iter().any(|c| {
+                c.eq_ignore_ascii_case("LocalOnly") || c.eq_ignore_ascii_case("local-only")
+            }) || snapshot
+                .egress_rules
+                .iter()
+                .any(|r| r == "no-external-egress" || r.eq_ignore_ascii_case("local-only"));
 
         let primary = if let Some(ref pin) = snapshot.pinned_model {
             pin.clone()

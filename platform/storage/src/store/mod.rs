@@ -3,9 +3,8 @@ use crate::repositories::{
     AuthorityRepository, BrowserRepository, CommandLedgerRepository, ContinuationRepository,
     DecisionRepository, ExperimentAttemptRepository, FleetAutomationRepository,
     MaintenanceRepository, McpServerRepository, MemoryRepository, MobilePairingRepository,
-    OutboxRepository,
-    PackageRepository, PersonaRepository, ProviderRepository, ReplanRepository, RunRepository,
-    SessionRepository, SharedCapabilitiesRepository, SpanRepository, TaskRepository,
+    OutboxRepository, PackageRepository, PersonaRepository, ProviderRepository, ReplanRepository,
+    RunRepository, SessionRepository, SharedCapabilitiesRepository, SpanRepository, TaskRepository,
     WorkflowRevisionRepository, WorkspaceRepository,
 };
 pub use custos_contracts::contracts::storage::{

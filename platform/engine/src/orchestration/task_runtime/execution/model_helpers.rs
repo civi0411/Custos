@@ -10,9 +10,7 @@ use std::sync::Arc;
 use custos_contracts::contracts::harness::RunObserver;
 use custos_contracts::contracts::supervision::SupervisionTraceSink;
 use custos_contracts::inference::ToolCall;
-use custos_contracts::{
-    new_id, CasPort, DomainError, Run, RunStatus, StartRunCommand, WorkerRun,
-};
+use custos_contracts::{new_id, CasPort, DomainError, Run, RunStatus, StartRunCommand, WorkerRun};
 
 use crate::execution::fast_path::{FastPathFilter, FastPathResult};
 use crate::execution::runtime_port::{GovernedToolExecutor, InvocationContext, ToolResult};
@@ -127,11 +125,7 @@ pub(super) fn resolve_system_prompt(
     git_branch: Option<&str>,
     has_tools: bool,
 ) -> Option<String> {
-    if let Some(sys) = cmd
-        .system_prompt
-        .as_ref()
-        .filter(|s| !s.trim().is_empty())
-    {
+    if let Some(sys) = cmd.system_prompt.as_ref().filter(|s| !s.trim().is_empty()) {
         return Some(sys.clone());
     }
     if cmd.persona_id.is_none() {
@@ -207,7 +201,10 @@ pub(super) async fn apply_block_observation_masking(
     }
     let cutoff_round = round.saturating_sub(2);
     for obs in observations.iter_mut() {
-        if obs.masked || obs.round > cutoff_round || obs.raw_char_len <= OBSERVATION_MASK_CHAR_THRESHOLD {
+        if obs.masked
+            || obs.round > cutoff_round
+            || obs.raw_char_len <= OBSERVATION_MASK_CHAR_THRESHOLD
+        {
             continue;
         }
         let hash = if let Some(cas_port) = cas {
@@ -230,7 +227,8 @@ pub(super) async fn apply_block_observation_masking(
         if let Some(msg) = turn_messages.get_mut(obs.message_index) {
             if let Some(existing_str) = msg.get("content").and_then(|v| v.as_str()) {
                 if existing_str.contains(&obs.current_segment) {
-                    let updated = existing_str.replacen(&obs.current_segment, &replacement_segment, 1);
+                    let updated =
+                        existing_str.replacen(&obs.current_segment, &replacement_segment, 1);
                     msg["content"] = serde_json::Value::String(updated);
                 }
             }
@@ -264,9 +262,7 @@ pub(super) async fn execute_tool_call_batches(
                 .iter()
                 .map(|call| async move {
                     let started_ms = chrono::Utc::now().timestamp_millis();
-                    let res = executor
-                        .execute(inv_ctx, &call.name, &call.arguments)
-                        .await;
+                    let res = executor.execute(inv_ctx, &call.name, &call.arguments).await;
                     let ended_ms = chrono::Utc::now().timestamp_millis();
                     (call.clone(), started_ms, ended_ms, res)
                 })
@@ -513,7 +509,9 @@ pub(super) fn reassemble_tool_calls(raw: Vec<ToolCall>) -> Vec<ToolCall> {
             .map(str::to_string);
         if let Some(chunk) = partial {
             let matched = if !call.call_id.is_empty() && call.call_id != "pending" {
-                assembled.iter_mut().rfind(|(c, _)| c.call_id == call.call_id)
+                assembled
+                    .iter_mut()
+                    .rfind(|(c, _)| c.call_id == call.call_id)
             } else {
                 assembled.last_mut()
             };

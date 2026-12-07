@@ -24,7 +24,10 @@ pub(crate) fn resolve_verified_default_model_and_account(
             continue;
         }
         let effective_service = account.service_type.as_str();
-        if !matches!(effective_service, "local" | "ollama" | "lmstudio" | "custom") {
+        if !matches!(
+            effective_service,
+            "local" | "ollama" | "lmstudio" | "custom"
+        ) {
             let Ok(meta) = repo.credential_metadata(&account.id) else {
                 continue;
             };
@@ -34,8 +37,7 @@ pub(crate) fn resolve_verified_default_model_and_account(
                 continue;
             }
         }
-        if let Ok(scope) = crate::auth::resolver::provider_catalog_scope(repo, &account.id)
-        {
+        if let Ok(scope) = crate::auth::resolver::provider_catalog_scope(repo, &account.id) {
             if let Ok(models) = repo.list_catalog_models(Some(&scope)) {
                 let visible: Vec<_> = models
                     .into_iter()
@@ -63,7 +65,9 @@ pub(crate) fn resolve_verified_default_model_and_account(
         .iter()
         .find(|p| {
             matches!(p.status.as_str(), "active" | "configured")
-                && p.default_model.as_deref().is_some_and(|m| !m.trim().is_empty())
+                && p.default_model
+                    .as_deref()
+                    .is_some_and(|m| !m.trim().is_empty())
         })
         .or_else(|| {
             list.iter()
@@ -176,7 +180,12 @@ impl LocalApiDispatcher {
                 }
             }
             if let Some(p) = profile {
-                if let Some(pm) = p.preferred_model.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+                if let Some(pm) = p
+                    .preferred_model
+                    .as_deref()
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                {
                     if let Some((acc, eff)) = find_account_advertising_model(
                         repo,
                         pm,
@@ -251,13 +260,16 @@ pub(crate) fn assemble_split_persona_prompt(
     turn_input: &str,
     is_untrusted: bool,
 ) -> (String, String, usize) {
-    let static_sys =
-        custos_engine::orchestration::oi::PersonaContextAssembler::assemble(
-            profile, &[], &[], "", false,
-        )
-        .prompt
-        .trim()
-        .to_string();
+    let static_sys = custos_engine::orchestration::oi::PersonaContextAssembler::assemble(
+        profile,
+        &[],
+        &[],
+        "",
+        false,
+    )
+    .prompt
+    .trim()
+    .to_string();
     let full = custos_engine::orchestration::oi::PersonaContextAssembler::assemble(
         profile,
         recalled_memories,
@@ -307,7 +319,10 @@ pub(crate) fn format_pruned_room_transcript(
     let mut used = 0usize;
     for msg in recent {
         let compact_body = if msg.content.chars().count() > per_msg_cap {
-            format!("{}…", msg.content.chars().take(per_msg_cap).collect::<String>())
+            format!(
+                "{}…",
+                msg.content.chars().take(per_msg_cap).collect::<String>()
+            )
         } else {
             msg.content.clone()
         };
@@ -356,11 +371,10 @@ pub(crate) fn spawn_multi_node_persona_dag(
     use custos_contracts::PersonaTriagePort;
 
     tokio::spawn(async move {
-        if let Err(err) =
-            custos_engine::orchestration::oi::PersonaPlanRunner::execute_plan(
-                wf, cmd, &rev, placements,
-            )
-            .await
+        if let Err(err) = custos_engine::orchestration::oi::PersonaPlanRunner::execute_plan(
+            wf, cmd, &rev, placements,
+        )
+        .await
         {
             tracing::warn!(revision_id = %rev.revision_id, error = %err, "PersonaPlanRunner DAG execution failed");
             let outbox_entries = custos_contracts::OutboxPort::list_by_status(
@@ -405,11 +419,13 @@ pub(crate) fn spawn_multi_node_persona_dag(
                 resolved_at: Some(now),
             };
             let _ = store_c.personas().upsert_item(&item).await;
-            let _ = bus_c.send(crate::api::contexts::DaemonBroadcastEvent::PersonaItemUpdated {
-                persona_id: pid_c,
-                item_id: item.id,
-                bucket: "handled".into(),
-            });
+            let _ = bus_c.send(
+                crate::api::contexts::DaemonBroadcastEvent::PersonaItemUpdated {
+                    persona_id: pid_c,
+                    item_id: item.id,
+                    bucket: "handled".into(),
+                },
+            );
         }
     });
 }

@@ -1,8 +1,6 @@
 use super::{ApiRequest, ApiResponse, LocalApiDispatcher};
 use custos_contracts::ProposalStatus;
-use custos_integrations::mcp::{
-    CustosMcpClient, CustosMcpHostInfo, McpFederationHub,
-};
+use custos_integrations::mcp::{CustosMcpClient, CustosMcpHostInfo, McpFederationHub};
 use custos_storage::repositories::{
     McpServerConfigRecord, McpTransportKind, UpsertMcpServerParams,
 };
@@ -137,10 +135,25 @@ impl LocalApiDispatcher {
                     Err(e) => return ApiResponse::error(req.id, format!("Invalid params: {e}")),
                 };
                 if params.prefix.trim().is_empty()
-                    || (params.transport_kind == McpTransportKind::Http && params.url.as_deref().map(str::trim).unwrap_or("").is_empty())
-                    || (params.transport_kind != McpTransportKind::Http && params.command.as_deref().map(str::trim).unwrap_or("").is_empty())
+                    || (params.transport_kind == McpTransportKind::Http
+                        && params
+                            .url
+                            .as_deref()
+                            .map(str::trim)
+                            .unwrap_or("")
+                            .is_empty())
+                    || (params.transport_kind != McpTransportKind::Http
+                        && params
+                            .command
+                            .as_deref()
+                            .map(str::trim)
+                            .unwrap_or("")
+                            .is_empty())
                 {
-                    return ApiResponse::error(req.id, "MCP server requires a non-empty prefix and transport command/URL");
+                    return ApiResponse::error(
+                        req.id,
+                        "MCP server requires a non-empty prefix and transport command/URL",
+                    );
                 }
                 let prior = store
                     .mcp_servers()
@@ -243,7 +256,10 @@ impl LocalApiDispatcher {
                     Err(e) => ApiResponse::error(req.id, e.to_string()),
                 }
             }
-            _ => ApiResponse::error(req.id.clone(), format!("Unknown MCP method: {}", req.method)),
+            _ => ApiResponse::error(
+                req.id.clone(),
+                format!("Unknown MCP method: {}", req.method),
+            ),
         }
     }
 
@@ -254,20 +270,18 @@ impl LocalApiDispatcher {
 
         match req.method.as_str() {
             "v1.memory.proposals.list" => {
-                let params: ListProposalsParams = serde_json::from_value(req.params).unwrap_or(
-                    ListProposalsParams {
+                let params: ListProposalsParams =
+                    serde_json::from_value(req.params).unwrap_or(ListProposalsParams {
                         status: None,
                         limit: Some(50),
-                    },
-                );
+                    });
                 match store
                     .memory()
                     .list_proposals(params.status, params.limit.unwrap_or(50))
                 {
-                    Ok(proposals) => ApiResponse::success(
-                        req.id,
-                        serde_json::json!({ "proposals": proposals }),
-                    ),
+                    Ok(proposals) => {
+                        ApiResponse::success(req.id, serde_json::json!({ "proposals": proposals }))
+                    }
                     Err(e) => ApiResponse::error(req.id, e.to_string()),
                 }
             }
@@ -282,9 +296,8 @@ impl LocalApiDispatcher {
                 {
                     Ok(receipt) => {
                         let now = chrono::Utc::now().to_rfc3339();
-                        if let Ok(resolved_ids) = store
-                            .personas()
-                            .resolve_linked_items_by_source_sync(
+                        if let Ok(resolved_ids) =
+                            store.personas().resolve_linked_items_by_source_sync(
                                 "memory_proposal",
                                 &params.proposal_id,
                                 &now,
@@ -351,7 +364,10 @@ impl LocalApiDispatcher {
                     _ => return ApiResponse::error(req.id, "Missing id parameter"),
                 };
                 match store.memory().archive_fact(id) {
-                    Ok(deleted) => ApiResponse::success(req.id, serde_json::json!({ "id": id, "deleted": deleted })),
+                    Ok(deleted) => ApiResponse::success(
+                        req.id,
+                        serde_json::json!({ "id": id, "deleted": deleted }),
+                    ),
                     Err(e) => ApiResponse::error(req.id, e.to_string()),
                 }
             }
@@ -361,14 +377,17 @@ impl LocalApiDispatcher {
                     _ => return ApiResponse::error(req.id, "Missing id parameter"),
                 };
                 match store.memory().restore_fact(id) {
-                    Ok(restored) => ApiResponse::success(req.id, serde_json::json!({ "id": id, "restored": restored })),
+                    Ok(restored) => ApiResponse::success(
+                        req.id,
+                        serde_json::json!({ "id": id, "restored": restored }),
+                    ),
                     Err(e) => ApiResponse::error(req.id, e.to_string()),
                 }
             }
-            _ => {
-                ApiResponse::error(req.id.clone(), format!("Unknown memory method: {}", req.method))
-            }
+            _ => ApiResponse::error(
+                req.id.clone(),
+                format!("Unknown memory method: {}", req.method),
+            ),
         }
     }
 }
-

@@ -105,10 +105,11 @@ impl PairingRegistry {
     }
 
     pub fn lan_gateway_port(&self) -> Option<u16> {
-        self.lan_gateway
-            .lock()
-            .ok()
-            .and_then(|g| g.as_ref().filter(|(_, h)| !h.is_finished()).map(|(p, _)| *p))
+        self.lan_gateway.lock().ok().and_then(|g| {
+            g.as_ref()
+                .filter(|(_, h)| !h.is_finished())
+                .map(|(p, _)| *p)
+        })
     }
 
     pub fn set_lan_gateway(&self, port: u16, handle: tokio::task::JoinHandle<()>) {
@@ -135,7 +136,11 @@ impl PairingRegistry {
         self.authority_epoch.load(Ordering::SeqCst)
     }
 
-    pub fn create_offer(&self, lan_endpoint: Option<&str>, relay_url: Option<&str>) -> serde_json::Value {
+    pub fn create_offer(
+        &self,
+        lan_endpoint: Option<&str>,
+        relay_url: Option<&str>,
+    ) -> serde_json::Value {
         let ticket = new_id("tkt").replace('-', "");
         let epoch = self.current_epoch();
         let expires_at = now_secs() + OFFER_TTL_SECS;
@@ -250,8 +255,9 @@ impl PairingRegistry {
         let target_hash = custos_contracts::digest(trimmed.as_bytes());
         let current_epoch = self.current_epoch();
         self.devices.read().ok().is_some_and(|g| {
-            g.values()
-                .any(|d| !d.revoked && d.authority_epoch == current_epoch && d.token_hash == target_hash)
+            g.values().any(|d| {
+                !d.revoked && d.authority_epoch == current_epoch && d.token_hash == target_hash
+            })
         })
     }
 }
@@ -272,7 +278,11 @@ impl LocalApiDispatcher {
             METHOD_PAIRING_LAN_STATUS => self.handle_pairing_lan_status(req),
             METHOD_PAIRING_LAN_TOGGLE => self.handle_pairing_lan_toggle(req).await,
             "v1.pairing.offer.create" => {
-                let raw_lan = req.params.get("lan_endpoint").and_then(|v| v.as_str()).map(str::trim);
+                let raw_lan = req
+                    .params
+                    .get("lan_endpoint")
+                    .and_then(|v| v.as_str())
+                    .map(str::trim);
                 let lan_ip = detect_lan_ip();
                 let active_lan_port = self.kernel.pairing.lan_gateway_port();
                 let gateway_lan = active_lan_port.map(|p| format!("http://{lan_ip}:{p}"));
@@ -281,7 +291,13 @@ impl LocalApiDispatcher {
                     gw.as_str()
                 } else {
                     match raw_lan {
-                        Some(v) if !v.is_empty() && !v.contains("localhost") && !v.contains("127.0.0.1") => v,
+                        Some(v)
+                            if !v.is_empty()
+                                && !v.contains("localhost")
+                                && !v.contains("127.0.0.1") =>
+                        {
+                            v
+                        }
                         _ => auto_lan.as_str(),
                     }
                 };
@@ -299,8 +315,14 @@ impl LocalApiDispatcher {
                         offer["authority_epoch"] = serde_json::json!(state.authority_epoch);
                         if let Some(uri) = offer["uri"].as_str() {
                             let updated = uri
-                                .replace(&format!("host={old_host}"), &format!("host={}", state.host_id))
-                                .replace(&format!("epoch={old_epoch}"), &format!("epoch={}", state.authority_epoch));
+                                .replace(
+                                    &format!("host={old_host}"),
+                                    &format!("host={}", state.host_id),
+                                )
+                                .replace(
+                                    &format!("epoch={old_epoch}"),
+                                    &format!("epoch={}", state.authority_epoch),
+                                );
                             offer["uri"] = serde_json::json!(updated);
                         }
                     }
@@ -326,26 +348,29 @@ impl LocalApiDispatcher {
             "v1.pairing.exchange" => {
                 let p: ExchangeParams = match serde_json::from_value(req.params) {
                     Ok(v) => v,
-                    Err(e) => return ApiResponse::error(req.id, format!("Invalid pairing params: {e}")),
+                    Err(e) => {
+                        return ApiResponse::error(req.id, format!("Invalid pairing params: {e}"))
+                    }
                 };
                 let ticket = p.ticket.unwrap_or_default();
                 let name = p.device_name.unwrap_or_else(|| "Custos Mobile".into());
                 let pk = p.public_key_hex.unwrap_or_default();
                 let push_tok = p.push_token.clone();
-                match self
-                    .kernel
-                    .pairing
-                    .exchange_ticket(&ticket, &name, &pk, p.push_token, p.device_token)
-                {
+                match self.kernel.pairing.exchange_ticket(
+                    &ticket,
+                    &name,
+                    &pk,
+                    p.push_token,
+                    p.device_token,
+                ) {
                     Ok(val) => {
                         if let Some(store) = self.kernel.sqlite_store.as_ref() {
                             let dev_id = val["device_id"].as_str().unwrap_or("");
                             let tok = val["device_token"].as_str().unwrap_or("");
                             let epoch = val["authority_epoch"].as_u64().unwrap_or(1);
-                            let _ = store.mobile_pairing().ensure_host_state(
-                                val["host_id"].as_str().unwrap_or("host"),
-                                "",
-                            );
+                            let _ = store
+                                .mobile_pairing()
+                                .ensure_host_state(val["host_id"].as_str().unwrap_or("host"), "");
                             let _ = store.mobile_pairing().insert_device(
                                 &custos_storage::NewPairedDevice {
                                     device_id: dev_id,

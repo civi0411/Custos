@@ -237,7 +237,9 @@ fn collect_windows_wmi_gpu_telemetry() -> Option<GpuTelemetry> {
     Some(GpuTelemetry {
         status: TelemetryStatus::Available,
         source: Some("Windows Display Adapter".to_string()),
-        message: Some("Detected graphics adapter (install NVIDIA tools for live utilization %)." .to_string()),
+        message: Some(
+            "Detected graphics adapter (install NVIDIA tools for live utilization %).".to_string(),
+        ),
         devices,
     })
 }
@@ -285,14 +287,18 @@ fn collect_apple_gpu_telemetry(system_total_memory_mb: Option<u64>) -> Option<Gp
         GpuTelemetry {
             status: TelemetryStatus::Unavailable,
             source: Some("Apple Metal".to_string()),
-            message: Some("Apple GPU statistics were not reported by this macOS version.".to_string()),
+            message: Some(
+                "Apple GPU statistics were not reported by this macOS version.".to_string(),
+            ),
             devices,
         }
     } else {
         GpuTelemetry {
             status: TelemetryStatus::Available,
             source: Some("Apple Metal (Unified)".to_string()),
-            message: Some("Unified GPU load & shared memory across macOS applications.".to_string()),
+            message: Some(
+                "Unified GPU load & shared memory across macOS applications.".to_string(),
+            ),
             devices,
         }
     })

@@ -70,8 +70,7 @@ impl RouterModelProvider {
                 .get_token(account)
                 .await?
                 .ok_or_else(|| DomainError::Validation("Connect Google OAuth first".into()))?;
-            let base = endpoint_url
-                .unwrap_or_else(|| "https://cloudcode-pa.googleapis.com".into());
+            let base = endpoint_url.unwrap_or_else(|| "https://cloudcode-pa.googleapis.com".into());
             let codeassist_mode = if model.starts_with("gemini-oauth/") || service == "gemini" {
                 "gemini"
             } else {
@@ -126,7 +125,12 @@ impl RouterModelProvider {
                 "stream": true,
                 "options": options
             });
-            if let Some(effort) = req.reasoning_effort.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+            if let Some(effort) = req
+                .reasoning_effort
+                .as_deref()
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+            {
                 payload["think"] = serde_json::json!(effort != "none");
             }
             if let Some(tools) = req.tools.as_ref().filter(|t| !t.is_empty()) {
@@ -352,7 +356,11 @@ impl RouterModelProvider {
             if !matches!(service, "local" | "lmstudio") {
                 payload["stream_options"] = serde_json::json!({"include_usage": true});
             }
-            if let Some(effort) = req.reasoning_effort.as_deref().filter(|s| !s.is_empty() && *s != "none") {
+            if let Some(effort) = req
+                .reasoning_effort
+                .as_deref()
+                .filter(|s| !s.is_empty() && *s != "none")
+            {
                 if supports_chat_reasoning_effort(service, &m) {
                     payload["reasoning_effort"] = serde_json::json!(effort);
                 }

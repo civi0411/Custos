@@ -178,7 +178,8 @@ impl ModelProvider for NativeLocalModelAdapter {
                                 match block {
                                     MessageContentBlock::Text(t) => {
                                         total_output += t.text.len();
-                                        let mut event = ProviderEvent::chunk(req_id.clone(), t.text);
+                                        let mut event =
+                                            ProviderEvent::chunk(req_id.clone(), t.text);
                                         event.model_id = Some(model_id.clone());
                                         if tx.send(event).await.is_err() {
                                             return;

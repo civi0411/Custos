@@ -195,14 +195,16 @@ impl LocalApiDispatcher {
                     .filter(|p| !p.is_empty())
                     .map(str::to_string);
                 let run_id = if let Some(ref workflow) = self.kernel.workflow {
-                    if let (Some(pid), Some(store)) =
-                        (target_persona_id.as_deref(), self.kernel.sqlite_store.as_ref())
-                    {
-                        if let Ok(Some(profile)) = custos_contracts::PersonaRegistryPort::get_persona(
-                            store.personas(),
-                            pid,
-                        )
-                        .await
+                    if let (Some(pid), Some(store)) = (
+                        target_persona_id.as_deref(),
+                        self.kernel.sqlite_store.as_ref(),
+                    ) {
+                        if let Ok(Some(profile)) =
+                            custos_contracts::PersonaRegistryPort::get_persona(
+                                store.personas(),
+                                pid,
+                            )
+                            .await
                         {
                             let recalled = custos_contracts::MemoryPort::recall_context(
                                 store.memory(),

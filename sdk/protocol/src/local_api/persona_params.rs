@@ -124,4 +124,3 @@ pub struct ListPersonaThreadsParams {
     #[serde(default)]
     pub persona_id: Option<String>,
 }
-

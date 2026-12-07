@@ -95,15 +95,13 @@ impl TaskRuntime {
                         .await;
                     match native_res {
                         Err(ref err)
-                            if cmd.preferred_mode.is_none()
-                                && self.model.is_some()
-                                && {
-                                    let msg = err.to_string().to_ascii_lowercase();
-                                    msg.contains("not found")
-                                        || msg.contains("no such file")
-                                        || msg.contains("failed to spawn")
-                                        || msg.contains("not installed")
-                                } =>
+                            if cmd.preferred_mode.is_none() && self.model.is_some() && {
+                                let msg = err.to_string().to_ascii_lowercase();
+                                msg.contains("not found")
+                                    || msg.contains("no such file")
+                                    || msg.contains("failed to spawn")
+                                    || msg.contains("not installed")
+                            } =>
                         {
                             run.metadata["fallback_from_native"] = serde_json::json!(true);
                             run.metadata["fallback_reason"] = serde_json::json!(err.to_string());

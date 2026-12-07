@@ -9,7 +9,9 @@ pub mod push;
 pub mod relay;
 pub mod webhook;
 
-use custos_protocol::relay::{PushDeliveryCounters, SpliceState, ZeroPiiPushAdapter, ZeroPiiPushCommand};
+use custos_protocol::relay::{
+    PushDeliveryCounters, SpliceState, ZeroPiiPushAdapter, ZeroPiiPushCommand,
+};
 use policy::CloudConfig;
 use push::PushService;
 use relay::RelayService;
@@ -54,7 +56,11 @@ impl CloudRuntime {
         self.relay.admit_session(session_id)
     }
 
-    pub fn advance_session(&self, session_id: &str, next: SpliceState) -> Result<SpliceState, String> {
+    pub fn advance_session(
+        &self,
+        session_id: &str,
+        next: SpliceState,
+    ) -> Result<SpliceState, String> {
         if !self.config.role.enables_relay() {
             return Err(format!("Role {:?} does not enable relay", self.config.role));
         }
@@ -74,7 +80,10 @@ impl CloudRuntime {
 
     pub fn enqueue_wake(&self, signal: WebhookWakeSignal) -> Result<bool, String> {
         if !self.config.role.enables_webhook() {
-            return Err(format!("Role {:?} does not enable webhook", self.config.role));
+            return Err(format!(
+                "Role {:?} does not enable webhook",
+                self.config.role
+            ));
         }
         self.webhook.enqueue(signal)
     }
@@ -96,9 +105,13 @@ mod tests {
     #[tokio::test]
     async fn cloud_runtime_dispatches_relay_push_and_webhook_wake() {
         let rt = CloudRuntime::new(CloudConfig::default(), Arc::new(NoopPushAdapter));
-        assert_eq!(rt.admit_session("rel-1").unwrap(), SpliceState::PreAuthAdmitted);
         assert_eq!(
-            rt.advance_session("rel-1", SpliceState::CredentialLeaseReserved).unwrap(),
+            rt.admit_session("rel-1").unwrap(),
+            SpliceState::PreAuthAdmitted
+        );
+        assert_eq!(
+            rt.advance_session("rel-1", SpliceState::CredentialLeaseReserved)
+                .unwrap(),
             SpliceState::CredentialLeaseReserved
         );
         rt.notify_zero_pii(ZeroPiiPushCommand {
@@ -128,4 +141,3 @@ mod tests {
         assert!(CloudRole::parse("webhook").unwrap().enables_webhook());
     }
 }
-

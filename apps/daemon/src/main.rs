@@ -109,7 +109,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let http_bind =
         std::env::var("CUSTOS_HTTP_BIND").unwrap_or_else(|_| "127.0.0.1:3000".to_string());
     let http_api = local_api.clone();
-    let (http_port, mut http_task) = match custos_daemon::start_http_server(&http_bind, http_api).await
+    let (http_port, mut http_task) = match custos_daemon::start_http_server(&http_bind, http_api)
+        .await
     {
         Ok(res) => res,
         Err(err) => {

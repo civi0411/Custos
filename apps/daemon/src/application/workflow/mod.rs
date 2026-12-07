@@ -57,8 +57,7 @@ impl LocalApiDispatcher {
                 let mut runs = Vec::new();
                 for run in all_runs {
                     if run.metadata.get("session_id").and_then(|v| v.as_str()) == Some(session)
-                        && (run.metadata.get("background").and_then(|v| v.as_bool())
-                            == Some(true)
+                        && (run.metadata.get("background").and_then(|v| v.as_bool()) == Some(true)
                             || run.metadata.get("journal_occurred_at").is_some()
                             || !run.status.is_terminal())
                     {
@@ -275,8 +274,8 @@ impl LocalApiDispatcher {
                 cmd.external_session_id = explicit_external_session_id;
 
                 if cmd.external_session_id.is_none() {
-                    let is_native = cmd.preferred_mode.as_deref() == Some("native")
-                        || cmd.harness_id.is_some();
+                    let is_native =
+                        cmd.preferred_mode.as_deref() == Some("native") || cmd.harness_id.is_some();
                     let target_harness = cmd
                         .harness_id
                         .clone()
@@ -458,17 +457,12 @@ impl LocalApiDispatcher {
                     .get("reason")
                     .and_then(|v| v.as_str())
                     .map(ToString::to_string);
-                match self
-                    .kernel
-                    .hook_channel
-                    .resolve(&request_id, allow, reason)
-                {
+                match self.kernel.hook_channel.resolve(&request_id, allow, reason) {
                     Ok(()) => {
                         if let Some(ref store) = self.kernel.sqlite_store {
                             let now = chrono::Utc::now().to_rfc3339();
-                            if let Ok(resolved_ids) = store
-                                .personas()
-                                .resolve_linked_items_by_source_sync(
+                            if let Ok(resolved_ids) =
+                                store.personas().resolve_linked_items_by_source_sync(
                                     "hook_permission",
                                     &request_id,
                                     &now,

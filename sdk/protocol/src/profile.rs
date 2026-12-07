@@ -190,7 +190,9 @@ mod tests {
 
     #[test]
     fn test_profile_id_traversal_sanitized() {
-        for bad in ["", ".", "..", "../etc", "a/b", "a\\b", "bad\0id", "..hidden"] {
+        for bad in [
+            "", ".", "..", "../etc", "a/b", "a\\b", "bad\0id", "..hidden",
+        ] {
             let r = ProfileResolver::for_profile(bad);
             assert_eq!(r.profile_id(), "default", "failed to sanitize {bad:?}");
         }

@@ -105,7 +105,11 @@ impl Decoder {
                             .openai_tool_meta
                             .entry(idx)
                             .or_insert_with(|| (format!("call-{idx}"), "tool".into()));
-                        if let Some(cid) = call.get("id").and_then(Value::as_str).filter(|s| !s.is_empty()) {
+                        if let Some(cid) = call
+                            .get("id")
+                            .and_then(Value::as_str)
+                            .filter(|s| !s.is_empty())
+                        {
                             entry.0 = cid.to_string();
                         }
                         if let Some(fname) = call
@@ -258,7 +262,10 @@ impl Decoder {
                     self.cached_read =
                         count(&value, "/response/usage/input_tokens_details/cached_tokens")
                             .or_else(|| {
-                                count(&value, "/response/usage/prompt_tokens_details/cached_tokens")
+                                count(
+                                    &value,
+                                    "/response/usage/prompt_tokens_details/cached_tokens",
+                                )
                             })
                             .or(self.cached_read);
                     let canonical = value
@@ -344,7 +351,10 @@ impl Decoder {
                         } else if let Some(fc) = part.get("functionCall") {
                             let name = fc["name"].as_str().unwrap_or_default().to_string();
                             if !name.is_empty() {
-                                let args = fc.get("args").cloned().unwrap_or_else(|| serde_json::json!({}));
+                                let args = fc
+                                    .get("args")
+                                    .cloned()
+                                    .unwrap_or_else(|| serde_json::json!({}));
                                 let call_id = fc
                                     .get("id")
                                     .and_then(Value::as_str)

@@ -95,7 +95,11 @@ impl LocalApiDispatcher {
             | METHOD_GITHUB_ISSUES_LIST
             | METHOD_GITHUB_RUNS_LIST => self.handle_workspace_github_items(req).await,
             METHOD_GITHUB_GIT_IDENTITY_SET => {
-                let name = req.params.get("name").and_then(|v| v.as_str()).unwrap_or("");
+                let name = req
+                    .params
+                    .get("name")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("");
                 let email = req
                     .params
                     .get("email")
@@ -120,9 +124,10 @@ impl LocalApiDispatcher {
             );
         };
         if let Ok(sessions) = self.env.terminal.list_sessions(Some("github-auth")).await {
-            if let Some(session) = sessions.into_iter().find(|s| {
-                matches!(s.status, custos_contracts::TerminalSessionStatus::Active)
-            }) {
+            if let Some(session) = sessions
+                .into_iter()
+                .find(|s| matches!(s.status, custos_contracts::TerminalSessionStatus::Active))
+            {
                 return match serde_json::to_value(session) {
                     Ok(value) => ApiResponse::success(req.id, value),
                     Err(error) => ApiResponse::error(req.id, error.to_string()),
@@ -134,7 +139,13 @@ impl LocalApiDispatcher {
         match self
             .env
             .terminal
-            .spawn("github-auth", &std::env::temp_dir(), Some(&command), 100, 28)
+            .spawn(
+                "github-auth",
+                &std::env::temp_dir(),
+                Some(&command),
+                100,
+                28,
+            )
             .await
         {
             Ok(session) => match serde_json::to_value(session) {
@@ -190,11 +201,10 @@ impl LocalApiDispatcher {
                     .unwrap_or(repo_slug)
                     .to_string();
                 let path_str = cloned_path.to_string_lossy().to_string();
-                let branch = custos_integrations::host::workspace::git_ops::current_branch(
-                    &cloned_path,
-                )
-                .await
-                .unwrap_or_else(|_| "main".to_string());
+                let branch =
+                    custos_integrations::host::workspace::git_ops::current_branch(&cloned_path)
+                        .await
+                        .unwrap_or_else(|_| "main".to_string());
                 let create_req = CreateWorkspaceRequest {
                     name: repo_name,
                     kind: custos_contracts::WorkspaceKind::Git {
@@ -247,24 +257,56 @@ impl LocalApiDispatcher {
         let path = Path::new(&ws.path);
         let result = match req.method.as_str() {
             METHOD_GITHUB_PRS_LIST => {
-                let state = req.params.get("state").and_then(|v| v.as_str()).unwrap_or("open");
-                let limit = req.params.get("limit").and_then(|v| v.as_u64()).unwrap_or(20) as u32;
+                let state = req
+                    .params
+                    .get("state")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("open");
+                let limit = req
+                    .params
+                    .get("limit")
+                    .and_then(|v| v.as_u64())
+                    .unwrap_or(20) as u32;
                 github_hub::list_repo_prs(&gh, path, state, limit).await
             }
             METHOD_GITHUB_PRS_CREATE => {
-                let title = req.params.get("title").and_then(|v| v.as_str()).unwrap_or("");
-                let body = req.params.get("body").and_then(|v| v.as_str()).unwrap_or("");
+                let title = req
+                    .params
+                    .get("title")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("");
+                let body = req
+                    .params
+                    .get("body")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("");
                 let base = req.params.get("base").and_then(|v| v.as_str());
-                let draft = req.params.get("draft").and_then(|v| v.as_bool()).unwrap_or(false);
+                let draft = req
+                    .params
+                    .get("draft")
+                    .and_then(|v| v.as_bool())
+                    .unwrap_or(false);
                 github_hub::create_repo_pr(&gh, path, title, body, base, draft).await
             }
             METHOD_GITHUB_ISSUES_LIST => {
-                let state = req.params.get("state").and_then(|v| v.as_str()).unwrap_or("open");
-                let limit = req.params.get("limit").and_then(|v| v.as_u64()).unwrap_or(20) as u32;
+                let state = req
+                    .params
+                    .get("state")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("open");
+                let limit = req
+                    .params
+                    .get("limit")
+                    .and_then(|v| v.as_u64())
+                    .unwrap_or(20) as u32;
                 github_hub::list_repo_issues(&gh, path, state, limit).await
             }
             METHOD_GITHUB_RUNS_LIST => {
-                let limit = req.params.get("limit").and_then(|v| v.as_u64()).unwrap_or(10) as u32;
+                let limit = req
+                    .params
+                    .get("limit")
+                    .and_then(|v| v.as_u64())
+                    .unwrap_or(10) as u32;
                 github_hub::list_repo_runs(&gh, path, limit).await
             }
             _ => unreachable!(),

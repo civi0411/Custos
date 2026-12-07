@@ -430,10 +430,11 @@ async fn outbox_dispatch_auto_resumes_suspended_studio_session_run() {
                 ),
             )),
     );
-    let dispatcher = LocalApiDispatcher::for_test(task_service.clone(), session_manager.clone(), bridge)
-        .with_sqlite_store(store.clone())
-        .with_outbox(Arc::new(store.outbox().clone()))
-        .with_workflow(runtime);
+    let dispatcher =
+        LocalApiDispatcher::for_test(task_service.clone(), session_manager.clone(), bridge)
+            .with_sqlite_store(store.clone())
+            .with_outbox(Arc::new(store.outbox().clone()))
+            .with_workflow(runtime);
 
     let session = session_manager
         .create_session(custos_contracts::SessionMode::Assisted)
@@ -484,7 +485,9 @@ async fn outbox_dispatch_auto_resumes_suspended_studio_session_run() {
     let res = dispatched.result.unwrap();
     assert_eq!(res["status"], "receipted");
     assert_eq!(res["resumed_session_id"], session.id.to_string());
-    let resumed_run_id = res["resumed_run_id"].as_str().expect("resumed_run_id present");
+    let resumed_run_id = res["resumed_run_id"]
+        .as_str()
+        .expect("resumed_run_id present");
     assert!(!resumed_run_id.is_empty());
 
     let updated_prev = store.runs().get_run(&suspended_run.id).unwrap().unwrap();

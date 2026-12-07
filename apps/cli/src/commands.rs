@@ -276,4 +276,3 @@ pub async fn execute_automation_command(
     };
     send_rpc(client, "cli-automation", method, params).await
 }
-

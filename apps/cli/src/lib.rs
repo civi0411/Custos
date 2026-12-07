@@ -474,9 +474,13 @@ mod tests {
             }
         ));
 
-        let client = LocalApiClient::new(Box::new(FnTransport::new(|req: ApiRequest| async move {
-            ApiResponse::success(req.id, json!({ "method": req.method, "params": req.params }))
-        })));
+        let client =
+            LocalApiClient::new(Box::new(FnTransport::new(|req: ApiRequest| async move {
+                ApiResponse::success(
+                    req.id,
+                    json!({ "method": req.method, "params": req.params }),
+                )
+            })));
 
         let res = execute_with_client(&client, br.command).await.unwrap();
         assert_eq!(res["method"], "v1.browser.tabs.snapshot");

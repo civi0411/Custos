@@ -24,12 +24,11 @@ impl CredentialInjectingToolProxy {
         host_header: Option<&str>,
     ) -> Result<(), String> {
         if origin_header.is_some() {
-            return Err("Rejected: Origin header is forbidden on CredentialInjectingToolProxy".into());
+            return Err(
+                "Rejected: Origin header is forbidden on CredentialInjectingToolProxy".into(),
+            );
         }
-        let host = host_header
-            .unwrap_or("")
-            .trim()
-            .to_ascii_lowercase();
+        let host = host_header.unwrap_or("").trim().to_ascii_lowercase();
         let is_loopback = host == "127.0.0.1"
             || host.starts_with("127.0.0.1:")
             || host == "localhost"
@@ -59,19 +58,16 @@ mod tests {
         )
         .is_err());
 
-        assert!(CredentialInjectingToolProxy::validate_local_request(
-            None,
-            Some("evil.test:8080")
-        )
-        .is_err());
+        assert!(
+            CredentialInjectingToolProxy::validate_local_request(None, Some("evil.test:8080"))
+                .is_err()
+        );
 
-        assert!(CredentialInjectingToolProxy::validate_local_request(
-            None,
-            Some("127.0.0.1:9000")
-        )
-        .is_ok());
+        assert!(
+            CredentialInjectingToolProxy::validate_local_request(None, Some("127.0.0.1:9000"))
+                .is_ok()
+        );
 
         assert!(CredentialInjectingToolProxy::new().is_ok());
     }
 }
-

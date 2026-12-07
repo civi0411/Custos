@@ -266,7 +266,9 @@ impl AgentRuntimePort for SupervisedAgentRunner {
         run_id: &str,
         json_rpc_line: &str,
     ) -> Result<bool, DomainError> {
-        self.inner.send_protocol_response(run_id, json_rpc_line).await
+        self.inner
+            .send_protocol_response(run_id, json_rpc_line)
+            .await
     }
 
     async fn run_native(
@@ -327,7 +329,10 @@ mod tests {
         });
         let runner = SupervisedAgentRunner::new(inner.clone(), Arc::new(NoopSupervisionSink));
         let delivered = runner
-            .send_protocol_response("run_42", "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"ok\":true}}")
+            .send_protocol_response(
+                "run_42",
+                "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"ok\":true}}",
+            )
             .await
             .unwrap();
         assert!(delivered);

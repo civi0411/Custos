@@ -21,12 +21,15 @@ async fn test_resolve_safe_path_rejects_traversal() {
 
 #[tokio::test]
 async fn file_tree_reports_a_missing_directory() {
-    let test_dir = std::env::temp_dir().join(format!("custos_ws_tree_error_{}", std::process::id()));
+    let test_dir =
+        std::env::temp_dir().join(format!("custos_ws_tree_error_{}", std::process::id()));
     let _ = fs::create_dir_all(&test_dir).await;
     let ws = ExecutionWorkspace::new(
         WorkspaceId::generate(),
         "tree_error_ws".to_string(),
-        WorkspaceKind::Folder { path: test_dir.to_string_lossy().to_string() },
+        WorkspaceKind::Folder {
+            path: test_dir.to_string_lossy().to_string(),
+        },
         test_dir.to_string_lossy().to_string(),
     );
 
@@ -165,7 +168,10 @@ async fn test_file_read_write_lifecycle() {
     assert_eq!(from_p, "src/ops/needle.rs");
     assert_eq!(to_p, "src/ops/renamed.rs");
 
-    let search_res = coord.search_files(&ws, "needle_val", false, 50).await.unwrap();
+    let search_res = coord
+        .search_files(&ws, "needle_val", false, 50)
+        .await
+        .unwrap();
     assert!(!search_res.truncated);
     assert_eq!(search_res.matches.len(), 1);
     assert_eq!(search_res.matches[0].path, "src/ops/renamed.rs");
@@ -293,7 +299,11 @@ async fn test_read_contained_file_bytes_boundaries_and_limits() {
     assert_eq!(probe_ws2.unwrap().1, b"workspace two");
 
     // 6. Unresolvable workspace root returns Ok(None)
-    let missing_ws_path = ws1_dir.0.join("does_not_exist_root").to_string_lossy().to_string();
+    let missing_ws_path = ws1_dir
+        .0
+        .join("does_not_exist_root")
+        .to_string_lossy()
+        .to_string();
     let missing_ws = ExecutionWorkspace::new(
         WorkspaceId::generate(),
         "missing".to_string(),

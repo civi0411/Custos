@@ -18,9 +18,11 @@ impl HostProofTranscript {
 
     pub fn append_field(&mut self, label: &str, value: &[u8]) {
         let label_bytes = label.as_bytes();
-        self.buf.extend_from_slice(&(label_bytes.len() as u32).to_be_bytes());
+        self.buf
+            .extend_from_slice(&(label_bytes.len() as u32).to_be_bytes());
         self.buf.extend_from_slice(label_bytes);
-        self.buf.extend_from_slice(&(value.len() as u32).to_be_bytes());
+        self.buf
+            .extend_from_slice(&(value.len() as u32).to_be_bytes());
         self.buf.extend_from_slice(value);
     }
 
@@ -58,4 +60,3 @@ mod tests {
         assert!(!t2.verify_digest(&d1));
     }
 }
-

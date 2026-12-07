@@ -42,8 +42,7 @@ fn generate_combinations_bounded(n: usize, k: usize, limit: usize) -> Vec<Vec<us
         if current.len() == k {
             result.push(current.clone());
             if result.len() < limit {
-                let complement: Vec<usize> =
-                    (0..n).filter(|idx| !current.contains(idx)).collect();
+                let complement: Vec<usize> = (0..n).filter(|idx| !current.contains(idx)).collect();
                 result.push(complement);
             }
             return;
@@ -232,7 +231,10 @@ mod tests {
         let combos = generate_combinations_bounded(8, 4, 10);
         assert_eq!(combos.len(), 10);
         let zero_in_train = combos.iter().filter(|c| c.contains(&0)).count();
-        assert_eq!(zero_in_train, 5, "sub-period 0 must appear in train and test equally");
+        assert_eq!(
+            zero_in_train, 5,
+            "sub-period 0 must appear in train and test equally"
+        );
 
         let nan_matrix = vec![
             vec![f64::NAN, f64::NAN, f64::NAN, f64::NAN],
@@ -241,6 +243,9 @@ mod tests {
         ];
         let res = calculate_pbo_cscv(&nan_matrix, 100).unwrap();
         assert!(res.available);
-        assert!(!res.is_overfitted, "NaN candidate must not beat valid winner");
+        assert!(
+            !res.is_overfitted,
+            "NaN candidate must not beat valid winner"
+        );
     }
 }

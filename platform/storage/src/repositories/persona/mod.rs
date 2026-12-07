@@ -25,7 +25,10 @@ impl PersonaRepository {
 
 #[async_trait]
 impl PersonaRegistryPort for PersonaRepository {
-    async fn get_persona(&self, persona_id: &str) -> Result<Option<AgentPersonaProfile>, DomainError> {
+    async fn get_persona(
+        &self,
+        persona_id: &str,
+    ) -> Result<Option<AgentPersonaProfile>, DomainError> {
         self.get_persona_sync(persona_id)
     }
 
@@ -37,7 +40,11 @@ impl PersonaRegistryPort for PersonaRepository {
         self.upsert_persona_sync(profile)
     }
 
-    async fn set_persona_enabled(&self, persona_id: &str, enabled: bool) -> Result<(), DomainError> {
+    async fn set_persona_enabled(
+        &self,
+        persona_id: &str,
+        enabled: bool,
+    ) -> Result<(), DomainError> {
         self.set_persona_enabled_sync(persona_id, enabled)
     }
 }

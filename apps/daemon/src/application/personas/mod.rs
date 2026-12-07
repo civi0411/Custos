@@ -4,6 +4,7 @@ pub(crate) mod blackboard;
 mod look_around;
 pub(crate) mod model_routing;
 mod observer;
+mod observer_outcome;
 mod room_isolation;
 mod rooms;
 mod threads;
@@ -83,7 +84,9 @@ impl LocalApiDispatcher {
                     return ApiResponse::error(req.id, "Missing 'persona_id'");
                 };
                 match personas.get_persona(id).await {
-                    Ok(Some(p)) => ApiResponse::success(req.id, serde_json::json!({ "persona": p })),
+                    Ok(Some(p)) => {
+                        ApiResponse::success(req.id, serde_json::json!({ "persona": p }))
+                    }
                     Ok(None) => ApiResponse::error(req.id, format!("Persona '{id}' not found")),
                     Err(e) => ApiResponse::error(req.id, e.to_string()),
                 }
@@ -91,10 +94,14 @@ impl LocalApiDispatcher {
             METHOD_PERSONAS_UPSERT => {
                 let profile: AgentPersonaProfile = match serde_json::from_value(req.params) {
                     Ok(p) => p,
-                    Err(e) => return ApiResponse::error(req.id, format!("Invalid persona profile: {e}")),
+                    Err(e) => {
+                        return ApiResponse::error(req.id, format!("Invalid persona profile: {e}"))
+                    }
                 };
                 match personas.upsert_persona(&profile).await {
-                    Ok(()) => ApiResponse::success(req.id, serde_json::json!({ "persona": profile })),
+                    Ok(()) => {
+                        ApiResponse::success(req.id, serde_json::json!({ "persona": profile }))
+                    }
                     Err(e) => ApiResponse::error(req.id, e.to_string()),
                 }
             }
@@ -155,7 +162,10 @@ impl LocalApiDispatcher {
                     return ApiResponse::error(req.id, "Missing 'enabled' boolean");
                 };
                 match personas.set_persona_enabled(id, enabled).await {
-                    Ok(()) => ApiResponse::success(req.id, serde_json::json!({ "persona_id": id, "enabled": enabled })),
+                    Ok(()) => ApiResponse::success(
+                        req.id,
+                        serde_json::json!({ "persona_id": id, "enabled": enabled }),
+                    ),
                     Err(e) => ApiResponse::error(req.id, e.to_string()),
                 }
             }
@@ -167,7 +177,10 @@ impl LocalApiDispatcher {
                 let Some(id) = req.params.get("template_id").and_then(|v| v.as_str()) else {
                     return ApiResponse::error(req.id, "Missing 'template_id'");
                 };
-                match custos_contracts::oi::builtin_superbot_templates().into_iter().find(|t| t.id == id) {
+                match custos_contracts::oi::builtin_superbot_templates()
+                    .into_iter()
+                    .find(|t| t.id == id)
+                {
                     Some(t) => ApiResponse::success(req.id, serde_json::json!({ "template": t })),
                     None => ApiResponse::error(req.id, format!("Template '{id}' not found")),
                 }
@@ -175,9 +188,7 @@ impl LocalApiDispatcher {
             METHOD_PERSONAS_ITEMS_LIST
             | METHOD_PERSONAS_ITEMS_RESOLVE
             | METHOD_PERSONAS_ITEMS_BATCH_RESOLVE
-            | METHOD_PERSONAS_ITEMS_PENDING_PAYLOAD => {
-                self.handle_persona_triage(req, store).await
-            }
+            | METHOD_PERSONAS_ITEMS_PENDING_PAYLOAD => self.handle_persona_triage(req, store).await,
             METHOD_PERSONAS_THREADS_LIST => self.handle_persona_threads_list(req, store).await,
             METHOD_PERSONAS_ROOMS_CREATE
             | METHOD_PERSONAS_ROOMS_LIST
@@ -204,34 +215,37 @@ impl LocalApiDispatcher {
         let profile = match store.personas().get_persona(clean_persona_id).await {
             Ok(Some(p)) => p,
             Ok(None) => {
-                return ApiResponse::error(req.id, format!("Persona '{clean_persona_id}' not found"))
+                return ApiResponse::error(
+                    req.id,
+                    format!("Persona '{clean_persona_id}' not found"),
+                )
             }
             Err(e) => return ApiResponse::error(req.id, e.to_string()),
         };
 
         let caller = CallerIdentity {
             sender_id: params.sender_id.unwrap_or_else(|| "owner".into()),
-            scope: params.caller_scope.unwrap_or_else(|| "owner_desktop".into()),
+            scope: params
+                .caller_scope
+                .unwrap_or_else(|| "owner_desktop".into()),
             is_paired_owner: params.is_paired_owner.unwrap_or(true),
         };
         let workbench = params
             .workbench
             .unwrap_or_else(|| profile.default_workbench.clone());
         let requested_risk = params.requested_risk.unwrap_or(RiskLevel::Low);
-
+        let query = RecallQuery {
+            text: params.prompt.clone(),
+            limit: 5,
+            token_budget: Some(1024),
+        };
+        let scope = MemoryScope {
+            persona_scope: Some(profile.memory_scope.0.clone()),
+            ..Default::default()
+        };
         let recalled = store
             .memory()
-            .recall_context(
-                &RecallQuery {
-                    text: params.prompt.clone(),
-                    limit: 5,
-                    token_budget: Some(1024),
-                },
-                &MemoryScope {
-                    persona_scope: Some(profile.memory_scope.0.clone()),
-                    ..Default::default()
-                },
-            )
+            .recall_context(&query, &scope)
             .await
             .unwrap_or_default();
 
@@ -265,12 +279,14 @@ impl LocalApiDispatcher {
                     created_at: now_str.clone(),
                     updated_at: now_str,
                 };
-                store.personas().ensure_room_sync(&new_dm).ok().or(Some(new_dm))
+                store
+                    .personas()
+                    .ensure_room_sync(&new_dm)
+                    .ok()
+                    .or(Some(new_dm))
             }
         };
-        let home_session_id = dm_room
-            .as_ref()
-            .and_then(|r| r.active_session_id.clone());
+        let home_session_id = dm_room.as_ref().and_then(|r| r.active_session_id.clone());
 
         let recent_dm: Vec<_> = store
             .personas()
@@ -283,13 +299,9 @@ impl LocalApiDispatcher {
         let prompt_with_history = if recent_dm.is_empty() {
             params.prompt.clone()
         } else {
-            let hist_lines: Vec<String> = recent_dm
+            let start = recent_dm.len().saturating_sub(8);
+            let hist_lines: Vec<String> = recent_dm[start..]
                 .iter()
-                .rev()
-                .take(8)
-                .collect::<Vec<_>>()
-                .into_iter()
-                .rev()
                 .map(|m| format!("{}: {}", m.sender, m.content))
                 .collect();
             format!(
@@ -300,8 +312,7 @@ impl LocalApiDispatcher {
         };
 
         let memory_lines: Vec<String> = recalled.iter().map(|m| m.content.clone()).collect();
-        let spill_refs =
-            blackboard::load_blackboard_spill_refs(store, None, Some(&dm_room_id), 10);
+        let spill_refs = blackboard::load_blackboard_spill_refs(store, None, Some(&dm_room_id), 10);
         let (static_sys, dynamic_prompt, _) = model_routing::assemble_split_persona_prompt(
             &profile,
             &memory_lines,
@@ -406,11 +417,14 @@ impl LocalApiDispatcher {
                     created_at: item.created_at.clone(),
                 },
             );
-            let _ = self.kernel.event_bus.send(DaemonBroadcastEvent::PersonaItemUpdated {
-                persona_id: profile.id.clone(),
-                item_id: item.id.clone(),
-                bucket: "needs_you".into(),
-            });
+            let _ = self
+                .kernel
+                .event_bus
+                .send(DaemonBroadcastEvent::PersonaItemUpdated {
+                    persona_id: profile.id.clone(),
+                    item_id: item.id.clone(),
+                    bucket: "needs_you".into(),
+                });
             if let Some(ref dev_id) = params.device_id {
                 notify_persona_needs_you(
                     self.kernel.push_gateway.as_ref(),
@@ -457,21 +471,16 @@ impl LocalApiDispatcher {
             .iter()
             .map(|n| {
                 serde_json::json!({
-                    "node_id": n.node_id,
-                    "step_name": n.step_name,
-                    "role": n.role,
-                    "allocated_budget_tokens": n.allocated_budget_tokens,
-                    "status": "active",
+                    "node_id": n.node_id, "step_name": n.step_name, "role": n.role,
+                    "allocated_budget_tokens": n.allocated_budget_tokens, "status": "active",
                 })
             })
             .collect();
         let mut verified_facts = memory_lines;
         verified_facts.extend(spill_refs);
         let dual_ledger = serde_json::json!({
-            "objective": params.prompt,
-            "topology": proposal.chosen_topology,
-            "allocated_budget_tokens": allocated_budget,
-            "nodes": nodes_json,
+            "objective": params.prompt, "topology": proposal.chosen_topology,
+            "allocated_budget_tokens": allocated_budget, "nodes": nodes_json,
             "verified_facts": verified_facts,
         });
         if let Some(ref ex) = oi_explain {
@@ -480,10 +489,7 @@ impl LocalApiDispatcher {
         task.metadata["dual_ledger"] = dual_ledger.clone();
         let _ = store.tasks().save_task(&task);
 
-        let dm_seq = store
-            .personas()
-            .next_room_sequence_sync(&dm_room_id)
-            .ok();
+        let dm_seq = store.personas().next_room_sequence_sync(&dm_room_id).ok();
         let mut run_id: Option<String> = None;
         let mut execution_mode = "single_run";
         if let Some(ref workflow) = self.kernel.workflow {
@@ -496,18 +502,12 @@ impl LocalApiDispatcher {
             cmd.allocated_budget_tokens = Some(allocated_budget);
             cmd.persona_id = Some(profile.id.clone());
             cmd.room_seq = dm_seq;
-            if let Some(ref sid) = home_session_id {
-                cmd = cmd.with_session_id(sid.clone());
-            }
+            cmd.session_id = home_session_id.clone();
             cmd.model = resolved_model;
             cmd.provider_account_id = resolved_account;
             cmd.reasoning_effort = resolved_effort;
-            if let Some(ws_id) = resolved_ws_id {
-                cmd = cmd.with_workspace_id(ws_id);
-            }
-            if let Some(ws_root) = resolved_ws_root {
-                cmd = cmd.with_workspace_root(ws_root);
-            }
+            cmd.workspace_id = resolved_ws_id;
+            cmd.workspace_root = resolved_ws_root;
             if revision.nodes.len() > 1 {
                 if let Err(conflict) =
                     custos_engine::orchestration::oi::WriteSetConflictChecker::check_conflicts(
@@ -596,5 +596,3 @@ impl LocalApiDispatcher {
         )
     }
 }
-
-

@@ -109,9 +109,9 @@ async fn look_around_and_boss_delegation_enforce_mechanical_security_boundaries(
 
     let store = Arc::new(custos_storage::SqliteTaskStore::new_in_memory().unwrap());
     let kernel = Arc::new(custos_engine::task::TrustedKernel::new(store.clone()));
-    let sandbox = Arc::new(custos_integrations::sandbox::SovereignDeveloperAdapter::new(
-        std::env::temp_dir(),
-    ));
+    let sandbox = Arc::new(
+        custos_integrations::sandbox::SovereignDeveloperAdapter::new(std::env::temp_dir()),
+    );
     let exec = DaemonGovernedToolExecutor::new(sandbox, kernel, store.outbox().clone())
         .with_sqlite_store(store.clone());
 
@@ -132,7 +132,11 @@ async fn look_around_and_boss_delegation_enforce_mechanical_security_boundaries(
         scope: Some("s-1".into()),
     };
     assert!(exec
-        .authorize(&look_ctx, "read_file", &serde_json::json!({ "path": "Cargo.toml" }))
+        .authorize(
+            &look_ctx,
+            "read_file",
+            &serde_json::json!({ "path": "Cargo.toml" })
+        )
         .await
         .is_ok());
     assert!(exec
@@ -144,7 +148,11 @@ async fn look_around_and_boss_delegation_enforce_mechanical_security_boundaries(
         .await
         .is_err());
     assert!(exec
-        .authorize(&look_ctx, "bash", &serde_json::json!({ "command": "echo hi" }))
+        .authorize(
+            &look_ctx,
+            "bash",
+            &serde_json::json!({ "command": "echo hi" })
+        )
         .await
         .is_err());
 
@@ -286,9 +294,9 @@ async fn progressive_mcp_tool_disclosure_and_look_around_stripping() {
 
     let store = Arc::new(custos_storage::SqliteTaskStore::new_in_memory().unwrap());
     let kernel = Arc::new(custos_engine::task::TrustedKernel::new(store.clone()));
-    let sandbox = Arc::new(custos_integrations::sandbox::SovereignDeveloperAdapter::new(
-        std::env::temp_dir(),
-    ));
+    let sandbox = Arc::new(
+        custos_integrations::sandbox::SovereignDeveloperAdapter::new(std::env::temp_dir()),
+    );
     let exec = DaemonGovernedToolExecutor::new(sandbox, kernel, store.outbox().clone())
         .with_sqlite_store(store);
 
@@ -340,9 +348,9 @@ async fn spawn_candidate_race_declaration_and_boss_only_authorization() {
 
     let store = Arc::new(custos_storage::SqliteTaskStore::new_in_memory().unwrap());
     let kernel = Arc::new(custos_engine::task::TrustedKernel::new(store.clone()));
-    let sandbox = Arc::new(custos_integrations::sandbox::SovereignDeveloperAdapter::new(
-        std::env::temp_dir(),
-    ));
+    let sandbox = Arc::new(
+        custos_integrations::sandbox::SovereignDeveloperAdapter::new(std::env::temp_dir()),
+    );
     let exec = DaemonGovernedToolExecutor::new(sandbox, kernel, store.outbox().clone())
         .with_sqlite_store(store.clone());
 
@@ -357,7 +365,9 @@ async fn spawn_candidate_race_declaration_and_boss_only_authorization() {
             .iter()
             .any(|t| t["function"]["name"] == "spawn_candidate_race")
     };
-    assert!(has_race(&exec.dynamic_tools_for_actor("persona:boss").await));
+    assert!(has_race(
+        &exec.dynamic_tools_for_actor("persona:boss").await
+    ));
     assert!(!has_race(
         &exec.dynamic_tools_for_actor("persona:pr-guardian").await
     ));
@@ -387,13 +397,18 @@ async fn spawn_candidate_race_declaration_and_boss_only_authorization() {
         .await
         .is_ok());
 
-    for denied_actor in ["persona:pr-guardian", "persona_sub:boss", "look_around:job-1"] {
+    for denied_actor in [
+        "persona:pr-guardian",
+        "persona_sub:boss",
+        "look_around:job-1",
+    ] {
         let ctx = InvocationContext {
             actor: denied_actor.into(),
             ..boss_ctx.clone()
         };
         assert!(matches!(
-            exec.authorize(&ctx, "spawn_candidate_race", &valid_params).await,
+            exec.authorize(&ctx, "spawn_candidate_race", &valid_params)
+                .await,
             Err(DomainError::Unauthorized(_))
         ));
         assert!(matches!(
@@ -417,9 +432,7 @@ async fn spawn_candidate_race_declaration_and_boss_only_authorization() {
 #[tokio::test]
 async fn spawn_candidate_race_provisions_isolated_worktrees_and_blackboard_plan_spec() {
     use custos_contracts::oi::{builtin_superbot_templates, PersonaItemBucket};
-    use custos_contracts::{
-        PersonaRegistryPort, PersonaTriagePort, WorkflowPort, WorkspaceKind,
-    };
+    use custos_contracts::{PersonaRegistryPort, PersonaTriagePort, WorkflowPort, WorkspaceKind};
     use custos_engine::agent::runtime_port::InvocationContext;
     use custos_engine::workspace::{CreateWorkspaceRequest, WorkspaceCoordinator};
     use custos_integrations::workspace::LocalWorkspaceProvider;
@@ -433,7 +446,14 @@ async fn spawn_candidate_race_provisions_isolated_worktrees_and_blackboard_plan_
             .current_dir(&repo)
             .env("GIT_CONFIG_GLOBAL", "/dev/null")
             .env("GIT_CONFIG_NOSYSTEM", "1")
-            .args(["-c", "user.name=Test", "-c", "user.email=t@e.invalid", "-c", "commit.gpgsign=false"])
+            .args([
+                "-c",
+                "user.name=Test",
+                "-c",
+                "user.email=t@e.invalid",
+                "-c",
+                "commit.gpgsign=false",
+            ])
             .args(args)
             .output()
             .unwrap();
@@ -467,14 +487,18 @@ async fn spawn_candidate_race_provisions_isolated_worktrees_and_blackboard_plan_
         .unwrap();
 
     for tpl in builtin_superbot_templates().into_iter().take(2) {
-        store.personas().upsert_persona(&tpl.into_profile(None, None)).await.unwrap();
+        store
+            .personas()
+            .upsert_persona(&tpl.into_profile(None, None))
+            .await
+            .unwrap();
     }
 
     let (bus, _rx) = tokio::sync::broadcast::channel(32);
     let kernel = Arc::new(custos_engine::task::TrustedKernel::new(store.clone()));
-    let sandbox = Arc::new(custos_integrations::sandbox::SovereignDeveloperAdapter::new(
-        temp.path().to_path_buf(),
-    ));
+    let sandbox = Arc::new(
+        custos_integrations::sandbox::SovereignDeveloperAdapter::new(temp.path().to_path_buf()),
+    );
     let wf: Arc<dyn WorkflowPort> = Arc::new(
         custos_engine::workflow::TaskRuntime::new()
             .with_run_store(store.clone())
@@ -521,7 +545,11 @@ async fn spawn_candidate_race_provisions_isolated_worktrees_and_blackboard_plan_
     assert!(cands[1]["branch"].as_str().unwrap().starts_with("race/"));
     assert_ne!(cands[0]["workspace_id"], cands[1]["workspace_id"]);
 
-    let items = store.personas().list_items(Some("boss"), None).await.unwrap();
+    let items = store
+        .personas()
+        .list_items(Some("boss"), None)
+        .await
+        .unwrap();
     assert_eq!(items.len(), 2);
     for item in &items {
         assert_eq!(item.payload_json["race_group_id"], race_id);

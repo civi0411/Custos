@@ -249,7 +249,10 @@ async fn fetch_crypto_bars(
     limit: usize,
 ) -> Result<(Vec<FetchedOhlcvCandle>, &'static str), String> {
     let endpoints = [
-        ("binance_vision", "https://data-api.binance.vision/api/v3/klines"),
+        (
+            "binance_vision",
+            "https://data-api.binance.vision/api/v3/klines",
+        ),
         ("binance", "https://api.binance.com/api/v3/klines"),
     ];
     let mut last_err = String::new();
@@ -260,13 +263,15 @@ async fn fetch_crypto_bars(
             percent_encode(timeframe)
         );
         match client.get(&url).send().await {
-            Ok(resp) if resp.status().is_success() => match resp.json::<serde_json::Value>().await {
-                Ok(json) => match parse_binance_klines(&json) {
-                    Ok(bars) => return Ok((bars, source)),
-                    Err(e) => last_err = e,
-                },
-                Err(e) => last_err = format!("{source} JSON parse error: {e}"),
-            },
+            Ok(resp) if resp.status().is_success() => {
+                match resp.json::<serde_json::Value>().await {
+                    Ok(json) => match parse_binance_klines(&json) {
+                        Ok(bars) => return Ok((bars, source)),
+                        Err(e) => last_err = e,
+                    },
+                    Err(e) => last_err = format!("{source} JSON parse error: {e}"),
+                }
+            }
             Ok(resp) => last_err = format!("{source} HTTP {}", resp.status()),
             Err(e) => last_err = format!("{source} request failed: {e}"),
         }
@@ -351,7 +356,9 @@ async fn fetch_equity_bars(
         }
     }
 
-    Err(format!("Failed fetching market bars for '{symbol}': {yf_err}"))
+    Err(format!(
+        "Failed fetching market bars for '{symbol}': {yf_err}"
+    ))
 }
 
 /// Concrete HTTP OHLCV feed client residing in `custos-integrations`.
@@ -451,8 +458,24 @@ mod tests {
     #[test]
     fn parses_binance_klines_to_unix_seconds() {
         let payload = serde_json::json!([
-            [1704067200000_i64, "42283.50", "42700.00", "42100.10", "42550.25", "12450.5", 1704153599999_i64],
-            [1704153600000_i64, "42550.25", "45100.00", "42400.00", "44950.00", "28300.0", 1704239999999_i64]
+            [
+                1704067200000_i64,
+                "42283.50",
+                "42700.00",
+                "42100.10",
+                "42550.25",
+                "12450.5",
+                1704153599999_i64
+            ],
+            [
+                1704153600000_i64,
+                "42550.25",
+                "45100.00",
+                "42400.00",
+                "44950.00",
+                "28300.0",
+                1704239999999_i64
+            ]
         ]);
         let bars = parse_binance_klines(&payload).unwrap();
         assert_eq!(bars.len(), 2);

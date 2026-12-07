@@ -137,7 +137,10 @@ impl LiveRuns {
             }
         }
         if kind == "ui_surface" {
-            let id = payload.get("id").and_then(|v| v.as_str()).map(str::to_string);
+            let id = payload
+                .get("id")
+                .and_then(|v| v.as_str())
+                .map(str::to_string);
             if let Some(id_str) = id {
                 p.snapshot
                     .ui_surfaces

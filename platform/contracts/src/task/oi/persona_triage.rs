@@ -230,4 +230,3 @@ pub struct PendingDispatchPayload {
     pub workspace_id: Option<String>,
     pub created_at: String,
 }
-

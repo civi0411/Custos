@@ -14,15 +14,25 @@ impl RelayService {
 
     pub fn admit_session(&self, session_id: impl Into<String>) -> Result<SpliceState, String> {
         let id = session_id.into();
-        let mut guard = self.sessions.lock().map_err(|_| "lock poisoned".to_string())?;
+        let mut guard = self
+            .sessions
+            .lock()
+            .map_err(|_| "lock poisoned".to_string())?;
         let sm = SpliceStateMachine::new(id.clone());
         let state = sm.state();
         guard.insert(id, sm);
         Ok(state)
     }
 
-    pub fn advance_session(&self, session_id: &str, next: SpliceState) -> Result<SpliceState, String> {
-        let mut guard = self.sessions.lock().map_err(|_| "lock poisoned".to_string())?;
+    pub fn advance_session(
+        &self,
+        session_id: &str,
+        next: SpliceState,
+    ) -> Result<SpliceState, String> {
+        let mut guard = self
+            .sessions
+            .lock()
+            .map_err(|_| "lock poisoned".to_string())?;
         let sm = guard
             .get_mut(session_id)
             .ok_or_else(|| format!("unknown relay session: {session_id}"))?;
@@ -41,4 +51,3 @@ impl RelayService {
         transcript.verify_digest(expected_digest)
     }
 }
-

@@ -14,16 +14,106 @@ struct VersionSpec {
 }
 
 const VERSION_SPECS_L: &[VersionSpec] = &[
-    VersionSpec { version: 1, total_data: 19, ecc_per_block: 7, g1_blocks: 1, g1_data: 19, g2_blocks: 0, g2_data: 0, align: &[] },
-    VersionSpec { version: 2, total_data: 34, ecc_per_block: 10, g1_blocks: 1, g1_data: 34, g2_blocks: 0, g2_data: 0, align: &[6, 18] },
-    VersionSpec { version: 3, total_data: 55, ecc_per_block: 15, g1_blocks: 1, g1_data: 55, g2_blocks: 0, g2_data: 0, align: &[6, 22] },
-    VersionSpec { version: 4, total_data: 80, ecc_per_block: 20, g1_blocks: 1, g1_data: 80, g2_blocks: 0, g2_data: 0, align: &[6, 26] },
-    VersionSpec { version: 5, total_data: 108, ecc_per_block: 26, g1_blocks: 1, g1_data: 108, g2_blocks: 0, g2_data: 0, align: &[6, 30] },
-    VersionSpec { version: 6, total_data: 136, ecc_per_block: 18, g1_blocks: 2, g1_data: 68, g2_blocks: 0, g2_data: 0, align: &[6, 34] },
-    VersionSpec { version: 7, total_data: 156, ecc_per_block: 20, g1_blocks: 2, g1_data: 78, g2_blocks: 0, g2_data: 0, align: &[6, 22, 38] },
-    VersionSpec { version: 8, total_data: 194, ecc_per_block: 24, g1_blocks: 2, g1_data: 97, g2_blocks: 0, g2_data: 0, align: &[6, 24, 42] },
-    VersionSpec { version: 9, total_data: 232, ecc_per_block: 30, g1_blocks: 2, g1_data: 116, g2_blocks: 0, g2_data: 0, align: &[6, 26, 46] },
-    VersionSpec { version: 10, total_data: 274, ecc_per_block: 18, g1_blocks: 2, g1_data: 68, g2_blocks: 2, g2_data: 69, align: &[6, 28, 50] },
+    VersionSpec {
+        version: 1,
+        total_data: 19,
+        ecc_per_block: 7,
+        g1_blocks: 1,
+        g1_data: 19,
+        g2_blocks: 0,
+        g2_data: 0,
+        align: &[],
+    },
+    VersionSpec {
+        version: 2,
+        total_data: 34,
+        ecc_per_block: 10,
+        g1_blocks: 1,
+        g1_data: 34,
+        g2_blocks: 0,
+        g2_data: 0,
+        align: &[6, 18],
+    },
+    VersionSpec {
+        version: 3,
+        total_data: 55,
+        ecc_per_block: 15,
+        g1_blocks: 1,
+        g1_data: 55,
+        g2_blocks: 0,
+        g2_data: 0,
+        align: &[6, 22],
+    },
+    VersionSpec {
+        version: 4,
+        total_data: 80,
+        ecc_per_block: 20,
+        g1_blocks: 1,
+        g1_data: 80,
+        g2_blocks: 0,
+        g2_data: 0,
+        align: &[6, 26],
+    },
+    VersionSpec {
+        version: 5,
+        total_data: 108,
+        ecc_per_block: 26,
+        g1_blocks: 1,
+        g1_data: 108,
+        g2_blocks: 0,
+        g2_data: 0,
+        align: &[6, 30],
+    },
+    VersionSpec {
+        version: 6,
+        total_data: 136,
+        ecc_per_block: 18,
+        g1_blocks: 2,
+        g1_data: 68,
+        g2_blocks: 0,
+        g2_data: 0,
+        align: &[6, 34],
+    },
+    VersionSpec {
+        version: 7,
+        total_data: 156,
+        ecc_per_block: 20,
+        g1_blocks: 2,
+        g1_data: 78,
+        g2_blocks: 0,
+        g2_data: 0,
+        align: &[6, 22, 38],
+    },
+    VersionSpec {
+        version: 8,
+        total_data: 194,
+        ecc_per_block: 24,
+        g1_blocks: 2,
+        g1_data: 97,
+        g2_blocks: 0,
+        g2_data: 0,
+        align: &[6, 24, 42],
+    },
+    VersionSpec {
+        version: 9,
+        total_data: 232,
+        ecc_per_block: 30,
+        g1_blocks: 2,
+        g1_data: 116,
+        g2_blocks: 0,
+        g2_data: 0,
+        align: &[6, 26, 46],
+    },
+    VersionSpec {
+        version: 10,
+        total_data: 274,
+        ecc_per_block: 18,
+        g1_blocks: 2,
+        g1_data: 68,
+        g2_blocks: 2,
+        g2_data: 69,
+        align: &[6, 28, 50],
+    },
 ];
 
 fn select_version(byte_len: usize) -> Result<&'static VersionSpec, String> {
@@ -33,7 +123,9 @@ fn select_version(byte_len: usize) -> Result<&'static VersionSpec, String> {
             return Ok(spec);
         }
     }
-    Err(format!("QR payload ({byte_len} bytes) exceeds V10-L capacity (271 bytes)"))
+    Err(format!(
+        "QR payload ({byte_len} bytes) exceeds V10-L capacity (271 bytes)"
+    ))
 }
 
 fn gf_mul(mut a: u8, mut b: u8) -> u8 {
@@ -90,7 +182,11 @@ fn push_bits(out: &mut Vec<bool>, val: usize, count: usize) {
 fn encode_data_codewords(payload: &[u8], spec: &VersionSpec) -> Vec<u8> {
     let mut bits = Vec::with_capacity(spec.total_data * 8);
     push_bits(&mut bits, 0b0100, 4);
-    push_bits(&mut bits, payload.len(), if spec.version <= 9 { 8 } else { 16 });
+    push_bits(
+        &mut bits,
+        payload.len(),
+        if spec.version <= 9 { 8 } else { 16 },
+    );
     for &b in payload {
         push_bits(&mut bits, b as usize, 8);
     }
@@ -118,7 +214,10 @@ fn interleave_blocks(data: &[u8], spec: &VersionSpec) -> Vec<u8> {
     let mut blocks_data = Vec::new();
     let mut blocks_ecc = Vec::new();
     let mut offset = 0;
-    for (count, len) in [(spec.g1_blocks, spec.g1_data), (spec.g2_blocks, spec.g2_data)] {
+    for (count, len) in [
+        (spec.g1_blocks, spec.g1_data),
+        (spec.g2_blocks, spec.g2_data),
+    ] {
         for _ in 0..count {
             let slice = &data[offset..offset + len];
             blocks_data.push(slice.to_vec());
@@ -179,7 +278,11 @@ pub fn build_qr_matrix(payload: &[u8]) -> Result<(usize, Vec<Vec<bool>>), String
     let mut modules = vec![vec![false; size]; size];
     let mut is_func = vec![vec![false; size]; size];
 
-    for (fr, fc) in [(0isize, 0isize), (0, (size - 7) as isize), ((size - 7) as isize, 0)] {
+    for (fr, fc) in [
+        (0isize, 0isize),
+        (0, (size - 7) as isize),
+        ((size - 7) as isize, 0),
+    ] {
         for dr in -1..=7 {
             for dc in -1..=7 {
                 let (r, c) = (fr + dr, fc + dc);
@@ -187,7 +290,13 @@ pub fn build_qr_matrix(payload: &[u8]) -> Result<(usize, Vec<Vec<bool>>), String
                     let in_7 = (0..=6).contains(&dr) && (0..=6).contains(&dc);
                     let border = dr == 0 || dr == 6 || dc == 0 || dc == 6;
                     let core = (2..=4).contains(&dr) && (2..=4).contains(&dc);
-                    set_func(&mut modules, &mut is_func, r as usize, c as usize, in_7 && (border || core));
+                    set_func(
+                        &mut modules,
+                        &mut is_func,
+                        r as usize,
+                        c as usize,
+                        in_7 && (border || core),
+                    );
                 }
             }
         }
@@ -202,7 +311,13 @@ pub fn build_qr_matrix(payload: &[u8]) -> Result<(usize, Vec<Vec<bool>>), String
             for dr in -2isize..=2 {
                 for dc in -2isize..=2 {
                     let dist = dr.abs().max(dc.abs());
-                    set_func(&mut modules, &mut is_func, (cr as isize + dr) as usize, (cc as isize + dc) as usize, dist != 1);
+                    set_func(
+                        &mut modules,
+                        &mut is_func,
+                        (cr as isize + dr) as usize,
+                        (cc as isize + dc) as usize,
+                        dist != 1,
+                    );
                 }
             }
         }
@@ -275,8 +390,21 @@ pub fn build_qr_matrix(payload: &[u8]) -> Result<(usize, Vec<Vec<bool>>), String
     let fmt = compute_format_bits_ec_l_mask0();
     let fbit = |idx: u8| ((fmt >> idx) & 1) != 0;
     let copy1 = [
-        (0, 8), (1, 8), (2, 8), (3, 8), (4, 8), (5, 8), (7, 8), (8, 8),
-        (8, 7), (8, 5), (8, 4), (8, 3), (8, 2), (8, 1), (8, 0),
+        (0, 8),
+        (1, 8),
+        (2, 8),
+        (3, 8),
+        (4, 8),
+        (5, 8),
+        (7, 8),
+        (8, 8),
+        (8, 7),
+        (8, 5),
+        (8, 4),
+        (8, 3),
+        (8, 2),
+        (8, 1),
+        (8, 0),
     ];
     for (pos, &(r, c)) in copy1.iter().enumerate() {
         modules[r][c] = fbit(pos as u8);
@@ -304,7 +432,14 @@ pub fn render_qr_svg(payload: &str) -> Result<String, String> {
                     c += 1;
                 }
                 let run = c - start;
-                let _ = write!(&mut path, "M{} {}h{}v1h-{}z", start + quiet, r + quiet, run, run);
+                let _ = write!(
+                    &mut path,
+                    "M{} {}h{}v1h-{}z",
+                    start + quiet,
+                    r + quiet,
+                    run,
+                    run
+                );
             } else {
                 c += 1;
             }
@@ -328,7 +463,10 @@ mod tests {
         let ecc = rs_remainder(msg, 18);
         let mut root = 1u8;
         for _ in 0..18 {
-            let syn = msg.iter().chain(ecc.iter()).fold(0u8, |acc, &b| gf_mul(acc, root) ^ b);
+            let syn = msg
+                .iter()
+                .chain(ecc.iter())
+                .fold(0u8, |acc, &b| gf_mul(acc, root) ^ b);
             assert_eq!(syn, 0);
             root = gf_mul(root, 2);
         }
@@ -338,9 +476,14 @@ mod tests {
         let (size, mat) = build_qr_matrix(url.as_bytes()).unwrap();
         assert_eq!(size, 49);
         for (fr, fc) in [(0, 0), (0, size - 7), (size - 7, 0)] {
-            assert!(mat[fr][fc] && mat[fr + 6][fc + 6] && mat[fr + 3][fc + 3] && !mat[fr + 1][fc + 1]);
+            assert!(
+                mat[fr][fc] && mat[fr + 6][fc + 6] && mat[fr + 3][fc + 3] && !mat[fr + 1][fc + 1]
+            );
         }
         let svg = render_qr_svg(url).unwrap();
-        assert!(svg.starts_with("<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 57 57\"") && svg.ends_with("</svg>"));
+        assert!(
+            svg.starts_with("<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 57 57\"")
+                && svg.ends_with("</svg>")
+        );
     }
 }

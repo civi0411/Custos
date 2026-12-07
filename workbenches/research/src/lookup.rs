@@ -288,7 +288,11 @@ pub fn parse_crossref_work(
             arr.iter()
                 .filter_map(|a| {
                     let given = a.get("given").and_then(|v| v.as_str()).unwrap_or("").trim();
-                    let family = a.get("family").and_then(|v| v.as_str()).unwrap_or("").trim();
+                    let family = a
+                        .get("family")
+                        .and_then(|v| v.as_str())
+                        .unwrap_or("")
+                        .trim();
                     let combined = format!("{given} {family}").trim().to_string();
                     if !combined.is_empty() {
                         Some(combined)

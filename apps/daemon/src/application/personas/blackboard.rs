@@ -95,7 +95,10 @@ pub(crate) fn publish_blackboard_artifact_record(
         id: artifact_id.clone(),
         title: title.to_string(),
         content: input.content.clone(),
-        version: existing.as_ref().map(|n| n.version.saturating_add(1)).unwrap_or(1),
+        version: existing
+            .as_ref()
+            .map(|n| n.version.saturating_add(1))
+            .unwrap_or(1),
         content_hash: custos_contracts::digest(input.content.as_bytes()),
         session_id: input.room_id.clone(),
         task_id: input.task_id.clone(),
@@ -242,14 +245,20 @@ pub(crate) fn load_blackboard_spill_refs(
     items
         .into_iter()
         .map(|item| {
-            let kind = item.get("kind").and_then(|v| v.as_str()).unwrap_or("artifact");
+            let kind = item
+                .get("kind")
+                .and_then(|v| v.as_str())
+                .unwrap_or("artifact");
             let id = item.get("id").and_then(|v| v.as_str()).unwrap_or("bb");
             let author = item
                 .get("author_persona_id")
                 .and_then(|v| v.as_str())
                 .filter(|s| !s.is_empty())
                 .unwrap_or("agent");
-            let title = item.get("title").and_then(|v| v.as_str()).unwrap_or("Untitled");
+            let title = item
+                .get("title")
+                .and_then(|v| v.as_str())
+                .unwrap_or("Untitled");
             let summary = item.get("summary").and_then(|v| v.as_str()).unwrap_or("");
             format!("[Blackboard {kind} #{id} by {author}: {title} — {summary}]")
         })
@@ -263,10 +272,26 @@ impl LocalApiDispatcher {
         };
         match req.method.as_str() {
             METHOD_BLACKBOARD_ARTIFACTS_LIST => {
-                let task_id = req.params.get("task_id").and_then(|v| v.as_str()).map(String::from);
-                let room_id = req.params.get("room_id").and_then(|v| v.as_str()).map(String::from);
-                let kind = req.params.get("kind").and_then(|v| v.as_str()).map(String::from);
-                let limit = req.params.get("limit").and_then(|v| v.as_u64()).unwrap_or(30) as usize;
+                let task_id = req
+                    .params
+                    .get("task_id")
+                    .and_then(|v| v.as_str())
+                    .map(String::from);
+                let room_id = req
+                    .params
+                    .get("room_id")
+                    .and_then(|v| v.as_str())
+                    .map(String::from);
+                let kind = req
+                    .params
+                    .get("kind")
+                    .and_then(|v| v.as_str())
+                    .map(String::from);
+                let limit = req
+                    .params
+                    .get("limit")
+                    .and_then(|v| v.as_u64())
+                    .unwrap_or(30) as usize;
                 match tokio::task::spawn_blocking(move || {
                     list_blackboard_artifacts_sync(
                         &store,
@@ -287,15 +312,55 @@ impl LocalApiDispatcher {
             }
             METHOD_BLACKBOARD_ARTIFACTS_PUBLISH => {
                 let input = PublishBlackboardInput {
-                    artifact_id: req.params.get("artifact_id").and_then(|v| v.as_str()).map(String::from),
-                    kind: req.params.get("kind").and_then(|v| v.as_str()).unwrap_or("").to_string(),
-                    title: req.params.get("title").and_then(|v| v.as_str()).unwrap_or("").to_string(),
-                    summary: req.params.get("summary").and_then(|v| v.as_str()).unwrap_or("").to_string(),
-                    content: req.params.get("content").and_then(|v| v.as_str()).unwrap_or("").to_string(),
-                    task_id: req.params.get("task_id").and_then(|v| v.as_str()).map(String::from),
-                    room_id: req.params.get("room_id").and_then(|v| v.as_str()).map(String::from),
-                    author_persona_id: req.params.get("author_persona_id").and_then(|v| v.as_str()).map(String::from),
-                    workspace_id: req.params.get("workspace_id").and_then(|v| v.as_str()).map(String::from),
+                    artifact_id: req
+                        .params
+                        .get("artifact_id")
+                        .and_then(|v| v.as_str())
+                        .map(String::from),
+                    kind: req
+                        .params
+                        .get("kind")
+                        .and_then(|v| v.as_str())
+                        .unwrap_or("")
+                        .to_string(),
+                    title: req
+                        .params
+                        .get("title")
+                        .and_then(|v| v.as_str())
+                        .unwrap_or("")
+                        .to_string(),
+                    summary: req
+                        .params
+                        .get("summary")
+                        .and_then(|v| v.as_str())
+                        .unwrap_or("")
+                        .to_string(),
+                    content: req
+                        .params
+                        .get("content")
+                        .and_then(|v| v.as_str())
+                        .unwrap_or("")
+                        .to_string(),
+                    task_id: req
+                        .params
+                        .get("task_id")
+                        .and_then(|v| v.as_str())
+                        .map(String::from),
+                    room_id: req
+                        .params
+                        .get("room_id")
+                        .and_then(|v| v.as_str())
+                        .map(String::from),
+                    author_persona_id: req
+                        .params
+                        .get("author_persona_id")
+                        .and_then(|v| v.as_str())
+                        .map(String::from),
+                    workspace_id: req
+                        .params
+                        .get("workspace_id")
+                        .and_then(|v| v.as_str())
+                        .map(String::from),
                 };
                 let bus = self.kernel.event_bus.clone();
                 match tokio::task::spawn_blocking(move || {

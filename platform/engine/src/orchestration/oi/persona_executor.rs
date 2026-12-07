@@ -156,8 +156,8 @@ mod tests {
         ActsForTrustPolicy, CallerIdentity, ExecutionTopology, MemoryScopeId, WhoCanAskPolicy,
     };
     use custos_contracts::{
-        AgentPersonaProfile, CancelReceipt, ExecutorDescriptor, ExecutorRegistryPort,
-        RunHandle, RunStatus, Task, WorkbenchId,
+        AgentPersonaProfile, CancelReceipt, ExecutorDescriptor, ExecutorRegistryPort, RunHandle,
+        RunStatus, Task, WorkbenchId,
     };
     use tokio::sync::Mutex;
 
@@ -181,7 +181,12 @@ mod tests {
         async fn start_run(&self, cmd: StartRunCommand) -> Result<RunHandle, DomainError> {
             let task_id = cmd.task_id.clone();
             self.dispatched.lock().await.push(cmd);
-            Ok(RunHandle::new("run-1", task_id, RunStatus::Completed, Utc::now()))
+            Ok(RunHandle::new(
+                "run-1",
+                task_id,
+                RunStatus::Completed,
+                Utc::now(),
+            ))
         }
 
         async fn request_cancel(
@@ -258,7 +263,10 @@ mod tests {
         )
         .await
         .expect("snapshot");
-        assert_eq!(snapshot.available_executors, vec!["claude-code".to_string()]);
+        assert_eq!(
+            snapshot.available_executors,
+            vec!["claude-code".to_string()]
+        );
 
         let oi = OiEngine::new();
         let (mut proposal, _auth) = PersonaDispatcher::plan_for_persona(
@@ -280,14 +288,10 @@ mod tests {
         let mut base_cmd = StartRunCommand::new("task-persona-e2e", "persona:persona-coding");
         base_cmd.persona_id = Some("persona-coding".into());
 
-        let report = PersonaPlanRunner::execute_plan(
-            workflow.clone(),
-            base_cmd,
-            &revision,
-            placements,
-        )
-        .await
-        .expect("execute_plan");
+        let report =
+            PersonaPlanRunner::execute_plan(workflow.clone(), base_cmd, &revision, placements)
+                .await
+                .expect("execute_plan");
 
         assert!(report.success);
         let calls = workflow.dispatched.lock().await;
@@ -296,4 +300,3 @@ mod tests {
         assert!(calls.iter().all(|c| c.node_id.is_some()));
     }
 }
-

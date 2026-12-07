@@ -162,9 +162,7 @@ impl BacktestService {
             .formula
             .clone()
             .unwrap_or_else(|| format!("dual_ma({}, {})", req.fast_period, req.slow_period));
-        let existing_strat = quant_port
-            .get_strategy(&req.strategy_id)
-            .await?;
+        let existing_strat = quant_port.get_strategy(&req.strategy_id).await?;
         let (strat_name, strat_market, strat_venue, strat_dir) = match existing_strat {
             Some(s) => (
                 s.name,
@@ -206,7 +204,9 @@ impl BacktestService {
             ));
         }
         if task_id.trim().is_empty() {
-            return Err(DomainError::Validation("Missing or empty 'task_id' parameter".into()));
+            return Err(DomainError::Validation(
+                "Missing or empty 'task_id' parameter".into(),
+            ));
         }
         quant_port.get_latest_tearsheet(strategy_id, task_id).await
     }

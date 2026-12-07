@@ -46,18 +46,42 @@ impl SurfaceProjector {
 
         // 1b. Claude-style `publish_artifact` side-by-side deliverable (projected before prompt truncation)
         if lower == "publish_artifact" {
-            let src = if tool_output.get("content").and_then(|v| v.as_str()).is_some() {
+            let src = if tool_output
+                .get("content")
+                .and_then(|v| v.as_str())
+                .is_some()
+            {
                 tool_output
             } else {
                 tool_args
             };
             let content = src.get("content").and_then(|v| v.as_str()).unwrap_or("");
             if !content.trim().is_empty() {
-                let title = src.get("title").and_then(|v| v.as_str()).filter(|s| !s.trim().is_empty()).unwrap_or("Artifact").to_string();
-                let artifact_id = src.get("artifact_id").and_then(|v| v.as_str()).filter(|s| !s.trim().is_empty()).unwrap_or("artifact").to_string();
-                let kind = src.get("kind").and_then(|v| v.as_str()).unwrap_or("markdown").to_ascii_lowercase();
-                let language = src.get("language").and_then(|v| v.as_str()).map(str::to_string);
-                let updated_at = src.get("updated_at").and_then(|v| v.as_str()).map(str::to_string);
+                let title = src
+                    .get("title")
+                    .and_then(|v| v.as_str())
+                    .filter(|s| !s.trim().is_empty())
+                    .unwrap_or("Artifact")
+                    .to_string();
+                let artifact_id = src
+                    .get("artifact_id")
+                    .and_then(|v| v.as_str())
+                    .filter(|s| !s.trim().is_empty())
+                    .unwrap_or("artifact")
+                    .to_string();
+                let kind = src
+                    .get("kind")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("markdown")
+                    .to_ascii_lowercase();
+                let language = src
+                    .get("language")
+                    .and_then(|v| v.as_str())
+                    .map(str::to_string);
+                let updated_at = src
+                    .get("updated_at")
+                    .and_then(|v| v.as_str())
+                    .map(str::to_string);
                 return Some(UiSurfaceEnvelope {
                     id: custos_contracts::new_id("surf"),
                     source: SurfaceSource::ModelWidget,
@@ -267,11 +291,16 @@ mod tests {
             "path": "src/main.rs",
             "unified_diff": "@@ -1 +1 @@\n-old\n+new\n+more"
         });
-        let diff_surf = SurfaceProjector::project("edit_file", &serde_json::json!({}), &diff_out, Some("ws_1"))
-            .expect("diff projected");
+        let diff_surf =
+            SurfaceProjector::project("edit_file", &serde_json::json!({}), &diff_out, Some("ws_1"))
+                .expect("diff projected");
         assert!(matches!(
             diff_surf.payload,
-            UiSurfacePayload::CodeDiff { additions: 2, deletions: 1, .. }
+            UiSurfacePayload::CodeDiff {
+                additions: 2,
+                deletions: 1,
+                ..
+            }
         ));
 
         let art_args = serde_json::json!({
@@ -280,8 +309,13 @@ mod tests {
             "kind": "mermaid",
             "content": "flowchart LR\n  A --> B"
         });
-        let art_surf = SurfaceProjector::project("publish_artifact", &art_args, &serde_json::json!({}), Some("ws_1"))
-            .expect("artifact projected from untruncated args");
+        let art_surf = SurfaceProjector::project(
+            "publish_artifact",
+            &art_args,
+            &serde_json::json!({}),
+            Some("ws_1"),
+        )
+        .expect("artifact projected from untruncated args");
         assert!(matches!(
             art_surf.payload,
             UiSurfacePayload::Artifact { ref artifact_id, ref kind, .. }

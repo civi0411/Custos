@@ -73,7 +73,10 @@ pub(crate) async fn oauth_identity_at(
     endpoint: &str,
 ) -> Result<Option<String>, DomainError> {
     let service = service.split('-').next().unwrap_or(service);
-    if matches!(service, "google" | "antigravity" | "gemini" | "anthropic" | "claude") {
+    if matches!(
+        service,
+        "google" | "antigravity" | "gemini" | "anthropic" | "claude"
+    ) {
         let client = reqwest::Client::builder()
             .timeout(std::time::Duration::from_secs(15))
             .build()

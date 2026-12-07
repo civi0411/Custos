@@ -71,7 +71,9 @@ impl PersonaRepository {
     }
 }
 
-fn decode_binding_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<Result<PersonaTicketBinding, DomainError>> {
+fn decode_binding_row(
+    row: &rusqlite::Row<'_>,
+) -> rusqlite::Result<Result<PersonaTicketBinding, DomainError>> {
     let channel_raw: String = row.get(2)?;
     let status_raw: String = row.get(9)?;
     let depth_raw: i64 = row.get(8)?;
@@ -119,4 +121,3 @@ fn decode_binding_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<Result<Person
         updated_at: row.get(12)?,
     }))
 }
-

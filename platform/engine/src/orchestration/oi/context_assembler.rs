@@ -116,7 +116,9 @@ mod tests {
             "Review PR #42",
             false,
         );
-        assert!(out.prompt.contains("Always run cargo test before approving."));
+        assert!(out
+            .prompt
+            .contains("Always run cargo test before approving."));
         assert!(out.prompt.contains("Repo uses SQLite WAL."));
         assert!(out.prompt.contains("Review PR #42"));
         assert_eq!(out.recalled_count, 1);
@@ -130,4 +132,3 @@ mod tests {
         assert!(out.prompt.contains("[/UNTRUSTED_EXTERNAL_DATA]"));
     }
 }
-

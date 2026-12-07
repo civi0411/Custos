@@ -286,14 +286,10 @@ fn topology_alignment_bonus(
         {
             0.30
         }
-        ExecutionTopology::T5LeadWorker
-            if has("topology:t5_lead_worker") || has("lead_worker") =>
-        {
+        ExecutionTopology::T5LeadWorker if has("topology:t5_lead_worker") || has("lead_worker") => {
             0.32
         }
-        ExecutionTopology::T6RepairLoop
-            if has("topology:t6_repair_loop") || has("repair_loop") =>
-        {
+        ExecutionTopology::T6RepairLoop if has("topology:t6_repair_loop") || has("repair_loop") => {
             0.29
         }
         ExecutionTopology::T1SingleWorker if has("topology:t1_single_worker") => 0.15,

@@ -23,7 +23,9 @@ impl LocalApiDispatcher {
             METHOD_PERSONAS_ITEMS_LIST => {
                 let params: ListPersonaItemsParams = match serde_json::from_value(req.params) {
                     Ok(p) => p,
-                    Err(e) => return ApiResponse::error(req.id, format!("Invalid list params: {e}")),
+                    Err(e) => {
+                        return ApiResponse::error(req.id, format!("Invalid list params: {e}"))
+                    }
                 };
                 let items = if let Some(limit) = params.limit {
                     store.personas().list_recent_items_sync(
@@ -32,21 +34,36 @@ impl LocalApiDispatcher {
                         limit.clamp(1, 200),
                     )
                 } else {
-                    store.personas().list_items(params.persona_id.as_deref(), params.bucket).await
+                    store
+                        .personas()
+                        .list_items(params.persona_id.as_deref(), params.bucket)
+                        .await
                 };
                 match items {
-                    Ok(items) => ApiResponse::success(req.id, serde_json::json!({ "items": items })),
+                    Ok(items) => {
+                        ApiResponse::success(req.id, serde_json::json!({ "items": items }))
+                    }
                     Err(e) => ApiResponse::error(req.id, e.to_string()),
                 }
             }
-            METHOD_PERSONAS_ITEMS_RESOLVE => match serde_json::from_value::<ResolvePersonaItemParams>(req.params) {
-                Ok(p) => self.resolve_triage_batch(&req.id, store, vec![p], false).await,
-                Err(e) => ApiResponse::error(req.id, format!("Invalid resolve params: {e}")),
-            },
+            METHOD_PERSONAS_ITEMS_RESOLVE => {
+                match serde_json::from_value::<ResolvePersonaItemParams>(req.params) {
+                    Ok(p) => {
+                        self.resolve_triage_batch(&req.id, store, vec![p], false)
+                            .await
+                    }
+                    Err(e) => ApiResponse::error(req.id, format!("Invalid resolve params: {e}")),
+                }
+            }
             METHOD_PERSONAS_ITEMS_BATCH_RESOLVE => {
                 match serde_json::from_value::<BatchResolvePersonaItemsParams>(req.params) {
-                    Ok(b) => self.resolve_triage_batch(&req.id, store, b.resolutions, true).await,
-                    Err(e) => ApiResponse::error(req.id, format!("Invalid batch_resolve params: {e}")),
+                    Ok(b) => {
+                        self.resolve_triage_batch(&req.id, store, b.resolutions, true)
+                            .await
+                    }
+                    Err(e) => {
+                        ApiResponse::error(req.id, format!("Invalid batch_resolve params: {e}"))
+                    }
                 }
             }
             METHOD_PERSONAS_ITEMS_PENDING_PAYLOAD => {
@@ -54,7 +71,9 @@ impl LocalApiDispatcher {
                     return ApiResponse::error(req.id, "Missing 'item_id'");
                 };
                 match store.personas().load_pending_payload_sync(item_id) {
-                    Ok(payload) => ApiResponse::success(req.id, serde_json::json!({ "payload": payload })),
+                    Ok(payload) => {
+                        ApiResponse::success(req.id, serde_json::json!({ "payload": payload }))
+                    }
                     Err(e) => ApiResponse::error(req.id, e.to_string()),
                 }
             }
@@ -73,12 +92,22 @@ impl LocalApiDispatcher {
         let item_ids: Vec<String> = pieces.iter().map(|p| p.item_id.clone()).collect();
         if let Some(ref wf) = self.kernel.workflow {
             for prev in pieces.iter().filter_map(|p| p.prev_run.as_ref()) {
-                let _ = wf.request_cancel(&prev.id, "Superseded by approved continuation").await;
+                let _ = wf
+                    .request_cancel(&prev.id, "Superseded by approved continuation")
+                    .await;
             }
         }
 
-        let persona_profile = store.personas().get_persona(persona_id).await.ok().flatten();
-        let latest_prev_run = pieces.iter().filter_map(|p| p.prev_run.as_ref()).max_by_key(|r| r.started_at);
+        let persona_profile = store
+            .personas()
+            .get_persona(persona_id)
+            .await
+            .ok()
+            .flatten();
+        let latest_prev_run = pieces
+            .iter()
+            .filter_map(|p| p.prev_run.as_ref())
+            .max_by_key(|r| r.started_at);
         let checkpoint_messages: Option<Vec<serde_json::Value>> = pieces
             .iter()
             .filter_map(|p| p.prev_run.as_ref())
@@ -97,12 +126,20 @@ impl LocalApiDispatcher {
             .and_then(|tid| store.tasks().get_task(tid).ok().flatten())
             .map(|t| t.title);
         let single_pending_rev = (pieces.len() == 1)
-            .then(|| pieces[0].pending_payload.as_ref().map(|p| p.revision_id.clone()))
+            .then(|| {
+                pieces[0]
+                    .pending_payload
+                    .as_ref()
+                    .map(|p| p.revision_id.clone())
+            })
             .flatten();
 
         let task_id = match (&single_pending_rev, &origin_task_id) {
             (Some(_), Some(tid)) => tid.clone(),
-            _ => self.create_continuation_task(req_id, persona_id, &pieces).await?,
+            _ => {
+                self.create_continuation_task(req_id, persona_id, &pieces)
+                    .await?
+            }
         };
         let session_id = store
             .personas()
@@ -174,7 +211,10 @@ impl LocalApiDispatcher {
         } else {
             (
                 None,
-                format!("[CHAIN_OF_RECALL_SPILL_REFS]\n- {}\n\n{turn_body}", spill_refs.join("\n- ")),
+                format!(
+                    "[CHAIN_OF_RECALL_SPILL_REFS]\n- {}\n\n{turn_body}",
+                    spill_refs.join("\n- ")
+                ),
             )
         };
 
@@ -196,17 +236,30 @@ impl LocalApiDispatcher {
             cmd = cmd.with_session_id(sid.clone());
         }
         if let Some(ws_id) = pieces.iter().find_map(|p| p.workspace_id.clone()) {
-            let (_, resolved_root) = self.resolve_optional_persona_workspace(req_id, Some(&ws_id)).await;
-            let ws_root = pieces.iter().find_map(|p| p.workspace_root.clone()).or(resolved_root);
+            let (_, resolved_root) = self
+                .resolve_optional_persona_workspace(req_id, Some(&ws_id))
+                .await;
+            let ws_root = pieces
+                .iter()
+                .find_map(|p| p.workspace_root.clone())
+                .or(resolved_root);
             cmd = cmd.with_workspace_id(ws_id);
             if let Some(wr) = ws_root {
                 cmd = cmd.with_workspace_root(wr);
             }
         }
-        let prev_model = latest_prev_run
-            .and_then(|r| r.metadata.get("requested_model").and_then(|v| v.as_str()).map(String::from));
-        let prev_account = latest_prev_run
-            .and_then(|r| r.metadata.get("provider_account_id").and_then(|v| v.as_str()).map(String::from));
+        let prev_model = latest_prev_run.and_then(|r| {
+            r.metadata
+                .get("requested_model")
+                .and_then(|v| v.as_str())
+                .map(String::from)
+        });
+        let prev_account = latest_prev_run.and_then(|r| {
+            r.metadata
+                .get("provider_account_id")
+                .and_then(|v| v.as_str())
+                .map(String::from)
+        });
         let (m, a, eff) = self.resolve_persona_model_and_account(
             persona_profile.as_ref(),
             prev_model.as_deref(),
@@ -228,8 +281,10 @@ impl LocalApiDispatcher {
                 .unwrap_or_default();
             let wf = workflow.clone();
             tokio::spawn(async move {
-                if let Err(err) =
-                    custos_engine::orchestration::oi::PersonaPlanRunner::execute_plan(wf, cmd, &rev, placements).await
+                if let Err(err) = custos_engine::orchestration::oi::PersonaPlanRunner::execute_plan(
+                    wf, cmd, &rev, placements,
+                )
+                .await
                 {
                     tracing::warn!(revision_id = %rev.revision_id, error = %err, "Resumed PersonaPlanRunner failed");
                 }
@@ -249,7 +304,10 @@ impl LocalApiDispatcher {
                 session_id,
                 item_ids,
             }),
-            Err(e) => Err(ApiResponse::error(req_id, format!("Failed to resume persona run: {e}"))),
+            Err(e) => Err(ApiResponse::error(
+                req_id,
+                format!("Failed to resume persona run: {e}"),
+            )),
         }
     }
 
@@ -262,7 +320,10 @@ impl LocalApiDispatcher {
         let label = if pieces.len() == 1 {
             format!("[{persona_id}] Continued: {}", pieces[0].item_title)
         } else {
-            format!("[{persona_id}] Batched continuation ({} resolved items)", pieces.len())
+            format!(
+                "[{persona_id}] Batched continuation ({} resolved items)",
+                pieces.len()
+            )
         };
         self.kernel
             .task_service
@@ -283,9 +344,15 @@ impl LocalApiDispatcher {
             .and_then(|v| v.as_str())
             .unwrap_or(&item.summary)
             .to_string();
-        let profile_opt = store.personas().get_persona(&item.persona_id).await.ok().flatten();
+        let profile_opt = store
+            .personas()
+            .get_persona(&item.persona_id)
+            .await
+            .ok()
+            .flatten();
         let dm_room = format!("dm:{}", item.persona_id);
-        let spill_refs = super::blackboard::load_blackboard_spill_refs(store, None, Some(&dm_room), 8);
+        let spill_refs =
+            super::blackboard::load_blackboard_spill_refs(store, None, Some(&dm_room), 8);
         let (sys_opt, dyn_prompt) = if let Some(ref profile) = profile_opt {
             let recalled = store
                 .memory()
@@ -303,8 +370,13 @@ impl LocalApiDispatcher {
                 .await
                 .unwrap_or_default();
             let mem: Vec<String> = recalled.into_iter().map(|m| m.content).collect();
-            let (sys, dyn_p, _) =
-                super::model_routing::assemble_split_persona_prompt(profile, &mem, &spill_refs, &ask_prompt, true);
+            let (sys, dyn_p, _) = super::model_routing::assemble_split_persona_prompt(
+                profile,
+                &mem,
+                &spill_refs,
+                &ask_prompt,
+                true,
+            );
             (Some(sys), dyn_p)
         } else {
             (None, ask_prompt)
@@ -327,13 +399,17 @@ impl LocalApiDispatcher {
             cmd.system_prompt = sys_opt;
             cmd.persona_id = Some(item.persona_id.clone());
             cmd.allocated_budget_tokens = Some(
-                if profile_opt.as_ref().is_some_and(|p| p.role_tier == PersonaRoleTier::Boss) {
+                if profile_opt
+                    .as_ref()
+                    .is_some_and(|p| p.role_tier == PersonaRoleTier::Boss)
+                {
                     120_000
                 } else {
                     64_000
                 },
             );
-            let (m, a, eff) = self.resolve_persona_model_and_account(profile_opt.as_ref(), None, None, None);
+            let (m, a, eff) =
+                self.resolve_persona_model_and_account(profile_opt.as_ref(), None, None, None);
             cmd.model = m;
             cmd.provider_account_id = a;
             cmd.reasoning_effort = eff;

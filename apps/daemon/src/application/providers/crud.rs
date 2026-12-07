@@ -9,7 +9,9 @@ impl LocalApiDispatcher {
         let Some(repo) = self.providers.repo.as_ref() else {
             return (None, None);
         };
-        crate::application::personas::model_routing::resolve_verified_default_model_and_account(repo)
+        crate::application::personas::model_routing::resolve_verified_default_model_and_account(
+            repo,
+        )
     }
 
     pub(crate) async fn handle_providers_crud(&self, req: ApiRequest) -> ApiResponse {

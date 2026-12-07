@@ -7,43 +7,48 @@ use custos_engine::TaskService;
 
 use crate::api::*;
 
+fn run_git(path: &std::path::Path, args: &[&str]) -> String {
+    let output = std::process::Command::new("git")
+        .current_dir(path)
+        .env("GIT_CONFIG_GLOBAL", "/dev/null")
+        .env("GIT_CONFIG_NOSYSTEM", "1")
+        .args([
+            "-c",
+            "user.name=Custos Test",
+            "-c",
+            "user.email=test@example.invalid",
+            "-c",
+            "commit.gpgsign=false",
+        ])
+        .args(args)
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{:?}: {}",
+        args,
+        String::from_utf8_lossy(&output.stderr)
+    );
+    String::from_utf8_lossy(&output.stdout).trim().to_string()
+}
+
+fn init_seeded_repo(repo: &std::path::Path, file_name: &str, contents: &str) {
+    std::fs::create_dir(repo).unwrap();
+    run_git(repo, &["init", "-b", "main"]);
+    std::fs::write(repo.join(file_name), contents).unwrap();
+    run_git(repo, &["add", "."]);
+    run_git(repo, &["commit", "-m", "base"]);
+    run_git(repo, &["config", "user.name", "Custos Test"]);
+    run_git(repo, &["config", "user.email", "test@example.invalid"]);
+    run_git(repo, &["config", "commit.gpgsign", "false"]);
+}
+
 #[tokio::test]
 async fn candidate_creation_and_integration_replay_use_recorded_workspace_state() {
     let temp = tempfile::tempdir().unwrap();
     let repo = temp.path().join("repository");
-    std::fs::create_dir(&repo).unwrap();
-    let git = |path: &std::path::Path, args: &[&str]| {
-        let output = std::process::Command::new("git")
-            .current_dir(path)
-            .env("GIT_CONFIG_GLOBAL", "/dev/null")
-            .env("GIT_CONFIG_NOSYSTEM", "1")
-            .args([
-                "-c",
-                "user.name=Custos Test",
-                "-c",
-                "user.email=test@example.invalid",
-                "-c",
-                "commit.gpgsign=false",
-            ])
-            .args(args)
-            .output()
-            .unwrap();
-        assert!(
-            output.status.success(),
-            "{:?}: {}",
-            args,
-            String::from_utf8_lossy(&output.stderr)
-        );
-        String::from_utf8_lossy(&output.stdout).trim().to_string()
-    };
-    git(&repo, &["init", "-b", "main"]);
-    std::fs::write(repo.join("file.txt"), "base").unwrap();
-    git(&repo, &["add", "."]);
-    git(&repo, &["commit", "-m", "base"]);
-    // Merge commands inherit only fixture-local identity, never the user's repo configuration.
-    git(&repo, &["config", "user.name", "Custos Test"]);
-    git(&repo, &["config", "user.email", "test@example.invalid"]);
-    git(&repo, &["config", "commit.gpgsign", "false"]);
+    init_seeded_repo(&repo, "file.txt", "base");
+    let git = run_git;
     let store = Arc::new(
         custos_storage::SqliteTaskStore::new(&temp.path().join("test.db").to_string_lossy())
             .unwrap(),
@@ -192,38 +197,8 @@ async fn candidate_creation_and_integration_replay_use_recorded_workspace_state(
 async fn two_worktree_concurrent_isolation_and_stale_base_rejection() {
     let temp = tempfile::tempdir().unwrap();
     let repo = temp.path().join("main_repo");
-    std::fs::create_dir(&repo).unwrap();
-    let git = |path: &std::path::Path, args: &[&str]| {
-        let output = std::process::Command::new("git")
-            .current_dir(path)
-            .env("GIT_CONFIG_GLOBAL", "/dev/null")
-            .env("GIT_CONFIG_NOSYSTEM", "1")
-            .args([
-                "-c",
-                "user.name=Custos Test",
-                "-c",
-                "user.email=test@example.invalid",
-                "-c",
-                "commit.gpgsign=false",
-            ])
-            .args(args)
-            .output()
-            .unwrap();
-        assert!(
-            output.status.success(),
-            "{:?}: {}",
-            args,
-            String::from_utf8_lossy(&output.stderr)
-        );
-        String::from_utf8_lossy(&output.stdout).trim().to_string()
-    };
-    git(&repo, &["init", "-b", "main"]);
-    std::fs::write(repo.join("README.md"), "# Initial Main\n").unwrap();
-    git(&repo, &["add", "."]);
-    git(&repo, &["commit", "-m", "initial commit"]);
-    git(&repo, &["config", "user.name", "Custos Test"]);
-    git(&repo, &["config", "user.email", "test@example.invalid"]);
-    git(&repo, &["config", "commit.gpgsign", "false"]);
+    init_seeded_repo(&repo, "README.md", "# Initial Main\n");
+    let git = run_git;
 
     let store = Arc::new(
         custos_storage::SqliteTaskStore::new(&temp.path().join("two_wt.db").to_string_lossy())
@@ -451,29 +426,16 @@ async fn candidate_comparison_rejects_mixed_scope_and_reports_inspection_failure
 #[tokio::test]
 async fn group_room_concurrent_coding_bots_provision_cow_worktrees_and_fallback_on_folder() {
     use crate::api::contexts::DaemonBroadcastEvent;
-    use crate::custos_local_api::{METHOD_PERSONAS_ROOMS_CREATE, METHOD_PERSONAS_ROOMS_POST_MESSAGE};
+    use crate::custos_local_api::{
+        METHOD_PERSONAS_ROOMS_CREATE, METHOD_PERSONAS_ROOMS_POST_MESSAGE,
+    };
     use custos_contracts::oi::{builtin_superbot_templates, PersonaItemBucket};
     use custos_contracts::{PersonaRegistryPort, PersonaTriagePort, WorkspaceKind};
     use custos_integrations::workspace::LocalWorkspaceProvider;
 
     let temp = tempfile::tempdir().unwrap();
     let repo = temp.path().join("room_repo");
-    std::fs::create_dir(&repo).unwrap();
-    let git = |args: &[&str]| {
-        let out = std::process::Command::new("git")
-            .current_dir(&repo)
-            .env("GIT_CONFIG_GLOBAL", "/dev/null")
-            .env("GIT_CONFIG_NOSYSTEM", "1")
-            .args(["-c", "user.name=Test", "-c", "user.email=t@e.invalid", "-c", "commit.gpgsign=false"])
-            .args(args)
-            .output()
-            .unwrap();
-        assert!(out.status.success(), "{:?}: {}", args, String::from_utf8_lossy(&out.stderr));
-    };
-    git(&["init", "-b", "main"]);
-    std::fs::write(repo.join("lib.rs"), "pub fn v() -> u8 { 1 }\n").unwrap();
-    git(&["add", "."]);
-    git(&["commit", "-m", "init"]);
+    init_seeded_repo(&repo, "lib.rs", "pub fn v() -> u8 { 1 }\n");
 
     let plain_dir = temp.path().join("plain_folder");
     std::fs::create_dir(&plain_dir).unwrap();
@@ -486,18 +448,30 @@ async fn group_room_concurrent_coding_bots_provision_cow_worktrees_and_fallback_
     let git_ws = coord
         .create_workspace(CreateWorkspaceRequest {
             name: "room-git".into(),
-            kind: WorkspaceKind::Git { repo_path: repo.to_string_lossy().into_owned(), branch: "main".into(), base_commit: None },
+            kind: WorkspaceKind::Git {
+                repo_path: repo.to_string_lossy().into_owned(),
+                branch: "main".into(),
+                base_commit: None,
+            },
             path: repo.to_string_lossy().into_owned(),
-            lineage: None, owner_task_id: None, metadata: None, setup_script: None,
+            lineage: None,
+            owner_task_id: None,
+            metadata: None,
+            setup_script: None,
         })
         .await
         .unwrap();
     let folder_ws = coord
         .create_workspace(CreateWorkspaceRequest {
             name: "room-plain".into(),
-            kind: WorkspaceKind::Folder { path: plain_dir.to_string_lossy().into_owned() },
+            kind: WorkspaceKind::Folder {
+                path: plain_dir.to_string_lossy().into_owned(),
+            },
             path: plain_dir.to_string_lossy().into_owned(),
-            lineage: None, owner_task_id: None, metadata: None, setup_script: None,
+            lineage: None,
+            owner_task_id: None,
+            metadata: None,
+            setup_script: None,
         })
         .await
         .unwrap();
@@ -517,7 +491,10 @@ async fn group_room_concurrent_coding_bots_provision_cow_worktrees_and_fallback_
     let (bus, mut rx) = tokio::sync::broadcast::channel(32);
     let task_service = Arc::new(TaskService::new(store.clone()));
     let session_manager = Arc::new(SessionManager::with_store(store.clone()));
-    let bridge = Arc::new(BridgeService::new(session_manager.clone(), task_service.clone()));
+    let bridge = Arc::new(BridgeService::new(
+        session_manager.clone(),
+        task_service.clone(),
+    ));
     let api = LocalApiDispatcher::new(task_service, session_manager, bridge)
         .with_sqlite_store(store.clone())
         .with_workspace(coord.clone())
@@ -536,7 +513,10 @@ async fn group_room_concurrent_coding_bots_provision_cow_worktrees_and_fallback_
         ))
         .await;
     assert!(room_resp.is_success());
-    let room_id = room_resp.result.unwrap()["room"]["id"].as_str().unwrap().to_string();
+    let room_id = room_resp.result.unwrap()["room"]["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
 
     // 1. Concurrent @mentions on Git workspace -> isolated CoW worktrees + Working PersonaItems
     let post_git = api
@@ -550,7 +530,10 @@ async fn group_room_concurrent_coding_bots_provision_cow_worktrees_and_fallback_
         ))
         .await;
     assert!(post_git.is_success(), "{:?}", post_git.error);
-    let tasks = post_git.result.unwrap()["dispatched_tasks"].as_array().unwrap().clone();
+    let tasks = post_git.result.unwrap()["dispatched_tasks"]
+        .as_array()
+        .unwrap()
+        .clone();
     assert_eq!(tasks.len(), 2);
     assert_ne!(tasks[0]["workspace_id"], tasks[1]["workspace_id"]);
     assert_ne!(tasks[0]["workspace_id"], serde_json::json!(git_ws.id.0));
@@ -558,8 +541,14 @@ async fn group_room_concurrent_coding_bots_provision_cow_worktrees_and_fallback_
     let working = store.personas().list_items(None, None).await.unwrap();
     assert_eq!(working.len(), 2);
     for item in &working {
-        assert!(matches!(item.bucket, PersonaItemBucket::Working | PersonaItemBucket::UpNext));
-        assert!(item.payload_json["branch"].as_str().unwrap().starts_with("room/"));
+        assert!(matches!(
+            item.bucket,
+            PersonaItemBucket::Working | PersonaItemBucket::UpNext
+        ));
+        assert!(item.payload_json["branch"]
+            .as_str()
+            .unwrap()
+            .starts_with("room/"));
         assert_eq!(item.payload_json["target_branch"], "main");
         assert_eq!(item.payload_json["room_id"], room_id);
     }
@@ -584,7 +573,10 @@ async fn group_room_concurrent_coding_bots_provision_cow_worktrees_and_fallback_
         ))
         .await;
     assert!(post_plain.is_success(), "{:?}", post_plain.error);
-    let fallback_tasks = post_plain.result.unwrap()["dispatched_tasks"].as_array().unwrap().clone();
+    let fallback_tasks = post_plain.result.unwrap()["dispatched_tasks"]
+        .as_array()
+        .unwrap()
+        .clone();
     assert_eq!(fallback_tasks.len(), 2);
     assert_eq!(fallback_tasks[0]["workspace_id"], folder_ws.id.0);
     assert_eq!(fallback_tasks[1]["workspace_id"], folder_ws.id.0);

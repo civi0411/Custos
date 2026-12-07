@@ -169,8 +169,7 @@ impl PythonKernelCoordinator {
                                 }
                             }
                         }
-                        if let (Some(lease_id), Some(adm)) =
-                            (dropped_lease, self.admission.clone())
+                        if let (Some(lease_id), Some(adm)) = (dropped_lease, self.admission.clone())
                         {
                             if let Ok(rt) = tokio::runtime::Handle::try_current() {
                                 rt.spawn(async move {
@@ -303,9 +302,7 @@ impl PythonKernelCoordinator {
 
         let lease_to_release = if lease_stored_in_kernel {
             let mut kernels = self.kernels.write().await;
-            kernels
-                .get_mut(&key)
-                .and_then(|k| k.active_lease_id.take())
+            kernels.get_mut(&key).and_then(|k| k.active_lease_id.take())
         } else {
             acquired_lease
         };

@@ -103,7 +103,10 @@ impl DaemonGovernedToolExecutor {
             permit_id: permit_id.to_string(),
             action_id: action_id.to_string(),
             status,
-            output_digest: format!("sha256:{}", custos_contracts::digest(val.to_string().as_bytes())),
+            output_digest: format!(
+                "sha256:{}",
+                custos_contracts::digest(val.to_string().as_bytes())
+            ),
             output_data: Some(val),
             error_message,
             duration_ms: None,
@@ -190,11 +193,13 @@ impl DaemonGovernedToolExecutor {
                 };
                 let _ = store.personas().upsert_item(&item).await;
                 if let Some(ref bus) = self.event_bus {
-                    let _ = bus.send(crate::api::contexts::DaemonBroadcastEvent::PersonaItemUpdated {
-                        persona_id: persona_id.to_string(),
-                        item_id: item.id,
-                        bucket: "needs_you".into(),
-                    });
+                    let _ = bus.send(
+                        crate::api::contexts::DaemonBroadcastEvent::PersonaItemUpdated {
+                            persona_id: persona_id.to_string(),
+                            item_id: item.id,
+                            bucket: "needs_you".into(),
+                        },
+                    );
                 }
             }
         }
@@ -271,11 +276,13 @@ impl DaemonGovernedToolExecutor {
                 };
                 let _ = store.personas().upsert_item(&item).await;
                 if let Some(ref bus) = self.event_bus {
-                    let _ = bus.send(crate::api::contexts::DaemonBroadcastEvent::PersonaItemUpdated {
-                        persona_id: persona_id.to_string(),
-                        item_id: item.id,
-                        bucket: "needs_you".into(),
-                    });
+                    let _ = bus.send(
+                        crate::api::contexts::DaemonBroadcastEvent::PersonaItemUpdated {
+                            persona_id: persona_id.to_string(),
+                            item_id: item.id,
+                            bucket: "needs_you".into(),
+                        },
+                    );
                 }
             }
         }

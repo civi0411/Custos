@@ -56,7 +56,12 @@ impl SessionRepository {
             "UPDATE persona_rooms SET active_session_id = NULL WHERE active_session_id = ?1",
             params![session_id.0],
         );
-        for tbl in ["session_journal", "session_messages", "promotions", "attachments"] {
+        for tbl in [
+            "session_journal",
+            "session_messages",
+            "promotions",
+            "attachments",
+        ] {
             let _ = tx.execute(
                 &format!("DELETE FROM {tbl} WHERE session_id = ?1"),
                 params![session_id.0],

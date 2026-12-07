@@ -80,10 +80,13 @@ async fn memory_repository_persists_fts5_and_enforces_proposal_governance() {
     assert_eq!(resolved.status, ProposalStatus::Accepted);
 
     let temporal = repo
-        .recall_temporal_fact("workspace", "uses_db", Utc::now() + chrono::Duration::seconds(1))
+        .recall_temporal_fact(
+            "workspace",
+            "uses_db",
+            Utc::now() + chrono::Duration::seconds(1),
+        )
         .await
         .expect("temporal")
         .expect("fact present");
     assert_eq!(temporal.object, "SQLite WAL");
 }
-

@@ -339,12 +339,10 @@ pub fn spawn_workflow_scheduler_ticker(
                         } else {
                             format!("automation:{headless_id}")
                         };
-                        let mut cmd = custos_contracts::StartRunCommand::new(
-                            task.id.clone(),
-                            actor.clone(),
-                        )
-                        .with_prompt(prompt)
-                        .with_preferred_mode("model");
+                        let mut cmd =
+                            custos_contracts::StartRunCommand::new(task.id.clone(), actor.clone())
+                                .with_prompt(prompt)
+                                .with_preferred_mode("model");
                         cmd.system_prompt = system_prompt;
                         cmd.persona_id = target_persona_id;
                         cmd.allocated_budget_tokens = Some(

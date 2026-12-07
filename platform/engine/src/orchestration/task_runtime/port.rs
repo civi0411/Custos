@@ -104,7 +104,9 @@ impl WorkflowPort for TaskRuntime {
                             .and_then(|v| v.as_array())
                             .map(|arr| {
                                 arr.iter()
-                                    .filter(|a| a.get("kind").and_then(|k| k.as_str()) == Some("ui_surface"))
+                                    .filter(|a| {
+                                        a.get("kind").and_then(|k| k.as_str()) == Some("ui_surface")
+                                    })
                                     .filter_map(|a| a.get("payload").cloned())
                                     .collect()
                             })
@@ -227,7 +229,11 @@ impl WorkflowPort for TaskRuntime {
 
         // Release active dispatch claim for this task (matching optional node_id)
         let node_id = run.metadata.get("node_id").and_then(|v| v.as_str());
-        if let Some(claim) = self.dispatcher.get_active_claim(&run.task_id, node_id).await {
+        if let Some(claim) = self
+            .dispatcher
+            .get_active_claim(&run.task_id, node_id)
+            .await
+        {
             let _ = self.dispatcher.release_claim(&claim.id).await;
         }
 
@@ -310,9 +316,14 @@ impl WorkflowPort for TaskRuntime {
                                 }
                                 if let Some(ref store) = self.run_store {
                                     store.save_run(&mut run).await?;
-                                    if let Ok(workers) = store.list_worker_runs_for_run(&run.id).await {
+                                    if let Ok(workers) =
+                                        store.list_worker_runs_for_run(&run.id).await
+                                    {
                                         for mut w in workers.into_iter().filter(|w| {
-                                            matches!(w.status, RunStatus::Active | RunStatus::Suspended)
+                                            matches!(
+                                                w.status,
+                                                RunStatus::Active | RunStatus::Suspended
+                                            )
                                         }) {
                                             if w.status == RunStatus::Suspended {
                                                 let _ = w.transition(RunStatus::Active);
@@ -325,7 +336,11 @@ impl WorkflowPort for TaskRuntime {
                                     }
                                 }
                                 let node_id = run.metadata.get("node_id").and_then(|v| v.as_str());
-                                if let Some(claim) = self.dispatcher.get_active_claim(&run.task_id, node_id).await {
+                                if let Some(claim) = self
+                                    .dispatcher
+                                    .get_active_claim(&run.task_id, node_id)
+                                    .await
+                                {
                                     let _ = self.dispatcher.release_claim(&claim.id).await;
                                 }
                                 self.active_runs.write().await.remove(&run.id);

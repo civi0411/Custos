@@ -299,16 +299,14 @@ async fn execute_cell_releases_compute_lease_and_reaps_idle_kernels() {
         .unwrap();
     assert_eq!(res.status, CellExecutionStatus::Success);
     assert!(
-        admission
-            .list_active_leases(None)
-            .await
-            .unwrap()
-            .is_empty(),
+        admission.list_active_leases(None).await.unwrap().is_empty(),
         "compute lease must be released immediately after cell completion"
     );
 
     tokio::time::sleep(Duration::from_millis(25)).await;
-    let reaped = coordinator.reap_idle_kernels(Duration::from_millis(10)).await;
+    let reaped = coordinator
+        .reap_idle_kernels(Duration::from_millis(10))
+        .await;
     assert_eq!(reaped, 1);
     assert!(coordinator.kernels.read().await.is_empty());
 }

@@ -68,12 +68,10 @@ pub fn init_coordinators_and_api(
             .ok();
 
     let (event_bus, _) = tokio::sync::broadcast::channel(256);
-    let completion_hook = Arc::new(
-        crate::application::personas::DaemonRunCompletionHook::new(
-            store.clone(),
-            event_bus.clone(),
-        ),
-    );
+    let completion_hook = Arc::new(crate::application::personas::DaemonRunCompletionHook::new(
+        store.clone(),
+        event_bus.clone(),
+    ));
 
     let kernel_grants = kernel.authority().grants.clone();
     let model_tool_executor = Arc::new(

@@ -1,8 +1,6 @@
 mod browser;
 use custos_sdk::local_api::LocalApiClient;
-use custos_sdk::{
-    ensure_daemon_client_async, ApiRequest, DaemonLifecycleState, ProfileResolver,
-};
+use custos_sdk::{ensure_daemon_client_async, ApiRequest, DaemonLifecycleState, ProfileResolver};
 use std::sync::Arc;
 use tokio::sync::RwLock;
 
@@ -163,8 +161,7 @@ pub fn run() {
     let client = Arc::new(LocalApiClient::from_port(
         profile.read_port().unwrap_or(3000),
     ));
-    let lifecycle =
-        DesktopLifecycleManager::new(profile.clone(), DaemonLifecycleState::Connecting);
+    let lifecycle = DesktopLifecycleManager::new(profile.clone(), DaemonLifecycleState::Connecting);
 
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())

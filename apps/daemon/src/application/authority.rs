@@ -45,27 +45,41 @@ impl LocalApiDispatcher {
                     .get("constraints")
                     .cloned()
                     .unwrap_or_else(|| serde_json::json!({}));
-                let expires_at = if let Some(raw) = req.params.get("expires_at").and_then(|v| v.as_str()) {
-                    match chrono::DateTime::parse_from_rfc3339(raw) {
-                        Ok(dt) => Some(dt.with_timezone(&Utc)),
-                        Err(e) => return ApiResponse::error(req.id, format!("Invalid expires_at RFC3339 timestamp: {e}")),
-                    }
-                } else if let Some(ttl_secs) = req.params.get("ttl_seconds").and_then(|v| v.as_i64()) {
-                    if !(1..=2_592_000).contains(&ttl_secs) {
-                        return ApiResponse::error(req.id, "ttl_seconds must be between 1 and 2592000 (30 days)");
-                    }
-                    Some(Utc::now() + Duration::seconds(ttl_secs))
-                } else {
-                    Some(Utc::now() + Duration::days(7))
-                };
+                let expires_at =
+                    if let Some(raw) = req.params.get("expires_at").and_then(|v| v.as_str()) {
+                        match chrono::DateTime::parse_from_rfc3339(raw) {
+                            Ok(dt) => Some(dt.with_timezone(&Utc)),
+                            Err(e) => {
+                                return ApiResponse::error(
+                                    req.id,
+                                    format!("Invalid expires_at RFC3339 timestamp: {e}"),
+                                )
+                            }
+                        }
+                    } else if let Some(ttl_secs) =
+                        req.params.get("ttl_seconds").and_then(|v| v.as_i64())
+                    {
+                        if !(1..=2_592_000).contains(&ttl_secs) {
+                            return ApiResponse::error(
+                                req.id,
+                                "ttl_seconds must be between 1 and 2592000 (30 days)",
+                            );
+                        }
+                        Some(Utc::now() + Duration::seconds(ttl_secs))
+                    } else {
+                        Some(Utc::now() + Duration::days(7))
+                    };
 
                 let grant = Grant::new(task_id, grantee, capability, constraints, expires_at);
                 let grant_id = grant.id.clone();
                 self.kernel.grants.insert(grant.clone());
-                let _ = self.kernel.event_bus.send(DaemonBroadcastEvent::GrantUpdated {
-                    id: grant_id,
-                    action: "created".into(),
-                });
+                let _ = self
+                    .kernel
+                    .event_bus
+                    .send(DaemonBroadcastEvent::GrantUpdated {
+                        id: grant_id,
+                        action: "created".into(),
+                    });
                 ApiResponse::success(req.id, serde_json::json!({ "grant": grant }))
             }
             "v1.authority.grants.revoke" => {
@@ -80,10 +94,13 @@ impl LocalApiDispatcher {
                 };
                 let revoked = self.kernel.grants.revoke(id);
                 if revoked {
-                    let _ = self.kernel.event_bus.send(DaemonBroadcastEvent::GrantUpdated {
-                        id: id.to_string(),
-                        action: "revoked".into(),
-                    });
+                    let _ = self
+                        .kernel
+                        .event_bus
+                        .send(DaemonBroadcastEvent::GrantUpdated {
+                            id: id.to_string(),
+                            action: "revoked".into(),
+                        });
                 }
                 ApiResponse::success(req.id, serde_json::json!({ "id": id, "revoked": revoked }))
             }

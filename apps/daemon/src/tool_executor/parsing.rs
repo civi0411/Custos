@@ -157,10 +157,7 @@ pub(crate) fn parse_tool_with_registry(
                 ))
             }
             "grep_search" | "grep" | "search_files" => {
-                let tgt = params
-                    .get("path")
-                    .and_then(|v| v.as_str())
-                    .unwrap_or(".");
+                let tgt = params.get("path").and_then(|v| v.as_str()).unwrap_or(".");
                 Ok((
                     "grep_search".to_string(),
                     custos_contracts::RiskLevel::Low,

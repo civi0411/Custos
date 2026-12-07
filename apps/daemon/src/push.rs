@@ -100,4 +100,3 @@ mod tests {
         assert_eq!(failed, 0);
     }
 }
-

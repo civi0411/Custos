@@ -73,19 +73,26 @@ impl McpServerRepository {
                  FROM mcp_servers
                  ORDER BY prefix ASC",
             )
-            .map_err(|e| DomainError::Validation(format!("Failed to prepare mcp_servers query: {e}")))?;
+            .map_err(|e| {
+                DomainError::Validation(format!("Failed to prepare mcp_servers query: {e}"))
+            })?;
 
         let rows = stmt
             .query_map([], decode_row)
             .map_err(|e| DomainError::Validation(format!("Failed to query mcp_servers: {e}")))?;
         let mut out = Vec::new();
         for row in rows {
-            out.push(row.map_err(|e| DomainError::Validation(format!("MCP server row error: {e}")))?);
+            out.push(
+                row.map_err(|e| DomainError::Validation(format!("MCP server row error: {e}")))?,
+            );
         }
         Ok(out)
     }
 
-    pub fn get_by_prefix(&self, prefix: &str) -> Result<Option<McpServerConfigRecord>, DomainError> {
+    pub fn get_by_prefix(
+        &self,
+        prefix: &str,
+    ) -> Result<Option<McpServerConfigRecord>, DomainError> {
         let conn = self.db.lock()?;
         conn.query_row(
             "SELECT id, prefix, display_name, transport_kind, command, args_json, env_json,
@@ -98,7 +105,10 @@ impl McpServerRepository {
         .map_err(|e| DomainError::Validation(format!("Failed to get mcp_server '{prefix}': {e}")))
     }
 
-    pub fn upsert(&self, params_in: UpsertMcpServerParams) -> Result<McpServerConfigRecord, DomainError> {
+    pub fn upsert(
+        &self,
+        params_in: UpsertMcpServerParams,
+    ) -> Result<McpServerConfigRecord, DomainError> {
         validate_prefix(&params_in.prefix)?;
         validate_transport(&params_in)?;
 
@@ -170,7 +180,11 @@ impl McpServerRepository {
             })
     }
 
-    pub fn set_enabled(&self, prefix: &str, enabled: bool) -> Result<McpServerConfigRecord, DomainError> {
+    pub fn set_enabled(
+        &self,
+        prefix: &str,
+        enabled: bool,
+    ) -> Result<McpServerConfigRecord, DomainError> {
         let conn = self.db.lock()?;
         let updated = conn
             .execute(
@@ -210,7 +224,9 @@ impl McpServerRepository {
 fn validate_prefix(prefix: &str) -> Result<(), DomainError> {
     if prefix.is_empty()
         || prefix.contains("__")
-        || !prefix.chars().all(|c| c.is_alphanumeric() || c == '_' || c == '-')
+        || !prefix
+            .chars()
+            .all(|c| c.is_alphanumeric() || c == '_' || c == '-')
     {
         return Err(DomainError::Validation(format!(
             "Invalid MCP prefix '{prefix}': use non-empty alphanumeric, '-', or '_' without '__'"

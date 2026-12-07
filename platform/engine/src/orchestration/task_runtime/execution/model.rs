@@ -253,7 +253,8 @@ impl TaskRuntime {
                         }
                         ProviderEventType::ReasoningSummary => {
                             observer.emit("status", serde_json::json!({"status":"thinking"}));
-                            observer.emit("reasoning_summary", serde_json::json!({"text":event.text}));
+                            observer
+                                .emit("reasoning_summary", serde_json::json!({"text":event.text}));
                         }
                         ProviderEventType::ToolCall => {
                             observer.emit("status", serde_json::json!({"status":"tool-running"}));
@@ -289,8 +290,8 @@ impl TaskRuntime {
                                 "ProviderStreamError",
                                 &msg,
                             );
-                            self.supervision
-                                .record_error(custos_contracts::supervision::StepError {
+                            self.supervision.record_error(
+                                custos_contracts::supervision::StepError {
                                     id: new_id("serr"),
                                     run_id: run.id.clone(),
                                     worker_run_id: Some(wrun.id.clone()),
@@ -301,7 +302,8 @@ impl TaskRuntime {
                                     agent: target_model.to_string(),
                                     signature_hash: sig,
                                     timestamp_ms: now_ms,
-                                });
+                                },
+                            );
                             return Err(DomainError::Validation(msg));
                         }
                     }
