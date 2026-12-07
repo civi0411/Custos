@@ -1,11 +1,15 @@
 mod browser;
 use custos_sdk::local_api::LocalApiClient;
 use custos_sdk::{
-    ensure_daemon_client, ensure_daemon_client_async, ApiRequest, DaemonLifecycleState,
-    ProfileResolver,
+    ensure_daemon_client_async, ApiRequest, DaemonLifecycleState, ProfileResolver,
 };
 use std::sync::Arc;
 use tokio::sync::RwLock;
+
+fn daemon_bootstrap_lock() -> &'static tokio::sync::Mutex<()> {
+    static LOCK: std::sync::OnceLock<tokio::sync::Mutex<()>> = std::sync::OnceLock::new();
+    LOCK.get_or_init(|| tokio::sync::Mutex::new(()))
+}
 
 #[derive(Clone)]
 pub struct DesktopLifecycleManager {
@@ -79,12 +83,7 @@ async fn custos_request(
             r
         }
         Err(e) => {
-            static RECOVERY_LOCK: std::sync::OnceLock<tokio::sync::Mutex<()>> =
-                std::sync::OnceLock::new();
-            let _recovery_guard = RECOVERY_LOCK
-                .get_or_init(|| tokio::sync::Mutex::new(()))
-                .lock()
-                .await;
+            let _recovery_guard = daemon_bootstrap_lock().lock().await;
             lifecycle.set_state(DaemonLifecycleState::Recovering).await;
             let profile = ProfileResolver::from_env();
             // Re-check whether another concurrent IPC call already recovered the daemon.
@@ -149,26 +148,71 @@ fn custos_http_endpoint(caller: tauri::Webview) -> Result<String, String> {
     Ok(format!("http://127.0.0.1:{port}"))
 }
 
+#[tauri::command]
+fn custos_ipc_token(caller: tauri::Webview) -> Result<Option<String>, String> {
+    browser::authorize(&caller).map_err(|e| e.to_string())?;
+    Ok(std::env::var("CUSTOS_IPC_TOKEN")
+        .ok()
+        .map(|t| t.trim().to_string())
+        .filter(|t| !t.is_empty()))
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let profile = ProfileResolver::from_env();
-    let (client, initial_state) = match ensure_daemon_client(&profile) {
-        Ok(c) => (c, DaemonLifecycleState::Ready),
-        Err(e) => {
-            tracing::warn!(error = %e, "Initial daemon connection failed; desktop will connect lazily on request");
-            (
-                Arc::new(LocalApiClient::from_port(
-                    profile.read_port().unwrap_or(3000),
-                )),
-                DaemonLifecycleState::Connecting,
-            )
-        }
-    };
-
-    let lifecycle = DesktopLifecycleManager::new(profile, initial_state);
+    let client = Arc::new(LocalApiClient::from_port(
+        profile.read_port().unwrap_or(3000),
+    ));
+    let lifecycle =
+        DesktopLifecycleManager::new(profile.clone(), DaemonLifecycleState::Connecting);
 
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
+        .setup(move |app| {
+            // Windows: disable native OS titlebar so custom AppTopBar caption controls don't duplicate it,
+            // while keeping DWM shadow + Win11 rounded corners & Snap Layout intact.
+            #[cfg(target_os = "windows")]
+            {
+                use tauri::Manager;
+                if let Some(window) = app.get_webview_window("main") {
+                    let _ = window.set_decorations(false);
+                    let _ = window.set_shadow(true);
+                }
+            }
+
+            let app_handle = app.handle().clone();
+            let bootstrap_profile = profile.clone();
+            std::thread::spawn(move || {
+                use tauri::Manager;
+                tauri::async_runtime::block_on(async move {
+                    let _guard = daemon_bootstrap_lock().lock().await;
+                    let client_state =
+                        app_handle.state::<tokio::sync::RwLock<Arc<LocalApiClient>>>();
+                    let lc = app_handle.state::<DesktopLifecycleManager>();
+                    let existing = client_state.read().await.clone();
+                    if existing.ping().await.is_ok() {
+                        lc.set_state(DaemonLifecycleState::Ready).await;
+                        return;
+                    }
+                    match ensure_daemon_client_async(&bootstrap_profile).await {
+                        Ok(connected_client) => {
+                            *client_state.write().await = connected_client;
+                            lc.set_state(DaemonLifecycleState::Ready).await;
+                        }
+                        Err(e) => {
+                            tracing::warn!(
+                                error = %e,
+                                "Initial daemon connection failed; desktop will connect lazily on request"
+                            );
+                            if lc.get_state().await == DaemonLifecycleState::Connecting {
+                                lc.set_state(DaemonLifecycleState::Degraded).await;
+                            }
+                        }
+                    }
+                });
+            });
+            Ok(())
+        })
         .on_page_load(|view, payload| {
             if view.label() == "main" && payload.event() == tauri::webview::PageLoadEvent::Started {
                 use tauri::Manager;
@@ -193,6 +237,7 @@ pub fn run() {
             browser::browser_command,
             custos_lifecycle_state,
             custos_http_endpoint,
+            custos_ipc_token,
             custos_dispatch,
             custos_request
         ])
