@@ -2,7 +2,8 @@ use crate::connection::DbConnection;
 use crate::repositories::{
     AuthorityRepository, BrowserRepository, CommandLedgerRepository, ContinuationRepository,
     DecisionRepository, ExperimentAttemptRepository, FleetAutomationRepository,
-    McpServerRepository, MemoryRepository, MobilePairingRepository, OutboxRepository,
+    MaintenanceRepository, McpServerRepository, MemoryRepository, MobilePairingRepository,
+    OutboxRepository,
     PackageRepository, PersonaRepository, ProviderRepository, ReplanRepository, RunRepository,
     SessionRepository, SharedCapabilitiesRepository, SpanRepository, TaskRepository,
     WorkflowRevisionRepository, WorkspaceRepository,
@@ -55,6 +56,7 @@ pub struct SqliteTaskStore {
     pub(super) persona_repo: PersonaRepository,
     pub(super) mobile_pairing_repo: MobilePairingRepository,
     pub(super) authority_repo: AuthorityRepository,
+    pub(super) maintenance_repo: MaintenanceRepository,
 }
 
 impl SqliteTaskStore {
@@ -81,6 +83,7 @@ impl SqliteTaskStore {
         let persona_repo = PersonaRepository::new(db.clone());
         let mobile_pairing_repo = MobilePairingRepository::new(db.clone());
         let authority_repo = AuthorityRepository::new(db.clone());
+        let maintenance_repo = MaintenanceRepository::new(db.clone());
         Self {
             db,
             task_repo,
@@ -105,6 +108,7 @@ impl SqliteTaskStore {
             persona_repo,
             mobile_pairing_repo,
             authority_repo,
+            maintenance_repo,
         }
     }
 
@@ -241,6 +245,10 @@ impl SqliteTaskStore {
 
     pub fn personas(&self) -> &PersonaRepository {
         &self.persona_repo
+    }
+
+    pub fn maintenance(&self) -> &MaintenanceRepository {
+        &self.maintenance_repo
     }
 
     /// Health check pinging SQLite to verify read/write availability and WAL consistency

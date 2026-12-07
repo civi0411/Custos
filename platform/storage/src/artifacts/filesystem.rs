@@ -29,6 +29,70 @@ impl FsArtifactStore {
         }
         Ok(())
     }
+
+    pub fn enforce_quota_bytes(&self, max_bytes: u64) -> Result<u64, DomainError> {
+        if !self.base_dir.exists() {
+            return Ok(0);
+        }
+
+        let now = std::time::SystemTime::now();
+        let stale_cutoff = now
+            .checked_sub(std::time::Duration::from_secs(3600))
+            .unwrap_or(std::time::UNIX_EPOCH);
+
+        let mut reclaimed_bytes: u64 = 0;
+        let mut total_bytes: u64 = 0;
+        let mut blobs: Vec<(std::time::SystemTime, u64, PathBuf)> = Vec::new();
+        let mut dirs = vec![self.base_dir.clone()];
+
+        while let Some(dir) = dirs.pop() {
+            let entries = std::fs::read_dir(&dir)
+                .map_err(|e| DomainError::Validation(format!("failed to read CAS dir: {e}")))?;
+            for entry_res in entries {
+                let Ok(entry) = entry_res else { continue };
+                let Ok(ft) = entry.file_type() else { continue };
+                let path = entry.path();
+                if ft.is_dir() {
+                    dirs.push(path);
+                    continue;
+                }
+                if !ft.is_file() {
+                    continue;
+                }
+                let Ok(meta) = entry.metadata() else { continue };
+                let size = meta.len();
+                let mtime = meta.modified().unwrap_or(std::time::UNIX_EPOCH);
+                let name = entry.file_name();
+                let name_str = name.to_string_lossy();
+                let is_staging = name_str.contains(".tmp") || name_str.ends_with(".part");
+
+                if is_staging {
+                    if mtime <= stale_cutoff && std::fs::remove_file(&path).is_ok() {
+                        reclaimed_bytes = reclaimed_bytes.saturating_add(size);
+                    }
+                    continue;
+                }
+
+                total_bytes = total_bytes.saturating_add(size);
+                blobs.push((mtime, size, path));
+            }
+        }
+
+        if total_bytes > max_bytes {
+            blobs.sort_by(|a, b| a.0.cmp(&b.0).then_with(|| a.2.cmp(&b.2)));
+            for (_, size, path) in blobs {
+                if total_bytes <= max_bytes {
+                    break;
+                }
+                if std::fs::remove_file(&path).is_ok() {
+                    total_bytes = total_bytes.saturating_sub(size);
+                    reclaimed_bytes = reclaimed_bytes.saturating_add(size);
+                }
+            }
+        }
+
+        Ok(reclaimed_bytes)
+    }
 }
 
 #[async_trait]
@@ -185,5 +249,55 @@ mod tests {
         assert!(
             matches!(read_res.unwrap_err(), DomainError::Validation(ref msg) if msg.contains("CAS digest mismatch"))
         );
+    }
+
+    #[tokio::test]
+    async fn test_enforce_quota_evicts_oldest_blobs_and_cleans_stale_tmp() {
+        let dir = tempdir().unwrap();
+        let store = FsArtifactStore::new(dir.path().to_path_buf());
+
+        let old_ref = store.put(&[b'a'; 100], None).await.unwrap();
+        let mid_ref = store.put(&[b'b'; 100], None).await.unwrap();
+        let new_ref = store.put(&[b'c'; 100], None).await.unwrap();
+
+        let stale_tmp = dir.path().join("orphan.tmp.123");
+        let fresh_tmp = dir.path().join("inflight.tmp.456");
+        std::fs::write(&stale_tmp, [b't'; 50]).unwrap();
+        std::fs::write(&fresh_tmp, [b'f'; 40]).unwrap();
+
+        let now = std::time::SystemTime::now();
+        std::fs::File::options()
+            .write(true)
+            .open(dir.path().join(&old_ref.hash))
+            .unwrap()
+            .set_modified(now - std::time::Duration::from_secs(300))
+            .unwrap();
+        std::fs::File::options()
+            .write(true)
+            .open(dir.path().join(&mid_ref.hash))
+            .unwrap()
+            .set_modified(now - std::time::Duration::from_secs(200))
+            .unwrap();
+        std::fs::File::options()
+            .write(true)
+            .open(dir.path().join(&new_ref.hash))
+            .unwrap()
+            .set_modified(now - std::time::Duration::from_secs(100))
+            .unwrap();
+        std::fs::File::options()
+            .write(true)
+            .open(&stale_tmp)
+            .unwrap()
+            .set_modified(now - std::time::Duration::from_secs(7200))
+            .unwrap();
+
+        // 300 bytes of CAS blobs -> cap at 150 bytes (evicts old_ref + mid_ref = 200B) + stale_tmp (50B) = 250B
+        let reclaimed = store.enforce_quota_bytes(150).unwrap();
+        assert_eq!(reclaimed, 250);
+        assert!(!stale_tmp.exists());
+        assert!(fresh_tmp.exists());
+        assert!(!store.exists(&old_ref.hash).await.unwrap());
+        assert!(!store.exists(&mid_ref.hash).await.unwrap());
+        assert!(store.exists(&new_ref.hash).await.unwrap());
     }
 }
