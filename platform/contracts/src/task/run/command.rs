@@ -51,6 +51,10 @@ pub struct StartRunCommand {
     pub external_session_id: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub checkpoint_messages: Option<Vec<serde_json::Value>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub workbench_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub domain_context_overlay: Option<String>,
 }
 
 impl StartRunCommand {
@@ -80,6 +84,8 @@ impl StartRunCommand {
             allocated_budget_tokens: None,
             external_session_id: None,
             checkpoint_messages: None,
+            workbench_id: None,
+            domain_context_overlay: None,
         }
     }
 

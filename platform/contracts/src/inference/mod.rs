@@ -1,5 +1,6 @@
 //! Canonical Zero-I/O Model Contracts and Types
 
+pub mod embedding;
 pub mod events;
 pub mod port;
 pub mod provider;
@@ -8,6 +9,7 @@ pub mod tool;
 pub mod turn;
 pub mod ui_surface;
 
+pub use embedding::*;
 pub use events::*;
 pub use port::*;
 pub use provider::*;

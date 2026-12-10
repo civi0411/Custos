@@ -238,6 +238,12 @@ pub struct LocalModelLoadProfile {
     pub mlock: bool,
     #[serde(default)]
     pub idle_timeout_seconds: Option<u64>,
+    #[serde(default)]
+    pub kv_cache_quant: Option<String>,
+    #[serde(default)]
+    pub speculative_mode: Option<String>,
+    #[serde(default)]
+    pub vision_enabled: Option<bool>,
     pub updated_at: i64,
 }
 

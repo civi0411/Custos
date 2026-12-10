@@ -50,6 +50,7 @@ pub use execution::terminal;
 pub use identity::error;
 pub use identity::ids;
 pub use identity::types;
+pub use inference::embedding::*;
 pub use inference::provider::config as provider_config;
 pub use inference::provider::observation;
 pub use inference::ui_surface::*;
@@ -122,14 +123,17 @@ pub use authority::{
 
 // --- Evidence & Judgment ---
 pub use evidence::{
-    classify, protection_status, Check, CheckGroup, CheckStatus, CriterionVerificationRecord,
-    EvidenceBundle, EvidenceRecord, EvidenceRecordV1, EvidenceRequirement, EvidenceStatus,
-    ExecEvent, ExecState, ExecutionArtifact, ExecutionAttempt, ExecutionRecord,
-    ExecutionRecordStatus, ExternalJobRef, Fact, FindingSeverity, Invocation, InvocationOutcome,
-    JudgmentPort, JudgmentRequest, JudgmentResult, OutcomeStatus, ProgressTriplet,
-    ProtectionPolicy, ProtectionStatus, RecordReviewParams, ResourceEvent, ResourceState,
-    ResumeVerdict, ReviewFinding, ReviewMethod, ReviewStatus, ReviewTargetType, ReviewerRecord,
-    TargetCaps, TaskOutcome, VerificationClaim, VerificationReport,
+    classify, expected_ordinal_score, protection_status, shannon_entropy_confidence, Check,
+    CheckGroup, CheckStatus, CriterionVerificationRecord, DelegationExecutionProof, EvidenceBundle,
+    EvidenceRecord, EvidenceRecordV1, EvidenceRequirement, EvidenceStatus, ExecEvent, ExecState,
+    ExecutionArtifact, ExecutionAttempt, ExecutionRecord, ExecutionRecordStatus, ExternalJobRef,
+    Fact, FindingSeverity, Invocation, InvocationOutcome, JudgmentPort, JudgmentRequest,
+    JudgmentResult, OutcomeStatus, ProgressTriplet, ProtectionPolicy, ProtectionStatus,
+    RecordReviewParams, ResourceEvent, ResourceState, ResumeVerdict, ReviewFinding, ReviewMethod,
+    ReviewStatus, ReviewTargetType, ReviewerRecord, TargetCaps, TaskOutcome, TouchedFileStat,
+    TypedDecisionReceipt, TypedDecisionRequest, TypedJudgmentPort, TypedQuestionAnswer,
+    TypedQuestionSpec, VerificationClaim, VerificationReport, VerifiedCommandTail,
+    VerifierReceiptSummary,
 };
 
 // --- Context & Memory ---
@@ -144,7 +148,8 @@ pub use context::{
 // --- Resources, Workspace, Files & Compute ---
 pub use resources::{
     AcceleratorSpec, ArtifactHandoff, ArtifactKind, ArtifactLineageGraph, ArtifactLineageNode,
-    ArtifactRef, ArtifactSummary, AttemptObservation, BlobMetadata, CasPort,
+    ArtifactRef, ArtifactScopeFilter, ArtifactSummary, ArtifactVersionRecord, AttemptObservation,
+    BlobMetadata, CasPort,
     CheckpointCommitStatus, CheckpointFileEntry, CheckpointStorePort, CloudPodLease,
     CloudPodRequest, CloudPodStatus, CompatibilityGateEvaluation, CompatibilityVerdict,
     ComputeBackendKind, ComputeDeviceRef, ComputePort, ComputeTelemetry, ComputeWorkloadKind,

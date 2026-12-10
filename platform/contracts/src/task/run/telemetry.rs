@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 
 use super::finding::{ErrorGroupSummary, SupervisionFinding, SupervisionSeverity};
 use super::step_span::{LogSeverity, RunStepSpan, StepError, SupervisionLogEntry};
-use super::watchdog::{SupervisionProfile, SupervisionRunRecord};
+use super::watchdog::{SupervisionProfile, SupervisionRunRecord, SupervisionRunStatus};
 use crate::identity::error::DomainError;
 
 /// Non-blocking observer port used by TaskRuntime, ToolExecutor, and Harness adapters.
@@ -19,6 +19,26 @@ pub trait SupervisionTraceSink: Send + Sync {
         started_at_ms: i64,
         ended_at_ms: Option<i64>,
     );
+
+    /// Reports a run lifecycle transition with explicit terminal fidelity (Running / Success / Error).
+    fn notify_run_status(
+        &self,
+        run_id: &str,
+        workbench_id: Option<&str>,
+        agent: &str,
+        status: SupervisionRunStatus,
+        started_at_ms: i64,
+        ended_at_ms: Option<i64>,
+    ) {
+        self.notify_run_state(
+            run_id,
+            workbench_id,
+            agent,
+            status.is_active(),
+            started_at_ms,
+            ended_at_ms,
+        );
+    }
 
     fn record_span(&self, span: RunStepSpan);
 

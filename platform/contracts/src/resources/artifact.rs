@@ -60,87 +60,8 @@ impl ArtifactRef {
     }
 }
 
-/// Canonical Universal Resource Registry (URR) Reference
-/// Format: `urr://[component]/[kind]/[id]#[sha256]`
-///
-/// Serves as the immutable, content-addressed substrate for zero-copy
-/// artifact sharing across heterogeneous agents in the SADE Agent Lake.
-#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
-pub struct UniversalResourceRef {
-    pub component: String,
-    pub kind: String,
-    pub id: String,
-    pub sha256: String,
-}
-
-impl UniversalResourceRef {
-    pub fn new(
-        component: impl Into<String>,
-        kind: impl Into<String>,
-        id: impl Into<String>,
-        sha256: impl Into<String>,
-    ) -> Self {
-        Self {
-            component: component.into(),
-            kind: kind.into(),
-            id: id.into(),
-            sha256: sha256.into(),
-        }
-    }
-
-    /// Returns the canonical URI string: `urr://[component]/[kind]/[id]#[sha256]`
-    pub fn to_uri(&self) -> String {
-        format!(
-            "urr://{}/{}/{}#{}",
-            self.component, self.kind, self.id, self.sha256
-        )
-    }
-
-    /// Parses a canonical URR URI string into a strongly-typed UniversalResourceRef
-    pub fn parse(s: &str) -> Result<Self, DomainError> {
-        if !s.starts_with("urr://") {
-            return Err(DomainError::Validation(format!(
-                "Invalid URR URI scheme (expected urr://): {}",
-                s
-            )));
-        }
-        let rest = &s[6..];
-        let (path_part, sha256) = match rest.split_once('#') {
-            Some((p, h)) => (p, h),
-            None => {
-                return Err(DomainError::Validation(format!(
-                    "URR URI missing sha256 fragment (#): {}",
-                    s
-                )))
-            }
-        };
-        let parts: Vec<&str> = path_part.split('/').collect();
-        if parts.len() < 3 {
-            return Err(DomainError::Validation(format!(
-                "URR URI path must have [component]/[kind]/[id]: {}",
-                s
-            )));
-        }
-        if sha256.trim().is_empty() {
-            return Err(DomainError::Validation(format!(
-                "URR URI contains empty sha256 hash: {}",
-                s
-            )));
-        }
-        Ok(Self {
-            component: parts[0].to_string(),
-            kind: parts[1].to_string(),
-            id: parts[2..].join("/"),
-            sha256: sha256.to_string(),
-        })
-    }
-}
-
-impl std::fmt::Display for UniversalResourceRef {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "{}", self.to_uri())
-    }
-}
+/// Re-export canonical Universal Resource Registry (URR) reference (`urr://[component]/[kind]/[id]#[sha256]`).
+pub use crate::identity::UniversalResourceRef;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -311,6 +232,46 @@ pub struct LineageGraphEdge {
 pub struct ArtifactLineageGraph {
     pub nodes: Vec<LineageGraphNode>,
     pub edges: Vec<LineageGraphEdge>,
+}
+
+/// Versioned Sovereign Stage artifact metadata row (bytes live in CAS).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ArtifactVersionRecord {
+    pub artifact_id: String,
+    pub version: u32,
+    pub artifact_path: String,
+    pub kind: String,
+    pub domain: Option<String>,
+    pub title: String,
+    pub language: Option<String>,
+    pub mime: Option<String>,
+    pub cas_sha256: String,
+    pub size_bytes: u64,
+    pub structured_json: Option<String>,
+    pub digest: Option<String>,
+    pub source_urr: Option<String>,
+    pub profile_id: Option<String>,
+    pub project_id: Option<String>,
+    pub workspace_id: Option<String>,
+    pub session_id: Option<String>,
+    pub task_id: Option<String>,
+    pub room_id: Option<String>,
+    pub run_id: Option<String>,
+    pub workbench_id: Option<String>,
+    pub author: String,
+    pub author_persona_id: Option<String>,
+    pub created_at: i64,
+}
+
+/// Scope filter for querying versioned artifacts without cross-workspace bleed.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ArtifactScopeFilter {
+    pub workbench_id: Option<String>,
+    pub workspace_id: Option<String>,
+    pub task_id: Option<String>,
+    pub room_id: Option<String>,
+    pub session_id: Option<String>,
+    pub limit: usize,
 }
 
 #[cfg(test)]

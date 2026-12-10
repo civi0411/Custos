@@ -71,9 +71,67 @@ pub const METHOD_SPECS: &[MethodSpec] = &[
         MobileScopePolicy::OwnerOnly,
     ),
     MethodSpec::read("packages.list_inventory", MobileScopePolicy::Allowed),
-    MethodSpec::read("v1.packages.list_inventory", MobileScopePolicy::OwnerOnly),
+    MethodSpec::read("v1.packages.list_inventory", MobileScopePolicy::Allowed),
     MethodSpec::read(
         "custos.packages.list_inventory",
+        MobileScopePolicy::OwnerOnly,
+    ),
+    MethodSpec::mutation("packages.install", false, MobileScopePolicy::OwnerOnly),
+    MethodSpec::mutation("v1.packages.install", false, MobileScopePolicy::OwnerOnly),
+    MethodSpec::mutation(
+        "custos.packages.install",
+        false,
+        MobileScopePolicy::OwnerOnly,
+    ),
+    MethodSpec::mutation("packages.enable", true, MobileScopePolicy::OwnerOnly),
+    MethodSpec::mutation("v1.packages.enable", true, MobileScopePolicy::OwnerOnly),
+    MethodSpec::mutation("custos.packages.enable", true, MobileScopePolicy::OwnerOnly),
+    MethodSpec::mutation("packages.disable", true, MobileScopePolicy::OwnerOnly),
+    MethodSpec::mutation("v1.packages.disable", true, MobileScopePolicy::OwnerOnly),
+    MethodSpec::mutation(
+        "custos.packages.disable",
+        true,
+        MobileScopePolicy::OwnerOnly,
+    ),
+    MethodSpec::mutation("packages.uninstall", false, MobileScopePolicy::OwnerOnly),
+    MethodSpec::mutation("v1.packages.uninstall", false, MobileScopePolicy::OwnerOnly),
+    MethodSpec::mutation(
+        "custos.packages.uninstall",
+        false,
+        MobileScopePolicy::OwnerOnly,
+    ),
+    // Per-workbench URR dataset & rebuildable index lifecycle
+    MethodSpec::read("v1.datasets.list", MobileScopePolicy::Allowed),
+    MethodSpec::read("datasets.list", MobileScopePolicy::Allowed),
+    MethodSpec::read("v1.datasets.inspect", MobileScopePolicy::Allowed),
+    MethodSpec::read("datasets.inspect", MobileScopePolicy::Allowed),
+    MethodSpec::mutation(
+        "v1.datasets.publish_columnar",
+        false,
+        MobileScopePolicy::OwnerOnly,
+    ),
+    MethodSpec::mutation(
+        "v1.datasets.clear_indexes",
+        true,
+        MobileScopePolicy::OwnerOnly,
+    ),
+    // Quant PIT universe, fundamentals, fenced decimal ledger & sidecar columnar scan
+    MethodSpec::read("v1.quant.universe.get_as_of", MobileScopePolicy::Allowed),
+    MethodSpec::mutation("v1.quant.universe.save", true, MobileScopePolicy::OwnerOnly),
+    MethodSpec::read("v1.quant.fundamentals.list_pit", MobileScopePolicy::Allowed),
+    MethodSpec::mutation(
+        "v1.quant.fundamentals.save",
+        true,
+        MobileScopePolicy::OwnerOnly,
+    ),
+    MethodSpec::read("v1.quant.ledger.count_fenced", MobileScopePolicy::Allowed),
+    MethodSpec::mutation(
+        "v1.quant.ledger.append_fenced",
+        false,
+        MobileScopePolicy::OwnerOnly,
+    ),
+    MethodSpec::read(
+        "v1.quant.worker.columnar_scan",
         MobileScopePolicy::OwnerOnly,
     ),
     // Interactive terminal stream controls (bypass mutation ledger)
@@ -94,6 +152,7 @@ pub const METHOD_SPECS: &[MethodSpec] = &[
     ),
     // Quant mobile-allowed reads/kill-switch vs owner-only order execution
     MethodSpec::mutation("v1.quant.kill_switch", true, MobileScopePolicy::Allowed),
+    MethodSpec::mutation("v1.quant.sweep.run", true, MobileScopePolicy::Allowed),
     MethodSpec::read("v1.quant.strategies.list", MobileScopePolicy::Allowed),
     MethodSpec::read("v1.quant.positions.list", MobileScopePolicy::Allowed),
     MethodSpec::read("v1.quant.orders.list", MobileScopePolicy::Allowed),
@@ -116,6 +175,31 @@ pub const METHOD_SPECS: &[MethodSpec] = &[
         "v1.quant.market.fetch_public",
         false,
         MobileScopePolicy::OwnerOnly,
+    ),
+    MethodSpec::mutation(
+        "v1.quant.levels.register",
+        false,
+        MobileScopePolicy::OwnerOnly,
+    ),
+    MethodSpec::mutation(
+        "v1.quant.levels.match_tick",
+        false,
+        MobileScopePolicy::OwnerOnly,
+    ),
+    MethodSpec::mutation("v1.quant.levels.clear", false, MobileScopePolicy::OwnerOnly),
+    MethodSpec::mutation(
+        "v1.research.index.upsert_vectors",
+        false,
+        MobileScopePolicy::Allowed,
+    ),
+    MethodSpec::read(
+        "v1.research.index.search_vectors",
+        MobileScopePolicy::Allowed,
+    ),
+    MethodSpec::mutation(
+        "v1.research.index.rebuild_from_sources",
+        false,
+        MobileScopePolicy::Allowed,
     ),
     // Authority grants
     MethodSpec::mutation(
@@ -179,6 +263,7 @@ pub const METHOD_SPECS: &[MethodSpec] = &[
     MethodSpec::read("v1.github.auth_status", MobileScopePolicy::Allowed),
     MethodSpec::read("v1.github.viewer", MobileScopePolicy::Allowed),
     MethodSpec::read("v1.github.repos.list", MobileScopePolicy::Allowed),
+    MethodSpec::mutation("v1.github.repos.clone", false, MobileScopePolicy::Allowed),
     MethodSpec::mutation(
         "v1.github.activate_defaults",
         false,
@@ -205,6 +290,90 @@ pub const METHOD_SPECS: &[MethodSpec] = &[
     MethodSpec::read("v1.pairing.devices.list", MobileScopePolicy::Allowed),
     MethodSpec::read("v1.pairing.lan.status", MobileScopePolicy::Allowed),
     MethodSpec::mutation("v1.pairing.lan.toggle", false, MobileScopePolicy::OwnerOnly),
+    // Workbench clusters & hybrid search
+    MethodSpec::read("v1.clusters.list", MobileScopePolicy::Allowed),
+    MethodSpec::mutation("v1.clusters.hibernate", false, MobileScopePolicy::OwnerOnly),
+    MethodSpec::read(
+        "v1.research.index.search_hybrid",
+        MobileScopePolicy::Allowed,
+    ),
+    MethodSpec::mutation(
+        "v1.research.synthesis.audit",
+        true,
+        MobileScopePolicy::Allowed,
+    ),
+    // Gateway API keys, Hardware-Fit, SystemOne, AgentSkills, CAS Rewind & Curation
+    MethodSpec::read("v1.gateway.keys.list", MobileScopePolicy::Allowed),
+    MethodSpec::mutation(
+        "v1.gateway.keys.create",
+        false,
+        MobileScopePolicy::OwnerOnly,
+    ),
+    MethodSpec::mutation("v1.gateway.keys.revoke", true, MobileScopePolicy::OwnerOnly),
+    MethodSpec::read("v1.gateway.hardware_fit", MobileScopePolicy::Allowed),
+    MethodSpec::mutation("v1.gateway.complete", false, MobileScopePolicy::OwnerOnly),
+    MethodSpec::read("v1.skills.list", MobileScopePolicy::Allowed),
+    MethodSpec::read("v1.skills.read", MobileScopePolicy::Allowed),
+    MethodSpec::mutation("v1.skills.save", false, MobileScopePolicy::OwnerOnly),
+    MethodSpec::mutation("v1.skills.toggle", true, MobileScopePolicy::OwnerOnly),
+    MethodSpec::read("v1.sessions.file_history.list", MobileScopePolicy::Allowed),
+    MethodSpec::mutation("v1.sessions.rewind", false, MobileScopePolicy::Allowed),
+    MethodSpec::read("v1.system.decide", MobileScopePolicy::Allowed),
+    MethodSpec::mutation(
+        "v1.datasets.curate_from_runs",
+        false,
+        MobileScopePolicy::OwnerOnly,
+    ),
+    MethodSpec::read("v1.datasets.validate_recipe", MobileScopePolicy::Allowed),
+    MethodSpec::mutation("v1.import.external", false, MobileScopePolicy::OwnerOnly),
+    // Local model management & host VRAM monitoring (load/unload allowed on paired Mobile; FS mutations OwnerOnly)
+    MethodSpec::read("v1.local_models.list", MobileScopePolicy::Allowed),
+    MethodSpec::read("v1.local_models.hardware", MobileScopePolicy::Allowed),
+    MethodSpec::read("v1.local_models.instances", MobileScopePolicy::Allowed),
+    MethodSpec::read("v1.local_models.preflight", MobileScopePolicy::Allowed),
+    MethodSpec::read("v1.local_models.engine.status", MobileScopePolicy::Allowed),
+    MethodSpec::mutation("v1.local_models.load", false, MobileScopePolicy::Allowed),
+    MethodSpec::mutation("v1.local_models.ensure", false, MobileScopePolicy::Allowed),
+    MethodSpec::mutation("v1.local_models.unload", true, MobileScopePolicy::Allowed),
+    MethodSpec::mutation(
+        "v1.local_models.folders.add",
+        false,
+        MobileScopePolicy::OwnerOnly,
+    ),
+    MethodSpec::mutation(
+        "v1.local_models.folders.remove",
+        true,
+        MobileScopePolicy::OwnerOnly,
+    ),
+    MethodSpec::mutation(
+        "v1.local_models.engine.install",
+        false,
+        MobileScopePolicy::OwnerOnly,
+    ),
+    MethodSpec::mutation(
+        "v1.local_models.hub.download",
+        false,
+        MobileScopePolicy::OwnerOnly,
+    ),
+    MethodSpec::read(
+        "v1.workspaces.symbol_index.rank",
+        MobileScopePolicy::Allowed,
+    ),
+    MethodSpec::mutation(
+        "v1.quant.pit.materialize_factor_frame",
+        true,
+        MobileScopePolicy::OwnerOnly,
+    ),
+    MethodSpec::mutation(
+        "v1.research.index.remove_vector",
+        true,
+        MobileScopePolicy::OwnerOnly,
+    ),
+    MethodSpec::mutation(
+        "v1.system.backup.export",
+        false,
+        MobileScopePolicy::OwnerOnly,
+    ),
 ];
 
 /// Suffixes identifying pure read/query RPCs across dynamic and workbench namespaces.
@@ -407,6 +576,15 @@ mod tests {
         assert!(mobile_allows_rpc("v1.system.telemetry"));
         assert!(mobile_allows_rpc("v1.system.storage.prune"));
         assert!(mobile_allows_rpc("v1.workspace.files.search"));
+        assert!(mobile_allows_rpc("v1.github.repos.clone"));
+        assert!(mobile_allows_rpc("v1.packages.list_inventory"));
+        assert!(mobile_allows_rpc("v1.local_models.list"));
+        assert!(mobile_allows_rpc("v1.local_models.hardware"));
+        assert!(mobile_allows_rpc("v1.local_models.load"));
+        assert!(mobile_allows_rpc("v1.local_models.unload"));
+        assert!(!mobile_allows_rpc("v1.local_models.folders.add"));
+        assert!(!mobile_allows_rpc("v1.local_models.engine.install"));
+        assert!(!mobile_allows_rpc("v1.local_models.hub.download"));
 
         assert!(!runtime_paired_allows_rpc("v1.roaming.trust.revoke", true));
         assert!(!runtime_paired_allows_rpc("v1.pairing.lan.toggle", true));

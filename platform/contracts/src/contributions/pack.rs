@@ -274,6 +274,40 @@ pub trait DomainPack: Send + Sync {
             "Domain pack does not implement execution for tool '{tool_name}'"
         )))
     }
+
+    /// Optional bounded (`<= 512` chars) domain state summary injected into the agent prompt
+    /// when a run executes under this workbench.
+    async fn compile_domain_context(
+        &self,
+        _workspace_id: Option<&str>,
+        _task_id: &str,
+    ) -> Option<String> {
+        None
+    }
+}
+
+/// Physical execution placement of a workbench cluster.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum ClusterPlacement {
+    Embedded,
+    LocalSidecar { binary_path: String },
+    RemoteNode { endpoint: String },
+}
+
+/// Point-in-time resource and storage footprint snapshot for a workbench cluster.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ClusterFootprintSnapshot {
+    pub workbench_id: String,
+    pub state: String,
+    pub is_enabled: bool,
+    pub runtime_loaded: bool,
+    pub placement: ClusterPlacement,
+    pub sqlite_bytes: u64,
+    pub dataset_bytes: u64,
+    pub index_bytes: u64,
+    pub total_bytes: u64,
+    pub quota_bytes: u64,
 }
 
 /// Extension interface implemented by sovereign domain workbenches (SADE R8 / Master Plan).
@@ -295,6 +329,48 @@ pub trait WorkbenchModule: Send + Sync {
     /// Optional idempotent SQL migrations for this workbench (applied only when enabled)
     fn migrations(&self) -> &'static [&'static str] {
         &[]
+    }
+
+    /// Stage domains owned by this workbench (e.g. `quant.tearsheet`).
+    fn artifact_domains(&self) -> &'static [&'static str] {
+        &[]
+    }
+
+    /// Optional guidance appended to artifact-publishing prompts for this workbench.
+    fn artifact_author_guidance(&self) -> Option<&'static str> {
+        None
+    }
+
+    /// Declarative zero-I/O storage specification (archetypes, isolated SQLite file, quota, purge rules).
+    fn storage_manifest(&self) -> crate::task::pipeline::WorkbenchStorageManifest {
+        let id = self.id();
+        let is_builtin_core = id == "assistant" || id == "copilot";
+        crate::task::pipeline::WorkbenchStorageManifest {
+            workbench_id: id.to_string(),
+            modality: match id {
+                "coding" | "engineering" => crate::task::pipeline::DataModality::Code,
+                "research" => crate::task::pipeline::DataModality::Science,
+                "quant" => crate::task::pipeline::DataModality::Market,
+                _ => crate::task::pipeline::DataModality::Agent,
+            },
+            archetypes: vec![
+                crate::task::pipeline::StorageArchetype::RelationalSqlite,
+                crate::task::pipeline::StorageArchetype::ImmutableCasProof,
+            ],
+            isolated_sqlite_file: if is_builtin_core {
+                None
+            } else {
+                Some(format!("wb_{id}.sqlite"))
+            },
+            indexes_rebuildable: true,
+            default_quota_bytes: 512 * 1024 * 1024,
+            preserve_data_on_uninstall: true,
+        }
+    }
+
+    /// Optional polymorphic read-only dataset inspection port for cross-workbench URR handoffs.
+    fn data_port(&self) -> Option<Arc<dyn crate::task::pipeline::WorkbenchDataPort>> {
+        None
     }
 }
 
