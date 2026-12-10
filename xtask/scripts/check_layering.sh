@@ -51,4 +51,11 @@ if [[ -d "workbenches/quant/src" ]]; then
     reject_source 'reqwest' workbenches/quant/src
 fi
 
+# 5. All workbench domain/ layers must remain pure Zero-I/O OOP models
+for wb_domain in workbenches/*/src/domain; do
+    if [[ -d "$wb_domain" ]]; then
+        reject_source 'rusqlite|reqwest|std::fs|tokio::fs|tokio::process' "$wb_domain"
+    fi
+done
+
 echo "[OK] Architectural layering and dependency direction verified."

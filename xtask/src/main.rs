@@ -1,3 +1,7 @@
+mod bench_rungs;
+mod packaging;
+mod supply_chain;
+
 use anyhow::Result;
 use clap::{Parser, Subcommand};
 use xshell::{cmd, Shell};
@@ -94,9 +98,13 @@ enum Commands {
     CheckBoundaries,
     /// Run SADE R7 empirical footprint, memory, disk, and admission latency benchmark
     BenchmarkFootprint,
+    /// Audit Cargo.lock & launcher scripts for supply-chain and AV-heuristic issues
+    CheckSupplyChain,
+    /// Run 3-gate Null-Control statistical performance benchmark across 1K/10K/100K rungs
+    BenchRungs,
 }
 
-fn validate_packs() -> Result<()> {
+pub(crate) fn validate_packs() -> Result<()> {
     use std::fs;
     use std::path::Path;
 
@@ -146,63 +154,6 @@ fn validate_packs() -> Result<()> {
     Ok(())
 }
 
-fn package_workbench(target: Option<String>) -> Result<()> {
-    validate_packs()?;
-    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .parent()
-        .ok_or_else(|| anyhow::anyhow!("Cannot find repo root"))?;
-    let sh = Shell::new()?;
-    let _dir = sh.push_dir(root);
-
-    let workbenches: Vec<&str> = match target.as_deref() {
-        Some(id) => {
-            if !["assistant", "coding", "research", "quant"].contains(&id) {
-                anyhow::bail!("Unknown workbench: {id}");
-            }
-            vec![id]
-        }
-        None => vec!["assistant", "coding", "research", "quant"],
-    };
-
-    let dist = root.join("dist/workbenches");
-    std::fs::create_dir_all(&dist)?;
-
-    for wb in workbenches {
-        let wb_dir = root.join(format!("workbenches/{wb}"));
-        let manifest_path = wb_dir.join("manifest/manifest.json");
-        let manifest_content = std::fs::read_to_string(&manifest_path)?;
-        let manifest: serde_json::Value = serde_json::from_str(&manifest_content)?;
-        let version = manifest
-            .get("version")
-            .and_then(|v| v.as_str())
-            .unwrap_or("0.1.0");
-
-        let out_archive = dist.join(format!("{wb}-{version}.tar.gz"));
-        let out_manifest = dist.join(format!("{wb}-{version}-manifest.json"));
-        std::fs::copy(&manifest_path, &out_manifest)?;
-
-        cmd!(sh, "tar -czf {out_archive} -C {wb_dir} .").run()?;
-
-        let sha_file = dist.join(format!("{wb}-{version}.sha256"));
-        let sh_cmd = format!(
-            "shasum -a 256 {} > {}",
-            out_archive.display(),
-            sha_file.display()
-        );
-        cmd!(sh, "sh -c {sh_cmd}").run()?;
-
-        let metadata = std::fs::metadata(&out_archive)?;
-        println!(
-            "  ✓ Successfully packaged independent workbench '{}' v{} ({} bytes) -> {}",
-            wb,
-            version,
-            metadata.len(),
-            out_archive.display()
-        );
-    }
-    Ok(())
-}
-
 fn main() -> Result<()> {
     let cli = Cli::parse();
     let sh = Shell::new()?;
@@ -216,6 +167,12 @@ fn main() -> Result<()> {
             cmd!(sh, "cargo fmt --all -- --check").run()?;
             cmd!(sh, "cargo clippy --workspace -- -D warnings").run()?;
         }
+        Commands::CheckSupplyChain => {
+            supply_chain::run_supply_chain_audit(root)?;
+        }
+        Commands::BenchRungs => {
+            bench_rungs::run_bench_rungs()?;
+        }
         Commands::TestE2e => {
             cmd!(sh, "cargo test -p custos-tests-e2e --offline").run()?;
         }
@@ -223,7 +180,7 @@ fn main() -> Result<()> {
             validate_packs()?;
         }
         Commands::Package { workbench } => {
-            package_workbench(workbench)?;
+            packaging::package_workbench(workbench)?;
         }
         Commands::Gate => {
             println!("==> [1/6] Workbench & Capability Manifest Invariants");
@@ -244,8 +201,13 @@ fn main() -> Result<()> {
                 "cargo test -p custos-testkit -p custos-tests-contract --lib --tests --offline"
             )
             .run()?;
-            println!("==> [6/6] Workspace Cargo Check");
+            println!("==> [6/6] Workspace & Lite Core Cargo Check");
             cmd!(sh, "cargo check --workspace --all-targets --offline").run()?;
+            cmd!(
+                sh,
+                "cargo check -p custos-daemon --no-default-features --features lite --offline"
+            )
+            .run()?;
             println!("==> All Quality Gates Passed cleanly!");
         }
         Commands::CheckBoundaries => {
@@ -579,8 +541,8 @@ mod tests {
         ];
         let existed: Vec<bool> = generated.iter().map(|p| p.exists()).collect();
 
-        assert!(package_workbench(Some("research".into())).is_ok());
-        assert!(package_workbench(Some("unknown".into()))
+        assert!(packaging::package_workbench(Some("research".into())).is_ok());
+        assert!(packaging::package_workbench(Some("unknown".into()))
             .unwrap_err()
             .to_string()
             .contains("Unknown workbench"));

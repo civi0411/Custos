@@ -65,6 +65,17 @@ if [[ -n "$adapter_to_app" ]]; then
 fi
 echo "[OK] adapter packages do not depend on app binaries."
 
+lite_workbench_leaks="$(jq -r '
+  .packages[] | select(.name == "custos-daemon" and .features.lite != null)
+  | .features.lite[]
+  | select(. == "custos-workbench-quant" or . == "custos-workbench-research" or . == "custos-workbench-coding")
+' <<<"$metadata")"
+if [[ -n "$lite_workbench_leaks" ]]; then
+  echo "ERROR: custos-daemon 'lite' feature must remain 0-bloat and never link specialist workbenches:" >&2
+  sed 's/^/  - /' <<<"$lite_workbench_leaks" >&2
+  exit 1
+fi
+
 transitional=""
 if [[ -n "$transitional" ]]; then
   echo "TRANSITIONAL dependency edges (remove through ports/composition):" >&2
