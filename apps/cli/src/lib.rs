@@ -9,10 +9,12 @@ use custos_sdk::profile::{ensure_daemon_client_async, ProfileResolver};
 use serde_json::{json, Value};
 
 pub mod commands;
+pub mod start;
 use commands::{
     execute_automation_command, execute_browser_command, execute_mcp_command,
-    execute_memory_command, execute_outbox_command, execute_worktree_command, send_rpc,
-    AutomationCommand, BrowserCommand, McpCommand, MemoryCommand, OutboxCommand, WorktreeCommand,
+    execute_memory_command, execute_models_command, execute_outbox_command,
+    execute_worktree_command, send_rpc, AutomationCommand, BrowserCommand, McpCommand,
+    MemoryCommand, ModelsCommand, OutboxCommand, WorktreeCommand,
 };
 
 #[derive(Debug, Parser)]
@@ -72,6 +74,27 @@ pub enum CliCommand {
     Automation {
         #[command(subcommand)]
         action: AutomationCommand,
+    },
+    /// Manage local GGUF models, hardware fit, and managed llama-server engine
+    Models {
+        #[command(subcommand)]
+        action: ModelsCommand,
+    },
+    /// Generate a non-destructive overlay & MCP subagent bridge plan for 9 external coding agents
+    Start {
+        /// Agent ID: claude, codex, opencode, openclaw, hermes, pi, dsh, vibe, vscode
+        agent: String,
+        #[arg(long)]
+        model: Option<String>,
+        #[arg(long, default_value_t = false)]
+        as_subagent: bool,
+        #[arg(long, default_value_t = false)]
+        auto_route: bool,
+        #[arg(long, default_value_t = 32768)]
+        context_window: u32,
+        /// Spawn the external coding agent immediately with the Custos gateway environment
+        #[arg(long, default_value_t = false)]
+        exec: bool,
     },
     /// Send a raw JSON-RPC request to the daemon
     Request {
@@ -201,6 +224,60 @@ pub async fn execute_with_client(
         CliCommand::Mcp { action } => execute_mcp_command(client, action).await,
         CliCommand::Outbox { action } => execute_outbox_command(client, action).await,
         CliCommand::Automation { action } => execute_automation_command(client, action).await,
+        CliCommand::Models { action } => execute_models_command(client, action).await,
+        CliCommand::Start {
+            agent,
+            model,
+            as_subagent,
+            auto_route,
+            context_window,
+            exec,
+        } => {
+            let strategy = start::resolve_bridge_strategy(&agent)?;
+            let key_resp = send_rpc(
+                client,
+                "cli-start-key",
+                "v1.gateway.keys.create",
+                json!({ "name": format!("start-{agent}") }),
+            )
+            .await
+            .ok();
+            let api_key = key_resp
+                .as_ref()
+                .and_then(|v| v.get("key"))
+                .and_then(|v| v.as_str())
+                .unwrap_or("sk-custos-local");
+            let gateway_url = std::env::var("CUSTOS_HTTP_URL")
+                .unwrap_or_else(|_| "http://127.0.0.1:3000".to_string());
+            let plan = strategy.build_plan(
+                &gateway_url,
+                api_key,
+                model.as_deref(),
+                as_subagent,
+                auto_route,
+                context_window,
+            );
+            if exec {
+                let mut cmd = std::process::Command::new(&plan.binary);
+                cmd.args(&plan.args);
+                for var in &plan.env_unset {
+                    cmd.env_remove(var);
+                }
+                for (k, v) in &plan.env_overrides {
+                    cmd.env(k, v);
+                }
+                let status = cmd
+                    .status()
+                    .map_err(|e| format!("Failed executing '{}': {e}", plan.binary))?;
+                return Ok(json!({
+                    "executed": true,
+                    "binary": plan.binary,
+                    "exit_code": status.code(),
+                    "success": status.success(),
+                }));
+            }
+            serde_json::to_value(plan).map_err(|e| e.to_string())
+        }
         CliCommand::Request { method, params, id } => {
             let parsed_params: Value = serde_json::from_str(&params)
                 .map_err(|e| format!("Invalid JSON for --params: {e}"))?;
@@ -489,5 +566,12 @@ mod tests {
         let res = execute_with_client(&client, auto.command).await.unwrap();
         assert_eq!(res["method"], "v1.automation.jobs.run");
         assert_eq!(res["params"]["job_id"], "job-1");
+
+        let mdl = CliArgs::try_parse_from(["custos", "models", "scan"]).unwrap();
+        let mres = execute_with_client(&client, mdl.command).await.unwrap();
+        assert_eq!(mres["method"], "v1.local_models.scan");
+
+        let st = CliArgs::try_parse_from(["custos", "start", "claude", "--exec"]).unwrap();
+        assert!(matches!(st.command, CliCommand::Start { exec: true, .. }));
     }
 }
