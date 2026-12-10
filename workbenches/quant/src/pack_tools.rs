@@ -223,9 +223,7 @@ pub(crate) async fn execute_tool(
         "quant_market_fetch_public" => {
             let port = require_port(port)?;
             let feed = market_feed.ok_or_else(|| {
-                DomainError::Validation(
-                    "PublicMarketFeedPort is not attached to QuantPack".into(),
-                )
+                DomainError::Validation("PublicMarketFeedPort is not attached to QuantPack".into())
             })?;
             let symbol = params
                 .get("symbol")
@@ -287,7 +285,11 @@ pub(crate) async fn execute_tool(
             let symbols: Vec<String> = params
                 .get("symbols")
                 .and_then(|v| v.as_array())
-                .map(|arr| arr.iter().filter_map(|v| v.as_str().map(String::from)).collect())
+                .map(|arr| {
+                    arr.iter()
+                        .filter_map(|v| v.as_str().map(String::from))
+                        .collect()
+                })
                 .unwrap_or_default();
             let source = params
                 .get("source")
@@ -304,7 +306,10 @@ pub(crate) async fn execute_tool(
                 .and_then(|v| v.as_str())
                 .filter(|s| !s.trim().is_empty())
                 .ok_or_else(|| DomainError::Validation("Missing 'symbol'".into()))?;
-            let venue = params.get("venue").and_then(|v| v.as_str()).unwrap_or("nasdaq");
+            let venue = params
+                .get("venue")
+                .and_then(|v| v.as_str())
+                .unwrap_or("nasdaq");
             let kind = VenueMarketKind::from_str_strict(
                 params
                     .get("market_kind")
@@ -334,8 +339,14 @@ pub(crate) async fn execute_tool(
                 parse_dec("net_income")?,
                 parse_dec("book_value")?,
                 parse_dec("market_cap")?,
-                params.get("source").and_then(|v| v.as_str()).unwrap_or("sec_edgar"),
-                params.get("metadata_json").and_then(|v| v.as_str()).unwrap_or("{}"),
+                params
+                    .get("source")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("sec_edgar"),
+                params
+                    .get("metadata_json")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("{}"),
             )?;
             port.save_fundamental_snapshot(&snap).await?;
             Ok(json!({ "saved": true, "fundamental": snap }))
@@ -347,9 +358,9 @@ pub(crate) async fn execute_tool(
                 .ok_or_else(|| DomainError::Validation("Missing 'formula'".into()))?;
             match detect_lookahead_bias(formula) {
                 Ok(()) => Ok(json!({ "formula": formula, "lookahead_clean": true })),
-                Err(e) => {
-                    Ok(json!({ "formula": formula, "lookahead_clean": false, "reason": e.to_string() }))
-                }
+                Err(e) => Ok(
+                    json!({ "formula": formula, "lookahead_clean": false, "reason": e.to_string() }),
+                ),
             }
         }
         "quant_dsr_calculate" => {
@@ -357,13 +368,25 @@ pub(crate) async fn execute_tool(
                 .get("sharpe")
                 .and_then(|v| v.as_f64())
                 .ok_or_else(|| DomainError::Validation("Missing 'sharpe'".into()))?;
-            let trials = params.get("trials_count").and_then(|v| v.as_u64()).unwrap_or(1) as usize;
+            let trials = params
+                .get("trials_count")
+                .and_then(|v| v.as_u64())
+                .unwrap_or(1) as usize;
             let sample = params
                 .get("sample_length")
                 .and_then(|v| v.as_u64())
                 .unwrap_or(252) as usize;
-            let dsr = calculate_dsr(sharpe / 252.0_f64.sqrt(), trials, sample, 0.0, 3.0, 1.0 / 252.0);
-            Ok(json!({ "annualized_sharpe": sharpe, "deflated_sharpe_ratio": dsr, "trials_evaluated": trials }))
+            let dsr = calculate_dsr(
+                sharpe / 252.0_f64.sqrt(),
+                trials,
+                sample,
+                0.0,
+                3.0,
+                1.0 / 252.0,
+            );
+            Ok(
+                json!({ "annualized_sharpe": sharpe, "deflated_sharpe_ratio": dsr, "trials_evaluated": trials }),
+            )
         }
         "quant_pbo_evaluate" => {
             let req: ComputePboRequest = serde_json::from_value(params.clone())
@@ -373,8 +396,10 @@ pub(crate) async fn execute_tool(
         }
         "quant_strategy_sweep" => {
             let port = require_port(port)?;
-            let req: RunStrategySweepRequest = serde_json::from_value(params.clone())
-                .map_err(|e| DomainError::Validation(format!("Invalid strategy sweep params: {e}")))?;
+            let req: RunStrategySweepRequest =
+                serde_json::from_value(params.clone()).map_err(|e| {
+                    DomainError::Validation(format!("Invalid strategy sweep params: {e}"))
+                })?;
             let res = SweepService::run_sweep(req, port).await?;
             serde_json::to_value(res).map_err(|e| DomainError::Validation(e.to_string()))
         }
@@ -383,7 +408,9 @@ pub(crate) async fn execute_tool(
             let req: GetMarketBarsRequest = serde_json::from_value(params.clone())
                 .map_err(|e| DomainError::Validation(format!("Invalid bars query: {e}")))?;
             let bars = MarketService::get_market_bars(req.clone(), port).await?;
-            Ok(json!({ "symbol": req.symbol, "timeframe": req.timeframe, "count": bars.len(), "bars": bars }))
+            Ok(
+                json!({ "symbol": req.symbol, "timeframe": req.timeframe, "count": bars.len(), "bars": bars }),
+            )
         }
         "quant_indicators_compute" => {
             let port = require_port(port)?;
@@ -400,8 +427,10 @@ pub(crate) async fn execute_tool(
         }
         "quant_factors_discover" => {
             let port = require_port(port)?;
-            let req: DiscoverFactorsRequest = serde_json::from_value(params.clone())
-                .map_err(|e| DomainError::Validation(format!("Invalid factor discover params: {e}")))?;
+            let req: DiscoverFactorsRequest =
+                serde_json::from_value(params.clone()).map_err(|e| {
+                    DomainError::Validation(format!("Invalid factor discover params: {e}"))
+                })?;
             MarketService::discover_factors(req, port).await
         }
         "run_backtest" => {
@@ -427,15 +456,37 @@ pub(crate) async fn execute_tool(
         }
         "quant_positions_read" => {
             let port = require_port(port)?;
-            let strategy_id = params.get("strategy_id").and_then(|v| v.as_str()).map(str::to_string);
-            let task_id = params.get("task_id").and_then(|v| v.as_str()).map(str::to_string);
+            let strategy_id = params
+                .get("strategy_id")
+                .and_then(|v| v.as_str())
+                .map(str::to_string);
+            let task_id = params
+                .get("task_id")
+                .and_then(|v| v.as_str())
+                .map(str::to_string);
             if matches!(task_id.as_deref(), None | Some("")) {
-                return Err(DomainError::Validation("Missing or empty 'task_id' parameter".into()));
+                return Err(DomainError::Validation(
+                    "Missing or empty 'task_id' parameter".into(),
+                ));
             }
-            let positions =
-                MarketService::list_positions(ListPositionsRequest { strategy_id: strategy_id.clone(), task_id: task_id.clone() }, port).await?;
-            let fills =
-                MarketService::list_fills(ListFillsRequest { strategy_id, task_id, symbol: None, limit: 100 }, port).await?;
+            let positions = MarketService::list_positions(
+                ListPositionsRequest {
+                    strategy_id: strategy_id.clone(),
+                    task_id: task_id.clone(),
+                },
+                port,
+            )
+            .await?;
+            let fills = MarketService::list_fills(
+                ListFillsRequest {
+                    strategy_id,
+                    task_id,
+                    symbol: None,
+                    limit: 100,
+                },
+                port,
+            )
+            .await?;
             Ok(json!({ "positions": positions, "recent_fills": fills }))
         }
         "quant_review_analyze" => {
@@ -447,21 +498,39 @@ pub(crate) async fn execute_tool(
         }
         "quant_order_propose" => {
             let port = require_port(port)?;
-            let symbol = params.get("symbol").and_then(|v| v.as_str()).unwrap_or("").to_string();
-            let direction = params.get("direction").and_then(|v| v.as_str()).unwrap_or("buy").to_string();
-            let quantity = params.get("quantity").and_then(|v| v.as_f64()).unwrap_or(0.0);
+            let symbol = params
+                .get("symbol")
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .to_string();
+            let direction = params
+                .get("direction")
+                .and_then(|v| v.as_str())
+                .unwrap_or("buy")
+                .to_string();
+            let quantity = params
+                .get("quantity")
+                .and_then(|v| v.as_f64())
+                .unwrap_or(0.0);
             let limit_price = params.get("limit_price").and_then(|v| v.as_f64());
             let strategy_id = params
                 .get("strategy_id")
                 .and_then(|v| v.as_str())
-                .ok_or_else(|| DomainError::Validation("Missing or empty 'strategy_id' parameter".into()))?
+                .ok_or_else(|| {
+                    DomainError::Validation("Missing or empty 'strategy_id' parameter".into())
+                })?
                 .to_string();
             let task_id = params
                 .get("task_id")
                 .and_then(|v| v.as_str())
-                .ok_or_else(|| DomainError::Validation("Missing or empty 'task_id' parameter".into()))?
+                .ok_or_else(|| {
+                    DomainError::Validation("Missing or empty 'task_id' parameter".into())
+                })?
                 .to_string();
-            let target_weight = params.get("target_weight").and_then(|v| v.as_f64()).unwrap_or(0.05);
+            let target_weight = params
+                .get("target_weight")
+                .and_then(|v| v.as_f64())
+                .unwrap_or(0.05);
 
             let ref_price = match limit_price {
                 Some(p) if p > 0.0 => p,
@@ -512,12 +581,16 @@ pub(crate) async fn execute_tool(
                 port,
             )
             .await?;
-            Ok(json!({ "status": "awaiting_human_permit", "gate": gate, "created_orders": created }))
+            Ok(
+                json!({ "status": "awaiting_human_permit", "gate": gate, "created_orders": created }),
+            )
         }
         "quant_emergency_kill_switch" => {
             let port = require_port(port)?;
-            let req: KillSwitchRequest = serde_json::from_value(params.clone())
-                .unwrap_or(KillSwitchRequest { reason: "Agent emergency kill-switch".into() });
+            let req: KillSwitchRequest =
+                serde_json::from_value(params.clone()).unwrap_or(KillSwitchRequest {
+                    reason: "Agent emergency kill-switch".into(),
+                });
             OrderExecutionService::kill_switch(req, port).await
         }
         _ => Err(DomainError::Validation(format!(

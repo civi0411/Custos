@@ -106,10 +106,7 @@ impl LocalApiDispatcher {
         let job = match self.workbenches.pack_registry.get_job(job_id) {
             Some(j) => j,
             None => {
-                return ApiResponse::error(
-                    req.id,
-                    format!("Workbench Job '{job_id}' not found"),
-                )
+                return ApiResponse::error(req.id, format!("Workbench Job '{job_id}' not found"))
             }
         };
 
@@ -197,8 +194,9 @@ impl LocalApiDispatcher {
 
         if auto_start {
             if let Some(ref workflow) = self.kernel.workflow {
-                let mut run_cmd = custos_contracts::StartRunCommand::new(task.id.clone(), "daemon_user")
-                    .with_prompt(job_prompt);
+                let mut run_cmd =
+                    custos_contracts::StartRunCommand::new(task.id.clone(), "daemon_user")
+                        .with_prompt(job_prompt);
                 run_cmd.workbench_id = Some(workbench_id.to_string());
                 if let Some(ref ws_id) = workspace_id {
                     run_cmd = run_cmd.with_workspace_id(ws_id.clone());

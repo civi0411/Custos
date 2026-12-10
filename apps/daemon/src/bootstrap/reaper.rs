@@ -99,8 +99,10 @@ pub(crate) async fn reap_stale_runtime_storage(
         let scratch_cutoff = SystemTime::now()
             .checked_sub(Duration::from_secs(24 * 3600))
             .unwrap_or(UNIX_EPOCH);
-        let scratch_removed = prune_stale_scratch_children(&scratch_dir, scratch_cutoff)
-            .saturating_add(prune_stale_incomplete_models(&home_owned.join("models"), scratch_cutoff));
+        let scratch_removed =
+            prune_stale_scratch_children(&scratch_dir, scratch_cutoff).saturating_add(
+                prune_stale_incomplete_models(&home_owned.join("models"), scratch_cutoff),
+            );
 
         let mut active_ws_ids = HashSet::new();
         let mut active_ws_paths = HashSet::new();
@@ -293,10 +295,12 @@ fn prune_stale_incomplete_models(models_dir: &Path, cutoff: SystemTime) -> usize
                 .file_name()
                 .and_then(|n| n.to_str())
                 .is_some_and(|n| n.ends_with(".incomplete"));
-            if is_incomplete && fp.is_file() && is_path_older_than(&fp, cutoff) {
-                if std::fs::remove_file(&fp).is_ok() {
-                    removed += 1;
-                }
+            if is_incomplete
+                && fp.is_file()
+                && is_path_older_than(&fp, cutoff)
+                && std::fs::remove_file(&fp).is_ok()
+            {
+                removed += 1;
             }
         }
     }

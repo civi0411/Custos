@@ -40,9 +40,10 @@ fn resolve_saved_model_settings(
         Ok(Some(p)) => Some(p),
         _ => {
             if let Ok(cached) = store.providers().list_cached_models(None) {
-                if let Some(m) = cached.into_iter().find(|m| {
-                    m.file_path == clean_id || m.file_name == clean_id
-                }) {
+                if let Some(m) = cached
+                    .into_iter()
+                    .find(|m| m.file_path == clean_id || m.file_name == clean_id)
+                {
                     store
                         .providers()
                         .get_local_model_load_profile(&m.file_path)
@@ -81,24 +82,25 @@ fn detect_admission_devices() -> Vec<custos_contracts::ComputeDeviceRef> {
     let mut devices = vec![custos_contracts::ComputeDeviceRef::cpu()];
     #[cfg(target_os = "macos")]
     {
-        let hw =
-            custos_integrations::local::local_inference::metal_probe::probe_local_hardware();
+        let hw = custos_integrations::local::local_inference::metal_probe::probe_local_hardware();
         let mps_mb = (hw.metal_vram_limit_bytes / (1024 * 1024)).max(512);
         devices.push(custos_contracts::ComputeDeviceRef::apple_mps(mps_mb));
     }
     #[cfg(not(target_os = "macos"))]
     {
-        let gpu = custos_integrations::host::telemetry::gpu_metrics::collect_gpu_telemetry(false);
-        for (idx, dev) in gpu.devices.into_iter().enumerate() {
-            let mem_mb = dev
-                .total_vram_bytes
-                .map(|b| (b / (1024 * 1024)).max(512))
-                .unwrap_or(8192);
+        let snapshot =
+            custos_integrations::host::telemetry::collect_system_telemetry_with_options(false);
+        for (idx, dev) in snapshot.resources.gpus.devices.into_iter().enumerate() {
+            let mem_mb = dev.device_memory_total_mb.unwrap_or(8192).max(512);
             devices.push(custos_contracts::ComputeDeviceRef::cuda(
                 idx as u32,
                 dev.name,
                 mem_mb,
-                None,
+                if dev.device_uuid.is_empty() {
+                    None
+                } else {
+                    Some(dev.device_uuid)
+                },
             ));
         }
     }

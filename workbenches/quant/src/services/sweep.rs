@@ -79,9 +79,11 @@ impl CandidateSpec {
             Self::Formula { formula, .. } => {
                 FormulaStrategyRule::from_formula(formula, target_weight, false)
             }
-            Self::DualMa { fast, slow } => {
-                Ok(Box::new(DualMovingAverageRule::new(*fast, *slow, target_weight)))
-            }
+            Self::DualMa { fast, slow } => Ok(Box::new(DualMovingAverageRule::new(
+                *fast,
+                *slow,
+                target_weight,
+            ))),
         }
     }
 }
@@ -141,7 +143,9 @@ impl SweepService {
         quant_port: &dyn QuantPort,
     ) -> Result<StrategySweepResult, DomainError> {
         if req.symbol.trim().is_empty() {
-            return Err(DomainError::Validation("Missing or empty 'symbol' parameter".into()));
+            return Err(DomainError::Validation(
+                "Missing or empty 'symbol' parameter".into(),
+            ));
         }
         let bars = quant_port
             .get_market_bars(&req.symbol, &req.timeframe, 2000)
@@ -316,7 +320,14 @@ mod tests {
         let bars: Vec<OhlcvBar> = (0..48)
             .map(|i| {
                 let base = 100.0 + (i as f64) * 0.4 + ((i as f64) * 0.35).sin() * 2.5;
-                OhlcvBar::new(1_700_000_000 + i * 86_400, base - 0.5, base + 1.2, base - 1.0, base, 1_000.0)
+                OhlcvBar::new(
+                    1_700_000_000 + i * 86_400,
+                    base - 0.5,
+                    base + 1.2,
+                    base - 1.0,
+                    base,
+                    1_000.0,
+                )
             })
             .collect();
         let req = RunStrategySweepRequest {

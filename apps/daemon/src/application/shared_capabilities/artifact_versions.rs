@@ -14,11 +14,16 @@ impl LocalApiDispatcher {
             METHOD_ARTIFACTS_SAVE_VERSION => self.handle_save_artifact_version(req).await,
             METHOD_ARTIFACTS_KV_GET => self.handle_get_artifact_kv(req).await,
             METHOD_ARTIFACTS_KV_SET => self.handle_set_artifact_kv(req).await,
-            other => ApiResponse::error(req.id, format!("Unknown artifact version method: {other}")),
+            other => {
+                ApiResponse::error(req.id, format!("Unknown artifact version method: {other}"))
+            }
         }
     }
 
-    pub(crate) async fn load_artifact_cas_text(&self, cas_sha256: &str) -> Result<Option<String>, String> {
+    pub(crate) async fn load_artifact_cas_text(
+        &self,
+        cas_sha256: &str,
+    ) -> Result<Option<String>, String> {
         let cas = self.resolve_cas_store();
         match cas.get(cas_sha256).await {
             Ok(Some(bytes)) => match String::from_utf8(bytes) {
@@ -63,7 +68,10 @@ impl LocalApiDispatcher {
             Ok(None) => {
                 return ApiResponse::error(
                     req.id,
-                    format!("CAS payload missing for artifact '{artifact_id}' v{}", rec.version),
+                    format!(
+                        "CAS payload missing for artifact '{artifact_id}' v{}",
+                        rec.version
+                    ),
                 )
             }
             Err(e) => return ApiResponse::error(req.id, e),
@@ -132,7 +140,10 @@ impl LocalApiDispatcher {
                 .and_then(|v| v.as_u64())
                 .unwrap_or(50) as usize,
         };
-        match store.sovereign_spine().list_artifact_versions_scoped(&filter) {
+        match store
+            .sovereign_spine()
+            .list_artifact_versions_scoped(&filter)
+        {
             Ok(items) => ApiResponse::success(req.id, serde_json::json!({ "artifacts": items })),
             Err(e) => ApiResponse::error(req.id, e.to_string()),
         }
@@ -249,11 +260,7 @@ impl LocalApiDispatcher {
             .get("artifact_id")
             .and_then(|v| v.as_str())
             .unwrap_or("");
-        let key = req
-            .params
-            .get("key")
-            .and_then(|v| v.as_str())
-            .unwrap_or("");
+        let key = req.params.get("key").and_then(|v| v.as_str()).unwrap_or("");
         match store.sovereign_spine().get_artifact_kv(aid, key) {
             Ok(val) => ApiResponse::success(req.id, serde_json::json!({ "value_json": val })),
             Err(e) => ApiResponse::error(req.id, e.to_string()),
@@ -269,17 +276,16 @@ impl LocalApiDispatcher {
             .get("artifact_id")
             .and_then(|v| v.as_str())
             .unwrap_or("");
-        let key = req
-            .params
-            .get("key")
-            .and_then(|v| v.as_str())
-            .unwrap_or("");
+        let key = req.params.get("key").and_then(|v| v.as_str()).unwrap_or("");
         let value_json = req
             .params
             .get("value_json")
             .and_then(|v| v.as_str())
             .unwrap_or("");
-        match store.sovereign_spine().set_artifact_kv(aid, key, value_json) {
+        match store
+            .sovereign_spine()
+            .set_artifact_kv(aid, key, value_json)
+        {
             Ok(()) => ApiResponse::success(req.id, serde_json::json!({ "saved": true })),
             Err(e) => ApiResponse::error(req.id, e.to_string()),
         }

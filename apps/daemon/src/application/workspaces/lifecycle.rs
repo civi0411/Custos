@@ -221,9 +221,11 @@ impl LocalApiDispatcher {
                     {
                         Ok(true) => {
                             if let Some(store) = self.kernel.sqlite_store.as_ref() {
-                                let _ = store
-                                    .sovereign_spine()
-                                    .delete_artifacts_by_scope(Some(raw_id), None, None);
+                                let _ = store.sovereign_spine().delete_artifacts_by_scope(
+                                    Some(raw_id),
+                                    None,
+                                    None,
+                                );
                             }
                             deleted_ids.push(raw_id.clone());
                         }

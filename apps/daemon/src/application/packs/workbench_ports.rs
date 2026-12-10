@@ -19,11 +19,10 @@ impl custos_workbench_assistant::AssistantDomainPort for DaemonAssistantDomainAd
         task_id: &str,
     ) -> Result<custos_workbench_assistant::AssistantContextSummary, DomainError> {
         use custos_engine::contracts::storage::OutboxPort;
-        let drafts = custos_workbench_assistant::AssistantRepository::from_raw(
-            self.store.db().writer_arc(),
-        )
-        .list_drafts_sync(None, (!task_id.is_empty()).then_some(task_id))
-        .unwrap_or_default();
+        let drafts =
+            custos_workbench_assistant::AssistantRepository::from_raw(self.store.db().writer_arc())
+                .list_drafts_sync(None, (!task_id.is_empty()).then_some(task_id))
+                .unwrap_or_default();
         let pending_outbox = self
             .store
             .outbox()
@@ -72,10 +71,12 @@ impl custos_workbench_assistant::AssistantDomainPort for DaemonAssistantDomainAd
             .filter(|s| !s.is_empty());
 
         let job = if let Some(jid) = existing_id {
-            let mut job = fleet.get_headless_job(jid)?.ok_or_else(|| DomainError::NotFound {
-                kind: "headless_automation_job".into(),
-                id: jid.to_string(),
-            })?;
+            let mut job = fleet
+                .get_headless_job(jid)?
+                .ok_or_else(|| DomainError::NotFound {
+                    kind: "headless_automation_job".into(),
+                    id: jid.to_string(),
+                })?;
             if let Some(name) = params
                 .get("name")
                 .and_then(|v| v.as_str())
@@ -211,9 +212,15 @@ impl DaemonCodingInsightAdapter {
             return Ok((None, 0, Vec::new()));
         };
         let ws = if let Some(wid) = workspace_id.filter(|s| !s.trim().is_empty()) {
-            coord.get_workspace(&custos_contracts::WorkspaceId(wid.to_string())).await?
+            coord
+                .get_workspace(&custos_contracts::WorkspaceId(wid.to_string()))
+                .await?
         } else {
-            coord.list_workspaces().await?.into_iter().find(|w| w.is_ready())
+            coord
+                .list_workspaces()
+                .await?
+                .into_iter()
+                .find(|w| w.is_ready())
         };
         let Some(ws) = ws else {
             return Ok((None, 0, Vec::new()));
@@ -281,8 +288,10 @@ impl custos_workbench_coding::CodingInsightPort for DaemonCodingInsightAdapter {
         workspace_id: Option<&str>,
         _task_id: &str,
     ) -> Result<custos_workbench_coding::CodingContextSummary, DomainError> {
-        let (ws_name, indexed_blobs, ranked) =
-            self.rank_internal(workspace_id, "", 5).await.unwrap_or((None, 0, Vec::new()));
+        let (ws_name, indexed_blobs, ranked) = self
+            .rank_internal(workspace_id, "", 5)
+            .await
+            .unwrap_or((None, 0, Vec::new()));
         let top_symbols = ranked
             .into_iter()
             .filter_map(|v| v.get("path").and_then(|p| p.as_str()).map(String::from))

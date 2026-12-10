@@ -140,9 +140,11 @@ fn read_linux_available_ram_bytes() -> Option<u64> {
 
 #[cfg(not(target_os = "macos"))]
 fn probe_non_macos_hardware() -> LocalHardwareProfile {
-    use crate::host::telemetry::host_metrics::{collect_host_metrics_snapshot, GpuMemoryKind};
+    use crate::host::telemetry::host_metrics::{
+        collect_system_telemetry_with_options, GpuMemoryKind,
+    };
 
-    let snapshot = collect_host_metrics_snapshot(false);
+    let snapshot = collect_system_telemetry_with_options(false);
     let total_ram_bytes = snapshot
         .resources
         .system_total_memory_mb

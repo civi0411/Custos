@@ -61,7 +61,10 @@ impl DelegationExecutionProof {
                 ));
                 return;
             }
-        } else if claims_tests_passed && self.verifier_receipts.is_empty() && self.domain_metrics == 0 {
+        } else if claims_tests_passed
+            && self.verifier_receipts.is_empty()
+            && self.domain_metrics == 0
+        {
             self.contradiction_warning = Some(
                 "Summary claims tests/build passed, but zero verified commands or verifiers were executed."
                     .to_string(),

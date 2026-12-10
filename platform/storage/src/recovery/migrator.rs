@@ -354,14 +354,10 @@ pub fn run_migrations(conn: &Connection) -> Result<()> {
         }
     }
     if user_version < 62 {
-        conn.execute_batch(include_str!(
-            "../../migrations/0061_artifact_versions.sql"
-        ))?;
+        conn.execute_batch(include_str!("../../migrations/0061_artifact_versions.sql"))?;
     }
     if user_version < 63 {
-        conn.execute_batch(include_str!(
-            "../../migrations/0062_artifact_kv_state.sql"
-        ))?;
+        conn.execute_batch(include_str!("../../migrations/0062_artifact_kv_state.sql"))?;
     }
     conn.execute_batch("PRAGMA user_version = 63;")?;
     Ok(())

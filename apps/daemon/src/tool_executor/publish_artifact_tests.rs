@@ -47,7 +47,11 @@ mod tests {
         fn pack(&self) -> Arc<dyn custos_contracts::contributions::pack::DomainPack> {
             custos_workbench_assistant::AssistantModule::new().pack()
         }
-        fn register_skills(&self, _registry: &mut dyn custos_contracts::contributions::skill::SkillSink) {}
+        fn register_skills(
+            &self,
+            _registry: &mut dyn custos_contracts::contributions::skill::SkillSink,
+        ) {
+        }
         fn artifact_domains(&self) -> &'static [&'static str] {
             &["coding.component", "coding.patch"]
         }
@@ -131,7 +135,8 @@ mod tests {
         assert!(v2_out["domain_warning"].as_str().is_some());
 
         // 3. Oversized (> 1 MiB) and unknown kind are rejected
-        let too_big = "x".repeat(crate::tool_executor::publish_artifact::MAX_ARTIFACT_CONTENT_BYTES + 1);
+        let too_big =
+            "x".repeat(crate::tool_executor::publish_artifact::MAX_ARTIFACT_CONTENT_BYTES + 1);
         assert!(matches!(
             exec.execute_publish_artifact(
                 &ctx,
@@ -193,7 +198,10 @@ mod tests {
                 params: serde_json::json!({ "workspace_id": "ws_alpha" }),
             })
             .await;
-        let items = scoped.result.unwrap()["artifacts"].as_array().unwrap().clone();
+        let items = scoped.result.unwrap()["artifacts"]
+            .as_array()
+            .unwrap()
+            .clone();
         assert_eq!(items.len(), 1);
         assert_eq!(items[0]["version"], 3);
 

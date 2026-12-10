@@ -7,7 +7,9 @@ use super::workbench_tools::workbench_extra_tool_schemas;
 use custos_contracts::DomainError;
 use custos_engine::agent::runtime_port::InvocationContext;
 
-pub(crate) fn classify_tool_domain_mutation(tool_name: &str) -> Option<(&'static str, &'static str)> {
+pub(crate) fn classify_tool_domain_mutation(
+    tool_name: &str,
+) -> Option<(&'static str, &'static str)> {
     match tool_name {
         "save_note" => Some(("assistant", "notes")),
         "save_draft" => Some(("assistant", "drafts")),
@@ -19,9 +21,9 @@ pub(crate) fn classify_tool_domain_mutation(tool_name: &str) -> Option<(&'static
         "research_save_recipe" => Some(("research", "recipes")),
         "research_save_synthesis_proposal" => Some(("research", "synthesis")),
         "notebook_upsert_cell" => Some(("research", "notebook")),
-        "quant_market_fetch_public"
-        | "quant_pit_universe_save"
-        | "quant_pit_fundamentals_save" => Some(("quant", "market")),
+        "quant_market_fetch_public" | "quant_pit_universe_save" | "quant_pit_fundamentals_save" => {
+            Some(("quant", "market"))
+        }
         "run_backtest" | "quant_factors_discover" | "quant_strategy_sweep" => {
             Some(("quant", "strategies"))
         }
@@ -75,13 +77,15 @@ impl DaemonGovernedToolExecutor {
             .map(str::to_string);
         let task_id = (!ctx.task_id.trim().is_empty()).then(|| ctx.task_id.clone());
         let actor = (!ctx.actor.trim().is_empty()).then(|| ctx.actor.clone());
-        let _ = bus.send(crate::api::contexts::DaemonBroadcastEvent::DomainDataUpdated {
-            workbench_id: workbench_id.to_string(),
-            topic: topic.to_string(),
-            workspace_id,
-            task_id,
-            actor,
-        });
+        let _ = bus.send(
+            crate::api::contexts::DaemonBroadcastEvent::DomainDataUpdated {
+                workbench_id: workbench_id.to_string(),
+                topic: topic.to_string(),
+                workspace_id,
+                task_id,
+                actor,
+            },
+        );
     }
 
     pub(crate) async fn dispatch_workbench_or_native_tool(
@@ -137,7 +141,10 @@ impl DaemonGovernedToolExecutor {
                     .map(ok_receipt),
             )
         } else if name == "search_conversation" {
-            Some(self.execute_search_conversation(ctx, params).map(ok_receipt))
+            Some(
+                self.execute_search_conversation(ctx, params)
+                    .map(ok_receipt),
+            )
         } else if name == "notebook_list_cells" || name == "notebook_upsert_cell" {
             Some(
                 self.execute_workbench_notebook_tool(ctx, name, params)
@@ -172,7 +179,11 @@ impl DaemonGovernedToolExecutor {
                     obj.insert("task_id".to_string(), serde_json::json!(ctx.task_id));
                 }
             }
-            Some(pack.execute_tool(name, &effective_params).await.map(ok_receipt))
+            Some(
+                pack.execute_tool(name, &effective_params)
+                    .await
+                    .map(ok_receipt),
+            )
         } else {
             None
         }
