@@ -43,21 +43,70 @@ pub(crate) async fn reap_stale_runtime_storage(
             .unwrap_or(24);
 
         let cas_dir = home_owned.join("artifacts");
-        let cas_reclaimed = custos_storage::FsArtifactStore::new(cas_dir)
-            .enforce_quota_bytes(cas_quota_mb.saturating_mul(1024 * 1024))
+        let mut pinned_hashes = st
+            .shared_capabilities()
+            .list_pinned_content_hashes()
+            .unwrap_or_default();
+        if let Ok(spine_pins) = st.sovereign_spine().list_pinned_cas_hashes() {
+            for h in spine_pins {
+                pinned_hashes.insert(h.strip_prefix("sha256:").unwrap_or(&h).to_string());
+            }
+        }
+        let cas_budget = cas_quota_mb.saturating_mul(1024 * 1024);
+        let mut cas_reclaimed = custos_storage::FsArtifactStore::new(cas_dir)
+            .enforce_quota_bytes_preserving(cas_budget, &pinned_hashes)
             .unwrap_or(0);
+        if let Some(profile_cas_dir) = st
+            .db()
+            .database_path()
+            .and_then(|p| p.parent().map(|d| d.join("cas")))
+        {
+            if profile_cas_dir.exists() {
+                cas_reclaimed = cas_reclaimed.saturating_add(
+                    custos_storage::FsArtifactStore::new(profile_cas_dir)
+                        .enforce_quota_bytes_preserving(cas_budget, &pinned_hashes)
+                        .unwrap_or(0),
+                );
+            }
+        }
+
+        // Checkpoint existing isolated workbench SQLite DBs & enforce per-workbench quotas.
+        if let Some(data_root) = st
+            .db()
+            .database_path()
+            .and_then(|p| p.parent().map(Path::to_path_buf))
+        {
+            for module in custos_engine::ModuleRegistry::global().list() {
+                let manifest = module.storage_manifest();
+                let wb_id = manifest.workbench_id.as_str();
+                st.db().checkpoint_workbench_sqlite(wb_id);
+                if manifest.default_quota_bytes > 0 && manifest.indexes_rebuildable {
+                    let used = st.db().workbench_sqlite_bytes(wb_id);
+                    if used > manifest.default_quota_bytes {
+                        if let Ok(ds) = custos_storage::WorkbenchDatasetStore::new(
+                            &data_root,
+                            wb_id,
+                            manifest.modality,
+                        ) {
+                            let _ = ds.clear_rebuildable_indexes();
+                        }
+                    }
+                }
+            }
+        }
 
         let scratch_dir = home_owned.join("runtime").join("scratch");
         let scratch_cutoff = SystemTime::now()
             .checked_sub(Duration::from_secs(24 * 3600))
             .unwrap_or(UNIX_EPOCH);
-        let scratch_removed = prune_stale_scratch_children(&scratch_dir, scratch_cutoff);
+        let scratch_removed = prune_stale_scratch_children(&scratch_dir, scratch_cutoff)
+            .saturating_add(prune_stale_incomplete_models(&home_owned.join("models"), scratch_cutoff));
 
         let mut active_ws_ids = HashSet::new();
         let mut active_ws_paths = HashSet::new();
         let mut active_task_ids = HashSet::new();
 
-        if let Ok(runs) = st.runs().list_all_runs() {
+        if let Ok(runs) = st.runs().list_non_terminal_runs() {
             for r in runs {
                 if !r.status.is_terminal() {
                     active_task_ids.insert(r.task_id);
@@ -180,7 +229,13 @@ pub(crate) async fn reap_stale_runtime_storage(
         match custos_integrations::host::workspace::git_ops::is_working_tree_clean(&candidate).await
         {
             Ok(true) => {
-                if std::fs::remove_dir_all(&candidate).is_ok() {
+                let candidate_del = candidate.clone();
+                let removed = tokio::task::spawn_blocking(move || {
+                    std::fs::remove_dir_all(&candidate_del).is_ok()
+                })
+                .await
+                .unwrap_or(false);
+                if removed {
                     report.worktrees_reaped += 1;
                 }
             }
@@ -200,6 +255,9 @@ fn prune_stale_scratch_children(scratch_dir: &Path, cutoff: SystemTime) -> usize
     };
     let mut removed = 0;
     for entry in entries.flatten() {
+        if entry.file_name() == ".custos" {
+            continue;
+        }
         let path = entry.path();
         if !is_path_older_than(&path, cutoff) {
             continue;
@@ -216,6 +274,35 @@ fn prune_stale_scratch_children(scratch_dir: &Path, cutoff: SystemTime) -> usize
     removed
 }
 
+fn prune_stale_incomplete_models(models_dir: &Path, cutoff: SystemTime) -> usize {
+    let Ok(repos) = std::fs::read_dir(models_dir) else {
+        return 0;
+    };
+    let mut removed = 0;
+    for repo in repos.flatten() {
+        let rp = repo.path();
+        if !rp.is_dir() {
+            continue;
+        }
+        let Ok(files) = std::fs::read_dir(&rp) else {
+            continue;
+        };
+        for file in files.flatten() {
+            let fp = file.path();
+            let is_incomplete = fp
+                .file_name()
+                .and_then(|n| n.to_str())
+                .is_some_and(|n| n.ends_with(".incomplete"));
+            if is_incomplete && fp.is_file() && is_path_older_than(&fp, cutoff) {
+                if std::fs::remove_file(&fp).is_ok() {
+                    removed += 1;
+                }
+            }
+        }
+    }
+    removed
+}
+
 fn is_path_older_than(path: &Path, cutoff: SystemTime) -> bool {
     std::fs::metadata(path)
         .and_then(|m| m.modified())
@@ -223,28 +310,26 @@ fn is_path_older_than(path: &Path, cutoff: SystemTime) -> bool {
 }
 
 fn discover_unregistered_worktree_dirs(worktrees_root: &Path) -> Vec<PathBuf> {
-    let mut out = Vec::new();
-    let Ok(level1) = std::fs::read_dir(worktrees_root) else {
-        return out;
-    };
-    for entry1 in level1.flatten() {
-        let p1 = entry1.path();
-        if !p1.is_dir() {
-            continue;
+    fn collect_depth(dir: &Path, depth: usize, out: &mut Vec<PathBuf>) {
+        if depth == 0 {
+            return;
         }
-        if p1.join(".git").exists() {
-            out.push(p1);
-            continue;
-        }
-        let Ok(level2) = std::fs::read_dir(&p1) else {
-            continue;
+        let Ok(entries) = std::fs::read_dir(dir) else {
+            return;
         };
-        for entry2 in level2.flatten() {
-            let p2 = entry2.path();
-            if p2.is_dir() && p2.join(".git").exists() {
-                out.push(p2);
+        for entry in entries.flatten() {
+            let p = entry.path();
+            if !p.is_dir() {
+                continue;
             }
+            if p.join(".git").exists() {
+                out.push(p);
+                continue;
+            }
+            collect_depth(&p, depth - 1, out);
         }
     }
+    let mut out = Vec::new();
+    collect_depth(worktrees_root, 3, &mut out);
     out
 }

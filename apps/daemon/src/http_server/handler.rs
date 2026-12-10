@@ -101,7 +101,7 @@ pub async fn handle_http_client(
             match header_name.as_str() {
                 "origin" => req_origin = Some(header_val),
                 "authorization" => auth_header = Some(header_val),
-                "x-custos-token" => token_header = Some(header_val),
+                "x-custos-token" | "x-api-key" => token_header = Some(header_val),
                 "x-custos-caller-scope" => caller_scope_header = Some(header_val),
                 "last-event-id" => last_event_id = header_val.parse::<u64>().ok(),
                 "content-length" => content_length = header_val.parse::<usize>().unwrap_or(0),
@@ -165,6 +165,46 @@ Connection: close\r\n\r\n"
         .await;
     }
 
+    if method == "GET" && route_path == "/api/auth/identity" {
+        let nonce = path
+            .split_once('?')
+            .and_then(|(_, q)| {
+                q.split('&')
+                    .filter_map(|p| p.split_once('='))
+                    .find(|(k, _)| *k == "nonce")
+                    .map(|(_, v)| v)
+            })
+            .unwrap_or("");
+        if nonce.len() < 8 || nonce.len() > 128 {
+            return write_json_response(
+                &mut stream,
+                "400 Bad Request",
+                &cors_origin_header,
+                r#"{"error":"nonce query param (8..=128 chars) is required"}"#,
+            )
+            .await;
+        }
+        let local_addr = stream.local_addr().ok();
+        let bind_ip = local_addr
+            .map(|a| a.ip().to_string())
+            .unwrap_or_else(|| "127.0.0.1".into());
+        let bind_port = local_addr.map(|a| a.port()).unwrap_or(3000);
+        let proof = super::identity::compute_identity_proof(
+            super::identity::daemon_identity_secret(),
+            nonce,
+            &bind_ip,
+            bind_port,
+        );
+        let body = serde_json::json!({
+            "daemon": "custos-daemon",
+            "bind_ip": bind_ip,
+            "bind_port": bind_port,
+            "proof": proof,
+        })
+        .to_string();
+        return write_json_response(&mut stream, "200 OK", &cors_origin_header, &body).await;
+    }
+
     let query_token = path.split_once('?').and_then(|(_, q)| {
         q.split('&')
             .filter_map(|p| p.split_once('='))
@@ -181,10 +221,24 @@ Connection: close\r\n\r\n"
         .or_else(|| token_header.as_deref().map(str::trim))
         .or_else(|| query_token.map(str::trim));
 
+    let is_gateway_or_mcp_route = route_path == "/mcp"
+        || (method == "GET" && route_path == "/v1/models")
+        || (method == "POST"
+            && matches!(
+                route_path,
+                "/v1/chat/completions"
+                    | "/v1/messages"
+                    | "/v1/responses"
+                    | "/v1/embeddings"
+                    | "/v1/systemone"
+            ));
     let paired_mobile_valid =
         provided_token.is_some_and(|tok| api.validate_mobile_device_token(tok));
+    let gateway_key_valid = is_gateway_or_mcp_route
+        && super::openai_gateway::is_valid_gateway_key(&api, provided_token);
 
     if !paired_mobile_valid
+        && !gateway_key_valid
         && !is_authorized_ipc_client(
             peer_ip,
             req_origin.as_deref(),
@@ -245,6 +299,38 @@ Connection: close\r\n\r\n"
             "200 OK",
             &cors_origin_header,
             r#"{"status":"ok","daemon":"custos-daemon","version":"0.1.0"}"#,
+        )
+        .await;
+    }
+    if method == "POST" && route_path == "/mcp" {
+        return super::openai_gateway::handle_inbound_mcp(
+            &mut stream,
+            &api,
+            req_origin.as_deref(),
+            initial_body,
+            content_length,
+        )
+        .await;
+    }
+    if (method == "GET" && route_path == "/v1/models")
+        || (method == "POST"
+            && matches!(
+                route_path,
+                "/v1/chat/completions"
+                    | "/v1/messages"
+                    | "/v1/responses"
+                    | "/v1/embeddings"
+                    | "/v1/systemone"
+            ))
+    {
+        return super::openai_gateway::handle_v1_gateway(
+            &mut stream,
+            &api,
+            method,
+            route_path,
+            initial_body,
+            content_length,
+            &cors_origin_header,
         )
         .await;
     }

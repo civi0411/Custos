@@ -21,15 +21,29 @@ path = "src/bin/custos-worker.rs"
 
 [features]
 default = ["full"]
-full = [
+full = ["cluster-full"]
+lite = ["cluster-core"]
+cluster-core = [
+    "custos-engine/lite",
+    "custos-workbench-assistant",
+]
+cluster-coding = [
+    "cluster-core",
+    "custos-workbench-coding",
+]
+cluster-research = [
+    "cluster-core",
+    "custos-workbench-research",
+]
+cluster-quant = [
+    "cluster-core",
+    "custos-workbench-quant",
+]
+cluster-full = [
     "custos-engine/full",
     "custos-workbench-quant",
     "custos-workbench-research",
     "custos-workbench-coding",
-    "custos-workbench-assistant",
-]
-lite = [
-    "custos-engine/lite",
     "custos-workbench-assistant",
 ]
 local-inference = [

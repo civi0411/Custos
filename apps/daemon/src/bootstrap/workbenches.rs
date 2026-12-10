@@ -29,21 +29,8 @@ pub fn init_workbenches_and_harness(
 ) -> WorkbenchHarnessSetup {
     let mut harness_reg = HarnessRegistry::default_with_workspace(workspace_root.to_path_buf());
 
-    // Auto-probe pre-existing local packages from disk (~/.custos/packages) into inventory
-    let packages_dir = custos_protocol::profile::custos_home_dir().join("packages");
-    if let Ok(discovered) =
-        custos_integrations::host::packages::inventory::scan_local_packages(&packages_dir)
-    {
-        for pkg in discovered {
-            let _ = store.packages().register_discovered_candidate(
-                &pkg.component_id,
-                &pkg.version,
-                &pkg.platform,
-                &pkg.digest,
-                &pkg.installed_path.to_string_lossy(),
-            );
-        }
-    }
+    // Auto-recognize verified local packages from disk (~/.custos/packages) into inventory
+    let _ = crate::application::packs::package_reconcile::reconcile_local_disk_packages(store);
 
     // Register only workbench modules actually installed/builtin in package inventory
     let installed_inventory = store.packages().list_inventory().unwrap_or_default();

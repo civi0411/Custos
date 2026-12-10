@@ -265,6 +265,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
 
     custos_integrations::host::caffeinate::CAFFEINATE_MANAGER.set_mode("off");
+    custos_integrations::local::local_inference::shutdown_local_inference().await;
     let _ = profile.remove_port();
     drop(lock);
 
