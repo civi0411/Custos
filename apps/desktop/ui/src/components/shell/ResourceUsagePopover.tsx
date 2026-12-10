@@ -8,11 +8,13 @@ import {
   ExternalLink,
   HardDrive,
   Plug,
+  PowerOff,
   RotateCw,
   Server,
   Terminal,
 } from 'lucide-react';
 import { daemonClient } from '@/api/daemon_client';
+import type { LoadedModelInstance } from '@/types/domain';
 import {
   formatCompactMemoryMb,
   normalizeHostCpuPercent,
@@ -56,7 +58,14 @@ export const ResourceUsagePopover: React.FC<ResourceUsagePopoverProps> = ({
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [currentAwakeMode, setCurrentAwakeMode] = useState<'off' | 'agent' | 'always'>(caffeinateMode);
   const [isSwitchingAwake, setIsSwitchingAwake] = useState(false);
+  const [loadedModels, setLoadedModels] = useState<LoadedModelInstance[]>([]);
+  const [ejectingPath, setEjectingPath] = useState<string | null>(null);
   React.useEffect(() => setCurrentAwakeMode(caffeinateMode), [caffeinateMode]);
+
+  React.useEffect(() => {
+    if (!isOpen) return;
+    daemonClient.listLoadedInstances().then((r) => setLoadedModels(r.instances || [])).catch(() => {});
+  }, [isOpen]);
 
   React.useEffect(() => {
     if (!isOpen) return;
@@ -313,6 +322,43 @@ export const ResourceUsagePopover: React.FC<ResourceUsagePopoverProps> = ({
             <p className="text-[11px] text-fg-muted leading-relaxed">
               No dedicated GPU telemetry detected. Cloud AI providers work at full speed; local GGUF models will run on your {cores}-core CPU.
             </p>
+          )}
+          {loadedModels.length > 0 && (
+            <div className="pt-2 border-t border-border-subtle/70 space-y-1.5">
+              <div className="text-[10px] font-medium text-fg-muted">Loaded Local VRAM Models</div>
+              {loadedModels.map((inst) => (
+                <div key={inst.instance_id} className="flex items-center justify-between gap-2 text-[10.5px] font-mono">
+                  <span className="truncate text-fg-editor" title={inst.model_path}>
+                    {inst.model_name}
+                  </span>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <span className="text-fg-subtle">
+                      {inst.memory_used_bytes > 0
+                        ? formatCompactMemoryMb(inst.memory_used_bytes / (1024 * 1024))
+                        : `${Math.round(inst.context_limit / 1000)}k ctx`}
+                    </span>
+                    <button
+                      type="button"
+                      disabled={ejectingPath === inst.model_path}
+                      onClick={() => {
+                        setEjectingPath(inst.model_path);
+                        daemonClient
+                          .unloadLocalModel(inst.model_path)
+                          .then(() => daemonClient.listLoadedInstances())
+                          .then((r) => setLoadedModels(r.instances || []))
+                          .catch(() => {})
+                          .finally(() => setEjectingPath(null));
+                      }}
+                      className="inline-flex items-center gap-1 rounded border border-border-default bg-canvas px-1.5 py-0.5 text-[9.5px] text-fg-muted hover:text-task-failed hover:border-task-failed/40 disabled:opacity-40 cursor-pointer"
+                      title="Eject model from VRAM"
+                    >
+                      <PowerOff className="size-2.5" />
+                      Eject
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
           )}
         </section>
 

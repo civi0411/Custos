@@ -226,6 +226,7 @@ export function BotsWorkbenchPane({
     const personaId = params.get('persona');
     const roomId = params.get('room');
     const threadParam = params.get('thread') || undefined;
+    const assignModel = params.get('assignModel');
     if (personaId) {
       setSelectedType('persona');
       setSelectedId(personaId);
@@ -236,8 +237,8 @@ export function BotsWorkbenchPane({
       setSelectedId(roomId);
       setActiveThreadId(undefined);
       setEditing(false);
-    } else if (params.get('new') === '1') {
-      setEditingTarget(null);
+    } else if (params.get('new') === '1' || assignModel) {
+      setEditingTarget(assignModel ? { preferred_model: assignModel } : null);
       setEditing(true);
     }
   }, [targetUrl]);
@@ -333,11 +334,18 @@ export function BotsWorkbenchPane({
 
   const handleAcceptBotProposal = async (proposal: BotProposalData) => {
     const wb = proposal.workbench || getActiveWorkbenchIds(installedWorkbenches)[0] || 'coding';
+    const isCodeWb = wb === 'coding' || wb === 'engineering';
     try {
       await handleSaveBot({
         id: proposal.id, name: proposal.name, role: proposal.role, role_tier: 'specialist', autonomy_level: 'l4_approver', avatar: null,
         default_workbench: wb, memory_scope: `persona:${proposal.id}`, allowed_triggers: { type: 'owner_only' },
-        acts_for: { allowed_workbenches: [wb], allowed_capabilities: ['fs_read', 'fs_write', 'shell_exec', 'git_ops'], max_autonomous_risk: 'medium', require_biometric_for_mutations: false, allow_mobile_dispatch: true },
+        acts_for: {
+          allowed_workbenches: [wb],
+          allowed_capabilities: defaultCapabilitiesForTemplate({ id: proposal.id, workbench: wb }),
+          max_autonomous_risk: isCodeWb ? 'medium' : 'low',
+          require_biometric_for_mutations: !isCodeWb,
+          allow_mobile_dispatch: true,
+        },
         sovereign_instructions: proposal.description || `Specialist Bot for ${proposal.role}.`,
         look_around_job_id: null, max_up_next_items: 5, enabled: true,
       });
@@ -348,7 +356,7 @@ export function BotsWorkbenchPane({
 
   const handleSend = async (text: string) => {
     if (!selectedId) return;
-    const routedModel = selectedModel && !selectedModel.startsWith('native:') ? selectedModel : undefined;
+    const routedModel = selectedModel || undefined;
     const routedAccount =
       routedModel && selectedModelAccountId && !selectedModelAccountId.startsWith('ai-local')
         ? selectedModelAccountId

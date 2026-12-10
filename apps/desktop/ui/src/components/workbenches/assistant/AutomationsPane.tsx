@@ -4,7 +4,8 @@ import { daemonClient } from '@/api/daemon_client';
 import { useAppContext } from '@/context/AppContext';
 import type { HeadlessAutomationJob, HeadlessTrigger } from '@/types/domain';
 import { WorkbenchPane, WorkbenchEmptyState, WorkbenchError } from '@/components/common/WorkbenchPane';
-import { HumanAgentGuide } from '@/components/common/HumanAgentGuide';
+import { ArtifactAgentBar } from '@/components/common/ArtifactAgentBar';
+import { HumanAgentGuide, useAgentSurfaceSync } from '@/components/common/HumanAgentGuide';
 
 export function validateAutomationSchedule(
   kind: 'manual' | 'cron' | 'interval' | 'webhook',
@@ -40,6 +41,7 @@ export const AutomationsPane: React.FC<AutomationsPaneProps> = ({ onShowToast, o
   const [error, setError] = useState<string | null>(null);
   const [personasError, setPersonasError] = useState<string | null>(null);
   const [busyJobId, setBusyJobId] = useState<string | null>(null);
+  const [expandedAgentJobId, setExpandedAgentJobId] = useState<string | null>(null);
   const [showCreate, setShowCreate] = useState(false);
 
   const [name, setName] = useState('');
@@ -84,12 +86,19 @@ export const AutomationsPane: React.FC<AutomationsPaneProps> = ({ onShowToast, o
   useEffect(() => {
     void refresh();
     const unsub = daemonClient.subscribeGlobalEvents((ev) => {
-      if (ev.type === 'automation_job_dispatched' || ev.type === 'persona_item_updated') {
+      if (
+        ev.type === 'automation_job_dispatched' ||
+        ev.type === 'persona_item_updated' ||
+        (ev.type === 'domain_data_updated' && ev.workbench_id === 'assistant')
+      ) {
         void refresh();
       }
     });
     return () => unsub();
   }, [refresh]);
+  useAgentSurfaceSync(() => {
+    void refresh();
+  });
 
   const handleMigrateLegacyCalendar = async () => {
     try {
@@ -211,7 +220,7 @@ export const AutomationsPane: React.FC<AutomationsPaneProps> = ({ onShowToast, o
       <WorkbenchError message={error} onRetry={() => void refresh()} />
 
       {hasLegacyCalendar && (
-        <div className="mx-4 mt-3 flex items-center justify-between gap-3 rounded-lg border border-task-blocked/30 bg-task-blocked/10 px-3 py-2 text-xs">
+        <div className="mx-4 mt-3 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-task-blocked/30 bg-task-blocked/10 px-3 py-2 text-xs">
           <div className="flex items-center gap-2 text-fg-editor">
             <Archive className="size-3.5 text-task-blocked shrink-0" />
             <span>Legacy local-only Calendar entries detected in browser storage.</span>
@@ -232,7 +241,7 @@ export const AutomationsPane: React.FC<AutomationsPaneProps> = ({ onShowToast, o
             onSubmit={(e) => void handleCreate(e)}
             className="max-w-3xl rounded-xl border border-border-default bg-surface-1 p-4 space-y-3 text-xs"
           >
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <label className="block">
               <span className="text-fg-muted">Automation Name</span>
               <input
@@ -248,7 +257,7 @@ export const AutomationsPane: React.FC<AutomationsPaneProps> = ({ onShowToast, o
               <select
                 value={targetPersona}
                 onChange={(e) => setTargetPersona(e.target.value)}
-                className="mt-1 w-full rounded border border-border-subtle bg-canvas-inset px-2.5 py-1.5 text-fg-editor"
+                className="mt-1 w-full rounded border border-border-subtle bg-surface-2 px-2.5 py-1.5 text-fg-editor"
               >
                 <option value="copilot">Personal Task Runner</option>
                 {personas.map((p) => (
@@ -261,8 +270,8 @@ export const AutomationsPane: React.FC<AutomationsPaneProps> = ({ onShowToast, o
             </label>
           </div>
 
-          <div className="grid grid-cols-3 gap-3">
-            <label className="block">
+          <div className="flex flex-col sm:flex-row gap-3">
+            <label className="w-full sm:w-48 block">
               <span className="text-fg-muted">Trigger</span>
               <select
                 value={triggerKind}
@@ -274,7 +283,7 @@ export const AutomationsPane: React.FC<AutomationsPaneProps> = ({ onShowToast, o
                   else if (next === 'webhook') setTriggerValue('hook-1');
                   else setTriggerValue('manual');
                 }}
-                className="mt-1 w-full rounded border border-border-subtle bg-canvas-inset px-2.5 py-1.5 text-fg-editor"
+                className="mt-1 w-full rounded border border-border-subtle bg-surface-2 px-2.5 py-1.5 text-fg-editor"
               >
                 <option value="cron">Cron Schedule</option>
                 <option value="interval">Interval (seconds)</option>
@@ -282,7 +291,7 @@ export const AutomationsPane: React.FC<AutomationsPaneProps> = ({ onShowToast, o
                 <option value="webhook">Webhook (/v1/webhooks/:id)</option>
               </select>
             </label>
-            <label className="col-span-2 block">
+            <label className="flex-1 min-w-0 block">
               <span className="text-fg-muted">
                 {triggerKind === 'cron'
                   ? '5-Field Cron Expression'
@@ -325,7 +334,7 @@ export const AutomationsPane: React.FC<AutomationsPaneProps> = ({ onShowToast, o
             <button
               type="submit"
               disabled={creating}
-              className="canvas-open-button"
+              className="inline-flex items-center gap-1.5 rounded-md bg-workbench-accent px-3 py-1.5 text-xs font-semibold text-on-accent hover:opacity-90 disabled:opacity-50 transition"
             >
               {creating ? 'Scheduling…' : 'Save Automation'}
             </button>
@@ -371,7 +380,7 @@ export const AutomationsPane: React.FC<AutomationsPaneProps> = ({ onShowToast, o
                 key={job.id}
                 className="rounded-xl border border-border-subtle bg-surface-1 p-3.5 space-y-2"
               >
-                <div className="flex items-start justify-between gap-3">
+                <div className="flex flex-wrap items-start justify-between gap-3">
                   <div className="min-w-0">
                     <div className="flex items-center gap-2">
                       {job.trigger.type === 'webhook' ? (
@@ -417,6 +426,46 @@ export const AutomationsPane: React.FC<AutomationsPaneProps> = ({ onShowToast, o
                 <p className="text-xs text-fg-muted line-clamp-2 font-mono">
                   {job.spec.command_or_script ?? job.spec.commandOrScript}
                 </p>
+                {onAskAgent && (
+                  <div className="pt-1 border-t border-border-subtle/50 space-y-2">
+                    <button
+                      type="button"
+                      aria-expanded={expandedAgentJobId === job.id}
+                      onClick={() => setExpandedAgentJobId(expandedAgentJobId === job.id ? null : job.id)}
+                      className="text-[11px] font-medium text-fg-muted hover:text-fg-editor transition cursor-pointer"
+                    >
+                      {expandedAgentJobId === job.id ? 'Hide Agent Tuning' : 'Agent Grant & Prompt Tuning…'}
+                    </button>
+                    {expandedAgentJobId === job.id && (
+                      <ArtifactAgentBar
+                        title="Automation Tuning"
+                        sourceTabId="automations"
+                        workspaceId={activeWorkspaceId}
+                        onAskAgent={onAskAgent}
+                        onShowToast={onShowToast}
+                        jobActions={[
+                          {
+                            jobId: 'assistant__reminder_automation',
+                            label: 'Review Grant & Safety',
+                            lens: 'assistant',
+                            getInputs: () => ({
+                              cron_schedule: triggerLabel,
+                              target_action: job.name,
+                              max_runs: 10,
+                            }),
+                          },
+                        ]}
+                        steerActions={[
+                          {
+                            id: `tune-${job.id}`,
+                            label: 'Tune Schedule / Prompt',
+                            prompt: `Inspect and optimize recurring automation "${job.name}" (job_id: ${job.id}, trigger: ${triggerLabel}). Current prompt:\n\`\`\`\n${job.spec.command_or_script ?? job.spec.commandOrScript ?? ''}\n\`\`\`\nUse \`automation_schedule_job\` with \`job_id: "${job.id}"\` if updating it.`,
+                          },
+                        ]}
+                      />
+                    )}
+                  </div>
+                )}
               </div>
             );
           })

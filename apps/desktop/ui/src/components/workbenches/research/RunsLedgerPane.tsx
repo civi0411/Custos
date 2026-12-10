@@ -117,6 +117,7 @@ export const RunsLedgerPane: React.FC<RunsLedgerPaneProps> = ({
               if (!runs[0]?.outputFiles?.[0]?.path) return null;
               return {
                 dataset_path: runs[0].outputFiles[0].path,
+                schema_spec: 'eval',
                 benchmark_split: 'eval',
               };
             }}
@@ -264,7 +265,7 @@ export const RunsLedgerPane: React.FC<RunsLedgerPaneProps> = ({
                     {(run.wallMs / 1000).toFixed(1)}s
                   </span>
                   <span className="text-[var(--color-fg-subtle)]">
-                    {new Date(run.ts).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                    {new Date(run.ts < 1e12 ? run.ts * 1000 : run.ts).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
                   </span>
                 </div>
               </div>

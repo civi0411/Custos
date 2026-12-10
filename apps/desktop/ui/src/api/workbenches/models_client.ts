@@ -269,15 +269,20 @@ export class ModelsClient {
   }
 
   async verifyLocalModelGeneration(
-    modelPathOrName?: string
-  ): Promise<{ verified: boolean; model: string; test_output: string; latency_ms: number }> {
-    return this.transport.request<{
-      verified: boolean;
-      model: string;
-      test_output: string;
-      latency_ms: number;
-    }>('v1.local_models.verify', {
+    modelPathOrName?: string,
+    prompt?: string,
+    endpointUrl?: string
+  ): Promise<{
+    verified: boolean;
+    model: string;
+    test_output: string;
+    latency_ms: number;
+    completion_tokens?: number | null;
+  }> {
+    return this.transport.request('v1.local_models.verify', {
       model_path: modelPathOrName,
+      ...(prompt ? { prompt } : {}),
+      ...(endpointUrl ? { endpoint_url: endpointUrl } : {}),
     });
   }
 
@@ -300,6 +305,52 @@ export class ModelsClient {
       'v1.local_models.instances',
       {}
     );
+  }
+
+  async getLocalEngineStatus(): Promise<{
+    installed: boolean;
+    binary_path: string | null;
+    source: string;
+    version: string | null;
+    platform_target: string;
+    managed_install_dir: string | null;
+  }> {
+    return this.transport.request('v1.local_models.engine.status', {});
+  }
+
+  async installLocalEngine(): Promise<{
+    installed: boolean;
+    binary_path: string | null;
+    source: string;
+    version: string | null;
+    platform_target: string;
+    managed_install_dir: string | null;
+  }> {
+    return this.transport.request('v1.local_models.engine.install', {});
+  }
+
+  async searchHfGgufModels(query: string, limit = 12): Promise<{ models: any[] }> {
+    return this.transport.request('v1.local_models.hub.search', { query, limit });
+  }
+
+  async listHfRepoGgufFiles(repoId: string): Promise<{ repo_id: string; files: any[] }> {
+    return this.transport.request('v1.local_models.hub.files', { repo_id: repoId });
+  }
+
+  async startHfDownload(repoId: string, fileName: string, mmprojFileName?: string): Promise<any> {
+    return this.transport.request('v1.local_models.hub.download', {
+      repo_id: repoId,
+      file_name: fileName,
+      ...(mmprojFileName ? { mmproj_file_name: mmprojFileName } : {}),
+    });
+  }
+
+  async listHfDownloads(): Promise<{ downloads: any[] }> {
+    return this.transport.request('v1.local_models.hub.downloads.list', {});
+  }
+
+  async cancelHfDownload(downloadId: string): Promise<{ cancelled: boolean }> {
+    return this.transport.request('v1.local_models.hub.download.cancel', { download_id: downloadId });
   }
 
   async listClientKeys(): Promise<any[]> {

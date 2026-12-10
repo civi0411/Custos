@@ -5,6 +5,7 @@ import {
 } from 'lucide-react';
 import { useAppContext } from '@/context/AppContext';
 import { daemonClient } from '@/api/daemon_client';
+import { useAgentSurfaceSync } from '@/components/common/HumanAgentGuide';
 import { CompanionFileViewer } from '@/components/viewer';
 import type {
   ExecutionWorkspace,
@@ -205,6 +206,10 @@ export const FilesChangesView: React.FC<FilesChangesPaneProps> = ({
     return () => { treeGeneration.current++; };
   }, [loadData]);
 
+  useAgentSurfaceSync(() => {
+    void loadData();
+  });
+
   // Changed files map
   const changedFilesMap = useMemo(() => {
     const map = new Map<string, WorkspaceDiffEntry>();
@@ -214,7 +219,29 @@ export const FilesChangesView: React.FC<FilesChangesPaneProps> = ({
     return map;
   }, [diffSummary]);
 
-  // Load content and diff for selected file
+  const [reloadTick, setReloadTick] = useState(0);
+  const selectedDiffEntry = useMemo(
+    () => (selectedPath && diffSummary?.files ? diffSummary.files.find((f) => f.path === selectedPath) : undefined),
+    [diffSummary, selectedPath],
+  );
+  const hasSelectedDiff = Boolean(selectedDiffEntry);
+  const selectedDiffIsStaged = selectedDiffEntry?.is_staged ?? false;
+  const userToggledModeRef = useRef<string | null>(null);
+
+  // Set default view mode cleanly only when the selected path or explicit initialViewMode changes
+  useEffect(() => {
+    userToggledModeRef.current = null;
+  }, [selectedPath, initialViewMode]);
+
+  useEffect(() => {
+    if (!selectedPath) return;
+    if (initialViewMode) setFileViewMode(initialViewMode);
+    else if (userToggledModeRef.current !== selectedPath) {
+      setFileViewMode(hasSelectedDiff ? 'diff' : 'content');
+    }
+  }, [selectedPath, initialViewMode, hasSelectedDiff]);
+
+  // Load content and diff for selected file without churning on unrelated diffSummary object updates
   useEffect(() => {
     if (!selectedWorkspaceId || !selectedPath) {
       setFileContent(null);
@@ -229,15 +256,6 @@ export const FilesChangesView: React.FC<FilesChangesPaneProps> = ({
     setLoadingContent(true);
     setFileReadError(null);
     setFileDiffError(null);
-
-    const diffEntry = diffSummary?.files.find((f) => f.path === selectedPath);
-    if (initialViewMode) {
-      setFileViewMode(initialViewMode);
-    } else if (diffEntry) {
-      setFileViewMode('diff');
-    } else {
-      setFileViewMode('content');
-    }
 
     const promises: Promise<any>[] = [];
 
@@ -264,10 +282,10 @@ export const FilesChangesView: React.FC<FilesChangesPaneProps> = ({
     );
 
     // If diff entry exists, fetch file diff
-    if (diffEntry) {
+    if (hasSelectedDiff) {
       promises.push(
         daemonClient
-          .getWorkspaceFileDiff(selectedWorkspaceId, selectedPath, diffEntry.is_staged)
+          .getWorkspaceFileDiff(selectedWorkspaceId, selectedPath, selectedDiffIsStaged)
           .then((diff) => {
             if (isMounted) {
               setFileDiff(diff);
@@ -293,7 +311,7 @@ export const FilesChangesView: React.FC<FilesChangesPaneProps> = ({
     return () => {
       isMounted = false;
     };
-  }, [selectedWorkspaceId, selectedPath, diffSummary, initialViewMode]);
+  }, [selectedWorkspaceId, selectedPath, hasSelectedDiff, selectedDiffIsStaged, reloadTick]);
 
   const changedFileList = useMemo(() => diffSummary?.files || [], [diffSummary]);
   const currentDiffIndex = changedFileList.findIndex((f) => f.path === selectedPath);
@@ -426,7 +444,10 @@ export const FilesChangesView: React.FC<FilesChangesPaneProps> = ({
                   fileContent={fileContent}
                   fileDiff={fileDiff}
                   fileViewMode={fileViewMode}
-                  onSetFileViewMode={setFileViewMode}
+                  onSetFileViewMode={(m) => {
+                    userToggledModeRef.current = selectedPath;
+                    setFileViewMode(m);
+                  }}
                   diffStats={diffStats}
                   changedFileList={changedFileList}
                   currentDiffIndex={currentDiffIndex}
@@ -483,7 +504,10 @@ export const FilesChangesView: React.FC<FilesChangesPaneProps> = ({
                         <div className="flex items-center rounded bg-[var(--color-surface-2)] p-0.5 border border-[var(--color-border-subtle)] text-[10px]">
                           <button
                             type="button"
-                            onClick={() => setFileViewMode('diff')}
+                            onClick={() => {
+                              userToggledModeRef.current = selectedPath;
+                              setFileViewMode('diff');
+                            }}
                             className={`px-2 py-0.5 rounded transition ${
                               fileViewMode === 'diff'
                                 ? 'bg-[var(--color-surface-1)] text-[var(--color-editor-fg)] shadow-xs font-semibold'
@@ -494,7 +518,10 @@ export const FilesChangesView: React.FC<FilesChangesPaneProps> = ({
                           </button>
                           <button
                             type="button"
-                            onClick={() => setFileViewMode('content')}
+                            onClick={() => {
+                              userToggledModeRef.current = selectedPath;
+                              setFileViewMode('content');
+                            }}
                             className={`px-2 py-0.5 rounded transition ${
                               fileViewMode === 'content'
                                 ? 'bg-[var(--color-surface-1)] text-[var(--color-editor-fg)] shadow-xs font-semibold'
@@ -533,8 +560,8 @@ export const FilesChangesView: React.FC<FilesChangesPaneProps> = ({
                     type="button"
                     onClick={() => {
                       if (selectedPath) {
-                        setLoadingContent(true);
-                      void loadData();
+                        void loadData();
+                        setReloadTick((t) => t + 1);
                       }
                     }}
                     className="px-3 py-1 rounded bg-[var(--color-surface-2)] hover:bg-[var(--color-surface-3)] text-[11px] text-[var(--color-editor-fg)] border border-[var(--color-border-subtle)] transition"

@@ -11,7 +11,9 @@
       const preference = preferences.theme === 'light' || preferences.theme === 'dark' ? preferences.theme : 'system';
       const theme = preference === 'system' ? (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light') : preference;
       const root = document.documentElement;
+      const presets = new Set(['graphite', 'nordic-slate', 'sage-editorial', 'amber-ledger', 'tokyo-dusk', 'rose-carbon']);
       root.dataset.theme = theme;
+      root.dataset.themePreset = presets.has(preferences.preset) ? preferences.preset : 'graphite';
       root.classList.toggle('dark', theme === 'dark');
       root.style.colorScheme = theme;
       root.dataset.density = preferences.density === 'compact' ? 'compact' : 'comfortable';

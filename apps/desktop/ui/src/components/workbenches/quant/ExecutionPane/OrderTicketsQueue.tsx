@@ -1,5 +1,5 @@
 import React from 'react';
-import { CheckCircle2 } from 'lucide-react';
+import { CheckCircle2, Sparkles } from 'lucide-react';
 import { WorkbenchEmptyState } from '@/components/common/WorkbenchPane';
 import type { OrderTicketItem } from './types';
 import { contextMenuService } from '@/components/common/context-menu/ContextMenuService';
@@ -8,12 +8,14 @@ export interface OrderTicketsQueueProps {
   orders: OrderTicketItem[];
   onApproveOrder: (id: string) => void;
   onCreateOrder: () => void;
+  onAskAgent?: (draft: string) => void;
 }
 
 export const OrderTicketsQueue: React.FC<OrderTicketsQueueProps> = ({
   orders,
   onApproveOrder,
   onCreateOrder,
+  onAskAgent,
 }) => {
   return (
     <div className="rounded-lg border border-[var(--color-border-subtle)] bg-[var(--color-surface-1)] overflow-hidden">
@@ -63,11 +65,25 @@ export const OrderTicketsQueue: React.FC<OrderTicketsQueueProps> = ({
                   Strategy: {ord.strategy_id} · Weight: {(ord.target_weight * 100).toFixed(1)}%
                 </div>
               </div>
-              {ord.status !== 'approved' &&
-              ord.status !== 'filled' &&
-              ord.status !== 'cancelled' &&
-              ord.status !== 'rejected' ? (
-                <div className="flex items-center gap-2">
+              <div className="flex items-center gap-2">
+                {onAskAgent && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      onAskAgent(
+                        `Explain sizing, slippage impact, and pre-trade risk bounds for order ticket ${ord.id} (${ord.direction} ${ord.quantity} ${ord.symbol}, target weight ${(ord.target_weight * 100).toFixed(1)}%, strategy ${ord.strategy_id}).`
+                      )
+                    }
+                    className="flex items-center gap-1 px-2 py-1 rounded border border-border-subtle bg-surface-2 hover:border-workbench-accent/50 hover:text-workbench-accent text-[11px] font-medium cursor-pointer"
+                  >
+                    <Sparkles size={11} className="text-workbench-accent" />
+                    <span>Ask Agent</span>
+                  </button>
+                )}
+                {ord.status !== 'approved' &&
+                ord.status !== 'filled' &&
+                ord.status !== 'cancelled' &&
+                ord.status !== 'rejected' ? (
                   <button
                     type="button"
                     onClick={() => onApproveOrder(ord.id)}
@@ -76,10 +92,10 @@ export const OrderTicketsQueue: React.FC<OrderTicketsQueueProps> = ({
                     <CheckCircle2 size={12} />
                     <span>Approve Ticket</span>
                   </button>
-                </div>
-              ) : (
-                <span className="text-xs font-mono text-[var(--color-fg-muted)] capitalize">{ord.status}</span>
-              )}
+                ) : (
+                  <span className="text-xs font-mono text-[var(--color-fg-muted)] capitalize">{ord.status}</span>
+                )}
+              </div>
             </div>
           ))}
         </div>

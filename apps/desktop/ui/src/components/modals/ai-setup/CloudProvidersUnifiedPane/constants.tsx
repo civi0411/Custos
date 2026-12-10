@@ -138,7 +138,7 @@ export const providerOptions: CustomSelectOption[] = [
   {
     value: 'custom',
     label: 'Custom (OpenAI-Compatible)',
-    sublabel: 'Local/Remote Gateway (vLLM, 9Router, TGI)',
+    sublabel: 'OpenAI-Compatible Local or Remote Gateway',
     icon: <ProviderBrandIcon provider="server" size={16} />,
   },
 ];

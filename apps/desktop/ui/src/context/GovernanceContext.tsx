@@ -46,6 +46,7 @@ export interface PersonaSummaryItem {
   preferred_model?: string | null;
   preferred_account_id?: string | null;
   preferred_effort?: string | null;
+  memory_scope?: string;
   enabled?: boolean;
 }
 

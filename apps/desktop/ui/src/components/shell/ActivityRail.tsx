@@ -24,6 +24,7 @@ export const ActivityRail: React.FC = () => {
   const closeManagement = () => {
     app.setIsSettingsOpen(false);
     app.setIsAiSetupOpen(false);
+    app.setIsAccountOpen(false);
     app.setIsPluginsOpen(false);
     app.setIsSkillsOpen(false);
     app.setIsHelpOpen(false);
@@ -77,9 +78,9 @@ export const ActivityRail: React.FC = () => {
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [navigate, app.setIsSettingsOpen, app.setIsAiSetupOpen]);
+  }, [navigate, app.setIsSettingsOpen, app.setIsAiSetupOpen, app.setIsAccountOpen]);
 
-  const managementOpen = app.isSettingsOpen || app.isAiSetupOpen;
+  const managementOpen = app.isSettingsOpen || app.isAiSetupOpen || app.isAccountOpen;
   const activeBossTab = location.pathname.startsWith('/bots') && !managementOpen;
 
   const button = (label: string, Icon: React.ElementType, action: () => void, active = false, hasDot = false) => (
@@ -133,17 +134,23 @@ export const ActivityRail: React.FC = () => {
         {button(
           `Setup (${formatKeyCombo({ ctrlOrCmd: true, shift: true, key: ',' })})`,
           Compass,
-          () => app.openSetup('overview'),
+          () => (app.isSetupOpen ? app.setIsAiSetupOpen(false) : app.openSetup('overview')),
           app.isSetupOpen
         )}
         {button(
           `Settings (${formatKeyCombo({ ctrlOrCmd: true, key: ',' })})`,
           Settings,
-          () => app.openSettings('general'),
+          () => (app.isSettingsOpen ? app.setIsSettingsOpen(false) : app.openSettings('general')),
           app.isSettingsOpen
         )}
         <div className="relative">
-          {button('Account', UserRound, () => setAccountOpen((prev) => !prev), accountOpen, Boolean(app.userProfile?.isAuthenticated))}
+          {button(
+            'Account',
+            UserRound,
+            () => setAccountOpen((prev) => !prev),
+            accountOpen || app.isAccountOpen,
+            Boolean(app.userProfile?.isAuthenticated)
+          )}
           {app.userProfile?.isAuthenticated && (
             <span
               aria-hidden="true"

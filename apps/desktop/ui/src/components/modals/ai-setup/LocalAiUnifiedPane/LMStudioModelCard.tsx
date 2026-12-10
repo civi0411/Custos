@@ -27,7 +27,7 @@ export const LMStudioModelCard: React.FC<LMStudioModelCardProps> = ({
             <span className="size-2 rounded-full bg-task-active shrink-0 ring-2 ring-task-active/20" />
             <span className="font-mono text-[var(--color-editor-fg)] font-semibold truncate">{m.id}</span>
             <span className="rounded-md border border-[var(--color-border-default)] bg-[var(--color-surface-2)] px-1.5 py-0.5 font-mono text-[9px] text-[var(--color-fg-muted)]">
-              LM Studio
+              Local Server
             </span>
             {isCurrentActive && (
               <span className="inline-flex items-center gap-1 rounded-md border border-task-done/30 bg-task-done/10 px-2 py-0.5 font-mono text-[9px] text-task-done font-medium">

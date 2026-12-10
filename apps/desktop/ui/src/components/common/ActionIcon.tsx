@@ -29,7 +29,7 @@ export const ActionIcon: React.FC<ActionIconProps> = ({
   tooltip,
   shortcut,
   badge,
-  badgeColor = 'bg-workbench-accent',
+  badgeColor = 'bg-workbench-accent text-on-accent',
   onClick,
   preventFocusSteal = false,
   active = false,
@@ -45,7 +45,7 @@ export const ActionIcon: React.FC<ActionIconProps> = ({
   'aria-label': ariaLabelProp,
 }) => {
   const sizeClasses = {
-    xs: 'size-5 p-0.5 rounded text-[10px]',
+    xs: 'size-6 p-1 rounded text-[10px]',
     sm: 'size-6 p-1 rounded-md text-xs',
     md: 'size-7 p-1.5 rounded-md text-xs',
     lg: 'size-8 p-2 rounded-lg text-sm',
@@ -102,7 +102,7 @@ export const ActionIcon: React.FC<ActionIconProps> = ({
         <Icon className={`${iconSizes} shrink-0 ${iconClassName}`} />
         {badge !== undefined && badge !== null && (
           <span
-            className={`absolute -top-1 -right-1 min-w-3.5 h-3.5 px-0.5 rounded-full text-[8.5px] font-mono font-bold text-fg-editor flex items-center justify-center shadow-xs border border-black/40 ${badgeColor}`}
+            className={`absolute -top-1 -right-1 min-w-3.5 h-3.5 px-1 rounded-full text-[9.5px] font-mono font-bold flex items-center justify-center shadow-xs border border-surface-0 ${badgeColor}`}
           >
             {badge}
           </span>

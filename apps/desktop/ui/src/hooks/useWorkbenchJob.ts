@@ -135,13 +135,18 @@ export function useWorkbenchJob({
       });
 
       const taskId = result.taskId || result.task_id || 'unknown';
+      const isLiveRun = String(result.status || '').toLowerCase() === 'running';
       registry.updateJob(entryId, {
         taskId,
-        status: 'started',
-        endedAt: Date.now(),
+        status: isLiveRun ? 'running' : 'started',
+        ...(isLiveRun ? {} : { endedAt: Date.now() }),
       });
 
-      onShowToast?.(`Started "${jobName}" (Task ${taskId})`);
+      onShowToast?.(
+        isLiveRun
+          ? `Running "${jobName}" (Task ${taskId})`
+          : `Started "${jobName}" (Task ${taskId})`
+      );
       onSuccess?.(taskId, result);
 
       // Auto-navigation after 1.5s delay if configured or mapped

@@ -1,5 +1,6 @@
 import React from 'react';
-import { Download, AlertCircle } from 'lucide-react';
+import { Download, Loader2, Power } from 'lucide-react';
+import { WorkbenchOwlIcon } from '@/components/workbenches/WorkbenchMascotIcon';
 
 import type { WorkbenchContribution, CanonicalWorkbenchId, WorkbenchId } from '@/types/workbench';
 export type { WorkbenchContribution, CanonicalWorkbenchId, WorkbenchId };
@@ -78,13 +79,18 @@ export function getWorkbenchForTabType(tabType: string): CanonicalWorkbenchId | 
   return null;
 }
 
+const WORKBENCH_ESSENTIALS: Record<string, string[]> = {
+  coding: ['Worktrees & Git', 'Code & Diff', 'Terminal & Coding Agents'],
+  research: ['Notebook', 'Sources & Claims', 'Reproducible Runs'],
+  quant: ['Alpha Studio', 'Backtest Tearsheet', 'Risk & Ledger'],
+};
+
 export interface WorkbenchNotInstalledPlaceholderProps {
   workbenchId: string;
-  packageState?: 'disabled' | 'not_installed';
+  packageState?: 'disabled' | 'bundled_ready' | 'not_installed';
   activating?: boolean;
   error?: string | null;
   onActivate?: () => void;
-  onOpenLibrary?: () => void;
 }
 
 export const WorkbenchNotInstalledPlaceholder: React.FC<WorkbenchNotInstalledPlaceholderProps> = ({
@@ -93,58 +99,68 @@ export const WorkbenchNotInstalledPlaceholder: React.FC<WorkbenchNotInstalledPla
   activating = false,
   error,
   onActivate,
-  onOpenLibrary,
 }) => {
   const canonical = canonicalWorkbenchId(workbenchId);
   const contribution = BUILTIN_CONTRIBUTIONS.find((c) => c.canonicalId === canonical);
   const displayName = contribution?.label || workbenchId;
+  const essentials = WORKBENCH_ESSENTIALS[canonical] || [];
   const isDisabled = packageState === 'disabled';
+  const isBundled = packageState === 'bundled_ready';
+  const isLocalReady = isDisabled || isBundled;
 
   return (
-    <div className="h-full w-full flex flex-col items-center justify-center p-8 text-center bg-surface-1 text-fg-muted select-none">
-      <div className="size-12 rounded-2xl bg-surface-2 border border-border-default flex items-center justify-center mb-4 text-fg-muted">
-        <AlertCircle className={`size-6 ${isDisabled ? 'text-task-done' : 'text-task-blocked'}`} />
+    <div className="h-full w-full flex flex-col items-center justify-center p-8 text-center bg-canvas text-fg-muted select-none">
+      <div className="size-16 rounded-2xl bg-surface-1 border border-border-subtle flex items-center justify-center mb-4">
+        <WorkbenchOwlIcon workbench={canonical} className="size-11" />
       </div>
-      <h3 className="text-base font-medium text-fg-editor mb-1">
-        {isDisabled ? `${displayName} Workbench Disabled` : `${displayName} Workbench Not Installed`}
+      <h3 className="text-base font-semibold text-fg-editor mb-1.5">
+        {isDisabled ? `${displayName} Workbench Turned Off` : `${displayName} Workbench`}
       </h3>
-      <p className="text-xs text-fg-muted max-w-sm mb-5 leading-relaxed">
+      <p className="text-xs text-fg-muted max-w-sm mb-4 leading-relaxed">
         {isDisabled
-          ? `The ${displayName} workbench is installed on this profile but currently disabled. Re-enable it to restore this view.`
-          : contribution?.description ||
-            `The ${displayName} domain workbench is an on-demand add-on that must be installed and enabled before use.`}
+          ? `${displayName} is installed on this host (0 RAM / 0 CPU while off). Enable it to restore immediately.`
+          : isBundled
+          ? `${contribution?.description ? `${contribution.description} ` : ''}Included on this host (0 RAM / 0 DB until enabled).`
+          : contribution?.description || `Download the ${displayName} package to open it on this host.`}
       </p>
+      {essentials.length > 0 && (
+        <div className="flex flex-wrap items-center justify-center gap-1.5 mb-5 max-w-md">
+          {essentials.map((item) => (
+            <span
+              key={item}
+              className="rounded-full border border-border-subtle bg-surface-1 px-2.5 py-0.5 text-[11px] text-fg-muted"
+            >
+              {item}
+            </span>
+          ))}
+        </div>
+      )}
       {error && (
         <div className="mb-4 max-w-sm rounded-md border border-task-failed/30 bg-task-failed/10 px-3 py-1.5 text-[11px] text-task-failed">
           {error}
         </div>
       )}
-      <div className="flex items-center gap-2">
-        {onActivate && (
-          <button
-            type="button"
-            disabled={activating}
-            onClick={onActivate}
-            className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-md bg-task-active/85 hover:bg-task-active disabled:opacity-50 text-xs font-medium text-on-accent transition cursor-pointer"
-          >
+      {onActivate && (
+        <button
+          type="button"
+          disabled={activating}
+          onClick={onActivate}
+          className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-task-active/90 hover:bg-task-active disabled:opacity-60 text-xs font-medium text-on-accent transition cursor-pointer"
+        >
+          {activating ? (
+            <Loader2 className="size-3.5 animate-spin" />
+          ) : isLocalReady ? (
+            <Power className="size-3.5" />
+          ) : (
             <Download className="size-3.5" />
-            {activating
-              ? 'Activating...'
-              : isDisabled
-              ? `Enable ${displayName}`
-              : `Install & Enable ${displayName}`}
-          </button>
-        )}
-        {onOpenLibrary && (
-          <button
-            type="button"
-            onClick={onOpenLibrary}
-            className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-md bg-surface-2 hover:bg-surface-3 text-xs font-medium text-fg-editor border border-border-default transition cursor-pointer"
-          >
-            Open Workbench Library
-          </button>
-        )}
-      </div>
+          )}
+          {activating
+            ? isLocalReady ? `Enabling ${displayName}...` : `Downloading ${displayName}...`
+            : isLocalReady
+            ? `Enable ${displayName}`
+            : `Download ${displayName}`}
+        </button>
+      )}
     </div>
   );
 };

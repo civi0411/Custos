@@ -3,13 +3,12 @@ import { useNavigate, useSearchParams } from 'react-router-dom';
 import {
   Activity,
   ArrowLeft,
-  RefreshCw,
-  Search,
 } from 'lucide-react';
 import { daemonClient } from '@/api/daemon_client';
 import { useAppContext } from '@/context/AppContext';
 import { RunWaterfallInspector } from '@/components/workbenches/shared/run-inspector/RunWaterfallInspector';
-import { DashboardKpiStrip } from './DashboardKpiStrip';
+import { studioHandoffRouter } from '@/architecture/studioHandoff';
+import { DashboardHeader } from './DashboardHeader';
 import { DashboardTaskDetail } from './DashboardTaskDetail';
 import { WorkQueueCard } from './WorkQueueCard';
 import type {
@@ -23,11 +22,8 @@ import type { RecordedRun, WorkItem, Bucket } from './types';
 export type { RecordedRun, WorkItem, Bucket };
 
 export function supervisionBucket(status: string): Bucket {
-  const value = status.toLowerCase();
-  if (value === 'blocked' || value === 'suspended') return 'attention';
-  if (['pending', 'queued', 'active', 'running'].includes(value)) return 'running';
-  if (value === 'completed') return 'review';
-  return 'history';
+  const v = status.toLowerCase();
+  return v === 'blocked' || v === 'suspended' ? 'attention' : ['pending', 'queued', 'active', 'running'].includes(v) ? 'running' : v === 'completed' ? 'review' : 'history';
 }
 
 export function recordedSuccessRate(runs: Array<{ status: string }>): number | null {
@@ -317,7 +313,10 @@ export const DashboardPage: React.FC = () => {
       ? 'quant'
       : 'copilot';
 
-    app.setActiveWorkbench(homeWorkbench);
+    const isInstalled = homeWorkbench === 'copilot' || (app.installedWorkbenches || []).some((id) =>
+      homeWorkbench === 'engineering' ? (id === 'coding' || id === 'engineering') : id === homeWorkbench
+    );
+    app.setActiveWorkbench(isInstalled ? homeWorkbench : 'copilot');
     app.setActiveSessionId(sessionId);
     navigate(`/studio/${encodeURIComponent(sessionId)}?view=chats`);
   };
@@ -336,76 +335,13 @@ export const DashboardPage: React.FC = () => {
 
   return (
     <main className="flex h-full min-h-0 flex-col bg-surface-0 text-fg-editor">
-      {/* 1. Header Toolbar */}
-      <header className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-b border-border-subtle bg-surface-1 px-4 py-2.5">
-        <div className="flex items-center gap-3">
-          <button
-            type="button"
-            onClick={() => navigate('/studio')}
-            aria-label="Back to workspace"
-            className="rounded-lg border border-border-subtle bg-surface-2 p-1.5 text-fg-muted hover:bg-surface-3 hover:text-fg-editor transition"
-          >
-            <ArrowLeft size={16} />
-          </button>
-          <div className="flex items-center gap-2">
-            <Activity size={18} className="text-task-done" />
-            <h1 className="text-xs font-semibold tracking-wide text-fg-editor">Activity</h1>
-          </div>
-        </div>
-
-        {/* Global Controls */}
-        <div className="flex items-center gap-2">
-          <select
-            aria-label="Supervision scope"
-            value={scope}
-            onChange={(e) => {
-              const nextScope = e.target.value as 'project' | 'all';
-              setScope(nextScope);
-              setSearchParams((previous) => {
-                const next = new URLSearchParams(previous);
-                if (nextScope === 'all') next.set('scope', 'all');
-                else {
-                  next.delete('scope');
-                  next.delete('runId');
-                  next.delete('taskId');
-                  next.delete('sessionId');
-                }
-                return next;
-              }, { replace: true });
-            }}
-            className="rounded-lg border border-border-subtle bg-surface-0 px-2.5 py-1 text-xs text-fg-editor focus:border-task-done focus:outline-hidden"
-          >
-            <option value="project">Project: {app.currentProject}</option>
-            <option value="all">All Projects</option>
-          </select>
-
-          <select
-            aria-label="Filter workbench"
-            value={workbenchFilter}
-            onChange={(e) => setWorkbenchFilter(e.target.value)}
-            className="rounded-lg border border-border-subtle bg-surface-0 px-2.5 py-1 text-xs text-fg-editor focus:border-task-done focus:outline-hidden"
-          >
-            <option value="all">All Workbenches</option>
-            <option value="coding">Coding</option>
-            <option value="research">Research</option>
-            <option value="copilot">Copilot / Assistant</option>
-            <option value="quant">Quant</option>
-          </select>
-
-          <button
-            type="button"
-            onClick={() => void refresh()}
-            disabled={loading}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-border-subtle bg-surface-2 px-2.5 py-1 text-xs text-fg-editor hover:bg-surface-3 hover:text-fg-editor transition disabled:opacity-50"
-          >
-            <RefreshCw size={13} className={loading ? 'animate-spin' : ''} />
-            <span>Refresh</span>
-          </button>
-        </div>
-      </header>
-
-      {/* 2. Top KPI Metric Strip */}
-      <DashboardKpiStrip
+      <DashboardHeader
+        currentProject={app.currentProject}
+        scope={scope}
+        workbenchFilter={workbenchFilter}
+        bucket={bucket}
+        search={search}
+        loading={loading}
         overview={scope === 'all' ? overview : null}
         counts={counts}
         totalRuns={totalRuns}
@@ -413,58 +349,33 @@ export const DashboardPage: React.FC = () => {
         openFindingsCount={openFindingsCount}
         criticalFindingsCount={criticalFindingsCount}
         updatedAt={updatedAt}
+        onBack={() => navigate('/studio')}
+        onScopeChange={(nextScope) => {
+          setScope(nextScope);
+          setSearchParams((previous) => {
+            const next = new URLSearchParams(previous);
+            if (nextScope === 'all') next.set('scope', 'all');
+            else {
+              next.delete('scope');
+              next.delete('runId');
+              next.delete('taskId');
+              next.delete('sessionId');
+            }
+            return next;
+          }, { replace: true });
+        }}
+        onWorkbenchFilterChange={setWorkbenchFilter}
+        onRefresh={() => void refresh()}
+        onBucketChange={(id) => {
+          setBucket(id);
+          setSearchParams((previous) => {
+            const next = new URLSearchParams(previous);
+            next.set('bucket', id);
+            return next;
+          }, { replace: true });
+        }}
+        onSearchChange={setSearch}
       />
-
-      {/* 3. Filter Buckets & Search Strip */}
-      <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-border-subtle bg-canvas-subtle px-4 py-2 text-xs">
-        <div className="flex items-center gap-1.5">
-          {(
-            [
-              ['attention', 'Needs you', counts.attention],
-              ['running', 'Running', counts.running],
-              ['review', 'Results to review', counts.review],
-              ['history', 'History', counts.history],
-            ] as const
-          ).map(([id, label, count]) => (
-            <button
-              key={id}
-              type="button"
-              aria-pressed={bucket === id}
-              onClick={() => {
-                setBucket(id);
-                setSearchParams((previous) => {
-                  const next = new URLSearchParams(previous);
-                  next.set('bucket', id);
-                  return next;
-                }, { replace: true });
-              }}
-              className={`rounded-lg border px-3 py-1.5 text-xs font-medium transition ${
-                bucket === id
-                  ? 'border-accent bg-accent-subtle text-fg-editor shadow-xs'
-                  : 'border-border-subtle bg-surface-1 text-fg-muted hover:bg-surface-2 hover:text-fg-editor'
-              }`}
-            >
-              <span>{label}</span>
-              {count > 0 && (
-                <span className="ml-1.5 rounded-full bg-surface-2 px-1.5 py-0.5 font-mono text-[10px] text-fg-editor">
-                  {count}
-                </span>
-              )}
-            </button>
-          ))}
-        </div>
-
-        <div className="relative min-w-[220px]">
-          <Search size={13} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-fg-subtle" />
-          <input
-            aria-label="Search supervised work"
-            placeholder="Filter runs, tasks, models…"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            className="w-full rounded-lg border border-border-subtle bg-surface-0 py-1.5 pl-8 pr-3 text-xs text-fg-editor placeholder-fg-subtle focus:border-task-done focus:outline-hidden"
-          />
-        </div>
-      </div>
 
       {/* 4. Notification Alerts */}
       {error && (
@@ -483,7 +394,7 @@ export const DashboardPage: React.FC = () => {
         {/* Left Master List */}
         <section
           aria-label="Supervised work and runs"
-          className="flex min-h-0 flex-col overflow-y-auto border-r border-border-subtle bg-surface-0 p-3 space-y-2"
+          className={`${selectedRun || selectedTask ? 'hidden lg:flex' : 'flex'} min-h-0 flex-col overflow-y-auto border-r border-border-subtle bg-surface-0 p-3 space-y-2`}
         >
           {bucket === 'attention' &&
             blockedTasks
@@ -504,7 +415,7 @@ export const DashboardPage: React.FC = () => {
                 >
                   <div className="flex items-center justify-between">
                     <span className="font-semibold text-xs text-fg-editor truncate">{t.title}</span>
-                    <span className="rounded bg-task-blocked/20 px-1.5 py-0.5 font-mono text-[9px] uppercase font-bold text-task-blocked">
+                    <span className="rounded bg-task-blocked/20 px-1.5 py-0.5 font-mono text-[10px] uppercase font-bold text-task-blocked">
                       Blocked Task
                     </span>
                   </div>
@@ -554,7 +465,19 @@ export const DashboardPage: React.FC = () => {
         </section>
 
         {/* Right Detail View */}
-        <section aria-label="Work inspector" className="flex min-h-0 min-w-0 flex-col overflow-hidden bg-surface-0">
+        <section aria-label="Work inspector" className={`${selectedRun || selectedTask ? 'flex' : 'hidden lg:flex'} min-h-0 min-w-0 flex-col overflow-hidden bg-surface-0`}>
+          {(selectedRun || selectedTask) && (
+            <div className="lg:hidden flex items-center justify-between border-b border-border-subtle bg-surface-1 px-3 py-2">
+              <button
+                type="button"
+                onClick={() => { setSelectedRun(null); setSelectedTask(null); }}
+                className="inline-flex items-center gap-1.5 rounded-md border border-border-subtle bg-surface-2 px-2.5 py-1 text-xs font-medium text-fg-editor"
+              >
+                <ArrowLeft size={13} />
+                <span>Queue</span>
+              </button>
+            </div>
+          )}
           {selectedRun ? (
             <RunWaterfallInspector
               key={selectedRun.run_id}
@@ -574,6 +497,8 @@ export const DashboardPage: React.FC = () => {
               onOpenTask={(taskId) => {
                 const owner = indexed.find((entry) => entry.session.taskId === taskId);
                 if (owner) app.setCurrentProject(owner.project);
+                const raw = String(selectedTask.contract?.pack_id || selectedTask.metadata?.pack_id || 'coding').toLowerCase();
+                studioHandoffRouter.dispatch({ workbench: raw === 'quant' ? 'quant' : raw === 'research' ? 'research' : raw === 'assistant' || raw === 'copilot' ? 'copilot' : 'engineering', tab: 'tasks', taskId, workspaceId: selectedTask.metadata?.workspace_id });
                 navigate(`/studio?view=tasks&task=${encodeURIComponent(taskId)}`);
               }}
             />

@@ -1,7 +1,11 @@
 import React, { useRef } from 'react';
 import { CustomSelect, type CustomSelectOption } from './CustomSelect';
 
-export function NativeSelect({ children, className, ...props }: React.SelectHTMLAttributes<HTMLSelectElement>) {
+export interface NativeSelectProps extends Omit<React.SelectHTMLAttributes<HTMLSelectElement>, 'size'> {
+  size?: 'sm' | 'md';
+}
+
+export function NativeSelect({ children, className, size = 'md', ...props }: NativeSelectProps) {
   const nativeRef = useRef<HTMLSelectElement>(null);
   const options: CustomSelectOption[] = [];
   const text = (node: React.ReactNode): string => React.Children.toArray(node).map(child =>
@@ -13,7 +17,7 @@ export function NativeSelect({ children, className, ...props }: React.SelectHTML
     else collect(node.props.children);
   });
   collect(children);
-  return <div className={`app-native-select min-w-0 ${className || ''}`}>
+  return <div className={`app-native-select ${size === 'sm' ? 'is-sm' : ''} min-w-0 ${className || ''}`}>
     <select {...props} ref={nativeRef} hidden tabIndex={-1} aria-hidden="true">{children}</select>
     <CustomSelect
       value={String(props.value ?? props.defaultValue ?? options[0]?.value ?? '')}

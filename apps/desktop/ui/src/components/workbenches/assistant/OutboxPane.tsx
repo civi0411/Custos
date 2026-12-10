@@ -5,6 +5,7 @@ import { useAppContext } from '@/context/AppContext';
 import { useMasterListVisibility } from '@/hooks/useSpatialLayout';
 import { SecuritySurface } from '@/components/common/SecuritySurface';
 import { WorkbenchPane, WorkbenchEmptyState, WorkbenchError } from '@/components/common/WorkbenchPane';
+import { ArtifactAgentBar } from '@/components/common/ArtifactAgentBar';
 import { HumanAgentGuide, useAgentSurfaceSync } from '@/components/common/HumanAgentGuide';
 import type { OutboxActionItem } from '@/types/domain';
 import type { OrcaTabId } from '../OrcaTabbedContainer';
@@ -15,6 +16,7 @@ export interface OutboxPaneProps {
   initialActionId?: string;
   supportedOperations?: string[];
   onShowToast?: (message: string) => void;
+  onAskAgent?: (draft: string) => void;
   onOpenTab?: (id: OrcaTabId) => void;
 }
 
@@ -142,9 +144,9 @@ function extractHumanText(rawJson?: string | null): string | null {
   return null;
 }
 
-export function OutboxPane({ taskId, initialActionId, supportedOperations = [], onShowToast, onOpenTab }: OutboxPaneProps) {
+export function OutboxPane({ taskId, initialActionId, supportedOperations = [], onShowToast, onAskAgent, onOpenTab }: OutboxPaneProps) {
   const { isInspectorOpen, refreshTasks } = useAppContext();
-  const { showList, autoHidden, toggleList } = useMasterListVisibility(isInspectorOpen);
+  const { showList, toggleList } = useMasterListVisibility(isInspectorOpen);
   const [items, setItems] = useState<OutboxActionItem[]>([]);
   const [requestedActionId, setRequestedActionId] = useState(initialActionId || '');
   const [selectedId, setSelectedId] = useState(initialActionId || '');
@@ -268,11 +270,9 @@ export function OutboxPane({ taskId, initialActionId, supportedOperations = [], 
 
   return <WorkbenchPane toolbar={<>
     <span className="wb-meta">{items.length} recorded actions{taskId ? ' · selected Task' : ''}</span>
-    {autoHidden && (
-      <button type="button" onClick={toggleList} className="rounded border border-border-subtle bg-surface-2 px-1.5 py-0.5 text-[10px] text-fg-muted hover:text-fg-editor cursor-pointer">
-        {showList ? 'Hide List' : 'List'}
-      </button>
-    )}
+    <button type="button" onClick={toggleList} aria-label={showList ? 'Hide outbox list' : 'Show outbox list'} className="rounded border border-border-subtle bg-surface-2 px-1.5 py-0.5 text-[10px] text-fg-muted hover:text-fg-editor cursor-pointer">
+      {showList ? 'Hide List' : 'List'}
+    </button>
     <span className="wb-toolbar-spacer" />
     <button type="button" className="wb-icon-button" title="Refresh" aria-label="Refresh outbox" disabled={loading || acting} onClick={() => void refresh()}><RefreshCw size={14} className={loading ? 'animate-spin' : ''} /></button>
   </>}>
@@ -337,7 +337,7 @@ export function OutboxPane({ taskId, initialActionId, supportedOperations = [], 
                   {canApproveAndExecute && (
                     <button
                       type="button"
-                      className="canvas-open-button bg-task-done/20 text-task-done border-task-done/40 hover:bg-task-done/30 hover:border-task-done/60 font-semibold"
+                      className="inline-flex items-center gap-1.5 rounded-md bg-task-active px-3 py-1.5 text-xs font-semibold text-on-accent hover:opacity-90 disabled:opacity-45 disabled:cursor-not-allowed transition shadow-xs"
                       disabled={acting}
                       onClick={() => void act('approve_and_execute')}
                     >
@@ -400,6 +400,33 @@ export function OutboxPane({ taskId, initialActionId, supportedOperations = [], 
             <h1>{active.title || active.action_type}</h1>
           )}
 
+          <ArtifactAgentBar
+            title="Outbox Guard & Revision"
+            sourceTabId="outbox"
+            className="my-3"
+            delegatePersonaId="inbox-drafter"
+            delegatePrompt={`Review and polish Outbox action "${active.title || active.action_type}" (${active.id}) for recipient "${active.recipient || 'unspecified'}".`}
+            onAskAgent={onAskAgent}
+            onNavigate={onOpenTab}
+            onShowToast={onShowToast}
+            steerActions={[
+              ...(active.status === 'failed' || active.status === 'uncertain' || active.error_message
+                ? [
+                    {
+                      id: 'diagnose-outbox-error',
+                      label: 'Diagnose Delivery Failure',
+                      prompt: `Diagnose this Outbox action failure (${active.id}):\n- Target: ${active.recipient || 'unspecified'}\n- Status: ${active.status}\n- Error: ${active.error_message || 'unacknowledged'}\nInspect payload and suggest a safe recovery or corrected draft.`,
+                    },
+                  ]
+                : []),
+              {
+                id: 'revise-outbox-payload',
+                label: 'Revise Draft in Split',
+                prompt: `Revise Outbox action "${active.title || active.action_type}" (${active.id}) for recipient \`${active.recipient || 'sandbox://draft_review'}\` and save an updated draft via \`save_draft\` before re-queuing:\n\n\`\`\`\n${humanText || formattedJson}\n\`\`\``,
+              },
+            ]}
+          />
+
           {active.status === 'uncertain' && (
             <div className="flex items-start gap-2 p-3 my-3 rounded border border-task-blocked/30 bg-task-blocked/10 text-task-blocked text-xs">
               <ShieldAlert size={16} className="shrink-0 mt-0.5 text-task-blocked" />
@@ -419,9 +446,33 @@ export function OutboxPane({ taskId, initialActionId, supportedOperations = [], 
           )}
 
           <section>
-            <div className="flex items-center justify-between mb-2">
+            <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
               <h2>Recorded Payload</h2>
               <div className="flex items-center gap-1.5">
+                {onOpenTab && (() => {
+                  const raw = active.payload_json || active.payloadJson;
+                  if (!raw) return null;
+                  let draftId = '';
+                  try {
+                    const parsed = JSON.parse(raw) as Record<string, unknown>;
+                    if (parsed && typeof parsed.draft_id === 'string') draftId = parsed.draft_id;
+                  } catch {
+                    draftId = '';
+                  }
+                  if (!draftId) return null;
+                  return (
+                    <button
+                      type="button"
+                      className="canvas-open-button"
+                      onClick={() => {
+                        onOpenTab('drafts');
+                        onAskAgent?.(`Revise linked Draft ${draftId} ("${active.title || active.action_type}") currently queued in Outbox.`);
+                      }}
+                    >
+                      Open Draft in Split
+                    </button>
+                  );
+                })()}
                 {humanText && (
                   <div className="wb-segmented" role="group" aria-label="Payload format">
                     <button type="button" aria-pressed={viewMode === 'extracted'} onClick={() => setViewMode('extracted')}>Readable</button>

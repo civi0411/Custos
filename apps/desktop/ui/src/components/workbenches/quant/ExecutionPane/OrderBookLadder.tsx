@@ -21,7 +21,7 @@ export const OrderBookLadder: React.FC<OrderBookLadderProps> = ({
   onSelectPrice,
 }) => {
   return (
-    <div className="lg:col-span-5 p-4 rounded-lg border border-[var(--color-border-subtle)] bg-[var(--color-surface-1)] space-y-2.5">
+    <div className="min-w-0 p-4 rounded-lg border border-[var(--color-border-subtle)] bg-[var(--color-surface-1)] space-y-2.5">
       <div className="flex items-center justify-between border-b border-[var(--color-border-subtle)] pb-2">
         <div className="flex items-center gap-1.5">
           <Layers size={13} className="text-task-done" />
@@ -29,7 +29,7 @@ export const OrderBookLadder: React.FC<OrderBookLadderProps> = ({
             L2 Order Book ({ticketSymbol})
           </span>
           {dataMode === 'live' && (
-            <span className="text-[9px] font-mono px-1.5 py-0.5 rounded bg-task-active/10 text-task-active border border-task-active/20">
+            <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-task-active/10 text-task-active border border-task-active/20">
               LIVE
             </span>
           )}

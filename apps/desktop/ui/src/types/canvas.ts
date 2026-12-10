@@ -76,7 +76,7 @@ export type CanvasAction =
   | { type: 'arrange'; tabIds: string[]; layout: 'columns' | 'review' }
   | { type: 'focus'; groupId: string; tabId?: string }
   | { type: 'move'; tabId: string; groupId: string; beforeTabId?: string }
-  | { type: 'split'; groupId: string; newGroupId: string; axis: SplitOrientation; tabId?: string }
+  | { type: 'split'; groupId: string; newGroupId: string; axis: SplitOrientation; tabId?: string; ratio?: number }
   | { type: 'resize'; splitId: string; ratio: number }
   | { type: 'zoom'; groupId: string }
   | { type: 'merge' }
@@ -188,7 +188,7 @@ export function canvasReducer(state: CanvasState, action: CanvasAction): CanvasS
     if (action.tabId && targetGroup.tabIds.length === 1 && targetGroup.tabIds[0] === action.tabId) return state;
     if (action.tabId) root = removeTab(root, action.tabId);
     root = mapCanvas(root, node => node.kind === 'group' && node.id === action.groupId ? {
-      kind: 'split', id: `split:${action.newGroupId}`, axis: action.axis, ratio: 50, first: node,
+      kind: 'split', id: `split:${action.newGroupId}`, axis: action.axis, ratio: boundedRatio(action.ratio ?? 50), first: node,
       second: { kind: 'group', id: action.newGroupId, tabIds: action.tabId ? [action.tabId] : [], activeTabId: action.tabId || '' },
     } : node);
     return { ...state, root, focusedGroupId: action.newGroupId, zoomedGroupId: null };

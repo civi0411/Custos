@@ -217,6 +217,13 @@ export function useWorkspaceTabRouter({
       return;
     }
 
+    if (id === 'stage') {
+      const qs = customUrl && customUrl.includes('?') ? customUrl.slice(customUrl.indexOf('?') + 1) : '';
+      const artId = qs ? new URLSearchParams(qs).get('artifact') || undefined : undefined;
+      openTab('stage', customTitle || 'Sovereign Stage', customUrl || (artId ? `custos://stage?artifact=${encodeURIComponent(artId)}` : 'custos://resource/stage'), undefined, effectiveWsId, targetPane);
+      return;
+    }
+
     // True multi-instance runtimes (Terminal, Browser, Phone Simulator, Coding Agents)
     if (MULTI_INSTANCE_RUNTIMES.has(id)) {
       const existingCount = resourceTabs.tabs.filter((t) => canonicalTabType(getTabType(t)) === id).length;

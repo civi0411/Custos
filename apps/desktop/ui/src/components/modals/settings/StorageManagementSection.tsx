@@ -1,12 +1,14 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { Clock, Cpu, Database, FolderGit2, HardDrive, Loader2, RefreshCw, Sliders, Trash2 } from 'lucide-react';
+import { Clock, Cpu, Database, Download, FolderGit2, HardDrive, Loader2, RefreshCw, Sliders, Trash2 } from 'lucide-react';
 import { daemonClient } from '@/api/daemon_client';
 import type { StorageQuotaPolicy } from '@/api/shared_capabilities_client';
 import { useAppContext } from '@/context/AppContext';
+import { WorkbenchStoragePanel } from './WorkbenchStoragePanel';
 
 interface StorageStats {
   db_bytes: number;
   freelist_bytes: number;
+  workbenches_bytes?: number;
   sessions: number;
   tasks: number;
   runs: number;
@@ -29,7 +31,8 @@ function formatBytes(bytes: number): string {
   if (!Number.isFinite(bytes) || bytes <= 0) return '0 B';
   if (bytes < 1024) return `${bytes} B`;
   if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
-  return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+  if (bytes < 1024 * 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+  return `${(bytes / (1024 * 1024 * 1024)).toFixed(2)} GB`;
 }
 
 const CAS_QUOTA_OPTIONS = [
@@ -157,11 +160,20 @@ export const StorageManagementSection: React.FC = () => {
       </div>
 
       {stats ? (
-        <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
           {[
-            { label: 'App Data Size', value: formatBytes(stats.db_bytes), sub: `${formatBytes(stats.freelist_bytes)} reclaimable` },
+            { label: 'Core DB Size', value: formatBytes(stats.db_bytes), sub: `${formatBytes(stats.freelist_bytes)} reclaimable` },
+            {
+              label: 'Workbenches + CAS',
+              value: formatBytes((stats.workbenches_bytes ?? 0) + (quotaPolicy.cas_used_bytes ?? 0)),
+              sub: `WBs ${formatBytes(stats.workbenches_bytes ?? 0)} · CAS ${formatBytes(quotaPolicy.cas_used_bytes ?? 0)}`,
+            },
             { label: 'Chats / Tasks', value: `${stats.sessions} / ${stats.tasks}`, sub: `${stats.runs} runs · ${stats.persona_items} team updates` },
-            { label: 'Temporary Cache', value: `${stats.command_ledger + stats.outbox_messages}`, sub: `${stats.command_ledger_expired} expired items` },
+            {
+              label: 'Cache & Hibernation',
+              value: `${stats.command_ledger + stats.outbox_messages}`,
+              sub: `${stats.command_ledger_expired} expired · ${quotaPolicy.hibernated_runtimes ?? 0} hibernated`,
+            },
           ].map((card) => (
             <div
               key={card.label}
@@ -179,10 +191,12 @@ export const StorageManagementSection: React.FC = () => {
         </div>
       )}
 
+      <WorkbenchStoragePanel onMutated={() => void loadStats()} />
+
       <div className="rounded-xl border border-[var(--color-border-muted)] bg-[var(--color-surface-1)] p-3.5 space-y-3">
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-1.5 text-xs font-semibold text-[var(--color-editor-fg)]">
-            <Sliders className="size-3.5 text-emerald-500 shrink-0" />
+            <Sliders className="size-3.5 text-task-active shrink-0" />
             <span>Resource Budgets &amp; Auto-Hibernation</span>
           </div>
           {savingQuota && (
@@ -278,7 +292,40 @@ export const StorageManagementSection: React.FC = () => {
         <div className="flex items-center justify-between gap-3 rounded-xl border border-[var(--color-border-muted)] bg-[var(--color-surface-1)] px-3.5 py-3">
           <div className="min-w-0">
             <div className="flex items-center gap-1.5 text-xs font-medium text-[var(--color-editor-fg)]">
-              <Database className="size-3.5 text-emerald-500" />
+              <Download className="size-3.5 text-task-active" />
+              <span>Export Hot Database Snapshot</span>
+            </div>
+            <p className="mt-0.5 text-[11px] text-[var(--color-fg-muted)]">
+              Creates a zero-downtime atomic snapshot of your core workspace database and all installed Workbenches with SHA-256 verification manifest.
+            </p>
+          </div>
+          <button
+            type="button"
+            disabled={Boolean(busyAction)}
+            onClick={() =>
+              void (async () => {
+                setBusyAction('backup');
+                try {
+                  const snap = await daemonClient.shared.exportStorageBackup();
+                  showToast?.(`Exported ${snap.files?.length || 1} DB snapshot(s) to ${snap.backup_dir}`);
+                } catch (err) {
+                  showToast?.(`Backup export failed: ${err instanceof Error ? err.message : String(err)}`);
+                } finally {
+                  setBusyAction(null);
+                }
+              })()
+            }
+            className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-[var(--color-border-muted)] bg-[var(--color-surface-2)] px-3 py-1.5 text-[11px] font-medium text-[var(--color-editor-fg)] hover:bg-[var(--color-surface-3)] disabled:opacity-50 cursor-pointer"
+          >
+            {busyAction === 'backup' ? <Loader2 className="size-3.5 animate-spin" /> : <Download className="size-3.5" />}
+            <span>Export Snapshot</span>
+          </button>
+        </div>
+
+        <div className="flex items-center justify-between gap-3 rounded-xl border border-[var(--color-border-muted)] bg-[var(--color-surface-1)] px-3.5 py-3">
+          <div className="min-w-0">
+            <div className="flex items-center gap-1.5 text-xs font-medium text-[var(--color-editor-fg)]">
+              <Database className="size-3.5 text-task-active" />
               <span>Clean Temporary Cache &amp; Optimize Storage</span>
             </div>
             <p className="mt-0.5 text-[11px] text-[var(--color-fg-muted)]">
@@ -296,7 +343,7 @@ export const StorageManagementSection: React.FC = () => {
                 vacuum: true,
               })
             }
-            className="inline-flex shrink-0 items-center gap-1.5 rounded-lg bg-emerald-600 px-3 py-1.5 text-[11px] font-medium text-white hover:bg-emerald-500 disabled:opacity-50 cursor-pointer"
+            className="inline-flex shrink-0 items-center gap-1.5 rounded-lg bg-task-active px-3 py-1.5 text-[11px] font-medium text-on-accent hover:opacity-90 disabled:opacity-50 cursor-pointer"
           >
             {busyAction === 'compact' ? <Loader2 className="size-3.5 animate-spin" /> : <HardDrive className="size-3.5" />}
             <span>Compact Now</span>

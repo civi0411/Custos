@@ -44,6 +44,20 @@ export interface BotDelegationItem {
   targetBranch?: string;
   proposal?: BotProposalData;
   avatar?: { mascot: string; color: string; outfit?: string | null } | null;
+  executionProof?: {
+    filesTouched: number;
+    commandsExecuted: number;
+    domainMetrics?: number;
+    domainActions?: string[];
+    contradictionWarning?: string;
+  };
+  deliverables?: Array<{
+    workbenchId: string;
+    kind: string;
+    title: string;
+    routeTab: string;
+    resourceId?: string;
+  }>;
 }
 
 const MAX_RENDERED_DIFF_LINES = 500;
@@ -89,13 +103,13 @@ export const BotDelegationRow: React.FC<{
   if (item.kind === 'bot_proposal' && item.proposal) {
     const p = item.proposal;
     return (
-      <div className="rounded-xl border border-amber-500/35 bg-amber-500/8 px-3 py-2.5 text-[11.5px] space-y-1.5">
-        <div className="flex items-center justify-between gap-2">
+      <div className="rounded-xl border border-task-blocked/35 bg-task-blocked/10 px-3 py-2.5 text-[11.5px] space-y-1.5">
+        <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-1.5 min-w-0">
-            <Sparkles className="size-3.5 text-amber-500 shrink-0" />
+            <Sparkles className="size-3.5 text-task-blocked shrink-0" />
             <span className="font-semibold text-fg-editor truncate">{p.name}</span>
             <span className="font-mono text-[10px] text-fg-muted">@{p.id}</span>
-            <span className="rounded bg-surface-2 px-1.5 py-0.5 text-[9.5px] font-mono uppercase text-fg-muted">
+            <span className="rounded bg-surface-2 px-1.5 py-0.5 text-[10px] font-mono uppercase text-fg-muted">
               {p.workbench}
             </span>
           </div>
@@ -180,14 +194,22 @@ export const BotDelegationRow: React.FC<{
     if (!item.workspaceId || mergeState.status === 'merging' || mergeState.status === 'merged') return;
     setMergeState({ status: 'merging' });
     try {
-      const commandId =
+      const mkId = (p: string) =>
         typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
           ? crypto.randomUUID()
-          : `merge_${Date.now()}`;
-      const res = await daemonClient.integrateCandidate({
-        commandId,
+          : `${p}_${Date.now()}`;
+      const pv = (await daemonClient.integrateCandidate({
+        commandId: mkId('prev'),
         winnerWorkspaceId: item.workspaceId,
         targetBranch: item.targetBranch,
+        preview: true,
+      })) as any;
+      const res = await daemonClient.integrateCandidate({
+        commandId: mkId('merge'),
+        winnerWorkspaceId: item.workspaceId,
+        targetBranch: item.targetBranch,
+        expected_target_head: pv?.current_target_head ?? pv?.target_head ?? pv?.expected_target_head,
+        expected_winner_head: pv?.winner_head ?? pv?.expected_winner_head,
       });
       if (res.merge_success) {
         setMergeState({
@@ -307,7 +329,7 @@ export const BotDelegationRow: React.FC<{
             {mergeState.status === 'merged' ? (
               <span
                 title={mergeState.detail}
-                className="inline-flex items-center gap-1 rounded border border-emerald-500/35 bg-emerald-500/15 px-2 py-0.5 font-mono text-[10px] font-semibold text-emerald-600 dark:text-emerald-400 shrink-0"
+                className="inline-flex items-center gap-1 rounded border border-task-active/35 bg-task-active/15 px-2 py-0.5 font-mono text-[10px] font-semibold text-task-active shrink-0"
               >
                 Merged ✓
               </span>
@@ -321,7 +343,7 @@ export const BotDelegationRow: React.FC<{
                     ? `Merge ${item.branch} into ${item.targetBranch}`
                     : `Merge ${item.branch} into target branch`
                 }
-                className="inline-flex items-center gap-1 rounded border border-emerald-500/35 bg-emerald-500/10 px-2 py-0.5 text-[10px] font-medium text-emerald-700 hover:bg-emerald-500/20 dark:text-emerald-300 disabled:opacity-50 transition cursor-pointer shrink-0"
+                className="inline-flex items-center gap-1 rounded border border-task-active/35 bg-task-active/10 px-2 py-0.5 text-[10px] font-medium text-task-active hover:bg-task-active/20 disabled:opacity-50 transition cursor-pointer shrink-0"
               >
                 {mergeState.status === 'merging' ? (
                   <Loader2 className="size-3 animate-spin shrink-0" />
@@ -352,13 +374,27 @@ export const BotDelegationRow: React.FC<{
             onClick={() => onOpenLogs(item.childRunId!, item.childTaskId)}
             title="Inspect child Bot logs in Down Sidebar"
             aria-label={`Open logs for ${item.personaId}`}
-            className="rounded p-1 text-fg-muted hover:bg-surface-2 hover:text-fg-editor cursor-pointer shrink-0"
+            className="inline-flex size-6 items-center justify-center rounded text-fg-muted hover:bg-surface-2 hover:text-fg-editor cursor-pointer shrink-0"
           >
             <Terminal className="size-3" />
           </button>
         )}
+        {item.executionProof && (
+          <span className="hidden md:inline-flex items-center gap-1 rounded bg-surface-2/70 px-1.5 py-0.5 font-mono text-[10px] text-fg-muted shrink-0">
+            {item.executionProof.filesTouched === 0 && (item.executionProof.domainMetrics ?? 0) > 0
+              ? `${item.executionProof.domainMetrics} checks`
+              : `${item.executionProof.filesTouched}f · ${item.executionProof.commandsExecuted}cmd`}
+          </span>
+        )}
         {statusBadge}
       </div>
+
+      {item.executionProof?.contradictionWarning && (
+        <div role="alert" className="flex items-start gap-1.5 border-t border-task-blocked/35 bg-task-blocked/10 px-3 py-1.5 text-[10.5px] text-task-blocked">
+          <AlertTriangle className="size-3.5 shrink-0 mt-0.5" />
+          <span className="min-w-0 flex-1 break-words">{item.executionProof.contradictionWarning}</span>
+        </div>
+      )}
 
       {mergeState.status === 'failed' && mergeState.detail && (
         <div

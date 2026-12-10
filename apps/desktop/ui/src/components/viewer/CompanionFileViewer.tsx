@@ -166,10 +166,10 @@ export const CompanionFileViewer: React.FC<CompanionFileViewerProps> = ({
 
   return (
     <div className={`flex flex-col h-full bg-canvas text-fg-editor overflow-hidden ${className}`}>
-      {/* Top Header Bar (matches DiffViewerCanvas h-9 px-3 for zero height jump) */}
-      <div className="flex h-9 shrink-0 items-center justify-between px-3 border-b border-border-subtle bg-canvas-subtle">
+      {/* Top Header Bar (matches DiffViewerCanvas min-h-9 px-3 for zero height jump) */}
+      <div className="flex min-h-9 shrink-0 flex-wrap items-center justify-between gap-2 px-3 py-1.5 border-b border-border-subtle bg-canvas-subtle">
         {/* Left: Path, Type Badge & Dirty State */}
-        <div className="flex items-center gap-2 min-w-0">
+        <div className="flex items-center gap-2 min-w-0 flex-1">
           <TypeIcon className="h-3.5 w-3.5 text-fg-muted shrink-0" />
           <span className="font-mono text-xs font-medium text-fg-editor truncate max-w-sm">
             {path}
@@ -189,7 +189,7 @@ export const CompanionFileViewer: React.FC<CompanionFileViewerProps> = ({
         </div>
 
         {/* Right: Actions & Save Button */}
-        <div className="flex items-center gap-2 shrink-0">
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
           {extraHeaderActions}
 
           {onSave && !isReadOnly && type !== 'pdf' && type !== 'binary' && (

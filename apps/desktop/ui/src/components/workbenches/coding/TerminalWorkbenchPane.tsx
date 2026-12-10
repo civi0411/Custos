@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Eraser, Play, RefreshCw, Square } from 'lucide-react';
+import { Eraser, Play, RefreshCw, Sparkles, Square } from 'lucide-react';
 import { daemonClient } from '@/api/daemon_client';
 import { useAppContext } from '@/context/AppContext';
 import { useTerminalSession } from '@/hooks/useTerminalSession';
 import { XTerminalView } from '@/components/common/XTerminalView';
 import { ImmersivePane, WorkbenchPane, WorkbenchEmptyState, WorkbenchError } from '@/components/common/WorkbenchPane';
+import { NativeSelect } from '@/components/common/NativeSelect';
 import type { TerminalSession } from '@/types/domain';
 import type { OrcaTabId } from '../OrcaTabbedContainer';
 
@@ -15,10 +16,11 @@ export interface TerminalWorkbenchPaneProps {
   onSelectWorkspace?: (id: string) => void;
   initialCommand?: string;
   isActive?: boolean;
+  onAskAgent?: (draft: string) => void;
   onOpenTab?: (id: OrcaTabId, url?: string, title?: string, pane?: 'primary' | 'split', workspaceId?: string) => void;
 }
 
-export function TerminalWorkbenchPane({ tabId = 'terminal', initialWorkspaceId, activeWorkspaceId, initialCommand, isActive = true }: TerminalWorkbenchPaneProps) {
+export function TerminalWorkbenchPane({ tabId = 'terminal', initialWorkspaceId, activeWorkspaceId, initialCommand, isActive = true, onAskAgent }: TerminalWorkbenchPaneProps) {
   const { workspaces } = useAppContext();
   const workspaceId = initialWorkspaceId || activeWorkspaceId || '';
   const workspace = workspaces.find(item => item.id === workspaceId);
@@ -81,20 +83,36 @@ export function TerminalWorkbenchPane({ tabId = 'terminal', initialWorkspaceId, 
             />
           ),
           controls: sessions.length > 1 ? (
-            <select
+            <NativeSelect
+              size="sm"
               aria-label="Attach or select terminal session"
-              className="wb-inline-select h-6 max-w-40 text-[11px] truncate"
+              className="max-w-40"
               value={terminal.session.id}
               disabled={terminal.busy || sessionsLoading}
               onChange={event => { if (event.target.value) void terminal.attach(event.target.value); }}
             >
               {sessions.map(item => <option key={item.id} value={item.id}>{item.command} · {item.id.slice(-6)}</option>)}
-            </select>
+            </NativeSelect>
           ) : undefined,
           actions: (
             <>
               {!running && workspace && (
                 <button type="button" className="wb-icon-button text-task-active" aria-label="Restart terminal" title="Restart shell" disabled={terminal.busy} onClick={() => void start()}><Play size={12} /></button>
+              )}
+              {onAskAgent && (
+                <button
+                  type="button"
+                  className="wb-icon-button text-workbench-accent"
+                  aria-label="Ask Agent about terminal command"
+                  title="Ask Agent to inspect or diagnose terminal command"
+                  onClick={() =>
+                    onAskAgent(
+                      `Inspect workspace "${workspace?.name || workspaceId}" terminal session ${terminal.session?.id || ''} (command: \`${terminal.session?.command || 'shell'}\`). Summarize any build/test failures or suggest the next diagnostic step.`
+                    )
+                  }
+                >
+                  <Sparkles size={12} />
+                </button>
               )}
               <button className="wb-icon-button" type="button" aria-label="Clear terminal display" title="Clear display" onClick={() => setClearToken(value => value + 1)}><Eraser size={12} /></button>
               {running && <button type="button" className="wb-icon-button text-task-failed" aria-label="Stop terminal" title="Stop shell" disabled={terminal.busy} onClick={() => void stop()}><Square size={11} /></button>}
@@ -118,10 +136,10 @@ export function TerminalWorkbenchPane({ tabId = 'terminal', initialWorkspaceId, 
         <div className="flex flex-wrap items-center justify-center gap-2">
           <button type="button" className="canvas-open-button" onClick={() => void start()}><Play size={13} />{terminal.error ? 'Retry start' : 'Start shell'}</button>
           {sessions.length > 0 && (
-            <select aria-label="Attach or select terminal session" className="wb-inline-select max-w-xs truncate" value="" disabled={terminal.busy || sessionsLoading} onChange={event => { if (event.target.value) void terminal.attach(event.target.value); }}>
+            <NativeSelect size="sm" aria-label="Attach or select terminal session" className="max-w-[200px]" value="" disabled={terminal.busy || sessionsLoading} onChange={event => { if (event.target.value) void terminal.attach(event.target.value); }}>
               <option value="">Attach existing session…</option>
               {sessions.map(item => <option key={item.id} value={item.id}>{item.command} · {item.id.slice(-8)} · {item.status.type}</option>)}
-            </select>
+            </NativeSelect>
           )}
         </div>
       ) : undefined} />

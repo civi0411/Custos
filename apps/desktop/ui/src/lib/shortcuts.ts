@@ -11,6 +11,7 @@ export const CUSTOS_SHORTCUTS: ShortcutDef[] = [
   { id: 'open-project', label: 'Open Project Folder', category: 'Navigation', combo: { ctrlOrCmd: true, key: 'O' } },
   { id: 'new-session', label: 'New Conversation or Task', category: 'Conversation', combo: { ctrlOrCmd: true, key: 'N' } },
   { id: 'toggle-left-sidebar', label: 'Toggle Left Sidebar', category: 'Layout', combo: { ctrlOrCmd: true, key: 'B' } },
+  { id: 'toggle-stage-zen', label: 'Toggle Sovereign Stage Zen', category: 'Layout', combo: { ctrlOrCmd: true, shift: true, key: 'M' } },
   { id: 'toggle-right-dock', label: 'Toggle Right Inspector', category: 'Layout', combo: { alt: true, key: 'I' } },
   { id: 'toggle-down-logs', label: 'Toggle Run Logs Drawer', category: 'Layout', combo: { ctrlOrCmd: true, key: 'J' } },
   { id: 'new-tab', label: 'New Resource Tab', category: 'Layout', combo: { ctrlOrCmd: true, key: 'T' } },
@@ -25,6 +26,6 @@ export const CUSTOS_SHORTCUTS: ShortcutDef[] = [
   { id: 'room-workspaces', label: 'Workspaces View', category: 'Navigation', combo: { ctrl: true, key: '1' } },
   { id: 'room-team', label: 'Team (Boss & Bots)', category: 'Navigation', combo: { ctrl: true, key: '2' } },
   { id: 'room-activity', label: 'Activity Overview', category: 'Navigation', combo: { ctrl: true, key: '3' } },
-  { id: 'open-setup', label: 'Open Setup & Connections', category: 'Navigation', combo: { ctrlOrCmd: true, shift: true, key: ',' } },
+  { id: 'open-setup', label: 'Open Setup & Environment', category: 'Navigation', combo: { ctrlOrCmd: true, shift: true, key: ',' } },
   { id: 'open-settings', label: 'Open Settings', category: 'Navigation', combo: { ctrlOrCmd: true, key: ',' } },
 ];

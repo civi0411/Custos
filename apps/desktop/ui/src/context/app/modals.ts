@@ -15,18 +15,30 @@ export interface ModalsDeps {
   showToast: (msg: string) => void;
 }
 
-const SETUP_ROUTED_TABS = new Set([
-  'overview',
+const ACCOUNT_ROUTED_TABS = new Set([
+  'profile',
   'github',
   'account',
   'repos',
+  'quotas',
+  'usage',
+  'tokens',
+  'keys',
+]);
+
+const SETUP_ROUTED_TABS = new Set([
+  'overview',
+  'workbenches',
+  'topics',
   'providers',
   'cloud',
   'connections',
-  'models',
   'oauth',
+  'ai-accounts',
+  'models',
   'local',
   'runtime',
+  'runtimes',
   'tools',
   'mcp',
   'plugins',
@@ -64,6 +76,8 @@ export function useModalsSlice({ showToast }: ModalsDeps) {
   const [settingsTab, setSettingsTab] = useState<string>('general');
   const [isSetupOpen, setIsSetupOpen] = useState<boolean>(false);
   const [setupTab, setSetupTab] = useState<string>('overview');
+  const [isAccountOpen, setIsAccountOpen] = useState<boolean>(false);
+  const [accountTab, setAccountTab] = useState<string>('profile');
   const [aiSetupTab, setAiSetupTab] = useState<
     'local' | 'cloud' | 'routing' | 'subagents' | 'quotas' | 'tools' | 'environments' | 'diagnostics'
   >('local');
@@ -182,36 +196,68 @@ export function useModalsSlice({ showToast }: ModalsDeps) {
     showToast('Account hidden in Custos. GitHub CLI credentials remain on this machine.');
   }, [showToast]);
 
-  const openSetup = useCallback((tab?: string) => {
-    setSetupTab(tab || 'overview');
+  const openAccount = useCallback((tab?: string) => {
+    const normalized = (tab || 'profile').toLowerCase();
+    const mapped = ['github', 'account', 'repos', 'profile'].includes(normalized)
+      ? 'profile'
+      : ['quotas', 'usage'].includes(normalized)
+        ? 'quotas'
+        : ['tokens', 'keys'].includes(normalized)
+          ? 'keys'
+          : 'profile';
+    setAccountTab(mapped);
     setIsSettingsOpen(false);
-    setIsSetupOpen(true);
+    setIsSetupOpen(false);
+    setIsAccountOpen(true);
   }, []);
+
+  const openSetup = useCallback(
+    (tab?: string) => {
+      const normalized = (tab || 'overview').toLowerCase();
+      if (ACCOUNT_ROUTED_TABS.has(normalized)) {
+        openAccount(normalized);
+        return;
+      }
+      setSetupTab(normalized);
+      setIsSettingsOpen(false);
+      setIsAccountOpen(false);
+      setIsSetupOpen(true);
+    },
+    [openAccount]
+  );
 
   const openSettings = useCallback(
     (tab?: string) => {
       const normalized = (tab || 'general').toLowerCase();
-      // Route setup-domain aliases (providers, models, mcp, github, daemon) cleanly to Setup Hub.
+      if (ACCOUNT_ROUTED_TABS.has(normalized)) {
+        openAccount(normalized);
+        return;
+      }
       if (SETUP_ROUTED_TABS.has(normalized)) {
         openSetup(normalized);
         return;
       }
       setSettingsTab(normalized);
       setIsSetupOpen(false);
+      setIsAccountOpen(false);
       setIsSettingsOpen(true);
     },
-    [openSetup]
+    [openAccount, openSetup]
   );
 
   const openAiSetup = useCallback(
     (tab?: 'local' | 'cloud' | 'routing' | 'subagents' | 'quotas' | 'tools' | 'environments' | 'diagnostics') => {
       if (tab === 'quotas') {
-        openSettings('usage');
+        openAccount('quotas');
         return;
       }
-      openSetup(tab || 'models');
+      if (tab === 'cloud') {
+        openSetup('ai-accounts');
+        return;
+      }
+      openSetup(tab || 'runtimes');
     },
-    [openSettings, openSetup]
+    [openAccount, openSetup]
   );
 
   return {
@@ -225,6 +271,11 @@ export function useModalsSlice({ showToast }: ModalsDeps) {
     setupTab,
     setSetupTab,
     openSetup,
+    isAccountOpen,
+    setIsAccountOpen,
+    accountTab,
+    setAccountTab,
+    openAccount,
     isAiSetupOpen: isSetupOpen,
     setIsAiSetupOpen: setIsSetupOpen,
     aiSetupTab,

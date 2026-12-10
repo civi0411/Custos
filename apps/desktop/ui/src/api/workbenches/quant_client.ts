@@ -1,3 +1,11 @@
+import type {
+  QuantIndicatorsResult,
+  RunStrategySweepParams,
+  StrategySweepResult,
+} from './quant_types';
+
+export type * from './quant_types';
+
 export interface DaemonTransport {
   request<T>(method: string, params?: Record<string, any>): Promise<T>;
 }
@@ -76,6 +84,10 @@ export class QuantClient {
     equity_curve?: Array<{ timestamp: number; equity: number; drawdown: number }>;
   }> {
     return this.transport.request('v1.quant.tearsheet.get', { strategy_id, task_id });
+  }
+
+  async runStrategySweep(params: RunStrategySweepParams): Promise<StrategySweepResult> {
+    return this.transport.request('v1.quant.sweep.run', params);
   }
 
   async createQuantOrders(params: {
@@ -319,32 +331,7 @@ export class QuantClient {
     symbol: string;
     timeframe?: string;
     limit?: number;
-  }): Promise<{
-    symbol: string;
-    timeframe: string;
-    reference_timestamp: number;
-    total_bars_evaluated: number;
-    indicators: {
-      sma_20?: number;
-      sma_50?: number;
-      ema_20?: number;
-      rsi_14?: number;
-      bollinger_bands_20_2?: {
-        middle: number;
-        upper: number;
-        lower: number;
-        bandwidth: number;
-      };
-      macd_12_26_9?: {
-        macd: number;
-        signal: number;
-        histogram: number;
-      };
-      atr_14?: number;
-      vwap?: number;
-      [key: string]: any;
-    };
-  }> {
+  }): Promise<QuantIndicatorsResult> {
     return this.transport.request('v1.quant.indicators.compute', params);
   }
 
@@ -529,4 +516,69 @@ export class QuantClient {
   }> {
     return this.transport.request('v1.quant.fills.list', params || {});
   }
+
+  // Point-in-Time Universe, Bi-Temporal Fundamentals, Fenced Decimal Ledger & Sidecar Columnar Scan
+  saveQuantUniverse = (params: {
+    universe_code: string;
+    market: string;
+    snapshot_ts: number;
+    symbols: string[];
+    source?: string;
+  }) => this.transport.request<{ universe: any }>('v1.quant.universe.save', params);
+
+  getQuantUniverseAsOf = (universe_code: string, as_of_ts: number) =>
+    this.transport.request<{ universe: any }>('v1.quant.universe.get_as_of', {
+      universe_code,
+      as_of_ts,
+    });
+
+  saveQuantFundamental = (params: {
+    venue: string;
+    market_kind: string;
+    asset_class?: string;
+    symbol: string;
+    period_end: number;
+    available_at: number;
+    revenue?: string;
+    net_income?: string;
+    book_value?: string;
+    market_cap?: string;
+    source?: string;
+  }) => this.transport.request<{ fundamental: any }>('v1.quant.fundamentals.save', params);
+
+  listQuantFundamentalsPit = (params: {
+    venue: string;
+    market_kind: string;
+    symbol: string;
+    as_of_ts: number;
+  }) => this.transport.request<{ fundamentals: any[] }>('v1.quant.fundamentals.list_pit', params);
+
+  appendQuantFencedLedger = (params: {
+    venue: string;
+    market_kind: string;
+    symbol: string;
+    account_mode: 'paper' | 'live';
+    client_order_id: string;
+    fencing_epoch: number;
+    side: 'buy' | 'sell';
+    price: string;
+    quantity: string;
+    fee: string;
+    fee_currency?: string;
+  }) => this.transport.request<{ status: string; account_mode: string }>('v1.quant.ledger.append_fenced', params);
+
+  runQuantColumnarScan = (params: {
+    dataset_id?: string;
+    frame?: Record<string, any>;
+    close_column?: string;
+    signal_column?: string;
+    periods_per_year?: number;
+  }) => this.transport.request<{ executed_in: string; summary: any }>('v1.quant.worker.columnar_scan', params);
+
+  registerQuantPriceLevel = (p: Record<string, any>) =>
+    this.transport.request<{ trigger_id: string; total_levels: number }>('v1.quant.levels.register', p);
+  matchQuantPriceTick = (p: Record<string, any>) =>
+    this.transport.request<{ fired: any[]; remaining_levels: number }>('v1.quant.levels.match_tick', p);
+  clearQuantPriceLevels = (strategy_id?: string) =>
+    this.transport.request<{ removed: number }>('v1.quant.levels.clear', strategy_id ? { strategy_id } : {});
 }

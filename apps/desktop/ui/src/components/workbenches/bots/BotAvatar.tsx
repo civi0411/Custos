@@ -181,7 +181,7 @@ export const BotAvatar: React.FC<{
     ? (resolved.outfit as BotOutfitId)
     : null;
   const bossRingClass = isBoss
-    ? 'ring-[1.5px] ring-emerald-500/65 dark:ring-amber-400/55 shadow-[0_0_0_1px_rgba(16,185,129,0.12)]'
+    ? 'ring-[1.5px] ring-workbench-accent/70 shadow-xs'
     : '';
 
   return (

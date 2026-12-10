@@ -27,6 +27,7 @@ export function renderCodingPane(ctx: DomainPaneContext): React.ReactNode | null
     resourceTabs,
     frameTabResource,
     onShowToast,
+    onAskAgent,
     onOpenTab,
     onSelectWorkspace,
   } = ctx;
@@ -82,6 +83,7 @@ export function renderCodingPane(ctx: DomainPaneContext): React.ReactNode | null
         selectedRunId={reviewParam || tab.runId}
         initialRunId={reviewParam || tab.runId}
         onShowToast={onShowToast}
+        onAskAgent={onAskAgent}
       />
     );
   }
@@ -124,6 +126,7 @@ export function renderCodingPane(ctx: DomainPaneContext): React.ReactNode | null
         initialWorkspaceId={effectiveWorkspaceId}
         activeWorkspaceId={effectiveWorkspaceId}
         onSelectWorkspace={onSelectWorkspace}
+        onAskAgent={onAskAgent}
         onOpenTab={onOpenTab}
       />
     );

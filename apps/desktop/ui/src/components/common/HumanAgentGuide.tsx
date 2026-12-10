@@ -6,11 +6,12 @@ import { daemonClient } from '@/api/daemon_client';
  * Automatically refreshes a workbench pane when an Agent run finishes,
  * emits a tool/artifact/outbox update, or mutates workspace state.
  */
-export function useAgentSurfaceSync(onRefresh: () => void) {
+export function useAgentSurfaceSync(onRefresh: () => void, enabled: boolean = true) {
   const refreshRef = useRef(onRefresh);
   refreshRef.current = onRefresh;
 
   useEffect(() => {
+    if (!enabled) return;
     let timer: number | null = null;
     const schedule = () => {
       if (timer !== null) window.clearTimeout(timer);
@@ -42,7 +43,7 @@ export function useAgentSurfaceSync(onRefresh: () => void) {
       unsub();
       window.removeEventListener('custos:workspace-mutated', schedule);
     };
-  }, []);
+  }, [enabled]);
 }
 
 export interface HumanAgentGuideProps {
@@ -77,21 +78,21 @@ export const HumanAgentGuide: React.FC<HumanAgentGuideProps> = ({
   busy = false,
 }) => {
   return (
-    <div className="flex h-full min-h-[260px] w-full items-center justify-center p-6 select-none">
-      <div className="w-full max-w-lg rounded-2xl border border-border-subtle bg-surface-1/70 p-5 shadow-xs space-y-4">
+    <div className="flex h-full min-h-[200px] w-full overflow-y-auto p-4">
+      <div className="m-auto w-full max-w-lg rounded-2xl border border-border-subtle bg-surface-1/70 p-5 shadow-xs space-y-4">
         <div className="space-y-1 text-left">
           {stage && (
             <span className="inline-block rounded-full border border-border-subtle bg-surface-2 px-2 py-0.5 font-mono text-[10px] font-medium uppercase tracking-wider text-workbench-accent">
               {stage}
             </span>
           )}
-          <h3 className="text-sm font-semibold text-fg-editor">
+          <h3 className="text-[15px] font-semibold text-fg-editor">
             {busy ? `${title}…` : title}
           </h3>
           <p className="text-xs leading-relaxed text-fg-muted">{summary}</p>
         </div>
 
-        <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 text-left text-[11.5px]">
+        <div className="grid grid-cols-[repeat(auto-fit,minmax(185px,1fr))] gap-2 text-left text-[11.5px]">
           <div className="rounded-xl border border-border-subtle/80 bg-canvas/70 p-3 space-y-1">
             <div className="flex items-center gap-1.5 font-semibold text-fg-editor">
               <UserCheck className="size-3.5 shrink-0 text-task-active" />

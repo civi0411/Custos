@@ -7,7 +7,6 @@ import {
   Square,
   Copy,
   X,
-  Plus,
 } from 'lucide-react';
 import {
   PanelBottomClosedIcon,
@@ -37,7 +36,7 @@ export const AppTopBar: React.FC = () => {
     activeWorkbench,
     setActiveWorkbench,
     installedWorkbenches,
-    setIsWorkbenchLibraryOpen,
+    workbenchStates,
     currentProject,
     workspaces,
     activeWorkspace,
@@ -47,6 +46,7 @@ export const AppTopBar: React.FC = () => {
     setIsSettingsOpen,
     isAiSetupOpen,
     setIsAiSetupOpen,
+    isAccountOpen,
     resourceTabs,
   } = useAppContext();
 
@@ -54,7 +54,7 @@ export const AppTopBar: React.FC = () => {
   const { isOpen: isDownSidebarOpen, toggle: toggleDownSidebar } = useDownSidebar();
   const { pendingCount } = useGovernance();
   const isStudioRoute = location.pathname === '/' || location.pathname.startsWith('/studio');
-  const isManagementOpen = isSettingsOpen || isAiSetupOpen;
+  const isManagementOpen = isSettingsOpen || isAiSetupOpen || isAccountOpen;
   const isStudioView = isStudioRoute && !isManagementOpen;
   const isBotsView = location.pathname.startsWith('/bots') && !isManagementOpen;
   const isSupervisionView = location.pathname.startsWith('/dashboard') && !isManagementOpen;
@@ -67,7 +67,7 @@ export const AppTopBar: React.FC = () => {
   const activeResourceTab = resourceTabs.tabs.find((tab) => tab.id === resourceTabs.activeTabId);
 
   const workbenchModes = getActiveContributions(installedWorkbenches);
-  const hasMoreWorkbenchesToInstall = workbenchModes.length < BUILTIN_CONTRIBUTIONS.length;
+  const activeCanonicalIds = new Set(workbenchModes.map((m) => m.canonicalId));
 
   useEffect(() => {
     if (!inTauri) return;
@@ -153,15 +153,19 @@ export const AppTopBar: React.FC = () => {
             className="flex items-center gap-0.5 rounded-full border border-border-subtle/70 bg-surface-1/85 p-0.5 shrink-0"
             role="group"
             aria-label="Switch Workbench"
-            onContextMenu={(e) => {
-              e.preventDefault();
-              e.stopPropagation();
-              setIsWorkbenchLibraryOpen(true);
-            }}
           >
-            {workbenchModes.map((m) => {
+            {BUILTIN_CONTRIBUTIONS.map((m) => {
               const Icon = m.icon;
               const isActive = activeWorkbench === m.id || activeWorkbench === m.canonicalId;
+              const isInstalled = activeCanonicalIds.has(m.canonicalId);
+              const state = workbenchStates?.[m.canonicalId] ?? 'not_installed';
+              const statusSuffix = isInstalled
+                ? ` (${formatKeyCombo({ alt: true, key: m.shortcut.replace(/\D/g, '') || '1' })})`
+                : state === 'disabled'
+                  ? ' (Turned Off — click to enable)'
+                  : state === 'bundled_ready'
+                    ? ' (Ready — click to enable)'
+                    : ' (Not downloaded — click to download)';
               return (
                 <button
                   key={m.id}
@@ -177,8 +181,8 @@ export const AppTopBar: React.FC = () => {
                   style={{ '--wb-pill-accent': m.color } as React.CSSProperties}
                   className={`workbench-switcher-pill flex items-center justify-center h-6 rounded-full text-[11px] whitespace-nowrap cursor-pointer select-none ${
                     isActive ? 'is-active px-2.5 gap-1.5' : 'w-6 px-0'
-                  }`}
-                  title={`${m.label} Workbench (${formatKeyCombo({ alt: true, key: m.shortcut.replace(/\D/g, '') || '1' })})`}
+                  } ${!isInstalled && !isActive ? 'opacity-45 hover:opacity-90' : ''}`}
+                  title={`${m.label} Workbench${statusSuffix}`}
                   aria-label={`${m.label} Workbench`}
                   aria-pressed={isActive}
                 >
@@ -187,20 +191,6 @@ export const AppTopBar: React.FC = () => {
                 </button>
               );
             })}
-            {hasMoreWorkbenchesToInstall && (
-              <button
-                type="button"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  setIsWorkbenchLibraryOpen(true);
-                }}
-                className="flex items-center justify-center size-6 rounded-full text-fg-muted hover:text-fg-editor hover:bg-surface-2/80 transition cursor-pointer select-none"
-                title="Manage Workbenches"
-                aria-label="Workbench Library"
-              >
-                <Plus className="size-3 shrink-0" />
-              </button>
-            )}
           </div>
         ) : null}
       </div>
@@ -224,7 +214,7 @@ export const AppTopBar: React.FC = () => {
             <Search className="size-3 shrink-0 text-fg-subtle group-hover:text-fg-muted" />
             <span className="truncate font-medium text-fg-editor">
               {isManagementOpen
-                ? (isSettingsOpen ? 'Settings' : 'Setup & Connections')
+                ? (isAccountOpen ? 'Account & Profile' : isSettingsOpen ? 'Settings' : 'Setup & Environment')
                 : isBotsView
                   ? 'Team'
                   : isSupervisionView

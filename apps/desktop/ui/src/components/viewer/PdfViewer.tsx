@@ -14,6 +14,8 @@ interface PdfViewerProps {
   path: string;
   content: string; // Base64-encoded PDF data from backend
   sizeBytes?: number;
+  page?: number;
+  highlightQuery?: string;
   onOpenInBrowser?: (url: string) => void;
   className?: string;
 }
@@ -31,6 +33,8 @@ export const PdfViewer: React.FC<PdfViewerProps> = ({
   path,
   content,
   sizeBytes = 0,
+  page,
+  highlightQuery,
   onOpenInBrowser,
   className = '',
 }) => {
@@ -186,7 +190,12 @@ export const PdfViewer: React.FC<PdfViewerProps> = ({
             }}
           >
             <iframe
-              src={blobUrl}
+              src={(() => {
+                const hash: string[] = [];
+                if (page && page > 0) hash.push(`page=${page}`);
+                if (highlightQuery) hash.push(`search=${encodeURIComponent(highlightQuery)}`);
+                return hash.length > 0 ? `${blobUrl}#${hash.join('&')}` : blobUrl;
+              })()}
               title={path}
               className="w-full h-full border-none rounded-sm shadow-xl bg-white"
             />

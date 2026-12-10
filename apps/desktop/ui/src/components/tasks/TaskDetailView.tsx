@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { Task, TaskStatus, ExecutionWorkspace } from '@/types/domain';
 import { Session } from '@/types';
 import { getPackInfo, getTaskBucket } from './types';
+import { TaskDeliverables } from './TaskDeliverables';
 import { useAppContext } from '@/context/AppContext';
 import {
   ArrowLeft,
@@ -111,7 +112,7 @@ export const TaskDetailView: React.FC<TaskDetailViewProps> = ({
   };
 
   return (
-    <div className="flex h-full min-h-0 flex-col overflow-y-auto pr-1 scrollbar-sleek">
+    <div className="@container flex h-full min-h-0 flex-col overflow-y-auto pr-1 scrollbar-sleek">
       {/* Top Header Navigation */}
       <div className="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-border-default/80">
         <div className="flex items-center gap-3">
@@ -132,10 +133,11 @@ export const TaskDetailView: React.FC<TaskDetailViewProps> = ({
         </div>
 
         {/* Status Dropdown & Actions */}
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <div className="flex items-center gap-1.5 rounded-lg border border-border-default bg-surface-1 px-2.5 py-1 text-xs">
             <span className="text-[11px] text-fg-muted mr-1">Status:</span>
             <select
+              aria-label="Task status"
               value={(() => {
                 const s = String(task.status || 'draft').toLowerCase();
                 if (s === 'active') return 'running';
@@ -144,7 +146,7 @@ export const TaskDetailView: React.FC<TaskDetailViewProps> = ({
               })()}
               disabled={isUpdatingStatus}
               onChange={(e) => handleStatusChange(e.target.value)}
-              className="rounded bg-surface-1 font-medium text-fg-editor focus:outline-none focus-visible:ring-2 focus-visible:ring-workbench-accent/35 cursor-pointer"
+              className="wb-select-bare bg-transparent font-medium text-fg-editor cursor-pointer"
             >
               <option value="draft">Draft</option>
               <option value="queued">Queued</option>
@@ -168,9 +170,9 @@ export const TaskDetailView: React.FC<TaskDetailViewProps> = ({
       </div>
 
       {/* Main 2-Column Grid */}
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 pt-5">
+      <div className="grid grid-cols-1 @[680px]:grid-cols-3 gap-6 pt-5">
         {/* Left Column: Spec, Criteria, Conversations (Span 2) */}
-        <div className="lg:col-span-2 space-y-6">
+        <div className="@[680px]:col-span-2 space-y-6">
           {/* Title & Description Box */}
           <div className="rounded-xl border border-border-default bg-surface-1 p-5 shadow-xs">
             {isEditingTitle ? (
@@ -227,7 +229,7 @@ export const TaskDetailView: React.FC<TaskDetailViewProps> = ({
                 <button
                   type="button"
                   onClick={() => setIsEditingTitle(true)}
-                  className="p-1 rounded text-fg-subtle opacity-0 group-hover/title:opacity-100 hover:text-fg-editor hover:bg-surface-2 transition cursor-pointer"
+                  className="inline-flex size-6 items-center justify-center rounded text-fg-subtle opacity-0 group-hover/title:opacity-100 focus-visible:opacity-100 hover:text-fg-editor hover:bg-surface-2 transition cursor-pointer"
                   aria-label="Rename task"
                 >
                   <Pencil className="size-3.5" />
@@ -293,7 +295,7 @@ export const TaskDetailView: React.FC<TaskDetailViewProps> = ({
                     </div>
 
                     <span
-                      className={`shrink-0 rounded px-1.5 py-0.5 text-[9px] font-mono uppercase tracking-wider ${
+                      className={`shrink-0 rounded px-1.5 py-0.5 text-[10px] font-mono uppercase tracking-wider ${
                         c.mandatory
                           ? 'bg-task-blocked/10 text-task-blocked border border-task-blocked/30'
                           : 'bg-surface-3 text-fg-muted'
@@ -306,6 +308,8 @@ export const TaskDetailView: React.FC<TaskDetailViewProps> = ({
               </ul>
             )}
           </div>
+
+          <TaskDeliverables taskId={task.id} />
 
           {/* Linked Conversations Section (Orca Continuity Trace) */}
           <div className="rounded-xl border border-border-default bg-surface-1 p-5 shadow-xs">
@@ -341,10 +345,11 @@ export const TaskDetailView: React.FC<TaskDetailViewProps> = ({
             ) : (
               <div className="divide-y divide-border-muted/30 pt-1">
                 {taskSessions.map((session) => (
-                  <div
+                  <button
+                    type="button"
                     key={session.id}
                     onClick={() => onOpenSession(session.id)}
-                    className="group flex items-center justify-between gap-3 py-3 cursor-pointer hover:bg-surface-2/60 rounded-lg px-2.5 transition-colors"
+                    className="w-full text-left group flex items-center justify-between gap-3 py-3 cursor-pointer hover:bg-surface-2/60 rounded-lg px-2.5 transition-colors"
                   >
                     <div className="flex items-center gap-2.5 min-w-0">
                       <MessageSquare className="size-3.5 text-workbench-accent shrink-0" />
@@ -377,7 +382,7 @@ export const TaskDetailView: React.FC<TaskDetailViewProps> = ({
                         <ExternalLink className="size-2.5" />
                       </span>
                     </div>
-                  </div>
+                  </button>
                 ))}
               </div>
             )}
@@ -394,8 +399,9 @@ export const TaskDetailView: React.FC<TaskDetailViewProps> = ({
             </div>
 
             <div className="space-y-1.5">
-              <label className="text-[10px] uppercase tracking-wider text-fg-muted">Repository</label>
+              <label htmlFor={`task-repo-${task.id}`} className="text-[10px] uppercase tracking-wider text-fg-muted">Repository</label>
               <select
+                id={`task-repo-${task.id}`}
                 value={selectedWorkspaceId}
                 disabled={!onAttachWorkspace}
                 title={!onAttachWorkspace ? 'Workspace binding is read-only in this view' : undefined}

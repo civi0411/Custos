@@ -26,7 +26,7 @@ export const ClaimsSelectorSection: React.FC<ClaimsSelectorSectionProps> = ({
 
   return (
     <div className="p-4 rounded-xl bg-[var(--color-surface-1)] border border-[var(--color-border-muted)] space-y-3">
-      <div className="flex items-center justify-between">
+      <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-[var(--color-fg-subtle)]">
           <ShieldCheck size={13} />
           <span>Grounding Claims Matrix ({selectedClaimIds.length} Selected)</span>
@@ -36,10 +36,11 @@ export const ClaimsSelectorSection: React.FC<ClaimsSelectorSectionProps> = ({
             <Search size={11} className="absolute left-2 top-1.5 text-[var(--color-fg-muted)]" />
             <input
               type="text"
+              aria-label="Filter grounding claims"
               placeholder="Filter claims..."
               value={claimSearch}
               onChange={(e) => onClaimSearchChange(e.target.value)}
-              className="bg-[var(--color-surface-2)] border border-[var(--color-border-muted)] rounded pl-6 pr-2 py-0.5 text-[11px] text-[var(--color-editor-fg)] focus:outline-none"
+              className="bg-[var(--color-surface-2)] border border-[var(--color-border-muted)] rounded pl-6 pr-2 py-0.5 text-[11px] text-[var(--color-editor-fg)] focus-visible:outline-2 focus-visible:outline-focus-ring"
             />
           </div>
         </div>
@@ -57,14 +58,11 @@ export const ClaimsSelectorSection: React.FC<ClaimsSelectorSectionProps> = ({
             const isChecked = selectedClaimIds.includes(claim.id);
 
             return (
-              <div
+              <label
                 key={claim.id}
-                onClick={() => {
-                  if (!isReadOnly) {
-                    onToggleClaim(claim.id);
-                  }
-                }}
-                className={`p-3 rounded-lg border transition cursor-pointer flex items-start gap-3 ${
+                className={`p-3 rounded-lg border transition flex items-start gap-3 ${
+                  isReadOnly ? 'cursor-not-allowed opacity-85' : 'cursor-pointer'
+                } ${
                   isChecked
                     ? 'bg-[var(--color-surface-2)] border-[var(--workbench-accent)]/60'
                     : 'bg-[var(--color-surface-0)] border-[var(--color-border-muted)] hover:border-[var(--color-border-default)]'
@@ -73,13 +71,12 @@ export const ClaimsSelectorSection: React.FC<ClaimsSelectorSectionProps> = ({
                 <input
                   type="checkbox"
                   checked={isChecked}
-                  onClick={(e) => e.stopPropagation()}
-                  onChange={() => onToggleClaim(claim.id)}
+                  onChange={() => { if (!isReadOnly) onToggleClaim(claim.id); }}
                   disabled={isReadOnly}
                   className="mt-0.5 rounded border-[var(--color-border-default)] accent-[var(--workbench-accent)] cursor-pointer"
                 />
-                <div className="flex-1 space-y-1">
-                  <div className="flex items-center justify-between gap-2">
+                <div className="flex-1 min-w-0 space-y-1">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
                     <span className="font-mono text-[10px] text-[var(--color-fg-subtle)]">
                       {claim.id}
                     </span>
@@ -94,12 +91,12 @@ export const ClaimsSelectorSection: React.FC<ClaimsSelectorSectionProps> = ({
                     "{claim.statement}"
                   </p>
                   {claim.sealedProofUri && (
-                    <div className="font-mono text-[9px] text-research flex items-center gap-1">
+                    <div className="font-mono text-[10px] text-research flex items-center gap-1 break-all">
                       <Lock size={9} /> Proof: {claim.sealedProofUri}
                     </div>
                   )}
                 </div>
-              </div>
+              </label>
             );
           })}
       </div>

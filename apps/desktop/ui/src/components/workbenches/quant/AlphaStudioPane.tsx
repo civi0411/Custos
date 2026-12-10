@@ -1,11 +1,15 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { Activity, Play, Sparkles, Filter, CheckCircle2, AlertTriangle, Download, Upload } from 'lucide-react';
 import { WorkbenchPane, WorkbenchEmptyState, WorkbenchError } from '@/components/common/WorkbenchPane';
+import { ArtifactAgentBar } from '@/components/common/ArtifactAgentBar';
 import { HumanAgentGuide, useAgentSurfaceSync } from '@/components/common/HumanAgentGuide';
+import { NativeSelect } from '@/components/common/NativeSelect';
 import { daemonClient } from '@/api/daemon_client';
 import { quantSelectionStore, useQuantSelection } from './quantSelectionStore';
 import { VERIFIED_HISTORICAL_BENCHMARK_BARS } from './quantBenchmarkData';
 import { parseMarketBarsFile } from './marketCsvParser';
+import { AlphaSweepPanel } from './AlphaSweepPanel';
+import { stripParamComments } from './quantParamParser';
 import type { OrcaTabId } from '../workbenchResources';
 
 const QUICK_SYMBOLS = ['SPY', 'BTCUSDT', 'NVDA', 'AAPL'] as const;
@@ -48,11 +52,12 @@ export function AlphaStudioPane({ taskId, scopeKey, onEnsureTask, onShowToast, o
   const fileInputRef = useRef<HTMLInputElement>(null);
   const activeCandidate = candidates.find((c) => c.id === selectedId) || candidates[0];
 
-  const handleDiscover = useCallback(async (targetSym = symbol, targetTf = timeframe) => {
+  const handleDiscover = useCallback(async (targetSym = symbol, targetTf = timeframe, overrideFormula?: string) => {
     setLoading(true);
     setError(null);
     try {
-      const formulas = customFormula.trim() ? [customFormula.trim()] : undefined;
+      const cleanFormula = stripParamComments(overrideFormula ?? customFormula);
+      const formulas = cleanFormula ? [cleanFormula] : undefined;
       onShowToast?.(`Scanning ${targetSym} (${targetTf}) with Factor DSL & BH-FDR control...`);
       const res = await daemonClient.discoverQuantFactors({
         symbol: targetSym,
@@ -220,7 +225,7 @@ export function AlphaStudioPane({ taskId, scopeKey, onEnsureTask, onShowToast, o
           <div className="flex items-center gap-2 shrink-0">
             <Activity size={14} className="text-workbench-accent shrink-0" />
             <span>Alpha Studio</span>
-            <div className="hidden sm:flex items-center gap-1 ml-1 font-normal">
+            <div className="flex flex-wrap items-center gap-1 ml-1 font-normal">
               {QUICK_SYMBOLS.map((chip) => (
                 <button
                   key={chip}
@@ -252,24 +257,24 @@ export function AlphaStudioPane({ taskId, scopeKey, onEnsureTask, onShowToast, o
               onChange={(e) => setSymbol(e.target.value.toUpperCase())}
               placeholder="Symbol (e.g. BTCUSDT, NVDA)"
               aria-label="Market symbol"
-              className="w-24 px-2 py-0.5 text-[11px] font-mono rounded border border-[var(--color-border-subtle)] bg-[var(--color-surface-1)]"
+              className="w-24 px-2 py-1 text-[11px] font-mono rounded border border-[var(--color-border-subtle)] bg-[var(--color-surface-1)]"
             />
-            <select
+            <NativeSelect
+              size="sm"
               value={timeframe}
               onChange={(e) => setTimeframe(e.target.value)}
               aria-label="Bar timeframe"
-              className="px-1.5 py-0.5 text-[11px] font-mono rounded border border-[var(--color-border-subtle)] bg-[var(--color-surface-1)]"
             >
               <option value="1d">1d</option>
               <option value="4h">4h</option>
               <option value="1h">1h</option>
               <option value="15m">15m</option>
-            </select>
+            </NativeSelect>
             <button
               type="button"
               disabled={!symbol.trim() || fetchingBars || loading}
               onClick={() => void handleFetchPublicBars()}
-              className="flex items-center gap-1 px-2 py-0.5 text-[11px] rounded border border-[var(--color-border-subtle)] bg-[var(--color-surface-1)] hover:bg-[var(--color-surface-2)] disabled:opacity-50 cursor-pointer"
+              className="flex items-center gap-1 px-2 py-1 text-[11px] rounded border border-[var(--color-border-subtle)] bg-[var(--color-surface-1)] hover:bg-[var(--color-surface-2)] disabled:opacity-50 cursor-pointer"
             >
               <Download size={11} className="shrink-0" />
               <span>{fetchingBars ? 'Fetching…' : 'Fetch Live Bars'}</span>
@@ -278,7 +283,7 @@ export function AlphaStudioPane({ taskId, scopeKey, onEnsureTask, onShowToast, o
               type="button"
               disabled={importingCsv || loading}
               onClick={() => fileInputRef.current?.click()}
-              className="flex items-center gap-1 px-2 py-0.5 text-[11px] rounded border border-[var(--color-border-subtle)] bg-[var(--color-surface-1)] hover:bg-[var(--color-surface-2)] disabled:opacity-50 cursor-pointer"
+              className="flex items-center gap-1 px-2 py-1 text-[11px] rounded border border-[var(--color-border-subtle)] bg-[var(--color-surface-1)] hover:bg-[var(--color-surface-2)] disabled:opacity-50 cursor-pointer"
             >
               <Upload size={11} className="shrink-0" />
               <span>{importingCsv ? 'Importing…' : 'Import CSV / JSON'}</span>
@@ -288,13 +293,13 @@ export function AlphaStudioPane({ taskId, scopeKey, onEnsureTask, onShowToast, o
               value={customFormula}
               onChange={(e) => setCustomFormula(e.target.value)}
               placeholder="Optional DSL (e.g. rsi(14), zscore(20))"
-              className="w-44 max-w-full px-2 py-0.5 text-[11px] font-mono rounded border border-[var(--color-border-subtle)] bg-[var(--color-surface-1)]"
+              className="w-40 max-w-full px-2 py-1 text-[11px] font-mono rounded border border-[var(--color-border-subtle)] bg-[var(--color-surface-1)]"
             />
             <button
               type="button"
               disabled={loading || !symbol.trim()}
               onClick={() => void handleDiscover()}
-              className="flex items-center gap-1 px-2 py-0.5 text-[11px] rounded bg-[var(--color-primary-emphasis)] text-on-accent hover:opacity-90 disabled:opacity-50 cursor-pointer"
+              className="flex items-center gap-1 px-2.5 py-1 text-[11px] font-medium rounded bg-workbench-accent text-on-accent hover:opacity-90 disabled:opacity-50 cursor-pointer"
             >
               <Sparkles size={11} className="shrink-0" />
               <span>Scan</span>
@@ -369,16 +374,18 @@ export function AlphaStudioPane({ taskId, scopeKey, onEnsureTask, onShowToast, o
               </span>
             </div>
             {candidates.map((alpha) => (
-              <div
+              <button
                 key={alpha.id}
+                type="button"
+                aria-pressed={alpha.id === activeCandidate?.id}
                 onClick={() => setSelectedId(alpha.id)}
-                className={`p-2.5 rounded-lg border text-left cursor-pointer transition ${
+                className={`w-full p-2.5 rounded-lg border text-left cursor-pointer transition ${
                   alpha.id === activeCandidate?.id
                     ? 'border-[var(--color-border-focus)] bg-[var(--color-surface-2)] shadow-xs'
                     : 'border-[var(--color-border-subtle)] bg-[var(--color-surface-1)] hover:bg-[var(--color-surface-2)]'
                 }`}
               >
-                <div className="flex items-center justify-between">
+                <div className="flex items-center justify-between gap-2">
                   <span className="text-xs font-medium truncate">{alpha.name}</span>
                   {alpha.lookaheadClean && (
                     <span title="Lookahead bias clean">
@@ -394,7 +401,7 @@ export function AlphaStudioPane({ taskId, scopeKey, onEnsureTask, onShowToast, o
                     </span>
                   )}
                 </div>
-              </div>
+              </button>
             ))}
           </div>
 
@@ -422,7 +429,7 @@ export function AlphaStudioPane({ taskId, scopeKey, onEnsureTask, onShowToast, o
                   </div>
                 </div>
 
-                <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+                <div className="grid grid-cols-[repeat(auto-fit,minmax(145px,1fr))] gap-3">
                   <div className="p-3 rounded-lg border border-[var(--color-border-subtle)] bg-[var(--color-surface-1)]">
                     <div className="text-[10px] uppercase font-semibold text-[var(--color-fg-muted)]">Information Coeff (Mean)</div>
                     <div className="mt-1 text-lg font-bold font-mono text-task-active">
@@ -454,12 +461,12 @@ export function AlphaStudioPane({ taskId, scopeKey, onEnsureTask, onShowToast, o
                   </div>
                 </div>
 
-                <div className="flex items-center gap-3 pt-2">
+                <div className="flex flex-wrap items-center gap-2 pt-1">
                   <button
                     type="button"
                     disabled={runningBacktest}
                     onClick={() => void handleRunBacktest()}
-                    className="flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-[var(--color-primary-emphasis)] text-on-accent text-xs font-medium hover:opacity-90 disabled:opacity-50 cursor-pointer"
+                    className="flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-workbench-accent text-on-accent text-xs font-medium hover:opacity-90 disabled:opacity-50 cursor-pointer"
                   >
                     <Play size={12} fill="currentColor" />
                     <span>{runningBacktest ? 'Simulating…' : 'Run Zero-Lookahead Backtest → Tearsheet'}</span>
@@ -470,12 +477,61 @@ export function AlphaStudioPane({ taskId, scopeKey, onEnsureTask, onShowToast, o
                       quantSelectionStore.update({ strategyId: activeCandidate.id, symbol, timeframe }, false, scopeKey);
                       onOpenTab?.('risk_audit');
                     }}
-                    className="flex items-center gap-1.5 px-3 py-1.5 rounded-md border border-[var(--color-border-subtle)] bg-[var(--color-surface-1)] text-xs font-medium hover:bg-[var(--color-surface-2)]"
+                    className="flex items-center gap-1.5 px-3 py-1.5 rounded-md border border-[var(--color-border-subtle)] bg-[var(--color-surface-1)] text-xs font-medium hover:bg-[var(--color-surface-2)] cursor-pointer"
                   >
                     <Filter size={12} />
                     <span>Audit Risk Metrics</span>
                   </button>
                 </div>
+
+                <ArtifactAgentBar
+                  title="Quant Co-Creation"
+                  sourceTabId="alpha"
+                  onAskAgent={onAskAgent}
+                  onNavigate={onOpenTab}
+                  onShowToast={onShowToast}
+                  delegatePersonaId="risk-sentinel"
+                  delegatePrompt={`Audit factor "${activeCandidate.name}" (${activeCandidate.formula}) on ${symbol} (${timeframe}): IC=${(activeCandidate.icMean * 100).toFixed(2)}%, IR=${activeCandidate.ir.toFixed(3)}.`}
+                  pinSummary={{ kind: 'dataset_handle', title: `Alpha · ${activeCandidate.name}`, content: `Formula: ${activeCandidate.formula}\nSymbol: ${symbol} (${timeframe})\nIC: ${(activeCandidate.icMean * 100).toFixed(2)}% | IR: ${activeCandidate.ir.toFixed(3)}` }}
+                  jobActions={[
+                    {
+                      jobId: 'quant__alpha_discover',
+                      label: 'Deep Alpha Job',
+                      lens: 'quant',
+                      getInputs: () => ({
+                        market_data_path: symbol,
+                        signal_hypothesis: activeCandidate.formula || customFormula || 'momentum_mean_reversion',
+                      }),
+                    },
+                    {
+                      jobId: 'quant__backtest_full',
+                      label: 'Full Backtest Job',
+                      lens: 'quant',
+                      navigateOnSuccess: 'tearsheet',
+                      getInputs: () => ({
+                        alpha_signal_id: activeCandidate.id,
+                        backtest_config_path: `${symbol}:${timeframe}`,
+                      }),
+                    },
+                  ]}
+                  steerActions={[
+                    {
+                      id: 'mutate-alpha',
+                      label: 'Mutate & Regularize Formula',
+                      tooltip: 'Send factor metrics & formula to Quant Agent to propose regularized variants',
+                      prompt: `Inspect alpha candidate "${activeCandidate.name}" on ${symbol} (${timeframe}):\n- Formula: \`${activeCandidate.formula}\`\n- IC Mean: ${(activeCandidate.icMean * 100).toFixed(2)}% | IR: ${activeCandidate.ir.toFixed(3)}${activeCandidate.qValue != null ? ` | BH-FDR q: ${activeCandidate.qValue.toFixed(3)}` : ''}\nPropose 2 regularized zero-lookahead variants and test them with \`quant_factors_discover\`.`,
+                    },
+                  ]}
+                />
+
+                <AlphaSweepPanel
+                  symbol={symbol}
+                  timeframe={timeframe}
+                  formula={customFormula || activeCandidate.formula}
+                  onChangeFormula={(next) => setCustomFormula(next)}
+                  onScanFormula={(clean) => void handleDiscover(symbol, timeframe, clean)}
+                  onShowToast={onShowToast}
+                />
               </>
             ) : (
               <WorkbenchEmptyState title="No signal selected" description="Select an alpha candidate or run discovery." />

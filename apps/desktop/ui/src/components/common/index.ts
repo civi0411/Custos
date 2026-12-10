@@ -4,6 +4,7 @@ export * from './AgentIcons';
 export * from './CustomSelect';
 export * from './Tooltip';
 export * from './ActionIcon';
+export * from './ArtifactAgentBar';
 export * from './JobActionButton';
 export * from './SecuritySurface';
 export * from './PaneHeader';

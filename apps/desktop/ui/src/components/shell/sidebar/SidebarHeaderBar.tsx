@@ -133,7 +133,7 @@ export const SidebarHeaderBar: React.FC<SidebarHeaderBarProps> = ({
             </button>
           </Tooltip>
 
-          <Tooltip content="More sidebar options" position="bottom">
+          <Tooltip content="More sidebar options" position="bottom" align="end">
             <button
               type="button"
               onClick={openMoreMenu}

@@ -271,10 +271,10 @@ export function useCanvasLayoutSlice({
   }, [splitPercent]);
 
   const [splitTabId, setSplitTabId] = useState<string | null>(null);
-  const [pendingSplit, setPendingSplit] = useState<{ tabId: string; nonce: number } | null>(null);
-  const requestSplitTab = useCallback((tabId: string) => {
+  const [pendingSplit, setPendingSplit] = useState<{ tabId: string; nonce: number; ratio?: number } | null>(null);
+  const requestSplitTab = useCallback((tabId: string, ratio = 60) => {
     setSplitTabId(tabId);
-    setPendingSplit({ tabId, nonce: Date.now() + Math.random() });
+    setPendingSplit({ tabId, nonce: Date.now() + Math.random(), ratio });
   }, []);
   const [splitRatio, setSplitRatio] = useState<number>(50);
 

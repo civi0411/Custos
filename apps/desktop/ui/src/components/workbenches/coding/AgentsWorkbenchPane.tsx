@@ -7,6 +7,7 @@ import { getAgentBrandIcon } from '@/components/common/AgentIcons';
 import { XTerminalView } from '@/components/common/XTerminalView';
 import { MarkdownViewer } from '@/components/viewer/MarkdownViewer';
 import { ImmersivePane, WorkbenchEmptyState, WorkbenchError } from '@/components/common/WorkbenchPane';
+import { NativeSelect } from '@/components/common/NativeSelect';
 import type { HarnessDescriptor, LiveRunSnapshot, RunHandle } from '@/types/domain';
 import type { OrcaTabId } from '../OrcaTabbedContainer';
 
@@ -127,11 +128,17 @@ export function AgentsWorkbenchPane({ sessionId, runId, tabId = 'agents', initia
     </div>
   );
 
-  const overflowCustomContent = canSwitchHarness ? (
-    <div className="px-1.5 py-1">
-      <select className="wb-inline-select w-full text-[11px]" aria-label="Coding agent" value={harnessId} onChange={event => setHarnessId(event.target.value)}>
-        {harnesses.map(item => <option key={item.id} value={item.id}>{item.name}{item.is_available ? '' : ' · unavailable'}</option>)}
-      </select>
+  const overflowCustomContent = harnesses.length > 1 ? (
+    <div className="px-1.5 py-1 space-y-1">
+      {canSwitchHarness ? (
+        <NativeSelect size="sm" className="w-full" aria-label="Coding agent" value={harnessId} onChange={event => setHarnessId(event.target.value)}>
+          {harnesses.map(item => <option key={item.id} value={item.id}>{item.name}{item.is_available ? '' : ' · unavailable'}</option>)}
+        </NativeSelect>
+      ) : (
+        <p className="text-[11px] text-fg-muted px-1 py-0.5">
+          {harness?.name || 'Agent'} locked while session is active
+        </p>
+      )}
     </div>
   ) : undefined;
 
@@ -140,10 +147,10 @@ export function AgentsWorkbenchPane({ sessionId, runId, tabId = 'agents', initia
       <label className="sr-only" htmlFor={'agent-instruction-' + tabId}>Task instruction</label>
       <textarea id={'agent-instruction-' + tabId} value={instruction} onChange={event => setInstruction(event.target.value)} placeholder={`Ask ${harness?.name || 'agent'} to work in ${workspace?.name || 'this workspace'}…`} rows={3} disabled={runActive}
         onKeyDown={event => { if ((event.metaKey || event.ctrlKey) && event.key === 'Enter') { event.preventDefault(); void launchRun(); } }} />
-      <div className="flex items-center gap-2">
+      <div className="flex flex-wrap items-center gap-2">
         <span className="wb-meta min-w-0 flex-1 truncate" title={currentRunId}>{currentRunId ? 'Run ' + currentRunId.slice(-12) : '⌘ / Ctrl + Enter to start'}</span>
         {runActive ? <button type="button" className="canvas-open-button" disabled={starting || cancelling || !harness?.profile.supports_cancel} onClick={() => void cancelRun()}><Square size={12} />{cancelling ? 'Stopping…' : 'Stop run'}</button>
-          : <button type="submit" className="canvas-open-button" disabled={!!unavailable || !instruction.trim() || loading}><Play size={12} />Start task</button>}
+          : <button type="submit" className="inline-flex items-center gap-1.5 rounded-md bg-workbench-accent text-on-accent px-3 py-1.5 text-xs font-semibold hover:opacity-90 disabled:opacity-45 disabled:cursor-not-allowed transition" disabled={!!unavailable || !instruction.trim() || loading}><Play size={12} />Start task</button>}
       </div>
     </form>
   );
@@ -160,20 +167,29 @@ export function AgentsWorkbenchPane({ sessionId, runId, tabId = 'agents', initia
           <span
             role="status"
             title={`${harness?.name || 'Agent'} · ${mode === 'terminal' ? (terminal.busy ? 'Connecting…' : oscAgentStatus || terminal.session?.agent_status || terminal.session?.status.type || 'idle') : (snapshot?.status || (runActive ? 'running' : 'ready'))}`}
-            className={`mx-1 size-1.5 rounded-full shrink-0 ${
-              mode === 'terminal' && (oscAgentStatus === 'waiting_approval' || terminal.session?.agent_status === 'waiting_approval')
-                ? 'bg-task-blocked animate-pulse'
-                : mode === 'terminal' && (oscAgentStatus === 'error' || terminal.session?.agent_status === 'error')
-                  ? 'bg-task-failed'
-                  : mode === 'terminal' && (oscAgentStatus === 'working' || terminal.session?.agent_status === 'working')
-                    ? 'bg-task-active animate-pulse'
-                    : (mode === 'terminal' ? terminalRunning : runActive)
-                      ? 'bg-task-active'
-                      : (terminal.busy || starting || snapshot?.reconnecting)
-                        ? 'bg-task-blocked animate-pulse'
-                        : 'bg-fg-subtle'
-            }`}
-          />
+            className="inline-flex items-center gap-1.5 pl-1 pr-0.5 text-[11px] font-medium text-fg-editor"
+          >
+            <span
+              className={`size-1.5 rounded-full shrink-0 ${
+                mode === 'terminal' && (oscAgentStatus === 'waiting_approval' || terminal.session?.agent_status === 'waiting_approval')
+                  ? 'bg-task-blocked animate-pulse'
+                  : mode === 'terminal' && (oscAgentStatus === 'error' || terminal.session?.agent_status === 'error')
+                    ? 'bg-task-failed'
+                    : mode === 'terminal' && (oscAgentStatus === 'working' || terminal.session?.agent_status === 'working')
+                      ? 'bg-task-active animate-pulse'
+                      : (mode === 'terminal' ? terminalRunning : runActive)
+                        ? 'bg-task-active'
+                        : (terminal.busy || starting || snapshot?.reconnecting)
+                          ? 'bg-task-blocked animate-pulse'
+                          : 'bg-fg-subtle'
+              }`}
+            />
+            {harness && getAgentBrandIcon(harness.id, 12, 'shrink-0')}
+            <span className="max-w-24 truncate">{harness?.name || 'Agent'}</span>
+            {unavailable && (
+              <span className="rounded bg-task-blocked/15 px-1 py-0.5 text-[10px] font-mono text-task-blocked">Offline</span>
+            )}
+          </span>
         ),
         actions: mode === 'terminal' ? (
           <>
@@ -236,7 +252,7 @@ export function AgentsWorkbenchPane({ sessionId, runId, tabId = 'agents', initia
           {composerForm}
         </>
       ) : (
-        <div className="flex flex-1 min-h-0 flex-col items-center justify-center p-6">
+        <div className="flex flex-1 min-h-0 flex-col items-center justify-center overflow-y-auto p-6">
           <div className="flex w-full max-w-2xl flex-col items-center gap-4">
             <div className="flex items-center gap-2 text-sm font-medium text-fg-editor">
               {harness && getAgentBrandIcon(harness.id, 16, 'shrink-0')}

@@ -13,7 +13,7 @@ export interface BotApprovalDockProps {
 
 const RISK_BADGE: Record<string, string> = {
   low: 'bg-surface-2 text-fg-muted border-border-subtle',
-  medium: 'bg-amber-500/15 text-amber-600 dark:text-amber-300 border-amber-500/30',
+  medium: 'bg-task-blocked/15 text-task-blocked border-task-blocked/35',
   high: 'bg-task-failed/15 text-task-failed border-task-failed/35',
   critical: 'bg-task-failed/25 text-task-failed border-task-failed/50',
 };
@@ -171,7 +171,7 @@ export const BotApprovalDock: React.FC<BotApprovalDockProps> = ({
                   type="button"
                   disabled={batching || resolvingId !== null || readyBatchPayloads.length === 0}
                   onClick={() => void handleBatchResolveSelected()}
-                  className="inline-flex items-center gap-1 rounded-md border border-emerald-500/35 bg-emerald-500/15 px-2.5 py-1 text-[10.5px] font-medium text-emerald-700 hover:bg-emerald-500/25 dark:text-emerald-300 disabled:opacity-45 cursor-pointer transition"
+                  className="inline-flex items-center gap-1 rounded-md border border-task-active/40 bg-task-active/15 px-2.5 py-1 text-[10.5px] font-medium text-task-active hover:bg-task-active/25 disabled:opacity-45 cursor-pointer transition"
                 >
                   {batching ? <Loader2 className="size-3 animate-spin" /> : <Check className="size-3" />}
                   <span>Batch Resolve &amp; Resume ({readyBatchPayloads.length})</span>
@@ -223,14 +223,14 @@ export const BotApprovalDock: React.FC<BotApprovalDockProps> = ({
                         <button
                           type="button"
                           onClick={() => onJumpToBot?.(item.persona_id)}
-                          className="rounded bg-surface-2 px-1.5 py-0.5 font-mono text-[9.5px] text-fg-muted hover:text-fg-editor cursor-pointer"
+                          className="inline-flex min-h-6 items-center rounded bg-surface-2 px-1.5 py-0.5 font-mono text-[10px] text-fg-muted hover:text-fg-editor cursor-pointer"
                         >
                           @{item.persona_id}
                         </button>
                       )}
                       {risk && (
                         <span
-                          className={`rounded border px-1.5 py-0.5 font-mono text-[9px] uppercase ${RISK_BADGE[risk] || RISK_BADGE.medium}`}
+                          className={`rounded border px-1.5 py-0.5 font-mono text-[10px] uppercase ${RISK_BADGE[risk] || RISK_BADGE.medium}`}
                         >
                           {risk}
                         </span>

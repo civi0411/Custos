@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { Plus, RefreshCw, Search, X } from 'lucide-react';
 import { daemonClient } from '@/api/daemon_client';
 import { WorkbenchPane, WorkbenchEmptyState, WorkbenchError } from '@/components/common/WorkbenchPane';
+import { ArtifactAgentBar } from '@/components/common/ArtifactAgentBar';
 import { HumanAgentGuide, useAgentSurfaceSync } from '@/components/common/HumanAgentGuide';
 import type { ResearchExecutionRecord, ResearchRecipe } from '@/types/research';
 
@@ -160,23 +161,25 @@ export function ResearchMethodsPane({
         <form onSubmit={handleSaveRecipe} className="border-b border-border-subtle bg-surface-1 p-3 space-y-2 text-xs">
           <div className="flex items-center justify-between">
             <span className="font-semibold text-fg-editor">Record Reproducible Method Recipe</span>
-            <button type="button" onClick={() => setAdding(false)} className="text-fg-muted hover:text-fg-editor">
+            <button type="button" onClick={() => setAdding(false)} className="wb-icon-button" aria-label="Close record method form" title="Close">
               <X size={14} />
             </button>
           </div>
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+          <div className="flex flex-col sm:flex-row gap-2">
             <input
               required
+              aria-label="Method name"
               value={name}
               onChange={(e) => setName(e.target.value)}
               placeholder="Method name (e.g. Baseline Eval)"
-              className="sm:col-span-2 rounded border border-border-default bg-canvas px-2.5 py-1 text-xs text-fg-editor outline-none"
+              className="flex-1 min-w-0 rounded border border-border-default bg-canvas px-2.5 py-1 text-xs text-fg-editor outline-none"
             />
             <input
+              aria-label="Python version"
               value={pythonVersion}
               onChange={(e) => setPythonVersion(e.target.value)}
               placeholder="Python version (e.g. 3.11)"
-              className="rounded border border-border-default bg-canvas px-2.5 py-1 font-mono text-xs text-fg-editor outline-none"
+              className="w-full sm:w-40 rounded border border-border-default bg-canvas px-2.5 py-1 font-mono text-xs text-fg-editor outline-none"
             />
           </div>
           <input
@@ -264,6 +267,37 @@ export function ResearchMethodsPane({
               <article className="wb-document select-text">
                 <h1>{selected.name}</h1>
                 {selected.description && <p className="wb-document-byline">{selected.description}</p>}
+                <ArtifactAgentBar
+                  title="Method Reproducibility"
+                  sourceTabId="knowledge"
+                  className="my-3"
+                  onAskAgent={onAskAgent}
+                  onShowToast={onShowToast}
+                  jobActions={[
+                    {
+                      jobId: 'research__reproduce',
+                      label: 'Reproduce Run',
+                      lens: 'research',
+                      getInputs: () => ({
+                        code_repo: 'workspace',
+                        config_yaml: selected.command,
+                        seeds: [42],
+                      }),
+                    },
+                  ]}
+                  steerActions={[
+                    {
+                      id: `audit-recipe-${selected.id}`,
+                      label: 'Audit Recipe',
+                      prompt: `Audit reproducible method recipe "${selected.name}" (${selected.id}) for missing seeds, environment pins, or data leakage:\n\`\`\`\n${selected.command}\n\`\`\``,
+                    },
+                    {
+                      id: `to-notebook-${selected.id}`,
+                      label: 'Materialize in Notebook',
+                      prompt: `Convert method recipe "${selected.name}" into executable Python cells on the Research Notebook using \`notebook_upsert_cell\`:\n\`\`\`\n${selected.command}\n\`\`\``,
+                    },
+                  ]}
+                />
                 <section>
                   <h2>Command</h2>
                   <pre className="wb-code-block">{selected.command}</pre>

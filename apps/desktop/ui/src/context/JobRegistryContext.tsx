@@ -1,4 +1,5 @@
-import React, { createContext, useContext, useState, useCallback, useMemo } from 'react';
+import React, { createContext, useContext, useState, useCallback, useMemo, useEffect } from 'react';
+import { daemonClient } from '@/api/daemon_client';
 import type { OrcaTabId } from '@/components/workbenches/OrcaTabbedContainer';
 
 export interface JobEntry {
@@ -26,16 +27,51 @@ export interface JobRegistryValue {
 
 export const JOB_RESULT_TAB: Partial<Record<string, OrcaTabId>> = {
   'engineering__review': 'kanban',
+  'engineering__diagnose': 'evidence',
   'research__source_qa': 'notes',
   'research__deep_research': 'synthesis',
   'research__result_analysis': 'artifacts',
-  'engineering__diagnose': 'evidence',
+  'assistant__inbox_triage': 'drafts',
+  'assistant__reminder_automation': 'automations',
+  'quant__alpha_discover': 'alpha',
+  'quant__backtest_full': 'tearsheet',
+  'quant__risk_audit': 'risk_audit',
+  'quant__execution_plan': 'execution',
 };
 
 const JobRegistryContext = createContext<JobRegistryValue | undefined>(undefined);
 
 export const JobRegistryProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [jobs, setJobs] = useState<JobEntry[]>([]);
+
+  useEffect(() => {
+    const unsub = daemonClient.subscribeGlobalEvents((ev) => {
+      if (ev?.type !== 'run_updated') return;
+      const taskId = typeof ev.task_id === 'string' ? ev.task_id : '';
+      const rawStatus = typeof ev.status === 'string' ? ev.status.toLowerCase() : '';
+      if (!taskId || !rawStatus) return;
+      const isDone = ['completed', 'succeeded', 'success'].includes(rawStatus);
+      const isFailed = ['failed', 'error', 'cancelled', 'canceled', 'interrupted'].includes(rawStatus);
+      if (!isDone && !isFailed) return;
+      setJobs((prev) =>
+        prev.map((job) => {
+          if (job.taskId !== taskId) return job;
+          if (job.status !== 'running' && job.status !== 'started' && job.status !== 'queued') {
+            return job;
+          }
+          return {
+            ...job,
+            status: isDone ? 'done' : 'failed',
+            error: isFailed ? `Run ${rawStatus}` : undefined,
+            endedAt: Date.now(),
+          };
+        })
+      );
+    });
+    return () => {
+      unsub();
+    };
+  }, []);
 
   const dispatchJob = useCallback((entry: Omit<JobEntry, 'id' | 'startedAt' | 'status'>): string => {
     const id = typeof crypto !== 'undefined' && crypto.randomUUID

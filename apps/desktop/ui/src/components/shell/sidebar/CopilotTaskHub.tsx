@@ -321,7 +321,7 @@ export const CopilotTaskHub: React.FC<CopilotTaskHubProps> = ({
                   <span className="truncate">{task.title || 'Untitled task'}</span>
                 </div>
                 <div className="flex items-center gap-1 shrink-0">
-                  <span className="text-[10px] text-fg-subtle font-mono group-hover:hidden">
+                  <span className="text-[10px] text-fg-subtle font-mono group-hover:hidden group-focus-within:hidden">
                     {formatRelativeTime(task.updated_at || task.created_at)}
                   </span>
                   <button
@@ -332,7 +332,7 @@ export const CopilotTaskHub: React.FC<CopilotTaskHubProps> = ({
                       e.stopPropagation();
                       void runDeleteTask(task.id);
                     }}
-                    className="hidden group-hover:inline-flex rounded p-0.5 text-fg-subtle hover:bg-surface-3 hover:text-task-failed cursor-pointer"
+                    className="opacity-0 pointer-events-none group-hover:opacity-100 group-hover:pointer-events-auto group-focus-within:opacity-100 group-focus-within:pointer-events-auto focus-visible:opacity-100 focus-visible:pointer-events-auto rounded p-1 text-fg-subtle hover:bg-surface-3 hover:text-task-failed cursor-pointer"
                   >
                     <Trash2 className="size-3" />
                   </button>

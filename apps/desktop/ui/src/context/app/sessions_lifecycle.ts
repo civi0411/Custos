@@ -3,6 +3,38 @@ import type { Session, ProjectData } from '@/types';
 import type { Task, ExecutionWorkspace } from '@/types/domain';
 import { daemonClient } from '@/api/daemon_client';
 
+export function resolveSessionProjectName(
+  session: Pick<Session, 'workspaceId'>,
+  activeWorkspaces: ExecutionWorkspace[],
+  fallbackProject: string,
+): string {
+  if (session.workspaceId) {
+    const matched = activeWorkspaces.find(
+      (ws) => ws.id === session.workspaceId || ws.name === session.workspaceId || ws.path === session.workspaceId,
+    );
+    if (matched) return matched.name || matched.path.split('/').pop() || matched.id;
+  }
+  return fallbackProject;
+}
+
+export function bucketHydratedSessions(
+  prev: ProjectData,
+  sessions: Session[],
+  activeWorkspaces: ExecutionWorkspace[],
+  fallbackProject: string,
+): ProjectData {
+  const next: ProjectData = { ...prev, [fallbackProject]: [] };
+  for (const ws of activeWorkspaces) {
+    const name = ws.name || ws.path.split('/').pop() || ws.id;
+    next[name] = [];
+  }
+  for (const chat of sessions) {
+    const bucket = resolveSessionProjectName(chat, activeWorkspaces, fallbackProject);
+    next[bucket] = [...(next[bucket] || []), chat];
+  }
+  return next;
+}
+
 export interface SessionsLifecycleDeps {
   currentProject: string;
   projectData: ProjectData;

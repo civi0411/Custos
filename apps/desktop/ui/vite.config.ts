@@ -21,6 +21,10 @@ export default defineConfig(() => ({
       output: {
         codeSplitting: {
           groups: [
+            { name: 'wb-quant', test: /\/src\/components\/(?:workbenches\/quant|shell\/sidebar\/QuantStrategyExplorer)\//, maxSize: 250_000 },
+            { name: 'wb-research', test: /\/src\/components\/(?:workbenches\/research|shell\/(?:sidebar\/ResearchStudyExplorer|right-sidebar\/ResearchDockPanel))\//, maxSize: 250_000 },
+            { name: 'wb-coding', test: /\/src\/components\/(?:workbenches\/coding|shell\/(?:sidebar\/EngineeringWorkspaceTree|right-sidebar\/CodingDockPanel))\//, maxSize: 250_000 },
+            { name: 'wb-bots', test: /\/src\/components\/workbenches\/bots\/(?:BotsWorkbenchPane|BotRoomChat|BotsRoomSidebar)/, maxSize: 250_000 },
             { name: 'settings', test: /\/src\/(?:features\/ai-setup|components\/modals)\//, maxSize: 250_000 },
             { name: 'shell', test: /\/src\/components\/shell\//, maxSize: 300_000 },
             { name: 'syntax', test: /node_modules\/highlight\.js\//, maxSize: 300_000 },

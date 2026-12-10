@@ -44,6 +44,8 @@ export function ExecutionView({ taskId, scopeKey, onEnsureTask, onShowToast, onA
   // Candlestick Chart State
   const [timeframe, setTimeframe] = useState<string>(selection.timeframe || '1d');
   const [bars, setBars] = useState<MarketBar[]>([]);
+  const [fills, setFills] = useState<Array<{ fill_id: string; symbol: string; direction: 'buy' | 'sell' | 'sell_short' | 'buy_to_cover'; price: number; quantity: number; timestamp: number }>>([]);
+  const [markPriceBySymbol, setMarkPriceBySymbol] = useState<Record<string, number>>({});
 
   // Ingesting pipeline modal/drawer
   const [pipelineRunning, setPipelineRunning] = useState<boolean>(false);
@@ -57,6 +59,7 @@ export function ExecutionView({ taskId, scopeKey, onEnsureTask, onShowToast, onA
         const lastClose = res.bars[res.bars.length - 1]?.close;
         if (typeof lastClose === 'number' && Number.isFinite(lastClose) && lastClose > 0) {
           setTicketPrice(Number(lastClose.toFixed(2)));
+          setMarkPriceBySymbol((prev) => (prev[sym] === lastClose ? prev : { ...prev, [sym]: lastClose }));
         }
         return;
       }
@@ -119,7 +122,11 @@ export function ExecutionView({ taskId, scopeKey, onEnsureTask, onShowToast, onA
   useEffect(() => {
     void loadMarketBars(ticketSymbol, timeframe);
     void fetchOrderBook(ticketSymbol);
-  }, [ticketSymbol, timeframe, loadMarketBars, fetchOrderBook]);
+    daemonClient
+      .listQuantFills({ symbol: ticketSymbol, task_id: activeTaskId, strategy_id: activeStrategyId, limit: 100 })
+      .then((res) => { if (Array.isArray(res?.fills)) setFills(res.fills); })
+      .catch(() => setFills([]));
+  }, [ticketSymbol, timeframe, activeTaskId, activeStrategyId, loadMarketBars, fetchOrderBook]);
 
   // Order Book levels are server-authoritative and remain empty when no feed is connected.
   const orderBook = useMemo(() => {
@@ -180,12 +187,46 @@ export function ExecutionView({ taskId, scopeKey, onEnsureTask, onShowToast, onA
         setOrders(ordersRes.orders);
       }
       if (posRes?.positions) {
+        const missingSymbols = Array.from(
+          new Set(
+            posRes.positions
+              .map((p) => p.symbol)
+              .filter((s) => s !== ticketSymbol && !(markPriceBySymbol[s] > 0))
+          )
+        );
+        const fetchedMarks: Record<string, number> = { ...markPriceBySymbol };
+        if (typeof latestBarClose === 'number' && latestBarClose > 0) {
+          fetchedMarks[ticketSymbol] = latestBarClose;
+        }
+        if (missingSymbols.length > 0) {
+          const markResults = await Promise.all(
+            missingSymbols.map(async (sym) => {
+              try {
+                const res = await daemonClient.getQuantMarketBars({ symbol: sym, timeframe, limit: 1 });
+                const close = res?.bars?.[res.bars.length - 1]?.close;
+                return [sym, typeof close === 'number' && close > 0 ? close : 0] as const;
+              } catch {
+                return [sym, 0] as const;
+              }
+            })
+          );
+          if (requestId !== listRequestSequence.current) return;
+          let updated = false;
+          for (const [sym, price] of markResults) {
+            if (price > 0) {
+              fetchedMarks[sym] = price;
+              updated = true;
+            }
+          }
+          if (updated) {
+            setMarkPriceBySymbol((prev) => ({ ...prev, ...fetchedMarks }));
+          }
+        }
         setPositions(
           posRes.positions.map((p) => {
+            const knownMark = fetchedMarks[p.symbol];
             const markPrice =
-              p.symbol === ticketSymbol && typeof latestBarClose === 'number' && latestBarClose > 0
-                ? latestBarClose
-                : p.avg_entry_price;
+              typeof knownMark === 'number' && knownMark > 0 ? knownMark : p.avg_entry_price;
             const sign = p.direction === 'short' ? -1 : 1;
             const unrealizedPnl = (markPrice - p.avg_entry_price) * p.quantity * sign;
             return {
@@ -204,7 +245,7 @@ export function ExecutionView({ taskId, scopeKey, onEnsureTask, onShowToast, onA
     } finally {
       if (requestId === listRequestSequence.current) setLoading(false);
     }
-  }, [ticketSymbol, latestBarClose, activeTaskId, activeStrategyId]);
+  }, [ticketSymbol, timeframe, latestBarClose, markPriceBySymbol, activeTaskId, activeStrategyId]);
 
   useEffect(() => {
     void fetchOrdersAndPositions();
@@ -376,12 +417,13 @@ export function ExecutionView({ taskId, scopeKey, onEnsureTask, onShowToast, onA
   useAgentSurfaceSync(() => {
     void fetchOrdersAndPositions();
     void loadMarketBars(ticketSymbol, timeframe);
+    void fetchOrderBook(ticketSymbol);
   });
 
   return (
     <WorkbenchPane
       toolbar={
-        <div className="flex items-center justify-between w-full gap-2 text-xs text-fg-editor">
+        <div className="flex flex-wrap items-center justify-between w-full gap-2 text-xs text-fg-editor">
           <div className="flex items-center gap-2 min-w-0">
             <Play size={13} className="text-workbench-accent shrink-0" />
             <span className="shrink-0 px-1.5 py-0.5 rounded bg-task-blocked/15 text-task-blocked border border-task-blocked/30 font-mono text-[10px]">
@@ -466,12 +508,13 @@ export function ExecutionView({ taskId, scopeKey, onEnsureTask, onShowToast, onA
               ticketPrice={ticketPrice}
               timeframe={timeframe}
               bars={bars}
+              fills={fills}
               pipelineRunning={pipelineRunning}
               onTimeframeChange={setTimeframe}
               onIngestBenchmark={() => handleIngestBenchmarkData(ticketSymbol, timeframe)}
             />
 
-            <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
+            <div className="grid grid-cols-[repeat(auto-fit,minmax(280px,1fr))] gap-4">
               <OrderBookLadder
                 ticketSymbol={ticketSymbol}
                 orderBook={orderBook}
@@ -512,6 +555,7 @@ export function ExecutionView({ taskId, scopeKey, onEnsureTask, onShowToast, onA
               orders={orders}
               onApproveOrder={handleApproveOrder}
               onCreateOrder={() => setActiveSection('trade')}
+              onAskAgent={onAskAgent}
             />
           </>
         )}
@@ -522,7 +566,7 @@ export function ExecutionView({ taskId, scopeKey, onEnsureTask, onShowToast, onA
               <Shield size={14} className="text-task-blocked" />
               <span>Active Circuit Breakers & Guard Thresholds</span>
             </div>
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-1">
+            <div className="grid grid-cols-[repeat(auto-fit,minmax(160px,1fr))] gap-3 pt-1">
               {circuitBreakers.map((cb, idx) => (
                 <div key={idx} className="p-3 rounded border border-[var(--color-border-subtle)] bg-[var(--color-surface-2)]">
                   <div className="text-xs font-semibold text-[var(--color-fg)]">{cb.rule}</div>

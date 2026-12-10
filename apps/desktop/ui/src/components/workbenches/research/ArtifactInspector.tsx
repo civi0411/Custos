@@ -21,6 +21,7 @@ import {
 } from 'lucide-react';
 import type { ArtifactDetailResponse } from '@/types/domain';
 import { CompanionFileViewer } from '@/components/viewer';
+import { CsvTableChart } from '@/components/common/CsvTableChart';
 import { FigureAnnotator } from './FigureAnnotator';
 import { ArtifactInspectorData, ArtifactTab, AnnotationRecord } from '@/types/research';
 import { ArtifactEnvironmentTab, ArtifactReviewTab } from './ArtifactInspectorReviewTab';
@@ -77,7 +78,7 @@ export const ArtifactInspector: React.FC<ArtifactInspectorProps> = ({
     const idx = data.versions.findIndex((v) => v.label === data.activeVersion);
     return idx >= 0 ? idx : Math.max(0, data.versions.length - 1);
   });
-  const [compareIdx, setCompareIdx] = useState<number>(() => Math.max(0, versionIdx - 1));
+  const [compareIdx, setCompareIdx] = useState<number>(() => (versionIdx > 0 ? versionIdx - 1 : data.versions.length > 1 ? 1 : 0));
   const [diffMode, setDiffMode] = useState<boolean>(false);
   const [copied, setCopied] = useState(false);
   const [preview, setPreview] = useState(false);
@@ -90,6 +91,7 @@ export const ArtifactInspector: React.FC<ArtifactInspectorProps> = ({
   const annotations = (detail?.annotations || []).filter(annotation => annotation.artifactVersion === versionNumber);
   const file = detail?.file;
   const image = !!file && /\.(png|jpe?g|gif|webp|avif)$/i.test(data.filename);
+  const tabular = !!file && !file.is_binary && /\.(csv|tsv)$/i.test(data.filename);
   const versionAvailable = data.versions[versionIdx]?.contentAvailable !== false;
   const saveAnnotation = async (annotation: AnnotationRecord) => {
     if (!onSaveAnnotation) throw new Error('Annotation persistence is unavailable');
@@ -133,19 +135,26 @@ export const ArtifactInspector: React.FC<ArtifactInspectorProps> = ({
   return (
     <div className="flex flex-col h-full bg-[var(--color-canvas)] text-[var(--color-editor-fg)] overflow-hidden select-none font-sans relative">
       {/* 48px Standard Pane Header */}
-      <header className="wb-pane-toolbar justify-between z-10">
-        <div className="flex items-center gap-3 min-w-0">
+      <header className="wb-pane-toolbar flex-wrap justify-between gap-2 z-10">
+        <div className="flex flex-wrap items-center gap-2 min-w-0">
           <FileCode2 className="w-4 h-4 text-workbench-accent shrink-0" />
-          <span className="truncate text-xs font-semibold text-[var(--color-editor-fg)]">
+          <span className="truncate text-xs font-semibold text-[var(--color-editor-fg)] max-w-52">
             {data.title || data.filename}
           </span>
 
           {/* Version Stepper */}
-          <div className="flex items-center gap-1 ml-3 bg-[var(--color-surface-2)] border border-[var(--color-border-muted)] rounded-lg px-1.5 py-0.5">
+          <div className="flex items-center gap-1 ml-1 bg-[var(--color-surface-2)] border border-[var(--color-border-muted)] rounded-lg px-1 py-0.5">
             <button
-              onClick={() => { setVersionIdx(i => Math.max(0, i-1)); setSelection(null); }}
+              type="button"
+              onClick={() => {
+                const nextIdx = Math.max(0, versionIdx - 1);
+                setVersionIdx(nextIdx);
+                if (compareIdx === nextIdx && data.versions.length > 1) setCompareIdx(nextIdx > 0 ? nextIdx - 1 : 1);
+                setSelection(null);
+              }}
               disabled={versionIdx <= 0}
-              className="p-1 text-[var(--color-fg-muted)] hover:text-[var(--color-editor-fg)] disabled:opacity-30 transition rounded"
+              className="inline-flex size-6 items-center justify-center text-[var(--color-fg-muted)] hover:text-[var(--color-editor-fg)] disabled:opacity-30 transition rounded"
+              aria-label="Previous version"
               title="Previous version"
             >
               <ChevronLeft size={12} />
@@ -154,9 +163,16 @@ export const ArtifactInspector: React.FC<ArtifactInspectorProps> = ({
               {currentVersion.label}
             </span>
             <button
-              onClick={() => { setVersionIdx(i => Math.min(data.versions.length-1, i+1)); setSelection(null); }}
+              type="button"
+              onClick={() => {
+                const nextIdx = Math.min(data.versions.length - 1, versionIdx + 1);
+                setVersionIdx(nextIdx);
+                if (compareIdx === nextIdx && data.versions.length > 1) setCompareIdx(nextIdx > 0 ? nextIdx - 1 : 1);
+                setSelection(null);
+              }}
               disabled={versionIdx >= data.versions.length - 1}
-              className="p-1 text-[var(--color-fg-muted)] hover:text-[var(--color-editor-fg)] disabled:opacity-30 transition rounded"
+              className="inline-flex size-6 items-center justify-center text-[var(--color-fg-muted)] hover:text-[var(--color-editor-fg)] disabled:opacity-30 transition rounded"
+              aria-label="Next version"
               title="Next version"
             >
               <ChevronRight size={12} />
@@ -165,8 +181,9 @@ export const ArtifactInspector: React.FC<ArtifactInspectorProps> = ({
 
           {/* Diff Mode Toggle */}
           {data.versions.length > 1 && (
-            <div className="flex items-center gap-1.5 ml-2">
+            <div className="flex flex-wrap items-center gap-1.5">
               <button
+                type="button"
                 disabled={!versionAvailable || !data.versions.some((version, index) => index !== versionIdx && version.contentAvailable !== false)}
                 onClick={() => setDiffMode(!diffMode)}
                 className={`flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-medium border transition ${
@@ -181,15 +198,16 @@ export const ArtifactInspector: React.FC<ArtifactInspectorProps> = ({
               </button>
 
               {diffMode && (
-                <div className="flex items-center gap-1 text-[11px] font-mono text-[var(--color-fg-muted)] bg-[var(--color-surface-2)] px-2 py-0.5 rounded-lg border border-[var(--color-border-muted)]">
+                <div className="flex items-center gap-1 text-[11px] font-mono text-[var(--color-fg-muted)]">
                   <span>vs</span>
                   <NativeSelect
+                    size="sm"
+                    aria-label="Compare against version"
                     value={compareIdx}
                     onChange={(e) => setCompareIdx(Number(e.target.value))}
-                    className="bg-transparent text-[var(--color-editor-fg)] font-semibold focus:outline-none cursor-pointer"
                   >
                     {data.versions.map((v, i) => (
-                      <option key={v.label} value={i} disabled={i === versionIdx || v.contentAvailable === false} className="bg-[var(--color-surface-1)] text-[var(--color-editor-fg)]">
+                      <option key={v.label} value={i} disabled={i === versionIdx || v.contentAvailable === false}>
                         {v.label}
                       </option>
                     ))}
@@ -237,7 +255,8 @@ export const ArtifactInspector: React.FC<ArtifactInspectorProps> = ({
           <button
             onClick={handleCopy}
             disabled={!activeCode}
-            className="p-1.5 rounded-lg text-[var(--color-fg-muted)] hover:text-[var(--color-editor-fg)] hover:bg-[var(--color-surface-2)] transition"
+            className="inline-flex size-6 items-center justify-center rounded-lg text-[var(--color-fg-muted)] hover:text-[var(--color-editor-fg)] hover:bg-[var(--color-surface-2)] transition"
+            aria-label="Copy Code"
             title="Copy Code"
           >
             {copied ? <Check size={14} className="text-task-active" /> : <Copy size={14} />}
@@ -245,7 +264,8 @@ export const ArtifactInspector: React.FC<ArtifactInspectorProps> = ({
           <button
             onClick={handleDownload}
             disabled={!activeCode}
-            className="p-1.5 rounded-lg text-[var(--color-fg-muted)] hover:text-[var(--color-editor-fg)] hover:bg-[var(--color-surface-2)] transition"
+            className="inline-flex size-6 items-center justify-center rounded-lg text-[var(--color-fg-muted)] hover:text-[var(--color-editor-fg)] hover:bg-[var(--color-surface-2)] transition"
+            aria-label="Download Script"
             title="Download Script"
           >
             <Download size={14} />
@@ -253,7 +273,8 @@ export const ArtifactInspector: React.FC<ArtifactInspectorProps> = ({
           {onToggleMaximize && (
             <button
               onClick={onToggleMaximize}
-              className="p-1.5 rounded-lg text-[var(--color-fg-muted)] hover:text-[var(--color-editor-fg)] hover:bg-[var(--color-surface-2)] transition"
+              className="inline-flex size-6 items-center justify-center rounded-lg text-[var(--color-fg-muted)] hover:text-[var(--color-editor-fg)] hover:bg-[var(--color-surface-2)] transition"
+              aria-label={isMaximized ? 'Restore Pane' : 'Maximize Pane'}
               title={isMaximized ? 'Restore Pane' : 'Maximize Pane'}
             >
               {isMaximized ? <Minimize2 size={14} /> : <Maximize2 size={14} />}
@@ -265,7 +286,8 @@ export const ArtifactInspector: React.FC<ArtifactInspectorProps> = ({
           {onClose && (
             <button
               onClick={onClose}
-              className="p-1.5 rounded-lg text-[var(--color-fg-muted)] hover:text-task-failed hover:bg-[var(--color-surface-2)] transition"
+              className="inline-flex size-6 items-center justify-center rounded-lg text-[var(--color-fg-muted)] hover:text-task-failed hover:bg-[var(--color-surface-2)] transition"
+              aria-label="Close Inspector"
               title="Close Inspector"
             >
               <X size={14} />
@@ -324,6 +346,8 @@ export const ArtifactInspector: React.FC<ArtifactInspectorProps> = ({
           {image && !file.truncated && detail?.content_version === versionNumber && onSaveAnnotation
             ? <FigureAnnotator key={`${data.filename}:${versionNumber}`} imageUrl={`data:image/${data.filename.split('.').pop() === 'jpg' ? 'jpeg' : data.filename.split('.').pop()};base64,${file.content}`} artifactPath={data.filename} artifactVersion={versionNumber} initialAnnotations={annotations} onSaveAnnotation={saveAnnotation}
                 onStartSideChat={onAskAgent ? (annotation, prompt) => onAskAgent(`Artifact ${annotation.artifactPath}, version ${annotation.artifactVersion}, pin (${annotation.target.xRatio}, ${annotation.target.yRatio}): ${prompt}`) : undefined} />
+            : tabular
+            ? <CsvTableChart content={file.content} filename={data.filename} onAskAgent={onAskAgent} />
             : <CompanionFileViewer path={data.filename} content={file.content} isBinary={file.is_binary} truncated={file.truncated} isReadOnly />}
         </div> : <>
         {/* TAB 1: CODE */}
@@ -345,7 +369,7 @@ export const ArtifactInspector: React.FC<ArtifactInspectorProps> = ({
             )}
             {diffMode ? (
               <div className="rounded-xl border border-[var(--color-border-muted)] bg-[var(--color-surface-1)] p-4 font-mono text-xs leading-relaxed overflow-x-auto">
-                <div className="flex items-center justify-between pb-2.5 border-b border-[var(--color-border-muted)] mb-3 text-xs text-[var(--color-fg-muted)]">
+                <div className="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-[var(--color-border-muted)] mb-3 text-xs text-[var(--color-fg-muted)]">
                   <span className="font-semibold text-[var(--color-editor-fg)]">
                     Comparing {currentVersion.label} with {data.versions[compareIdx]?.label ?? 'v1'}
                   </span>

@@ -213,9 +213,43 @@ export class SharedCapabilitiesClient {
   }
 
   getArtifactById = (
-    artifactId: string
+    artifactId: string,
+    version?: number,
   ): Promise<{ content?: unknown; data?: unknown; [key: string]: unknown }> =>
-    this.transport.request('v1.artifacts.get', { artifact_id: artifactId });
+    this.transport.request('v1.artifacts.get', {
+      artifact_id: artifactId,
+      ...(typeof version === 'number' ? { version } : {}),
+    });
+
+  listScopedArtifacts = async (params?: {
+    workbench_id?: string;
+    workspace_id?: string;
+    task_id?: string;
+    room_id?: string;
+    session_id?: string;
+    limit?: number;
+  }): Promise<any[]> => {
+    const res = await this.transport.request<{ artifacts?: any[] }>('v1.artifacts.list_scoped', params ?? {});
+    return Array.isArray(res?.artifacts) ? res.artifacts : [];
+  };
+
+  saveArtifactVersion = (params: {
+    artifact_id: string;
+    content: string;
+    title?: string;
+    author?: 'human' | 'agent';
+  }): Promise<{ artifact: any; content: string }> =>
+    this.transport.request('v1.artifacts.save_version', params);
+
+  getArtifactKv = (artifactId: string, key: string): Promise<{ value_json: string | null }> =>
+    this.transport.request('v1.artifacts.kv.get', { artifact_id: artifactId, key });
+
+  setArtifactKv = (artifactId: string, key: string, valueJson: string): Promise<{ saved: boolean }> =>
+    this.transport.request('v1.artifacts.kv.set', {
+      artifact_id: artifactId,
+      key,
+      value_json: valueJson,
+    });
 
   getArtifactLineageGraph = (path?: string): Promise<ArtifactLineageGraph> =>
     this.transport.request<ArtifactLineageGraph>('v1.artifacts.lineage_graph', {
@@ -273,6 +307,53 @@ export class SharedCapabilitiesClient {
     [key: string]: unknown;
   }> => this.transport.request('v1.mcp.resources.read', { server_id: serverId, uri });
 
+  // Per-Workbench URR DatasetHandles & Rebuildable Indexes
+  listWorkbenchDatasets = (workbenchId: string = 'research'): Promise<{ datasets: any[] }> =>
+    this.transport.request('v1.datasets.list', { workbench_id: workbenchId });
+
+  inspectWorkbenchDataset = (
+    datasetIdOrUrr: string,
+    workbenchId?: string
+  ): Promise<{ dataset: any }> =>
+    this.transport.request('v1.datasets.inspect', {
+      dataset_id: datasetIdOrUrr,
+      workbench_id: workbenchId,
+    });
+
+  publishColumnarDataset = (params: {
+    workbench_id: string;
+    dataset_id: string;
+    frame: Record<string, any>;
+    valid_at?: number;
+    available_at?: number;
+  }): Promise<{ dataset: any; urr: string }> =>
+    this.transport.request('v1.datasets.publish_columnar', params);
+
+  clearWorkbenchRebuildableIndexes = (
+    workbenchId: string
+  ): Promise<{ workbench_id: string; reclaimed_bytes: number }> =>
+    this.transport.request('v1.datasets.clear_indexes', { workbench_id: workbenchId });
+
+  listClusters = (): Promise<{
+    clusters: Array<{
+      workbench_id: string;
+      state: string;
+      is_enabled: boolean;
+      runtime_loaded: boolean;
+      placement: { kind: string; binary_path?: string; endpoint?: string };
+      sqlite_bytes: number;
+      dataset_bytes: number;
+      index_bytes: number;
+      total_bytes: number;
+      quota_bytes: number;
+    }>;
+  }> => this.transport.request('v1.clusters.list', {});
+
+  hibernateCluster = (
+    workbenchId: string
+  ): Promise<{ status: string; workbench_id: string; runtime_loaded: boolean }> =>
+    this.transport.request('v1.clusters.hibernate', { workbench_id: workbenchId });
+
   // Scoped Memory Governance
   listScopedMemoryFacts = (params: {
     limit?: number;
@@ -301,6 +382,19 @@ export class SharedCapabilitiesClient {
 
   restoreMemoryFact = (id: string): Promise<{ id: string; restored?: boolean }> =>
     this.transport.request('v1.memory.facts.restore', { id });
+
+  exportStorageBackup = (
+    destinationDir?: string,
+  ): Promise<{
+    format_version: number;
+    created_at: string;
+    backup_dir: string;
+    files: Array<{ file: string; bytes: number; sha256: string }>;
+  }> =>
+    this.transport.request(
+      'v1.system.backup.export',
+      destinationDir ? { destination_dir: destinationDir } : {},
+    );
 
   // Consolidated Governance Snapshot (1 RPC replacing 10 parallel polling RPCs)
   getGovernanceSnapshot = (): Promise<GovernanceSnapshotResponse> =>
@@ -419,6 +513,7 @@ export type BlackboardArtifactKind =
   | 'CodePatch'
   | 'TestVerdict'
   | 'ResearchEvidence'
+  | 'DatasetHandle'
   | string;
 
 export interface BlackboardArtifactRecord {

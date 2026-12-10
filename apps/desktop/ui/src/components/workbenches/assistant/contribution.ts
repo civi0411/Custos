@@ -17,4 +17,5 @@ export const copilotContribution: WorkbenchContribution = {
     { id: 'outbox', title: 'Outbox', position: 'side', defaultWidth: 'third' },
     { id: 'automations', title: 'Automations', position: 'side', defaultWidth: 'third' },
   ],
+  loadStage: () => import('./stage').then((m) => m.assistantStageContribution),
 };

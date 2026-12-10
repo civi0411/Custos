@@ -6,8 +6,9 @@ import type { EvidenceWorkbenchPaneProps } from './types';
 import { ReviewsLedgerList } from './ReviewsLedgerList';
 import { ReviewInspectorDetail } from './ReviewInspectorDetail';
 import { RecordReviewModal } from './RecordReviewModal';
+import { useAgentSurfaceSync } from '@/components/common/HumanAgentGuide';
 
-export const EvidenceWorkbenchView: React.FC<EvidenceWorkbenchPaneProps> = ({ initialRunId, selectedRunId, onShowToast }) => {
+export const EvidenceWorkbenchView: React.FC<EvidenceWorkbenchPaneProps> = ({ initialRunId, selectedRunId, onShowToast, onAskAgent }) => {
   const effectiveRunId = selectedRunId ?? initialRunId;
   const [reviews, setReviews] = useState<ReviewerRecord[]>([]);
   const [selectedReviewId, setSelectedReviewId] = useState<string | null>(null);
@@ -51,6 +52,10 @@ export const EvidenceWorkbenchView: React.FC<EvidenceWorkbenchPaneProps> = ({ in
   useEffect(() => {
     fetchReviews();
   }, [fetchReviews]);
+
+  useAgentSurfaceSync(() => {
+    void fetchReviews();
+  });
 
   const selectedReview = useMemo(() => {
     return reviews.find((r) => r.id === selectedReviewId) || null;
@@ -208,6 +213,8 @@ export const EvidenceWorkbenchView: React.FC<EvidenceWorkbenchPaneProps> = ({ in
           copiedDigest={copiedDigest}
           onMarkStale={handleMarkStale}
           onCopyDigest={handleCopyDigest}
+          onAskAgent={onAskAgent}
+          onShowToast={onShowToast}
         />
       </div>
 

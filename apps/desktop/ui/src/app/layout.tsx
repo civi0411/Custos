@@ -2,15 +2,20 @@ import React, { useEffect, useState } from 'react';
 import { Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { useAppContext } from '@/context/AppContext';
 import { type ActiveWorkbench, Toast, ActivityRail, AppTopBar, AppStatusBar, CommandPalette } from '@/components/shell';
-import { canonicalWorkbenchId } from '@/components/workbenches/registry';
 import { ContextMenuHost } from '@/components/common/context-menu/ContextMenuHost';
 import { DownSidebar, DownSidebarProvider, useDownSidebar } from '@/components/shell/DownSidebar';
+import { StageProvider, useStage } from '@/components/stage/StageContext';
+import { StageZenOverlay } from '@/components/stage/StageZenOverlay';
+import { registerStagePods } from '@/components/workbenches/registerStagePods';
 import { isPrimaryMod, isTerminalTarget } from '@/lib/utils';
 const SettingsModal = React.lazy(() =>
   import('@/components/modals/settings/SettingsModal').then((m) => ({ default: m.SettingsModal })),
 );
 const SetupHubModal = React.lazy(() =>
   import('@/components/modals/setup/SetupHubModal').then((m) => ({ default: m.SetupHubModal })),
+);
+const AccountHubModal = React.lazy(() =>
+  import('@/components/modals/account/AccountHubModal').then((m) => ({ default: m.AccountHubModal })),
 );
 const NewSessionModal = React.lazy(() =>
   import('@/components/modals/NewSessionModal').then((m) => ({ default: m.NewSessionModal })),
@@ -30,9 +35,6 @@ const HelpModal = React.lazy(() =>
 const GitHubAuthModal = React.lazy(() =>
   import('@/components/modals/providers/GitHubAuthModal').then((m) => ({ default: m.GitHubAuthModal })),
 );
-const WorkbenchLibraryModal = React.lazy(() =>
-  import('@/components/modals/WorkbenchLibraryModal').then((m) => ({ default: m.WorkbenchLibraryModal })),
-);
 
 /** Global OS-level shortcuts active across all 3 spatial rooms (/studio, /bots, /dashboard). */
 const GlobalShellShortcuts: React.FC<{ onTogglePalette: () => void }> = ({ onTogglePalette }) => {
@@ -41,10 +43,9 @@ const GlobalShellShortcuts: React.FC<{ onTogglePalette: () => void }> = ({ onTog
     toggleSidebar,
     setIsOpenProjectOpen,
     setActiveWorkbench,
-    installedWorkbenches,
-    setIsWorkbenchLibraryOpen,
   } = useAppContext();
   const { isOpen: isDownSidebarOpen, toggle: toggleDownSidebar, close: closeDownSidebar } = useDownSidebar();
+  const { toggleZen } = useStage();
   const navigate = useNavigate();
   const location = useLocation();
 
@@ -57,6 +58,11 @@ const GlobalShellShortcuts: React.FC<{ onTogglePalette: () => void }> = ({ onTog
         return;
       }
       const key = e.key.toLowerCase();
+      if (isPrimaryMod(e) && e.shiftKey && !e.altKey && (e.code === 'KeyM' || key === 'm')) {
+        e.preventDefault();
+        toggleZen();
+        return;
+      }
       if (isPrimaryMod(e) && !e.shiftKey && !e.altKey) {
         if (key === 'k' || key === 'p') {
           e.preventDefault();
@@ -97,13 +103,6 @@ const GlobalShellShortcuts: React.FC<{ onTogglePalette: () => void }> = ({ onTog
         const targetWb = wbByDigit[e.code] || wbByDigit[e.key];
         if (targetWb) {
           e.preventDefault();
-          const isInstalled =
-            targetWb === 'copilot' ||
-            (installedWorkbenches || []).some((id) => canonicalWorkbenchId(id) === canonicalWorkbenchId(targetWb));
-          if (!isInstalled) {
-            setIsWorkbenchLibraryOpen(true);
-            return;
-          }
           if (location.pathname === '/' || location.pathname.startsWith('/studio')) {
             window.dispatchEvent(new CustomEvent('custos:switch-workbench', { detail: { mode: targetWb } }));
           } else {
@@ -124,11 +123,10 @@ const GlobalShellShortcuts: React.FC<{ onTogglePalette: () => void }> = ({ onTog
     setIsInspectorOpen,
     setIsOpenProjectOpen,
     setActiveWorkbench,
-    installedWorkbenches,
-    setIsWorkbenchLibraryOpen,
     isDownSidebarOpen,
     toggleDownSidebar,
     closeDownSidebar,
+    toggleZen,
     onTogglePalette,
     navigate,
     location.pathname,
@@ -149,6 +147,9 @@ export const RootLayout: React.FC = () => {
     isSetupOpen,
     setIsSetupOpen,
     setupTab,
+    isAccountOpen,
+    setIsAccountOpen,
+    accountTab,
     isNewSessionOpen,
     setIsNewSessionOpen,
     isOpenProjectOpen,
@@ -162,7 +163,6 @@ export const RootLayout: React.FC = () => {
     setIsHelpOpen,
     isGitHubAuthOpen,
     setIsGitHubAuthOpen,
-    isWorkbenchLibraryOpen,
     toastMessage,
     showToast,
     activeWorkbench,
@@ -176,12 +176,17 @@ export const RootLayout: React.FC = () => {
   const location = useLocation();
   const [isPaletteOpen, setIsPaletteOpen] = useState(false);
 
-  const managementOpen = isSettingsOpen || isSetupOpen;
+  useEffect(() => {
+    void registerStagePods();
+  }, []);
+
+  const managementOpen = isSettingsOpen || isSetupOpen || isAccountOpen;
   const isStudioRoute = location.pathname === '/' || location.pathname.startsWith('/studio');
 
   return (
     <DownSidebarProvider>
-      <GlobalShellShortcuts onTogglePalette={() => setIsPaletteOpen((v) => !v)} />
+      <StageProvider>
+        <GlobalShellShortcuts onTogglePalette={() => setIsPaletteOpen((v) => !v)} />
       <div className="bg-surface-0 text-editor-fg font-sans antialiased app-viewport overflow-hidden flex flex-col h-screen w-screen select-none">
       {/* ── 1. Sovereign Fixed Top Bar Across Top ── */}
       <AppTopBar />
@@ -206,6 +211,11 @@ export const RootLayout: React.FC = () => {
           {isSetupOpen && (
             <React.Suspense fallback={null}>
               <SetupHubModal embedded isOpen initialTab={setupTab} onClose={() => setIsSetupOpen(false)} onShowToast={showToast} />
+            </React.Suspense>
+          )}
+          {isAccountOpen && (
+            <React.Suspense fallback={null}>
+              <AccountHubModal embedded isOpen initialTab={accountTab} onClose={() => setIsAccountOpen(false)} onShowToast={showToast} />
             </React.Suspense>
           )}
         </main>
@@ -283,15 +293,11 @@ export const RootLayout: React.FC = () => {
         </React.Suspense>
       )}
 
-      {isWorkbenchLibraryOpen && (
-        <React.Suspense fallback={null}>
-          <WorkbenchLibraryModal />
-        </React.Suspense>
-      )}
-
-      {/* Floating System Toast */}
-      <Toast message={toastMessage} />
-      </div>
+        {/* Floating System Toast */}
+        <Toast message={toastMessage} />
+        <StageZenOverlay />
+        </div>
+      </StageProvider>
     </DownSidebarProvider>
   );
 };

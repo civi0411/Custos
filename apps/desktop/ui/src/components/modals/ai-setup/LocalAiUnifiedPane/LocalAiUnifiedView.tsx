@@ -18,6 +18,7 @@ import { HardwareSpecsBar } from './HardwareSpecsBar';
 import { LiveGenerationProbe } from './LiveGenerationProbe';
 import { LocalModelsListSection } from './LocalModelsListSection';
 import { ModelFoldersManager } from './ModelFoldersManager';
+import { ModelHubDiscoverPane } from './ModelHubDiscoverPane';
 
 interface LMStudioRawModel {
   id?: string;
@@ -83,8 +84,8 @@ export const LocalAiUnifiedView: React.FC<LocalAiUnifiedPaneProps> = ({
   const [profileEstimate, setProfileEstimate] = useState<LocalModelPreflightResponse | null>(null);
   const [estimatingProfile, setEstimatingProfile] = useState(false);
 
-  // Filter: 'all' | 'loaded' | 'gguf' | 'lmstudio'
-  const [filterTab, setFilterTab] = useState<'all' | 'loaded' | 'gguf' | 'lmstudio'>('all');
+  // Filter: 'all' | 'loaded' | 'gguf' | 'lmstudio' | 'discover'
+  const [filterTab, setFilterTab] = useState<'all' | 'loaded' | 'gguf' | 'lmstudio' | 'discover'>('all');
 
   // Live generation test
   const [testModelId, setTestModelId] = useState<string>('');
@@ -95,6 +96,14 @@ export const LocalAiUnifiedView: React.FC<LocalAiUnifiedPaneProps> = ({
   const [testTokens, setTestTokens] = useState<{ total?: number; tps?: number } | null>(null);
   const [testError, setTestError] = useState<string | null>(null);
   const [isSavingProvider, setIsSavingProvider] = useState(false);
+  const [engineStatus, setEngineStatus] = useState<{
+    installed: boolean;
+    binary_path: string | null;
+    source: string;
+    version: string | null;
+    platform_target: string;
+  } | null>(null);
+  const [installingEngine, setInstallingEngine] = useState(false);
 
   const getNormalizedBaseUrl = useCallback((url: string): string => {
     let clean = (url || '').trim().replace(/\/+$/, '');
@@ -109,20 +118,36 @@ export const LocalAiUnifiedView: React.FC<LocalAiUnifiedPaneProps> = ({
 
   const loadLocalDaemonData = useCallback(async () => {
     try {
-      const [foldersRes, modelsRes, hwRes, instRes] = await Promise.allSettled([
+      const [foldersRes, modelsRes, hwRes, instRes, engRes] = await Promise.allSettled([
         daemonClient.listLocalFolders(),
         daemonClient.listLocalModels(),
         daemonClient.getLocalHardware(),
         daemonClient.listLoadedInstances(),
+        daemonClient.getLocalEngineStatus(),
       ]);
       if (foldersRes.status === 'fulfilled') setFolders(foldersRes.value || []);
       if (modelsRes.status === 'fulfilled') setGgufModels(modelsRes.value.models || []);
       if (hwRes.status === 'fulfilled') setHardware(hwRes.value);
       if (instRes.status === 'fulfilled') setInstances(instRes.value.instances || []);
+      if (engRes.status === 'fulfilled') setEngineStatus(engRes.value);
     } catch (err: unknown) {
       console.warn('Failed loading daemon local info:', err);
     }
   }, []);
+
+  const handleInstallEngine = async () => {
+    setInstallingEngine(true);
+    setErrorMessage(null);
+    try {
+      const next = await daemonClient.installLocalEngine();
+      setEngineStatus(next);
+      onShowToast?.(`Installed local engine (${next.version || next.platform_target}).`);
+    } catch (err: unknown) {
+      setErrorMessage(getErrorMessage(err, 'Failed to install local engine'));
+    } finally {
+      setInstallingEngine(false);
+    }
+  };
 
   const probeLMStudio = useCallback(
     async (targetUrl?: string) => {
@@ -132,26 +157,11 @@ export const LocalAiUnifiedView: React.FC<LocalAiUnifiedPaneProps> = ({
       const start = performance.now();
 
       try {
-        const controller = new AbortController();
-        const timeoutId = setTimeout(() => controller.abort(), 4000);
-
-        const res = await fetch(`${probeUrl}/models`, {
-          method: 'GET',
-          headers: { 'Content-Type': 'application/json' },
-          signal: controller.signal,
-        });
-        clearTimeout(timeoutId);
-
+        const res = await daemonClient.probeModels(probeUrl, 'lmstudio');
         const latency = Math.round(performance.now() - start);
         setProbeLatencyMs(latency);
 
-        if (!res.ok) {
-          throw new Error(`LM Studio HTTP ${res.status}: ${res.statusText}`);
-        }
-
-        const data = await res.json();
-        const rawList: LMStudioRawModel[] = Array.isArray(data) ? data : data?.data || [];
-        const parsedList: LMStudioModelItem[] = rawList.map((m) => ({
+        const parsedList: LMStudioModelItem[] = (res.models || []).map((m: LMStudioRawModel) => ({
           id: m.id || m.name || '',
           name: m.name || m.id || '',
           architecture: m.architecture || m.arch || 'transformer',
@@ -167,9 +177,7 @@ export const LocalAiUnifiedView: React.FC<LocalAiUnifiedPaneProps> = ({
         setServerStatus('offline');
         setProbeLatencyMs(null);
         setErrorMessage(
-          err instanceof DOMException && err.name === 'AbortError'
-            ? 'Connection to LM Studio timed out. Verify server is running on port 1234.'
-            : getErrorMessage(err, 'Unable to connect to LM Studio.')
+          getErrorMessage(err, 'Unable to reach local model server.')
         );
       } finally {
         setIsProbing(false);
@@ -192,7 +200,7 @@ export const LocalAiUnifiedView: React.FC<LocalAiUnifiedPaneProps> = ({
 
       await handleSaveProvider({
         service: 'lmstudio',
-        accountName: 'LM Studio (Local Server)',
+        accountName: 'Local Model Server',
         endpointUrl: cleanUrl,
         model: defaultMod,
         contextWindow: 16384,
@@ -201,7 +209,7 @@ export const LocalAiUnifiedView: React.FC<LocalAiUnifiedPaneProps> = ({
       });
 
       await refreshModels();
-      onShowToast?.('LM Studio connected to Custos.');
+      onShowToast?.('Local model server connected.');
     } catch (err: unknown) {
       setErrorMessage(`Failed to connect: ${getErrorMessage(err)}`);
     } finally {
@@ -214,7 +222,7 @@ export const LocalAiUnifiedView: React.FC<LocalAiUnifiedPaneProps> = ({
     try {
       await handleDeleteAccount(existingAccount.id);
       await refreshModels();
-      onShowToast?.('LM Studio disconnected.');
+      onShowToast?.('Local model server disconnected.');
     } catch (err: unknown) {
       setErrorMessage(`Failed to disconnect: ${getErrorMessage(err)}`);
     }
@@ -227,7 +235,8 @@ export const LocalAiUnifiedView: React.FC<LocalAiUnifiedPaneProps> = ({
   };
 
   const handleSetActiveModel = (modelId: string, modelName: string) => {
-    handleSelectModel(modelId, undefined, existingAccount?.id);
+    const accountForRoute = modelId.startsWith('native:') ? undefined : existingAccount?.id;
+    handleSelectModel(modelId, undefined, accountForRoute);
     onShowToast?.(`Active model set to "${modelName}".`);
   };
 
@@ -411,25 +420,18 @@ export const LocalAiUnifiedView: React.FC<LocalAiUnifiedPaneProps> = ({
 
       if (serverStatus === 'online' && (lmsModels.some((m) => m.id === activeModel) || activeModel.startsWith('lmstudio/'))) {
         const cleanName = activeModel.replace('lmstudio/', '');
-        const res = await fetch(`${getNormalizedBaseUrl(endpoint)}/chat/completions`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            model: cleanName,
-            messages: [{ role: 'user', content: testPrompt }],
-            max_tokens: 512,
-            stream: false,
-          }),
-        });
-        if (!res.ok) throw new Error(`LM Studio HTTP ${res.status}`);
-        const json = await res.json();
-        answer = json?.choices?.[0]?.message?.content || json?.choices?.[0]?.text || '';
-        totalTok = json?.usage?.completion_tokens || answer.split(/\s+/).length;
+        const res = await daemonClient.verifyLocalModelGeneration(
+          cleanName,
+          testPrompt,
+          getNormalizedBaseUrl(endpoint),
+        );
+        answer = res.test_output || '';
+        totalTok = res.completion_tokens ?? (answer ? answer.split(/\s+/).length : 0);
       } else {
-        const targetPath = instances[0]?.model_path || activeModel;
-        const res = await daemonClient.verifyLocalModelGeneration(targetPath);
+        const targetPath = (testModelId || instances[0]?.model_path || activeModel).replace(/^native:/, '');
+        const res = await daemonClient.verifyLocalModelGeneration(targetPath, testPrompt);
         answer = res.test_output || `Tensor verified successfully in ${res.latency_ms}ms.`;
-        totalTok = 0;
+        totalTok = res.completion_tokens ?? (answer ? answer.split(/\s+/).length : 0);
       }
 
       const latency = Math.round(performance.now() - start);
@@ -457,7 +459,7 @@ export const LocalAiUnifiedView: React.FC<LocalAiUnifiedPaneProps> = ({
   };
 
   return (
-    <div className="space-y-4 max-w-4xl text-[var(--color-editor-fg)] font-sans">
+    <div className="space-y-5 text-fg-editor font-sans">
       {/* Top Header & Hardware Specs Bar */}
       <HardwareSpecsBar
         serverStatus={serverStatus}
@@ -476,6 +478,9 @@ export const LocalAiUnifiedView: React.FC<LocalAiUnifiedPaneProps> = ({
         setIsEditingEndpoint={setIsEditingEndpoint}
         onApplyEndpoint={handleApplyEndpoint}
         hardware={hardware}
+        engineStatus={engineStatus}
+        installingEngine={installingEngine}
+        onInstallEngine={() => void handleInstallEngine()}
       />
 
       {errorMessage && (
@@ -485,7 +490,7 @@ export const LocalAiUnifiedView: React.FC<LocalAiUnifiedPaneProps> = ({
       )}
 
       {/* Single Unified Models List */}
-      <div className="rounded-2xl border border-[var(--color-border-default)] bg-[var(--color-surface-1)] p-4 sm:p-5 space-y-4 shadow-xs">
+      <div className="rounded-xl border border-border-muted bg-surface-1 p-4 space-y-4">
         <ModelFoldersManager
           filterTab={filterTab}
           setFilterTab={setFilterTab}
@@ -503,36 +508,40 @@ export const LocalAiUnifiedView: React.FC<LocalAiUnifiedPaneProps> = ({
           setNewFolderPath={setNewFolderPath}
           onPickFolder={handlePickFolder}
           onAddFolder={handleAddFolder}
-          folders={folders}
+          folders={filterTab === 'discover' ? [] : folders}
           onRemoveFolder={handleRemoveFolder}
         />
 
-        {/* Model List */}
-        <LocalModelsListSection
-          filterTab={filterTab}
-          ggufModels={ggufModels}
-          lmsModels={lmsModels}
-          instances={instances}
-          hardware={hardware}
-          operatingModelPath={operatingModelPath}
-          activeConfigPath={activeConfigPath}
-          modelLoadErrors={modelLoadErrors}
-          verifyingPath={verifyingPath}
-          isModelActive={isModelActive}
-          onSetActive={handleSetActiveModel}
-          onToggleConfig={handleOpenModelConfig}
-          onDirectLoad={handleDirectLoadModel}
-          onUnload={handleUnloadModel}
-          onVerify={handleVerifyGeneration}
-          editingProfile={editingProfile}
-          setEditingProfile={setEditingProfile}
-          profileEstimate={profileEstimate}
-          estimatingProfile={estimatingProfile}
-          onEstimateProfile={handleEstimateProfile}
-          onSaveProfileOnly={handleSaveProfileOnly}
-          onSaveAndLoadProfile={handleSaveAndLoadProfile}
-          savingProfile={savingProfile}
-        />
+        {/* Model List or Discover Hub */}
+        {filterTab === 'discover' ? (
+          <ModelHubDiscoverPane onCompleted={() => void handleScanFolders()} />
+        ) : (
+          <LocalModelsListSection
+            filterTab={filterTab}
+            ggufModels={ggufModels}
+            lmsModels={lmsModels}
+            instances={instances}
+            hardware={hardware}
+            operatingModelPath={operatingModelPath}
+            activeConfigPath={activeConfigPath}
+            modelLoadErrors={modelLoadErrors}
+            verifyingPath={verifyingPath}
+            isModelActive={isModelActive}
+            onSetActive={handleSetActiveModel}
+            onToggleConfig={handleOpenModelConfig}
+            onDirectLoad={handleDirectLoadModel}
+            onUnload={handleUnloadModel}
+            onVerify={handleVerifyGeneration}
+            editingProfile={editingProfile}
+            setEditingProfile={setEditingProfile}
+            profileEstimate={profileEstimate}
+            estimatingProfile={estimatingProfile}
+            onEstimateProfile={handleEstimateProfile}
+            onSaveProfileOnly={handleSaveProfileOnly}
+            onSaveAndLoadProfile={handleSaveAndLoadProfile}
+            savingProfile={savingProfile}
+          />
+        )}
       </div>
 
       {/* Live Generation Probe Console */}

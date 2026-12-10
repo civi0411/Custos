@@ -1,5 +1,6 @@
 @import "tailwindcss";
 @import "./styles/theme.css";
+@import "./styles/themes.css";
 @import "./styles/base.css" layer(base);
 @import "./styles/workbench.css" layer(components);
 @import "./styles/chat.css" layer(components);

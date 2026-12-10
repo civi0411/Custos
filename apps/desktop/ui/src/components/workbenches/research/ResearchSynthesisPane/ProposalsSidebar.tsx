@@ -30,7 +30,7 @@ export const ProposalsSidebar: React.FC<ProposalsSidebarProps> = ({
   onStartNewProposal,
 }) => {
   return (
-    <aside className="wb-master w-80 border-r border-[var(--color-border-muted)] flex flex-col bg-[var(--color-surface-1)]/50 shrink-0">
+    <aside className="wb-master border-r border-[var(--color-border-muted)] flex flex-col bg-[var(--color-surface-1)]/50 shrink-0">
       {/* Search & Filter Header */}
       <div className="p-2.5 border-b border-[var(--color-border-muted)] space-y-2">
         <div className="relative">
@@ -40,10 +40,11 @@ export const ProposalsSidebar: React.FC<ProposalsSidebarProps> = ({
           />
           <input
             type="text"
+            aria-label="Search synthesis proposals"
             placeholder="Search proposals..."
             value={searchQuery}
             onChange={(e) => onSearchChange(e.target.value)}
-            className="w-full bg-[var(--color-surface-2)] border border-[var(--color-border-muted)] rounded pl-8 pr-2 py-1 text-xs text-[var(--color-editor-fg)] placeholder:text-[var(--color-fg-muted)] focus:outline-none focus:border-[var(--workbench-accent)]"
+            className="w-full bg-[var(--color-surface-2)] border border-[var(--color-border-muted)] rounded pl-8 pr-2 py-1 text-xs text-[var(--color-editor-fg)] placeholder:text-[var(--color-fg-muted)] focus-visible:outline-2 focus-visible:outline-focus-ring focus:border-[var(--workbench-accent)]"
           />
         </div>
         <div className="flex flex-wrap items-center gap-1 text-[10px]">
@@ -83,12 +84,17 @@ export const ProposalsSidebar: React.FC<ProposalsSidebarProps> = ({
           filteredProposals.map((prop) => {
             const isSelected = !isComposing && selectedProposalId === prop.id;
             const verifiedClaims = prop.claims.filter(
-              (c) => c.level === 'L2_VERIFIED' || c.level === 'L3_SEALED'
+              (c) => {
+                const lvl = String(c.level || '').toUpperCase();
+                return lvl === 'L2_VERIFIED' || lvl === 'L3_SEALED';
+              }
             ).length;
 
             return (
-              <div
+              <button
+                type="button"
                 key={prop.id}
+                aria-current={isSelected ? 'true' : undefined}
                 onClick={() => onSelectProposal(prop)}
                 onContextMenu={event => {
                   event.preventDefault(); event.stopPropagation();
@@ -111,8 +117,7 @@ export const ProposalsSidebar: React.FC<ProposalsSidebarProps> = ({
                     } },
                   ], prop, event.currentTarget);
                 }}
-                tabIndex={0}
-                className={`p-3 rounded-xl border text-left cursor-pointer transition ${
+                className={`w-full p-3 rounded-xl border text-left cursor-pointer transition ${
                   isSelected
                     ? 'bg-[var(--color-surface-2)] border-[var(--workbench-accent)] shadow-xs'
                     : 'bg-[var(--color-surface-1)] border-[var(--color-border-muted)] hover:bg-[var(--color-surface-2)]/60 hover:border-[var(--color-border-subtle)]'
@@ -139,11 +144,14 @@ export const ProposalsSidebar: React.FC<ProposalsSidebarProps> = ({
                       {prop.recipes.length} recipes
                     </span>
                   </div>
-                  <span className="font-mono text-[9px]">
-                    {new Date(prop.updated_at || prop.created_at).toLocaleDateString()}
+                  <span className="font-mono text-[10px]">
+                    {(() => {
+                      const rawTs = prop.updated_at || prop.created_at;
+                      return new Date(rawTs < 1e12 ? rawTs * 1000 : rawTs).toLocaleDateString();
+                    })()}
                   </span>
                 </div>
-              </div>
+              </button>
             );
           })
         )}
@@ -152,7 +160,7 @@ export const ProposalsSidebar: React.FC<ProposalsSidebarProps> = ({
       {/* Ledger Footer Metric */}
       <div className="p-2.5 border-t border-[var(--color-border-muted)] bg-[var(--color-surface-1)] text-[10px] text-[var(--color-fg-subtle)] flex items-center justify-between">
         <span>Total Proposals: {proposals.length}</span>
-        <span className="font-mono text-[9px] text-fg-muted">
+        <span className="font-mono text-[10px] text-fg-muted">
           Showing {filteredProposals.length}
         </span>
       </div>

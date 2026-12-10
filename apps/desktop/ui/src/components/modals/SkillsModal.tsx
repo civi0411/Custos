@@ -1,8 +1,9 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useNavigate } from 'react-router-dom';
-import { Sparkles, X, Search } from 'lucide-react';
+import { Sparkles, X, Search, Power } from 'lucide-react';
 import { daemonClient } from '@/api/daemon_client';
+import type { AgentSkillSummary } from '@/api/gateway_client';
 import { buildBossRoomRoute } from '@/architecture/bossNavigation';
 import { useAppContext } from '@/context/AppContext';
 
@@ -13,9 +14,12 @@ export interface SkillsModalProps {
 
 export const SkillsModal: React.FC<SkillsModalProps> = ({ isOpen, onClose }) => {
   const navigate = useNavigate();
-  const { setIsWorkbenchLibraryOpen } = useAppContext();
+  const { setActiveWorkbench } = useAppContext();
   const [packs, setPacks] = useState<any[]>([]);
   const [templates, setTemplates] = useState<any[]>([]);
+  const [agentSkills, setAgentSkills] = useState<AgentSkillSummary[]>([]);
+  const [expandedSkillId, setExpandedSkillId] = useState<string | null>(null);
+  const [expandedSkillContent, setExpandedSkillContent] = useState<string>('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [search, setSearch] = useState('');
@@ -39,19 +43,53 @@ export const SkillsModal: React.FC<SkillsModalProps> = ({ isOpen, onClose }) => 
     Promise.allSettled([
       daemonClient.listPacksManifests(),
       daemonClient.personas.listPersonaTemplates(),
+      daemonClient.gateway.listAgentSkills(),
     ])
-      .then(([pRes, tRes]) => {
-        setError([pRes, tRes].filter(result => result.status === 'rejected').map(result => String((result as PromiseRejectedResult).reason)).join('; ') || null);
+      .then(([pRes, tRes, sRes]) => {
+        const errs = [pRes, tRes, sRes]
+          .filter((result) => result.status === 'rejected')
+          .map((result) => String((result as PromiseRejectedResult).reason));
+        setError(errs.length > 0 ? errs.join('; ') : null);
         if (pRes.status === 'fulfilled') setPacks(Array.isArray(pRes.value) ? pRes.value : []);
         if (tRes.status === 'fulfilled') setTemplates(tRes.value?.templates ?? []);
+        if (sRes.status === 'fulfilled') setAgentSkills(Array.isArray(sRes.value) ? sRes.value : []);
       })
       .catch((err) => setError(String(err)))
       .finally(() => setLoading(false));
   }, [isOpen]);
 
+  const handleToggleSkill = async (skill: AgentSkillSummary) => {
+    const next = !skill.enabled;
+    setError(null);
+    try {
+      await daemonClient.gateway.toggleAgentSkill(skill.id, next);
+      setAgentSkills((prev) => prev.map((s) => (s.id === skill.id ? { ...s, enabled: next } : s)));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    }
+  };
+
+  const handleInspectSkill = async (skillId: string) => {
+    if (expandedSkillId === skillId) {
+      setExpandedSkillId(null);
+      return;
+    }
+    setError(null);
+    try {
+      const res = await daemonClient.gateway.readAgentSkill(skillId);
+      setExpandedSkillContent(res.content ?? '');
+      setExpandedSkillId(skillId);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    }
+  };
+
   if (!isOpen) return null;
 
   const q = search.trim().toLowerCase();
+  const filteredSkills = agentSkills.filter(
+    (s) => !q || s.id.toLowerCase().includes(q) || s.name.toLowerCase().includes(q) || s.description.toLowerCase().includes(q),
+  );
   const entries = [
     ...templates.map((t) => ({
       id: `tpl:${t.id}`,
@@ -62,6 +100,7 @@ export const SkillsModal: React.FC<SkillsModalProps> = ({ isOpen, onClose }) => 
     })),
     ...packs.map((p: any) => ({
       id: `pack:${p.id ?? p.name}`,
+      packId: String(p.id ?? p.name ?? ''),
       name: p.title ?? p.name ?? p.id,
       isTemplate: false,
       kind: 'Workbench',
@@ -113,8 +152,35 @@ export const SkillsModal: React.FC<SkillsModalProps> = ({ isOpen, onClose }) => 
         </div>
 
         <div className="flex-1 overflow-y-auto p-4 space-y-2">
-          {loading && <p className="text-xs text-fg-muted text-center py-8">Loading templates...</p>}
+          {loading && <p className="text-xs text-fg-muted text-center py-8">Loading templates &amp; skills...</p>}
           {error && <p className="text-xs text-task-failed text-center py-4">{error}</p>}
+          {!loading && filteredSkills.map((skill) => (
+            <div key={`skill:${skill.id}`} className="rounded-xl border border-border-subtle bg-surface-0/80 p-3 space-y-1.5">
+              <div className="flex items-center justify-between gap-2">
+                <button
+                  type="button"
+                  onClick={() => void handleInspectSkill(skill.id)}
+                  className="flex items-center gap-2 min-w-0 text-left cursor-pointer"
+                >
+                  <span className="font-mono text-[11px] font-semibold text-editor-fg">@{skill.id}</span>
+                  <span className="text-xs text-fg-muted truncate">{skill.name}</span>
+                  <span className="rounded bg-surface-2/60 px-1.5 py-0.5 text-[10px] text-fg-subtle shrink-0">SKILL.md · {skill.source}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void handleToggleSkill(skill)}
+                  className={`inline-flex items-center gap-1 rounded px-2 py-0.5 text-[10px] font-medium cursor-pointer shrink-0 ${skill.enabled ? 'bg-emerald-500/15 text-emerald-500' : 'bg-surface-2 text-fg-muted'}`}
+                >
+                  <Power className="size-2.5" />
+                  {skill.enabled ? 'Enabled' : 'Disabled'}
+                </button>
+              </div>
+              {skill.description && <p className="text-xs text-fg-muted leading-relaxed">{skill.description}</p>}
+              {expandedSkillId === skill.id && expandedSkillContent && (
+                <pre className="mt-1.5 max-h-40 overflow-auto rounded bg-canvas p-2 font-mono text-[10.5px] text-fg-muted whitespace-pre-wrap">{expandedSkillContent}</pre>
+              )}
+            </div>
+          ))}
           {!loading &&
             !error &&
             entries.map((entry) => (
@@ -126,7 +192,10 @@ export const SkillsModal: React.FC<SkillsModalProps> = ({ isOpen, onClose }) => 
                   if (entry.isTemplate) {
                     navigate(buildBossRoomRoute({ createNew: true }));
                   } else {
-                    setIsWorkbenchLibraryOpen(true);
+                    const raw = String('packId' in entry ? entry.packId : '').toLowerCase();
+                    const target = raw === 'coding' || raw === 'engineering' ? 'engineering' : raw === 'research' ? 'research' : raw === 'quant' ? 'quant' : 'copilot';
+                    setActiveWorkbench(target);
+                    navigate('/studio');
                   }
                 }}
                 className="block w-full text-left rounded-xl border border-border-subtle bg-surface-0/60 hover:bg-surface-2/70 p-3.5 transition cursor-pointer"
@@ -137,7 +206,7 @@ export const SkillsModal: React.FC<SkillsModalProps> = ({ isOpen, onClose }) => 
                     <span className="rounded bg-surface-2/60 px-1.5 py-0.5 text-[10px] text-fg-subtle shrink-0">{entry.kind}</span>
                   </div>
                   <span className="rounded bg-surface-2/60 px-2 py-0.5 text-[10px] text-fg-muted shrink-0">
-                    {entry.isTemplate ? 'Open in Team →' : 'Manage Workbenches →'}
+                    {entry.isTemplate ? 'Open in Team →' : 'Open Workbench →'}
                   </span>
                 </div>
                 {entry.description && (
@@ -151,7 +220,7 @@ export const SkillsModal: React.FC<SkillsModalProps> = ({ isOpen, onClose }) => 
         </div>
 
         <footer className="flex items-center justify-between border-t border-border-subtle px-5 py-2.5 text-xs text-fg-muted">
-          <span>{entries.length} available entries</span>
+          <span>{filteredSkills.length} AgentSkills · {entries.length} entries</span>
         </footer>
       </div>
     </dialog>,

@@ -43,16 +43,20 @@ export const HandoffReceiptBanner: React.FC<HandoffReceiptBannerProps> = ({
             <Code2 size={12} className="text-fg-muted" />
             <span>{tid}</span>
             <button
+              type="button"
               onClick={() => onCopyText(tid, tid)}
-              className="text-[var(--color-fg-muted)] hover:text-fg-editor"
+              className="inline-flex size-6 items-center justify-center rounded text-[var(--color-fg-muted)] hover:text-fg-editor hover:bg-surface-2 transition"
+              aria-label={`Copy Task ID ${tid}`}
               title="Copy Task ID"
             >
               {copiedId === tid ? <Check size={11} className="text-fg-editor" /> : <Copy size={11} />}
             </button>
             {onNavigateToTask && (
               <button
+                type="button"
                 onClick={() => onNavigateToTask(tid, lastHandoffResult)}
-                className="text-fg-muted hover:text-fg-editor ml-1"
+                className="inline-flex size-6 items-center justify-center rounded text-fg-muted hover:text-fg-editor hover:bg-surface-2 transition"
+                aria-label={`View Task ${tid} in Coding Workbench`}
                 title="View Task in Coding Workbench"
               >
                 <ExternalLink size={11} />

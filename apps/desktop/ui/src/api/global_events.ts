@@ -10,6 +10,18 @@ export type GlobalDaemonEvent =
   | { type: 'run_updated'; run_id: string; task_id: string; status: string }
   | { type: 'blackboard_updated'; artifact_id?: string; task_id?: string | null; room_id?: string | null; kind?: string }
   | { type: 'terminal_output_ready'; session_id?: string; next_seq?: number; is_eof?: boolean }
+  | { type: 'domain_data_updated'; workbench_id: string; topic: string; workspace_id?: string | null; task_id?: string | null; actor?: string | null }
+  | {
+      type: 'present_workbench_surface';
+      workbench_id: string;
+      tab: string;
+      resource_id?: string | null;
+      url?: string | null;
+      title?: string | null;
+      placement: 'replace' | 'split_right' | string;
+      session_id?: string | null;
+      actor?: string | null;
+    }
   | { type: 'lagged' };
 
 type GlobalEventListener = (event: GlobalDaemonEvent) => void;

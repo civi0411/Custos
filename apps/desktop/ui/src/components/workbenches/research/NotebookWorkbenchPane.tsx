@@ -1,11 +1,16 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Play, Square, Plus, Trash2, ChevronUp, ChevronDown, Save, RotateCcw, RefreshCw, Upload, Download, Pencil, Sparkles } from 'lucide-react';
+import { useNavigate } from 'react-router-dom';
+import { Play, Square, Plus, Trash2, ChevronUp, ChevronDown, Save, RotateCcw, RefreshCw, Upload, Download, Pencil, Sparkles, Bot, BookmarkPlus, AlertTriangle } from 'lucide-react';
 import { daemonClient } from '@/api/daemon_client';
+import { buildBossRoomRoute } from '@/architecture/bossNavigation';
+import { agentMutationStore, useAgentMutationStore } from '@/context/app/agentMutationStore';
 import type { NotebookCell, NotebookKernelState, ExecutionWorkspace } from '@/types/domain';
 import type { OrcaTabId } from '@/components/workbenches/OrcaTabbedContainer';
 import { MarkdownViewer } from '@/components/viewer/MarkdownViewer';
+import { RedlineDiffView } from '@/components/common/RedlineDiffView';
 import { WorkflowStarters } from './WorkflowStarters';
 import { WorkbenchEmptyState } from '@/components/common/WorkbenchPane';
+import { useAgentSurfaceSync } from '@/components/common/HumanAgentGuide';
 
 export interface NotebookWorkbenchPaneProps {
   sessionId?: string;
@@ -25,6 +30,13 @@ export function editNotebookCell(cell: NotebookCell, source: string, cellType = 
 }
 export function notebookSourceLines(source: string): string[] {
   return source.match(/[^\n]*\n|[^\n]+$/g) || [];
+}
+export function isCellOutOfOrder(cells: NotebookCell[], idx: number): boolean {
+  const cur = cells[idx];
+  if (!cur || cur.cell_type !== 'code') return false;
+  const maxPrev = cells.slice(0, idx).reduce((m, c) => (c.cell_type === 'code' && typeof c.execution_count === 'number' ? Math.max(m, c.execution_count) : m), 0);
+  if (typeof cur.execution_count === 'number' && cur.execution_count < maxPrev) return true;
+  return cur.execution_count == null && cells.slice(idx + 1).some((c) => c.cell_type === 'code' && typeof c.execution_count === 'number');
 }
 export function importNotebookCells(parsed: unknown, sessionId: string): NotebookCell[] {
   const rawCells = parsed && typeof parsed === 'object' && 'cells' in parsed && Array.isArray(parsed.cells) ? parsed.cells : null;
@@ -49,7 +61,11 @@ export function importNotebookCells(parsed: unknown, sessionId: string): Noteboo
       wall_ms: null,
     }));
 }
-export const NotebookWorkbenchPane: React.FC<NotebookWorkbenchPaneProps> = ({ sessionId, notebookId, workspace, onAskAgent, onShowToast, toolbarNavigation }) => {
+export const NotebookWorkbenchPane: React.FC<NotebookWorkbenchPaneProps> = ({ sessionId, notebookId, workspace, onAskAgent, onShowToast, onOpenTab, toolbarNavigation }) => {
+  const navigate = useNavigate();
+  const mutationSnap = useAgentMutationStore();
+  const notebookActor = mutationSnap.mutations['research:notebook']?.actor;
+  const stagedNbCandidate = mutationSnap.candidates.find((c) => c.workbenchId === 'research' && c.topic === 'notebook');
   const [cells, setCells] = useState<NotebookCell[]>([]);
   const [kernel, setKernel] = useState<NotebookKernelState | null>(null);
   const [loading, setLoading] = useState(false);
@@ -98,6 +114,7 @@ export const NotebookWorkbenchPane: React.FC<NotebookWorkbenchPaneProps> = ({ se
     finally { if (epoch === generation.current) setLoading(false); }
   }, [sessionId, notebookId, key, workspace?.id]);
   useEffect(() => { void load(); return () => { generation.current++; }; }, [load]);
+  useAgentSurfaceSync(() => { if (!dirty) void load(); }, Boolean(sessionId));
   useEffect(() => {
     if (!sessionId) return;
     const onRemoteChange = (e: Event) => {
@@ -268,6 +285,11 @@ export const NotebookWorkbenchPane: React.FC<NotebookWorkbenchPaneProps> = ({ se
       {toolbarNavigation}
       <button type="button" className="canvas-open-button" disabled={disabled} onClick={() => add()}><Plus size={12} />Code</button>
       <button type="button" className="canvas-open-button" disabled={disabled} onClick={() => add('markdown')}><Plus size={12} />Text</button>
+      {notebookActor && (
+        <span className="inline-flex items-center gap-1 rounded bg-surface-2 px-1.5 py-0.5 text-[10px] font-mono text-workbench-accent border border-border-subtle">
+          <Bot size={10} /> @{notebookActor}
+        </span>
+      )}
       <div className="wb-toolbar-spacer" />
       {kernel && (
         <span className="inline-flex items-center gap-1.5 text-[11px] text-fg-muted whitespace-nowrap" title={workspace?.path}>
@@ -314,6 +336,27 @@ export const NotebookWorkbenchPane: React.FC<NotebookWorkbenchPaneProps> = ({ se
       )}
     </div>}
     <div className="wb-notebook-body flex-1 min-h-0 overflow-auto relative">
+      {stagedNbCandidate && (
+        <div className="p-3 border-b border-border-subtle">
+          <RedlineDiffView
+            title={stagedNbCandidate.title}
+            actor={stagedNbCandidate.actor}
+            beforeText={stagedNbCandidate.beforeText}
+            afterText={stagedNbCandidate.afterText}
+            onAccept={() => {
+              const targetIdx = cells.findIndex((c) => c.id === stagedNbCandidate.resourceId);
+              if (targetIdx < 0) {
+                onShowToast?.('Target cell is no longer in this notebook — reject to dismiss staged diff.');
+                return;
+              }
+              change(cells.map((c, idx) => (idx === targetIdx ? editNotebookCell(c, stagedNbCandidate.afterText) : c)));
+              agentMutationStore.clearCandidate(stagedNbCandidate.id);
+              onShowToast?.('Applied agent notebook diff.');
+            }}
+            onReject={() => agentMutationStore.clearCandidate(stagedNbCandidate.id)}
+          />
+        </div>
+      )}
       {!sessionId ? (
         <p className="text-xs text-fg-muted p-4">Select a session to view notebook.</p>
       ) : loading ? (
@@ -336,15 +379,33 @@ export const NotebookWorkbenchPane: React.FC<NotebookWorkbenchPaneProps> = ({ se
           )}
         </div>
       ) : cells.map((cell, index) => <section key={cell.id} className="wb-notebook-cell group relative">
-        {/* Colab-style floating top-right cell toolbar (only on hover/focus) */}
-        <div className="absolute -top-3 right-3 z-10 flex items-center gap-0.5 rounded-md border border-border-default bg-surface-overlay px-1 py-0.5 shadow-md opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 transition-opacity">
-          {cell.cell_type === 'markdown' && <button type="button" className="canvas-icon" aria-label={`Edit text cell ${index + 1}`} disabled={disabled} onClick={() => setEditingMarkdownId(cell.id)}><Pencil size={12} /></button>}
-          {cell.wall_ms != null && <span className="wb-meta px-1 whitespace-nowrap">{cell.wall_ms}ms</span>}
-          <select aria-label={`Cell ${index + 1} type`} value={cell.cell_type} disabled={disabled}
-            className="bg-transparent text-[10.5px] text-fg-muted outline-none px-1 cursor-pointer"
-            onChange={event => change(cells.map(item => item.id === cell.id ? editNotebookCell(item, item.source, event.target.value as NotebookCell['cell_type']) : item))}>
-            <option value="code">Code</option><option value="markdown">Text</option>
-          </select>
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border-subtle/70 bg-surface-1/55 px-2.5 py-1 text-[11px]">
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span className="font-mono text-[10px] text-fg-subtle">Cell {index + 1}</span>
+            <div className="inline-flex items-center rounded border border-border-subtle bg-surface-2 p-0.5" role="group" aria-label={`Cell ${index + 1} type`}>
+              <button
+                type="button"
+                aria-pressed={cell.cell_type === 'code'}
+                disabled={disabled}
+                onClick={() => cell.cell_type !== 'code' && change(cells.map(item => item.id === cell.id ? editNotebookCell(item, item.source, 'code') : item))}
+                className={`px-1.5 py-0.5 rounded text-[10px] font-medium transition ${cell.cell_type === 'code' ? 'bg-surface-1 text-fg-editor shadow-xs' : 'text-fg-muted hover:text-fg-editor'}`}
+              >
+                Code
+              </button>
+              <button
+                type="button"
+                aria-pressed={cell.cell_type === 'markdown'}
+                disabled={disabled}
+                onClick={() => cell.cell_type !== 'markdown' && change(cells.map(item => item.id === cell.id ? editNotebookCell(item, item.source, 'markdown') : item))}
+                className={`px-1.5 py-0.5 rounded text-[10px] font-medium transition ${cell.cell_type === 'markdown' ? 'bg-surface-1 text-fg-editor shadow-xs' : 'text-fg-muted hover:text-fg-editor'}`}
+              >
+                Text
+              </button>
+            </div>
+            {cell.wall_ms != null && <span className="wb-meta px-1 whitespace-nowrap">{cell.wall_ms}ms</span>}
+          </div>
+          <div className="flex flex-wrap items-center gap-0.5">
+            {cell.cell_type === 'markdown' && <button type="button" className="canvas-icon" aria-label={`Edit text cell ${index + 1}`} disabled={disabled} onClick={() => setEditingMarkdownId(cell.id)}><Pencil size={12} /></button>}
           {onAskAgent && (
             <button
               type="button"
@@ -352,7 +413,7 @@ export const NotebookWorkbenchPane: React.FC<NotebookWorkbenchPaneProps> = ({ se
               title="Check code & output with Agent"
               aria-label="Check cell and output"
               onClick={() => {
-                const parts = [`Check notebook cell ${cell.id} in session ${key}:\n\`\`\`python\n${cell.source}\n\`\`\``];
+                const parts = [`Check notebook cell ${cell.id} in session ${key} (update in-place with \`notebook_upsert_cell\` if edits are needed):\n\`\`\`python\n${cell.source}\n\`\`\``];
                 if (cell.stdout) parts.push(`Output (stdout):\n\`\`\`\n${cell.stdout}\n\`\`\``);
                 if (cell.stderr) parts.push(`Error (stderr):\n\`\`\`\n${cell.stderr}\n\`\`\``);
                 onAskAgent(parts.join('\n\n'));
@@ -361,9 +422,58 @@ export const NotebookWorkbenchPane: React.FC<NotebookWorkbenchPaneProps> = ({ se
               <Sparkles size={12} />
             </button>
           )}
+          {cell.cell_type === 'code' && cell.source.trim() && (
+            <>
+              <button
+                type="button"
+                className="canvas-icon"
+                title="Promote cell to Method Recipe"
+                aria-label="Promote cell to Method Recipe"
+                onClick={async () => {
+                  try {
+                    await daemonClient.saveResearchRecipe({
+                      id: crypto.randomUUID(),
+                      name: `Notebook Cell ${index + 1} Recipe`,
+                      description: `Promoted from Notebook ${notebookId || key}`,
+                      command: `python3 - <<'EOF'\n${cell.source}\nEOF`,
+                      environmentSpec: { pythonVersion: '3.11', requirements: [] },
+                      inputs: [],
+                      outputs: [],
+                      createdAt: new Date().toISOString(),
+                    });
+                    onShowToast?.(`Promoted cell ${index + 1} to Experiments Method Recipe.`);
+                    onOpenTab?.('experiments');
+                  } catch (err) {
+                    onShowToast?.(`Promote failed: ${String(err)}`);
+                  }
+                }}
+              >
+                <BookmarkPlus size={12} />
+              </button>
+              <button
+                type="button"
+                className="canvas-icon"
+                title="Debug with @experiment-runner"
+                aria-label="Delegate to @experiment-runner"
+                onClick={() =>
+                  navigate(
+                    buildBossRoomRoute({
+                      personaId: 'experiment-runner',
+                      workspaceId: workspace?.id,
+                      threadId: 'new',
+                      prompt: `Debug and harden Notebook cell ${index + 1} (${cell.id}):\n\`\`\`python\n${cell.source}\n\`\`\`${cell.stderr ? `\nStderr:\n\`\`\`\n${cell.stderr}\n\`\`\`` : ''}`,
+                    })
+                  )
+                }
+              >
+                <Bot size={12} />
+              </button>
+            </>
+          )}
           <button type="button" className="canvas-icon" aria-label="Move cell up" disabled={disabled || index === 0} onClick={() => { const next = [...cells]; [next[index-1], next[index]] = [next[index], next[index-1]]; change(next); }}><ChevronUp size={12} /></button>
           <button type="button" className="canvas-icon" aria-label="Move cell down" disabled={disabled || index === cells.length-1} onClick={() => { const next = [...cells]; [next[index+1], next[index]] = [next[index], next[index+1]]; change(next); }}><ChevronDown size={12} /></button>
           <button type="button" className="canvas-icon" aria-label="Remove cell" disabled={disabled} onClick={() => change(cells.filter(item => item.id !== cell.id))}><Trash2 size={12} /></button>
+          </div>
         </div>
         <div className="flex items-stretch">
           {/* Colab-style left gutter: circular Run button + [count] */}
@@ -382,7 +492,14 @@ export const NotebookWorkbenchPane: React.FC<NotebookWorkbenchPaneProps> = ({ se
             ) : (
               <span className="text-[10px] font-mono text-fg-subtle pt-1">Tx</span>
             )}
-            <span className="wb-notebook-count">{running === cell.id ? '…' : `[${cell.execution_count ?? ' '}]`}</span>
+            <span className="wb-notebook-count inline-flex items-center gap-0.5">
+              {running === cell.id ? '…' : `[${cell.execution_count ?? ' '}]`}
+              {isCellOutOfOrder(cells, index) && (
+                <span title="Out-of-order execution detected relative to surrounding cells" className="text-task-blocked">
+                  <AlertTriangle size={10} />
+                </span>
+              )}
+            </span>
           </div>
           <div className="flex-1 min-w-0">
             {cell.cell_type === 'markdown' ? (
@@ -405,7 +522,7 @@ export const NotebookWorkbenchPane: React.FC<NotebookWorkbenchPaneProps> = ({ se
               <>
                 <textarea aria-label={`Cell ${index+1} source`} value={cell.source} disabled={disabled} spellCheck={false} rows={Math.max(2, Math.min(18, cell.source.split('\n').length))} onChange={event => change(cells.map(item => item.id === cell.id ? editNotebookCell(item, event.target.value) : item))} onKeyDown={event => { if ((event.shiftKey || event.metaKey || event.ctrlKey) && event.key === 'Enter') { event.preventDefault(); if (!disabled && workspace && cell.source.trim()) requestRunCell(cell.id); } else if (event.key === 'Tab') { event.preventDefault(); const el = event.currentTarget; const start = el.selectionStart; const end = el.selectionEnd; const next = `${cell.source.slice(0, start)}  ${cell.source.slice(end)}`; change(cells.map(item => item.id === cell.id ? editNotebookCell(item, next) : item)); requestAnimationFrame(() => { el.selectionStart = el.selectionEnd = start + 2; }); } }} className="w-full resize-y p-3 text-xs font-mono bg-transparent outline-none select-text" />
                 {(cell.stdout || cell.stderr || cell.output_image) && <div className="border-t border-border-subtle bg-canvas-inset p-3 text-xs select-text space-y-2 relative group/out">
-                  <button type="button" onClick={() => setCells(prev => prev.map(item => item.id === cell.id ? { ...item, stdout: null, stderr: null, output_image: null, execution_count: null, wall_ms: null } : item))} className="absolute top-2 right-2 px-1.5 py-0.5 rounded text-[10px] text-fg-muted hover:text-fg-editor hover:bg-surface-3 opacity-0 group-hover/out:opacity-100 transition-opacity" title="Clear output">Clear</button>
+                  <button type="button" onClick={() => setCells(prev => prev.map(item => item.id === cell.id ? { ...item, stdout: null, stderr: null, output_image: null, execution_count: null, wall_ms: null } : item))} className="absolute top-2 right-2 min-h-6 px-2 py-0.5 rounded text-[10px] text-fg-muted hover:text-fg-editor hover:bg-surface-3 opacity-65 group-hover/out:opacity-100 focus-visible:opacity-100 transition-opacity" aria-label={`Clear output of cell ${index + 1}`} title="Clear output">Clear</button>
                   {cell.stdout && <pre className="whitespace-pre-wrap break-words">{cell.stdout}</pre>}{cell.stderr && <pre className="text-task-failed whitespace-pre-wrap break-words">{cell.stderr}</pre>}
                   {cell.output_image && <img src={cell.output_image} alt={`Output of cell ${index+1}`} className="max-h-96 max-w-full object-contain" />}
                   {cell.epoch !== kernel?.epoch && <p className="text-fg-muted">Output belongs to a previous worker epoch.</p>}

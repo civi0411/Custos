@@ -1,9 +1,11 @@
 import { useState, useEffect, useCallback } from 'react';
 import { ShieldCheck, CheckCircle2, AlertTriangle, XCircle, RotateCw } from 'lucide-react';
 import { WorkbenchPane } from '@/components/common/WorkbenchPane';
+import { ArtifactAgentBar } from '@/components/common/ArtifactAgentBar';
 import { HumanAgentGuide, useAgentSurfaceSync } from '@/components/common/HumanAgentGuide';
 import { daemonClient } from '@/api/daemon_client';
-import { useQuantSelection } from './quantSelectionStore';
+import { quantSelectionStore, useQuantSelection } from './quantSelectionStore';
+import { CohortAttributionCharts } from './CohortAttributionCharts';
 import type { OrcaTabId } from '../workbenchResources';
 
 interface RiskAuditPaneProps {
@@ -84,9 +86,19 @@ export function RiskAuditPane({ taskId, scopeKey, onEnsureTask, onShowToast, onA
     setPboResult(null);
     setPboNotice('');
     try {
-      const sym = selection.symbol || 'SPY';
-      const tf = selection.timeframe || '1d';
-      const stratId = selection.strategyId || '';
+      let sym = selection.symbol || 'SPY';
+      let tf = selection.timeframe || '1d';
+      let stratId = selection.strategyId || '';
+      if (!stratId) {
+        const listRes = await daemonClient.listQuantStrategies().catch(() => null);
+        const first = listRes?.strategies?.[0];
+        if (first) {
+          stratId = first.id;
+          sym = first.symbol || sym;
+          tf = first.timeframe || tf;
+          quantSelectionStore.update({ strategyId: first.id, symbol: sym, timeframe: tf }, false, scopeKey);
+        }
+      }
       const effectiveTaskId = taskId || (stratId ? await onEnsureTask?.(`Quant Risk Audit · ${stratId}`) : undefined);
 
       // 1. Pre-trade decision gate using real latest ingested bar price + real SQLite daily notional
@@ -193,7 +205,6 @@ export function RiskAuditPane({ taskId, scopeKey, onEnsureTask, onShowToast, onA
   useEffect(() => {
     void runFullAudit();
   }, [runFullAudit, selection.revision]);
-
   useAgentSurfaceSync(() => {
     void runFullAudit();
   });
@@ -201,7 +212,7 @@ export function RiskAuditPane({ taskId, scopeKey, onEnsureTask, onShowToast, onA
   return (
     <WorkbenchPane
       toolbar={
-        <div className="flex items-center justify-between w-full gap-2 text-xs font-semibold text-[var(--color-fg)]">
+        <div className="flex flex-wrap items-center justify-between w-full gap-2 text-xs font-semibold text-[var(--color-fg)]">
           <div className="flex items-center gap-2 min-w-0">
             <ShieldCheck size={14} className="text-workbench-accent shrink-0" />
             <span className="truncate">Risk &amp; PBO Audit</span>
@@ -220,7 +231,7 @@ export function RiskAuditPane({ taskId, scopeKey, onEnsureTask, onShowToast, onA
               <button
                 type="button"
                 onClick={() => onOpenTab('execution')}
-                className="px-2.5 py-1 rounded-md bg-workbench-accent text-on-accent text-[11px] font-medium hover:opacity-90 cursor-pointer"
+                className="px-2.5 py-1 rounded-md border border-border-default bg-surface-1 text-fg-editor text-[11px] font-medium hover:bg-surface-2 cursor-pointer"
               >
                 Open Execution
               </button>
@@ -254,9 +265,48 @@ export function RiskAuditPane({ taskId, scopeKey, onEnsureTask, onShowToast, onA
           />
         ) : (
           <>
+            <ArtifactAgentBar
+              title="Risk & Execution Gate"
+              sourceTabId="risk_audit"
+              onAskAgent={onAskAgent}
+              onNavigate={onOpenTab}
+              onShowToast={onShowToast}
+              delegatePersonaId="risk-sentinel"
+              pinSummary={gateResult ? { kind: 'test_verdict', title: `Risk Verdict · ${selection.strategyId || selection.symbol || 'Quant'}`, content: `Gate: ${gateResult.outcome.status} (${gateResult.outcome.details.reason})\nCSCV PBO: ${pboResult ? `${(pboResult.probability * 100).toFixed(1)}% (${pboResult.status})` : pboNotice || 'N/A'}\nNet PnL: ${reviewReport ? `$${reviewReport.net_pnl.toFixed(2)} (${reviewReport.total_trades} trades)` : 'N/A'}` } : undefined}
+              jobActions={[
+                {
+                  jobId: 'quant__risk_audit',
+                  label: 'Re-run Risk Audit Job',
+                  lens: 'quant',
+                  getInputs: () => ({ tearsheet_json_path: selection.strategyId || 'latest' }),
+                },
+                ...(gateResult?.is_allowed
+                  ? [
+                      {
+                        jobId: 'quant__execution_plan',
+                        label: 'Generate Execution Plan',
+                        lens: 'quant' as const,
+                        navigateOnSuccess: 'execution' as OrcaTabId,
+                        getInputs: () => ({
+                          approved_signal_id: selection.strategyId || 'active',
+                          risk_audit_id: 'latest',
+                          capital_usd: 100000,
+                        }),
+                      },
+                    ]
+                  : []),
+              ]}
+              steerActions={[
+                {
+                  id: 'repair-overfit',
+                  label: gateResult && !gateResult.is_allowed ? 'Resolve Gate Breach' : 'Mitigate Overfitting Risk',
+                  prompt: `Review risk audit for ${selection.strategyId || 'active strategy'} (${selection.symbol || 'SPY'}):\n- Pre-Trade Gate: ${gateResult ? `${gateResult.outcome.status} (${gateResult.outcome.details.reason})` : 'N/A'}\n- CSCV PBO: ${pboResult ? `${(pboResult.probability * 100).toFixed(1)}% (${pboResult.status})` : pboNotice || 'N/A'}\nSuggest concrete parameter regularization, position sizing limits, or formula changes.`,
+                },
+              ]}
+            />
             {gateResult && (
               <div
-                className={`flex items-start gap-3 p-4 rounded-lg border ${
+                className={`flex flex-wrap items-start gap-3 p-4 rounded-lg border ${
                   gateResult.is_allowed
                     ? 'border-task-active/20 bg-task-active/10 text-task-active'
                     : 'border-task-failed/20 bg-task-failed/10 text-task-failed'
@@ -267,10 +317,10 @@ export function RiskAuditPane({ taskId, scopeKey, onEnsureTask, onShowToast, onA
                 ) : (
                   <XCircle size={20} className="shrink-0 mt-0.5" />
                 )}
-                <div className="flex-1">
-                  <div className="flex items-center gap-2">
+                <div className="flex-1 min-w-0">
+                  <div className="flex flex-wrap items-center gap-2">
                     <h4 className="text-sm font-semibold">Pre-Trade Decision Gate: {gateResult.outcome.status}</h4>
-                    <span className="text-[10px] font-mono px-1.5 py-0.5 rounded border border-current opacity-70">
+                    <span className="text-[10px] font-mono px-1.5 py-0.5 rounded border border-current opacity-80">
                       {gateResult.symbol} · ${gateResult.order_notional.toLocaleString()}
                     </span>
                   </div>
@@ -283,7 +333,7 @@ export function RiskAuditPane({ taskId, scopeKey, onEnsureTask, onShowToast, onA
                       onShowToast?.('Opening Execution Desk...');
                       onOpenTab?.('execution');
                     }}
-                    className="px-3 py-1.5 rounded-md bg-task-active text-on-accent text-xs font-semibold hover:opacity-90 shrink-0"
+                    className="px-3 py-1.5 rounded-md bg-task-active text-on-accent text-xs font-semibold hover:opacity-90 shrink-0 cursor-pointer"
                   >
                     Proceed to Execution
                   </button>
@@ -292,7 +342,7 @@ export function RiskAuditPane({ taskId, scopeKey, onEnsureTask, onShowToast, onA
             )}
 
             <div className="rounded-lg border border-[var(--color-border-subtle)] bg-[var(--color-surface-1)] p-4">
-              <div className="flex items-center justify-between mb-2">
+              <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
                 <h4 className="text-xs font-semibold uppercase tracking-wider text-[var(--color-fg-muted)]">
                   CSCV Probability of Backtest Overfitting (PBO)
                 </h4>
@@ -320,7 +370,7 @@ export function RiskAuditPane({ taskId, scopeKey, onEnsureTask, onShowToast, onA
 
             {reviewReport && (
               <div className="rounded-lg border border-[var(--color-border-subtle)] bg-[var(--color-surface-1)] p-4 space-y-3">
-                <div className="flex items-center justify-between">
+                <div className="flex flex-wrap items-center justify-between gap-2">
                   <h4 className="text-xs font-semibold uppercase tracking-wider text-[var(--color-fg-muted)]">
                     Post-Trade FIFO Net PnL Review ({reviewReport.strategy_id})
                   </h4>
@@ -335,7 +385,7 @@ export function RiskAuditPane({ taskId, scopeKey, onEnsureTask, onShowToast, onA
                   </p>
                 ) : (
                   <>
-                    <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
+                    <div className="grid grid-cols-[repeat(auto-fit,minmax(135px,1fr))] gap-3 text-xs">
                       <div className="p-2.5 rounded bg-[var(--color-surface-2)]">
                         <div className="text-[10px] text-[var(--color-fg-muted)] uppercase">Gross PnL</div>
                         <div className="mt-1 font-mono font-bold">${reviewReport.gross_pnl.toFixed(2)}</div>
@@ -362,26 +412,14 @@ export function RiskAuditPane({ taskId, scopeKey, onEnsureTask, onShowToast, onA
                       </div>
                     </div>
 
-                    {reviewReport.exit_cohorts.length > 0 && (
-                      <div className="space-y-1">
-                        <div className="text-[10px] uppercase font-semibold text-[var(--color-fg-muted)]">
-                          Exit Reason Cohorts
-                        </div>
-                        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-xs font-mono">
-                          {reviewReport.exit_cohorts.map((ex) => (
-                            <div
-                              key={ex.reason}
-                              className="p-2 rounded border border-[var(--color-border-subtle)] bg-[var(--color-surface-2)] flex items-center justify-between"
-                            >
-                              <span className="truncate">{ex.reason} ({ex.count})</span>
-                              <span className={ex.net_pnl >= 0 ? 'text-task-active' : 'text-task-failed'}>
-                                ${ex.net_pnl.toFixed(2)}
-                              </span>
-                            </div>
-                          ))}
-                        </div>
-                      </div>
-                    )}
+                    <CohortAttributionCharts
+                      holdingCohorts={reviewReport.holding_cohorts}
+                      exitCohorts={reviewReport.exit_cohorts}
+                      grossPnl={reviewReport.gross_pnl}
+                      totalCommission={reviewReport.total_commission}
+                      netPnl={reviewReport.net_pnl}
+                      onInspectCohort={(prompt) => onAskAgent?.(prompt)}
+                    />
 
                     {reviewReport.diagnostics.length > 0 && (
                       <div className="space-y-1.5">

@@ -3,9 +3,19 @@ import { Save } from 'lucide-react';
 import type { LocalModelLoadProfile, LocalModelPreflightResponse } from '@/types/domain';
 import { formatBytes } from './types';
 
+const CONTEXT_WINDOW_OPTIONS: Array<{ value: number; label: string }> = [
+  { value: 4096, label: '4,096 tokens (Fast)' },
+  { value: 8192, label: '8,192 tokens' },
+  { value: 16384, label: '16,384 tokens (Balanced)' },
+  { value: 32768, label: '32,768 tokens' },
+  { value: 65536, label: '65,536 tokens' },
+  { value: 131072, label: '131,072 tokens (Long context)' },
+];
+
 export interface ModelConfigDrawerProps {
   editingProfile: LocalModelLoadProfile;
   setEditingProfile: React.Dispatch<React.SetStateAction<LocalModelLoadProfile | null>>;
+  maxContextLength?: number;
   profileEstimate: LocalModelPreflightResponse | null;
   estimatingProfile: boolean;
   onEstimateProfile: () => void;
@@ -19,6 +29,7 @@ export interface ModelConfigDrawerProps {
 export const ModelConfigDrawer: React.FC<ModelConfigDrawerProps> = ({
   editingProfile,
   setEditingProfile,
+  maxContextLength,
   profileEstimate,
   estimatingProfile,
   onEstimateProfile,
@@ -28,6 +39,13 @@ export const ModelConfigDrawer: React.FC<ModelConfigDrawerProps> = ({
   isOperating,
   isLoaded,
 }) => {
+  const filteredCtxOptions = maxContextLength && maxContextLength > 0
+    ? CONTEXT_WINDOW_OPTIONS.filter((opt) => opt.value <= maxContextLength)
+    : CONTEXT_WINDOW_OPTIONS;
+  const ctxOptions = filteredCtxOptions.some((opt) => opt.value === editingProfile.context_size)
+    ? filteredCtxOptions
+    : [...filteredCtxOptions, { value: editingProfile.context_size, label: `${editingProfile.context_size.toLocaleString()} tokens` }].sort((a, b) => a.value - b.value);
+
   return (
     <div className="border-t border-[var(--color-border-muted)] bg-[var(--color-surface-1)] p-4 space-y-3.5 rounded-b-xl">
       <div className="flex items-center justify-between text-[11px] font-mono text-[var(--color-fg-muted)]">
@@ -45,12 +63,9 @@ export const ModelConfigDrawer: React.FC<ModelConfigDrawerProps> = ({
             onChange={(e) => setEditingProfile({ ...editingProfile, context_size: Number(e.target.value) })}
             className="w-full rounded-lg border border-[var(--color-border-default)] bg-[var(--color-surface-0)] px-2.5 py-1.5 text-xs text-[var(--color-editor-fg)] font-mono outline-none focus:border-[var(--color-border-emphasis)] cursor-pointer"
           >
-            <option value={4096}>4,096 tokens (Fast)</option>
-            <option value={8192}>8,192 tokens</option>
-            <option value={16384}>16,384 tokens (Balanced)</option>
-            <option value={32768}>32,768 tokens</option>
-            <option value={65536}>65,536 tokens</option>
-            <option value={131072}>131,072 tokens (Long context)</option>
+            {ctxOptions.map((opt) => (
+              <option key={opt.value} value={opt.value}>{opt.label}</option>
+            ))}
           </select>
         </div>
 
@@ -80,17 +95,32 @@ export const ModelConfigDrawer: React.FC<ModelConfigDrawerProps> = ({
           />
         </div>
 
-        {/* CPU Threads */}
-        <div>
-          <label className="text-[10px] text-[var(--color-fg-muted)] font-mono block mb-1">CPU Threads</label>
-          <input
-            type="number"
-            placeholder="Auto"
-            value={editingProfile.cpu_threads || ''}
-            onChange={(e) => setEditingProfile({ ...editingProfile, cpu_threads: e.target.value ? Number(e.target.value) : undefined })}
-            className="w-full rounded-lg border border-[var(--color-border-default)] bg-[var(--color-surface-0)] px-2.5 py-1.5 text-xs text-[var(--color-editor-fg)] font-mono outline-none focus:border-[var(--color-border-emphasis)]"
-          />
-        </div>
+        {/* CPU Threads / Manual GPU Layers */}
+        {editingProfile.gpu_mode === 'manual' ? (
+          <div>
+            <label className="text-[10px] text-[var(--color-fg-muted)] font-mono block mb-1">GPU Layers (ngl)</label>
+            <input
+              type="number"
+              min={0}
+              max={200}
+              placeholder="32"
+              value={editingProfile.gpu_layers ?? 32}
+              onChange={(e) => setEditingProfile({ ...editingProfile, gpu_layers: Number(e.target.value) })}
+              className="w-full rounded-lg border border-[var(--color-border-default)] bg-[var(--color-surface-0)] px-2.5 py-1.5 text-xs text-[var(--color-editor-fg)] font-mono outline-none focus:border-[var(--color-border-emphasis)]"
+            />
+          </div>
+        ) : (
+          <div>
+            <label className="text-[10px] text-[var(--color-fg-muted)] font-mono block mb-1">CPU Threads</label>
+            <input
+              type="number"
+              placeholder="Auto"
+              value={editingProfile.cpu_threads || ''}
+              onChange={(e) => setEditingProfile({ ...editingProfile, cpu_threads: e.target.value ? Number(e.target.value) : undefined })}
+              className="w-full rounded-lg border border-[var(--color-border-default)] bg-[var(--color-surface-0)] px-2.5 py-1.5 text-xs text-[var(--color-editor-fg)] font-mono outline-none focus:border-[var(--color-border-emphasis)]"
+            />
+          </div>
+        )}
       </div>
 
       {/* Checkboxes */}
@@ -122,16 +152,64 @@ export const ModelConfigDrawer: React.FC<ModelConfigDrawerProps> = ({
           />
           <span>Lock VRAM (mlock)</span>
         </label>
+        <label className="flex items-center gap-2 cursor-pointer hover:text-[var(--color-editor-fg)]">
+          <input
+            type="checkbox"
+            checked={editingProfile.vision_enabled ?? true}
+            onChange={(e) => setEditingProfile({ ...editingProfile, vision_enabled: e.target.checked })}
+            className="accent-[var(--color-editor-fg)] rounded"
+          />
+          <span>Vision (mmproj)</span>
+        </label>
+        <label className="flex items-center gap-1.5">
+          <span>KV:</span>
+          <select
+            value={editingProfile.kv_cache_quant ?? 'q8_0'}
+            onChange={(e) => setEditingProfile({ ...editingProfile, kv_cache_quant: e.target.value as 'f16' | 'q8_0' | 'q4_0' })}
+            className="rounded border border-[var(--color-border-default)] bg-[var(--color-surface-0)] px-1.5 py-0.5 text-[11px] text-[var(--color-editor-fg)] font-mono outline-none"
+          >
+            <option value="q8_0">Q8_0</option>
+            <option value="q4_0">Q4_0</option>
+            <option value="f16">F16</option>
+          </select>
+        </label>
+        <label className="flex items-center gap-1.5">
+          <span>Spec:</span>
+          <select
+            value={editingProfile.speculative_mode ?? 'auto'}
+            onChange={(e) => setEditingProfile({ ...editingProfile, speculative_mode: e.target.value as 'auto' | 'ngram' | 'off' })}
+            className="rounded border border-[var(--color-border-default)] bg-[var(--color-surface-0)] px-1.5 py-0.5 text-[11px] text-[var(--color-editor-fg)] font-mono outline-none"
+          >
+            <option value="auto">Auto</option>
+            <option value="ngram">N-gram</option>
+            <option value="off">Off</option>
+          </select>
+        </label>
       </div>
 
       {/* Estimate Preview */}
       {profileEstimate && (
-        <div className="rounded-lg border border-[var(--color-border-default)] bg-[var(--color-surface-0)] p-2.5 text-[11px] font-mono text-[var(--color-fg-muted)] flex flex-wrap items-center gap-4">
-          <span>RAM Est: <strong className="text-[var(--color-editor-fg)]">{formatBytes(profileEstimate.estimated_memory_bytes)}</strong></span>
-          <span>•</span>
-          <span>Free: <strong className="text-[var(--color-editor-fg)]">{formatBytes(profileEstimate.free_ram_bytes)}</strong></span>
-          <span>•</span>
-          <span>Context: <strong className="text-[var(--color-editor-fg)]">{profileEstimate.context_limit.toLocaleString()}</strong></span>
+        <div className={`rounded-lg border p-2.5 text-[11px] font-mono space-y-1.5 ${
+          profileEstimate.can_load
+            ? 'border-[var(--color-border-default)] bg-[var(--color-surface-0)] text-[var(--color-fg-muted)]'
+            : 'border-task-failed/35 bg-task-failed/10 text-task-failed'
+        }`}>
+          <div className="flex flex-wrap items-center gap-4">
+            <span>RAM Est: <strong className="text-[var(--color-editor-fg)]">{formatBytes(profileEstimate.estimated_memory_bytes)}</strong></span>
+            <span>•</span>
+            <span>Free: <strong className="text-[var(--color-editor-fg)]">{formatBytes(profileEstimate.free_ram_bytes)}</strong></span>
+            <span>•</span>
+            <span>Context: <strong className="text-[var(--color-editor-fg)]">{profileEstimate.context_limit.toLocaleString()}</strong></span>
+            <span>•</span>
+            <span>{profileEstimate.can_load ? 'Fits' : 'Insufficient Memory'}</span>
+          </div>
+          {Array.isArray(profileEstimate.issues) && profileEstimate.issues.length > 0 && (
+            <ul className="list-disc list-inside text-[10px] text-task-blocked space-y-0.5">
+              {profileEstimate.issues.map((issue, idx) => (
+                <li key={idx}>{issue}</li>
+              ))}
+            </ul>
+          )}
         </div>
       )}
 

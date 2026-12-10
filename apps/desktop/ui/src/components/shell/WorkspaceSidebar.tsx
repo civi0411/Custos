@@ -317,7 +317,7 @@ export const WorkspaceSidebar: React.FC<WorkspaceSidebarProps> = ({
     <aside
       ref={asideRef}
       style={{ width: `${sidebarWidth}px` }}
-      className="flex flex-col h-full bg-canvas-subtle border-r border-border-subtle select-none shrink-0 overflow-hidden text-xs font-sans relative"
+      className="flex flex-col h-full bg-canvas-subtle border-r border-border-subtle select-none shrink-0 text-xs font-sans relative"
     >
       <div
         role="separator"

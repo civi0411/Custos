@@ -77,7 +77,7 @@ export const CodingGitHubSection: React.FC<{
   workspace?: ExecutionWorkspace | null;
   initialBorder?: boolean;
 }> = ({ workspace, initialBorder = true }) => {
-  const { openSetup, showToast } = useAppContext();
+  const { openAccount, showToast } = useAppContext();
   const [subTab, setSubTab] = useState<'prs' | 'issues' | 'runs'>('prs');
   const [repoName, setRepoName] = useState<string | null>(null);
   const [prs, setPrs] = useState<GitHubPrItem[]>([]);
@@ -181,10 +181,10 @@ export const CodingGitHubSection: React.FC<{
           <p className="leading-4">{error}</p>
           <button
             type="button"
-            onClick={() => openSetup('github')}
+            onClick={() => openAccount('profile')}
             className="text-[11px] font-medium text-fg-editor underline underline-offset-2 cursor-pointer"
           >
-            Open GitHub Setup →
+            Open Account &amp; GitHub →
           </button>
         </div>
       ) : (

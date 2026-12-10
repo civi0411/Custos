@@ -209,7 +209,7 @@ export const CodingFileCrudInlinePrompt: React.FC<{
             type="button"
             disabled={busy}
             onClick={() => void submit()}
-            className="rounded bg-task-failed px-2 py-0.5 text-[10.5px] font-medium text-white hover:opacity-90 disabled:opacity-50 cursor-pointer"
+            className="rounded bg-task-failed px-2 py-0.5 text-[10.5px] font-medium text-canvas hover:opacity-90 disabled:opacity-50 cursor-pointer"
           >
             {busy ? 'Deleting…' : 'Delete'}
           </button>

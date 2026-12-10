@@ -56,71 +56,51 @@ export const CloudProvidersUnifiedView: React.FC<CloudProvidersUnifiedPaneProps>
     onShowToast?.(`Disconnected "${name}".`);
   };
 
+  const totalCloudConnected = apiKeyAccounts.length + oauthAccounts.length;
+
   return (
-    <div className="space-y-4 max-w-4xl text-[var(--color-editor-fg)] font-sans">
-      {/* ── Top Pane Header with Integrated Mode Switcher ── */}
-      <div className="rounded-2xl border border-[var(--color-border-default)] bg-[var(--color-surface-1)] p-4 sm:p-5 space-y-4 shadow-xs">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <div>
-            <div className="flex items-center gap-2">
-              <h2 className="text-xs font-semibold uppercase tracking-wider text-[var(--color-editor-fg)] font-mono">
-                Cloud Providers & Accounts
-              </h2>
-              <span className="rounded-md border border-[var(--color-border-default)] bg-[var(--color-surface-2)] px-2 py-0.5 font-mono text-[10px] text-[var(--color-fg-muted)]">
-                {connectedAccounts.length} Connected
-              </span>
-            </div>
-            <p className="text-[11px] text-[var(--color-fg-muted)] mt-0.5">
-              Configure private API keys or authorize official accounts via OAuth 2.0 PKCE with auto-pooling.
-            </p>
+    <div className="space-y-5 text-fg-editor font-sans">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div>
+          <div className="flex items-center gap-2">
+            <h2 className="text-sm font-semibold text-fg-editor">Cloud AI</h2>
+            <span className="rounded-full border border-border-subtle bg-surface-1 px-2 py-0.5 font-mono text-[10px] text-fg-muted">
+              {totalCloudConnected} connected
+            </span>
           </div>
+          <p className="text-xs text-fg-muted mt-1">
+            Connect cloud API keys or sign in with official provider OAuth accounts.
+          </p>
+        </div>
 
-          {/* Integrated Mode Switcher */}
-          <div className="flex items-center rounded-xl border border-[var(--color-border-default)] bg-[var(--color-surface-0)] p-1 text-[11px] gap-1 shrink-0">
-            <button
-              type="button"
-              onClick={() => setSubTab('api_keys')}
-              className={`flex items-center gap-1.5 rounded-lg px-3 py-1 transition cursor-pointer ${
-                subTab === 'api_keys'
-                  ? 'bg-[var(--color-surface-2)] text-[var(--color-editor-fg)] font-medium shadow-xs border border-[var(--color-border-emphasis)]'
-                  : 'text-[var(--color-fg-muted)] hover:text-[var(--color-editor-fg)] hover:bg-[var(--color-surface-1)] border border-transparent'
-              }`}
-            >
-              <Key className={`size-3 ${subTab === 'api_keys' ? 'text-task-active' : 'text-[var(--color-fg-subtle)]'}`} />
-              <span>Cloud API Keys</span>
-              <span
-                className={`text-[10px] font-mono px-1.5 py-0.5 rounded-full ${
-                  subTab === 'api_keys'
-                    ? 'bg-[var(--color-surface-3)] text-[var(--color-editor-fg)]'
-                    : 'bg-[var(--color-surface-2)] text-[var(--color-fg-subtle)]'
-                }`}
-              >
-                {apiKeyAccounts.length}
-              </span>
-            </button>
+        <div className="flex items-center rounded-lg border border-border-muted bg-surface-1 p-0.5 text-xs gap-1 shrink-0">
+          <button
+            type="button"
+            onClick={() => setSubTab('api_keys')}
+            className={`flex items-center gap-1.5 rounded-md px-2.5 py-1 transition cursor-pointer ${
+              subTab === 'api_keys'
+                ? 'bg-surface-2 text-fg-editor font-medium shadow-xs'
+                : 'text-fg-muted hover:text-fg-editor'
+            }`}
+          >
+            <Key className="size-3" />
+            <span>API Keys</span>
+            <span className="text-[10px] font-mono text-fg-subtle">{apiKeyAccounts.length}</span>
+          </button>
 
-            <button
-              type="button"
-              onClick={() => setSubTab('oauth')}
-              className={`flex items-center gap-1.5 rounded-lg px-3 py-1 transition cursor-pointer ${
-                subTab === 'oauth'
-                  ? 'bg-[var(--color-surface-2)] text-[var(--color-editor-fg)] font-medium shadow-xs border border-[var(--color-border-emphasis)]'
-                  : 'text-[var(--color-fg-muted)] hover:text-[var(--color-editor-fg)] hover:bg-[var(--color-surface-1)] border border-transparent'
-              }`}
-            >
-              <ShieldCheck className={`size-3 ${subTab === 'oauth' ? 'text-task-done' : 'text-[var(--color-fg-subtle)]'}`} />
-              <span>OAuth Sign-In</span>
-              <span
-                className={`text-[10px] font-mono px-1.5 py-0.5 rounded-full ${
-                  subTab === 'oauth'
-                    ? 'bg-[var(--color-surface-3)] text-[var(--color-editor-fg)]'
-                    : 'bg-[var(--color-surface-2)] text-[var(--color-fg-subtle)]'
-                }`}
-              >
-                {oauthAccounts.length}
-              </span>
-            </button>
-          </div>
+          <button
+            type="button"
+            onClick={() => setSubTab('oauth')}
+            className={`flex items-center gap-1.5 rounded-md px-2.5 py-1 transition cursor-pointer ${
+              subTab === 'oauth'
+                ? 'bg-surface-2 text-fg-editor font-medium shadow-xs'
+                : 'text-fg-muted hover:text-fg-editor'
+            }`}
+          >
+            <ShieldCheck className="size-3" />
+            <span>OAuth</span>
+            <span className="text-[10px] font-mono text-fg-subtle">{oauthAccounts.length}</span>
+          </button>
         </div>
       </div>
 

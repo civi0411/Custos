@@ -78,7 +78,11 @@ export const HistoryPage: React.FC<{ kind: 'conversations' | 'tasks' }> = ({ kin
   const openConversation = (row: ConversationRow) => {
     if (!row.project || !row.session) return;
     const homeWorkbench = historyWorkbench(row.pack) || (row.session.openedLenses?.[0] === 'research' ? 'research' : row.session.openedLenses?.[0] === 'code' ? 'engineering' : 'copilot');
-    app.setCurrentProject(row.project); app.setActiveSessionId(row.id); app.setActiveWorkbench(homeWorkbench);
+    const isInstalled = homeWorkbench === 'copilot' || (app.installedWorkbenches || []).some((id) =>
+      homeWorkbench === 'engineering' ? (id === 'coding' || id === 'engineering') : id === homeWorkbench
+    );
+    app.setCurrentProject(row.project); app.setActiveSessionId(row.id); app.setActiveWorkbench(isInstalled ? homeWorkbench : 'copilot');
+    if (!isInstalled) app.showToast('Workbench is not active — opened preserved conversation in Copilot.');
     navigate(`/studio/${encodeURIComponent(row.id)}?view=chats`);
   };
   const openTask = (task: Task) => {

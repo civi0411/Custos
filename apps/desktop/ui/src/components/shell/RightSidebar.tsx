@@ -10,10 +10,13 @@ import {
   type InspectorTabDescriptor,
   type RightSidebarTab,
 } from '@/architecture/workbenchRegistry';
+import { useStage } from '@/components/stage/StageContext';
 
 const DEFAULT_WIDTH = 300;
 const MIN_WIDTH = 260;
 const MAX_WIDTH = 480;
+const STAGE_DEFAULT_WIDTH = 520;
+const STAGE_MAX_WIDTH = 860;
 
 export type { RightSidebarTab };
 
@@ -71,18 +74,31 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({
     }
   });
   const renderedTabId = tabs.some((tab) => tab.id === activeTabId) ? activeTabId : tabs[0].id;
+  const stage = useStage();
 
-  const [width, setWidth] = useState(() => {
+  const [savedWidth, setSavedWidth] = useState(() => {
     try {
       const saved = Number(localStorage.getItem('custos.right-sidebar-width'));
-      return saved >= MIN_WIDTH && saved <= MAX_WIDTH ? saved : DEFAULT_WIDTH;
+      return saved >= MIN_WIDTH && saved <= STAGE_MAX_WIDTH ? saved : DEFAULT_WIDTH;
     } catch {
       return DEFAULT_WIDTH;
     }
   });
+  const width = renderedTabId === 'stage' ? Math.max(savedWidth, STAGE_DEFAULT_WIDTH) : Math.min(savedWidth, MAX_WIDTH);
+  const effectiveMaxWidth = renderedTabId === 'stage' ? STAGE_MAX_WIDTH : MAX_WIDTH;
   const widthRef = useRef(width);
   const dragging = useRef(false);
   const asideRef = useRef<HTMLElement>(null);
+
+  useEffect(() => {
+    return stage.registerScopeBridge({ isDockStageActive: renderedTabId === 'stage' });
+  }, [stage.registerScopeBridge, renderedTabId]);
+
+  useEffect(() => {
+    if (isOpen && renderedTabId === 'stage') {
+      stage.markStageViewed();
+    }
+  }, [isOpen, renderedTabId, stage.markStageViewed]);
 
   useEffect(() => {
     try {
@@ -97,8 +113,9 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({
 
   const selectTab = useCallback((tab: RightSidebarTab) => {
     setActiveTabId(tab);
+    if (tab === 'stage') stage.markStageViewed();
     try { localStorage.setItem(tabStorageKey, tab); } catch {}
-  }, [tabStorageKey]);
+  }, [stage.markStageViewed, tabStorageKey]);
 
   useEffect(() => {
     if (!requestedInspectorTab?.tab) return;
@@ -108,11 +125,11 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({
   }, [requestedInspectorTab, tabs, selectTab]);
 
   const resizeTo = useCallback((nextWidth: number) => {
-    const bounded = Math.max(MIN_WIDTH, Math.min(MAX_WIDTH, nextWidth));
+    const bounded = Math.max(MIN_WIDTH, Math.min(effectiveMaxWidth, nextWidth));
     widthRef.current = bounded;
-    setWidth(bounded);
+    setSavedWidth(bounded);
     window.dispatchEvent(new CustomEvent('custos:right-sidebar-resized', { detail: bounded }));
-  }, []);
+  }, [effectiveMaxWidth]);
 
   useEffect(() => {
     const onPointerMove = (event: PointerEvent) => {
@@ -162,7 +179,7 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({
         aria-orientation="vertical"
         aria-label="Resize Right Sidebar"
         aria-valuemin={MIN_WIDTH}
-        aria-valuemax={MAX_WIDTH}
+        aria-valuemax={effectiveMaxWidth}
         aria-valuenow={width}
         tabIndex={0}
         className="absolute inset-y-0 left-0 z-40 w-1 cursor-col-resize outline-none hover:bg-workbench-accent focus-visible:bg-workbench-accent"
@@ -180,7 +197,7 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({
           if (event.key === 'ArrowLeft') { event.preventDefault(); resizeTo(width + 16); }
           else if (event.key === 'ArrowRight') { event.preventDefault(); resizeTo(width - 16); }
           else if (event.key === 'Home') { event.preventDefault(); resizeTo(MIN_WIDTH); }
-          else if (event.key === 'End') { event.preventDefault(); resizeTo(MAX_WIDTH); }
+          else if (event.key === 'End') { event.preventDefault(); resizeTo(effectiveMaxWidth); }
           else return;
           try { localStorage.setItem('custos.right-sidebar-width', String(widthRef.current)); } catch {}
         }}
@@ -235,6 +252,12 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({
               >
                 <Icon aria-hidden="true" className={`size-3 shrink-0 ${selected ? 'text-fg-editor' : 'text-fg-subtle'}`} />
                 <span className="truncate">{tab.label}</span>
+                {tab.id === 'stage' && stage.unreadUpdate && !selected && (
+                  <span
+                    className="size-1.5 shrink-0 rounded-full bg-workbench-accent"
+                    title="New artifact ready on Stage"
+                  />
+                )}
                 {countBadge > 0 && (
                   <span className={`rounded-full px-1 min-w-[16px] text-center font-mono text-[9px] font-semibold tabular-nums shrink-0 ${
                     tab.id === 'inbox' ? 'bg-task-blocked/20 text-task-blocked' : 'bg-surface-1 border border-border-subtle text-fg-muted'
@@ -253,7 +276,7 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({
         role={tabs.length > 1 ? 'tabpanel' : 'region'}
         aria-label={tabs.length === 1 ? tabs[0].label : undefined}
         aria-labelledby={tabs.length > 1 ? `inspector-tab-${renderedTabId}` : undefined}
-        className="min-h-0 flex-1 overflow-y-auto p-2 text-xs"
+        className={renderedTabId === 'stage' ? 'min-h-0 flex-1 overflow-hidden p-0 text-xs' : 'min-h-0 flex-1 overflow-y-auto p-2 text-xs'}
       >
         <RightSidebarDockPanels
           tabId={renderedTabId}

@@ -26,7 +26,7 @@ export interface JobActionButtonProps {
   size?: 'sm' | 'md';
   className?: string;
   disabled?: boolean;
-  lens?: 'coding' | 'research' | 'assistant';
+  lens?: 'coding' | 'research' | 'assistant' | 'quant';
 }
 
 export const JobActionButton: React.FC<JobActionButtonProps> = ({
@@ -75,12 +75,14 @@ export const JobActionButton: React.FC<JobActionButtonProps> = ({
     await run();
   };
 
-  const effectiveLens: 'coding' | 'research' | 'assistant' =
+  const effectiveLens: 'coding' | 'research' | 'assistant' | 'quant' =
     lens ||
     (jobId.startsWith('engineering')
       ? 'coding'
       : jobId.startsWith('research')
       ? 'research'
+      : jobId.startsWith('quant')
+      ? 'quant'
       : 'assistant');
 
   const lensStyles = {
@@ -101,6 +103,12 @@ export const JobActionButton: React.FC<JobActionButtonProps> = ({
       hoverBg: 'hover:bg-task-blocked/10',
       hoverText: 'hover:text-task-blocked',
       accentText: 'text-task-blocked',
+    },
+    quant: {
+      hoverBorder: 'hover:border-workbench-accent/50',
+      hoverBg: 'hover:bg-workbench-accent/10',
+      hoverText: 'hover:text-workbench-accent',
+      accentText: 'text-workbench-accent',
     },
   }[effectiveLens];
 
