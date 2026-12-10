@@ -28,8 +28,35 @@ pub fn source_draft_with_bytes(
                 .map(|byte| format!("{byte:02x}"))
                 .collect::<String>()
         );
+        if source.full_text.is_none() && !b.starts_with(b"%PDF-") {
+            if let Ok(raw) = std::str::from_utf8(b) {
+                let normalized: String = raw
+                    .replace("\r\n", "\n")
+                    .trim()
+                    .chars()
+                    .take(262_144)
+                    .collect();
+                if !normalized.is_empty() {
+                    if source.abstract_text.is_none() {
+                        let lead: String = normalized
+                            .split("\n\n")
+                            .map(str::trim)
+                            .find(|p| !p.is_empty() && !p.starts_with('#'))
+                            .unwrap_or("")
+                            .chars()
+                            .take(600)
+                            .collect();
+                        if !lead.is_empty() {
+                            source.abstract_text = Some(lead);
+                        }
+                    }
+                    source.full_text = Some(normalized);
+                }
+            }
+        }
     } else if source.content_hash.trim().is_empty() {
-        if let Some(ref text) = source.abstract_text {
+        let fallback_text = source.full_text.as_deref().or(source.abstract_text.as_deref());
+        if let Some(text) = fallback_text {
             let digest = Sha256::digest(text.as_bytes());
             source.content_hash = format!(
                 "sha256:{}",

@@ -105,6 +105,35 @@ pub struct ComputePboRequest {
     pub max_combinations: usize,
 }
 
+#[derive(Debug, Clone, Deserialize)]
+pub struct RunStrategySweepRequest {
+    #[serde(default = "default_strategy_id")]
+    pub strategy_id: String,
+    pub symbol: String,
+    #[serde(default = "default_timeframe")]
+    pub timeframe: String,
+    #[serde(default)]
+    pub formulas: Vec<String>,
+    #[serde(default)]
+    pub fast_periods: Vec<usize>,
+    #[serde(default)]
+    pub slow_periods: Vec<usize>,
+    #[serde(default = "default_slippage")]
+    pub slippage_bps: f64,
+    #[serde(default = "default_commission")]
+    pub commission: f64,
+    #[serde(default = "default_leverage")]
+    pub leverage: f64,
+    #[serde(default = "default_capital")]
+    pub initial_capital: f64,
+    #[serde(default = "default_target_weight")]
+    pub target_weight: f64,
+    #[serde(default = "default_walk_forward_split")]
+    pub walk_forward_split: f64,
+    #[serde(default)]
+    pub cost_multipliers: Vec<f64>,
+}
+
 // ---------------------------------------------------------------------------
 // Orders & Execution DTOs
 // ---------------------------------------------------------------------------
@@ -443,4 +472,7 @@ fn default_venue() -> String {
 }
 fn default_direction_mode() -> String {
     "long_only".into()
+}
+fn default_walk_forward_split() -> f64 {
+    0.7
 }

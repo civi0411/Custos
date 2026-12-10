@@ -152,7 +152,9 @@ impl BacktestService {
         };
 
         quant_port.save_tearsheet(&sheet, &req.task_id).await?;
-        quant_port.clear_backtest_fills(&req.strategy_id).await?;
+        quant_port
+            .clear_backtest_fills(&req.strategy_id, &req.task_id)
+            .await?;
         for fill in &sim_fills {
             quant_port
                 .save_fill(fill, &req.strategy_id, &req.task_id, "backtest")
@@ -319,12 +321,35 @@ impl BacktestService {
                 .unwrap_or(serde_json::Value::Null),
         );
 
+        let mut series = Vec::with_capacity(bars.len());
+        let dur = tf.duration_seconds();
+        for bar in &bars {
+            let pit = bar.timestamp + dur;
+            let bb = portal.calculate_bollinger_bands(pit, 20, 2.0);
+            let macd = portal.calculate_macd(pit, 12, 26, 9);
+            series.push(serde_json::json!({
+                "timestamp": bar.timestamp,
+                "sma_20": portal.calculate_sma(pit, 20),
+                "sma_50": portal.calculate_sma(pit, 50),
+                "ema_20": portal.calculate_ema(pit, 20),
+                "bb_upper": bb.map(|v| v.upper),
+                "bb_middle": bb.map(|v| v.middle),
+                "bb_lower": bb.map(|v| v.lower),
+                "rsi_14": portal.calculate_rsi(pit, 14),
+                "macd": macd.map(|v| v.macd),
+                "macd_signal": macd.map(|v| v.signal),
+                "macd_hist": macd.map(|v| v.histogram),
+                "vwap": portal.calculate_vwap(pit, 50),
+            }));
+        }
+
         Ok(serde_json::json!({
             "symbol": req.symbol,
             "timeframe": req.timeframe,
             "reference_timestamp": latest_ts,
             "total_bars_evaluated": bars.len(),
             "indicators": computed,
+            "series": series,
         }))
     }
 

@@ -28,6 +28,7 @@ fn test_research_repository_full_lifecycle() {
         local_path: Some("/papers/transformer.pdf".to_string()),
         verified: true,
         abstract_text: Some("We propose Transformer...".to_string()),
+        full_text: None,
         created_at: 1700000000,
     };
     repo.save_source(&src).expect("save source");

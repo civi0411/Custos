@@ -325,18 +325,6 @@ impl ResearchRepository {
                 "Execution recipe and session identities are immutable".into(),
             ));
         }
-        tx.execute(
-            "INSERT INTO outbox_messages (id, topic, payload, created_at) VALUES (?1, ?2, ?3, ?4)",
-            params![
-                custos_contracts::new_id("exec_event"),
-                "research.execution.saved",
-                serde_json::json!({"execution_id": record.id, "recipe_id": record.recipe_id,
-                    "protected_step": record.latest_protected_checkpoint_step})
-                .to_string(),
-                Utc::now().timestamp()
-            ],
-        )
-        .map_err(|error| DomainError::Validation(error.to_string()))?;
         tx.commit()
             .map_err(|error| DomainError::Validation(error.to_string()))?;
         Ok(())

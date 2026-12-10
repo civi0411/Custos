@@ -90,6 +90,21 @@ impl ResearchRepository {
                 DomainError::Validation(format!("Failed to initialize research schema: {e}"))
             })?;
         Self::ensure_column(&conn, "research_execution_records", "record_json", "TEXT")?;
+        Self::ensure_column(&conn, "research_sources", "workspace_id", "TEXT")?;
+        Self::ensure_column(&conn, "research_sources", "full_text", "TEXT")?;
+        Self::ensure_column(
+            &conn,
+            "research_sources",
+            "visibility",
+            "TEXT NOT NULL DEFAULT 'workspace'",
+        )?;
+        Self::ensure_column(&conn, "research_claims", "workspace_id", "TEXT")?;
+        Self::ensure_column(
+            &conn,
+            "research_claims",
+            "visibility",
+            "TEXT NOT NULL DEFAULT 'workspace'",
+        )?;
         Ok(())
     }
 }

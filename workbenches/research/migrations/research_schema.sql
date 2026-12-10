@@ -1,14 +1,3 @@
--- Outbox messages table for transactionally committed research events
-CREATE TABLE IF NOT EXISTS outbox_messages (
-    id TEXT PRIMARY KEY,
-    topic TEXT NOT NULL,
-    payload TEXT NOT NULL,
-    status TEXT NOT NULL DEFAULT 'pending',
-    created_at TEXT NOT NULL,
-    published_at TEXT,
-    retry_count INTEGER NOT NULL DEFAULT 0
-);
-
 -- Migration 0017: Research Lineage, Sources, Cryptographic Passage Anchors, and Claims Matrix
 --
 -- Replaces unverified JSONL files and mtime sniffing with a deterministic SQLite Authority Ledger.
@@ -24,6 +13,7 @@ CREATE TABLE IF NOT EXISTS research_sources (
     local_path TEXT,
     verified INTEGER NOT NULL DEFAULT 0,
     abstract_text TEXT,
+    full_text TEXT,
     created_at INTEGER NOT NULL
 );
 
@@ -144,3 +134,10 @@ CREATE TABLE IF NOT EXISTS research_synthesis_proposals (
 
 CREATE INDEX IF NOT EXISTS idx_research_synthesis_status ON research_synthesis_proposals (status);
 CREATE INDEX IF NOT EXISTS idx_research_synthesis_created ON research_synthesis_proposals (created_at DESC);
+
+-- Full-text BM25 index over research sources and passage anchors for hybrid FTS5 + CVI1 search.
+CREATE VIRTUAL TABLE IF NOT EXISTS research_passages_fts USING fts5(
+    anchor_id UNINDEXED,
+    source_id UNINDEXED,
+    text
+);

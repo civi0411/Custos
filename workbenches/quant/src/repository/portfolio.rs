@@ -137,11 +137,15 @@ impl QuantRepository {
         .map_err(|e| DomainError::Validation(e.to_string()))
     }
 
-    pub(super) fn clear_backtest_fills_sync(&self, strategy_id: &str) -> Result<(), DomainError> {
+    pub(super) fn clear_backtest_fills_sync(
+        &self,
+        strategy_id: &str,
+        task_id: &str,
+    ) -> Result<(), DomainError> {
         let conn = self.lock_db()?;
         conn.execute(
-            "DELETE FROM quant_fills WHERE strategy_id = ?1 AND execution_mode = 'backtest'",
-            params![strategy_id],
+            "DELETE FROM quant_fills WHERE strategy_id = ?1 AND task_id = ?2 AND execution_mode = 'backtest'",
+            params![strategy_id, task_id],
         )
         .map_err(|e| DomainError::Validation(e.to_string()))?;
         Ok(())
