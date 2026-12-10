@@ -315,6 +315,23 @@ impl LocalApiDispatcher {
                     None
                 };
 
+                let cached_local_models: Vec<String> = self
+                    .providers
+                    .repo
+                    .as_ref()
+                    .and_then(|repo| repo.list_cached_models(None).ok())
+                    .map(|list| {
+                        list.into_iter()
+                            .filter(|m| std::path::Path::new(&m.file_path).is_file())
+                            .map(|m| m.model_name)
+                            .collect()
+                    })
+                    .unwrap_or_default();
+                let loaded_local = custos_integrations::local_inference::list_loaded_instances()
+                    .await
+                    .unwrap_or_default();
+                let has_local_model = !cached_local_models.is_empty() || !loaded_local.is_empty();
+
                 if let Some(tok) = active_oauth {
                     let display_name = match tok.provider_id.as_str() {
                         "openai" => "OpenAI (OAuth PKCE)".to_string(),
@@ -343,6 +360,21 @@ impl LocalApiDispatcher {
                             "configured": true,
                             "active_provider": prov_name,
                             "message": "LLM sẵn sàng thực thi",
+                        }),
+                    )
+                } else if has_local_model {
+                    let local_label = loaded_local
+                        .first()
+                        .map(|m| m.model_name.clone())
+                        .or_else(|| cached_local_models.into_iter().next())
+                        .unwrap_or_else(|| "Local GGUF".to_string());
+                    ApiResponse::success(
+                        req.id,
+                        serde_json::json!({
+                            "configured": true,
+                            "active_provider": format!("Local GGUF ({local_label})"),
+                            "local_only": true,
+                            "message": "Local LLM sẵn sàng thực thi (Offline)",
                         }),
                     )
                 } else {

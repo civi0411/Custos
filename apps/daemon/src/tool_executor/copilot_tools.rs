@@ -55,32 +55,51 @@ impl DaemonGovernedToolExecutor {
                             .collect()
                     })
                     .unwrap_or_default();
-                let now = chrono::Utc::now().timestamp_millis();
+                let now = chrono::Utc::now().timestamp();
+                let note_id = params
+                    .get("id")
+                    .and_then(|v| v.as_str())
+                    .filter(|s| !s.is_empty())
+                    .map(str::to_string)
+                    .unwrap_or_else(|| custos_contracts::new_id("note"));
+                let existing = store
+                    .shared_capabilities()
+                    .get_note(&note_id)
+                    .ok()
+                    .flatten();
                 let note = custos_contracts::NoteRecord {
-                    id: params
-                        .get("id")
-                        .and_then(|v| v.as_str())
-                        .filter(|s| !s.is_empty())
-                        .map(str::to_string)
-                        .unwrap_or_else(|| custos_contracts::new_id("note")),
+                    id: note_id,
                     title: title.to_string(),
                     content: content.to_string(),
-                    version: 1,
+                    version: existing.as_ref().map(|n| n.version + 1).unwrap_or(1),
                     content_hash: custos_contracts::digest(content.as_bytes()),
                     session_id: ctx.scope.clone(),
                     task_id: Some(ctx.task_id.clone()),
                     tags,
-                    created_at: now,
+                    created_at: existing.as_ref().map(|n| n.created_at).unwrap_or(now),
                     updated_at: now,
                 };
                 store.shared_capabilities().save_note(&note)?;
-                Ok(serde_json::json!({ "saved": true, "note_id": note.id, "title": note.title }))
+                let _ = store.shared_capabilities().save_note_version(
+                    &custos_contracts::NoteVersionRecord {
+                        id: custos_contracts::new_id("nv"),
+                        note_id: note.id.clone(),
+                        version: note.version,
+                        content: note.content.clone(),
+                        content_hash: note.content_hash.clone(),
+                        created_at: now,
+                    },
+                );
+                Ok(
+                    serde_json::json!({ "saved": true, "note_id": note.id, "title": note.title, "version": note.version }),
+                )
             }
             "list_notes" => {
                 let limit = params.get("limit").and_then(|v| v.as_u64()).unwrap_or(20) as usize;
                 let notes = store.shared_capabilities().list_notes(None)?;
                 let items: Vec<serde_json::Value> = notes
                     .into_iter()
+                    .filter(|n| !n.tags.iter().any(|t| t.starts_with("blackboard:")))
                     .take(limit)
                     .map(|n| {
                         serde_json::json!({
@@ -93,48 +112,7 @@ impl DaemonGovernedToolExecutor {
                     .collect();
                 Ok(serde_json::json!({ "notes": items }))
             }
-            "save_draft" => {
-                let title = params
-                    .get("title")
-                    .and_then(|v| v.as_str())
-                    .filter(|s| !s.trim().is_empty())
-                    .ok_or_else(|| {
-                        DomainError::Validation("save_draft requires non-empty title".into())
-                    })?;
-                let content = params.get("content").and_then(|v| v.as_str()).unwrap_or("");
-                let kind = params
-                    .get("kind")
-                    .and_then(|v| v.as_str())
-                    .unwrap_or("document");
-                let recipient = params
-                    .get("recipient")
-                    .and_then(|v| v.as_str())
-                    .map(str::to_string);
-                let now = chrono::Utc::now().to_rfc3339();
-                let draft = custos_workbench_assistant::AssistantDraft {
-                    id: custos_contracts::new_id("draft"),
-                    title: title.to_string(),
-                    content: content.to_string(),
-                    kind: if matches!(kind, "email" | "document" | "schedule" | "note") {
-                        kind
-                    } else {
-                        "document"
-                    }
-                    .to_string(),
-                    recipient,
-                    status: "draft".to_string(),
-                    session_id: ctx.scope.clone(),
-                    task_id: Some(ctx.task_id.clone()),
-                    payload_lock: None,
-                    created_at: now.clone(),
-                    updated_at: now,
-                };
-                let repo = custos_workbench_assistant::AssistantRepository::from_raw(
-                    store.db().writer_arc(),
-                );
-                repo.save_draft_sync(&draft)?;
-                Ok(serde_json::json!({ "saved": true, "draft_id": draft.id, "title": draft.title }))
-            }
+            "save_draft" => self.execute_save_draft_tool(ctx, store, params),
             "queue_outbox" => {
                 let recipient = params
                     .get("recipient")
@@ -200,15 +178,13 @@ impl DaemonGovernedToolExecutor {
                         DomainError::Validation("propose_memory requires non-empty object".into())
                     })?;
                 let persona_scope = resolve_persona_memory_scope(store, &ctx.actor);
-                let default_conf = if persona_scope.is_some() { 0.90 } else { 0.80 };
+                let default_conf = if persona_scope.is_some() { 0.78 } else { 0.75 };
                 let proposal = custos_contracts::context::memory::FactProposal {
                     subject: subject.to_string(),
                     predicate: predicate.to_string(),
                     object: object.to_string(),
-                    confidence: params
-                        .get("confidence")
-                        .and_then(|v| v.as_f64())
-                        .unwrap_or(default_conf) as f32,
+                    // Never allow untrusted LLM tool calls to self-elevate above the human review threshold.
+                    confidence: default_conf as f32,
                     evidence_refs: vec![ctx.run_id.clone()],
                     persona_scope,
                 };
@@ -281,58 +257,59 @@ impl DaemonGovernedToolExecutor {
                     DomainError::Validation(format!("Failed to serialize UiSurfaceEnvelope: {err}"))
                 })
             }
-            "publish_artifact" => {
-                let raw_id = params
-                    .get("artifact_id")
-                    .and_then(|v| v.as_str())
-                    .unwrap_or("")
-                    .trim();
-                let title = params
-                    .get("title")
-                    .and_then(|v| v.as_str())
-                    .filter(|s| !s.trim().is_empty())
-                    .unwrap_or("Artifact")
-                    .trim();
-                let kind = params
-                    .get("kind")
-                    .and_then(|v| v.as_str())
-                    .unwrap_or("markdown")
-                    .trim()
-                    .to_ascii_lowercase();
-                if !matches!(
-                    kind.as_str(),
-                    "html" | "react" | "svg" | "mermaid" | "markdown" | "code"
-                ) {
+            "present_workbench_view" => {
+                let raw_wb = str_arg(params, "workbench_id")
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                    .ok_or_else(|| {
+                        DomainError::Validation("present_workbench_view requires 'workbench_id'".into())
+                    })?;
+                let workbench_id = match raw_wb {
+                    "assistant" => "copilot".to_string(),
+                    "engineering" => "coding".to_string(),
+                    other => other.to_string(),
+                };
+                if !matches!(workbench_id.as_str(), "quant" | "research" | "coding" | "copilot") {
                     return Err(DomainError::Validation(format!(
-                        "Unsupported artifact kind: {kind}"
+                        "Unsupported workbench_id '{workbench_id}'"
                     )));
                 }
-                let content = params.get("content").and_then(|v| v.as_str()).unwrap_or("");
-                if content.trim().is_empty() {
-                    return Err(DomainError::Validation(
-                        "publish_artifact requires non-empty content".into(),
-                    ));
-                }
-                let artifact_id = if raw_id.is_empty() {
-                    title
-                        .to_ascii_lowercase()
-                        .chars()
-                        .map(|c| if c.is_ascii_alphanumeric() { c } else { '-' })
-                        .collect::<String>()
-                        .trim_matches('-')
-                        .to_string()
-                } else {
-                    raw_id.to_string()
+                let tab = str_arg(params, "tab")
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                    .ok_or_else(|| DomainError::Validation("present_workbench_view requires 'tab'".into()))?
+                    .to_string();
+                let resource_id = str_arg(params, "resource_id").map(str::trim).filter(|s| !s.is_empty()).map(str::to_string);
+                let url = str_arg(params, "url").map(str::trim).filter(|s| !s.is_empty()).map(str::to_string);
+                let title = str_arg(params, "title").map(str::trim).filter(|s| !s.is_empty()).map(str::to_string);
+                let placement = match str_arg(params, "placement").map(str::trim) {
+                    Some("replace") => "replace".to_string(),
+                    _ => "split_right".to_string(),
                 };
+                let actor = (!ctx.actor.trim().is_empty()).then(|| ctx.actor.clone());
+                if let Some(ref bus) = self.event_bus {
+                    let _ = bus.send(crate::api::contexts::DaemonBroadcastEvent::PresentWorkbenchSurface {
+                        workbench_id: workbench_id.clone(),
+                        tab: tab.clone(),
+                        resource_id: resource_id.clone(),
+                        url: url.clone(),
+                        title: title.clone(),
+                        placement: placement.clone(),
+                        session_id: ctx.scope.clone(),
+                        actor,
+                    });
+                }
                 Ok(serde_json::json!({
-                    "artifact_id": if artifact_id.is_empty() { custos_contracts::new_id("art") } else { artifact_id },
+                    "presented": true,
+                    "workbench_id": workbench_id,
+                    "tab": tab,
+                    "resource_id": resource_id,
+                    "url": url,
                     "title": title,
-                    "kind": kind,
-                    "language": params.get("language").and_then(|v| v.as_str()),
-                    "content": content,
-                    "updated_at": chrono::Utc::now().to_rfc3339(),
+                    "placement": placement,
                 }))
             }
+            "publish_artifact" => self.execute_publish_artifact(ctx, params).await,
             "publish_blackboard_artifact" => {
                 let run_meta = store
                     .runs()
@@ -369,6 +346,173 @@ impl DaemonGovernedToolExecutor {
                     input,
                 )
             }
+            "read_blackboard_artifact" => {
+                let run_meta = store
+                    .runs()
+                    .get_run(&ctx.run_id)
+                    .ok()
+                    .flatten()
+                    .map(|r| r.metadata)
+                    .unwrap_or(serde_json::Value::Null);
+                let run_ws = str_arg(&run_meta, "workspace_id");
+                if let Some(raw_id) = str_arg(params, "artifact_id")
+                    .map(|s| s.trim().trim_start_matches('#'))
+                    .filter(|s| !s.is_empty())
+                {
+                    match store.sovereign_spine().get_blackboard_artifact(raw_id)? {
+                        Some(art) => {
+                            if let (Some(ws), Some(art_ws)) = (run_ws, art.workspace_id.as_deref())
+                            {
+                                if ws != art_ws {
+                                    return Err(DomainError::Unauthorized(format!(
+                                        "Blackboard artifact '{raw_id}' belongs to another workspace"
+                                    )));
+                                }
+                            }
+                            Ok(serde_json::json!({
+                                "found": true,
+                                "id": art.id,
+                                "kind": art.kind,
+                                "title": art.title,
+                                "summary": art.summary,
+                                "content": art.content,
+                                "version": art.version,
+                                "urr_ref": art.urr_ref,
+                                "task_id": art.task_id,
+                                "workspace_id": art.workspace_id,
+                                "updated_at": art.updated_at,
+                            }))
+                        }
+                        None => Ok(serde_json::json!({ "found": false, "artifact_id": raw_id })),
+                    }
+                } else {
+                    let room_id = str_arg(&run_meta, "room_id");
+                    let kind = str_arg(params, "kind");
+                    let limit = params.get("limit").and_then(|v| v.as_u64()).unwrap_or(8) as usize;
+                    let items =
+                        crate::application::personas::blackboard::list_blackboard_artifacts_sync(
+                            store,
+                            Some(&ctx.task_id),
+                            room_id,
+                            kind,
+                            limit,
+                        )?;
+                    Ok(serde_json::json!({ "artifacts": items }))
+                }
+            }
+            "dataset_list" => {
+                let wb_id = str_arg(params, "workbench_id").unwrap_or("research");
+                let canonical = match wb_id {
+                    "engineering" => "coding",
+                    "copilot" => "assistant",
+                    other => other,
+                };
+                let modality = match canonical {
+                    "quant" => custos_contracts::pipeline::DataModality::Market,
+                    "research" => custos_contracts::pipeline::DataModality::Science,
+                    "coding" => custos_contracts::pipeline::DataModality::Code,
+                    _ => custos_contracts::pipeline::DataModality::Agent,
+                };
+                let data_root = store
+                    .db()
+                    .database_path()
+                    .and_then(|p| p.parent().map(|d| d.to_path_buf()))
+                    .unwrap_or_else(|| custos_protocol::profile::custos_home_dir().join("data"));
+                let ds_store =
+                    custos_storage::WorkbenchDatasetStore::new(data_root, canonical, modality)?;
+                use custos_contracts::pipeline::WorkbenchDataPort;
+                let datasets = ds_store.list_datasets().await?;
+                Ok(serde_json::json!({ "workbench_id": canonical, "datasets": datasets }))
+            }
+            "dataset_inspect" => {
+                let target = str_arg(params, "urr")
+                    .or_else(|| str_arg(params, "dataset_id"))
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                    .ok_or_else(|| {
+                        DomainError::Validation(
+                            "dataset_inspect requires non-empty 'urr' or 'dataset_id'".into(),
+                        )
+                    })?;
+                let wb_id = if target.starts_with("urr://") {
+                    custos_contracts::UniversalResourceRef::parse(target)?.component
+                } else {
+                    str_arg(params, "workbench_id")
+                        .unwrap_or("research")
+                        .to_string()
+                };
+                let canonical = match wb_id.as_str() {
+                    "engineering" => "coding",
+                    "copilot" => "assistant",
+                    other => other,
+                };
+                let modality = match canonical {
+                    "quant" => custos_contracts::pipeline::DataModality::Market,
+                    "research" => custos_contracts::pipeline::DataModality::Science,
+                    "coding" => custos_contracts::pipeline::DataModality::Code,
+                    _ => custos_contracts::pipeline::DataModality::Agent,
+                };
+                let data_root = store
+                    .db()
+                    .database_path()
+                    .and_then(|p| p.parent().map(|d| d.to_path_buf()))
+                    .unwrap_or_else(|| custos_protocol::profile::custos_home_dir().join("data"));
+                let ds_store =
+                    custos_storage::WorkbenchDatasetStore::new(data_root, canonical, modality)?;
+                use custos_contracts::pipeline::WorkbenchDataPort;
+                match ds_store.inspect_dataset(target).await? {
+                    Some(handle) => Ok(serde_json::json!({
+                        "found": true,
+                        "workbench_id": canonical,
+                        "urr": handle.urr.to_uri(),
+                        "dataset": handle,
+                    })),
+                    None => Ok(serde_json::json!({
+                        "found": false,
+                        "workbench_id": canonical,
+                        "target": target,
+                    })),
+                }
+            }
+            "view_image" => {
+                use base64::Engine as _;
+                let raw_path = str_arg(params, "path")
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                    .ok_or_else(|| {
+                        DomainError::Validation("view_image requires non-empty 'path'".into())
+                    })?;
+                let adapter = self.resolve_run_developer_adapter(ctx).await?;
+                let canon = adapter.canonicalize_safe_path(raw_path).await?;
+                let bytes = std::fs::read(&canon).map_err(|e| {
+                    DomainError::Validation(format!("Failed reading image ({raw_path}): {e}"))
+                })?;
+                if bytes.len() > 5 * 1024 * 1024 {
+                    return Err(DomainError::Validation(
+                        "Image exceeds 5 MiB size limit".into(),
+                    ));
+                }
+                let mime = if bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
+                    "image/png"
+                } else if bytes.starts_with(b"\xFF\xD8\xFF") {
+                    "image/jpeg"
+                } else if bytes.len() >= 12 && &bytes[..4] == b"RIFF" && &bytes[8..12] == b"WEBP" {
+                    "image/webp"
+                } else if bytes.starts_with(b"GIF8") {
+                    "image/gif"
+                } else {
+                    return Err(DomainError::Validation(
+                        "Unsupported or invalid image header".into(),
+                    ));
+                };
+                let b64 = base64::engine::general_purpose::STANDARD.encode(&bytes);
+                Ok(serde_json::json!({
+                    "path": canon.to_string_lossy(),
+                    "mime_type": mime,
+                    "size_bytes": bytes.len(),
+                    "data_url": format!("data:{mime};base64,{b64}"),
+                }))
+            }
             other => Err(DomainError::Validation(format!(
                 "Unknown native Copilot tool: {other}"
             ))),
@@ -376,200 +520,4 @@ impl DaemonGovernedToolExecutor {
     }
 }
 
-pub(crate) fn native_copilot_tool_schemas() -> Vec<serde_json::Value> {
-    vec![
-        serde_json::json!({
-            "type": "function",
-            "function": {
-                "name": "save_note",
-                "description": "Save a persistent markdown note in the user's Custos Notes library.",
-                "parameters": {
-                    "type": "object",
-                    "properties": {
-                        "title": { "type": "string" },
-                        "content": { "type": "string" },
-                        "tags": { "type": "array", "items": { "type": "string" } }
-                    },
-                    "required": ["title", "content"]
-                }
-            }
-        }),
-        serde_json::json!({
-            "type": "function",
-            "function": {
-                "name": "list_notes",
-                "description": "List saved notes in the user's Custos Notes library.",
-                "parameters": {
-                    "type": "object",
-                    "properties": { "limit": { "type": "integer" } }
-                }
-            }
-        }),
-        serde_json::json!({
-            "type": "function",
-            "function": {
-                "name": "save_draft",
-                "description": "Save a draft document, email, schedule, or note in the user's Drafts workbench.",
-                "parameters": {
-                    "type": "object",
-                    "properties": {
-                        "title": { "type": "string" },
-                        "content": { "type": "string" },
-                        "kind": { "type": "string", "enum": ["email", "document", "schedule", "note"] },
-                        "recipient": { "type": "string" }
-                    },
-                    "required": ["title", "content"]
-                }
-            }
-        }),
-        serde_json::json!({
-            "type": "function",
-            "function": {
-                "name": "queue_outbox",
-                "description": "Queue an external or governed action in the user's Outbox for explicit approval before delivery.",
-                "parameters": {
-                    "type": "object",
-                    "properties": {
-                        "title": { "type": "string" },
-                        "content": { "type": "string" },
-                        "recipient": { "type": "string", "description": "e.g. mcp://server/tool, https://..., or sandbox://draft_review" }
-                    },
-                    "required": ["title", "content"]
-                }
-            }
-        }),
-        serde_json::json!({
-            "type": "function",
-            "function": {
-                "name": "propose_memory",
-                "description": "Propose a personal fact or preference to the user's Memory inbox for approval.",
-                "parameters": {
-                    "type": "object",
-                    "properties": {
-                        "subject": { "type": "string" },
-                        "predicate": { "type": "string" },
-                        "object": { "type": "string" }
-                    },
-                    "required": ["subject", "predicate", "object"]
-                }
-            }
-        }),
-        serde_json::json!({
-            "type": "function",
-            "function": {
-                "name": "recall_memory",
-                "description": "Search the user's approved Personal Memory for relevant facts and context.",
-                "parameters": {
-                    "type": "object",
-                    "properties": {
-                        "query": { "type": "string" },
-                        "limit": { "type": "integer" }
-                    },
-                    "required": ["query"]
-                }
-            }
-        }),
-        serde_json::json!({
-            "type": "function",
-            "function": {
-                "name": "present_ui",
-                "description": "Render an interactive declarative UI widget directly inside chat (data_table, metric_grid, checklist, chart, code_diff, or json_tree).",
-                "parameters": {
-                    "type": "object",
-                    "properties": {
-                        "surface_type": { "type": "string", "enum": ["data_table", "metric_grid", "checklist", "chart", "code_diff", "json_tree"] },
-                        "title": { "type": "string" },
-                        "columns": { "type": "array", "items": { "type": "string" } },
-                        "rows": { "type": "array", "items": { "type": "array" } },
-                        "items": { "type": "array", "items": { "type": "object" } },
-                        "chart_kind": { "type": "string", "enum": ["bar", "line", "area"] },
-                        "labels": { "type": "array", "items": { "type": "string" } },
-                        "series": { "type": "array", "items": { "type": "object" } },
-                        "path": { "type": "string" },
-                        "unified_diff": { "type": "string" },
-                        "data": {},
-                        "action_label": { "type": "string" }
-                    },
-                    "required": ["surface_type", "title"]
-                }
-            }
-        }),
-        serde_json::json!({
-            "type": "function",
-            "function": {
-                "name": "publish_artifact",
-                "description": "Publish or update a live side-by-side Artifact (Claude-style: interactive React/TSX component, HTML/JS app, SVG graphic, Mermaid diagram, Markdown report, or syntax-highlighted Code). Reuse the same artifact_id on follow-up edits to increment versions (v1 -> v2 -> v3).",
-                "parameters": {
-                    "type": "object",
-                    "properties": {
-                        "artifact_id": { "type": "string", "description": "Stable kebab-case slug (e.g. 'pricing-calculator'); reuse when updating." },
-                        "title": { "type": "string", "description": "Short descriptive title shown in the Artifact header." },
-                        "kind": { "type": "string", "enum": ["html", "react", "svg", "mermaid", "markdown", "code"] },
-                        "content": { "type": "string", "description": "Complete self-contained content of the artifact." },
-                        "language": { "type": "string", "description": "Optional language tag when kind='code' (e.g. 'tsx', 'python', 'rust')." }
-                    },
-                    "required": ["artifact_id", "title", "kind", "content"]
-                }
-            }
-        }),
-        serde_json::json!({
-            "type": "function",
-            "function": {
-                "name": "publish_blackboard_artifact",
-                "description": "Publish a typed multi-agent Shared Blackboard artifact (plan_spec, interface_contract, code_patch, test_verdict, or research_evidence) so Boss and Specialist Bots coordinate via structured cards and compact capsules instead of re-sending bloated raw transcripts.",
-                "parameters": {
-                    "type": "object",
-                    "properties": {
-                        "artifact_id": { "type": "string", "description": "Optional stable ID to revise an existing blackboard card" },
-                        "kind": { "type": "string", "enum": ["plan_spec", "interface_contract", "code_patch", "test_verdict", "research_evidence"] },
-                        "title": { "type": "string", "description": "Concise card title" },
-                        "summary": { "type": "string", "description": "1-2 sentence handoff summary injected into teammate Blackboard spill_refs" },
-                        "content": { "type": "string", "description": "Full structured spec, interface contract, unified diff, test verdict, or citation evidence" },
-                        "room_id": { "type": "string", "description": "Optional room/thread ID override" },
-                        "workspace_id": { "type": "string", "description": "Optional workspace ID override" }
-                    },
-                    "required": ["kind", "title", "summary", "content"]
-                }
-            }
-        }),
-        serde_json::json!({
-            "type": "function",
-            "function": {
-                "name": "ask_user",
-                "description": "Pause and ask the owner one or more structured multiple-choice questions inside the Approval/Decision Dock before proceeding.",
-                "parameters": {
-                    "type": "object",
-                    "properties": {
-                        "title": { "type": "string", "description": "Short heading for the decision card" },
-                        "summary": { "type": "string", "description": "Brief context explaining why input is needed" },
-                        "questions": {
-                            "type": "array",
-                            "items": {
-                                "type": "object",
-                                "properties": {
-                                    "id": { "type": "string" },
-                                    "prompt": { "type": "string" },
-                                    "multi_select": { "type": "boolean" },
-                                    "options": {
-                                        "type": "array",
-                                        "items": {
-                                            "type": "object",
-                                            "properties": {
-                                                "id": { "type": "string" },
-                                                "label": { "type": "string" },
-                                                "recommended": { "type": "boolean" }
-                                            },
-                                            "required": ["id", "label"]
-                                        }
-                                    }
-                                },
-                                "required": ["id", "prompt", "options"]
-                            }
-                        }
-                    },
-                    "required": ["questions"]
-                }
-            }
-        }),
-    ]
-}
+pub(crate) use super::copilot_schemas::native_copilot_tool_schemas;

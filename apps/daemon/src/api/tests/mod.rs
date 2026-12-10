@@ -11,4 +11,5 @@ mod research;
 mod sessions;
 mod shared_capabilities;
 mod tasks;
+mod workbench_lifecycle;
 mod workspaces;

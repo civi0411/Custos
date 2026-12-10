@@ -100,6 +100,18 @@ impl LocalApiDispatcher {
                         None
                     }
                 };
+                let pdf_ocr_route = if file_bytes
+                    .as_deref()
+                    .is_some_and(|b| b.starts_with(b"%PDF-"))
+                {
+                    let (vision_ready, tess_ready) =
+                        custos_integrations::local::sidecar::probe_pdf_ocr_capabilities().await;
+                    file_bytes.as_deref().map(|b| {
+                        super::synthesis_audit::inspect_pdf_ocr_route(b, vision_ready, tess_ready)
+                    })
+                } else {
+                    None
+                };
                 let src = match custos_workbench_research::source_draft_with_bytes(
                     src,
                     file_bytes.as_deref(),
@@ -107,11 +119,55 @@ impl LocalApiDispatcher {
                     Ok(src) => src,
                     Err(e) => return ApiResponse::error(req.id, e),
                 };
+                let prev_hash = research.get_source_hash(&src.id).ok().flatten();
                 match research.save_source(&src) {
-                    Ok(()) => ApiResponse::success(
-                        req.id,
-                        serde_json::json!({ "saved": true, "id": src.id }),
-                    ),
+                    Ok(()) => {
+                        let mut downgraded_claims = 0usize;
+                        let mut stale_reviews = 0usize;
+                        if prev_hash.as_deref().is_some_and(|h| h != src.content_hash) {
+                            downgraded_claims =
+                                research.downgrade_claims_for_source(&src.id).unwrap_or(0);
+                            if let Some(shared) = self.workbenches.shared_capabilities.as_ref() {
+                                if let Ok(reviews) = shared.list_reviews(None, Some(&src.id)) {
+                                    for rev in reviews {
+                                        if rev.is_fresh && shared.mark_review_stale(&rev.id).is_ok()
+                                        {
+                                            stale_reviews += 1;
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        let src_vec_text = format!(
+                            "{} {}",
+                            src.title,
+                            src.abstract_text.as_deref().unwrap_or("")
+                        );
+                        self.sync_research_vector_entry(
+                            &format!("src:{}", src.id),
+                            Some(&src_vec_text),
+                        )
+                        .await;
+                        let _ = self.kernel.event_bus.send(
+                            crate::api::contexts::DaemonBroadcastEvent::DomainDataUpdated {
+                                workbench_id: "research".into(),
+                                topic: "sources".into(),
+                                workspace_id: None,
+                                task_id: None,
+                                actor: None,
+                            },
+                        );
+                        ApiResponse::success(
+                            req.id,
+                            serde_json::json!({
+                                "saved": true,
+                                "id": src.id,
+                                "downgraded_claims": downgraded_claims,
+                                "stale_reviews": stale_reviews,
+                                "ocr_route": pdf_ocr_route,
+                            }),
+                        )
+                    }
                     Err(e) => ApiResponse::error(req.id, e.to_string()),
                 }
             }
@@ -162,11 +218,56 @@ impl LocalApiDispatcher {
                     Ok(_) => return ApiResponse::error(req.id, "Passage source does not exist"),
                     Err(e) => return ApiResponse::error(req.id, e.to_string()),
                 }
+                let prev_hash = research.get_anchor_hash(&anchor.id).ok().flatten();
                 match research.save_anchor(&anchor) {
-                    Ok(()) => ApiResponse::success(
-                        req.id,
-                        serde_json::json!({ "saved": true, "id": anchor.id }),
-                    ),
+                    Ok(()) => {
+                        let mut downgraded_claims = 0usize;
+                        let mut stale_reviews = 0usize;
+                        if prev_hash
+                            .as_deref()
+                            .is_some_and(|h| h != anchor.passage_hash)
+                        {
+                            downgraded_claims = research
+                                .downgrade_claims_for_anchor(&anchor.id)
+                                .unwrap_or(0);
+                            if let Some(shared) = self.workbenches.shared_capabilities.as_ref() {
+                                for target in [&anchor.id, &anchor.source_id] {
+                                    if let Ok(reviews) = shared.list_reviews(None, Some(target)) {
+                                        for rev in reviews {
+                                            if rev.is_fresh
+                                                && shared.mark_review_stale(&rev.id).is_ok()
+                                            {
+                                                stale_reviews += 1;
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        self.sync_research_vector_entry(
+                            &format!("anc:{}", anchor.id),
+                            Some(&anchor.exact_text),
+                        )
+                        .await;
+                        let _ = self.kernel.event_bus.send(
+                            crate::api::contexts::DaemonBroadcastEvent::DomainDataUpdated {
+                                workbench_id: "research".into(),
+                                topic: "anchors".into(),
+                                workspace_id: None,
+                                task_id: None,
+                                actor: None,
+                            },
+                        );
+                        ApiResponse::success(
+                            req.id,
+                            serde_json::json!({
+                                "saved": true,
+                                "id": anchor.id,
+                                "downgraded_claims": downgraded_claims,
+                                "stale_reviews": stale_reviews,
+                            }),
+                        )
+                    }
                     Err(e) => ApiResponse::error(req.id, e.to_string()),
                 }
             }
@@ -209,10 +310,21 @@ impl LocalApiDispatcher {
                     Err(e) => return ApiResponse::error(req.id, e),
                 };
                 match research.save_claim(&claim) {
-                    Ok(()) => ApiResponse::success(
-                        req.id,
-                        serde_json::json!({ "saved": true, "id": claim.id }),
-                    ),
+                    Ok(()) => {
+                        let _ = self.kernel.event_bus.send(
+                            crate::api::contexts::DaemonBroadcastEvent::DomainDataUpdated {
+                                workbench_id: "research".into(),
+                                topic: "claims".into(),
+                                workspace_id: None,
+                                task_id: None,
+                                actor: None,
+                            },
+                        );
+                        ApiResponse::success(
+                            req.id,
+                            serde_json::json!({ "saved": true, "id": claim.id }),
+                        )
+                    }
                     Err(e) => ApiResponse::error(req.id, e.to_string()),
                 }
             }
@@ -273,6 +385,7 @@ pub(crate) mod tests {
             local_path: None,
             verified: true,
             abstract_text: Some("Abstract 1".to_string()),
+            full_text: None,
             created_at: 100,
         };
         let claim1 = ResearchClaim {
@@ -303,6 +416,7 @@ pub(crate) mod tests {
             local_path: None,
             verified: false,
             abstract_text: None,
+            full_text: None,
             created_at: 200,
         };
 

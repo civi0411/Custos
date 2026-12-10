@@ -49,9 +49,22 @@ pub async fn handle_list(dispatcher: &LocalApiDispatcher, req: ApiRequest) -> Ap
     }
     all.sort_by_key(|left| std::cmp::Reverse(left.created_at));
     let task_filter = req.params.get("task_id").and_then(|value| value.as_str());
+    let include_internal = req
+        .params
+        .get("include_internal")
+        .and_then(|v| v.as_bool())
+        .unwrap_or(false);
     let items: Vec<OutboxActionItem> = all
         .into_iter()
         .filter(|item| task_filter.is_none_or(|id| item.task_id == id))
+        .filter(|item| {
+            include_internal
+                || item.recipient.is_some()
+                || !matches!(
+                    item.status,
+                    custos_engine::contracts::storage::OutboxStatus::Receipted
+                )
+        })
         .map(|e| {
             let recipient_str = e
                 .recipient
@@ -152,8 +165,9 @@ pub async fn handle_create(dispatcher: &LocalApiDispatcher, req: ApiRequest) -> 
         .params
         .get("permit_id")
         .and_then(|v| v.as_str())
-        .map(|s| s.to_string())
-        .unwrap_or_else(|| new_id("pmt"));
+        .map(str::trim)
+        .unwrap_or("")
+        .to_string();
     let idempotency_key = req
         .params
         .get("idempotency_key")

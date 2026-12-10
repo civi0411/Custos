@@ -9,13 +9,28 @@ pub(crate) fn is_known_workbench_tool(name: &str) -> bool {
             | "quant_lookahead_audit"
             | "quant_dsr_calculate"
             | "quant_pbo_evaluate"
+            | "quant_strategy_sweep"
             | "quant_evidence_assess"
             | "quant_factors_discover"
             | "quant_positions_read"
             | "quant_review_analyze"
             | "quant_order_propose"
             | "quant_emergency_kill_switch"
+            | "quant_market_fetch_public"
+            | "quant_pit_universe_save"
+            | "quant_pit_fundamentals_save"
             | "search_literature"
+            | "research_lookup_paper"
+            | "research_list_sources"
+            | "research_save_source"
+            | "research_list_claims"
+            | "research_propose_claim"
+            | "research_verify_claim"
+            | "research_save_recipe"
+            | "research_save_synthesis_proposal"
+            | "coding_rank_symbols"
+            | "automation_list_jobs"
+            | "automation_schedule_job"
             | "schedule_task"
     )
 }
@@ -106,9 +121,17 @@ pub(crate) fn parse_tool_with_registry(
             | "save_draft"
             | "propose_memory"
             | "recall_memory"
+            | "search_conversation"
+            | "view_image"
             | "present_ui"
+            | "present_workbench_view"
             | "publish_artifact"
             | "publish_blackboard_artifact"
+            | "read_blackboard_artifact"
+            | "dataset_list"
+            | "dataset_inspect"
+            | "notebook_list_cells"
+            | "notebook_upsert_cell"
             | "mcp_search_tools"
             | "list_workspaces"
             | "spawn_worker"
@@ -120,6 +143,9 @@ pub(crate) fn parse_tool_with_registry(
             | "run_verifier" => {
                 let tgt = params
                     .get("title")
+                    .or_else(|| params.get("path"))
+                    .or_else(|| params.get("file_path"))
+                    .or_else(|| params.get("image_path"))
                     .or_else(|| params.get("goal"))
                     .or_else(|| params.get("persona_id"))
                     .or_else(|| params.get("verifier_id"))

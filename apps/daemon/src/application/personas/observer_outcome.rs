@@ -219,6 +219,13 @@ impl RunCompletionObserver {
                     .append_room_message(&msg)
                     .await
                     .map_err(|e| e.to_string())?;
+                let room_sid = store
+                    .personas()
+                    .get_room_sync(&room_id)
+                    .ok()
+                    .flatten()
+                    .and_then(|r| r.active_session_id);
+                super::rooms::dual_write_room_turn(store, room_sid.as_deref(), &msg, "assistant");
                 let _ = event_bus.send(DaemonBroadcastEvent::PersonaRoomMessageAdded {
                     room_id,
                     message_id: msg.id,
@@ -229,6 +236,134 @@ impl RunCompletionObserver {
 
         Ok(item)
     }
+}
+
+fn extract_deliverable_from_tool_payload(payload: &serde_json::Value) -> Option<serde_json::Value> {
+    let tool = payload
+        .get("name")
+        .or_else(|| payload.get("tool"))
+        .and_then(|v| v.as_str())?;
+    let out = payload
+        .get("output")
+        .or_else(|| payload.get("result"))
+        .unwrap_or(&serde_json::Value::Null);
+    let (workbench_id, route_tab, title_hint, resource_hint) = match tool {
+        "run_backtest" => (
+            "quant",
+            "tearsheet",
+            out.get("strategy_id")
+                .and_then(|v| v.as_str())
+                .map(|s| format!("Backtest · {s}"))
+                .unwrap_or_else(|| "Quant Backtest".into()),
+            out.get("strategy_id").and_then(|v| v.as_str()).map(str::to_string),
+        ),
+        "quant_strategy_sweep" => (
+            "quant",
+            "studio",
+            out.get("best_formula")
+                .and_then(|v| v.as_str())
+                .map(|f| format!("Sweep · {f}"))
+                .unwrap_or_else(|| "Walk-Forward Sweep".into()),
+            out.get("symbol").and_then(|v| v.as_str()).map(str::to_string),
+        ),
+        "quant_factors_discover" | "quant_pbo_evaluate" | "quant_dsr_calculate" => (
+            "quant",
+            if tool == "quant_factors_discover" { "studio" } else { "risk_audit" },
+            format!("Quant · {tool}"),
+            out.get("symbol").and_then(|v| v.as_str()).map(str::to_string),
+        ),
+        "quant_review_analyze" | "quant_order_propose" => (
+            "quant",
+            if tool == "quant_review_analyze" { "risk_audit" } else { "execution" },
+            format!("Quant · {tool}"),
+            out.get("strategy_id").and_then(|v| v.as_str()).map(str::to_string),
+        ),
+        "research_propose_claim" | "research_verify_claim" => (
+            "research",
+            "findings",
+            out.get("statement")
+                .or_else(|| out.get("claim").and_then(|c| c.get("statement")))
+                .and_then(|v| v.as_str())
+                .map(|s| s.chars().take(48).collect())
+                .unwrap_or_else(|| "Research Claim".into()),
+            out.get("claim_id")
+                .or_else(|| out.get("id"))
+                .and_then(|v| v.as_str())
+                .map(str::to_string),
+        ),
+        "research_save_source" => (
+            "research",
+            "literature",
+            out.get("source")
+                .and_then(|s| s.get("title"))
+                .and_then(|v| v.as_str())
+                .unwrap_or("Saved Source")
+                .into(),
+            out.get("source")
+                .and_then(|s| s.get("id"))
+                .and_then(|v| v.as_str())
+                .map(str::to_string),
+        ),
+        "notebook_upsert_cell" => (
+            "research",
+            "notebook",
+            "Notebook Cell Updated".into(),
+            out.get("cell")
+                .and_then(|c| c.get("id"))
+                .and_then(|v| v.as_str())
+                .map(str::to_string),
+        ),
+        "research_save_recipe" | "research_save_synthesis_proposal" => (
+            "research",
+            if tool == "research_save_recipe" { "methods" } else { "synthesis" },
+            if tool == "research_save_recipe" { "Method Recipe" } else { "Synthesis Proposal" }.into(),
+            out.get("id").and_then(|v| v.as_str()).map(str::to_string),
+        ),
+        "publish_artifact" => (
+            out.get("workbench_id")
+                .and_then(|v| v.as_str())
+                .filter(|s| !s.trim().is_empty())
+                .unwrap_or("copilot"),
+            "stage",
+            out.get("title").and_then(|v| v.as_str()).unwrap_or("Artifact").into(),
+            out.get("artifact_id").and_then(|v| v.as_str()).map(str::to_string),
+        ),
+        "save_draft" | "queue_outbox" | "save_note" | "automation_schedule_job" | "schedule_task" => (
+            "copilot",
+            match tool {
+                "save_draft" => "drafts",
+                "queue_outbox" => "outbox",
+                "save_note" => "notes",
+                _ => "automations",
+            },
+            out.get("title")
+                .and_then(|v| v.as_str())
+                .unwrap_or(tool)
+                .into(),
+            out.get("draft_id")
+                .or_else(|| out.get("id"))
+                .and_then(|v| v.as_str())
+                .map(str::to_string),
+        ),
+        "write_file" | "edit_file" | "patch_preview" => (
+            "coding",
+            if tool == "patch_preview" { "diff" } else { "workspace" },
+            out.get("path")
+                .and_then(|v| v.as_str())
+                .unwrap_or("Code Edit")
+                .into(),
+            out.get("path").and_then(|v| v.as_str()).map(str::to_string),
+        ),
+        _ => return None,
+    };
+
+    Some(serde_json::json!({
+        "workbench_id": workbench_id,
+        "kind": tool,
+        "title": title_hint,
+        "route_tab": route_tab,
+        "resource_id": resource_hint,
+    }))
 }
 
 fn project_run_message_metadata(
@@ -291,11 +426,19 @@ fn project_run_message_metadata(
         .as_array()
         .map(|a| !a.is_empty())
         .unwrap_or(false);
+    let deliverables: Vec<serde_json::Value> = activities
+        .iter()
+        .filter(|a| a.get("kind").and_then(|k| k.as_str()) == Some("tool_output"))
+        .filter_map(|a| a.get("payload"))
+        .filter_map(extract_deliverable_from_tool_payload)
+        .take(16)
+        .collect();
     let oi_explain = meta.get("oi_explain").cloned();
     let dual_ledger = meta.get("dual_ledger").cloned();
     if ui_surfaces.is_empty()
         && delegations.is_empty()
         && artifacts.is_empty()
+        && deliverables.is_empty()
         && !has_proofs
         && oi_explain.is_none()
         && dual_ledger.is_none()
@@ -311,6 +454,9 @@ fn project_run_message_metadata(
     }
     if !artifacts.is_empty() {
         obj.insert("artifacts".into(), serde_json::Value::Array(artifacts));
+    }
+    if !deliverables.is_empty() {
+        obj.insert("deliverables".into(), serde_json::Value::Array(deliverables));
     }
     if has_proofs {
         obj.insert("proofs".into(), proof_receipts.clone());

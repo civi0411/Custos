@@ -1,6 +1,15 @@
 use super::DaemonGovernedToolExecutor;
 use custos_contracts::{DomainError, PersonaTriagePort};
 
+pub(super) fn risk_rank(r: custos_contracts::RiskLevel) -> u8 {
+    match r {
+        custos_contracts::RiskLevel::Low => 1,
+        custos_contracts::RiskLevel::Medium => 2,
+        custos_contracts::RiskLevel::High => 3,
+        custos_contracts::RiskLevel::Critical => 4,
+    }
+}
+
 pub(crate) fn redact_sensitive_json(val: &serde_json::Value) -> serde_json::Value {
     match val {
         serde_json::Value::Object(map) => {

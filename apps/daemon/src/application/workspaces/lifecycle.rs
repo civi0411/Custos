@@ -54,10 +54,32 @@ impl LocalApiDispatcher {
                     setup_script: params.setup_script,
                 };
                 match coordinator.create_workspace(create_req).await {
-                    Ok(ws) => match serde_json::to_value(&ws) {
-                        Ok(val) => ApiResponse::success(req.id, val),
-                        Err(e) => ApiResponse::error(req.id, e.to_string()),
-                    },
+                    Ok(ws) => {
+                        if let Some(store) = self.kernel.sqlite_store.as_ref() {
+                            let project_id = ws
+                                .metadata
+                                .get("project_id")
+                                .and_then(|v| v.as_str())
+                                .map(str::trim)
+                                .filter(|s| !s.is_empty())
+                                .map(str::to_string)
+                                .unwrap_or_else(|| format!("proj_{}", ws.id.as_str()));
+                            let now_ts = chrono::Utc::now().timestamp();
+                            let _ = store.sovereign_spine().upsert_project(
+                                &custos_storage::ProjectRecord {
+                                    id: project_id,
+                                    name: ws.name.clone(),
+                                    root_path: (!ws.path.is_empty()).then(|| ws.path.clone()),
+                                    created_at: now_ts,
+                                    updated_at: now_ts,
+                                },
+                            );
+                        }
+                        match serde_json::to_value(&ws) {
+                            Ok(val) => ApiResponse::success(req.id, val),
+                            Err(e) => ApiResponse::error(req.id, e.to_string()),
+                        }
+                    }
                     Err(e) => ApiResponse::error(req.id, e.to_string()),
                 }
             }
@@ -197,7 +219,14 @@ impl LocalApiDispatcher {
                         .delete_workspace_with_force(&ws_id, delete_physical, force)
                         .await
                     {
-                        Ok(true) => deleted_ids.push(raw_id.clone()),
+                        Ok(true) => {
+                            if let Some(store) = self.kernel.sqlite_store.as_ref() {
+                                let _ = store
+                                    .sovereign_spine()
+                                    .delete_artifacts_by_scope(Some(raw_id), None, None);
+                            }
+                            deleted_ids.push(raw_id.clone());
+                        }
                         Ok(false) => {}
                         Err(e) => return ApiResponse::error(req.id, e.to_string()),
                     }

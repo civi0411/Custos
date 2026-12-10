@@ -209,6 +209,7 @@ impl LocalApiDispatcher {
                 // Ensure group room has a live streaming session so multi-bot runs can stream via SSE.
                 let effective_room_session_id =
                     self.ensure_room_streaming_session(store, &room).await;
+                dual_write_room_turn(store, effective_room_session_id.as_deref(), &msg, "user");
 
                 let effective_ws_input = params
                     .workspace_id
@@ -483,6 +484,14 @@ impl LocalApiDispatcher {
                     .and_then(|r| r.active_session_id);
                 match store.personas().delete_room_sync(room_id) {
                     Ok(deleted) => {
+                        if deleted {
+                            let _ = store
+                                .sovereign_spine()
+                                .delete_artifacts_by_scope(None, None, Some(room_id));
+                            let _ = store
+                                .sovereign_spine()
+                                .delete_blackboard_for_room(room_id);
+                        }
                         self.drop_room_session_if_present(old_sid, None).await;
                         ApiResponse::success(req.id, serde_json::json!({ "deleted": deleted }))
                     }
@@ -555,4 +564,32 @@ impl LocalApiDispatcher {
             unknown => ApiResponse::error(req.id, format!("Unknown room method: {unknown}")),
         }
     }
+}
+
+pub(super) fn dual_write_room_turn(
+    store: &custos_storage::SqliteTaskStore,
+    session_id: Option<&str>,
+    msg: &custos_contracts::oi::PersonaRoomMessage,
+    role: &str,
+) {
+    let Some(sid) = session_id.map(str::trim).filter(|s| !s.is_empty()) else {
+        return;
+    };
+    let trimmed = msg.content.trim();
+    if trimmed.is_empty() {
+        return;
+    }
+    let next_seq = store.conv_archive().count_for_session(sid).unwrap_or(0) as i64 + 1;
+    let _ = store
+        .conv_archive()
+        .archive_turns(&[custos_storage::ArchivedConversationTurn {
+            id: new_id("aturn"),
+            session_id: sid.to_string(),
+            turn_seq: next_seq,
+            turn_id: msg.id.clone(),
+            role: role.to_string(),
+            content: trimmed.to_string(),
+            epoch_index: 0,
+            created_at: msg.created_at.clone(),
+        }]);
 }

@@ -1,5 +1,76 @@
 use crate::api::*;
 
+fn default_load_profile(
+    model_path: &str,
+    descriptor: &custos_contracts::LocalModelDescriptor,
+    flash_attention: Option<bool>,
+) -> custos_contracts::LocalModelLoadProfile {
+    custos_contracts::LocalModelLoadProfile {
+        model_path: model_path.to_string(),
+        revision: 0,
+        context_size: descriptor.context_length.clamp(512, 4096),
+        gpu_mode: "auto".to_string(),
+        gpu_layers: None,
+        eval_batch_size: Some(512),
+        cpu_threads: None,
+        flash_attention,
+        mmap: true,
+        mlock: false,
+        idle_timeout_seconds: None,
+        kv_cache_quant: Some("q8_0".to_string()),
+        speculative_mode: Some("auto".to_string()),
+        vision_enabled: Some(true),
+        updated_at: 0,
+    }
+}
+
+async fn verify_openai_compat_endpoint(
+    endpoint_url: &str,
+    model_name: &str,
+    prompt: &str,
+    max_tokens: u32,
+) -> Result<(String, Option<u64>), String> {
+    let base = endpoint_url.trim().trim_end_matches('/');
+    let parsed = reqwest::Url::parse(base).map_err(|e| format!("Invalid endpoint URL: {e}"))?;
+    if !matches!(parsed.scheme(), "http" | "https") {
+        return Err("Endpoint URL must use http or https".to_string());
+    }
+    let chat_url = if base.ends_with("/v1") {
+        format!("{base}/chat/completions")
+    } else {
+        format!("{base}/v1/chat/completions")
+    };
+    let client = reqwest::Client::builder()
+        .timeout(std::time::Duration::from_secs(30))
+        .build()
+        .map_err(|e| e.to_string())?;
+    let res = client
+        .post(&chat_url)
+        .json(&serde_json::json!({
+            "model": model_name,
+            "messages": [{ "role": "user", "content": prompt }],
+            "max_tokens": max_tokens,
+            "stream": false
+        }))
+        .send()
+        .await
+        .map_err(|e| format!("Endpoint request failed: {e}"))?;
+    if !res.status().is_success() {
+        return Err(format!("Endpoint returned HTTP {}", res.status().as_u16()));
+    }
+    let json: serde_json::Value = res.json().await.map_err(|e| e.to_string())?;
+    let answer = json
+        .pointer("/choices/0/message/content")
+        .or_else(|| json.pointer("/choices/0/text"))
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
+        .to_string();
+    let tokens = json
+        .pointer("/usage/completion_tokens")
+        .and_then(|v| v.as_u64());
+    Ok((answer, tokens))
+}
+
 impl LocalApiDispatcher {
     pub(crate) async fn handle_local_models_lifecycle(&self, req: ApiRequest) -> ApiResponse {
         match req.method.as_str() {
@@ -29,24 +100,11 @@ impl LocalApiDispatcher {
                         };
                         let hardware =
                             custos_integrations::local::metal_probe::probe_local_hardware();
-                        let profile = custos_contracts::LocalModelLoadProfile {
-                            model_path: model_path.to_string(),
-                            revision: 0,
-                            context_size: descriptor.context_length.clamp(512, 4096),
-                            gpu_mode: "auto".to_string(),
-                            gpu_layers: None,
-                            eval_batch_size: Some(512),
-                            cpu_threads: None,
-                            flash_attention: if hardware.is_apple_silicon {
-                                Some(true)
-                            } else {
-                                None
-                            },
-                            mmap: true,
-                            mlock: false,
-                            idle_timeout_seconds: None,
-                            updated_at: 0,
-                        };
+                        let profile = default_load_profile(
+                            model_path,
+                            &descriptor,
+                            hardware.is_apple_silicon.then_some(true),
+                        );
                         ApiResponse::success(req.id, serde_json::json!({ "profile": profile }))
                     }
                     Err(error) => ApiResponse::error(req.id, error.to_string()),
@@ -137,6 +195,19 @@ impl LocalApiDispatcher {
                         .params
                         .get("idle_timeout_seconds")
                         .and_then(|v| v.as_u64()),
+                    kv_cache_quant: req
+                        .params
+                        .get("kv_cache_quant")
+                        .and_then(|v| v.as_str())
+                        .map(|s| s.trim().to_ascii_lowercase())
+                        .filter(|s| matches!(s.as_str(), "f16" | "q8_0" | "q4_0")),
+                    speculative_mode: req
+                        .params
+                        .get("speculative_mode")
+                        .and_then(|v| v.as_str())
+                        .map(|s| s.trim().to_ascii_lowercase())
+                        .filter(|s| matches!(s.as_str(), "auto" | "ngram" | "off")),
+                    vision_enabled: req.params.get("vision_enabled").and_then(|v| v.as_bool()),
                     updated_at: chrono::Utc::now().timestamp_millis(),
                 };
                 match repo.save_local_model_load_profile(&profile) {
@@ -189,6 +260,14 @@ impl LocalApiDispatcher {
                 let estimated_memory_bytes = descriptor
                     .file_size_bytes
                     .saturating_add(estimated_kv_bytes);
+                let reclaim_bytes: u64 = custos_integrations::local::list_loaded_instances()
+                    .await
+                    .unwrap_or_default()
+                    .into_iter()
+                    .find(|inst| inst.model_path == model_path)
+                    .map(|inst| inst.memory_used_bytes)
+                    .unwrap_or(0);
+                let effective_free_ram = hardware.free_ram_bytes.saturating_add(reclaim_bytes);
                 let can_load = estimated_memory_bytes < hardware.total_ram_bytes;
                 let mut issues = Vec::new();
                 if !can_load {
@@ -213,7 +292,7 @@ impl LocalApiDispatcher {
                     file_size_bytes: descriptor.file_size_bytes,
                     context_limit: requested_context,
                     estimated_memory_bytes,
-                    free_ram_bytes: hardware.free_ram_bytes,
+                    free_ram_bytes: effective_free_ram,
                     metal_vram_limit_bytes: hardware.metal_vram_limit_bytes,
                     compatibility: descriptor.compatibility,
                     recommended_gpu_layers: None,
@@ -246,20 +325,7 @@ impl LocalApiDispatcher {
                             }
                             Err(error) => return ApiResponse::error(req.id, error.to_string()),
                         };
-                        custos_contracts::LocalModelLoadProfile {
-                            model_path: model_path.to_string(),
-                            revision: 0,
-                            context_size: descriptor.context_length.clamp(512, 4096),
-                            gpu_mode: "auto".to_string(),
-                            gpu_layers: None,
-                            eval_batch_size: Some(512),
-                            cpu_threads: None,
-                            flash_attention: None,
-                            mmap: true,
-                            mlock: false,
-                            idle_timeout_seconds: None,
-                            updated_at: 0,
-                        }
+                        default_load_profile(model_path, &descriptor, None)
                     }
                     Err(error) => return ApiResponse::error(req.id, error.to_string()),
                 };
@@ -302,20 +368,7 @@ impl LocalApiDispatcher {
                             }
                             Err(error) => return ApiResponse::error(req.id, error.to_string()),
                         };
-                        custos_contracts::LocalModelLoadProfile {
-                            model_path: model_path.to_string(),
-                            revision: 0,
-                            context_size: descriptor.context_length.clamp(512, 4096),
-                            gpu_mode: "auto".to_string(),
-                            gpu_layers: None,
-                            eval_batch_size: Some(512),
-                            cpu_threads: None,
-                            flash_attention: None,
-                            mmap: true,
-                            mlock: false,
-                            idle_timeout_seconds: None,
-                            updated_at: 0,
-                        }
+                        default_load_profile(model_path, &descriptor, None)
                     }
                     Err(error) => return ApiResponse::error(req.id, error.to_string()),
                 };
@@ -385,9 +438,63 @@ impl LocalApiDispatcher {
                 let clean_model = target_model
                     .strip_prefix("native:")
                     .unwrap_or(&target_model);
+                let endpoint_url = req
+                    .params
+                    .get("endpoint_url")
+                    .and_then(|v| v.as_str())
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty());
+                if let Some(ep) = endpoint_url {
+                    let prompt_str = req
+                        .params
+                        .get("prompt")
+                        .and_then(|v| v.as_str())
+                        .unwrap_or("Reply with one word: ready.");
+                    let max_toks = req
+                        .params
+                        .get("max_tokens")
+                        .and_then(|v| v.as_u64())
+                        .and_then(|v| u32::try_from(v).ok())
+                        .unwrap_or(256);
+                    let start = std::time::Instant::now();
+                    return match verify_openai_compat_endpoint(
+                        ep,
+                        clean_model,
+                        prompt_str,
+                        max_toks,
+                    )
+                    .await
+                    {
+                        Ok((output, completion_tokens)) => ApiResponse::success(
+                            req.id,
+                            serde_json::json!({
+                                "verified": true,
+                                "model": clean_model,
+                                "test_output": output,
+                                "latency_ms": start.elapsed().as_millis() as u64,
+                                "completion_tokens": completion_tokens
+                            }),
+                        ),
+                        Err(e) => {
+                            ApiResponse::error(req.id, format!("Generation probe failed: {e}"))
+                        }
+                    };
+                }
+                let prompt = req.params.get("prompt").and_then(|v| v.as_str());
+                let max_tokens = req
+                    .params
+                    .get("max_tokens")
+                    .and_then(|v| v.as_u64())
+                    .and_then(|v| u32::try_from(v).ok());
                 let start = std::time::Instant::now();
-                match custos_integrations::local::verify_sidecar_generation(clean_model).await {
-                    Ok(output) => {
+                match custos_integrations::local::runtime::sidecar::verify_sidecar_generation_with_prompt(
+                    clean_model,
+                    prompt,
+                    max_tokens,
+                )
+                .await
+                {
+                    Ok((output, completion_tokens)) => {
                         let latency_ms = start.elapsed().as_millis() as u64;
                         ApiResponse::success(
                             req.id,
@@ -395,7 +502,8 @@ impl LocalApiDispatcher {
                                 "verified": true,
                                 "model": clean_model,
                                 "test_output": output,
-                                "latency_ms": latency_ms
+                                "latency_ms": latency_ms,
+                                "completion_tokens": completion_tokens
                             }),
                         )
                     }
@@ -435,6 +543,22 @@ impl LocalApiDispatcher {
                         ApiResponse::success(req.id, serde_json::json!({ "instances": instances }))
                     }
                     Err(e) => ApiResponse::error(req.id, e.to_string()),
+                }
+            }
+            "v1.local_models.engine.status" => {
+                let status = custos_integrations::local::sidecar::probe_local_engine_status().await;
+                match serde_json::to_value(&status) {
+                    Ok(val) => ApiResponse::success(req.id, val),
+                    Err(e) => ApiResponse::error(req.id, e.to_string()),
+                }
+            }
+            "v1.local_models.engine.install" => {
+                match custos_integrations::local::sidecar::install_prebuilt_llama_server().await {
+                    Ok(status) => match serde_json::to_value(&status) {
+                        Ok(val) => ApiResponse::success(req.id, val),
+                        Err(e) => ApiResponse::error(req.id, e.to_string()),
+                    },
+                    Err(e) => ApiResponse::error(req.id, format!("Engine install failed: {e}")),
                 }
             }
             unknown => ApiResponse::error(req.id, format!("Unknown method: {unknown}")),

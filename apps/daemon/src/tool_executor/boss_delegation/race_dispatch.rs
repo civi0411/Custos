@@ -433,8 +433,26 @@ impl DaemonGovernedToolExecutor {
 
             let actor = format!("{SUBAGENT_ACTOR_PREFIX}{}", runner.id);
             let race_prompt = format!("[CANDIDATE_RACE_ASSIGNMENT]\nRace Group: {race_group_id}\nCandidate: {label}\nShared Goal: {goal}\nAssigned Approach: {approach}\nWorktree: {} (branch {branch_name})", child_ws.path);
+            let mem_scope = custos_contracts::context::memory::MemoryScope {
+                include_personal: false,
+                persona_scope: Some(runner.memory_scope.as_str().to_string()),
+                ..Default::default()
+            };
+            let memories: Vec<String> =
+                custos_contracts::contracts::memory::MemoryPort::recall_context(
+                    store.memory(),
+                    &custos_contracts::context::memory::RecallQuery {
+                        text: goal.to_string(),
+                        limit: 6,
+                        token_budget: Some(768),
+                    },
+                    &mem_scope,
+                )
+                .await
+                .map(|entries| entries.into_iter().map(|e| e.content).collect())
+                .unwrap_or_default();
             let (static_sys, dynamic_prompt, _) =
-                assemble_split_persona_prompt(&runner, &[], &spill_refs, &race_prompt, false);
+                assemble_split_persona_prompt(&runner, &memories, &spill_refs, &race_prompt, false);
             let mut cmd = StartRunCommand::new(child_task.id.clone(), actor)
                 .with_preferred_mode("model")
                 .with_workspace_id(child_ws.id.as_str().to_string())

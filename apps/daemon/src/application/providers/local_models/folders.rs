@@ -100,35 +100,27 @@ impl LocalApiDispatcher {
                     Err(e) => return ApiResponse::error(req.id, e.to_string()),
                 };
                 let hardware = custos_integrations::local::metal_probe::probe_local_hardware();
-                let mut total_discovered = Vec::new();
-                for f in &folders {
-                    if let Some(fid) = folder_id {
-                        if f.id != fid {
-                            continue;
-                        }
-                    }
-                    if !f.is_active {
-                        continue;
-                    }
-                    let found = custos_integrations::local::folder_scanner::scan_folder_for_models(
-                        f, &hardware,
+                let mut discovered =
+                    custos_integrations::local::source_adapters::scan_all_zero_copy_sources(
+                        &folders, &hardware,
                     );
-                    for m in &found {
-                        if let Err(error) = repo.upsert_cached_model(m) {
-                            return ApiResponse::error(
-                                req.id,
-                                format!("Cannot save discovered local model: {error}"),
-                            );
-                        }
+                if let Some(fid) = folder_id {
+                    discovered.retain(|m| m.folder_id == fid);
+                }
+                for m in &discovered {
+                    if let Err(error) = repo.upsert_cached_model(m) {
+                        return ApiResponse::error(
+                            req.id,
+                            format!("Cannot save discovered local model: {error}"),
+                        );
                     }
-                    total_discovered.extend(found);
                 }
                 ApiResponse::success(
                     req.id,
                     serde_json::json!({
                         "scanned_folders": folders.len(),
-                        "models_count": total_discovered.len(),
-                        "models": total_discovered,
+                        "models_count": discovered.len(),
+                        "models": discovered,
                         "hardware": hardware,
                         "scanned_at": chrono::Utc::now().timestamp_millis()
                     }),

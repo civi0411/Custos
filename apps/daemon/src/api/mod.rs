@@ -14,8 +14,10 @@ pub use crate::custos_local_api::{
     GetHarnessRequest, GetWorkspaceApiRequest, InspectWorkspaceDirtyApiRequest,
     JobOperationalStatus, OAuthAuthorizeParams, OAuthExchangeParams, OAuthRefreshParams,
     PacksJobCatalogItem, RecoverWorkspaceApiRequest, RunNativeHarnessRequest, SaveNoteParams,
-    StartRunRequest, SteerHarnessRunRequest, METHOD_ARTIFACTS_GET, METHOD_ARTIFACTS_LINEAGE_GRAPH,
-    METHOD_ARTIFACTS_LIST, METHOD_ARTIFACTS_RECORD_LINEAGE, METHOD_ASSISTANT_DRAFTS_DELETE,
+    StartRunRequest, SteerHarnessRunRequest, METHOD_ARTIFACTS_GET, METHOD_ARTIFACTS_KV_GET,
+    METHOD_ARTIFACTS_KV_SET, METHOD_ARTIFACTS_LINEAGE_GRAPH, METHOD_ARTIFACTS_LIST,
+    METHOD_ARTIFACTS_LIST_SCOPED, METHOD_ARTIFACTS_RECORD_LINEAGE,
+    METHOD_ARTIFACTS_SAVE_VERSION, METHOD_ASSISTANT_DRAFTS_DELETE,
     METHOD_ASSISTANT_DRAFTS_GET, METHOD_ASSISTANT_DRAFTS_LIST, METHOD_ASSISTANT_DRAFTS_SAVE,
     METHOD_ASSISTANT_OUTBOX_APPROVE, METHOD_ASSISTANT_OUTBOX_CREATE,
     METHOD_ASSISTANT_OUTBOX_DISPATCH, METHOD_ASSISTANT_OUTBOX_LIST, METHOD_AUTOMATION_JOBS_CREATE,
@@ -54,7 +56,7 @@ pub use crate::custos_local_api::{
     METHOD_QUANT_ORDERS_APPROVE, METHOD_QUANT_ORDERS_CLOSE_POSITION, METHOD_QUANT_ORDERS_CREATE,
     METHOD_QUANT_ORDERS_LIST, METHOD_QUANT_PBO_COMPUTE, METHOD_QUANT_POSITIONS_LIST,
     METHOD_QUANT_REVIEW_COMPUTE, METHOD_QUANT_STRATEGIES_LIST, METHOD_QUANT_STRATEGIES_SAVE,
-    METHOD_QUANT_TEARSHEET_GET, METHOD_RESEARCH_ANCHORS_LIST, METHOD_RESEARCH_ANCHORS_SAVE,
+    METHOD_QUANT_SWEEP_RUN, METHOD_QUANT_TEARSHEET_GET, METHOD_RESEARCH_ANCHORS_LIST, METHOD_RESEARCH_ANCHORS_SAVE,
     METHOD_RESEARCH_CLAIMS_LIST, METHOD_RESEARCH_CLAIMS_SAVE, METHOD_RESEARCH_HANDOFF_CODING,
     METHOD_RESEARCH_LINEAGE_LIST, METHOD_RESEARCH_RUNS_LIST, METHOD_RESEARCH_RUNS_SAVE,
     METHOD_RESEARCH_SOURCES_LIST, METHOD_RESEARCH_SOURCES_LOOKUP, METHOD_RESEARCH_SOURCES_SAVE,
@@ -92,6 +94,7 @@ pub(crate) use custos_engine::session::SessionManager;
 #[cfg(test)]
 pub(crate) use custos_engine::workspace::CreateWorkspaceRequest;
 pub(crate) use custos_engine::workspace::WorkspaceCoordinator;
+#[allow(unused_imports)]
 pub(crate) use custos_engine::{AdvanceTask, CreateTask, TaskService};
 pub(crate) use custos_engine::{PythonKernelCoordinator, TerminalCoordinator};
 pub(crate) use custos_integrations::harness::HarnessRegistry;
@@ -166,6 +169,14 @@ impl LocalApiDispatcher {
         }
     }
 
+    pub fn unregister_module(component_id: &str) {
+        let reg = custos_engine::ModuleRegistry::global();
+        let _ = reg.unregister(component_id);
+        if component_id == "coding" {
+            let _ = reg.unregister("engineering");
+        }
+    }
+
     pub fn hook_channel(&self) -> &Arc<custos_engine::authority::HeldPermissionHookChannel> {
         &self.kernel.hook_channel
     }
@@ -237,6 +248,7 @@ impl LocalApiDispatcher {
                 admission_coordinator: None,
                 environment_coordinator: None,
                 sandbox: None,
+                cas: None,
                 target_resolver: deps.target_resolver.unwrap_or_else(|| {
                     Arc::new(custos_integrations::compute::DefaultExecutionTargetResolver)
                 }),
@@ -244,6 +256,7 @@ impl LocalApiDispatcher {
             providers: contexts::ProviderServices {
                 repo: None,
                 credentials: None,
+                model: None,
                 model_availability: Default::default(),
                 model_catalog: custos_integrations::catalog::ModelCatalogService::new(),
                 oauth_callback_server: None,
@@ -260,9 +273,19 @@ impl LocalApiDispatcher {
                 #[cfg(feature = "custos-workbench-quant")]
                 quant: Arc::new(std::sync::RwLock::new(None)),
                 #[cfg(feature = "custos-workbench-quant")]
+                quant_repo: Arc::new(std::sync::RwLock::new(None)),
+                #[cfg(feature = "custos-workbench-quant")]
                 public_market_feed: Arc::new(std::sync::RwLock::new(None)),
+                #[cfg(feature = "custos-workbench-quant")]
+                price_level_index: Arc::new(std::sync::RwLock::new(None)),
                 #[cfg(feature = "custos-workbench-assistant")]
                 assistant: Arc::new(std::sync::RwLock::new(None)),
+                worker_supervisor: Arc::new(
+                    crate::application::packs::WorkbenchWorkerSupervisor::new(),
+                ),
+                hibernated_clusters: Arc::new(std::sync::RwLock::new(
+                    std::collections::HashSet::new(),
+                )),
                 browser: None,
                 fleet_automation: None,
             },

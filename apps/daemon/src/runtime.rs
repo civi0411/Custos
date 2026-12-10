@@ -81,10 +81,13 @@ impl CustosRuntime {
         }
         let router_provider = Arc::new(router);
 
-        // Production inference always goes through the configured provider router.
-        // Deterministic fake providers remain test fixtures and cannot be enabled
-        // by an environment variable in a user daemon.
-        let model: Arc<dyn ModelPort> = router_provider.clone();
+        // Wrap provider router in HealingModelProviderDecorator so all local & hybrid GGUF
+        // models benefit from 11-family tool-call healing + 5-layer injection protection.
+        let model: Arc<dyn ModelPort> = Arc::new(
+            custos_integrations::models::routing::healing::HealingModelProviderDecorator::new(
+                router_provider,
+            ),
+        );
 
         Self::bootstrap_with_store_and_model(store, model, credentials, availability)
     }

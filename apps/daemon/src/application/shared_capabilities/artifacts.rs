@@ -133,6 +133,14 @@ impl LocalApiDispatcher {
                 }
             }
             METHOD_ARTIFACTS_GET => {
+                if req
+                    .params
+                    .get("artifact_id")
+                    .and_then(|v| v.as_str())
+                    .is_some_and(|s| !s.trim().is_empty())
+                {
+                    return self.handle_get_artifact_by_id(req).await;
+                }
                 let shared = match self.workbenches.shared_capabilities.as_ref() {
                     Some(s) => s,
                     None => {
@@ -147,7 +155,7 @@ impl LocalApiDispatcher {
                     _ => {
                         return ApiResponse::error(
                             req.id,
-                            "Missing or empty artifact_path parameter",
+                            "Missing or empty artifact_path or artifact_id parameter",
                         )
                     }
                 };
@@ -242,6 +250,16 @@ impl LocalApiDispatcher {
                         }
                     }
                     file = Some(current);
+                } else if let Some(ref store) = self.kernel.sqlite_store {
+                    if let Ok(Some(rec)) = store
+                        .sovereign_spine()
+                        .get_artifact_version_by_path(artifact_path, None)
+                    {
+                        if let Ok(Some(text)) = self.load_artifact_cas_text(&rec.cas_sha256).await {
+                            content_version = Some(rec.version);
+                            content = Some(text);
+                        }
+                    }
                 }
 
                 let resp = ArtifactDetailResponse {
@@ -285,7 +303,16 @@ impl LocalApiDispatcher {
                     );
                 }
                 match shared.record_artifact_lineage(&node) {
-                    Ok(()) => ApiResponse::success(req.id, serde_json::json!({ "recorded": true })),
+                    Ok(()) => {
+                        if let Some(store) = self.kernel.sqlite_store.as_ref() {
+                            let _ = store.sovereign_spine().record_cas_blob(
+                                &node.content_hash,
+                                0,
+                                true,
+                            );
+                        }
+                        ApiResponse::success(req.id, serde_json::json!({ "recorded": true }))
+                    }
                     Err(e) => ApiResponse::error(req.id, e.to_string()),
                 }
             }

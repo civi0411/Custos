@@ -14,7 +14,8 @@ impl LocalApiDispatcher {
             }
             METHOD_SYNTHESIS_PROPOSALS_LIST
             | METHOD_SYNTHESIS_PROPOSALS_GET
-            | METHOD_SYNTHESIS_PROPOSALS_SAVE => self.handle_research_proposals(req).await,
+            | METHOD_SYNTHESIS_PROPOSALS_SAVE
+            | "v1.research.synthesis.audit" => self.handle_research_proposals(req).await,
             METHOD_RESEARCH_HANDOFF_CODING | METHOD_SYNTHESIS_HANDOFF_EXECUTE => {
                 self.handle_research_handoff(req).await
             }

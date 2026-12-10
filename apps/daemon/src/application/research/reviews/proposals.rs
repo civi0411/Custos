@@ -63,6 +63,29 @@ impl LocalApiDispatcher {
                     Err(e) => ApiResponse::error(req.id, e.to_string()),
                 }
             }
+            "v1.research.synthesis.audit" => {
+                let claims: Vec<super::super::synthesis_audit::CandidateSynthesisClaim> =
+                    match req.params.get("claims") {
+                        Some(v) => match serde_json::from_value(v.clone()) {
+                            Ok(c) => c,
+                            Err(e) => {
+                                return ApiResponse::error(req.id, format!("Invalid claims: {e}"))
+                            }
+                        },
+                        None => Vec::new(),
+                    };
+                let verified_sources: std::collections::HashSet<String> = research
+                    .list_sources()
+                    .unwrap_or_default()
+                    .into_iter()
+                    .map(|s| s.id)
+                    .collect();
+                let audited = super::super::synthesis_audit::audit_synthesis_claims(
+                    claims,
+                    &verified_sources,
+                );
+                ApiResponse::success(req.id, serde_json::json!(audited))
+            }
             unknown => ApiResponse::error(req.id, format!("Unknown proposals method: {unknown}")),
         }
     }

@@ -1,6 +1,4 @@
-use super::boss_delegation::boss_and_read_tool_schemas;
-use super::copilot_tools::native_copilot_tool_schemas;
-use super::gate::redact_sensitive_json;
+use super::gate::{redact_sensitive_json, risk_rank};
 use super::parsing::{parse_tool_invocation, parse_tool_with_registry};
 use custos_contracts::{DomainError, PersonaRegistryPort};
 use custos_integrations::sandbox::SovereignDeveloperAdapter;
@@ -14,21 +12,13 @@ pub struct DaemonGovernedToolExecutor {
     pub(crate) kernel: Arc<dyn custos_engine::contracts::kernel::KernelPort>,
     pub(crate) outbox: custos_storage::repositories::outbox::OutboxRepository,
     pub(crate) mcp_hub: Option<Arc<custos_integrations::mcp::McpFederationHub>>,
-    pack_registry: Option<Arc<custos_engine::DomainPackRegistry>>,
+    pub(crate) pack_registry: Option<Arc<custos_engine::DomainPackRegistry>>,
     supervision: Option<Arc<dyn custos_engine::contracts::supervision::SupervisionTraceSink>>,
     pub(crate) sqlite_store: Option<Arc<custos_storage::SqliteTaskStore>>,
     pub(crate) event_bus: Option<crate::api::contexts::GlobalEventBus>,
     pub(crate) workspace_coordinator: Option<Arc<custos_engine::workspace::WorkspaceCoordinator>>,
+    pub(crate) cas: Option<Arc<dyn custos_contracts::CasPort>>,
     pub(crate) workflow: OnceLock<Weak<dyn custos_contracts::WorkflowPort>>,
-}
-
-fn risk_rank(r: custos_contracts::RiskLevel) -> u8 {
-    match r {
-        custos_contracts::RiskLevel::Low => 1,
-        custos_contracts::RiskLevel::Medium => 2,
-        custos_contracts::RiskLevel::High => 3,
-        custos_contracts::RiskLevel::Critical => 4,
-    }
 }
 
 impl DaemonGovernedToolExecutor {
@@ -47,8 +37,27 @@ impl DaemonGovernedToolExecutor {
             sqlite_store: None,
             event_bus: None,
             workspace_coordinator: None,
+            cas: None,
             workflow: OnceLock::new(),
         }
+    }
+
+    pub fn with_cas(mut self, cas: Arc<dyn custos_contracts::CasPort>) -> Self {
+        self.cas = Some(cas);
+        self
+    }
+
+    pub(crate) fn resolve_cas_store(&self) -> Arc<dyn custos_contracts::CasPort> {
+        if let Some(ref cas) = self.cas {
+            return cas.clone();
+        }
+        let dir = self
+            .sqlite_store
+            .as_ref()
+            .and_then(|s| s.db().database_path())
+            .and_then(|p| p.parent().map(|d| d.join("artifacts")))
+            .unwrap_or_else(|| custos_protocol::profile::custos_home_dir().join("artifacts"));
+        Arc::new(custos_storage::FsArtifactStore::new(dir))
     }
 
     pub fn attach_workflow(&self, wf: &Arc<dyn custos_contracts::WorkflowPort>) {
@@ -106,7 +115,7 @@ impl DaemonGovernedToolExecutor {
         parse_tool_with_registry(name, params, registry)
     }
 
-    async fn resolve_run_developer_adapter(
+    pub(crate) async fn resolve_run_developer_adapter(
         &self,
         ctx: &custos_engine::agent::runtime_port::InvocationContext,
     ) -> Result<Arc<SovereignDeveloperAdapter>, DomainError> {
@@ -175,7 +184,11 @@ impl custos_engine::agent::runtime_port::GovernedToolExecutor for DaemonGoverned
         if ctx.actor.starts_with("look_around:") {
             let (cap, effective_look_risk) = match action_name.as_str() {
                 "read_file" | "list_dir" | "grep_search" => ("fs_read".to_string(), risk_level),
-                "list_notes" | "recall_memory" | "list_team_bots" | "list_workspaces"
+                "list_notes"
+                | "recall_memory"
+                | "search_conversation"
+                | "list_team_bots"
+                | "list_workspaces"
                 | "mcp_search_tools" => ("read_only".to_string(), risk_level),
                 other
                     if other.contains("__")
@@ -238,23 +251,58 @@ impl custos_engine::agent::runtime_port::GovernedToolExecutor for DaemonGoverned
                     }
                     if !profile.acts_for.allowed_capabilities.is_empty() {
                         let required_cap = match action_name.as_str() {
-                            "read_file" | "list_dir" | "grep_search" => Some("fs_read"),
+                            "read_file" | "list_dir" | "grep_search" | "view_image" => {
+                                Some("fs_read")
+                            }
                             "write_file" | "edit_file" => Some("fs_write"),
                             "bash" => Some("shell"),
                             _ => None,
                         };
                         if let Some(cap) = required_cap {
-                            let allowed = profile.acts_for.allowed_capabilities.iter().any(|c| {
+                            let ok = profile.acts_for.allowed_capabilities.iter().any(|c| {
                                 c == cap || c == "*" || (cap == "shell" && c == "shell_exec")
                             });
-                            if !allowed {
+                            if !ok {
                                 return Err(DomainError::Conflict(format!(
-                                    "Tool '{name}' requires capability '{cap}' which is not granted autonomously to persona '{}'",
+                                    "Tool '{name}' requires capability '{cap}' not granted to '{}'",
                                     profile.name
                                 )));
                             }
                         }
                     }
+                    super::boss_delegation::enforce_persona_workbench_access(&profile, name)?;
+                }
+            }
+        }
+
+        if let Some(ref store) = self.sqlite_store {
+            let approval_policy = store
+                .get_settings()
+                .ok()
+                .and_then(|s| s.get("security.approval_policy").cloned());
+            let requires_grant = match approval_policy.as_deref() {
+                Some("strict") => true,
+                Some("workspace-write") => {
+                    action_name == "bash"
+                        || name.contains("__")
+                        || matches!(
+                            risk_level,
+                            custos_contracts::RiskLevel::High
+                                | custos_contracts::RiskLevel::Critical
+                        )
+                }
+                _ => false,
+            };
+            if requires_grant {
+                let grant = self
+                    .kernel
+                    .find_active_grant(&ctx.task_id, &action_name)
+                    .await?;
+                if grant.is_none() {
+                    return Err(DomainError::Conflict(format!(
+                        "Tool '{name}' requires user approval under '{}' policy",
+                        approval_policy.as_deref().unwrap_or("strict")
+                    )));
                 }
             }
         }
@@ -337,38 +385,32 @@ impl custos_engine::agent::runtime_port::GovernedToolExecutor for DaemonGoverned
     }
 
     async fn dynamic_tools(&self) -> Vec<serde_json::Value> {
-        let mut out = self.base_non_mcp_tools();
-        out.extend(self.list_mcp_declarations_for_actor("").await);
-        out
+        self.dynamic_tools_for_actor_with_context("", None).await
     }
 
     async fn dynamic_tools_for_actor(&self, actor: &str) -> Vec<serde_json::Value> {
+        self.dynamic_tools_for_actor_with_context(actor, None).await
+    }
+
+    async fn dynamic_tools_for_actor_with_context(
+        &self,
+        actor: &str,
+        context_window_tokens: Option<usize>,
+    ) -> Vec<serde_json::Value> {
         let mut tools = self
             .filter_tools_for_actor(actor, self.base_non_mcp_tools())
             .await;
-        tools.extend(self.list_mcp_declarations_for_actor(actor).await);
+        tools.extend(
+            self.list_mcp_declarations_for_actor_with_context(actor, context_window_tokens)
+                .await,
+        );
         tools
     }
 }
 
 impl DaemonGovernedToolExecutor {
     fn base_non_mcp_tools(&self) -> Vec<serde_json::Value> {
-        let mut out = Vec::new();
-        if self.sqlite_store.is_some() {
-            out.extend(native_copilot_tool_schemas());
-            out.extend(boss_and_read_tool_schemas());
-        }
-        if let Some(ref registry) = self.pack_registry {
-            out.extend(registry.list_all_tools().into_iter().filter(|tool| {
-                let name = tool
-                    .get("function")
-                    .and_then(|f| f.get("name"))
-                    .and_then(|n| n.as_str())
-                    .unwrap_or("");
-                !matches!(name, "search_literature" | "schedule_task")
-            }));
-        }
-        out
+        self.collect_base_non_mcp_tools()
     }
 
     async fn execute_inner(
@@ -466,51 +508,8 @@ impl DaemonGovernedToolExecutor {
         };
         custos_engine::contracts::storage::OutboxPort::enqueue(&self.outbox, outbox_entry).await?;
 
-        // 4. Unified dispatch + settlement across all 4 tool classes
-        let is_boss_tool = matches!(
-            name,
-            "list_workspaces"
-                | "spawn_worker"
-                | "spawn_candidate_race"
-                | "manage_work_item"
-                | "propose_specialist_bot"
-                | "list_team_bots"
-                | "delegate_to_bot"
-                | "run_verifier"
-        );
-        let is_native_copilot = matches!(
-            name,
-            "save_note"
-                | "list_notes"
-                | "save_draft"
-                | "queue_outbox"
-                | "propose_memory"
-                | "recall_memory"
-                | "present_ui"
-                | "publish_artifact"
-                | "publish_blackboard_artifact"
-        );
-        let ok_receipt = |val| {
-            Self::build_receipt(
-                &permit.id,
-                &action_intent.id,
-                custos_contracts::ReceiptStatus::Success,
-                val,
-                None,
-            )
-        };
-        let receipt_res = if name == "mcp_search_tools" {
-            self.execute_mcp_search_tools(&ctx.actor, params)
-                .await
-                .map(ok_receipt)
-        } else if is_boss_tool || is_native_copilot {
-            let val_res = if is_boss_tool {
-                self.execute_boss_or_verifier_tool(ctx, name, params).await
-            } else {
-                self.execute_native_copilot_tool(ctx, name, params).await
-            };
-            val_res.map(ok_receipt)
-        } else if name.contains("__") {
+        // 4. Unified dispatch + settlement across all tool classes
+        let receipt_res = if name.contains("__") {
             let hub = self.mcp_hub.as_ref().ok_or_else(|| {
                 DomainError::Validation(
                     "MCP federation hub is not configured on this tool executor".into(),
@@ -539,51 +538,38 @@ impl DaemonGovernedToolExecutor {
                         is_error.then(|| format!("{:?}", res.content)),
                     )
                 })
-        } else if !matches!(
-            name,
-            "read_file"
-                | "write_file"
-                | "edit_file"
-                | "list_dir"
-                | "grep_search"
-                | "bash"
-                | "patch_preview"
-        ) && self
-            .pack_registry
-            .as_ref()
-            .and_then(|r| r.find_pack_for_tool(name))
-            .is_some()
+        } else if let Some(res) = self
+            .dispatch_workbench_or_native_tool(ctx, name, params, &permit, &action_intent)
+            .await
         {
-            let pack = self
-                .pack_registry
-                .as_ref()
-                .and_then(|r| r.find_pack_for_tool(name))
-                .ok_or_else(|| DomainError::Validation(format!("Pack not found for '{name}'")))?;
-            let mut effective_params = params.clone();
-            if let Some(obj) = effective_params.as_object_mut() {
-                if !obj.contains_key("task_id") && !ctx.task_id.is_empty() {
-                    obj.insert("task_id".to_string(), serde_json::json!(ctx.task_id));
-                }
-            }
-            pack.execute_tool(name, &effective_params).await.map(|val| {
-                Self::build_receipt(
-                    &permit.id,
-                    &action_intent.id,
-                    custos_contracts::ReceiptStatus::Success,
-                    val,
-                    None,
-                )
-            })
+            res
         } else {
             let adapter = self.resolve_run_developer_adapter(ctx).await?;
-            custos_engine::contracts::sandbox::SandboxPort::execute(
+            crate::application::session_rewind::execute_sandbox_with_snapshot(
                 adapter.as_ref(),
+                self.sqlite_store.as_deref(),
+                ctx,
+                name,
+                params,
                 &action_intent,
                 &permit,
             )
             .await
         };
 
-        self.settle_attempt(&attempt_id, receipt_res).await
+        let is_success = matches!(
+            &receipt_res,
+            Ok(r) if r.status == custos_contracts::ReceiptStatus::Success
+        );
+        let settled = self.settle_attempt(&attempt_id, receipt_res).await?;
+        if is_success
+            && !matches!(
+                settled,
+                custos_engine::agent::runtime_port::ToolResult::Error(_)
+            )
+        {
+            self.emit_domain_data_updated(name, ctx, params);
+        }
+        Ok(settled)
     }
 }

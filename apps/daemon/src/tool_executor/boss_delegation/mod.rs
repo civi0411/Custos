@@ -6,6 +6,7 @@
 //! `Drop`-based cancellation guards so parent cancellation never leaks child claims.
 
 mod child_runner;
+mod proof_collector;
 mod race_dispatch;
 mod verifier;
 mod work_items;
@@ -24,6 +25,8 @@ fn tool_fn_name(tool: &serde_json::Value) -> &str {
         .and_then(|n| n.as_str())
         .unwrap_or("")
 }
+
+pub(crate) use work_items::enforce_persona_workbench_access;
 
 pub(super) const MAX_PARALLEL_DELEGATIONS: usize = 4;
 pub(super) const DEFAULT_DELEGATION_TIMEOUT_SECS: u64 = 120;
@@ -156,6 +159,20 @@ pub(crate) fn boss_and_read_tool_schemas() -> Vec<serde_json::Value> {
         serde_json::json!({
             "type": "function",
             "function": {
+                "name": "view_image",
+                "description": "Inspect a workspace or artifact image file (PNG/JPEG/WEBP/GIF up to 5 MiB) for multimodal vision analysis (read-only).",
+                "parameters": {
+                    "type": "object",
+                    "properties": {
+                        "path": { "type": "string", "description": "Workspace-relative or artifact image path" }
+                    },
+                    "required": ["path"]
+                }
+            }
+        }),
+        serde_json::json!({
+            "type": "function",
+            "function": {
                 "name": "grep_search",
                 "description": "Search files or directories inside the active workspace for a literal text or regex pattern with line numbers (read-only).",
                 "parameters": {
@@ -273,6 +290,7 @@ impl DaemonGovernedToolExecutor {
                         | "list_workspaces"
                         | "list_notes"
                         | "recall_memory"
+                        | "search_conversation"
                         | "mcp_search_tools"
                         | "mcp_call_tool"
                         | "quant_bars_read"
@@ -309,6 +327,8 @@ impl DaemonGovernedToolExecutor {
                         | "list_team_bots"
                         | "propose_specialist_bot"
                         | "spawn_candidate_race"
+                        | "spawn_worker"
+                        | "list_workspaces"
                 )
             });
         }
@@ -321,37 +341,9 @@ impl DaemonGovernedToolExecutor {
             });
         }
         if let Some(ref profile) = persona_profile {
-            if profile.role_tier != PersonaRoleTier::Boss {
-                let wbs: Vec<&str> = profile
-                    .acts_for
-                    .allowed_workbenches
-                    .iter()
-                    .map(|w| w.as_str())
-                    .collect();
-                let allow_coding = wbs.contains(&"coding");
-                let allow_research = wbs.contains(&"research");
-                let allow_quant = wbs.contains(&"quant");
-                let allow_assistant = wbs.contains(&"assistant") || wbs.contains(&"copilot");
-                tools.retain(|tool| {
-                    let name = tool_fn_name(tool);
-                    if matches!(name, "bash" | "edit_file" | "write_file" | "patch_preview") {
-                        return allow_coding;
-                    }
-                    if name.starts_with("quant_") {
-                        return allow_quant;
-                    }
-                    if name.starts_with("research_") {
-                        return allow_research;
-                    }
-                    if matches!(
-                        name,
-                        "save_note" | "list_notes" | "save_draft" | "queue_outbox"
-                    ) {
-                        return allow_assistant;
-                    }
-                    true
-                });
-            }
+            tools.retain(|tool| {
+                enforce_persona_workbench_access(profile, tool_fn_name(tool)).is_ok()
+            });
         }
         tools
     }
