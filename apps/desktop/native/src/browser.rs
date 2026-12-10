@@ -1,7 +1,56 @@
 //! Manual browser presentation. Agent browser execution remains daemon-owned.
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
+use std::sync::OnceLock;
 use tauri::webview::{NewWindowResponse, PageLoadEvent, WebviewBuilder};
 use tauri::{Emitter, LogicalPosition, LogicalSize, Manager, Rect, Webview, WebviewUrl};
+
+const MAX_CHILD_WEBVIEWS: usize = 4;
+static WEBVIEW_LRU: OnceLock<std::sync::Mutex<VecDeque<String>>> = OnceLock::new();
+
+fn webview_label(id: &str) -> String {
+    format!("browser-{id}")
+}
+
+fn touch_webview_lru(id: &str) {
+    let lru = WEBVIEW_LRU.get_or_init(|| std::sync::Mutex::new(VecDeque::new()));
+    if let Ok(mut guard) = lru.lock() {
+        guard.retain(|k| k != id);
+        guard.push_back(id.to_string());
+    }
+}
+
+fn remove_webview_lru(id: &str) {
+    if let Some(lru) = WEBVIEW_LRU.get() {
+        if let Ok(mut guard) = lru.lock() {
+            guard.retain(|k| k != id);
+        }
+    }
+}
+
+fn evict_lru_if_needed(
+    app: &tauri::AppHandle,
+    tabs: &mut HashMap<String, String>,
+    incoming_id: &str,
+) {
+    let lru = WEBVIEW_LRU.get_or_init(|| std::sync::Mutex::new(VecDeque::new()));
+    while tabs.len() >= MAX_CHILD_WEBVIEWS {
+        let victim = lru
+            .lock()
+            .ok()
+            .and_then(|mut g| {
+                let pos = g.iter().position(|id| id != incoming_id)?;
+                g.remove(pos)
+            });
+        let Some(victim_id) = victim else {
+            break;
+        };
+        let victim_label = webview_label(&victim_id);
+        if let Some(old_view) = app.get_webview(&victim_label) {
+            let _ = old_view.close();
+        }
+        tabs.remove(&victim_id);
+    }
+}
 
 #[derive(Default)]
 pub struct BrowserRegistry(pub tokio::sync::Mutex<HashMap<String, String>>);
@@ -30,6 +79,7 @@ pub struct BrowserRequest {
     height: Option<f64>,
     zoom: Option<f64>,
     visible: Option<bool>,
+    allow_localhost: Option<bool>,
 }
 
 #[derive(Clone, serde::Serialize)]
@@ -41,15 +91,66 @@ pub struct BrowserState {
     pub error: Option<String>,
 }
 
-fn allowed_url(url: &tauri::Url) -> bool {
-    matches!(url.scheme(), "http" | "https") || url.as_str() == "about:blank"
+fn is_blocked_browser_host(host: &str, allow_localhost: bool) -> bool {
+    let lower = host
+        .trim()
+        .trim_start_matches('[')
+        .trim_end_matches(']')
+        .trim_end_matches('.')
+        .to_ascii_lowercase();
+    if let Ok(ip) = lower.parse::<std::net::IpAddr>() {
+        return match ip {
+            std::net::IpAddr::V4(v4) => {
+                if v4.is_loopback() {
+                    !allow_localhost
+                } else {
+                    let [a, b, _, _] = v4.octets();
+                    v4.is_private()
+                        || v4.is_link_local()
+                        || v4.is_unspecified()
+                        || v4.is_multicast()
+                        || (a == 100 && (64..=127).contains(&b))
+                }
+            }
+            std::net::IpAddr::V6(v6) => {
+                if v6.is_loopback() {
+                    !allow_localhost
+                } else if let Some(v4) = v6.to_ipv4_mapped() {
+                    is_blocked_browser_host(&v4.to_string(), allow_localhost)
+                } else {
+                    let s0 = v6.segments()[0];
+                    v6.is_unspecified()
+                        || v6.is_multicast()
+                        || (s0 & 0xfe00) == 0xfc00
+                        || (s0 & 0xffc0) == 0xfe80
+                }
+            }
+        };
+    }
+    if lower == "localhost" || lower.ends_with(".localhost") {
+        return !allow_localhost;
+    }
+    lower.ends_with(".local") || lower.ends_with(".internal") || lower.ends_with(".home.arpa")
 }
 
-fn parse_url(raw: &str) -> Result<tauri::Url, BrowserError> {
+fn allowed_url(url: &tauri::Url, allow_localhost: bool) -> bool {
+    if url.as_str() == "about:blank" {
+        return true;
+    }
+    if !matches!(url.scheme(), "http" | "https") {
+        return false;
+    }
+    match url.host_str() {
+        Some(host) => !is_blocked_browser_host(host, allow_localhost),
+        None => false,
+    }
+}
+
+fn parse_url(raw: &str, allow_localhost: bool) -> Result<tauri::Url, BrowserError> {
     let url = tauri::Url::parse(raw).map_err(|e| BrowserError::Invalid(e.to_string()))?;
-    if !allowed_url(&url) {
+    if !allowed_url(&url, allow_localhost) {
         return Err(BrowserError::Invalid(
-            "Only HTTP, HTTPS and about:blank are supported".into(),
+            "Only public HTTP/HTTPS URLs and about:blank are allowed (private/metadata hosts blocked)".into(),
         ));
     }
     Ok(url)
@@ -94,10 +195,13 @@ async fn execute(
             view.close()?;
         }
         tabs.remove(&req.id);
+        remove_webview_lru(&req.id);
         return Ok(None);
     }
+    let allow_localhost = req.allow_localhost.unwrap_or(false);
     if req.action == "create" && app.get_webview(&label).is_none() {
-        let url = parse_url(req.url.as_deref().unwrap_or("about:blank"))?;
+        evict_lru_if_needed(&app, &mut tabs, &req.id);
+        let url = parse_url(req.url.as_deref().unwrap_or("about:blank"), allow_localhost)?;
         let navigation_app = app.clone();
         let navigation_id = req.id.clone();
         let navigation_instance = req.instance.clone();
@@ -123,7 +227,7 @@ async fn execute(
         };
         let builder = builder
             .on_navigation(move |url| {
-                let allowed = allowed_url(url);
+                let allowed = allowed_url(url, allow_localhost);
                 if !allowed {
                     emit(
                         &navigation_app,
@@ -155,9 +259,15 @@ async fn execute(
             })
             .on_page_load(move |view, payload| {
                 let current_url = payload.url().to_string();
-                if let Some(registry) = view.try_state::<BrowserRegistry>() {
-                    if let Ok(mut tabs) = registry.0.try_lock() {
-                        tabs.insert(load_id.clone(), current_url.clone());
+                let still_exists = view
+                    .app_handle()
+                    .get_webview(&webview_label(&load_id))
+                    .is_some();
+                if still_exists {
+                    if let Some(registry) = view.try_state::<BrowserRegistry>() {
+                        if let Ok(mut tabs) = registry.0.try_lock() {
+                            tabs.insert(load_id.clone(), current_url.clone());
+                        }
                     }
                 }
                 emit(
@@ -178,7 +288,9 @@ async fn execute(
         )?;
         view.hide()?;
         tabs.insert(req.id.clone(), url.to_string());
+        touch_webview_lru(&req.id);
     }
+    touch_webview_lru(&req.id);
     let view = app
         .get_webview(&label)
         .ok_or_else(|| BrowserError::Invalid("Browser tab is not open".into()))?;
@@ -189,6 +301,7 @@ async fn execute(
                 req.url
                     .as_deref()
                     .ok_or_else(|| BrowserError::Invalid("Missing URL".into()))?,
+                allow_localhost,
             )?;
             tabs.insert(req.id.clone(), target.to_string());
             view.navigate(target)?;
@@ -245,13 +358,13 @@ mod tests {
     use super::*;
     #[test]
     fn navigation_is_limited_to_manual_web_content() {
-        for url in [
-            "https://example.com",
-            "http://localhost:5173",
-            "about:blank",
-        ] {
-            assert!(parse_url(url).is_ok());
+        for url in ["https://example.com", "about:blank"] {
+            assert!(parse_url(url, false).is_ok());
         }
+        assert!(parse_url("http://localhost:5173", false).is_err());
+        assert!(parse_url("http://localhost:5173", true).is_ok());
+        assert!(parse_url("http://169.254.169.254/latest/meta-data", true).is_err());
+        assert!(parse_url("http://192.168.1.10/admin", true).is_err());
         for url in [
             "file:///secret",
             "javascript:alert(1)",
@@ -260,7 +373,7 @@ mod tests {
             "data:text/html,hi",
             "not a url",
         ] {
-            assert!(parse_url(url).is_err());
+            assert!(parse_url(url, false).is_err());
         }
     }
 }
