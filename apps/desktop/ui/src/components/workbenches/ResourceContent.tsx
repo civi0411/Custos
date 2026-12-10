@@ -6,7 +6,6 @@ import { ConversationPane } from '@/components/chat/ConversationPane';
 import type { Session } from '@/types';
 import type { ActiveWorkbench } from '@/types/workbench';
 import { useAppContext } from '@/context/AppContext';
-import { daemonClient } from '@/api/daemon_client';
 import {
   getWorkbenchForTabType,
   canonicalWorkbenchId,
@@ -26,6 +25,9 @@ const LazyResearchRouter = React.lazy(() =>
   import('./research/router').then((m) => ({
     default: ({ ctx }: { ctx: DomainPaneContext }) => <>{m.renderResearchPane(ctx)}</>,
   }))
+);
+const SovereignStagePanel = React.lazy(() =>
+  import('@/components/stage/SovereignStagePanel').then((m) => ({ default: m.SovereignStagePanel })),
 );
 const LazyAssistantRouter = React.lazy(() =>
   import('./assistant/router').then((m) => ({
@@ -72,7 +74,7 @@ export interface OrcaTabbedContainerProps {
   onToggleExpand?: () => void;
   onRequestSplitRoom?: () => boolean;
   mode?: 'chat' | 'code' | 'research' | 'engineering' | 'copilot' | 'quant';
-  onAskAgent?: (draft: string, sessionId?: string) => void;
+  onAskAgent?: (draft: string, sessionId?: string, opts?: { placement?: 'primary' | 'split'; directSteer?: boolean }) => void;
   onHandoffToCoding?: (claims: unknown[], result: import('@/types/domain').HandoffToCodingResult) => void;
   splitPercent?: number;
   onOpenTab?: (id: OrcaTabId, customUrl?: string, customTitle?: string, targetPane?: 'primary' | 'split', targetWorkspaceId?: string) => void;
@@ -132,7 +134,7 @@ export const ResourceContent: React.FC<OrcaTabbedContainerProps> = ({
   onDeleteTask,
   onRefreshTasks,
 }) => {
-  const { installedWorkbenches, workbenchStates, refreshInstalledWorkbenches, setIsWorkbenchLibraryOpen } = useAppContext();
+  const { installedWorkbenches, workbenchStates, activateWorkbench } = useAppContext();
   const { resources, retry } = useResourceCatalog(catalog);
   const [activatingWb, setActivatingWb] = React.useState<string | null>(null);
   const [wbError, setWbError] = React.useState<string | null>(null);
@@ -252,8 +254,13 @@ export const ResourceContent: React.FC<OrcaTabbedContainerProps> = ({
         (id) => canonicalWorkbenchId(id) === requiredWorkbench
       );
       if (!isInstalled) {
+        const rawState = workbenchStates?.[requiredWorkbench];
         const pkgState =
-          workbenchStates?.[requiredWorkbench] === 'disabled' ? 'disabled' : 'not_installed';
+          rawState === 'disabled'
+            ? 'disabled'
+            : rawState === 'bundled_ready'
+            ? 'bundled_ready'
+            : 'not_installed';
         return (
           <WorkbenchNotInstalledPlaceholder
             workbenchId={requiredWorkbench}
@@ -264,18 +271,13 @@ export const ResourceContent: React.FC<OrcaTabbedContainerProps> = ({
               setActivatingWb(requiredWorkbench);
               setWbError(null);
               try {
-                if (pkgState !== 'disabled') {
-                  await daemonClient.installPackage(requiredWorkbench);
-                }
-                await daemonClient.enablePackage(requiredWorkbench);
-                await refreshInstalledWorkbenches();
+                await activateWorkbench(requiredWorkbench);
               } catch (err) {
                 setWbError(err instanceof Error ? err.message : String(err));
               } finally {
                 setActivatingWb(null);
               }
             }}
-            onOpenLibrary={() => setIsWorkbenchLibraryOpen(true)}
           />
         );
       }
@@ -347,6 +349,14 @@ export const ResourceContent: React.FC<OrcaTabbedContainerProps> = ({
           isCompact={false}
           isResourceActive={isResourceActive}
         />
+      );
+    }
+
+    if (tabType === 'stage') {
+      return frameTabResource(
+        <React.Suspense fallback={<div className="flex h-full items-center justify-center text-xs text-fg-muted">Loading Sovereign Stage…</div>}>
+          <SovereignStagePanel variant="canvas" initialUrl={tab.url} />
+        </React.Suspense>,
       );
     }
 

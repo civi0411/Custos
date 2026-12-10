@@ -6,6 +6,7 @@ import { OrcaTabbedContainer, canonicalTabType, getTabType, type OrcaTabId, type
 import { WorkspaceSidebar, type SidebarTool } from '@/components/shell/WorkspaceSidebar';
 import type { ActiveWorkbench } from '@/types/workbench';
 import { RightSidebar } from '@/components/shell/RightSidebar';
+import { useStageCanvasBridge } from '@/components/stage/useStageCanvasBridge';
 import { useGovernance } from '@/context/GovernanceContext';
 import { workbenchRegistry } from '@/architecture/workbenchRegistry';
 import { useShellState } from './useShellState';
@@ -38,6 +39,7 @@ export interface AppWorkspaceShellProps {
   onOpenFullChatIn?: (mode: ActiveWorkbench) => void;
   onOpenSessionHere?: (id: string) => void;
   onNewSession: () => void;
+  onEnsureSession?: () => Promise<string | null>;
   onNewSessionForTask: (taskId: string) => Promise<void>;
   onSendMessage: (text: string, sessionId?: string) => Promise<boolean>;
   onDeleteConversation: (sessionId: string) => void | Promise<void>;
@@ -71,7 +73,7 @@ export const AppWorkspaceShell: React.FC<AppWorkspaceShellProps> = (props) => {
   const {
     mode, onSwitchMode, sessions, allSessions, activeSessionId, onSelectSession,
     selectedTaskId, onSelectTask, onClearTask, sidebarView, onChangeSidebarView,
-    onOpenFullChatIn, onOpenSessionHere, onNewSession, onNewSessionForTask,
+    onOpenFullChatIn, onOpenSessionHere, onNewSession, onEnsureSession, onNewSessionForTask,
     onSendMessage, onDeleteConversation, onAcceptAndRun, onRejectDiff, onCopyDiff,
   } = props;
   const {
@@ -153,6 +155,21 @@ export const AppWorkspaceShell: React.FC<AppWorkspaceShellProps> = (props) => {
     setIsResourcePickerOpen,
   });
 
+  useStageCanvasBridge({
+    workbenchId: mode,
+    workspaceId: boundWorkspace?.id || activeWorkspaceId || undefined,
+    taskId: boundTask?.id || selectedTaskId || undefined,
+    sessionId: activeSession.id || undefined,
+    canvasGroupCount: screenResourceTabs.splitTabId ? 2 : 1,
+    splitOpen: Boolean(screenResourceTabs.splitTabId),
+    activeStageTabInCanvas: screenResourceTabs.tabs.some(
+      (t) =>
+        (t.type === 'stage' || getTabType(t) === 'stage') &&
+        (t.id === screenResourceTabs.activeTabId || t.id === screenResourceTabs.splitTabId),
+    ),
+    handleOpenTab,
+  });
+
   const { selectRun } = useDownSidebar();
 
   // Studio-local Keyboard Shortcuts (Cmd+Shift+K Tasks, Cmd+N New Session) & palette resource opener.
@@ -169,9 +186,9 @@ export const AppWorkspaceShell: React.FC<AppWorkspaceShellProps> = (props) => {
       }
     };
     const onOpenResource = (ev: Event) => {
-      const detail = (ev as CustomEvent<{ id?: OrcaTabId; title?: string; url?: string }>).detail;
+      const detail = (ev as CustomEvent<{ id?: OrcaTabId; title?: string; url?: string; placement?: 'primary' | 'split'; workspaceId?: string }>).detail;
       if (detail?.id) {
-        handleOpenTab(detail.id, detail.url, detail.title);
+        handleOpenTab(detail.id, detail.url, detail.title, detail.placement, detail.workspaceId);
       }
     };
     window.addEventListener('keydown', onKeyDown);
@@ -182,21 +199,46 @@ export const AppWorkspaceShell: React.FC<AppWorkspaceShellProps> = (props) => {
     };
   }, [handleOpenTab, onNewSession]);
 
-  const handleResourceAskAgent = useCallback((draft: string, sessionId = activeSession.id) => {
-    if (!sessionId || !allSessions.some(session => session.id === sessionId)) {
-      onShowToast?.('Open the resource conversation before adding context.'); return;
-    }
-    if (readConversationDraft(sessionId) !== draft) appendConversationDraft(sessionId, draft);
-    if (sessionId !== activeSession.id) onSelectSession(sessionId);
-    onChangeSidebarView('chats');
-    const existingChat = screenResourceTabs.tabs.find((t) => (t.type === 'conversation' || t.type === 'chat') && (!t.sessionId || t.sessionId === sessionId))
-      || screenResourceTabs.tabs.find((t) => t.type === 'conversation' || t.type === 'chat');
-    if (existingChat) {
-      screenResourceTabs.setActiveTabId(existingChat.id);
-    } else {
-      openTab('conversation', 'Chat', `custos://chat/${sessionId}`, undefined, activeWorkspaceId, 'primary', sessionId);
-    }
-  }, [activeSession.id, allSessions, onSelectSession, onChangeSidebarView, onShowToast, screenResourceTabs, openTab, activeWorkspaceId]);
+  const handleResourceAskAgent = useCallback((
+    draft: string,
+    requestedSessionId = activeSession.id,
+    opts?: { placement?: 'primary' | 'split'; directSteer?: boolean },
+  ) => {
+    void (async () => {
+      let targetSessionId =
+        requestedSessionId && allSessions.some((session) => session.id === requestedSessionId)
+          ? requestedSessionId
+          : sessions[0]?.id || '';
+      if (!targetSessionId && onEnsureSession) {
+        const createdId = await onEnsureSession();
+        if (createdId) targetSessionId = createdId;
+      }
+      if (!targetSessionId) {
+        onShowToast?.('Could not open or create a conversation for this workbench.');
+        return;
+      }
+      if (targetSessionId !== activeSession.id) onSelectSession(targetSessionId);
+      onChangeSidebarView('chats');
+      const currentActive = screenResourceTabs.tabs.find((t) => t.id === screenResourceTabs.activeTabId);
+      const isCurrentlyOnChat = Boolean(currentActive && (currentActive.type === 'conversation' || currentActive.type === 'chat'));
+      const placement: 'primary' | 'split' = opts?.placement || (isCurrentlyOnChat ? 'primary' : 'split');
+      const existingChat =
+        screenResourceTabs.tabs.find(
+          (t) => (t.type === 'conversation' || t.type === 'chat') && (!t.sessionId || t.sessionId === targetSessionId)
+        ) || screenResourceTabs.tabs.find((t) => t.type === 'conversation' || t.type === 'chat');
+      if (existingChat) {
+        if (placement === 'split') screenResourceTabs.requestSplitTab?.(existingChat.id, 60);
+        else screenResourceTabs.setActiveTabId(existingChat.id);
+      } else {
+        openTab('conversation', 'Chat', `custos://chat/${targetSessionId}`, undefined, activeWorkspaceId, placement, targetSessionId);
+      }
+      if (opts?.directSteer && onSendMessage) {
+        await onSendMessage(draft, targetSessionId);
+      } else if (readConversationDraft(targetSessionId) !== draft) {
+        appendConversationDraft(targetSessionId, draft);
+      }
+    })();
+  }, [activeSession.id, sessions, allSessions, onEnsureSession, onSelectSession, onChangeSidebarView, onShowToast, onSendMessage, screenResourceTabs, openTab, activeWorkspaceId]);
 
   const handleSelectSessionWithScreen = useCallback((id: string) => {
     onSelectSession(id);

@@ -11,8 +11,21 @@ export const READ_EXACT_METHODS: readonly string[] = [
   'packages.list_inventory',
   'v1.packages.list_inventory',
   'custos.packages.list_inventory',
+  'v1.datasets.list',
+  'datasets.list',
+  'v1.datasets.inspect',
+  'datasets.inspect',
+  'v1.quant.universe.get_as_of',
+  'v1.quant.fundamentals.list_pit',
+  'v1.quant.ledger.count_fenced',
+  'v1.quant.worker.columnar_scan',
+  'v1.research.index.search_vectors',
   'v1.terminal.write',
   'v1.terminal.resize',
+  'v1.gateway.hardware_fit',
+  'v1.system.decide',
+  'v1.datasets.validate_recipe',
+  'v1.workspaces.symbol_index.rank',
 ];
 
 export const READ_SUFFIXES: readonly string[] = [

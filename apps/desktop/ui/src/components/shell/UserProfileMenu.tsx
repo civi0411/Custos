@@ -1,7 +1,7 @@
 import React, { useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { motion, AnimatePresence } from 'framer-motion';
-import { CircleHelp, Coins, Compass, Database, LogOut, ChevronRight, Download } from 'lucide-react';
+import { Coins, KeyRound, LogOut, ChevronRight } from 'lucide-react';
 import { useAppContext } from '@/context/AppContext';
 
 export interface UserProfileMenuProps {
@@ -14,7 +14,7 @@ export const UserProfileMenu: React.FC<UserProfileMenuProps> = ({
   isOpen,
   onClose,
 }) => {
-  const { openSettings, openSetup, openHelp, openGitHubAuth, handleGitHubLogout, userProfile } = useAppContext();
+  const { openAccount, openGitHubAuth, handleGitHubLogout, userProfile } = useAppContext();
   const menuRef = useRef<HTMLDivElement>(null);
 
   // Click outside to close
@@ -47,15 +47,10 @@ export const UserProfileMenu: React.FC<UserProfileMenuProps> = ({
   const handleProfileHeaderClick = () => {
     onClose();
     if (userProfile?.isAuthenticated) {
-      openSetup('github');
+      openAccount('profile');
     } else {
       openGitHubAuth();
     }
-  };
-
-  const handleHelpClick = () => {
-    onClose();
-    openHelp();
   };
 
   const handleLogoutClick = () => {
@@ -132,84 +127,36 @@ export const UserProfileMenu: React.FC<UserProfileMenuProps> = ({
           {/* Divider */}
           <div className="my-1 h-px bg-surface-2 mx-1" />
 
-          {/* Setup & Connections */}
-          <button
-            type="button"
-            onClick={() => {
-              onClose();
-              openSetup('overview');
-            }}
-            className="flex w-full items-center justify-between rounded-xl px-3 py-2 text-left text-[13px] font-medium text-fg-editor transition-colors hover:bg-surface-2 cursor-pointer"
-            role="menuitem"
-          >
-            <div className="flex items-center gap-3">
-              <Compass className="size-4 text-fg-muted" strokeWidth={1.8} />
-              <span>Setup &amp; Connections</span>
-            </div>
-            <ChevronRight className="size-3.5 text-fg-muted" />
-          </button>
-
           {/* Usage & Limits */}
           <button
             type="button"
             onClick={() => {
               onClose();
-              openSettings('quotas');
+              openAccount('quotas');
             }}
             className="flex w-full items-center justify-between rounded-xl px-3 py-2 text-left text-[13px] font-medium text-fg-editor transition-colors hover:bg-surface-2 cursor-pointer"
             role="menuitem"
           >
             <div className="flex items-center gap-3">
               <Coins className="size-4 text-fg-muted" strokeWidth={1.8} />
-              <span>Usage &amp; Limits</span>
+              <span>Usage &amp; Quotas</span>
             </div>
             <ChevronRight className="size-3.5 text-fg-muted" />
           </button>
 
-          {/* Storage & Cleanup */}
+          {/* Personal Access Keys */}
           <button
             type="button"
             onClick={() => {
               onClose();
-              openSettings('storage');
+              openAccount('keys');
             }}
             className="flex w-full items-center justify-between rounded-xl px-3 py-2 text-left text-[13px] font-medium text-fg-editor transition-colors hover:bg-surface-2 cursor-pointer"
             role="menuitem"
           >
             <div className="flex items-center gap-3">
-              <Database className="size-4 text-fg-muted" strokeWidth={1.8} />
-              <span>Storage</span>
-            </div>
-            <ChevronRight className="size-3.5 text-fg-muted" />
-          </button>
-
-          {/* Help Item */}
-          <button
-            type="button"
-            onClick={handleHelpClick}
-            className="flex w-full items-center justify-between rounded-xl px-3 py-2 text-left text-[13px] font-medium text-fg-editor transition-colors hover:bg-surface-2 hover:text-fg-editor cursor-pointer"
-            role="menuitem"
-          >
-            <div className="flex items-center gap-3">
-              <CircleHelp className="size-4 text-fg-muted" strokeWidth={1.8} />
-              <span>Help</span>
-            </div>
-            <ChevronRight className="size-3.5 text-fg-muted" />
-          </button>
-
-          {/* About Custos Item */}
-          <button
-            type="button"
-            onClick={() => {
-              onClose();
-              openSettings('about');
-            }}
-            className="flex w-full items-center justify-between rounded-xl px-3 py-2 text-left text-[13px] font-medium text-fg-editor transition-colors hover:bg-surface-2 hover:text-fg-editor cursor-pointer"
-            role="menuitem"
-          >
-            <div className="flex items-center gap-3">
-              <Download className="size-4 text-fg-muted" strokeWidth={1.8} />
-              <span>About Custos</span>
+              <KeyRound className="size-4 text-fg-muted" strokeWidth={1.8} />
+              <span>Access &amp; Grants</span>
             </div>
             <ChevronRight className="size-3.5 text-fg-muted" />
           </button>

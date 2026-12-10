@@ -114,7 +114,7 @@ export const BotRoomHeader: React.FC<BotRoomHeaderProps> = ({
             {target.name}
           </button>
           {!isBoss && target.default_workbench && (
-            <span className="hidden sm:inline-block shrink-0 rounded bg-surface-2 px-1.5 py-0.5 font-mono text-[9.5px] text-fg-muted capitalize">
+            <span className="hidden sm:inline-block shrink-0 rounded bg-surface-2 px-1.5 py-0.5 font-mono text-[10px] text-fg-muted capitalize">
               {target.default_workbench === 'engineering' || target.default_workbench === 'coding'
                 ? 'Coding'
                 : target.default_workbench === 'assistant' || target.default_workbench === 'copilot'
@@ -144,10 +144,10 @@ export const BotRoomHeader: React.FC<BotRoomHeaderProps> = ({
                     onBlur={() => void commitThreadRename()}
                     className="w-40 rounded border border-border-default bg-canvas px-1.5 py-0.5 text-xs text-fg-editor outline-none"
                   />
-                  <button type="button" onMouseDown={(e) => e.preventDefault()} onClick={() => void commitThreadRename()} className="p-0.5 text-task-active cursor-pointer">
+                  <button type="button" onMouseDown={(e) => e.preventDefault()} onClick={() => void commitThreadRename()} aria-label="Save thread title" className="inline-flex size-6 items-center justify-center rounded text-task-active hover:bg-surface-2 cursor-pointer">
                     <Check className="size-3" />
                   </button>
-                  <button type="button" onMouseDown={(e) => e.preventDefault()} onClick={() => setEditingThread(false)} className="p-0.5 text-fg-subtle cursor-pointer">
+                  <button type="button" onMouseDown={(e) => e.preventDefault()} onClick={() => setEditingThread(false)} aria-label="Cancel rename" className="inline-flex size-6 items-center justify-center rounded text-fg-subtle hover:bg-surface-2 cursor-pointer">
                     <X className="size-3" />
                   </button>
                 </div>

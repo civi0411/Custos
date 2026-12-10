@@ -1,4 +1,5 @@
 import type { ComponentType, LazyExoticComponent, ReactNode } from 'react';
+import type { StageContribution } from './stage';
 
 // Canonical definition of the four workbench lenses in Custos SADE.
 export type ActiveWorkbench = 'copilot' | 'engineering' | 'research' | 'quant';
@@ -55,6 +56,8 @@ export interface WorkbenchContribution {
   sidebar?: SidebarContribution;
   commands?: WorkbenchCommandContribution[];
   defaultLayout?: string;
+  stage?: StageContribution;
+  loadStage?: () => Promise<StageContribution>;
 }
 
 export interface WorkbenchPaneProps {

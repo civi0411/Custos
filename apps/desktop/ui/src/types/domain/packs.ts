@@ -58,6 +58,8 @@ export interface RunPacksJobResult {
   task_id?: string;
   jobId: string;
   job_id?: string;
+  runId?: string;
+  run_id?: string;
   status: string;
   lens: string;
   primaryRole?: string;
@@ -69,11 +71,20 @@ export interface RunPacksJobResult {
 export interface PackageInventoryItem {
   component_id: string;
   display_name?: string;
-  state: 'builtin' | 'installed' | 'staged' | 'downloading' | 'failed' | 'disabled' | string;
+  state: 'builtin' | 'installed' | 'staged' | 'downloading' | 'failed' | 'disabled' | 'not_installed' | 'discovered' | string;
+  availability?: 'builtin' | 'active' | 'disabled' | 'bundled_ready' | 'not_installed' | string;
+  compiled_in?: boolean;
+  installed_on_disk?: boolean;
   version: string;
   is_builtin?: boolean;
   manifest_ref?: string;
   installed_at?: string;
   enabled_in_profile?: string | null;
   is_enabled?: boolean;
+  db_bytes?: number;
+  sqlite_bytes?: number;
+  dataset_bytes?: number;
+  index_bytes?: number;
+  quota_bytes?: number;
+  installed_path?: string | null;
 }

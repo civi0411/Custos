@@ -10,17 +10,14 @@ import {
   Loader2,
   RefreshCw,
   Smartphone,
-  Sparkles,
 } from 'lucide-react';
 import { daemonClient } from '@/api/daemon_client';
 import { githubClient } from '@/api/github_client';
 import { useAppContext } from '@/context/AppContext';
 import type { SetupTab } from './SetupHubModal';
-import { WorkbenchTopicOnboardingCard } from './WorkbenchTopicOnboardingCard';
 
 interface SetupOverviewPaneProps {
   onSelectTab: (tab: SetupTab) => void;
-  onShowToast: (msg: string) => void;
   onReadinessChange?: (readyCount: number, total: number) => void;
 }
 
@@ -37,13 +34,11 @@ interface ReadinessSnapshot {
 
 export const SetupOverviewPane: React.FC<SetupOverviewPaneProps> = ({
   onSelectTab,
-  onShowToast,
   onReadinessChange,
 }) => {
-  const { workspaces, setIsOpenProjectOpen, handleGitHubLogin } = useAppContext();
+  const { workspaces, setIsOpenProjectOpen, openAccount } = useAppContext();
   const [snapshot, setSnapshot] = useState<ReadinessSnapshot | null>(null);
   const [loading, setLoading] = useState(true);
-  const [activating, setActivating] = useState(false);
 
   const probe = useCallback(async () => {
     setLoading(true);
@@ -94,20 +89,6 @@ export const SetupOverviewPane: React.FC<SetupOverviewPaneProps> = ({
     void probe();
   }, [probe]);
 
-  const handleQuickActivateGitHub = async () => {
-    setActivating(true);
-    try {
-      const res = await githubClient.activateDefaults('github.com');
-      await handleGitHubLogin({ username: res.account.user });
-      onShowToast(`Linked @${res.account.user} and activated GitHub integrations`);
-      await probe();
-    } catch (err: any) {
-      onShowToast(err?.message || 'Could not activate GitHub links');
-    } finally {
-      setActivating(false);
-    }
-  };
-
   if (loading && !snapshot) {
     return (
       <div className="flex items-center justify-center gap-2 py-12 text-xs text-fg-muted">
@@ -126,17 +107,17 @@ export const SetupOverviewPane: React.FC<SetupOverviewPaneProps> = ({
       detail: snapshot?.githubAuthenticated
         ? `Signed in as @${snapshot.githubLogin} (${snapshot.githubScopesCount} scopes)`
         : 'Connect GitHub CLI to unlock PRs, Issues, Actions, and 1-click cloning',
-      cta: snapshot?.githubAuthenticated ? 'Manage GitHub' : 'Connect GitHub',
-      onClick: () => onSelectTab('github'),
+      cta: snapshot?.githubAuthenticated ? 'Manage in Account' : 'Connect in Account',
+      onClick: () => openAccount('profile'),
     },
     {
       id: 'models' as const,
       icon: Cpu,
-      title: 'AI Models & Providers',
+      title: 'Cloud AI & Local Models',
       done: Boolean(snapshot?.aiConfigured),
-      detail: snapshot?.aiSummary || 'Connect Cloud API keys, OAuth (incl. Copilot), or Local GGUF models',
-      cta: snapshot?.aiConfigured ? 'Configure Models' : 'Add Provider',
-      onClick: () => onSelectTab('models'),
+      detail: snapshot?.aiSummary || 'Connect Cloud API keys, OAuth, or local GGUF models',
+      cta: snapshot?.aiConfigured ? 'Local Models' : 'Cloud AI',
+      onClick: () => (snapshot?.aiConfigured ? onSelectTab('runtimes') : onSelectTab('ai-accounts')),
     },
     {
       id: 'workspaces' as const,
@@ -153,25 +134,25 @@ export const SetupOverviewPane: React.FC<SetupOverviewPaneProps> = ({
     {
       id: 'extensions' as const,
       icon: Layers,
-      title: 'Tools, MCP & Workbenches',
+      title: 'Tools & MCP',
       done: (snapshot?.mcpEnabledCount ?? 0) > 0,
       detail:
         (snapshot?.mcpEnabledCount ?? 0) > 0
           ? `${snapshot?.mcpEnabledCount} MCP ${snapshot?.mcpEnabledCount === 1 ? 'server' : 'servers'} active`
-          : 'Enable GitHub MCP, plugins, skills, and domain workbenches',
-      cta: 'Manage Extensions',
+          : 'Enable MCP servers, runtime plugins, and skills',
+      cta: 'Tools & MCP',
       onClick: () => onSelectTab('extensions'),
     },
     {
       id: 'companion' as const,
       icon: Smartphone,
-      title: 'Mobile Companion Sync',
+      title: 'Gateway & Mobile',
       done: (snapshot?.pairedDevicesCount ?? 0) > 0,
       detail:
         (snapshot?.pairedDevicesCount ?? 0) > 0
           ? `${snapshot?.pairedDevicesCount} paired mobile ${snapshot?.pairedDevicesCount === 1 ? 'device' : 'devices'}`
           : 'Pair Custos Mobile over local Wi-Fi or Tailscale',
-      cta: 'Pair Mobile',
+      cta: 'Gateway & Mobile',
       onClick: () => onSelectTab('companion'),
     },
   ];
@@ -180,13 +161,11 @@ export const SetupOverviewPane: React.FC<SetupOverviewPaneProps> = ({
 
   return (
     <div className="space-y-5">
-      <WorkbenchTopicOnboardingCard onShowToast={onShowToast} />
-
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div>
-          <h2 className="text-sm font-semibold text-fg-editor">Environment Setup Checklist</h2>
+          <h2 className="text-sm font-semibold text-fg-editor">Checklist</h2>
           <p className="mt-1 text-xs text-fg-muted">
-            Connect your accounts, models, tools, and companion devices here. App behavior and visual preferences live separately in Settings.
+            Environment readiness across AI models, workspaces, tools, and devices.
           </p>
         </div>
         <button
@@ -216,17 +195,6 @@ export const SetupOverviewPane: React.FC<SetupOverviewPaneProps> = ({
             />
           </div>
         </div>
-        {snapshot?.githubAuthenticated && (
-          <button
-            type="button"
-            disabled={activating}
-            onClick={() => void handleQuickActivateGitHub()}
-            className="inline-flex items-center gap-1.5 rounded-lg bg-workbench-accent px-3 py-1.5 text-xs font-medium text-on-accent hover:opacity-90 transition cursor-pointer disabled:opacity-50"
-          >
-            {activating ? <Loader2 className="size-3.5 animate-spin" /> : <Sparkles className="size-3.5" />}
-            Activate All GitHub Links
-          </button>
-        )}
       </div>
 
       {/* Checklist Cards */}
@@ -234,9 +202,9 @@ export const SetupOverviewPane: React.FC<SetupOverviewPaneProps> = ({
         {steps.map(({ id, icon: Icon, title, done, detail, cta, onClick }) => (
           <div
             key={id}
-            className="flex items-center justify-between gap-4 rounded-xl border border-border-muted bg-surface-1 px-4 py-3.5 hover:border-border-default transition"
+            className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-border-muted bg-surface-1 px-4 py-3.5 hover:border-border-default transition"
           >
-            <div className="flex items-start gap-3 min-w-0">
+            <div className="flex flex-1 items-start gap-3 min-w-[200px]">
               {done ? (
                 <CheckCircle2 className="mt-0.5 size-4 shrink-0 text-task-active" />
               ) : (

@@ -26,6 +26,7 @@ import { CodingClient } from './workbenches/coding_client';
 import { ModelsClient } from './workbenches/models_client';
 import { RemoteClient } from './workbenches/remote_client';
 import { SharedCapabilitiesClient } from './shared_capabilities_client';
+import { GatewayAndSkillsClient } from './gateway_client';
 import { streamLiveRun } from './live_run';
 import { subscribeGlobalDaemonEvents, type GlobalDaemonEvent } from './global_events';
 import { normalizeSystemMetrics, type SystemMetricsSnapshot } from './system_metrics';
@@ -51,6 +52,7 @@ export class DaemonClient {
   readonly models: ModelsClient;
   readonly remote: RemoteClient;
   readonly shared: SharedCapabilitiesClient;
+  readonly gateway: GatewayAndSkillsClient;
 
   constructor() {
     this.isTauri =
@@ -65,6 +67,7 @@ export class DaemonClient {
     this.models = new ModelsClient(this);
     this.remote = new RemoteClient(this);
     this.shared = new SharedCapabilitiesClient(this);
+    this.gateway = new GatewayAndSkillsClient(this);
   }
 
   public async resolveHttpEndpoint(): Promise<string> {
@@ -369,11 +372,14 @@ export class DaemonClient {
   installPackage = (componentId: string, version: string = '0.1.0'): Promise<any> => this.request('packages.install', { component_id: componentId, version });
   enablePackage = (componentId: string): Promise<any> => this.request('packages.enable', { component_id: componentId });
   disablePackage = (componentId: string): Promise<any> => this.request('packages.disable', { component_id: componentId });
+  uninstallPackage = (componentId: string, purgeData: boolean = false): Promise<{ status: string; component_id: string; purged_data: boolean; reclaimed_package_bytes: number; reclaimed_db_bytes: number }> =>
+    this.request('packages.uninstall', { component_id: componentId, purge_data: purgeData });
 
   // ── Delegated Domain Clients (100% backward-compatible forwarders) ──────────
 
   // Quant workbench
   submitQuantBacktest = (params: Parameters<QuantClient['submitQuantBacktest']>[0]) => this.quant.submitQuantBacktest(params);
+  runStrategySweep = (params: Parameters<QuantClient['runStrategySweep']>[0]) => this.quant.runStrategySweep(params);
   getQuantTearsheet = (strategy_id: string, task_id: string) => this.quant.getQuantTearsheet(strategy_id, task_id);
   createQuantOrders = (params: Parameters<QuantClient['createQuantOrders']>[0]) => this.quant.createQuantOrders(params);
   listQuantOrders = (params?: Parameters<QuantClient['listQuantOrders']>[0]) => this.quant.listQuantOrders(params);
@@ -490,10 +496,19 @@ export class DaemonClient {
   getLocalModelLoadProfile = (modelPath: string) => this.models.getLocalModelLoadProfile(modelPath);
   saveLocalModelLoadProfile = (profile: Parameters<ModelsClient['saveLocalModelLoadProfile']>[0]) => this.models.saveLocalModelLoadProfile(profile);
   ensureLocalModel = (modelPath: string, forceReload?: boolean) => this.models.ensureLocalModel(modelPath, forceReload);
-  verifyLocalModelGeneration = (modelPathOrName?: string) => this.models.verifyLocalModelGeneration(modelPathOrName);
+  verifyLocalModelGeneration = (modelPathOrName?: string, prompt?: string, endpointUrl?: string) =>
+    this.models.verifyLocalModelGeneration(modelPathOrName, prompt, endpointUrl);
   loadLocalModel = (modelPath: string) => this.models.loadLocalModel(modelPath);
   unloadLocalModel = (modelPathOrId: string) => this.models.unloadLocalModel(modelPathOrId);
   listLoadedInstances = () => this.models.listLoadedInstances();
+  getLocalEngineStatus = () => this.models.getLocalEngineStatus();
+  installLocalEngine = () => this.models.installLocalEngine();
+  searchHfGgufModels = (query: string, limit?: number) => this.models.searchHfGgufModels(query, limit);
+  listHfRepoGgufFiles = (repoId: string) => this.models.listHfRepoGgufFiles(repoId);
+  startHfDownload = (repoId: string, fileName: string, mmprojFileName?: string) =>
+    this.models.startHfDownload(repoId, fileName, mmprojFileName);
+  listHfDownloads = () => this.models.listHfDownloads();
+  cancelHfDownload = (downloadId: string) => this.models.cancelHfDownload(downloadId);
   listClientKeys = () => this.models.listClientKeys();
   generateClientKey = (name?: string) => this.models.generateClientKey(name);
   revokeClientKey = (keyId: string) => this.models.revokeClientKey(keyId);

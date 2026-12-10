@@ -22,7 +22,7 @@ export interface DomainPaneContext {
   resourceTabs: ResourceTabsState;
   frameTabResource: (content: React.ReactNode) => React.ReactNode;
   onShowToast?: (msg: string) => void;
-  onAskAgent?: (draft: string, sessionId?: string) => void;
+  onAskAgent?: (draft: string, sessionId?: string, opts?: { placement?: 'primary' | 'split'; directSteer?: boolean }) => void;
   onOpenTab?: (id: OrcaTabId, customUrl?: string, customTitle?: string, targetPane?: 'primary' | 'split', targetWorkspaceId?: string) => void;
   onSelectWorkspace?: (id: string) => void;
   onSelectTask?: (taskId: string | null) => void;

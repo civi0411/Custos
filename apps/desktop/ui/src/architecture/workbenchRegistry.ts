@@ -7,11 +7,22 @@ import {
   FolderTree,
   ShieldAlert,
   ShieldCheck,
+  Sparkles,
+  Users,
 } from 'lucide-react';
 import type { ActiveWorkbench } from '@/types/workbench';
 import type { OrcaTabId } from '@/components/workbenches/workbenchResources';
 
+export interface CockpitPresetDescriptor {
+  readonly id: string;
+  readonly label: string;
+  readonly description: string;
+  readonly tabs: readonly OrcaTabId[];
+  readonly layout: 'review' | 'columns';
+}
+
 export type RightSidebarTab =
+  | 'stage'
   | 'changes'
   | 'files'
   | 'checks'
@@ -46,10 +57,12 @@ export interface WorkbenchModuleDescriptor {
   /** Panes that render an internal master-detail list (used by Single-List Spatial Budget). */
   readonly masterListTabTypes: readonly string[];
   readonly inspectorTabs: readonly InspectorTabDescriptor[];
+  readonly cockpitPresets?: readonly CockpitPresetDescriptor[];
 }
 
 const BOT_INSPECTOR_TABS: readonly InspectorTabDescriptor[] = [
   { id: 'bot_activity', label: 'Command', icon: Activity, title: 'Needs you, active items & triage' },
+  { id: 'stage', label: 'Stage', icon: Sparkles, title: 'Sovereign Stage (Artifacts & Deliverables)' },
   { id: 'bot_scope', label: 'Scope', icon: ShieldCheck, title: 'Capabilities, proofs & isolated memory' },
 ];
 
@@ -133,8 +146,26 @@ export const workbenchRegistry = new WorkbenchRegistry()
     masterListTabTypes: ['notes', 'drafts', 'outbox', 'tasks'],
     inspectorTabs: [
       { id: 'inbox', label: 'Inbox', icon: ShieldCheck, title: 'Unified Action Inbox (Approvals, Outbox & Memory)' },
+      { id: 'stage', label: 'Stage', icon: Sparkles, title: 'Sovereign Stage (Artifacts & Deliverables)' },
       { id: 'vault', label: 'Vault', icon: FileText, title: 'Notes, drafts, personal memory & active grants' },
       { id: 'files', label: 'Files', icon: FolderTree, title: 'Files in the linked workspace' },
+      { id: 'bot_activity', label: 'Team', icon: Users, title: 'Assigned Bots, escalations & deliverables' },
+    ],
+    cockpitPresets: [
+      {
+        id: 'copilot-writing',
+        label: 'Writing Cockpit (60/40)',
+        description: 'Draft editor + peer Co-Pilot review split',
+        tabs: ['drafts', 'conversation'],
+        layout: 'review',
+      },
+      {
+        id: 'copilot-dispatch',
+        label: 'Outbox & Tasks Desk',
+        description: 'Outbox gate + Tasks + Co-Pilot',
+        tabs: ['outbox', 'tasks', 'conversation'],
+        layout: 'review',
+      },
     ],
   })
   .register({
@@ -153,8 +184,26 @@ export const workbenchRegistry = new WorkbenchRegistry()
     masterListTabTypes: ['activity', 'fleet'],
     inspectorTabs: [
       { id: 'changes', label: 'Changes', icon: FileDiff, title: 'Staged, working changes & commit' },
+      { id: 'stage', label: 'Stage', icon: Sparkles, title: 'Sovereign Stage (Artifacts & Deliverables)' },
       { id: 'files', label: 'Files', icon: FolderTree, title: 'Repository file explorer' },
       { id: 'checks', label: 'PRs & CI', icon: ShieldCheck, title: 'Pull requests, issues, CI runs & verification checks' },
+      { id: 'bot_activity', label: 'Team', icon: Users, title: 'Assigned Bots, escalations & deliverables' },
+    ],
+    cockpitPresets: [
+      {
+        id: 'coding-review',
+        label: 'Code Review (60/40)',
+        description: 'Files & Diff + Coding Co-Pilot + Terminal',
+        tabs: ['files', 'conversation', 'terminal'],
+        layout: 'review',
+      },
+      {
+        id: 'coding-live',
+        label: 'Live Dev Preview',
+        description: 'Browser Preview + Files + Co-Pilot',
+        tabs: ['browser', 'files', 'conversation'],
+        layout: 'review',
+      },
     ],
   })
   .register({
@@ -173,7 +222,32 @@ export const workbenchRegistry = new WorkbenchRegistry()
     masterListTabTypes: ['literature', 'findings', 'artifacts', 'synthesis', 'knowledge'],
     inspectorTabs: [
       { id: 'library', label: 'Study', icon: BookOpen, title: 'Research sources, citations & claims' },
+      { id: 'stage', label: 'Stage', icon: Sparkles, title: 'Sovereign Stage (Artifacts & Deliverables)' },
       { id: 'files', label: 'Files', icon: FolderTree, title: 'Files in the linked study workspace' },
+      { id: 'bot_activity', label: 'Team', icon: Users, title: 'Assigned Bots, escalations & deliverables' },
+    ],
+    cockpitPresets: [
+      {
+        id: 'research-reading',
+        label: 'Literature Synthesis (60/40)',
+        description: 'Paper Reader + Peer Chat',
+        tabs: ['literature', 'conversation'],
+        layout: 'review',
+      },
+      {
+        id: 'research-lab',
+        label: 'Lab + Findings Cockpit',
+        description: 'Notebook & Experiments + Findings + Peer Chat',
+        tabs: ['lab', 'findings', 'conversation'],
+        layout: 'review',
+      },
+      {
+        id: 'research-publish',
+        label: 'Publish & Reproduce',
+        description: 'Artifacts + Synthesis + Peer Chat',
+        tabs: ['artifacts', 'synthesis', 'conversation'],
+        layout: 'review',
+      },
     ],
   })
   .register({
@@ -192,6 +266,24 @@ export const workbenchRegistry = new WorkbenchRegistry()
     masterListTabTypes: ['alpha'],
     inspectorTabs: [
       { id: 'live_risk', label: 'Live Risk', icon: ShieldAlert, title: 'Open orders, positions & risk controls' },
+      { id: 'stage', label: 'Stage', icon: Sparkles, title: 'Sovereign Stage (Artifacts & Deliverables)' },
       { id: 'files', label: 'Files', icon: FolderTree, title: 'Files in the linked strategy workspace' },
+      { id: 'bot_activity', label: 'Team', icon: Users, title: 'Assigned Bots, escalations & deliverables' },
+    ],
+    cockpitPresets: [
+      {
+        id: 'quant-alpha',
+        label: 'Alpha Loop (60/40)',
+        description: 'Alpha Studio + Tearsheet + Peer Co-Pilot',
+        tabs: ['alpha', 'tearsheet', 'conversation'],
+        layout: 'review',
+      },
+      {
+        id: 'quant-exec',
+        label: 'Execution Desk',
+        description: 'K-line Execution + Risk Audit + Peer Co-Pilot',
+        tabs: ['execution', 'risk_audit', 'conversation'],
+        layout: 'review',
+      },
     ],
   });

@@ -19,7 +19,7 @@ import type {
 import type { ResourceTabsState } from '@/components/workbenches/OrcaTabbedContainer';
 import type { ActiveWorkbench } from './canvas_layout';
 
-export type WorkbenchPackageState = 'builtin' | 'active' | 'disabled' | 'not_installed';
+export type WorkbenchPackageState = 'builtin' | 'active' | 'disabled' | 'bundled_ready' | 'not_installed';
 
 export interface AppContextType {
   // Projects & Sessions
@@ -55,8 +55,7 @@ export interface AppContextType {
   installedWorkbenches: string[];
   workbenchStates: Record<string, WorkbenchPackageState>;
   refreshInstalledWorkbenches: () => Promise<void>;
-  isWorkbenchLibraryOpen: boolean;
-  setIsWorkbenchLibraryOpen: React.Dispatch<React.SetStateAction<boolean>>;
+  activateWorkbench: (canonicalId: string) => Promise<void>;
   isSessionsCollapsed: boolean;
   setIsSessionsCollapsed: React.Dispatch<React.SetStateAction<boolean>>;
 
@@ -84,6 +83,11 @@ export interface AppContextType {
   setupTab: string;
   setSetupTab: (tab: string) => void;
   openSetup: (tab?: string) => void;
+  isAccountOpen: boolean;
+  setIsAccountOpen: (open: boolean) => void;
+  accountTab: string;
+  setAccountTab: (tab: string) => void;
+  openAccount: (tab?: string) => void;
   isAiSetupOpen: boolean;
   setIsAiSetupOpen: (open: boolean) => void;
   aiSetupTab: 'local' | 'cloud' | 'routing' | 'subagents' | 'quotas' | 'tools' | 'environments' | 'diagnostics';

@@ -232,7 +232,7 @@ export const BossIntelligenceStrip: React.FC<{
             aria-expanded={open}
           >
             {open ? <ChevronDown className="size-3 shrink-0" /> : <ChevronRight className="size-3 shrink-0" />}
-            <Cpu className="size-3 shrink-0 text-emerald-500 dark:text-amber-400" />
+            <Cpu className="size-3 shrink-0 text-workbench-accent" />
             <span className="rounded border border-border-subtle bg-surface-2 px-1.5 py-0.5 font-mono text-[10px] font-medium text-fg-editor shrink-0">
               {formatTopologyLabel(effectiveTopology)}
             </span>
@@ -242,7 +242,7 @@ export const BossIntelligenceStrip: React.FC<{
               </span>
             )}
             {nodes.length > 0 && (
-              <span className="inline-flex items-center gap-1 rounded bg-surface-2 px-1.5 py-0.5 font-mono text-[9.5px] text-fg-editor shrink-0">
+              <span className="inline-flex items-center gap-1 rounded bg-surface-2 px-1.5 py-0.5 font-mono text-[10px] text-fg-editor shrink-0">
                 <GitFork className="size-2.5 text-task-active" />
                 {completedNodes}/{nodes.length} nodes
               </span>
@@ -263,13 +263,13 @@ export const BossIntelligenceStrip: React.FC<{
             {cachedTokens > 0 && (
               <span
                 title={`${cachedTokens.toLocaleString()} prompt tokens served from prefix cache`}
-                className="inline-flex items-center gap-0.5 rounded border border-emerald-500/30 bg-emerald-500/10 px-1.5 py-0.5 font-mono text-[9.5px] text-emerald-700 dark:text-emerald-300 shrink-0"
+                className="inline-flex items-center gap-0.5 rounded border border-task-active/30 bg-task-active/10 px-1.5 py-0.5 font-mono text-[10px] text-task-active shrink-0"
               >
                 <Zap className="size-2.5 shrink-0" />
                 {formatCompactTokens(cachedTokens)} cached
               </span>
             )}
-            <span className="ml-auto rounded bg-surface-2 px-1.5 py-0.5 font-mono text-[9.5px] text-fg-muted shrink-0">
+            <span className="ml-auto rounded bg-surface-2 px-1.5 py-0.5 font-mono text-[10px] text-fg-muted shrink-0">
               {autonomyBadge}
             </span>
           </button>
@@ -284,9 +284,9 @@ export const BossIntelligenceStrip: React.FC<{
                 return (
                   <span
                     key={node.id}
-                    className={`inline-flex items-center gap-1 rounded-md border px-1.5 py-0.5 font-mono text-[9.5px] ${
+                    className={`inline-flex items-center gap-1 rounded-md border px-1.5 py-0.5 font-mono text-[10px] ${
                       isDone
-                        ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300'
+                        ? 'border-task-active/30 bg-task-active/10 text-task-active'
                         : isRunning
                           ? 'border-task-active/40 bg-task-active/10 text-task-active'
                           : isFailed
@@ -339,7 +339,7 @@ export const BossIntelligenceStrip: React.FC<{
               title={proof.details || `${proof.verifier_id} (${proof.id})`}
               className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 font-mono text-[10px] ${
                 proof.passed
-                  ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300'
+                  ? 'border-task-active/30 bg-task-active/10 text-task-active'
                   : 'border-task-failed/30 bg-task-failed/10 text-task-failed'
               }`}
             >

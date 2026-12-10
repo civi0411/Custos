@@ -115,6 +115,7 @@ export function useLiveRunStream({
                   runStatus: snapshot.status,
                   badge: snapshot.reconnecting ? 'Reconnecting' : snapshot.status,
                   activities: snapshot.activities,
+                  uiSurfaces: snapshot.ui_surfaces,
                   liveError: snapshot.error || undefined,
                 })
               : [
@@ -128,6 +129,7 @@ export function useLiveRunStream({
                     runStatus: snapshot.status,
                     badge: snapshot.reconnecting ? 'Reconnecting' : snapshot.status,
                     activities: snapshot.activities,
+                    uiSurfaces: snapshot.ui_surfaces,
                     liveError: snapshot.error || undefined,
                   },
                 ],

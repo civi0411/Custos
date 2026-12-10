@@ -36,6 +36,7 @@ export const PaneHeader: React.FC<PaneHeaderProps> = ({
 }) => {
   const [menuOpen, setMenuOpen] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
     if (!menuOpen) return;
@@ -45,7 +46,19 @@ export const PaneHeader: React.FC<PaneHeaderProps> = ({
       }
     };
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') setMenuOpen(false);
+      if (event.key === 'Escape') {
+        setMenuOpen(false);
+        triggerRef.current?.focus();
+      } else if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+        const items = Array.from(menuRef.current?.querySelectorAll<HTMLButtonElement>('[role="menuitem"]:not(:disabled)') || []);
+        if (items.length === 0) return;
+        event.preventDefault();
+        const idx = items.indexOf(document.activeElement as HTMLButtonElement);
+        const next = event.key === 'ArrowDown'
+          ? items[(idx + 1) % items.length]
+          : items[(idx - 1 + items.length) % items.length];
+        next?.focus();
+      }
     };
     document.addEventListener('mousedown', onPointerDown);
     document.addEventListener('keydown', onKeyDown);
@@ -60,9 +73,11 @@ export const PaneHeader: React.FC<PaneHeaderProps> = ({
   const overflowNode = hasOverflow ? (
     <div ref={menuRef} className="relative shrink-0">
       <button
+        ref={triggerRef}
         type="button"
         className="wb-icon-button"
         aria-label="More pane options"
+        aria-haspopup="menu"
         aria-expanded={menuOpen}
         title="More options"
         onClick={() => setMenuOpen((prev) => !prev)}
@@ -72,7 +87,7 @@ export const PaneHeader: React.FC<PaneHeaderProps> = ({
       {menuOpen && (
         <div
           role="menu"
-          className="pane-floating-menu absolute right-0 top-full z-40 mt-1 w-52 rounded-xl border border-border-default bg-surface-overlay p-1.5 text-xs shadow-xl space-y-0.5"
+          className="pane-floating-menu absolute right-0 top-full z-40 mt-1 w-[min(13rem,calc(100vw-24px))] rounded-xl border border-border-default bg-surface-overlay p-1.5 text-xs shadow-xl space-y-0.5"
         >
           {overflowHeader && (
             <div className="mb-1 border-b border-border-subtle px-2 py-1 text-[10.5px] text-fg-muted">
@@ -110,9 +125,9 @@ export const PaneHeader: React.FC<PaneHeaderProps> = ({
   if (density === 'overlay') {
     return (
       <div
-        className={`pane-overlay-bar absolute top-2 right-2 z-20 flex items-center gap-0.5 rounded-lg border border-border-subtle bg-surface-overlay/95 px-1.5 py-0.5 shadow-md backdrop-blur-sm transition-opacity ${
+        className={`pane-overlay-bar absolute top-2 right-2 z-20 flex max-w-[calc(100%-16px)] items-center gap-0.5 overflow-x-auto no-scrollbar rounded-lg border border-border-subtle bg-surface-overlay/95 px-1.5 py-0.5 shadow-md backdrop-blur-sm transition-opacity ${
           overlayDimmed && !menuOpen
-            ? 'opacity-35 hover:opacity-100 focus-within:opacity-100'
+            ? 'opacity-70 hover:opacity-100 focus-within:opacity-100'
             : 'opacity-100'
         } ${className}`}
       >
@@ -126,11 +141,11 @@ export const PaneHeader: React.FC<PaneHeaderProps> = ({
 
   return (
     <div
-      className={`pane-bar flex h-9 shrink-0 items-center justify-between gap-2 border-b border-border-subtle/75 bg-canvas px-3 text-xs ${className}`}
+      className={`pane-bar flex min-h-9 shrink-0 flex-wrap items-center justify-between gap-2 border-b border-border-subtle/75 bg-canvas px-3 py-1 text-xs ${className}`}
     >
       <div className="flex min-w-0 items-center gap-2">{leading}</div>
       {controls && <div className="flex min-w-0 items-center gap-1.5">{controls}</div>}
-      <div className="flex shrink-0 items-center gap-1.5">
+      <div className="flex shrink-0 flex-wrap items-center gap-1.5">
         {actions}
         {overflowNode}
       </div>

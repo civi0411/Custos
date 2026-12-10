@@ -259,7 +259,7 @@ export const BotRoomComposer: React.FC<BotRoomComposerProps> = ({
                   onClick={() => void onStopLiveRun()}
                   title="Stop live run (Esc)"
                   aria-label="Stop live run"
-                  className="inline-flex size-8 items-center justify-center rounded-full bg-task-failed text-white hover:opacity-90 cursor-pointer shrink-0 transition"
+                  className="inline-flex size-8 items-center justify-center rounded-full bg-task-failed text-canvas hover:opacity-90 cursor-pointer shrink-0 transition"
                 >
                   <Square className="size-3.5 fill-current" />
                 </button>

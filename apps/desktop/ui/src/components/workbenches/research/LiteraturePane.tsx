@@ -1,15 +1,24 @@
-import { useCallback, useEffect, useId, useRef, useState } from 'react';
-import { Plus, RefreshCw, Search, ExternalLink, Copy, MessageSquare, Bookmark, GitCompare, PanelLeftClose, PanelLeft, X, Upload, Sparkles } from 'lucide-react';
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
+import { Plus, RefreshCw, Search, ExternalLink, Copy, MessageSquare, Bookmark, GitCompare, PanelLeftClose, PanelLeft, X, Upload, Sparkles, FileSearch } from 'lucide-react';
 import { daemonClient } from '@/api/daemon_client';
+import { buildBossRoomRoute } from '@/architecture/bossNavigation';
 import { useAppContext } from '@/context/AppContext';
 import { useMasterListVisibility } from '@/hooks/useSpatialLayout';
 import { JobActionButton } from '@/components/common';
+import { SpatialPinPopover } from '@/components/common/SpatialPinPopover';
 import { WorkbenchPane, WorkbenchEmptyState, WorkbenchError } from '@/components/common/WorkbenchPane';
 import { HumanAgentGuide, useAgentSurfaceSync } from '@/components/common/HumanAgentGuide';
 import type { SourceRecord, PassageAnchor } from '@/types/research';
 import type { OrcaTabId } from '../OrcaTabbedContainer';
 import { contextMenuService } from '@/components/common/context-menu/ContextMenuService';
-import { importSourceFromFile, resolveSourceHref } from './sourceImportHelpers';
+import {
+  extractDeterministicClaimCandidates,
+  importSourceFromFile,
+  parseMarkdownSections,
+  resolveSourceHref,
+  type DeterministicClaimCandidate,
+} from './sourceImportHelpers';
 
 interface LiteraturePaneProps {
   sessionId?: string;
@@ -47,7 +56,11 @@ export function LiteraturePane({ sessionId, initialSourceId, onShowToast, onAskA
   const [lookupId, setLookupId] = useState('');
   const [importNotice, setImportNotice] = useState<string | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
-  const [form, setForm] = useState({ title: '', doi: '', authors: '', year: String(new Date().getFullYear()), abstract: '' });
+  const [form, setForm] = useState({ title: '', doi: '', authors: '', year: String(new Date().getFullYear()), abstract: '', fullText: '' });
+  const [pinAnchor, setPinAnchor] = useState<{ top: number; left: number; quote: string; sectionLabel?: string } | null>(null);
+  const [extractedCandidates, setExtractedCandidates] = useState<DeterministicClaimCandidate[]>([]);
+  const [savingCandidateId, setSavingCandidateId] = useState<string | null>(null);
+  const navigate = useNavigate();
   const dialog = useRef<HTMLDialogElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const formId = useId();
@@ -69,10 +82,13 @@ export function LiteraturePane({ sessionId, initialSourceId, onShowToast, onAskA
     finally { if (epoch === loadEpoch.current) setLoading(false); }
   }, []);
   useEffect(() => { void load(); return () => { loadEpoch.current++; }; }, [load]);
-  useAgentSurfaceSync(() => { void load(); });
+  useAgentSurfaceSync(() => {
+    void load();
+    setAnchorRetryCount(c => c + 1);
+  });
   useEffect(() => {
     let cancelled = false;
-    setSelection(''); setAnchors([]); setAnchorError(null);
+    setSelection(''); setPinAnchor(null); setExtractedCandidates([]); setAnchors([]); setAnchorError(null);
     if (!selectedId) { setAnchorLoading(false); return; }
     setAnchorLoading(true);
     daemonClient.listResearchAnchors(selectedId).then(records => { if (!cancelled) setAnchors(records); })
@@ -87,17 +103,38 @@ export function LiteraturePane({ sessionId, initialSourceId, onShowToast, onAskA
     else if (!adding && element.open) element.close();
   }, [adding]);
 
+  const readerText = activeSource?.fullText || activeSource?.abstractText || '';
+  const parsedSections = useMemo(
+    () => (activeSource?.fullText ? parseMarkdownSections(activeSource.fullText) : []),
+    [activeSource?.fullText],
+  );
+
+  const captureSelectionPin = (sectionLabel: string) => {
+    const sel = window.getSelection();
+    const text = sel?.toString().trim() || '';
+    if (text.length <= 5 || !readerText.includes(text)) {
+      setSelection('');
+      setPinAnchor(null);
+      return;
+    }
+    setSelection(text);
+    if (sel && sel.rangeCount > 0) {
+      const rect = sel.getRangeAt(0).getBoundingClientRect();
+      setPinAnchor({ top: rect.bottom + 8, left: rect.left, quote: text, sectionLabel });
+    }
+  };
+
   const savePassage = async () => {
     const source = activeSource, text = selection;
-    if (!source?.abstractText || !text || savingPassage) return;
-    const start = source.abstractText.indexOf(text);
-    if (start < 0 || source.abstractText.indexOf(text, start + 1) >= 0) { setError('Select a unique excerpt so its exact location can be recorded.'); return; }
+    if (!source || !readerText || !text || savingPassage) return;
+    const start = readerText.indexOf(text);
+    if (start < 0 || readerText.indexOf(text, start + 1) >= 0) { setError('Select a unique excerpt so its exact location can be recorded.'); return; }
     setSavingPassage(true);
     try {
       await daemonClient.saveResearchAnchor({ id: crypto.randomUUID(), sourceId: source.id, sourceTitle: source.title,
-        sectionTitle: 'Abstract', startOffset: start, endOffset: start + text.length, exactText: text, passageHash: await digestText(text) });
+        sectionTitle: source.fullText ? 'Full Text' : 'Abstract', startOffset: start, endOffset: start + text.length, exactText: text, passageHash: await digestText(text) });
       const saved = await daemonClient.listResearchAnchors(source.id);
-      if (selectedRef.current === source.id) { setAnchors(saved); setSelection(''); }
+      if (selectedRef.current === source.id) { setAnchors(saved); setSelection(''); setPinAnchor(null); }
       onShowToast?.('Passage saved with its source and text digest.');
       setError(null);
     } catch (reason) { setError(String(reason)); }
@@ -124,6 +161,7 @@ export function LiteraturePane({ sessionId, initialSourceId, onShowToast, onAskA
         year: res.year && Number.isFinite(res.year) ? String(res.year) : prev.year,
         doi: res.doi || res.url || identifier,
         abstract: res.abstract_text || '',
+        fullText: prev.fullText,
       }));
       const msg = 'Fetched paper metadata — review and click Save';
       setImportNotice(msg);
@@ -150,6 +188,7 @@ export function LiteraturePane({ sessionId, initialSourceId, onShowToast, onAskA
         year: imported.year ?? prev.year,
         doi: imported.doi ?? prev.doi,
         abstract: imported.abstract || prev.abstract,
+        fullText: imported.fullText || prev.fullText,
       }));
       const msg = imported.notice || `Imported "${file.name}" — review and click Save`;
       setImportNotice(msg);
@@ -170,14 +209,15 @@ export function LiteraturePane({ sessionId, initialSourceId, onShowToast, onAskA
     try {
       const source: SourceRecord = { id: crypto.randomUUID(), sourceType: 'paper', title: form.title.trim(), doi: form.doi.trim() || undefined,
         authors: form.authors.split(',').map(author => author.trim()).filter(Boolean), year,
-        contentHash: await digestText(form.title.trim() + '\n' + form.abstract.trim()), verified: false, abstractText: form.abstract.trim() || undefined, createdAt: Date.now() };
+        contentHash: await digestText(form.title.trim() + '\n' + (form.fullText.trim() || form.abstract.trim())), verified: false,
+        abstractText: form.abstract.trim() || undefined, fullText: form.fullText.trim() || undefined, createdAt: Date.now() };
       await daemonClient.saveResearchSource(source);
       await load();
       setSelectedId(source.id);
       setAdding(false);
       setLookupId('');
       setImportNotice(null);
-      setForm({ title: '', doi: '', authors: '', year: String(new Date().getFullYear()), abstract: '' });
+      setForm({ title: '', doi: '', authors: '', year: String(new Date().getFullYear()), abstract: '', fullText: '' });
       onShowToast?.('Source added.');
     } catch (reason) { setFormError(String(reason)); }
     finally { setSaving(false); }
@@ -240,7 +280,80 @@ export function LiteraturePane({ sessionId, initialSourceId, onShowToast, onAskA
             <JobActionButton jobId="research__source_qa" label="Ask about source" icon={MessageSquare}
               getInputs={() => ({ source_locator: activeSource.doi || activeSource.id, question: 'Analyze the claims, methodology, evidence and limitations in "' + activeSource.title + '"' })}
               sessionId={sessionId} sourceTabId="literature" onNavigate={onOpenTab} onShowToast={onShowToast} variant="toolbar" />
+            {onAskAgent && (
+              <button
+                type="button"
+                className="canvas-open-button"
+                title="Send full source context to Research Agent to propose & verify structured claims"
+                onClick={() =>
+                  onAskAgent(
+                    `Extract key empirical claims from source "${activeSource.title}" (source_id: ${activeSource.id}${activeSource.doi ? `, DOI: ${activeSource.doi}` : ''}) and save them to Findings using \`research_propose_claim\` + \`research_verify_claim\`.`
+                  )
+                }
+              >
+                <Sparkles size={12} /> Ask Agent: Extract Claims
+              </button>
+            )}
+            {readerText && (
+              <button
+                type="button"
+                className="canvas-open-button"
+                title="Locally scan stored source text for quantitative statements and inline DOIs"
+                onClick={() => {
+                  const found = extractDeterministicClaimCandidates(readerText);
+                  setExtractedCandidates(found);
+                  if (found.length === 0) onShowToast?.('No quantitative claims or inline DOIs matched in stored text.');
+                }}
+              >
+                <FileSearch size={12} /> Scan Text for DOIs/Claims
+              </button>
+            )}
           </div>
+          {extractedCandidates.length > 0 && (
+            <section className="my-2 rounded-lg border border-border-muted bg-surface-1 p-2.5 space-y-1.5 text-xs">
+              <div className="flex items-center justify-between">
+                <span className="font-semibold text-fg-editor">{extractedCandidates.length} Extracted Candidate(s)</span>
+                <button type="button" className="wb-icon-button" aria-label="Close extracted candidates" onClick={() => setExtractedCandidates([])}><X size={12} /></button>
+              </div>
+              {extractedCandidates.map((cand) => (
+                <div key={cand.id} className="flex items-start justify-between gap-2 rounded border border-border-subtle bg-canvas px-2 py-1.5">
+                  <div className="min-w-0 space-y-0.5">
+                    <p className="text-[11px] text-fg-editor leading-snug">{cand.statement}</p>
+                    {cand.citedDois.length > 0 && (
+                      <p className="font-mono text-[10px] text-fg-subtle">DOI: {cand.citedDois.join(', ')}</p>
+                    )}
+                  </div>
+                  <button
+                    type="button"
+                    disabled={savingCandidateId === cand.id}
+                    className="canvas-open-button shrink-0"
+                    onClick={async () => {
+                      setSavingCandidateId(cand.id);
+                      try {
+                        await daemonClient.saveResearchClaim({
+                          id: crypto.randomUUID(),
+                          statement: cand.statement,
+                          level: activeSource.doi ? 'L1_CITED' : 'L0_UNGROUNDED',
+                          confidenceScore: cand.hasQuantitativeSignal ? 0.65 : 0.5,
+                          invariants: ['INV-CLAIM-ACCURACY'],
+                          evidenceLinks: [],
+                          createdAt: Date.now(),
+                        });
+                        setExtractedCandidates((prev) => prev.filter((item) => item.id !== cand.id));
+                        onShowToast?.('Saved candidate claim to Findings.');
+                      } catch (err) {
+                        onShowToast?.(`Could not save claim: ${String(err)}`);
+                      } finally {
+                        setSavingCandidateId(null);
+                      }
+                    }}
+                  >
+                    {savingCandidateId === cand.id ? 'Saving…' : 'Save Claim'}
+                  </button>
+                </div>
+              ))}
+            </section>
+          )}
           <h1>{activeSource.title}</h1>
           <p className="wb-document-byline">{activeSource.authors?.join(', ') || 'Authors not recorded'}{activeSource.year ? ' · ' + activeSource.year : ''}</p>
           <details className="wb-disclosure">
@@ -253,15 +366,62 @@ export function LiteraturePane({ sessionId, initialSourceId, onShowToast, onAskA
             </dl>
           </details>
           <section>
-            <h2>Abstract</h2>
-            <p className="wb-meta">Stored text · select an excerpt to save its location</p>
-            <div className="wb-reader-text" onMouseUp={() => { const text = window.getSelection()?.toString().trim() || ''; setSelection(text.length > 5 && activeSource.abstractText?.includes(text) ? text : ''); }} onKeyUp={() => { const text = window.getSelection()?.toString().trim() || ''; setSelection(text.length > 5 && activeSource.abstractText?.includes(text) ? text : ''); }}>
-              {activeSource.abstractText || <p className="wb-meta">No abstract is stored for this source. Open the original to read its full text.</p>}
+            <h2>{activeSource.fullText ? 'Abstract & Stored Full Text' : 'Abstract'}</h2>
+            <p className="wb-meta">Stored text · select any excerpt to ask Split, @paper-analyst, pin, or save its offset</p>
+            <div
+              className="wb-reader-text space-y-3"
+              onMouseUp={() => captureSelectionPin(activeSource.fullText ? 'Full Text' : 'Abstract')}
+              onKeyUp={() => captureSelectionPin(activeSource.fullText ? 'Full Text' : 'Abstract')}
+            >
+              {parsedSections.length > 0 ? (
+                parsedSections.map((sec) => (
+                  <div key={sec.id} className="space-y-1">
+                    <h3 className="text-xs font-semibold uppercase tracking-wide text-fg-subtle">{sec.heading}</h3>
+                    <div className="whitespace-pre-wrap">{sec.body}</div>
+                  </div>
+                ))
+              ) : activeSource.abstractText ? (
+                activeSource.abstractText
+              ) : (
+                <p className="wb-meta">No abstract is stored for this source. Open the original to read its full text.</p>
+              )}
             </div>
             {selection && <div className="wb-passage-selection">
               <blockquote>{selection}</blockquote>
-              <div className="flex gap-2"><button type="button" className="canvas-open-button" disabled={savingPassage} onClick={() => void savePassage()}><Bookmark size={12} />{savingPassage ? 'Saving…' : 'Save passage'}</button><button type="button" className="wb-icon-button" aria-label="Dismiss passage selection" onClick={() => setSelection('')}><X size={13} /></button></div>
+              <div className="flex gap-2"><button type="button" className="canvas-open-button" disabled={savingPassage} onClick={() => void savePassage()}><Bookmark size={12} />{savingPassage ? 'Saving…' : 'Save passage'}</button><button type="button" className="wb-icon-button" aria-label="Dismiss passage selection" onClick={() => { setSelection(''); setPinAnchor(null); }}><X size={13} /></button></div>
             </div>}
+            <SpatialPinPopover
+              anchor={pinAnchor}
+              contextBase={{
+                workbench: 'research',
+                sourceTitle: activeSource.title,
+                resourceId: activeSource.id,
+                targetTab: 'literature',
+              }}
+              onAskSplit={(draft) => onAskAgent?.(draft)}
+              onDelegateBot={(draft) =>
+                navigate(buildBossRoomRoute({ personaId: 'paper-analyst', threadId: 'new', prompt: draft }))
+              }
+              extraAction={{
+                label: 'Save Claim',
+                onClick: (ctx) => {
+                  void daemonClient
+                    .saveResearchClaim({
+                      id: crypto.randomUUID(),
+                      statement: ctx.quote,
+                      level: activeSource.doi ? 'L1_CITED' : 'L0_UNGROUNDED',
+                      confidenceScore: 0.65,
+                      invariants: ['INV-CLAIM-ACCURACY'],
+                      evidenceLinks: [],
+                      createdAt: Date.now(),
+                    })
+                    .then(() => onShowToast?.('Saved excerpt as Research Claim in Findings.'))
+                    .catch((err) => onShowToast?.(`Could not save claim: ${String(err)}`));
+                },
+              }}
+              onShowToast={onShowToast}
+              onClose={() => setPinAnchor(null)}
+            />
           </section>
           <section>
             <h2>Saved passages <span className="wb-meta">{anchors.length}</span></h2>
@@ -305,7 +465,7 @@ export function LiteraturePane({ sessionId, initialSourceId, onShowToast, onAskA
                 <span>{importingFile ? 'Importing…' : 'Import File'}</span>
               </button>
             </div>
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               <input
                 type="text"
                 value={lookupId}

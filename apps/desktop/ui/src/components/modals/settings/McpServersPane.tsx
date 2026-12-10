@@ -218,20 +218,17 @@ export const McpServersPane: React.FC<{ onShowToast: (msg: string) => void }> = 
   };
 
   return (
-    <div className="space-y-3 rounded-xl border border-[var(--color-border-muted)] bg-[var(--color-surface-1)] p-4">
+    <div className="space-y-4">
       <div className="flex items-center justify-between gap-3">
-        <div>
-          <div className="text-xs font-semibold text-[var(--color-editor-fg)]">MCP Servers</div>
-          <div className="mt-0.5 text-[11px] text-[var(--color-fg-muted)]">
-            Connect local or remote MCP tool servers.
-          </div>
-        </div>
+        <span className="text-xs font-semibold text-fg-editor">
+          Configured Servers ({servers.length})
+        </span>
         <div className="flex items-center gap-2">
           <button
             type="button"
             onClick={() => void handleProbeTools()}
             disabled={loading}
-            className="flex items-center gap-1.5 rounded-md border border-[var(--color-border-default)] bg-[var(--color-surface-2)] px-2.5 py-1.5 text-[11px] font-medium text-[var(--color-editor-fg)] hover:bg-[var(--color-surface-3)] disabled:opacity-50"
+            className="flex items-center gap-1.5 rounded-lg border border-border-muted bg-surface-1 px-2.5 py-1.5 text-xs font-medium text-fg-editor hover:bg-surface-2 disabled:opacity-50 cursor-pointer"
           >
             <RefreshCw className={`size-3 ${loading ? 'animate-spin' : ''}`} />
             <span>Refresh Tools</span>
@@ -239,7 +236,7 @@ export const McpServersPane: React.FC<{ onShowToast: (msg: string) => void }> = 
           <button
             type="button"
             onClick={() => setShowForm((v) => !v)}
-            className="flex items-center gap-1.5 rounded-md border border-[var(--color-border-default)] bg-[var(--color-surface-2)] px-2.5 py-1.5 text-[11px] font-medium text-[var(--color-editor-fg)] hover:bg-[var(--color-surface-3)]"
+            className="flex items-center gap-1.5 rounded-lg border border-border-muted bg-surface-1 px-2.5 py-1.5 text-xs font-medium text-fg-editor hover:bg-surface-2 cursor-pointer"
           >
             <Plus className="size-3" />
             <span>Add Server</span>
@@ -247,25 +244,25 @@ export const McpServersPane: React.FC<{ onShowToast: (msg: string) => void }> = 
         </div>
       </div>
 
-      <div className="rounded-lg border border-[var(--color-border-default)] bg-[var(--color-surface-2)]/60">
+      <div className="rounded-xl border border-border-muted bg-surface-1">
         <button
           type="button"
           onClick={() => setShowCatalog((v) => !v)}
           aria-expanded={showCatalog}
-          className="flex w-full items-center justify-between px-3 py-2 text-left text-[11px] font-semibold text-[var(--color-editor-fg)] hover:bg-[var(--color-surface-2)] rounded-lg transition"
+          className="flex w-full items-center justify-between px-4 py-2.5 text-left text-xs font-semibold text-fg-editor hover:bg-surface-2 rounded-xl transition cursor-pointer"
         >
           <span>Quick-Add Popular Connectors</span>
-          {showCatalog ? <ChevronDown className="size-3.5 shrink-0 text-[var(--color-fg-muted)]" /> : <ChevronRight className="size-3.5 shrink-0 text-[var(--color-fg-muted)]" />}
+          {showCatalog ? <ChevronDown className="size-3.5 shrink-0 text-fg-muted" /> : <ChevronRight className="size-3.5 shrink-0 text-fg-muted" />}
         </button>
         {showCatalog && (
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 px-3 pb-3 pt-1">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 px-4 pb-4 pt-1">
             {POPULAR_MCP_CONNECTORS.map((tpl) => {
               const isConnected = servers.some((s) => s.prefix === tpl.prefix);
               const isBusy = connectingPrefix === tpl.prefix;
               return (
                 <div
                   key={tpl.prefix}
-                  className="flex items-center justify-between gap-2.5 rounded-lg border border-[var(--color-border-default)] bg-[var(--color-surface-1)] px-2.5 py-2"
+                  className="flex items-center justify-between gap-2.5 rounded-lg border border-border-subtle bg-canvas px-3 py-2"
                 >
                   <div className="min-w-0 flex-1">
                     <div className="flex items-center gap-1.5">
@@ -281,7 +278,7 @@ export const McpServersPane: React.FC<{ onShowToast: (msg: string) => void }> = 
                   {isConnected ? (
                     <span className="inline-flex shrink-0 items-center gap-1 rounded border border-task-active/30 bg-task-active/10 px-2 py-1 text-[10px] font-medium text-task-active">
                       <Check className="size-3 shrink-0" />
-                      <span>Connected ✓</span>
+                      <span>Connected</span>
                     </span>
                   ) : (
                     <button
@@ -364,7 +361,7 @@ export const McpServersPane: React.FC<{ onShowToast: (msg: string) => void }> = 
             </button>
             <button
               type="submit"
-              className="rounded bg-[var(--color-accent)] px-3 py-1 text-[11px] font-medium text-fg-editor"
+              className="rounded bg-workbench-accent px-3 py-1 text-[11px] font-medium text-on-accent hover:opacity-90 cursor-pointer"
             >
               Save & Register
             </button>
@@ -373,7 +370,7 @@ export const McpServersPane: React.FC<{ onShowToast: (msg: string) => void }> = 
       )}
 
       {servers.length === 0 ? (
-        <div className="rounded-lg border border-dashed border-[var(--color-border-default)] p-3 text-center text-[11px] text-[var(--color-fg-muted)]">
+        <div className="rounded-xl border border-dashed border-border-muted bg-surface-1/50 p-6 text-center text-xs text-fg-muted">
           No MCP servers configured yet.
         </div>
       ) : (
@@ -383,7 +380,7 @@ export const McpServersPane: React.FC<{ onShowToast: (msg: string) => void }> = 
             return (
               <div
                 key={srv.id}
-                className="flex items-center justify-between gap-3 rounded-lg border border-[var(--color-border-default)] bg-[var(--color-surface-2)] px-3 py-2"
+                className="flex items-center justify-between gap-3 rounded-xl border border-border-muted bg-surface-1 px-4 py-3"
               >
                 <div className="min-w-0">
                   <div className="flex items-center gap-2 text-xs font-medium text-[var(--color-editor-fg)]">
@@ -426,11 +423,11 @@ export const McpServersPane: React.FC<{ onShowToast: (msg: string) => void }> = 
       )}
 
       {tools.length > 0 && (
-        <div className="rounded-lg border border-[var(--color-border-default)] bg-[var(--color-surface-2)] p-2.5">
-          <div className="mb-1.5 text-[10px] font-semibold uppercase tracking-wide text-[var(--color-fg-muted)]">
+        <details className="rounded-xl border border-border-muted bg-surface-1 p-3.5">
+          <summary className="cursor-pointer text-xs font-semibold text-fg-muted">
             Federated Tools ({tools.length})
-          </div>
-          <div className="max-h-32 space-y-1 overflow-y-auto">
+          </summary>
+          <div className="mt-2 max-h-32 space-y-1 overflow-y-auto">
             {tools.map((t, idx) => {
               const label =
                 t.name ||
@@ -450,7 +447,7 @@ export const McpServersPane: React.FC<{ onShowToast: (msg: string) => void }> = 
               );
             })}
           </div>
-        </div>
+        </details>
       )}
     </div>
   );

@@ -130,6 +130,9 @@ export interface LocalModelLoadProfile {
   mmap: boolean;
   mlock: boolean;
   idle_timeout_seconds?: number;
+  kv_cache_quant?: 'f16' | 'q8_0' | 'q4_0';
+  speculative_mode?: 'auto' | 'ngram' | 'off';
+  vision_enabled?: boolean;
   updated_at: number;
 }
 

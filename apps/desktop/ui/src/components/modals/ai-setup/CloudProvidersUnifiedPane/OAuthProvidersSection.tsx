@@ -44,34 +44,6 @@ export const OAuthProvidersSection: React.FC<OAuthProvidersSectionProps> = ({
   const [exchangeSuccess, setExchangeSuccess] = useState(false);
   const [copiedLink, setCopiedLink] = useState(false);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
-  const [isCleaningDuplicates, setIsCleaningDuplicates] = useState(false);
-
-  const duplicateAccountIds = React.useMemo(() => {
-    const seen = new Set<string>();
-    const dupes: string[] = [];
-    for (const acc of oauthAccounts) {
-      const key = `${acc.providerId}::${(acc.oauthEmail || acc.accountName || '').toLowerCase()}`;
-      if (seen.has(key)) {
-        dupes.push(acc.id);
-      } else {
-        seen.add(key);
-      }
-    }
-    return dupes;
-  }, [oauthAccounts]);
-
-  const handleCleanupDuplicates = async () => {
-    if (duplicateAccountIds.length === 0) return;
-    setIsCleaningDuplicates(true);
-    try {
-      for (const id of duplicateAccountIds) {
-        await onDisconnect(id, id);
-      }
-      onShowToast?.(`Removed ${duplicateAccountIds.length} duplicate account(s).`);
-    } finally {
-      setIsCleaningDuplicates(false);
-    }
-  };
   const [callbackStatus, setCallbackStatus] = useState<'idle' | 'listening' | 'exchanging' | 'completed' | 'failed'>('idle');
   const pollTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
@@ -246,31 +218,16 @@ export const OAuthProvidersSection: React.FC<OAuthProvidersSectionProps> = ({
     <div className="space-y-4">
       {/* Active Connected OAuth Credentials */}
       <div className="space-y-2.5">
-        <div className="text-[11px] font-semibold uppercase font-mono tracking-wider text-[var(--color-fg-subtle)] flex items-center justify-between gap-2">
-          <span>Connected Identity & Subscription Accounts</span>
-          <div className="flex items-center gap-2">
-            {duplicateAccountIds.length > 0 && (
-              <button
-                type="button"
-                onClick={handleCleanupDuplicates}
-                disabled={isCleaningDuplicates}
-                className="rounded border border-task-blocked/30 bg-task-blocked/10 px-2 py-0.5 text-[10px] font-mono normal-case text-task-blocked dark:text-task-blocked hover:bg-task-blocked/20 transition cursor-pointer disabled:opacity-50"
-              >
-                {isCleaningDuplicates ? 'Cleaning…' : `Remove ${duplicateAccountIds.length} duplicate(s)`}
-              </button>
-            )}
-            <span className="text-[10px] lowercase text-[var(--color-fg-subtle)]">
-              {oauthAccounts.length} active
-            </span>
-          </div>
+        <div className="text-xs font-semibold text-fg-editor flex items-center justify-between gap-2">
+          <span>Connected OAuth Accounts</span>
+          <span className="text-[11px] font-normal text-fg-muted">
+            {oauthAccounts.length} active
+          </span>
         </div>
 
         {oauthAccounts.length === 0 ? (
-          <div className="rounded-xl border border-dashed border-[var(--color-border-muted)] bg-[var(--color-surface-0)] p-6 text-center text-xs text-[var(--color-fg-muted)] space-y-1">
-            <p>No OAuth subscription accounts connected yet.</p>
-            <p className="text-[11px] text-[var(--color-fg-subtle)]">
-              Choose an identity provider below to sign in with your browser.
-            </p>
+          <div className="rounded-xl border border-dashed border-border-muted bg-surface-1/50 p-4 text-center text-xs text-fg-muted">
+            No OAuth accounts connected yet.
           </div>
         ) : (
           <div className="grid grid-cols-1 gap-2.5">
@@ -315,7 +272,7 @@ export const OAuthProvidersSection: React.FC<OAuthProvidersSectionProps> = ({
                     type="button"
                     onClick={() => onRefreshAccount(account.id)}
                     disabled={refreshingId === account.id}
-                    className="flex items-center gap-1 rounded-lg border border-[var(--color-border-default)] bg-[var(--color-surface-2)] px-2.5 py-1 font-mono text-[11px] text-[var(--color-editor-fg)] hover:bg-[var(--color-surface-3)] hover:border-[var(--color-border-emphasis)] disabled:opacity-50 transition cursor-pointer"
+                    className="flex items-center gap-1 rounded-lg border border-border-muted bg-canvas px-2.5 py-1 text-xs text-fg-editor hover:bg-surface-2 disabled:opacity-50 transition cursor-pointer"
                   >
                     <RefreshCw className={`size-3 ${refreshingId === account.id ? 'animate-spin' : ''}`} />
                     Refresh
@@ -331,10 +288,10 @@ export const OAuthProvidersSection: React.FC<OAuthProvidersSectionProps> = ({
                         setTimeout(() => setConfirmDeleteId((prev) => (prev === account.id ? null : prev)), 3500);
                       }
                     }}
-                    className={`flex items-center gap-1 rounded-lg border px-2.5 py-1 font-mono text-[11px] transition cursor-pointer ${
+                    className={`flex items-center gap-1 rounded-lg border px-2.5 py-1 text-xs transition cursor-pointer ${
                       confirmDeleteId === account.id
                         ? 'border-task-failed bg-task-failed text-on-accent'
-                        : 'border-task-failed/25 bg-task-failed/10 text-task-failed dark:text-task-failed hover:bg-task-failed/20 hover:border-task-failed/40'
+                        : 'border-task-failed/25 bg-task-failed/10 text-task-failed hover:bg-task-failed/20'
                     }`}
                   >
                     <Trash2 className="size-3" /> {confirmDeleteId === account.id ? 'Confirm?' : 'Disconnect'}
@@ -347,11 +304,11 @@ export const OAuthProvidersSection: React.FC<OAuthProvidersSectionProps> = ({
       </div>
 
       {/* OAuth Identity Provider Selection */}
-      <div className="rounded-2xl border border-[var(--color-border-default)] bg-[var(--color-surface-1)] p-4 sm:p-5 space-y-4 shadow-xs">
-        <div className="flex items-center gap-2 border-b border-[var(--color-border-muted)] pb-3">
-          <ShieldCheck className="size-4 text-[var(--color-editor-fg)]" />
-          <h3 className="text-xs font-semibold uppercase tracking-wider text-[var(--color-editor-fg)] font-mono">
-            Authorize Identity & Connect Account
+      <div className="rounded-xl border border-border-muted bg-surface-1 p-4 space-y-4">
+        <div className="flex items-center gap-2 border-b border-border-subtle pb-3">
+          <ShieldCheck className="size-4 text-fg-editor" />
+          <h3 className="text-xs font-semibold text-fg-editor">
+            Connect OAuth Provider
           </h3>
         </div>
 
@@ -385,32 +342,28 @@ export const OAuthProvidersSection: React.FC<OAuthProvidersSectionProps> = ({
           ))}
         </div>
 
-        {/* Interactive PKCE / Device Flow Box */}
-        <div className="rounded-xl border border-[var(--color-border-default)] bg-[var(--color-surface-0)] p-4 space-y-3 font-mono text-xs shadow-2xs">
-          <div className="flex items-center justify-between text-[11px] text-[var(--color-fg-muted)]">
-            <span className="font-semibold text-[var(--color-editor-fg)]">
+        {/* Interactive Browser Sign-In Box */}
+        <div className="rounded-xl border border-border-muted bg-canvas p-4 space-y-3 text-xs">
+          <div className="flex items-center justify-between text-xs text-fg-muted">
+            <span className="font-semibold text-fg-editor">
               {oauthProvider === 'copilot'
                 ? 'GitHub Device Authorization'
-                : `${oauthProviderLabel} PKCE Flow (RFC 7636)`}
-            </span>
-            <span className="text-[10px] text-task-active bg-task-active/10 border border-task-active/25 px-2 py-0.5 rounded">
-              {oauthProvider === 'copilot' ? 'Device Flow' : 'PKCE S256'}
+                : `${oauthProviderLabel} Browser Sign-In`}
             </span>
           </div>
 
           {!authUrlResult ? (
-            <div className="flex flex-col items-center justify-center p-5 bg-[var(--color-surface-1)] rounded-xl space-y-3 text-center">
-              <p className="text-[11px] text-[var(--color-fg-muted)] max-w-md font-sans">
-                Click below to authorize {oauthProviderLabel} in your browser.{' '}
+            <div className="flex flex-col items-center justify-center p-4 bg-surface-1 rounded-xl space-y-3 text-center">
+              <p className="text-xs text-fg-muted max-w-md">
                 {oauthProvider === 'copilot'
-                  ? 'Enter the device code shown here on GitHub.'
-                  : 'Custos automatically captures the callback on completion.'}
+                  ? `Authorize ${oauthProviderLabel} in your browser using the device code.`
+                  : `Authorize ${oauthProviderLabel} in your browser to connect your account.`}
               </p>
               <button
                 type="button"
                 onClick={() => handleGenerateAuthorizeUrl(true)}
                 disabled={isGeneratingUrl}
-                className="flex items-center gap-2 rounded-lg bg-[var(--color-editor-fg)] px-4 py-2 text-xs font-semibold text-[var(--color-canvas)] hover:opacity-90 active:scale-[0.98] transition cursor-pointer shadow-xs disabled:opacity-50"
+                className="flex items-center gap-2 rounded-lg bg-workbench-accent px-4 py-2 text-xs font-semibold text-on-accent hover:opacity-90 transition cursor-pointer disabled:opacity-50"
               >
                 <ExternalLink className="size-3.5" />
                 <span>{isGeneratingUrl ? 'Opening Browser…' : `Authorize with ${oauthProviderLabel}`}</span>

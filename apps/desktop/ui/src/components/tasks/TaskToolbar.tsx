@@ -33,12 +33,13 @@ export const TaskToolbar: React.FC<TaskToolbarProps> = ({
   return (
     <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-border-default/80">
       {/* Left side: Search & Pack Filter */}
-      <div className="flex flex-wrap items-center gap-2.5 flex-1 min-w-[280px]">
+      <div className="flex flex-wrap items-center gap-2.5 flex-1 min-w-0">
         {/* Search Input */}
-        <div className="relative min-w-[200px] max-w-xs flex-1">
+        <div className="relative min-w-[160px] max-w-xs flex-1">
           <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 size-3.5 text-fg-muted" />
           <input
             type="text"
+            aria-label="Search tasks and specs"
             value={filters.query}
             onChange={(e) => onChangeFilters({ ...filters, query: e.target.value })}
             placeholder="Search tasks, specs..."
@@ -47,8 +48,9 @@ export const TaskToolbar: React.FC<TaskToolbarProps> = ({
           {filters.query && (
             <button
               type="button"
+              aria-label="Clear task search"
               onClick={() => onChangeFilters({ ...filters, query: '' })}
-              className="absolute right-2 top-1/2 -translate-y-1/2 text-fg-muted hover:text-fg-editor"
+              className="absolute right-1.5 top-1/2 -translate-y-1/2 inline-flex size-6 items-center justify-center rounded text-fg-muted hover:text-fg-editor hover:bg-surface-2"
             >
               <X className="size-3.5" />
             </button>
@@ -56,7 +58,7 @@ export const TaskToolbar: React.FC<TaskToolbarProps> = ({
         </div>
 
         {/* Pack Selector Filter */}
-        <div className="flex items-center rounded-lg border border-border-default bg-surface-1 p-0.5 text-xs">
+        <div className="flex flex-wrap items-center rounded-lg border border-border-default bg-surface-1 p-0.5 text-xs">
           {(
             [
               { id: 'all', label: 'All' },
@@ -83,6 +85,7 @@ export const TaskToolbar: React.FC<TaskToolbarProps> = ({
 
         {/* Status Dropdown */}
         <select
+          aria-label="Filter by task status"
           value={filters.status}
           onChange={(e) =>
             onChangeFilters({ ...filters, status: e.target.value as TaskFilterOptions['status'] })
@@ -108,6 +111,7 @@ export const TaskToolbar: React.FC<TaskToolbarProps> = ({
           <button
             type="button"
             onClick={() => onChangeViewMode('board')}
+            aria-label="Board view"
             title="Board view"
             className={`rounded-md p-1.5 text-xs transition-colors ${
               viewMode === 'board'
@@ -120,6 +124,7 @@ export const TaskToolbar: React.FC<TaskToolbarProps> = ({
           <button
             type="button"
             onClick={() => onChangeViewMode('list')}
+            aria-label="List view"
             title="List view"
             className={`rounded-md p-1.5 text-xs transition-colors ${
               viewMode === 'list'
@@ -136,6 +141,7 @@ export const TaskToolbar: React.FC<TaskToolbarProps> = ({
           type="button"
           onClick={onRefresh}
           disabled={isRefreshing}
+          aria-label="Refresh tasks"
           title="Refresh tasks"
           className="rounded-lg border border-border-default bg-surface-1 p-1.5 text-xs text-fg-muted hover:text-fg-editor hover:bg-surface-2 transition-colors disabled:opacity-50"
         >

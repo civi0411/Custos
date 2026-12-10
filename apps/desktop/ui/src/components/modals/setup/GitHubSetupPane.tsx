@@ -1,63 +1,42 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import {
-  CheckCircle2, ExternalLink, FolderGit2, GitBranch, KeyRound, Link2, Loader2,
-  PlugZap, RefreshCw, ShieldCheck, Sparkles, Unlink,
-} from 'lucide-react';
-import { daemonClient } from '@/api/daemon_client';
+import { CheckCircle2, FolderGit2, GitBranch, KeyRound, Link2, RefreshCw, ShieldCheck, Unlink } from 'lucide-react';
 import { githubClient } from '@/api/github_client';
 import { useAppContext } from '@/context/AppContext';
 import type { GitHubOverviewResponse } from '@/types/domain/github';
-import { GitHubReposBrowser } from './GitHubReposBrowser';
 
 interface GitHubSetupPaneProps {
-  onOpenModelsOAuth: () => void;
+  onOpenModelsOAuth?: () => void;
   onShowToast: (msg: string) => void;
   onRefreshParent?: () => void;
 }
 
 interface WorkspaceBindingRow {
-  id: string; name: string; path: string;
-  branch?: string | null; remoteUrl?: string;
+  id: string;
+  name: string;
+  path: string;
+  branch?: string | null;
+  remoteUrl?: string;
   boundAccount?: { host: string; user: string } | null;
 }
 
-export const GitHubSetupPane: React.FC<GitHubSetupPaneProps> = ({ onOpenModelsOAuth, onShowToast, onRefreshParent }) => {
-  const { workspaces, refreshWorkspaces, openGitHubAuth, handleGitHubLogin, handleGitHubLogout, userProfile } = useAppContext();
+export const GitHubSetupPane: React.FC<GitHubSetupPaneProps> = ({ onShowToast, onRefreshParent }) => {
+  const { workspaces, openGitHubAuth, handleGitHubLogout, userProfile } = useAppContext();
 
   const [overview, setOverview] = useState<GitHubOverviewResponse | null>(null);
-  const [settings, setSettings] = useState<Record<string, string>>({});
   const [workspaceRows, setWorkspaceRows] = useState<WorkspaceBindingRow[]>([]);
-  const [copilotConnected, setCopilotConnected] = useState(false);
-  const [githubMcp, setGithubMcp] = useState<{ id: string; enabled: boolean } | null>(null);
   const [loading, setLoading] = useState(true);
-  const [activating, setActivating] = useState(false);
   const [gitName, setGitName] = useState('');
   const [gitEmail, setGitEmail] = useState('');
   const [savingIdentity, setSavingIdentity] = useState(false);
   const [busyWorkspaceId, setBusyWorkspaceId] = useState<string | null>(null);
-  const [busyMcp, setBusyMcp] = useState(false);
 
   const loadAll = useCallback(async () => {
     setLoading(true);
     try {
-      const [ov, daemonSettings, mcpRes, copilotToken] = await Promise.all([
-        githubClient.getOverview(),
-        daemonClient.getSettings().catch(() => ({} as Record<string, string>)),
-        daemonClient.listMcpServers().catch(() => ({ servers: [] as any[] })),
-        daemonClient.models.getOAuthToken('copilot').catch(() => null),
-      ]);
+      const ov = await githubClient.getOverview();
       setOverview(ov);
-      setSettings(daemonSettings);
       setGitName(ov.git_identity?.name || ov.viewer?.name || ov.viewer?.login || '');
       setGitEmail(ov.git_identity?.email || ov.viewer?.email || '');
-      setCopilotConnected(Boolean(copilotToken && (copilotToken as any).connected !== false));
-
-      const ghMcp = (mcpRes.servers || []).find(
-        (s: any) =>
-          s.name?.toLowerCase().includes('github') ||
-          String(s.args || '').toLowerCase().includes('server-github')
-      );
-      setGithubMcp(ghMcp ? { id: ghMcp.id, enabled: Boolean(ghMcp.enabled) } : null);
     } finally {
       setLoading(false);
     }
@@ -104,121 +83,53 @@ export const GitHubSetupPane: React.FC<GitHubSetupPaneProps> = ({ onOpenModelsOA
 
   const activeAccount = overview?.accounts?.find((a) => a.active) || overview?.accounts?.[0];
 
-  const handleActivateAll = async () => {
-    setActivating(true);
-    try {
-      const res = await githubClient.activateDefaults(activeAccount?.host || 'github.com');
-      if (overview?.viewer?.login) {
-        await handleGitHubLogin({
-          username: overview.viewer.login,
-          name: overview.viewer.name || undefined,
-          avatar_url: overview.viewer.avatar_url || undefined,
-        });
-      }
-      const boundCount = res.bound_workspaces.length + res.already_bound_count;
-      onShowToast(
-        `Activated GitHub (@${res.account.user}) across ${boundCount} ${boundCount === 1 ? 'workspace' : 'workspaces'}`
-      );
-      await Promise.all([loadAll(), loadWorkspaceBindings()]);
-      onRefreshParent?.();
-    } catch (err: any) {
-      onShowToast(err?.message || 'Failed to activate GitHub defaults');
-    } finally {
-      setActivating(false);
-    }
-  };
-
-  const handleToggleSetting = async (key: string, nextValue: boolean) => {
-    const str = nextValue ? 'true' : 'false';
-    setSettings((prev) => ({ ...prev, [key]: str }));
-    try {
-      const updated = await daemonClient.setSettings({ [key]: str });
-      setSettings(updated);
-    } catch (err: any) {
-      onShowToast(err?.message || 'Failed to update GitHub preference');
-    }
-  };
-
-  const handleToggleWorkspaceBind = async (row: WorkspaceBindingRow) => {
-    if (!activeAccount && !row.boundAccount) return;
-    setBusyWorkspaceId(row.id);
-    try {
-      const nextAccount = row.boundAccount
-        ? null
-        : { host: activeAccount!.host, user: activeAccount!.user };
-      await githubClient.bindWorkspaceAccount(row.id, nextAccount);
-      onShowToast(
-        nextAccount
-          ? `Bound ${row.name} to @${nextAccount.user}`
-          : `Cleared GitHub binding for ${row.name}`
-      );
-      await loadWorkspaceBindings();
-    } catch (err: any) {
-      onShowToast(err?.message || 'Could not update repository binding');
-    } finally {
-      setBusyWorkspaceId(null);
-    }
-  };
-
-  const handleToggleGithubMcp = async () => {
-    setBusyMcp(true);
-    try {
-      if (githubMcp) {
-        await daemonClient.toggleMcpServer(githubMcp.id, !githubMcp.enabled);
-        onShowToast(githubMcp.enabled ? 'Disabled GitHub MCP server' : 'Enabled GitHub MCP server');
-      } else {
-        await daemonClient.saveMcpServer({
-          id: 'mcp-github-official',
-          name: 'GitHub',
-          transport: 'stdio',
-          command: 'npx',
-          args: ['-y', '@modelcontextprotocol/server-github'],
-          env: {},
-          enabled: true,
-        });
-        onShowToast('Activated GitHub MCP server');
-      }
-      await loadAll();
-    } catch (err: any) {
-      onShowToast(err?.message || 'Could not update GitHub MCP server');
-    } finally {
-      setBusyMcp(false);
-    }
-  };
-
   const handleSaveIdentity = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!gitName.trim() || !gitEmail.includes('@')) {
+      onShowToast('Enter a valid Git name and email');
+      return;
+    }
     setSavingIdentity(true);
     try {
-      await githubClient.setGitIdentity(gitName, gitEmail);
-      onShowToast('Saved global Git author identity');
+      await githubClient.setGitIdentity(gitName.trim(), gitEmail.trim());
+      onShowToast('Saved global Git commit identity');
       await loadAll();
+      onRefreshParent?.();
     } catch (err: any) {
-      onShowToast(err?.message || 'Failed to save Git identity');
+      onShowToast(err?.message || 'Could not update Git identity');
     } finally {
       setSavingIdentity(false);
     }
   };
 
-  if (loading && !overview) {
-    return (
-      <div className="flex items-center gap-2 py-12 justify-center text-xs text-fg-muted">
-        <Loader2 className="size-4 animate-spin" />
-        Detecting GitHub accounts and repository connections…
-      </div>
-    );
-  }
+  const handleToggleWorkspaceBind = async (row: WorkspaceBindingRow) => {
+    setBusyWorkspaceId(row.id);
+    try {
+      if (row.boundAccount) {
+        await githubClient.bindWorkspaceAccount(row.id, null);
+        onShowToast(`Unbound GitHub account from ${row.name}`);
+      } else if (activeAccount) {
+        await githubClient.bindWorkspaceAccount(row.id, { host: activeAccount.host, user: activeAccount.user });
+        onShowToast(`Bound @${activeAccount.user} to ${row.name}`);
+      }
+      await loadWorkspaceBindings();
+    } catch (err: any) {
+      onShowToast(err?.message || 'Failed to update repository binding');
+    } finally {
+      setBusyWorkspaceId(null);
+    }
+  };
 
   const coreRate = overview?.rate_limit?.core;
   const ratePct = coreRate && coreRate.limit > 0 ? Math.round((coreRate.remaining / coreRate.limit) * 100) : null;
 
   return (
-    <div className="space-y-6">
-      <div className="flex items-start justify-between gap-4">
+    <div className="space-y-5">
+      <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h2 className="text-sm font-semibold text-fg-editor">GitHub Account &amp; Integrations</h2>
+          <h2 className="text-sm font-semibold text-fg-editor">Profile &amp; GitHub</h2>
           <p className="mt-1 text-xs text-fg-muted">
-            Link your GitHub account via <code className="font-mono text-fg-editor">gh</code> CLI and activate repository bindings, Pull Requests, Issues, CI checks, and remote sync.
+            Your GitHub CLI identity, global Git commit author, and workspace bindings.
           </p>
         </div>
         <button
@@ -228,7 +139,7 @@ export const GitHubSetupPane: React.FC<GitHubSetupPaneProps> = ({ onOpenModelsOA
           className="inline-flex items-center gap-1.5 rounded-lg border border-border-muted bg-surface-1 px-2.5 py-1.5 text-xs text-fg-muted hover:bg-surface-2 hover:text-fg-editor transition cursor-pointer"
         >
           <RefreshCw className={`size-3.5 ${loading ? 'animate-spin' : ''}`} />
-          Re-check
+          Refresh
         </button>
       </div>
 
@@ -263,7 +174,6 @@ export const GitHubSetupPane: React.FC<GitHubSetupPaneProps> = ({ onOpenModelsOA
                     <span className="font-mono text-fg-editor">@{overview.viewer.login}</span>
                     {activeAccount?.host && <span>· {activeAccount.host}</span>}
                     {activeAccount?.git_protocol && <span>· {activeAccount.git_protocol.toUpperCase()}</span>}
-                    {overview.gh_version && <span className="text-[11px] text-fg-subtle">· {overview.gh_version}</span>}
                   </div>
                 </div>
               </div>
@@ -271,34 +181,23 @@ export const GitHubSetupPane: React.FC<GitHubSetupPaneProps> = ({ onOpenModelsOA
               <div className="flex flex-wrap items-center gap-2">
                 <button
                   type="button"
-                  disabled={activating}
-                  onClick={() => void handleActivateAll()}
-                  className="inline-flex items-center gap-1.5 rounded-lg bg-workbench-accent px-3 py-1.5 text-xs font-medium text-on-accent hover:opacity-90 transition cursor-pointer disabled:opacity-50"
-                >
-                  {activating ? <Loader2 className="size-3.5 animate-spin" /> : <Sparkles className="size-3.5" />}
-                  {activating ? 'Activating…' : 'Activate All GitHub Links'}
-                </button>
-                <button
-                  type="button"
                   onClick={openGitHubAuth}
                   className="rounded-lg border border-border-muted bg-canvas px-3 py-1.5 text-xs font-medium text-fg-editor hover:bg-surface-2 transition cursor-pointer"
                 >
-                  Add / Re-auth
+                  Switch / Re-auth
                 </button>
                 {userProfile?.isAuthenticated && (
                   <button
                     type="button"
                     onClick={handleGitHubLogout}
                     className="rounded-lg border border-border-muted px-2.5 py-1.5 text-xs text-fg-muted hover:text-task-failed hover:border-task-failed/40 transition cursor-pointer"
-                    title="Hide GitHub profile from Custos UI"
                   >
-                    Hide in UI
+                    Sign out
                   </button>
                 )}
               </div>
             </div>
 
-            {/* Scopes & Rate Limit Row */}
             <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border-subtle pt-3">
               <div className="flex flex-wrap items-center gap-1.5">
                 <span className="text-[11px] font-medium text-fg-muted mr-1">Scopes:</span>
@@ -337,12 +236,12 @@ export const GitHubSetupPane: React.FC<GitHubSetupPaneProps> = ({ onOpenModelsOA
           <div className="flex flex-wrap items-center justify-between gap-4">
             <div>
               <div className="text-sm font-semibold text-fg-editor">
-                {overview?.installed ? 'Sign in to your GitHub account' : 'GitHub CLI (gh) not detected'}
+                {overview?.installed ? 'Sign in to GitHub' : 'GitHub CLI (gh) not detected'}
               </div>
               <p className="mt-1 text-xs text-fg-muted">
                 {overview?.installed
-                  ? 'Authenticate once with GitHub CLI to unlock PRs, Issues, Actions status, repository cloning, and remote Git sync.'
-                  : 'Install GitHub CLI (brew install gh) to connect your GitHub account. Local Git and worktrees still work offline.'}
+                  ? 'Authenticate once with GitHub CLI to link PRs, Issues, and repository bindings.'
+                  : 'Install GitHub CLI (brew install gh) to connect your GitHub account.'}
               </p>
             </div>
             <button
@@ -351,131 +250,51 @@ export const GitHubSetupPane: React.FC<GitHubSetupPaneProps> = ({ onOpenModelsOA
               className="inline-flex items-center gap-1.5 rounded-lg bg-workbench-accent px-3.5 py-2 text-xs font-medium text-on-accent hover:opacity-90 transition cursor-pointer"
             >
               <KeyRound className="size-3.5" />
-              Connect GitHub Account
+              Connect GitHub
             </button>
           </div>
         )}
       </div>
 
-      {/* 2. Available GitHub Capabilities */}
-      <div className="space-y-2.5">
-        <h3 className="text-xs font-semibold uppercase tracking-wider text-fg-subtle font-mono">
-          Active GitHub Capabilities
-        </h3>
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-          {[
-            {
-              key: 'github.auto_bind_workspaces',
-              title: 'Workspace Account Binding',
-              desc: 'Bind GitHub repositories to your active CLI account for authenticated remote ops.',
-              defaultOn: true,
-            },
-            {
-              key: 'github.pr_checks_enabled',
-              title: 'PRs, Issues & Actions Checks',
-              desc: 'Inspect open Pull Requests, Issues, and workflow runs directly inside Coding Workbench.',
-              defaultOn: true,
-            },
-            {
-              key: 'github.remote_sync_enabled',
-              title: 'Remote Git Sync (Fetch / Pull / Push)',
-              desc: 'Enable guarded remote Fetch, fast-forward Pull, and Push across Desktop & Mobile.',
-              defaultOn: true,
-            },
-          ].map((item) => {
-            const enabled =
-              settings[item.key] !== undefined ? settings[item.key] === 'true' : item.defaultOn;
-            return (
-              <label
-                key={item.key}
-                className="flex items-start justify-between gap-3 rounded-xl border border-border-muted bg-surface-1 p-3.5 cursor-pointer hover:border-border-default transition"
-              >
-                <div>
-                  <div className="text-xs font-semibold text-fg-editor">{item.title}</div>
-                  <div className="mt-1 text-[11px] leading-4 text-fg-muted">{item.desc}</div>
-                </div>
-                <input
-                  type="checkbox"
-                  checked={enabled}
-                  onChange={(e) => void handleToggleSetting(item.key, e.target.checked)}
-                  className="mt-0.5 size-4 rounded border-border-default accent-[var(--color-workbench-accent)] cursor-pointer"
-                />
-              </label>
-            );
-          })}
-
-          {/* GitHub Copilot AI Card */}
-          <div className="flex items-start justify-between gap-3 rounded-xl border border-border-muted bg-surface-1 p-3.5">
-            <div>
-              <div className="flex items-center gap-2 text-xs font-semibold text-fg-editor">
-                GitHub Copilot Models
-                <span
-                  className={`rounded-full px-1.5 py-0.5 text-[10px] font-medium ${
-                    copilotConnected
-                      ? 'bg-task-active/15 text-task-active'
-                      : 'bg-surface-2 text-fg-muted'
-                  }`}
-                >
-                  {copilotConnected ? 'Linked' : 'Not linked'}
-                </span>
-              </div>
-              <div className="mt-1 text-[11px] leading-4 text-fg-muted">
-                Use your GitHub Copilot subscription via Device Flow OAuth for AI chat &amp; coding.
-              </div>
-            </div>
-            <button
-              type="button"
-              onClick={onOpenModelsOAuth}
-              className="shrink-0 rounded-lg border border-border-muted bg-canvas px-2.5 py-1 text-[11px] font-medium text-fg-editor hover:bg-surface-2 transition cursor-pointer"
-            >
-              {copilotConnected ? 'Manage' : 'Link Copilot'}
-            </button>
+      {/* 2. Git Author Identity */}
+      <form onSubmit={handleSaveIdentity} className="rounded-xl border border-border-muted bg-surface-1 p-4 space-y-3">
+        <div className="flex items-center justify-between gap-3">
+          <div>
+            <h3 className="text-xs font-semibold text-fg-editor">Git Commit Identity</h3>
+            <p className="mt-0.5 text-[11px] text-fg-muted">
+              Global <code className="font-mono">user.name</code> and <code className="font-mono">user.email</code> used for local commits.
+            </p>
           </div>
-
-          {/* GitHub MCP Server Card */}
-          <div className="flex items-start justify-between gap-3 rounded-xl border border-border-muted bg-surface-1 p-3.5 md:col-span-2">
-            <div>
-              <div className="flex items-center gap-2 text-xs font-semibold text-fg-editor">
-                <PlugZap className="size-3.5 text-fg-muted" />
-                GitHub MCP Server
-                <span
-                  className={`rounded-full px-1.5 py-0.5 text-[10px] font-medium ${
-                    githubMcp?.enabled
-                      ? 'bg-task-active/15 text-task-active'
-                      : 'bg-surface-2 text-fg-muted'
-                  }`}
-                >
-                  {githubMcp?.enabled ? 'Active' : githubMcp ? 'Disabled' : 'Not installed'}
-                </span>
-              </div>
-              <div className="mt-1 text-[11px] text-fg-muted">
-                Expose GitHub API tools (<code className="font-mono">@modelcontextprotocol/server-github</code>) directly to agents.
-              </div>
-            </div>
-            <button
-              type="button"
-              disabled={busyMcp}
-              onClick={() => void handleToggleGithubMcp()}
-              className="shrink-0 rounded-lg border border-border-muted bg-canvas px-3 py-1.5 text-xs font-medium text-fg-editor hover:bg-surface-2 transition cursor-pointer disabled:opacity-50"
-            >
-              {busyMcp
-                ? 'Updating…'
-                : githubMcp?.enabled
-                  ? 'Disable'
-                  : githubMcp
-                    ? 'Enable'
-                    : 'Install & Enable'}
-            </button>
-          </div>
+          <button
+            type="submit"
+            disabled={savingIdentity}
+            className="rounded-lg border border-border-muted bg-canvas px-3 py-1.5 text-xs font-medium text-fg-editor hover:bg-surface-2 transition cursor-pointer disabled:opacity-50"
+          >
+            {savingIdentity ? 'Saving…' : 'Save Identity'}
+          </button>
         </div>
-      </div>
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <input
+            type="text"
+            value={gitName}
+            onChange={(e) => setGitName(e.target.value)}
+            placeholder="Git user.name"
+            className="rounded-lg border border-border-muted bg-canvas px-3 py-1.5 text-xs text-fg-editor focus:border-[var(--color-border-focus)] focus:outline-none"
+          />
+          <input
+            type="email"
+            value={gitEmail}
+            onChange={(e) => setGitEmail(e.target.value)}
+            placeholder="Git user.email"
+            className="rounded-lg border border-border-muted bg-canvas px-3 py-1.5 text-xs text-fg-editor focus:border-[var(--color-border-focus)] focus:outline-none"
+          />
+        </div>
+      </form>
 
       {/* 3. Workspace GitHub Bindings */}
       {workspaceRows.length > 0 && (
         <div className="space-y-2.5">
-          <h3 className="text-xs font-semibold uppercase tracking-wider text-fg-subtle font-mono">
-            Repository Account Bindings
-          </h3>
+          <h3 className="text-xs font-semibold text-fg-editor">Repository Bindings</h3>
           <div className="divide-y divide-border-subtle rounded-xl border border-border-muted bg-surface-1">
             {workspaceRows.map((row) => (
               <div key={row.id} className="flex items-center justify-between gap-3 px-3.5 py-2.5">
@@ -515,70 +334,6 @@ export const GitHubSetupPane: React.FC<GitHubSetupPaneProps> = ({ onOpenModelsOA
               </div>
             ))}
           </div>
-        </div>
-      )}
-
-      {/* 4. Git Author Identity */}
-      <form onSubmit={handleSaveIdentity} className="rounded-xl border border-border-muted bg-surface-1 p-4 space-y-3">
-        <div className="flex items-center justify-between">
-          <div>
-            <h3 className="text-xs font-semibold text-fg-editor">Git Commit Identity</h3>
-            <p className="mt-0.5 text-[11px] text-fg-muted">
-              Global <code className="font-mono">user.name</code> and <code className="font-mono">user.email</code> used for commits on this machine.
-            </p>
-          </div>
-          <button
-            type="submit"
-            disabled={savingIdentity}
-            className="rounded-lg border border-border-muted bg-canvas px-3 py-1.5 text-xs font-medium text-fg-editor hover:bg-surface-2 transition cursor-pointer disabled:opacity-50"
-          >
-            {savingIdentity ? 'Saving…' : 'Save Identity'}
-          </button>
-        </div>
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-          <input
-            type="text"
-            value={gitName}
-            onChange={(e) => setGitName(e.target.value)}
-            placeholder="Git user.name"
-            className="rounded-lg border border-border-muted bg-canvas px-3 py-1.5 text-xs text-fg-editor focus:border-[var(--color-border-focus)] focus:outline-none"
-          />
-          <input
-            type="email"
-            value={gitEmail}
-            onChange={(e) => setGitEmail(e.target.value)}
-            placeholder="Git user.email"
-            className="rounded-lg border border-border-muted bg-canvas px-3 py-1.5 text-xs text-fg-editor focus:border-[var(--color-border-focus)] focus:outline-none"
-          />
-        </div>
-      </form>
-
-      {/* 5. Repositories Browser & Direct Clone */}
-      {overview?.authenticated && (
-        <div className="space-y-2.5">
-          <div className="flex items-center justify-between">
-            <h3 className="text-xs font-semibold uppercase tracking-wider text-fg-subtle font-mono">
-              Clone from Your GitHub Account
-            </h3>
-            {overview.viewer?.html_url && (
-              <a
-                href={overview.viewer.html_url}
-                target="_blank"
-                rel="noreferrer"
-                className="inline-flex items-center gap-1 text-[11px] text-fg-muted hover:text-fg-editor"
-              >
-                Open profile <ExternalLink className="size-3" />
-              </a>
-            )}
-          </div>
-          <GitHubReposBrowser
-            defaultCloneDir={settings['general.default_clone_dir'] || '~/Projects'}
-            onShowToast={onShowToast}
-            onCloned={() => {
-              void refreshWorkspaces();
-              void loadAll();
-            }}
-          />
         </div>
       )}
     </div>

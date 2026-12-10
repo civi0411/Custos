@@ -33,6 +33,46 @@ export interface ResearchSourceLookupResult {
   abstract_text?: string;
 }
 
+function normalizeClaimFromWire(raw: unknown): ResearchClaim {
+  const c = fromDaemon<ResearchClaim>(raw);
+  return {
+    ...c,
+    level: String(c.level || 'l0_ungrounded').toUpperCase() as ResearchClaim['level'],
+    evidenceLinks: Array.isArray(c.evidenceLinks)
+      ? c.evidenceLinks.map((lnk) => ({
+          ...lnk,
+          relation: String(lnk.relation || 'supports').toUpperCase() as ResearchClaim['evidenceLinks'][number]['relation'],
+        }))
+      : [],
+  };
+}
+
+function claimToWire(claim: ResearchClaim): Record<string, any> {
+  const wire = toDaemon(claim);
+  wire.level = String(claim.level || 'L0_UNGROUNDED').toLowerCase();
+  wire.created_at = claim.createdAt > 1e12 ? Math.floor(claim.createdAt / 1000) : claim.createdAt;
+  if (Array.isArray(wire.evidence_links)) {
+    wire.evidence_links = wire.evidence_links.map((lnk: any) => ({
+      ...lnk,
+      relation: String(lnk?.relation || 'supports').toLowerCase(),
+    }));
+  }
+  return wire;
+}
+
+function normalizeProposalFromWire(p: ResearchSynthesisProposal): ResearchSynthesisProposal {
+  if (!p) return p;
+  return {
+    ...p,
+    claims: Array.isArray(p.claims)
+      ? p.claims.map((c) => ({
+          ...c,
+          level: String(c.level || 'l0_ungrounded').toUpperCase() as any,
+        }))
+      : [],
+  };
+}
+
 export class ResearchClient {
   constructor(private transport: DaemonTransport) {}
 
@@ -49,9 +89,11 @@ export class ResearchClient {
   }
 
   async saveResearchSource(source: SourceRecord): Promise<{ saved: boolean; id: string }> {
+    const wire = toDaemon(source);
+    wire.created_at = source.createdAt > 1e12 ? Math.floor(source.createdAt / 1000) : source.createdAt;
     return this.transport.request<{ saved: boolean; id: string }>(
       'v1.research.sources.save',
-      toDaemon(source)
+      wire
     );
   }
 
@@ -69,15 +111,14 @@ export class ResearchClient {
   }
 
   async listResearchClaims(): Promise<ResearchClaim[]> {
-    return fromDaemon<ResearchClaim[]>(
-      await this.transport.request<unknown>('v1.research.claims.list', {})
-    );
+    const raw = await this.transport.request<unknown[]>('v1.research.claims.list', {});
+    return Array.isArray(raw) ? raw.map(normalizeClaimFromWire) : [];
   }
 
   async saveResearchClaim(claim: ResearchClaim): Promise<{ saved: boolean; id: string }> {
     return this.transport.request<{ saved: boolean; id: string }>(
       'v1.research.claims.save',
-      toDaemon(claim)
+      claimToWire(claim)
     );
   }
 
@@ -174,13 +215,15 @@ export class ResearchClient {
   }
 
   async listSynthesisProposals(): Promise<ResearchSynthesisProposal[]> {
-    return this.transport.request<ResearchSynthesisProposal[]>('v1.synthesis.proposals.list', {});
+    const items = await this.transport.request<ResearchSynthesisProposal[]>('v1.synthesis.proposals.list', {});
+    return Array.isArray(items) ? items.map(normalizeProposalFromWire) : [];
   }
 
   async getSynthesisProposal(id: string): Promise<ResearchSynthesisProposal | null> {
-    return this.transport.request<ResearchSynthesisProposal | null>('v1.synthesis.proposals.get', {
+    const item = await this.transport.request<ResearchSynthesisProposal | null>('v1.synthesis.proposals.get', {
       id,
     });
+    return item ? normalizeProposalFromWire(item) : null;
   }
 
   async saveSynthesisProposal(
@@ -194,5 +237,27 @@ export class ResearchClient {
 
   async executeSynthesisHandoff(params: HandoffToCodingParams): Promise<HandoffToCodingResult> {
     return this.transport.request<HandoffToCodingResult>('v1.synthesis.handoff.execute', params);
+  }
+
+  async upsertResearchVectors(params: {
+    index_id?: string;
+    dim?: number;
+    entries: Array<{ id: string; vector: number[] }>;
+  }): Promise<{ index_id: string; dim: number; total_vectors: number; bytes: number }> {
+    return this.transport.request('v1.research.index.upsert_vectors', params);
+  }
+
+  async searchResearchVectors(params: {
+    index_id?: string;
+    query: number[];
+    top_k?: number;
+  }): Promise<{ index_id: string; executed_in: string; hits: Array<{ id: string; score: number }> }> {
+    return this.transport.request('v1.research.index.search_vectors', params);
+  }
+
+  async rebuildResearchVectorIndex(
+    indexId: string = 'literature_passages'
+  ): Promise<{ index_id: string; dim: number; total_vectors: number; bytes: number }> {
+    return this.transport.request('v1.research.index.rebuild_from_sources', { index_id: indexId });
   }
 }

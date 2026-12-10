@@ -102,7 +102,8 @@ export const TaskAnchorBanner: React.FC<TaskAnchorBannerProps> = ({
             <button
               type="button"
               onClick={onDetachTask}
-              className="p-1 rounded-full text-fg-subtle hover:text-fg-editor hover:bg-surface-2 transition cursor-pointer"
+              aria-label="Unlink from task"
+              className="inline-flex size-6 items-center justify-center rounded-full text-fg-subtle hover:text-fg-editor hover:bg-surface-2 transition cursor-pointer"
               title="Unlink from task"
             >
               <Unlink className="size-3" />

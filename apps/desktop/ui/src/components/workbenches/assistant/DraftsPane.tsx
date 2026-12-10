@@ -1,21 +1,19 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
-import {
-  FileText,
-  Lock,
-  CheckCircle2,
-  Trash2,
-  Copy,
-  Plus,
-  Send,
-} from 'lucide-react';
+import { useNavigate } from 'react-router-dom';
+import { FileText, Lock, CheckCircle2, Trash2, Copy, Plus, Send } from 'lucide-react';
 import { daemonClient } from '@/api/daemon_client';
+import { buildBossRoomRoute } from '@/architecture/bossNavigation';
+import { agentMutationStore, useAgentMutationStore } from '@/context/app/agentMutationStore';
 import { useAppContext } from '@/context/AppContext';
 import { useMasterListVisibility } from '@/hooks/useSpatialLayout';
 import type { AssistantDraft } from '@/types/domain';
 import type { OrcaTabId } from '@/components/workbenches/OrcaTabbedContainer';
 import { contextMenuService } from '@/components/common/context-menu/ContextMenuService';
 import { PaneHeader } from '@/components/common/PaneHeader';
+import { ArtifactAgentBar } from '@/components/common/ArtifactAgentBar';
 import { HumanAgentGuide, useAgentSurfaceSync } from '@/components/common/HumanAgentGuide';
+import { RedlineDiffView } from '@/components/common/RedlineDiffView';
+import { SpatialPinPopover } from '@/components/common/SpatialPinPopover';
 
 // Unsaved buffers survive tab/lens navigation for the lifetime of the desktop session.
 const draftEdits = new Map<string, { title: string; content: string; kind?: string; recipient?: string }>();
@@ -38,7 +36,11 @@ export const DraftsPane: React.FC<DraftsPaneProps> = ({
   onOpenTab,
 }) => {
   const { isInspectorOpen } = useAppContext();
-  const { showList, autoHidden, toggleList } = useMasterListVisibility(isInspectorOpen);
+  const navigate = useNavigate();
+  const mutationSnap = useAgentMutationStore();
+  const draftActor = mutationSnap.mutations['assistant:drafts']?.actor;
+  const { showList, toggleList } = useMasterListVisibility(isInspectorOpen);
+  const [pinAnchor, setPinAnchor] = useState<{ top: number; left: number; quote: string; sectionLabel?: string } | null>(null);
   const [drafts, setDrafts] = useState<AssistantDraft[]>([]);
   const [selectedDraftId, setSelectedDraftId] = useState<string | null>(initialDraftId || null);
   useEffect(() => {
@@ -104,6 +106,7 @@ export const DraftsPane: React.FC<DraftsPaneProps> = ({
   const requestedDraftMissing = Boolean(initialDraftId && selectedDraftId === initialDraftId && !loading && !loadError && !drafts.some((draft) => draft.id === initialDraftId));
 
   useEffect(() => {
+    setPinAnchor(null);
     if (activeDraft) {
       const edited = draftEdits.get(activeDraft.id);
       setEditingTitle(edited?.title ?? activeDraft.title);
@@ -283,17 +286,15 @@ export const DraftsPane: React.FC<DraftsPaneProps> = ({
           <>
             <FileText className="h-3.5 w-3.5 text-fg-muted shrink-0" />
             <span className="wb-meta">{drafts.length} {drafts.length === 1 ? 'draft' : 'drafts'}</span>
-            {autoHidden && (
-              <button type="button" onClick={toggleList} className="rounded border border-border-subtle bg-surface-2 px-1.5 py-0.5 text-[10px] text-fg-muted hover:text-fg-editor cursor-pointer">
-                {showList ? 'Hide List' : 'List'}
-              </button>
-            )}
+            <button type="button" onClick={toggleList} aria-label={showList ? 'Hide drafts list' : 'Show drafts list'} className="rounded border border-border-subtle bg-surface-2 px-1.5 py-0.5 text-[10px] text-fg-muted hover:text-fg-editor cursor-pointer">
+              {showList ? 'Hide List' : 'List'}
+            </button>
           </>
         }
         actions={
           <>
             <button type="button" className="canvas-open-button" disabled={saving || loading} onClick={handleCreateDraft}><Plus size={12} />New</button>
-            {activeDraft && !isLocked && <button type="button" disabled={!isModified || saving} onClick={handleSaveDraft} className="canvas-open-button disabled:opacity-40">{saving ? 'Saving…' : isModified ? 'Save' : 'Saved'}</button>}
+            {activeDraft && !isLocked && <button type="button" disabled={!isModified || saving} onClick={handleSaveDraft} className={`canvas-open-button disabled:opacity-40 ${isModified ? 'border-task-blocked/50 bg-task-blocked/15 text-fg-editor font-semibold' : ''}`}>{saving ? 'Saving…' : isModified ? 'Save' : 'Saved'}</button>}
             {activeDraft && isLocked && <button type="button" disabled={saving} onClick={handleReviseDraft} className="canvas-open-button"><Copy size={12} />Revise</button>}
             <button
               type="button"
@@ -411,6 +412,50 @@ export const DraftsPane: React.FC<DraftsPaneProps> = ({
         <div className="flex-1 overflow-y-auto p-4 flex flex-col space-y-3">
           {activeDraft ? (
             <>
+              <ArtifactAgentBar
+                title={draftActor ? `Draft Co-Creation · @${draftActor}` : 'Draft Co-Creation'}
+                sessionId={sessionId}
+                sourceTabId="drafts"
+                delegatePersonaId="inbox-drafter"
+                delegatePrompt={`Draft or polish "${editingTitle || 'communication draft'}" for ${editingRecipient || 'target recipient'}.`}
+                onAskAgent={onAskAgent}
+                onNavigate={onOpenTab}
+                onShowToast={onShowToast}
+                jobActions={[
+                  {
+                    jobId: 'assistant__inbox_triage',
+                    label: 'Triage & Enrich Draft',
+                    lens: 'assistant',
+                    getInputs: () => ({
+                      inbox_source: editingTitle || 'current_draft',
+                      priority_filter: editingKind,
+                    }),
+                  },
+                ]}
+                steerActions={
+                  !isLocked
+                    ? [
+                        {
+                          id: 'polish-draft',
+                          label: 'Polish Tone (In-Place)',
+                          tooltip: 'Ask Copilot to refine clarity & update this draft directly via draft_id',
+                          prompt: `Refine this ${editingKind} draft cleanly and update it in-place by calling \`save_draft\` with \`draft_id: "${activeDraft.id}"\`:\n- Title: ${editingTitle}\n- Recipient: ${editingRecipient || 'unspecified'}\n\n\`\`\`\n${editingContent}\n\`\`\``,
+                        },
+                        {
+                          id: 'shorten-draft',
+                          label: 'Shorten 50%',
+                          prompt: `Make this ${editingKind} draft concise (~50% shorter, preserving key action items) and save in-place via \`save_draft\` with \`draft_id: "${activeDraft.id}"\`:\n\n\`\`\`\n${editingContent}\n\`\`\``,
+                        },
+                      ]
+                    : [
+                        {
+                          id: 'review-locked-draft',
+                          label: 'Audit Payload Before Send',
+                          prompt: `Review locked ${editingKind} draft "${editingTitle}" (${activeDraft.id}) for clarity and recipient safety (${editingRecipient || 'unspecified'}).`,
+                        },
+                      ]
+                }
+              />
               {/* Title Input */}
               <input
                 type="text"
@@ -464,14 +509,50 @@ export const DraftsPane: React.FC<DraftsPaneProps> = ({
               </div>
               {mcpToolsError && <p className="col-span-2 -mt-1 text-[10px] text-task-blocked" role="alert">MCP tool suggestions are unavailable: {mcpToolsError}</p>}
 
-              {/* Content Textarea */}
+              {/* Staged Agent Candidate Diff & Content Textarea */}
+              {(() => {
+                const cand = mutationSnap.candidates.find((c) => c.workbenchId === 'assistant' && c.topic === 'drafts' && (!c.resourceId || c.resourceId === activeDraft.id));
+                if (!cand) return null;
+                return (
+                  <RedlineDiffView
+                    title={cand.title}
+                    actor={cand.actor}
+                    beforeText={cand.beforeText}
+                    afterText={cand.afterText}
+                    onAccept={() => {
+                      setEditingContent(cand.afterText);
+                      draftEdits.set(activeDraft.id, { title: editingTitle, content: cand.afterText, kind: editingKind, recipient: editingRecipient });
+                      agentMutationStore.clearCandidate(cand.id);
+                      onShowToast?.('Applied staged edit to draft buffer.');
+                    }}
+                    onReject={() => agentMutationStore.clearCandidate(cand.id)}
+                  />
+                );
+              })()}
               <textarea
                 value={editingContent}
                 disabled={isLocked || saving || loading}
-                onChange={(e) => { setEditingContent(e.target.value); draftEdits.set(activeDraft.id, { title: editingTitle, content: e.target.value, kind: editingKind, recipient: editingRecipient }); }}
+                onChange={(e) => { setPinAnchor(null); setEditingContent(e.target.value); draftEdits.set(activeDraft.id, { title: editingTitle, content: e.target.value, kind: editingKind, recipient: editingRecipient }); }}
+                onMouseUp={(e) => {
+                  const el = e.currentTarget;
+                  const quote = el.value.slice(el.selectionStart, el.selectionEnd).trim();
+                  if (quote.length < 4) { setPinAnchor(null); return; }
+                  const rect = el.getBoundingClientRect();
+                  const top = Math.min(rect.bottom - 12, Math.max(rect.top + 12, e.clientY + 12));
+                  const left = Math.min(rect.right - 24, Math.max(rect.left + 12, e.clientX));
+                  setPinAnchor({ top, left, quote, sectionLabel: editingKind });
+                }}
                 aria-label="Draft content"
                 className="wb-draft-content"
                 placeholder="Draft content..."
+              />
+              <SpatialPinPopover
+                anchor={pinAnchor}
+                contextBase={{ workbench: 'copilot', sourceTitle: editingTitle || activeDraft.title, resourceId: activeDraft.id, targetTab: 'drafts' }}
+                onAskSplit={(draft) => onAskAgent?.(draft)}
+                onDelegateBot={(draft) => navigate(buildBossRoomRoute({ personaId: 'inbox-drafter', threadId: 'new', prompt: draft }))}
+                onShowToast={onShowToast}
+                onClose={() => setPinAnchor(null)}
               />
 
               {isLocked && (

@@ -1,13 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
-import {
-  AlertTriangle,
-  ChevronRight,
-  Clock,
-  Coins,
-  Plug,
-  RotateCw,
-} from 'lucide-react';
+import { AlertTriangle, ChevronRight, Clock, Coins, Cpu, Plug, RotateCw } from 'lucide-react';
 import { GaugeMaxIcon, GitHubMarkIcon, UsageMiniBar } from '@/components/common/ChromeIcons';
 import {
   AntigravityIcon,
@@ -87,6 +80,9 @@ function resolveAccountMeta(
   const raw = (acc?.providerId || accountId || '').toLowerCase();
   const cleanEmailOrLabel = acc?.oauthEmail || acc?.accountName || '';
 
+  if (raw.includes('local') || raw.includes('ollama') || raw.includes('lmstudio') || raw.includes('gguf')) {
+    return { providerKey: 'local', name: acc?.providerName || 'Local AI', subtitle: cleanEmailOrLabel || 'On-Device Runtime', icon: Cpu };
+  }
   if (raw.includes('antigravity')) {
     return {
       providerKey: 'antigravity',
@@ -154,7 +150,8 @@ export const UsagePopover: React.FC<UsagePopoverProps> = ({
   position = 'top',
   align = 'left',
 }) => {
-  const { openSetup, openSettings, connectedAccounts } = useAppContext();
+  const { openSetup, openAccount, connectedAccounts, selectedModel } = useAppContext();
+  const isLocalSelected = Boolean(selectedModel && /^(native:|ollama\/|local[/:]|lmstudio\/)/.test(selectedModel));
   const [displayMode, setDisplayMode] = useState<'remaining' | 'used'>(() => {
     try {
       return window.localStorage.getItem(DISPLAY_KEY) === 'used' ? 'used' : 'remaining';
@@ -212,7 +209,7 @@ export const UsagePopover: React.FC<UsagePopoverProps> = ({
     }> = [];
     const othersMap = new Map<
       string,
-      { name: string; subtitle: string; icon: React.ElementType; quota: ProviderQuotaSnapshot; needsReconnect: boolean }
+      { providerKey: string; name: string; subtitle: string; icon: React.ElementType; quota: ProviderQuotaSnapshot; needsReconnect: boolean }
     >();
 
     for (const q of quotas) {
@@ -224,6 +221,7 @@ export const UsagePopover: React.FC<UsagePopoverProps> = ({
       } else if (!othersMap.has(meta.providerKey)) {
         const needsReconnect = /reconnect|credential|auth|unauthori/.test(detail);
         othersMap.set(meta.providerKey, {
+          providerKey: meta.providerKey,
           name: meta.name,
           subtitle: meta.subtitle,
           icon: meta.icon,
@@ -375,9 +373,11 @@ export const UsagePopover: React.FC<UsagePopoverProps> = ({
             <div className="mt-0.5 font-mono text-[10px] text-fg-subtle">
               {sessionSelected && costUsd !== null && costUsd > 0
                 ? `Est. $${costUsd.toFixed(3)}`
-                : sessionSelected
-                  ? 'Active conversation'
-                  : 'No chat open'}
+                : sessionSelected && isLocalSelected
+                  ? '$0.00 · Local (On-Device)'
+                  : sessionSelected
+                    ? 'Active conversation'
+                    : 'No chat open'}
             </div>
           </div>
 
@@ -415,7 +415,7 @@ export const UsagePopover: React.FC<UsagePopoverProps> = ({
               type="button"
               onClick={() => {
                 onClose();
-                openSetup('models');
+                openSetup('ai-accounts');
               }}
               className="inline-flex items-center gap-1.5 rounded-lg bg-workbench-accent px-3.5 py-1.5 text-xs font-medium text-on-accent hover:opacity-90 transition cursor-pointer"
             >
@@ -498,7 +498,7 @@ export const UsagePopover: React.FC<UsagePopoverProps> = ({
                 <div className="text-[10.5px] font-medium text-fg-muted px-0.5">
                   Connected AI Accounts
                 </div>
-                {otherQuotas.map(({ name, icon: Icon, quota, needsReconnect }) => (
+                {otherQuotas.map(({ providerKey, name, icon: Icon, quota, needsReconnect }) => (
                   <div key={quota.account_id} className="flex items-start justify-between gap-2 text-[11px]">
                     <div className="flex items-start gap-2 min-w-0">
                       <Icon className="mt-0.5 size-3.5 shrink-0 text-fg-muted" />
@@ -517,7 +517,7 @@ export const UsagePopover: React.FC<UsagePopoverProps> = ({
                         type="button"
                         onClick={() => {
                           onClose();
-                          openSetup('models');
+                          openSetup('ai-accounts');
                         }}
                         className="shrink-0 rounded-md border border-border-default bg-canvas px-2 py-0.5 text-[10px] font-medium text-fg-editor hover:bg-surface-2 cursor-pointer"
                       >
@@ -525,14 +525,14 @@ export const UsagePopover: React.FC<UsagePopoverProps> = ({
                       </button>
                     ) : quota.status === 'not_applicable' || quota.status === 'unsupported' ? (
                       <span className="shrink-0 rounded bg-canvas px-1.5 py-0.5 font-mono text-[9.5px] text-fg-subtle">
-                        Pay-as-you-go
+                        {providerKey === 'local' ? '$0.00 · Local' : 'Pay-as-you-go'}
                       </span>
                     ) : (
                       <button
                         type="button"
                         onClick={() => {
                           onClose();
-                          openSetup('models');
+                          openSetup('ai-accounts');
                         }}
                         className="shrink-0 rounded-md border border-border-subtle bg-canvas px-2 py-0.5 text-[10px] text-fg-muted hover:text-fg-editor hover:bg-surface-2 cursor-pointer"
                       >
@@ -568,7 +568,7 @@ export const UsagePopover: React.FC<UsagePopoverProps> = ({
             onClick={(e) => {
               e.stopPropagation();
               onClose();
-              openSetup('models');
+              openSetup('ai-accounts');
             }}
             className="flex items-center justify-between px-2.5 py-1.5 rounded-lg border border-border-subtle bg-canvas hover:bg-surface-2 text-[11px] font-medium text-fg-editor transition cursor-pointer"
           >
@@ -580,7 +580,7 @@ export const UsagePopover: React.FC<UsagePopoverProps> = ({
             onClick={(e) => {
               e.stopPropagation();
               onClose();
-              openSettings('usage');
+              openAccount('quotas');
             }}
             className="flex items-center justify-between px-2.5 py-1.5 rounded-lg border border-border-subtle bg-canvas hover:bg-surface-2 text-[11px] font-medium text-fg-editor transition cursor-pointer"
           >

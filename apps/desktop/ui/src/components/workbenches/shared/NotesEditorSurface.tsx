@@ -27,16 +27,16 @@ export const NotesEditorSurface: React.FC<NotesEditorSurfaceProps> = ({
   onContentChange,
   onSave,
 }) => (
-  <div className="flex flex-1 flex-col overflow-hidden bg-[var(--color-canvas)]">
+  <div className="flex min-w-0 flex-1 flex-col overflow-hidden bg-[var(--color-canvas)]">
     <div className="border-b border-[var(--color-border-default)] bg-[var(--color-surface-1)] px-4 py-2.5">
-      <div className="flex items-center gap-3">
+      <div className="flex flex-wrap items-center gap-3">
         <input
           type="text"
           aria-label="Note title"
           placeholder="Note Title"
           value={title}
           onChange={(event) => onTitleChange(event.target.value)}
-          className="flex-1 bg-transparent text-sm font-semibold text-[var(--color-editor-fg)] placeholder:text-[var(--color-fg-subtle)] focus:outline-none"
+          className="min-w-0 flex-1 bg-transparent text-sm font-semibold text-[var(--color-editor-fg)] placeholder:text-[var(--color-fg-subtle)] focus:outline-none"
         />
         {isDirty && (
           <button

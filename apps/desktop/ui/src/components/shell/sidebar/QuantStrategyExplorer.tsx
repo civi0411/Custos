@@ -85,9 +85,18 @@ export const QuantStrategyExplorer: React.FC<QuantStrategyExplorerProps> = ({
         });
     };
     load();
+    const unsub = daemonClient.subscribeGlobalEvents((ev) => {
+      if (
+        (ev.type === 'domain_data_updated' && ev.workbench_id === 'quant') ||
+        ev.type === 'run_updated'
+      ) {
+        load();
+      }
+    });
     window.addEventListener('custos:workspace-mutated', load);
     return () => {
       active = false;
+      unsub();
       window.removeEventListener('custos:workspace-mutated', load);
     };
   }, [propStrategies, scopeKey]);

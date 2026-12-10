@@ -1,6 +1,8 @@
 import React from 'react';
 import { ParallelWorktreeMatrix } from './BlackboardAndWorktreeMatrix';
+import { DelegationDeliverablesMatrix } from './DelegationDeliverablesMatrix';
 import { BotDelegationRow, type BotDelegationItem, type BotProposalData } from './BotDelegationRow';
+import type { OrcaTabId } from '@/components/workbenches/OrcaTabbedContainer';
 
 function parseMaybeObj(val: unknown): Record<string, any> {
   if (val && typeof val === 'object') return val as Record<string, any>;
@@ -54,6 +56,8 @@ export function extractPairedDelegations(
       branch?: string;
       targetBranch?: string;
       proposal?: BotProposalData;
+      executionProof?: BotDelegationItem['executionProof'];
+      deliverables?: BotDelegationItem['deliverables'];
     },
   ) => {
     const matched = personas.find((p) => p.id === pid);
@@ -73,6 +77,8 @@ export function extractPairedDelegations(
       branch: extra?.branch ?? prev?.branch,
       targetBranch: extra?.targetBranch ?? prev?.targetBranch,
       proposal: extra?.proposal ?? prev?.proposal,
+      executionProof: extra?.executionProof ?? prev?.executionProof,
+      deliverables: extra?.deliverables ?? prev?.deliverables,
       avatar: matched?.avatar ?? prev?.avatar ?? null,
     });
   };
@@ -84,6 +90,26 @@ export function extractPairedDelegations(
   };
 
   const ingestToolOutput = (keyPrefix: string, toolName: string, output: Record<string, any>, callKey: string) => {
+    if (toolName === 'spawn_candidate_race' || Array.isArray(output.candidates)) {
+      const targetBranch = resolveTargetBranch(output);
+      const list: any[] = Array.isArray(output.candidates) ? output.candidates : [];
+      list.forEach((cand, cIdx) => {
+        const wsId = String(cand?.workspace_id || `cand_${cIdx}`);
+        const pid = String(cand?.persona_id || 'worker');
+        const label = String(cand?.label || cand?.workspace_name || `Candidate ${cIdx + 1}`);
+        upsertEntry(`${callKey || keyPrefix}:race:${wsId}`, pid, label, normalizeStatus(cand?.status, 'running'), {
+          kind: 'worker',
+          summary: typeof cand?.approach === 'string' ? cand.approach : undefined,
+          childRunId: typeof cand?.run_id === 'string' ? cand.run_id : undefined,
+          childTaskId: typeof cand?.task_id === 'string' ? cand.task_id : undefined,
+          workspaceId: typeof cand?.workspace_id === 'string' ? cand.workspace_id : undefined,
+          workspaceName: typeof cand?.workspace_name === 'string' ? cand.workspace_name : label,
+          branch: typeof cand?.branch === 'string' ? cand.branch : undefined,
+          targetBranch: typeof cand?.target_branch === 'string' ? cand.target_branch : targetBranch,
+        });
+      });
+      return;
+    }
     if (toolName === 'spawn_worker' || output.worker_run_id || output.workspace_name) {
       const wsId = String(output.workspace_id || 'workspace');
       const existingKey = Array.from(delegations.keys()).find(
@@ -130,11 +156,23 @@ export function extractPairedDelegations(
         (k) => (callKey && k.startsWith(`${callKey}:${pid}`)) || k.endsWith(`:${pid}:${subIdx}`),
       );
       const key = existingKey || `${keyPrefix}:${pid}:${subIdx}`;
+      const rawProof = parseMaybeObj(entry?.execution_proof);
+      const proof = entry?.execution_proof
+        ? {
+            filesTouched: Array.isArray(rawProof.files_touched) ? rawProof.files_touched.length : 0,
+            commandsExecuted: Number(rawProof.commands_executed ?? 0),
+            domainMetrics: Number(rawProof.domain_metrics ?? 0),
+            domainActions: Array.isArray(rawProof.domain_actions) ? rawProof.domain_actions.map(String) : undefined,
+            contradictionWarning: typeof rawProof.contradiction_warning === 'string' ? rawProof.contradiction_warning : undefined,
+          }
+        : undefined;
       upsertEntry(key, pid, String(entry?.prompt || 'Delegated task'), normalizeStatus(entry?.status, 'completed'), {
         personaName: typeof entry?.persona_name === 'string' ? entry.persona_name : undefined,
         summary: typeof entry?.summary === 'string' ? entry.summary : undefined,
         childRunId: typeof entry?.child_run_id === 'string' ? entry.child_run_id : undefined,
         childTaskId: typeof entry?.child_task_id === 'string' ? entry.child_task_id : undefined,
+        executionProof: proof,
+        deliverables: Array.isArray(entry?.deliverables) ? entry.deliverables : undefined,
       });
     });
   };
@@ -170,7 +208,7 @@ export function extractPairedDelegations(
     }
 
     const toolName = String(payload.name || payload.tool || payload.tool_name || '').toLowerCase();
-    if (!['delegate_to_bot', 'spawn_worker', 'propose_specialist_bot'].includes(toolName)) return;
+    if (!['delegate_to_bot', 'spawn_worker', 'spawn_candidate_race', 'propose_specialist_bot'].includes(toolName)) return;
     const callKey = String(payload.call_id || payload.id || '');
 
     if (act?.kind === 'tool_input') {
@@ -215,8 +253,9 @@ export const BotDelegationCluster: React.FC<{
   onJumpToBot?: (personaId: string) => void;
   onOpenLogs?: (runId: string, taskId?: string, status?: string) => void;
   onOpenWorkspace?: (workspaceId?: string) => void;
+  onOpenTab?: (type: OrcaTabId, url?: string, title?: string) => void;
   onAcceptBotProposal?: (proposal: BotProposalData) => void;
-}> = ({ items, onJumpToBot, onOpenLogs, onOpenWorkspace, onAcceptBotProposal }) => {
+}> = ({ items, onJumpToBot, onOpenLogs, onOpenWorkspace, onOpenTab, onAcceptBotProposal }) => {
   if (items.length === 0) return null;
 
   const doneCount = items.filter((i) => i.status === 'completed').length;
@@ -247,6 +286,7 @@ export const BotDelegationCluster: React.FC<{
       {candidateWorktrees.length >= 2 && (
         <ParallelWorktreeMatrix candidates={candidateWorktrees} onOpenWorkspace={onOpenWorkspace} />
       )}
+      <DelegationDeliverablesMatrix items={items} onOpenTab={onOpenTab} onJumpToBot={onJumpToBot} />
       {items.map((del) => (
         <BotDelegationRow
           key={del.id}

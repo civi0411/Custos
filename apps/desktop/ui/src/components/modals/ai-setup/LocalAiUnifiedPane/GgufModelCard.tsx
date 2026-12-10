@@ -70,18 +70,11 @@ export const GgufModelCard: React.FC<GgufModelCardProps> = ({
   const isLoaded = Boolean(instance);
 
   const renderCompatBadge = (compat: ModelCompatibility) => {
-    if (!isAppleSilicon) {
-      return (
-        <span className="rounded border border-[var(--color-border-default)] bg-[var(--color-surface-2)] px-1.5 py-0.5 font-mono text-[9px] text-[var(--color-fg-subtle)]">
-          CPU
-        </span>
-      );
-    }
     switch (compat) {
       case 'green':
         return (
           <span className="inline-flex items-center gap-1 rounded border border-task-active/25 bg-task-active/10 px-1.5 py-0.5 text-[9px] font-mono text-task-active">
-            <CheckCircle2 size={10} /> Fits VRAM
+            <CheckCircle2 size={10} /> {isAppleSilicon ? 'Fits Metal VRAM' : 'Fits VRAM'}
           </span>
         );
       case 'yellow':
@@ -228,6 +221,7 @@ export const GgufModelCard: React.FC<GgufModelCardProps> = ({
         <ModelConfigDrawer
           editingProfile={editingProfile}
           setEditingProfile={setEditingProfile}
+          maxContextLength={m.context_length}
           profileEstimate={profileEstimate}
           estimatingProfile={estimatingProfile}
           onEstimateProfile={onEstimateProfile}

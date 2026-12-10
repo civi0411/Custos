@@ -1,22 +1,24 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
-  AlertTriangle, Check, Copy, FileCode2, FileDiff, GitBranch, GitMerge,
+  AlertTriangle, Check, FileDiff, GitBranch, GitMerge,
   Layers, Loader2, Pin, Plus, RefreshCw, ShieldCheck, X,
 } from 'lucide-react';
 import { daemonClient } from '@/api/daemon_client';
 import type { BlackboardArtifactRecord } from '@/api/shared_capabilities_client';
+import { useOptionalStage } from '@/components/stage/StageContext';
 import { getErrorMessage } from '@/lib/utils';
 
 export const BLACKBOARD_KINDS = [
-  'PlanSpec', 'InterfaceContract', 'CodePatch', 'TestVerdict', 'ResearchEvidence',
+  'plan_spec', 'interface_contract', 'code_patch', 'test_verdict', 'research_evidence', 'dataset_handle',
 ] as const;
 
 const KIND_STYLE: Record<string, string> = {
-  PlanSpec: 'border-sky-500/35 bg-sky-500/10 text-sky-700 dark:text-sky-300',
-  InterfaceContract: 'border-amber-500/35 bg-amber-500/10 text-amber-700 dark:text-amber-300',
-  CodePatch: 'border-violet-500/35 bg-violet-500/10 text-violet-700 dark:text-violet-300',
-  TestVerdict: 'border-emerald-500/35 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300',
-  ResearchEvidence: 'border-cyan-500/35 bg-cyan-500/10 text-cyan-700 dark:text-cyan-300',
+  plan_spec: 'border-state-info/35 bg-state-info/10 text-state-info',
+  interface_contract: 'border-task-blocked/35 bg-task-blocked/10 text-task-blocked',
+  code_patch: 'border-workbench-accent/35 bg-workbench-accent/10 text-fg-editor',
+  test_verdict: 'border-task-active/35 bg-task-active/10 text-task-active',
+  research_evidence: 'border-state-info/35 bg-state-info/10 text-fg-editor',
+  dataset_handle: 'border-task-active/35 bg-task-active/10 text-task-active',
 };
 
 export interface WorktreeCandidateInput {
@@ -36,16 +38,40 @@ function countDiffLines(diff: string): { add: number; del: number } {
 export const BlackboardArtifactBar: React.FC<{
   roomId?: string; taskId?: string; workspaceId?: string; authorPersonaId?: string;
 }> = ({ roomId, taskId, workspaceId, authorPersonaId }) => {
+  const stage = useOptionalStage();
   const [artifacts, setArtifacts] = useState<BlackboardArtifactRecord[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [pinOpen, setPinOpen] = useState(false);
   const [saving, setSaving] = useState(false);
-  const [copiedId, setCopiedId] = useState<string | null>(null);
-  const [kind, setKind] = useState<string>('PlanSpec');
+  const [kind, setKind] = useState<string>('plan_spec');
   const [title, setTitle] = useState('');
   const [summary, setSummary] = useState('');
   const [content, setContent] = useState('');
   const [error, setError] = useState<string | null>(null);
+
+  const openInStage = useCallback(
+    (art: BlackboardArtifactRecord) => {
+      setSelectedId(art.id);
+      if (stage) {
+        void stage.open({
+          key: `bb-${art.id}`,
+          artifactId: art.id,
+          title: art.title,
+          kind: art.kind === 'code_patch' ? 'diff' : 'markdown',
+          domain: art.kind,
+          content: art.content,
+          digest: art.summary,
+          version: art.version ?? 1,
+          source: 'blackboard',
+          taskId: art.task_id ?? taskId,
+          roomId: art.room_id ?? roomId,
+          workspaceId: art.workspace_id ?? workspaceId,
+          authorPersonaId: art.author_persona_id ?? undefined,
+        });
+      }
+    },
+    [roomId, stage, taskId, workspaceId],
+  );
 
   const loadArtifacts = useCallback(async () => {
     if (!roomId && !taskId) { setArtifacts([]); return; }
@@ -69,8 +95,6 @@ export const BlackboardArtifactBar: React.FC<{
     });
     return () => unsub();
   }, [loadArtifacts, roomId, taskId]);
-
-  const selected = useMemo(() => artifacts.find((a) => a.id === selectedId) ?? null, [artifacts, selectedId]);
 
   const handlePublish = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -114,12 +138,12 @@ export const BlackboardArtifactBar: React.FC<{
                 key={art.id}
                 type="button"
                 aria-pressed={active}
-                onClick={() => setSelectedId((prev) => (prev === art.id ? null : art.id))}
+                onClick={() => openInStage(art)}
                 className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[10.5px] transition cursor-pointer shrink-0 ${
                   active ? 'ring-1 ring-fg-editor/30 ' + tone : tone + ' opacity-90 hover:opacity-100'
                 }`}
               >
-                <span className="font-mono text-[9.5px] font-semibold">{art.kind}</span>
+                <span className="font-mono text-[10px] font-semibold">{art.kind}</span>
                 <span className="max-w-[150px] truncate text-fg-editor">{art.title}</span>
               </button>
             );
@@ -174,49 +198,6 @@ export const BlackboardArtifactBar: React.FC<{
           </div>
         </form>
       )}
-
-      {selected && (
-        <div className="mt-2 rounded-lg border border-border-subtle bg-surface-1 p-2.5 space-y-1.5">
-          <div className="flex items-center justify-between gap-2">
-            <div className="flex items-center gap-1.5 min-w-0">
-              <FileCode2 className="size-3.5 text-task-active shrink-0" />
-              <span className="font-mono text-[10px] font-semibold text-fg-muted">{selected.kind}</span>
-              <span className="font-semibold text-fg-editor truncate">{selected.title}</span>
-              {selected.author_persona_id && (
-                <span className="rounded bg-surface-2 px-1.5 py-0.5 font-mono text-[9.5px] text-fg-muted shrink-0">
-                  @{selected.author_persona_id}
-                </span>
-              )}
-            </div>
-            <div className="flex items-center gap-1 shrink-0">
-              <button
-                type="button"
-                onClick={() => {
-                  void navigator.clipboard?.writeText(selected.content);
-                  setCopiedId(selected.id);
-                  window.setTimeout(() => setCopiedId(null), 1500);
-                }}
-                className="inline-flex items-center gap-1 rounded border border-border-subtle bg-surface-2 px-1.5 py-0.5 text-[10px] text-fg-muted hover:text-fg-editor cursor-pointer"
-              >
-                {copiedId === selected.id ? <Check className="size-3 text-task-active" /> : <Copy className="size-3" />}
-                {copiedId === selected.id ? 'Copied' : 'Copy'}
-              </button>
-              <button
-                type="button" aria-label="Close artifact preview" onClick={() => setSelectedId(null)}
-                className="rounded p-0.5 text-fg-muted hover:bg-surface-2 hover:text-fg-editor cursor-pointer"
-              >
-                <X className="size-3.5" />
-              </button>
-            </div>
-          </div>
-          {selected.summary && selected.summary !== selected.title && (
-            <p className="text-[11px] text-fg-muted">{selected.summary}</p>
-          )}
-          <pre className="max-h-40 overflow-auto rounded-md border border-border-subtle/70 bg-surface-0 p-2 font-mono text-[10.5px] text-fg-editor whitespace-pre-wrap break-words">
-            {selected.content}
-          </pre>
-        </div>
-      )}
     </div>
   );
 };
@@ -225,6 +206,7 @@ export const ParallelWorktreeMatrix: React.FC<{
   candidates: WorktreeCandidateInput[];
   onOpenWorkspace?: (workspaceId?: string) => void;
 }> = ({ candidates, onOpenWorkspace }) => {
+  const stage = useOptionalStage();
   const uniqueInputs = useMemo(() => {
     const map = new Map<string, WorktreeCandidateInput>();
     for (const c of candidates) if (c.workspaceId && !map.has(c.workspaceId)) map.set(c.workspaceId, c);
@@ -278,8 +260,12 @@ export const ParallelWorktreeMatrix: React.FC<{
     setMergingId(wsId);
     setMergeError(null);
     try {
-      const commandId = typeof crypto !== 'undefined' && crypto.randomUUID ? crypto.randomUUID() : `merge_${Date.now()}`;
-      const res = await daemonClient.integrateCandidate({ commandId, winnerWorkspaceId: wsId, targetBranch });
+      const mkId = (p: string) => (typeof crypto !== 'undefined' && crypto.randomUUID ? crypto.randomUUID() : `${p}_${Date.now()}`);
+      const pv = (await daemonClient.integrateCandidate({ commandId: mkId('prev'), winnerWorkspaceId: wsId, targetBranch, preview: true })) as any;
+      const res = await daemonClient.integrateCandidate({
+        commandId: mkId('merge'), winnerWorkspaceId: wsId, targetBranch,
+        expected_target_head: pv?.current_target_head ?? pv?.target_head ?? pv?.expected_target_head, expected_winner_head: pv?.winner_head ?? pv?.expected_winner_head,
+      });
       if (res.merge_success) {
         setMergedIds((prev) => ({ ...prev, [wsId]: res.merge_detail || 'Merged' }));
         window.dispatchEvent(new CustomEvent('custos:workspace-mutated'));
@@ -312,7 +298,7 @@ export const ParallelWorktreeMatrix: React.FC<{
       <div className="overflow-x-auto">
         <table className="w-full border-collapse text-left">
           <thead>
-            <tr className="border-b border-border-subtle/60 font-mono text-[9.5px] uppercase text-fg-subtle">
+            <tr className="border-b border-border-subtle/60 font-mono text-[10px] uppercase text-fg-subtle">
               <th className="px-3 py-1.5">Worker / Branch</th>
               <th className="px-2.5 py-1.5">Files &amp; Overlap</th>
               <th className="px-2.5 py-1.5">Diff +/-</th>
@@ -334,7 +320,7 @@ export const ParallelWorktreeMatrix: React.FC<{
                       <button type="button" onClick={() => onOpenWorkspace?.(input.workspaceId)} className="font-medium text-fg-editor hover:underline cursor-pointer truncate max-w-[140px]">
                         {row?.name || input.label || input.workspaceId}
                       </button>
-                      <span className="rounded bg-surface-2 px-1.5 py-0.5 font-mono text-[9.5px] text-fg-muted truncate max-w-[120px]">
+                      <span className="rounded bg-surface-2 px-1.5 py-0.5 font-mono text-[10px] text-fg-muted truncate max-w-[120px]">
                         {row?.branch || input.branch || 'worktree'}
                       </span>
                     </div>
@@ -343,36 +329,58 @@ export const ParallelWorktreeMatrix: React.FC<{
                     <div className="flex items-center gap-1.5">
                       <span className="text-fg-editor">{filesCount} files</span>
                       {overlaps.length > 0 ? (
-                        <span title={`Overlapping files: ${overlaps.join(', ')}`} className="inline-flex items-center gap-0.5 rounded border border-amber-500/35 bg-amber-500/10 px-1.5 py-0.5 text-[9px] text-amber-700 dark:text-amber-300">
+                        <span title={`Overlapping files: ${overlaps.join(', ')}`} className="inline-flex items-center gap-0.5 rounded border border-task-blocked/35 bg-task-blocked/10 px-1.5 py-0.5 text-[10px] text-task-blocked">
                           <AlertTriangle className="size-2.5 shrink-0" />Overlap ({overlaps.length})
                         </span>
                       ) : (
-                        <span className="inline-flex items-center gap-0.5 rounded border border-emerald-500/30 bg-emerald-500/10 px-1.5 py-0.5 text-[9px] text-emerald-700 dark:text-emerald-300">
+                        <span className="inline-flex items-center gap-0.5 rounded border border-task-active/30 bg-task-active/10 px-1.5 py-0.5 text-[10px] text-task-active">
                           <ShieldCheck className="size-2.5 shrink-0" />Disjoint
                         </span>
                       )}
                     </div>
                   </td>
                   <td className="px-2.5 py-1.5 font-mono text-[10px] tabular-nums">
-                    <span className="text-emerald-600 dark:text-emerald-400">+{stats.add}</span>
+                    <span className="text-task-active">+{stats.add}</span>
                     <span className="text-fg-subtle mx-1">/</span>
-                    <span className="text-rose-600 dark:text-rose-400">-{stats.del}</span>
+                    <span className="text-task-failed">-{stats.del}</span>
                   </td>
                   <td className="px-2.5 py-1.5 font-mono text-[10px] text-fg-muted">
-                    {isMerged ? <span className="text-emerald-600 dark:text-emerald-400">merged</span> : <span>{input.verifierStatus || input.status || row?.status || 'ready'}</span>}
+                    {isMerged ? <span className="text-task-active">merged</span> : <span>{input.verifierStatus || input.status || row?.status || 'ready'}</span>}
                   </td>
                   <td className="px-3 py-1.5 text-right">
                     <div className="inline-flex items-center gap-1.5">
                       <button
                         type="button" onClick={() => setInspectedId((prev) => (prev === input.workspaceId ? null : input.workspaceId))}
-                        className="inline-flex items-center gap-1 rounded border border-border-subtle bg-surface-2 px-2 py-0.5 text-[10px] text-fg-editor hover:bg-surface-3 cursor-pointer"
+                        className="inline-flex min-h-6 items-center gap-1 rounded border border-border-subtle bg-surface-2 px-2 py-0.5 text-[10px] text-fg-editor hover:bg-surface-3 cursor-pointer"
                       >
                         <FileDiff className="size-3" />Inspect Diff
                       </button>
+                      {stage && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            void stage.open({
+                              key: `wt-diff-${input.workspaceId}`,
+                              artifactId: `wt-diff-${input.workspaceId}`,
+                              title: `${row?.branch || input.label || input.workspaceId} Diff`,
+                              kind: 'diff',
+                              domain: 'coding.patch',
+                              content: row?.diff?.trim() || 'No uncommitted or branch diff lines.',
+                              version: 1,
+                              source: 'version',
+                              workbenchId: 'coding',
+                              workspaceId: input.workspaceId,
+                            })
+                          }
+                          className="inline-flex min-h-6 items-center gap-1 rounded border border-workbench-accent/35 bg-workbench-accent/10 px-2 py-0.5 text-[10px] font-medium text-workbench-accent hover:bg-workbench-accent/20 cursor-pointer"
+                        >
+                          Stage Diff
+                        </button>
+                      )}
                       <button
                         type="button" disabled={Boolean(mergingId) || isMerged}
                         onClick={() => void handleMergeWinner(input.workspaceId, input.targetBranch)}
-                        className="inline-flex items-center gap-1 rounded border border-emerald-500/35 bg-emerald-500/15 px-2 py-0.5 text-[10px] font-medium text-emerald-700 dark:text-emerald-300 hover:bg-emerald-500/25 disabled:opacity-45 cursor-pointer"
+                        className="inline-flex min-h-6 items-center gap-1 rounded border border-task-active/35 bg-task-active/15 px-2 py-0.5 text-[10px] font-medium text-task-active hover:bg-task-active/25 disabled:opacity-45 cursor-pointer"
                       >
                         {mergingId === input.workspaceId ? <Loader2 className="size-3 animate-spin" /> : isMerged ? <Check className="size-3" /> : <GitMerge className="size-3" />}
                         {isMerged ? 'Merged' : 'Merge Winner'}

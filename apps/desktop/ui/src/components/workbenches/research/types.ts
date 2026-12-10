@@ -22,6 +22,7 @@ export interface SourceRecord {
   localPath?: string;
   verified: boolean;
   abstractText?: string;
+  fullText?: string;
   createdAt: number;
 }
 
@@ -308,7 +309,7 @@ export interface SourceProposal {
 // ---------------------------------------------------------
 
 export interface ComputeTargetInfo {
-  backend: 'colab' | 'kaggle' | 'runpod' | 'vast_ai' | 'dedicated_ssh';
+  backend: 'local' | 'colab' | 'kaggle' | 'runpod' | 'vast_ai' | 'dedicated_ssh';
   name: string;
   description: string;
   supportsInteractive: boolean;

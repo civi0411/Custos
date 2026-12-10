@@ -11,12 +11,9 @@ import { GaugeMaxIcon, IconStack, UsageMiniBar } from '@/components/common/Chrom
 import { useDownSidebar } from './DownSidebar';
 import { UsagePopover, type GitHubRateSummary } from './UsagePopover';
 import { ResourceUsagePopover } from './ResourceUsagePopover';
+import { FloatingDownloadPill } from './FloatingDownloadPill';
 import type { ProviderQuotaSnapshot, UsageRecord } from '@/types/provider_types';
-import {
-  formatCompactMemoryMb,
-  normalizeHostCpuPercent,
-  type SystemMetricsSnapshot,
-} from '@/api/system_metrics';
+import { formatCompactMemoryMb, normalizeHostCpuPercent, type SystemMetricsSnapshot } from '@/api/system_metrics';
 
 interface SessionMetrics {
   total_tokens: number | null;
@@ -45,6 +42,7 @@ function formatShortTokens(tokens: number): string {
 
 function inferProviderKey(accountId: string): string {
   const lower = accountId.toLowerCase();
+  if (lower.includes('local') || lower.includes('ollama') || lower.includes('lmstudio') || lower.includes('gguf') || lower.includes('native:')) return 'local';
   if (lower.includes('antigravity')) return 'antigravity';
   if (lower.includes('copilot') || lower.includes('github')) return 'copilot';
   if (lower.includes('claude') || lower.includes('anthropic')) return 'anthropic';
@@ -59,7 +57,8 @@ export const AppStatusBar: React.FC = () => {
   const navigate = useNavigate();
   const location = useLocation();
   const { target: downTarget, toggle: toggleDownSidebar } = useDownSidebar();
-  const { activeSession, activeSessionId, connectedAccounts } = useAppContext();
+  const { activeSession, activeSessionId, connectedAccounts, selectedModel } = useAppContext();
+  const isLocalSelected = Boolean(selectedModel && /^(native:|ollama\/|local[/:]|lmstudio\/)/.test(selectedModel));
   const isStudioRoute = location.pathname === '/' || location.pathname.startsWith('/studio');
 
   const [systemMetrics, setSystemMetrics] = useState<SystemMetricsSnapshot | null>(null);
@@ -338,7 +337,7 @@ export const AppStatusBar: React.FC = () => {
                 if (nextOpen) void fetchProviderQuotas();
                 setIsResourceOpen(false);
               }}
-              className="flex h-5 items-center gap-2 rounded px-1.5 text-fg-muted transition hover:bg-surface-2 hover:text-fg-editor cursor-pointer"
+              className="flex h-6 items-center gap-2 rounded px-1.5 text-fg-muted transition hover:bg-surface-2 hover:text-fg-editor cursor-pointer"
               title="Inspect AI usage, model quotas & connected accounts (Right-click bar to customize)"
               aria-label="View provider usage, quotas, and session costs"
               aria-haspopup="dialog"
@@ -347,7 +346,7 @@ export const AppStatusBar: React.FC = () => {
               {llmConfigured === false ? (
                 <>
                   <BarChart3 className="size-3 text-fg-subtle" />
-                  <span className="text-[10.5px] font-medium text-fg-editor">Connect AI</span>
+                  <span className="text-[10.5px] font-medium text-fg-muted">Connect AI</span>
                 </>
               ) : activeWindowChips.length > 0 ? (
                 <>
@@ -360,7 +359,7 @@ export const AppStatusBar: React.FC = () => {
                         <UsageMiniBar usedPercent={chip.usedPct} displayMode={displayMode} tone="plain" className="h-[4.5px] w-7" />
                         <span className="text-[10.5px] text-fg-editor">
                           {shownPct}
-                          <span className="text-[9px] text-fg-subtle">%</span>
+                          <span className="text-[10px] text-fg-subtle">%</span>
                         </span>
                       </span>
                     );
@@ -431,11 +430,14 @@ export const AppStatusBar: React.FC = () => {
           <div className="hidden sm:flex items-center gap-1.5 text-[10.5px] text-fg-muted tabular-nums">
             <span className="text-border-default">·</span>
             <span>{formatShortTokens(totalTokens)} tok</span>
-            {costUsd !== null && costUsd > 0 && (
+            {costUsd !== null && costUsd > 0 ? (
               <span className="text-fg-subtle">(${costUsd.toFixed(3)})</span>
-            )}
+            ) : isLocalSelected ? (
+              <span className="text-task-active/90">($0.00 · Local)</span>
+            ) : null}
           </div>
         )}
+        <FloatingDownloadPill />
       </div>
 
       {/* ── RIGHT: Keep-Awake, Local Ports & CPU · RAM · GPU Footprint ── */}
@@ -452,7 +454,7 @@ export const AppStatusBar: React.FC = () => {
             type="button"
             onMouseDown={(e) => e.preventDefault()}
             onClick={cycleKeepAwake}
-            className="inline-flex h-5 items-center gap-1 rounded px-1.5 text-[10.5px] text-fg-muted hover:bg-surface-2 hover:text-fg-editor transition cursor-pointer"
+            className="inline-flex h-6 items-center gap-1 rounded px-1.5 text-[10.5px] text-fg-muted hover:bg-surface-2 hover:text-fg-editor transition cursor-pointer"
             title={`Keep Computer Awake: ${caffeinateMode === 'always' ? 'Always' : caffeinateMode === 'agent' ? 'While Running' : 'Off'} (Click to cycle)`}
             aria-label="Cycle Keep Computer Awake mode"
           >
@@ -476,7 +478,7 @@ export const AppStatusBar: React.FC = () => {
               setIsResourceOpen((prev) => !prev);
               setIsUsageOpen(false);
             }}
-            className="inline-flex h-5 items-center gap-1 rounded px-1.5 text-[10.5px] text-fg-muted hover:bg-surface-2 hover:text-fg-editor transition cursor-pointer tabular-nums"
+            className="inline-flex h-6 items-center gap-1 rounded px-1.5 text-[10.5px] text-fg-muted hover:bg-surface-2 hover:text-fg-editor transition cursor-pointer tabular-nums"
             title={`${portCount} local ports listening (${(systemMetrics?.listening_ports || []).map((p) => `:${p.port}`).join(', ')})`}
             aria-label={`Listening ports: ${portCount}`}
           >
@@ -496,7 +498,7 @@ export const AppStatusBar: React.FC = () => {
                 setIsResourceOpen(!isResourceOpen);
                 setIsUsageOpen(false);
               }}
-              className="flex h-5 items-center gap-1.5 px-1.5 rounded hover:bg-surface-2 transition cursor-pointer text-fg-muted hover:text-fg-editor"
+              className="flex h-6 items-center gap-1.5 px-1.5 rounded hover:bg-surface-2 transition cursor-pointer text-fg-muted hover:text-fg-editor"
               title="Custos CPU & RAM footprint + device GPU status. Click for hardware & sleep controls."
               aria-label="Inspect Custos CPU and RAM plus GPU telemetry"
               aria-haspopup="dialog"

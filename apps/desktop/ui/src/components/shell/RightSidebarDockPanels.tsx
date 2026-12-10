@@ -13,6 +13,9 @@ const OperationalDockPanels = React.lazy(() =>
 const BotScopeMemoryPanel = React.lazy(() =>
   import('./right-sidebar/BotScopeMemoryPanel').then((m) => ({ default: m.BotScopeMemoryPanel })),
 );
+const SovereignStagePanel = React.lazy(() =>
+  import('@/components/stage/SovereignStagePanel').then((m) => ({ default: m.SovereignStagePanel })),
+);
 
 const dockLazyFallback = (
   <div role="status" className="px-3 py-3 text-[11px] text-fg-muted">
@@ -224,6 +227,17 @@ export const RightSidebarDockPanels: React.FC<DockProps> = ({
     };
     const unsubGlobal = daemonClient.subscribeGlobalEvents((ev) => {
       if (
+        ev.type === 'domain_data_updated' &&
+        ((tabId === 'live_risk' && ev.workbench_id === 'quant') ||
+          (tabId === 'changes' && ev.workbench_id === 'coding') ||
+          (tabId === 'inbox' && ev.workbench_id === 'assistant') ||
+          ((tabId === 'sources' || tabId === 'notes' || tabId === 'drafts') &&
+            (ev.workbench_id === 'research' || ev.workbench_id === 'assistant')))
+      ) {
+        void refresh();
+        return;
+      }
+      if (
         (tabId === 'bot_activity' && ev.type === 'persona_item_updated') ||
         (tabId === 'inbox' &&
           (ev.type === 'hook_permission_requested' ||
@@ -347,6 +361,14 @@ export const RightSidebarDockPanels: React.FC<DockProps> = ({
   const HeaderBar = ({ title, subtitle }: { title: string; subtitle?: string }) => (
     <DockHeaderBar title={title} subtitle={subtitle} loading={loading} onRefresh={() => { void refresh(); }} />
   );
+
+  if (tabId === 'stage') {
+    return (
+      <React.Suspense fallback={dockLazyFallback}>
+        <SovereignStagePanel variant="dock" />
+      </React.Suspense>
+    );
+  }
 
   if (error) {
     const errorMessage = (tabId === 'library' || tabId === 'claims') && error.startsWith('pack_disabled:')

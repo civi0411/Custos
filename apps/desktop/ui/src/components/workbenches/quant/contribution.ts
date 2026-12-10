@@ -24,4 +24,5 @@ export const quantContribution: WorkbenchContribution = {
     { id: 'risk_audit', title: 'Risk Audit', position: 'bottom', defaultWidth: 'half' },
     { id: 'execution', title: 'Execution', position: 'bottom', defaultWidth: 'half' },
   ],
+  loadStage: () => import('./stage').then((m) => m.quantStageContribution),
 };

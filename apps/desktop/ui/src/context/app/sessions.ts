@@ -258,7 +258,7 @@ export function useSessionsSlice({
           author: 'Custos Engine',
           badge: 'AI Local Unavailable',
           stepName: 'AI Local',
-          text: 'No local model is available yet. Start Ollama and install at least one model, then use Retry models. You can chat without signing in as soon as AI Local discovers it.',
+          text: 'No local model is available yet. Start a local model runtime or server and choose Retry models.',
         });
         return false;
       }
@@ -313,18 +313,7 @@ export function useSessionsSlice({
       if (chosenModel.startsWith('ollama/')) {
         const account = modelAccount;
         if (!account) {
-          reportTurnFailure({ role: 'assistant', author: 'Custos Engine', badge: 'Ollama Unavailable', stepName: 'Model Gateway', text: 'Ollama is offline or the selected model is no longer installed. Start Ollama and use Retry models. Your prompt will not be sent to another provider.' });
-          return false;
-        }
-        try {
-          const probe = await daemonClient.probeModels(account.endpointUrl || 'http://localhost:11434', 'ollama');
-          if (!probe.models.some(model => model.id === chosenModel)) {
-            reportTurnFailure({ role: 'assistant', author: 'Custos Engine', badge: 'Model Removed', text: 'The selected Ollama model is no longer installed. Refresh models and choose an installed model.' });
-            return false;
-          }
-        } catch {
-          setConnectedAccounts(previous => previous.map(a => a.id === account.id ? { ...a, status: 'offline', statusLabel: 'Ollama offline', badgeColor: 'var(--color-fg-muted)', catalogSource: 'cached', catalogError: 'Ollama is unavailable. Start Ollama and retry models.' } : a));
-          reportTurnFailure({ role: 'assistant', author: 'Custos Engine', badge: 'Ollama Offline', text: 'Cannot connect to Ollama. Start Ollama and retry models, then resend your prompt. No other provider was used.' });
+          reportTurnFailure({ role: 'assistant', author: 'Custos Engine', badge: 'Local Engine Unavailable', stepName: 'Model Gateway', text: 'The local model runtime is offline or the selected model is not installed. Retry models to refresh.' });
           return false;
         }
       }
@@ -337,12 +326,18 @@ export function useSessionsSlice({
           author: 'Custos Engine',
           badge: 'Model Not Connected',
           stepName: 'Model Gateway',
-          text: `Model "${chosenModel}" cannot be dispatched because no active provider accounts are connected. Please connect a provider in Settings > Providers first.`,
+          text: `Model "${chosenModel}" cannot be dispatched because no active provider accounts are connected. Connect a provider in Setup > Cloud AI or Local Models first.`,
         });
         return false;
       }
 
-      if (!chosenModel.startsWith('ollama/')) {
+      const isLocalOfflineRoute =
+        chosenModel.startsWith('ollama/') ||
+        chosenModel.startsWith('native:') ||
+        chosenModel.startsWith('local:') ||
+        chosenModel.startsWith('local/') ||
+        chosenModel.startsWith('lmstudio/');
+      if (!isLocalOfflineRoute) {
         const llmStatus = await daemonClient.checkLlmStatus();
         if (!llmStatus.configured) {
           const noLlmMsg = {
@@ -350,7 +345,7 @@ export function useSessionsSlice({
             author: 'Custos Engine',
             badge: 'No LLM Available',
             stepName: 'LLM Gateway',
-            text: `⚠️ No LLM providers configured.\n\n${llmStatus.message || 'No active AI provider or local model is connected. Please configure an API Key, OAuth account, or local Ollama model in Settings > Providers to enable AI reasoning.'}`,
+            text: `⚠️ No LLM providers configured.\n\n${llmStatus.message || 'No active AI provider or local model is connected. Configure Cloud AI or a Local Model in Setup to enable AI reasoning.'}`,
           };
           reportTurnFailure(noLlmMsg);
           return false;

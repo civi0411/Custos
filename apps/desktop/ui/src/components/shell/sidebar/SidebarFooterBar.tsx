@@ -80,13 +80,14 @@ export const SidebarFooterBar: React.FC<SidebarFooterBarProps> = ({
         <Tooltip
           content={canRevealCurrent ? 'Reveal active item in sidebar' : 'No active item to reveal'}
           position="top"
+          align="end"
         >
           <button
             type="button"
             disabled={!canRevealCurrent}
             onClick={onRevealCurrent}
             aria-label="Reveal current workspace"
-            className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10.5px] text-fg-muted hover:text-fg-editor hover:bg-surface-2 disabled:opacity-40 disabled:pointer-events-none transition cursor-pointer"
+            className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10.5px] text-fg-muted hover:text-fg-editor hover:bg-surface-2 disabled:opacity-40 disabled:cursor-not-allowed transition cursor-pointer"
           >
             <Crosshair className="size-3" />
             <span>Locate</span>

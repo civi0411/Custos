@@ -199,4 +199,5 @@ export const INSPECTOR_LOADERS: Record<RightSidebarTab, InspectorLoader> = {
     }
     setters.setBotItems(items);
   },
+  stage: async () => {},
 };

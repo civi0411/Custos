@@ -183,29 +183,26 @@ export const ApiKeyProvidersSection: React.FC<ApiKeyProvidersSectionProps> = ({
     <div className="space-y-4">
       {/* Active Connected API Key Credentials */}
       <div className="space-y-2.5">
-        <div className="text-[11px] font-semibold uppercase font-mono tracking-wider text-[var(--color-fg-subtle)] flex items-center justify-between">
-          <span>Configured API Key Accounts</span>
-          <span className="text-[10px] lowercase text-[var(--color-fg-subtle)]">
+        <div className="text-xs font-semibold text-fg-editor flex items-center justify-between">
+          <span>Configured API Keys</span>
+          <span className="text-[11px] font-normal text-fg-muted">
             {apiKeyAccounts.length} active
           </span>
         </div>
 
         {apiKeyAccounts.length === 0 ? (
-          <div className="rounded-xl border border-dashed border-[var(--color-border-muted)] bg-[var(--color-surface-0)] p-6 text-center text-xs text-[var(--color-fg-muted)] space-y-1">
-            <p>No private API keys connected yet.</p>
-            <p className="text-[11px] text-[var(--color-fg-subtle)]">
-              Fill out the form below to connect your first API key.
-            </p>
+          <div className="rounded-xl border border-dashed border-border-muted bg-surface-1/50 p-4 text-center text-xs text-fg-muted">
+            No API keys connected yet.
           </div>
         ) : (
           <div className="grid grid-cols-1 gap-2.5">
             {apiKeyAccounts.map((account) => (
               <div
                 key={account.id}
-                className="flex items-center justify-between rounded-xl border border-[var(--color-border-default)] bg-[var(--color-surface-0)] p-3.5 hover:border-[var(--color-border-emphasis)] transition shadow-2xs"
+                className="flex items-center justify-between gap-3 rounded-xl border border-border-muted bg-surface-1 p-3.5 hover:border-border-default transition"
               >
                 <div className="flex items-center gap-3 min-w-0">
-                  <div className="size-8 rounded-lg border border-[var(--color-border-default)] bg-[var(--color-surface-1)] flex items-center justify-center shrink-0">
+                  <div className="size-8 rounded-lg border border-border-subtle bg-canvas flex items-center justify-center shrink-0">
                     <ProviderBrandIcon provider={account.providerId} size={20} />
                   </div>
                   <div className="min-w-0">
@@ -238,7 +235,7 @@ export const ApiKeyProvidersSection: React.FC<ApiKeyProvidersSectionProps> = ({
                     type="button"
                     onClick={() => onRefreshAccount(account.id)}
                     disabled={refreshingId === account.id}
-                    className="flex items-center gap-1 rounded-lg border border-[var(--color-border-default)] bg-[var(--color-surface-2)] px-2.5 py-1 font-mono text-[11px] text-[var(--color-editor-fg)] hover:bg-[var(--color-surface-3)] hover:border-[var(--color-border-emphasis)] disabled:opacity-50 transition cursor-pointer"
+                    className="flex items-center gap-1 rounded-lg border border-border-muted bg-canvas px-2.5 py-1 text-xs text-fg-editor hover:bg-surface-2 disabled:opacity-50 transition cursor-pointer"
                   >
                     <RefreshCw className={`size-3 ${refreshingId === account.id ? 'animate-spin' : ''}`} />
                     Refresh
@@ -254,10 +251,10 @@ export const ApiKeyProvidersSection: React.FC<ApiKeyProvidersSectionProps> = ({
                         setTimeout(() => setConfirmDeleteId((prev) => (prev === account.id ? null : prev)), 3500);
                       }
                     }}
-                    className={`flex items-center gap-1 rounded-lg border px-2.5 py-1 font-mono text-[11px] transition cursor-pointer ${
+                    className={`flex items-center gap-1 rounded-lg border px-2.5 py-1 text-xs transition cursor-pointer ${
                       confirmDeleteId === account.id
                         ? 'border-task-failed bg-task-failed text-on-accent'
-                        : 'border-task-failed/25 bg-task-failed/10 text-task-failed dark:text-task-failed hover:bg-task-failed/20 hover:border-task-failed/40'
+                        : 'border-task-failed/25 bg-task-failed/10 text-task-failed hover:bg-task-failed/20'
                     }`}
                   >
                     <Trash2 className="size-3" /> {confirmDeleteId === account.id ? 'Confirm?' : 'Disconnect'}
@@ -272,12 +269,12 @@ export const ApiKeyProvidersSection: React.FC<ApiKeyProvidersSectionProps> = ({
       {/* Connect New API Key Form */}
       <form
         onSubmit={handleSubmitApiKey}
-        className="rounded-2xl border border-[var(--color-border-default)] bg-[var(--color-surface-1)] p-4 sm:p-5 space-y-4 shadow-xs"
+        className="rounded-xl border border-border-muted bg-surface-1 p-4 space-y-4"
       >
-        <div className="flex items-center gap-2 border-b border-[var(--color-border-muted)] pb-3">
-          <Plus className="size-4 text-[var(--color-editor-fg)]" />
-          <h3 className="text-xs font-semibold uppercase tracking-wider text-[var(--color-editor-fg)] font-mono">
-            Connect New Cloud Provider API Key
+        <div className="flex items-center gap-2 border-b border-border-subtle pb-3">
+          <Plus className="size-4 text-fg-editor" />
+          <h3 className="text-xs font-semibold text-fg-editor">
+            Add API Key
           </h3>
         </div>
 
@@ -313,14 +310,9 @@ export const ApiKeyProvidersSection: React.FC<ApiKeyProvidersSectionProps> = ({
 
         {/* API Key Secret */}
         <div className="space-y-1.5">
-          <div className="flex items-center justify-between">
-            <label className="text-[11px] font-mono font-medium text-[var(--color-editor-fg)]">
-              API Key Secret
-            </label>
-            <span className="text-[10px] text-[var(--color-fg-subtle)] font-mono">
-              Stored securely on daemon
-            </span>
-          </div>
+          <label className="text-xs font-medium text-fg-editor">
+            API Key Secret
+          </label>
           <input
             type="password"
             placeholder="sk-ant-... / sk-proj-... / deepseek-..."
@@ -333,12 +325,9 @@ export const ApiKeyProvidersSection: React.FC<ApiKeyProvidersSectionProps> = ({
 
         {/* Custom Endpoint URL & Live Probe */}
         <div className="space-y-1.5">
-          <div className="flex items-center justify-between">
-            <label className="text-[11px] font-mono font-medium text-[var(--color-fg-muted)]">
-              Endpoint Base URL
-            </label>
-            <span className="text-[10px] text-[var(--color-fg-subtle)]">Custom Gateway / Proxy</span>
-          </div>
+          <label className="text-xs font-medium text-fg-muted">
+            Endpoint Base URL (Optional)
+          </label>
           <div className="flex gap-2">
             <input
               type="text"
@@ -411,27 +400,27 @@ export const ApiKeyProvidersSection: React.FC<ApiKeyProvidersSectionProps> = ({
         </div>
 
         {/* Fast Mode Toggle */}
-        <div className="flex items-center gap-2 pt-1 font-mono text-xs text-[var(--color-fg-muted)]">
-          <label className="flex items-center gap-2 cursor-pointer hover:text-[var(--color-editor-fg)]">
+        <div className="flex items-center gap-2 pt-1 text-xs text-fg-muted">
+          <label className="flex items-center gap-2 cursor-pointer hover:text-fg-editor">
             <input
               type="checkbox"
               checked={fastMode}
               onChange={(e) => setFastMode(e.target.checked)}
-              className="accent-[var(--color-editor-fg)] rounded"
+              className="accent-[var(--color-workbench-accent)] rounded"
             />
-            <span>Enable Fast Mode (Prioritize low-latency inference)</span>
+            <span>Prioritize low-latency inference (Fast Mode)</span>
           </label>
         </div>
 
         {/* Submit Actions */}
-        <div className="flex justify-end pt-2 border-t border-[var(--color-border-muted)]">
+        <div className="flex justify-end pt-2 border-t border-border-subtle">
           <button
             type="submit"
             disabled={isSaving || !apiKey.trim()}
-            className="flex items-center gap-1.5 rounded-lg bg-[var(--color-editor-fg)] px-4 py-2 text-xs font-semibold text-[var(--color-canvas)] hover:opacity-90 active:scale-[0.98] transition disabled:opacity-50 cursor-pointer shadow-xs"
+            className="flex items-center gap-1.5 rounded-lg bg-workbench-accent px-4 py-2 text-xs font-semibold text-on-accent hover:opacity-90 transition disabled:opacity-50 cursor-pointer"
           >
             <Key className="size-3.5" />
-            {isSaving ? 'Connecting…' : 'Save & Connect Provider'}
+            {isSaving ? 'Connecting…' : 'Save & Connect'}
           </button>
         </div>
       </form>

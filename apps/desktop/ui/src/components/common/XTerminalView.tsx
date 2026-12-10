@@ -92,7 +92,7 @@ export const XTerminalView = ({ sessionId, onSessionTerminated, onAgentStatusCha
     };
     theme();
     const themeObserver = new MutationObserver(theme);
-    themeObserver.observe(document.documentElement, { attributes: true, attributeFilter: ['class', 'data-theme', 'style'] });
+    themeObserver.observe(document.documentElement, { attributes: true, attributeFilter: ['class', 'data-theme', 'data-theme-preset', 'style'] });
     const scheduleFit = () => {
       cancelAnimationFrame(resizeFrame);
       resizeFrame = requestAnimationFrame(() => { if (!disposed) fit(); });

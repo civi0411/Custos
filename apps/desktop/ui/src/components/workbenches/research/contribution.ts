@@ -32,4 +32,5 @@ export const researchContribution: WorkbenchContribution = {
     { id: 'runs', title: 'Runs Ledger', position: 'bottom', defaultWidth: 'full' },
     { id: 'training', title: 'Training Runs', position: 'bottom', defaultWidth: 'full' },
   ],
+  loadStage: () => import('./stage').then((m) => m.researchStageContribution),
 };

@@ -1,12 +1,21 @@
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import { useNavigate } from 'react-router-dom';
 import {
   Layers,
+  PanelLeft,
+  PanelLeftClose,
   RefreshCw,
   Plus,
   ArrowRight,
   Sparkles,
+  Bot,
+  CandlestickChart,
 } from 'lucide-react';
 import { daemonClient } from '@/api/daemon_client';
+import { useAppContext } from '@/context/AppContext';
+import { useMasterListVisibility } from '@/hooks/useSpatialLayout';
+import { buildBossRoomRoute } from '@/architecture/bossNavigation';
+import { studioHandoffRouter } from '@/architecture/studioHandoff';
 import { useAgentSurfaceSync } from '@/components/common/HumanAgentGuide';
 import type {
   ResearchSynthesisProposal,
@@ -24,6 +33,7 @@ import { SynthesisStudioForm } from './SynthesisStudioForm';
 import { ClaimsSelectorSection } from './ClaimsSelectorSection';
 import { RecipesSelectorSection } from './RecipesSelectorSection';
 import { CaveatsAndGateSection } from './CaveatsAndGateSection';
+import { TraceabilityReviewerCard } from '../TraceabilityReviewerCard';
 
 export const ResearchSynthesisView: React.FC<ResearchSynthesisPaneProps> = ({
   onShowToast,
@@ -32,6 +42,9 @@ export const ResearchSynthesisView: React.FC<ResearchSynthesisPaneProps> = ({
   initialWorkspaceId,
   initialClaimId,
 }) => {
+  const navigate = useNavigate();
+  const { isInspectorOpen } = useAppContext();
+  const { showList: isSidebarOpen, toggleList: toggleSidebarList } = useMasterListVisibility(isInspectorOpen);
   // Data states
   const [proposals, setProposals] = useState<ResearchSynthesisProposal[]>([]);
   const [selectedProposalId, setSelectedProposalId] = useState<string | null>(null);
@@ -288,6 +301,15 @@ export const ResearchSynthesisView: React.FC<ResearchSynthesisPaneProps> = ({
       {/* Top 36px Pane Header */}
       <div className="pane-bar flex h-9 shrink-0 items-center justify-between gap-2 border-b border-border-subtle bg-canvas-subtle px-3 text-xs">
         <div className="flex items-center gap-2 min-w-0">
+          <button
+            type="button"
+            onClick={toggleSidebarList}
+            className="wb-icon-button shrink-0"
+            title={isSidebarOpen ? 'Hide proposals list' : 'Show proposals list'}
+            aria-label={isSidebarOpen ? 'Hide proposals list' : 'Show proposals list'}
+          >
+            {isSidebarOpen ? <PanelLeftClose size={14} /> : <PanelLeft size={14} />}
+          </button>
           <Layers size={14} className="text-workbench-accent shrink-0" />
           <span className="font-medium text-fg-editor truncate">Handoff</span>
           <span className="px-1.5 py-0.5 rounded text-[10px] font-mono border border-border-subtle text-fg-muted bg-surface-2 shrink-0">
@@ -325,18 +347,20 @@ export const ResearchSynthesisView: React.FC<ResearchSynthesisPaneProps> = ({
 
       {/* Main Two-Column Layout */}
       <div className="wb-split flex flex-1 overflow-hidden">
-        <ProposalsSidebar
-          proposals={proposals}
-          filteredProposals={filteredProposals}
-          selectedProposalId={selectedProposalId}
-          isComposing={isComposing}
-          searchQuery={searchQuery}
-          statusFilter={statusFilter}
-          onSearchChange={setSearchQuery}
-          onStatusFilterChange={setStatusFilter}
-          onSelectProposal={handleSelectProposal}
-          onStartNewProposal={handleStartNewProposal}
-        />
+        {isSidebarOpen && (
+          <ProposalsSidebar
+            proposals={proposals}
+            filteredProposals={filteredProposals}
+            selectedProposalId={selectedProposalId}
+            isComposing={isComposing}
+            searchQuery={searchQuery}
+            statusFilter={statusFilter}
+            onSearchChange={setSearchQuery}
+            onStatusFilterChange={setStatusFilter}
+            onSelectProposal={handleSelectProposal}
+            onStartNewProposal={handleStartNewProposal}
+          />
+        )}
 
         {/* Right Column: Interactive Synthesis Studio */}
         <main className="flex-1 overflow-y-auto flex flex-col bg-[var(--color-surface-0)]">
@@ -347,9 +371,9 @@ export const ResearchSynthesisView: React.FC<ResearchSynthesisPaneProps> = ({
             onNavigateToTask={onNavigateToTask}
           />
 
-          <div className="p-6 space-y-6 max-w-4xl w-full mx-auto select-text">
+          <div className="p-4 sm:p-6 space-y-6 max-w-4xl w-full mx-auto select-text">
             {/* Top Overview & Action Bar */}
-            <div className="flex items-start justify-between gap-4 pb-4 border-b border-[var(--color-border-muted)]">
+            <div className="flex flex-wrap items-start justify-between gap-4 pb-4 border-b border-[var(--color-border-muted)]">
               <div>
                 <div className="flex items-center gap-2">
                   <h3 className="text-sm font-semibold text-[var(--color-editor-fg)]">
@@ -476,14 +500,59 @@ export const ResearchSynthesisView: React.FC<ResearchSynthesisPaneProps> = ({
             )}
 
             {studioStep === 'gate' && (
-              <CaveatsAndGateSection
-                computedLiveCaveats={computedLiveCaveats}
-                enforceVerification={enforceVerification}
-                verificationViolations={verificationViolations}
-                executing={executing}
-                onEnforceVerificationChange={setEnforceVerification}
-                onExecuteHandoff={handleExecuteHandoff}
-              />
+              <div className="space-y-4">
+                <TraceabilityReviewerCard
+                  claims={claims.filter((c) => selectedClaimIds.includes(c.id))}
+                  recipes={recipes.filter((r) => selectedRecipeIds.includes(r.id))}
+                  workspaceId={selectedWorkspaceId || undefined}
+                  onAskAgent={onAskAgent}
+                />
+                <CaveatsAndGateSection
+                  computedLiveCaveats={computedLiveCaveats}
+                  enforceVerification={enforceVerification}
+                  verificationViolations={verificationViolations}
+                  executing={executing}
+                  onEnforceVerificationChange={setEnforceVerification}
+                  onExecuteHandoff={handleExecuteHandoff}
+                />
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border-muted bg-surface-1 px-4 py-3 text-xs">
+                  <span className="text-fg-muted font-medium">Cross-Workbench &amp; Boss Handoff</span>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const chosen = claims.filter((c) => selectedClaimIds.includes(c.id));
+                        studioHandoffRouter.dispatch({
+                          workbench: 'quant',
+                          tab: 'alpha',
+                          title: formTitle || 'Research Alpha Signal',
+                          askDraft: `Convert verified research synthesis "${formTitle || 'Untitled'}" (${chosen.length} claims) into a testable quantitative factor hypothesis in Alpha Lab:\n${chosen.map((c) => `- ${c.statement}`).join('\n')}`,
+                        });
+                        onShowToast?.('Dispatched synthesis brief to Quant Alpha Lab.');
+                      }}
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-border-default bg-surface-2 px-3 py-1.5 font-medium text-fg-editor hover:bg-surface-3 cursor-pointer"
+                    >
+                      <CandlestickChart size={13} /> Handoff to Quant Studio
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        navigate(
+                          buildBossRoomRoute({
+                            personaId: 'boss',
+                            workspaceId: selectedWorkspaceId || undefined,
+                            threadId: 'new',
+                            prompt: `Review Research Synthesis "${formTitle || 'Proposal'}" (${selectedClaimIds.length} claims, ${selectedRecipeIds.length} recipes) and coordinate execution across engineering/quant teams:\n${formSummary}`,
+                          })
+                        )
+                      }
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-border-default bg-surface-2 px-3 py-1.5 font-medium text-fg-editor hover:bg-surface-3 cursor-pointer"
+                    >
+                      <Bot size={13} /> Delegate Synthesis to @Boss
+                    </button>
+                  </div>
+                </div>
+              </div>
             )}
           </div>
         </main>

@@ -2,9 +2,10 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Brain, Check, ChevronLeft, FolderGit2, GitBranch, Loader2, Settings, Trash2, X } from 'lucide-react';
 import { daemonClient } from '@/api/daemon_client';
-import { buildBossRoomRoute } from '@/architecture/bossNavigation';
+import { buildBossRoomRoute, toBotsPaneUrl } from '@/architecture/bossNavigation';
 import { contextMenuService } from '@/components/common/context-menu/ContextMenuService';
-import { BotAvatar, BotEditor } from '@/components/workbenches/bots';
+import { BotAvatar } from '@/components/workbenches/bots/BotAvatar';
+import { BotEditor } from '@/components/workbenches/bots/BotEditor';
 import type { OrcaTabId } from '@/components/workbenches/OrcaTabbedContainer';
 import { useGovernance } from '@/context/GovernanceContext';
 import { DockCard as Card, DockHeaderBar as HeaderBar, copyValue, openMenuFromKeyboard } from './DockPrimitives';
@@ -34,8 +35,8 @@ export const BotCompanionPanel: React.FC<{
   onRefresh: () => void;
   onResolveBotItem: (itemId: string, decision: 'accept' | 'dismiss' | 'start' | 'answer', selectedOptions?: string[]) => void;
   onOpenWorkspaceInStudio?: (workspaceId?: string) => void;
-  onOpenTab?: (id: OrcaTabId, customUrl?: string, customTitle?: string) => void;
-}> = ({ inspectedTabUrl, botItems, isWaitingForScope, loading, onRefresh, onResolveBotItem, onOpenWorkspaceInStudio }) => {
+  onOpenTab?: (id: OrcaTabId, customUrl?: string, customTitle?: string, placement?: 'primary' | 'split') => void;
+}> = ({ inspectedTabUrl, botItems, isWaitingForScope, loading, onRefresh, onResolveBotItem, onOpenWorkspaceInStudio, onOpenTab }) => {
   const navigate = useNavigate();
   const { personas, refresh: refreshGov } = useGovernance();
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -82,8 +83,9 @@ export const BotCompanionPanel: React.FC<{
       return;
     }
     let cancelled = false;
+    const scopeKey = activePersona?.memory_scope?.trim() || `persona:${activePersonaId}`;
     daemonClient
-      .listMemoryFacts(20, `persona:${activePersonaId}`)
+      .listMemoryFacts(20, scopeKey)
       .then((res: any) => {
         if (!cancelled) setPersonaFacts(res?.facts ?? []);
       })
@@ -91,7 +93,7 @@ export const BotCompanionPanel: React.FC<{
         if (!cancelled) setPersonaFacts([]);
       });
     return () => { cancelled = true; };
-  }, [activePersonaId]);
+  }, [activePersonaId, activePersona?.memory_scope]);
 
   if (settingsOpen && activePersona) {
     return (
@@ -162,7 +164,7 @@ export const BotCompanionPanel: React.FC<{
       >
         <div className="flex items-start justify-between gap-1.5">
           <div className="font-medium text-fg-editor line-clamp-2 min-w-0 flex-1">{item.title || item.id}</div>
-          <span className={`shrink-0 rounded px-1 py-0.5 font-mono text-[9px] uppercase tracking-wider ${badge.cls}`}>
+          <span className={`shrink-0 rounded px-1 py-0.5 font-mono text-[10px] uppercase tracking-wider ${badge.cls}`}>
             {badge.label}
           </span>
         </div>
@@ -170,7 +172,7 @@ export const BotCompanionPanel: React.FC<{
           <div className="flex flex-wrap items-center gap-1.5 text-[10px] font-mono text-fg-muted">
             {item.persona_id && <span>@{item.persona_id}</span>}
             {wsName && (
-              <span className="inline-flex items-center gap-0.5 rounded bg-surface-2 px-1 py-0.5 text-[9.5px]">
+              <span className="inline-flex items-center gap-0.5 rounded bg-surface-2 px-1 py-0.5 text-[10px]">
                 <GitBranch className="size-2.5 text-task-active" />
                 {wsName}{branch ? ` · ${branch}` : ''}
               </span>
@@ -276,15 +278,27 @@ export const BotCompanionPanel: React.FC<{
               </div>
             </div>
           </div>
-          <button
-            type="button"
-            onClick={() => setSettingsOpen(true)}
-            title={isBoss ? 'Boss Settings' : 'Bot Settings'}
-            aria-label={isBoss ? 'Open Boss Settings' : 'Open Bot Settings'}
-            className="rounded-md p-1.5 text-fg-muted hover:bg-surface-2 hover:text-fg-editor cursor-pointer shrink-0"
-          >
-            <Settings className="size-3.5" />
-          </button>
+          <div className="flex items-center gap-1 shrink-0">
+            {onOpenTab && (
+              <button
+                type="button"
+                onClick={() => onOpenTab('bots', toBotsPaneUrl({ personaId: activePersona.id }), `@${activePersona.id}`, 'split')}
+                title={`Tile @${activePersona.id} in Split Pane`}
+                className="rounded border border-border-subtle bg-surface-2 px-1.5 py-0.5 text-[10px] text-fg-editor hover:bg-surface-3 cursor-pointer"
+              >
+                Split
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => setSettingsOpen(true)}
+              title={isBoss ? 'Boss Settings' : 'Bot Settings'}
+              aria-label={isBoss ? 'Open Boss Settings' : 'Open Bot Settings'}
+              className="rounded-md p-1.5 text-fg-muted hover:bg-surface-2 hover:text-fg-editor cursor-pointer shrink-0"
+            >
+              <Settings className="size-3.5" />
+            </button>
+          </div>
         </div>
       )}
 
@@ -320,7 +334,7 @@ export const BotCompanionPanel: React.FC<{
                 await Promise.resolve(onResolveBotItem(item.id, 'accept'));
               }
             }}
-            className="w-full rounded-md border border-emerald-500/35 bg-emerald-500/10 px-2.5 py-1 text-[10.5px] font-medium text-emerald-700 hover:bg-emerald-500/20 dark:text-emerald-300 cursor-pointer transition disabled:opacity-50"
+            className="w-full rounded-md border border-task-active/35 bg-task-active/10 px-2.5 py-1 text-[10.5px] font-medium text-task-active hover:bg-task-active/20 cursor-pointer transition disabled:opacity-50"
           >
             Approve all ({nonQuestionNeedsYou.length})
           </button>
@@ -333,7 +347,7 @@ export const BotCompanionPanel: React.FC<{
           <div className="space-y-2.5">
             {needsYouItems.length > 0 && (
               <div className="space-y-1">
-                <div className="text-[9.5px] font-mono uppercase tracking-wider text-task-blocked px-0.5">
+                <div className="text-[10px] font-mono uppercase tracking-wider text-task-blocked px-0.5">
                   Needs You ({needsYouItems.length})
                 </div>
                 {needsYouItems.slice(0, 8).map((item) =>
@@ -344,7 +358,7 @@ export const BotCompanionPanel: React.FC<{
 
             {workingItems.length > 0 && (
               <div className="space-y-1">
-                <div className="flex items-center gap-1 text-[9.5px] font-mono uppercase tracking-wider text-task-active px-0.5">
+                <div className="flex items-center gap-1 text-[10px] font-mono uppercase tracking-wider text-task-active px-0.5">
                   <Loader2 className="size-2.5 animate-spin" />
                   <span>Working ({workingItems.length})</span>
                 </div>
@@ -356,7 +370,7 @@ export const BotCompanionPanel: React.FC<{
 
             {upNextItems.length > 0 && (
               <div className="space-y-1">
-                <div className="text-[9.5px] font-mono uppercase tracking-wider text-fg-muted px-0.5">
+                <div className="text-[10px] font-mono uppercase tracking-wider text-fg-muted px-0.5">
                   Up Next ({upNextItems.length})
                 </div>
                 {upNextItems.slice(0, 6).map((item) =>
@@ -367,12 +381,12 @@ export const BotCompanionPanel: React.FC<{
 
             {handledItems.length > 0 && (
               <details className="group">
-                <summary className="cursor-pointer list-none text-[9.5px] font-mono uppercase tracking-wider text-fg-subtle hover:text-fg-muted px-0.5">
+                <summary className="cursor-pointer list-none text-[10px] font-mono uppercase tracking-wider text-fg-subtle hover:text-fg-muted px-0.5">
                   Done ({handledItems.length})
                 </summary>
                 <div className="mt-1 space-y-1 opacity-80">
                   {handledItems.slice(0, 5).map((item) =>
-                    renderItemCard(item, { label: 'Done', cls: 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400' }),
+                    renderItemCard(item, { label: 'Done', cls: 'bg-task-active/15 text-task-active' }),
                   )}
                 </div>
               </details>
@@ -406,7 +420,7 @@ export const BotCompanionPanel: React.FC<{
                         window.dispatchEvent(new CustomEvent('custos:workspace-mutated'));
                       });
                     }}
-                    className="rounded p-0.5 text-fg-subtle opacity-0 group-hover:opacity-100 focus-visible:opacity-100 hover:text-task-failed cursor-pointer shrink-0 transition"
+                    className="inline-flex size-6 items-center justify-center rounded text-fg-subtle opacity-0 group-hover:opacity-100 focus-visible:opacity-100 hover:text-task-failed hover:bg-surface-2 cursor-pointer shrink-0 transition"
                   >
                     <Trash2 className="size-3" />
                   </button>

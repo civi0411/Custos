@@ -14,9 +14,11 @@ import {
   type ProofReceiptSummary,
 } from './BossIntelligenceStrip';
 import { BotDelegationCluster, extractPairedDelegations } from './BotDelegationCluster';
+import { DelegationDeliverablesMatrix, normalizeDeliverableRows } from './DelegationDeliverablesMatrix';
 import type { BotProposalData } from './BotDelegationRow';
 import { BotRoomEmptyState } from './BotRoomEmptyState';
 import { BotTurnActionBar } from './BotTurnActionBar';
+import { TurnNavigatorRail } from '@/components/common/TurnNavigatorRail';
 
 export interface ActiveBotStream {
   runId: string;
@@ -184,7 +186,7 @@ export const BotMessageList: React.FC<BotMessageListProps> = ({
       <div
         ref={scrollRef}
         onScroll={handleScroll}
-        className="flex-1 overflow-y-auto px-5 pt-6 pb-8"
+        className={`flex-1 overflow-y-auto px-5 pt-6 pb-8 ${messages.length >= 3 ? 'sm:pr-12' : ''}`}
       >
         <div className="max-w-[740px] mx-auto space-y-6">
           {messages.map((m, idx) => {
@@ -219,9 +221,13 @@ export const BotMessageList: React.FC<BotMessageListProps> = ({
               persistedDelegations,
               turnExplain?.selected_topology,
             );
+            const persistedDeliverables = normalizeDeliverableRows(meta?.deliverables).map((d) => ({
+              ...d,
+              personaId: senderId,
+            }));
 
             return (
-              <div key={m.id ?? idx} className={`group flex gap-2.5 ${isOwner ? 'justify-end' : 'justify-start'}`}>
+              <div key={m.id ?? idx} data-turn-id={String(m.id ?? idx)} className={`group flex gap-2.5 ${isOwner ? 'justify-end' : 'justify-start'}`}>
                 {!isOwner && (
                   <BotAvatar
                     botId={senderId}
@@ -264,7 +270,17 @@ export const BotMessageList: React.FC<BotMessageListProps> = ({
                       onJumpToBot={(pid) => onSelectTarget?.('persona', pid)}
                       onOpenLogs={(runId, taskId, status) => onOpenLogs({ runId, taskId, status })}
                       onOpenWorkspace={onOpenWorkspace}
+                      onOpenTab={onOpenTab}
                       onAcceptBotProposal={onAcceptBotProposal}
+                    />
+                  )}
+
+                  {!isOwner && persistedDeliverables.length > 0 && (
+                    <DelegationDeliverablesMatrix
+                      items={persistedDelegations}
+                      deliverables={persistedDeliverables}
+                      onOpenTab={onOpenTab}
+                      onJumpToBot={(pid) => onSelectTarget?.('persona', pid)}
                     />
                   )}
 
@@ -419,6 +435,7 @@ export const BotMessageList: React.FC<BotMessageListProps> = ({
                         onOpenLogs({ runId, taskId, sessionId: stream.sessionId, status })
                       }
                       onOpenWorkspace={onOpenWorkspace}
+                      onOpenTab={onOpenTab}
                       onAcceptBotProposal={onAcceptBotProposal}
                     />
                   )}
@@ -488,6 +505,22 @@ export const BotMessageList: React.FC<BotMessageListProps> = ({
           )}
         </div>
       </div>
+
+      {messages.length >= 3 && (
+        <div className="absolute right-2 top-1/2 -translate-y-1/2 z-10 hidden sm:block">
+          <TurnNavigatorRail
+            turns={messages.map((m, idx) => ({
+              id: String(m.id ?? idx),
+              role: m.sender_kind === 'owner' ? 'user' : m.sender === 'boss' ? 'boss' : 'bot',
+              label: m.sender_kind === 'owner' ? 'You' : `@${m.sender || target.id}`,
+            }))}
+            onSelectTurn={(id) => {
+              const node = scrollRef.current?.querySelector<HTMLElement>(`[data-turn-id="${id}"]`);
+              node?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+            }}
+          />
+        </div>
+      )}
 
       {showJumpBottom && (
         <button

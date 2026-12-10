@@ -78,7 +78,7 @@ export const BotRoomEmptyState: React.FC<BotRoomEmptyStateProps> = ({
         <BotAvatar botId={target.id} config={target.avatar} isBoss size={52} />
         <div className="space-y-1">
           <div className="inline-flex items-center gap-1.5 text-sm font-semibold text-fg-editor">
-            <Crown className="size-3.5 text-emerald-500 dark:text-amber-400" />
+            <Crown className="size-3.5 text-workbench-accent" />
             <span>{target.name}</span>
           </div>
           <p className="text-[11px] text-fg-muted leading-relaxed">

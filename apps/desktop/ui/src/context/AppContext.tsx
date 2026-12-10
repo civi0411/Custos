@@ -9,13 +9,13 @@ import { useCanvasLayoutSlice, type ActiveWorkbench } from './app/canvas_layout'
 import { useModalsSlice } from './app/modals';
 import { useProvidersSlice } from './app/providers';
 import { useSessionsSlice } from './app/sessions';
+import { bucketHydratedSessions, resolveSessionProjectName } from './app/sessions_lifecycle';
 
 import type { AppContextType, WorkbenchPackageState } from './app/types';
+import { agentMutationStore } from './app/agentMutationStore';
 import { isPrimaryMod, isTerminalTarget } from '../lib/utils';
 
 export type { ActiveWorkbench, AppContextType };
-
-
 
 const AppContext = createContext<AppContextType | null>(null);
 
@@ -79,53 +79,45 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     } catch { }
   }, []);
 
-  const [installedWorkbenches, setInstalledWorkbenches] = useState<string[]>(
-    import.meta.env.DEV
-      ? ['assistant', 'copilot', 'coding', 'engineering', 'research', 'quant']
-      : ['assistant', 'copilot']
-  );
-  const [workbenchStates, setWorkbenchStates] = useState<Record<string, WorkbenchPackageState>>(
-    import.meta.env.DEV
-      ? { assistant: 'builtin', coding: 'active', research: 'active', quant: 'active' }
-      : { assistant: 'builtin', coding: 'not_installed', research: 'not_installed', quant: 'not_installed' }
-  );
-  const [workbenchesLoaded, setWorkbenchesLoaded] = useState<boolean>(import.meta.env.DEV);
-  const [isWorkbenchLibraryOpen, setIsWorkbenchLibraryOpen] = useState<boolean>(false);
+  const [installedWorkbenches, setInstalledWorkbenches] = useState<string[]>(['assistant', 'copilot']);
+  const [workbenchStates, setWorkbenchStates] = useState<Record<string, WorkbenchPackageState>>({
+    assistant: 'builtin',
+    coding: 'not_installed',
+    research: 'not_installed',
+    quant: 'not_installed',
+  });
 
   const refreshInstalledWorkbenches = useCallback(async () => {
     try {
       const inv = await daemonClient.listPackageInventory();
       if (inv && Array.isArray(inv.items)) {
-        const nextStates: Record<string, WorkbenchPackageState> = import.meta.env.DEV
-          ? { assistant: 'builtin', coding: 'active', research: 'active', quant: 'active' }
-          : { assistant: 'builtin', coding: 'not_installed', research: 'not_installed', quant: 'not_installed' };
-        const allAliases = new Set<string>(
-          import.meta.env.DEV
-            ? ['assistant', 'copilot', 'coding', 'engineering', 'research', 'quant']
-            : ['assistant', 'copilot']
-        );
+        const nextStates: Record<string, WorkbenchPackageState> = {
+          assistant: 'builtin',
+          coding: 'not_installed',
+          research: 'not_installed',
+          quant: 'not_installed',
+        };
+        const stateRank: Record<WorkbenchPackageState, number> = { not_installed: 0, bundled_ready: 1, disabled: 2, active: 3, builtin: 4 };
+        const allAliases = new Set<string>(['assistant', 'copilot']);
 
         for (const item of inv.items) {
-          const id =
-            item.component_id === 'engineering'
-              ? 'coding'
-              : item.component_id === 'copilot'
-              ? 'assistant'
-              : item.component_id;
-          const isEnabled =
-            (item.state === 'builtin' || item.state === 'installed') &&
-            item.enabled_in_profile !== '0' &&
-            item.is_enabled !== false;
-
-          if (item.state === 'builtin') {
-            nextStates[id] = 'builtin';
-          } else if (isEnabled) {
-            nextStates[id] = 'active';
-          } else if (item.state === 'installed' || item.state === 'disabled') {
-            nextStates[id] = 'disabled';
+          const id = item.component_id === 'engineering' ? 'coding' : item.component_id === 'copilot' ? 'assistant' : item.component_id;
+          const isEnabled = (item.state === 'builtin' || item.state === 'installed') && item.enabled_in_profile !== '0' && item.is_enabled !== false;
+          const rawAvail = item.availability;
+          const candidate: WorkbenchPackageState =
+            rawAvail === 'builtin' || rawAvail === 'active' || rawAvail === 'disabled' || rawAvail === 'bundled_ready' || rawAvail === 'not_installed'
+              ? (id !== 'assistant' && rawAvail === 'builtin' ? (isEnabled ? 'active' : 'disabled') : rawAvail)
+              : id === 'assistant' && item.state === 'builtin'
+              ? 'builtin'
+              : isEnabled
+              ? 'active'
+              : item.state === 'builtin' || item.state === 'installed' || item.state === 'disabled' || item.state === 'discovered'
+              ? 'disabled'
+              : 'not_installed';
+          if (stateRank[candidate] > stateRank[nextStates[id] ?? 'not_installed']) {
+            nextStates[id] = candidate;
           }
-
-          if (isEnabled) {
+          if (candidate === 'builtin' || candidate === 'active') {
             allAliases.add(id);
             if (id === 'coding') allAliases.add('engineering');
           }
@@ -138,24 +130,32 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       setInstalledWorkbenches((prev) =>
         prev.length === 0 ? ['assistant', 'copilot'] : prev
       );
-    } finally {
-      setWorkbenchesLoaded(true);
     }
   }, []);
 
   useEffect(() => {
-    refreshInstalledWorkbenches();
-  }, [refreshInstalledWorkbenches]);
+    void refreshInstalledWorkbenches();
+  }, [refreshInstalledWorkbenches, savedWorkAttempt]);
 
   useEffect(() => {
-    if (!workbenchesLoaded) return;
-    if (
-      activeWorkbench !== 'copilot' &&
-      !installedWorkbenches.includes(activeWorkbench)
-    ) {
-      setActiveWorkbench('copilot');
-    }
-  }, [workbenchesLoaded, activeWorkbench, installedWorkbenches, setActiveWorkbench]);
+    let lastFocusRefreshAt = 0;
+    const onFocus = () => {
+      if (document.hidden || Date.now() - lastFocusRefreshAt < 5_000) return;
+      lastFocusRefreshAt = Date.now();
+      void refreshInstalledWorkbenches();
+    };
+    window.addEventListener('focus', onFocus);
+    const unsub = daemonClient.subscribeGlobalEvents((ev) => {
+      agentMutationStore.recordDomainEvent(ev);
+      if (ev.type === 'domain_data_updated' && ev.topic === 'packages') {
+        void refreshInstalledWorkbenches();
+      }
+    });
+    return () => {
+      window.removeEventListener('focus', onFocus);
+      unsub();
+    };
+  }, [refreshInstalledWorkbenches]);
 
   // Modals slice
   const modalsSlice = useModalsSlice({ showToast });
@@ -434,20 +434,18 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
           const allProjected = projectedSessions;
           const targetProject = currentProjectRef.current || currentProject || 'Workspace';
-          setProjectData((prev) => ({
-            ...prev,
-            [targetProject]: allProjected,
-          }));
+          setProjectData((prev) => bucketHydratedSessions(prev, allProjected, activeWorkspaces, targetProject));
 
           // Hydrate runs only for top recent sessions in parallel instead of N+1 serial waterfall
           await Promise.allSettled(
             projectedSessions.slice(0, 3).map(async (chat) => {
+              const chatProject = resolveSessionProjectName(chat, activeWorkspaces, targetProject);
               const runs = await daemonClient.listSessionRuns(chat.sessionId || chat.id);
               for (const run of runs) {
                 if (run.journal_occurred_at) {
                   setProjectData(previous => ({
                     ...previous,
-                    [targetProject]: (previous[targetProject] || []).map(item => item.id !== chat.id ? item : {
+                    [chatProject]: (previous[chatProject] || []).map(item => item.id !== chat.id ? item : {
                       ...item,
                       messages: item.messages.map(message => message.recordedAt === run.journal_occurred_at ? {
                         ...message,
@@ -460,15 +458,18 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
                   }));
                 }
                 if (!['completed', 'failed', 'cancelled', 'interrupted'].includes((run.status || '').toLowerCase())) {
-                  sessionsSlice.followLiveRun(targetProject, chat.id, chat.sessionId || chat.id, run.run_id, run.model || 'Custos');
+                  sessionsSlice.followLiveRun(chatProject, chat.id, chat.sessionId || chat.id, run.run_id, run.model || 'Custos');
                 }
               }
             })
           );
 
           setCurrentProject(targetProject);
-          setActiveSessionId((previous) => allProjected.some((session) => session.id === previous)
-            ? previous : (allProjected[0]?.id || ''));
+          setActiveSessionId((previous) => {
+            const targetBucket = allProjected.filter((s) => resolveSessionProjectName(s, activeWorkspaces, targetProject) === targetProject);
+            const pool = targetBucket.length > 0 ? targetBucket : allProjected;
+            return pool.some((session) => session.id === previous) ? previous : (pool[0]?.id || '');
+          });
         } else {
           const targetProject = currentProjectRef.current || currentProject || 'Workspace';
           setProjectData((previous) => ({ ...previous, [targetProject]: [] }));
@@ -491,9 +492,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           e.preventDefault();
           if (e.shiftKey) {
             modalsSlice.setIsSettingsOpen(false);
+            modalsSlice.setIsAccountOpen(false);
             modalsSlice.setIsSetupOpen((prev) => !prev);
           } else {
             modalsSlice.setIsSetupOpen(false);
+            modalsSlice.setIsAccountOpen(false);
             modalsSlice.setIsSettingsOpen((prev) => !prev);
           }
           return;
@@ -531,6 +534,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         } else if (!modalsSlice.isPluginsOpen && !modalsSlice.isSkillsOpen) {
           modalsSlice.setIsSettingsOpen(false);
           modalsSlice.setIsAiSetupOpen(false);
+          modalsSlice.setIsAccountOpen(false);
           modalsSlice.setIsAddProviderOpen(false);
         }
       }
@@ -540,14 +544,26 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [uiScale, modalsSlice, handleSetUiScale, handleStepUiScale]);
 
+  const activateWorkbench = useCallback(async (rawId: string) => {
+    const id = rawId === 'engineering' ? 'coding' : rawId === 'copilot' ? 'assistant' : rawId;
+    if (id === 'assistant') return;
+    const state = workbenchStates[id] ?? 'not_installed';
+    const installRes = state === 'not_installed' ? await daemonClient.installPackage(id) : null;
+    if (!installRes?.activated) {
+      await daemonClient.enablePackage(id);
+    }
+    await refreshInstalledWorkbenches();
+    await Promise.allSettled([refreshWorkspaces(), refreshTasks()]);
+    retrySavedWork();
+  }, [workbenchStates, refreshInstalledWorkbenches, refreshWorkspaces, refreshTasks, retrySavedWork]);
+
   const contextValue = useMemo<AppContextType>(() => ({
     projectData, setProjectData, currentProject, setCurrentProject,
     activeSessionId, setActiveSessionId, activeSession, currentSessions,
     tasks, refreshTasks, createTask, updateTask, advanceTask, completeTask, cancelTask, deleteTask,
     workspaces, activeWorkspaceId, setActiveWorkspaceId, activeWorkspace, refreshWorkspaces,
     currentTab, setCurrentTab, activeWorkbench, setActiveWorkbench,
-    installedWorkbenches, workbenchStates, refreshInstalledWorkbenches,
-    isWorkbenchLibraryOpen, setIsWorkbenchLibraryOpen,
+    installedWorkbenches, workbenchStates, refreshInstalledWorkbenches, activateWorkbench,
     ...modalsSlice, ...canvasSlice,
     appearance, resolvedTheme, updateAppearance, uiScale, handleSetUiScale, handleStepUiScale,
     toastMessage, showToast, savedWorkError, retrySavedWork,
@@ -558,7 +574,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     tasks, refreshTasks, createTask, updateTask, advanceTask, completeTask, cancelTask, deleteTask,
     workspaces, activeWorkspaceId, activeWorkspace, refreshWorkspaces,
     currentTab, activeWorkbench, setActiveWorkbench, installedWorkbenches, workbenchStates,
-    refreshInstalledWorkbenches, isWorkbenchLibraryOpen,
+    refreshInstalledWorkbenches, activateWorkbench,
     modalsSlice, canvasSlice, appearance, resolvedTheme, updateAppearance, uiScale,
     handleSetUiScale, handleStepUiScale, toastMessage, showToast, savedWorkError, retrySavedWork,
     activeDetection, setActiveDetection, refreshWorkspaceDetection, handleProjectOpened, handleOpenFolderDirect,

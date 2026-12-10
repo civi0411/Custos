@@ -43,7 +43,7 @@ export interface WorkbenchTopicOnboardingCardProps {
 }
 
 export const WorkbenchTopicOnboardingCard: React.FC<WorkbenchTopicOnboardingCardProps> = ({ onShowToast }) => {
-  const { workbenchStates, installedWorkbenches, refreshInstalledWorkbenches, activeWorkbench, setActiveWorkbench } = useAppContext();
+  const { workbenchStates, installedWorkbenches, refreshInstalledWorkbenches, activateWorkbench, activeWorkbench, setActiveWorkbench } = useAppContext();
   const [busyKey, setBusyKey] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -59,8 +59,7 @@ export const WorkbenchTopicOnboardingCard: React.FC<WorkbenchTopicOnboardingCard
     const state = getTopicState(topicId);
     const currentlyActive = state === 'active' || state === 'builtin';
     if (shouldEnable && !currentlyActive) {
-      if (state === 'not_installed') await daemonClient.installPackage(topicId);
-      await daemonClient.enablePackage(topicId);
+      await activateWorkbench(topicId);
       return false;
     }
     if (!shouldEnable && currentlyActive) {
@@ -114,15 +113,15 @@ export const WorkbenchTopicOnboardingCard: React.FC<WorkbenchTopicOnboardingCard
     });
 
   return (
-    <section className="rounded-xl border border-border-muted bg-surface-1 p-4 space-y-3.5">
+    <section className="space-y-4">
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div>
-          <h3 className="text-xs font-semibold text-fg-editor">Modular Workbench Topics</h3>
-          <p className="mt-0.5 text-[11px] text-fg-muted">
-            Choose a 1-click topic profile or hibernate unused domains so they consume zero memory and zero tool-schema tokens.
+          <h2 className="text-sm font-semibold text-fg-editor">Workbenches</h2>
+          <p className="mt-1 text-xs text-fg-muted">
+            Enable or hibernate domain workbenches as needed.
           </p>
         </div>
-        <span className="shrink-0 rounded-full border border-border-subtle bg-surface-2 px-2 py-0.5 font-mono text-[10px] text-fg-muted">
+        <span className="shrink-0 rounded-full border border-border-subtle bg-surface-1 px-2.5 py-0.5 font-mono text-[10px] text-fg-muted">
           {1 + activeOptional.length} / 4 active
         </span>
       </div>
@@ -160,6 +159,7 @@ export const WorkbenchTopicOnboardingCard: React.FC<WorkbenchTopicOnboardingCard
 
       <div className="flex flex-wrap items-center gap-2 pt-0.5">
         {TOPICS.map((topic) => {
+          const state = getTopicState(topic.id);
           const active = isTopicActive(topic.id);
           if (topic.pinned) {
             return (
@@ -191,9 +191,17 @@ export const WorkbenchTopicOnboardingCard: React.FC<WorkbenchTopicOnboardingCard
                   <span className="size-1.5 rounded-full bg-task-active shrink-0" />
                   Active
                 </span>
-              ) : (
+              ) : state === 'disabled' ? (
                 <span className="rounded-full border border-border-subtle bg-surface-1 px-1.5 py-0.5 font-mono text-[10px] text-fg-muted">
-                  {'Hibernated · 0 RAM & 0 Tool Tokens'}
+                  Off
+                </span>
+              ) : state === 'bundled_ready' ? (
+                <span className="rounded-full border border-border-subtle bg-surface-1 px-1.5 py-0.5 font-mono text-[10px] text-fg-muted">
+                  Ready
+                </span>
+              ) : (
+                <span className="rounded-full border border-border-subtle bg-surface-1 px-1.5 py-0.5 font-mono text-[10px] text-fg-subtle">
+                  Not installed
                 </span>
               )}
             </button>

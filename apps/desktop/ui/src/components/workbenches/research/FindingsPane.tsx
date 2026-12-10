@@ -1,5 +1,6 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
+import { useNavigate } from 'react-router-dom';
 import {
   ShieldCheck,
   AlertCircle,
@@ -13,18 +14,20 @@ import {
   Search,
   PanelLeftClose,
   PanelLeft,
-  Copy,
-  Check,
   X,
 } from 'lucide-react';
 import type { ReviewerRecord } from '@/types/domain';
 import type { ResearchClaim, ClaimGroundingLevel } from '@/types/research';
 import { daemonClient } from '@/api/daemon_client';
+import { buildBossRoomRoute } from '@/architecture/bossNavigation';
 import { useAppContext } from '@/context/AppContext';
 import { useMasterListVisibility } from '@/hooks/useSpatialLayout';
 import type { OrcaTabId } from '@/components/workbenches/OrcaTabbedContainer';
 import { contextMenuService } from '@/components/common/context-menu/ContextMenuService';
 import { HumanAgentGuide, useAgentSurfaceSync } from '@/components/common/HumanAgentGuide';
+import { SpatialPinPopover } from '@/components/common/SpatialPinPopover';
+import { ActiveClaimDetailCard } from './ActiveClaimDetailCard';
+import { TraceabilityReviewerCard } from './TraceabilityReviewerCard';
 
 export interface FindingsPaneProps {
   sessionId?: string;
@@ -61,6 +64,31 @@ export const FindingsPane: React.FC<FindingsPaneProps> = ({
   const [reviewClaim, setReviewClaim] = useState<ResearchClaim | null>(null);
   const [reviews, setReviews] = useState<ReviewerRecord[]>([]);
   const [reviewError, setReviewError] = useState<string | null>(null);
+  const [pinAnchor, setPinAnchor] = useState<{ top: number; left: number; quote: string; sectionLabel?: string } | null>(null);
+  const secondaryMenuRef = useRef<HTMLDivElement>(null);
+  const navigate = useNavigate();
+
+  useEffect(() => {
+    setPinAnchor(null);
+  }, [selectedClaimId]);
+
+  useEffect(() => {
+    if (!showSecondaryMenu) return;
+    const handlePointerDown = (e: MouseEvent) => {
+      if (secondaryMenuRef.current && !secondaryMenuRef.current.contains(e.target as Node)) {
+        setShowSecondaryMenu(false);
+      }
+    };
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setShowSecondaryMenu(false);
+    };
+    document.addEventListener('mousedown', handlePointerDown);
+    document.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', handlePointerDown);
+      document.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [showSecondaryMenu]);
 
   const loadClaims = () => {
     setLoading(true);
@@ -210,7 +238,7 @@ export const FindingsPane: React.FC<FindingsPaneProps> = ({
           <button
             type="button"
             onClick={() => setIsNewClaimOpen(true)}
-            className="canvas-open-button"
+            className="inline-flex items-center gap-1 rounded-md bg-workbench-accent px-2.5 py-1 text-[11px] font-semibold text-on-accent hover:opacity-90 transition"
             title="Add new claim"
           >
             <Plus className="h-3 w-3" />
@@ -228,10 +256,12 @@ export const FindingsPane: React.FC<FindingsPaneProps> = ({
           </button>
 
           {/* Secondary Actions in ··· Menu */}
-          <div className="relative">
+          <div className="relative" ref={secondaryMenuRef}>
             <button
               type="button"
-              onClick={() => setShowSecondaryMenu(!showSecondaryMenu)}
+              onClick={() => setShowSecondaryMenu(prev => !prev)}
+              aria-label="More actions"
+              aria-expanded={showSecondaryMenu}
               className="flex h-7 w-7 items-center justify-center rounded-md border border-[var(--color-border-default)] hover:bg-[var(--color-surface-2)] text-[var(--color-fg-muted)] hover:text-[var(--color-editor-fg)] transition"
               title="More actions"
             >
@@ -241,20 +271,19 @@ export const FindingsPane: React.FC<FindingsPaneProps> = ({
             {showSecondaryMenu && (
               <div
                 className="absolute right-0 top-8 z-50 w-44 rounded-xl border border-[var(--color-border-default)] bg-[var(--color-surface-1)] py-1 shadow-2xl text-xs"
-                onMouseLeave={() => setShowSecondaryMenu(false)}
               >
                 <button
                   type="button"
                   disabled={!activeClaim || !onOpenTab}
-                  onClick={handleHandoff}
-                  className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-task-active hover:bg-[var(--color-surface-2)]"
+                  onClick={() => { setShowSecondaryMenu(false); handleHandoff(); }}
+                  className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-task-active hover:bg-[var(--color-surface-2)] disabled:opacity-45"
                 >
                   <Code className="h-3.5 w-3.5" />
                   <span>Prepare in Synthesis</span>
                 </button>
                 <button
                   type="button"
-                  onClick={handleExport}
+                  onClick={() => { setShowSecondaryMenu(false); handleExport(); }}
                   className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-[var(--color-fg-muted)] hover:bg-[var(--color-surface-2)] hover:text-[var(--color-editor-fg)]"
                 >
                   <Download className="h-3.5 w-3.5" />
@@ -366,138 +395,47 @@ export const FindingsPane: React.FC<FindingsPaneProps> = ({
         )}
 
         {/* Right Column: Active Claim & Inline Evidence Matrix */}
-        <div className="flex-1 overflow-y-auto p-6 max-w-4xl mx-auto w-full space-y-6 no-scrollbar">
+        <div
+          className="flex-1 overflow-y-auto p-6 max-w-4xl mx-auto w-full space-y-6 no-scrollbar select-text"
+          onMouseUp={() => {
+            const sel = window.getSelection();
+            const text = sel?.toString().trim() || '';
+            if (text.length < 6 || !sel || sel.rangeCount === 0 || !activeClaim) {
+              setPinAnchor(null);
+              return;
+            }
+            const rect = sel.getRangeAt(0).getBoundingClientRect();
+            setPinAnchor({ top: rect.bottom + 8, left: rect.left, quote: text, sectionLabel: `Claim ${activeClaim.level}` });
+          }}
+        >
           {activeClaim ? (
             <>
-              {/* Claim Overview Card */}
-              <div className="rounded-xl border border-[var(--color-border-muted)] bg-[var(--color-surface-1)] p-5 space-y-4 shadow-xs">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex items-center gap-2">
-                    {renderLevelBadge(activeClaim.level)}
-                    <span className="text-[11px] font-mono text-[var(--color-fg-subtle)]">
-                      ID: {activeClaim.id.slice(0, 12)}…
-                    </span>
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <span className="text-xs text-[var(--color-fg-muted)]">Confidence:</span>
-                    <span className="font-mono text-xs font-bold text-task-active">
-                      {Math.round(activeClaim.confidenceScore * 100)}%
-                    </span>
-                  </div>
-                </div>
-
-                <p className="text-sm lg:text-base font-semibold leading-relaxed text-[var(--color-editor-fg)]">
-                  {activeClaim.statement}
-                </p>
-
-                {/* Grounding progression indicator */}
-                <div className="space-y-1.5 pt-1">
-                  <div className="flex justify-between text-[10px] text-[var(--color-fg-subtle)] font-mono">
-                    <span className={activeClaim.level === 'L0_UNGROUNDED' ? 'text-task-failed font-semibold' : ''}>L0 Ungrounded</span>
-                    <span className={activeClaim.level === 'L1_CITED' ? 'text-task-blocked font-semibold' : ''}>L1 Cited</span>
-                    <span className={activeClaim.level === 'L2_VERIFIED' ? 'text-task-active font-semibold' : ''}>L2 Verified</span>
-                    <span className={activeClaim.level === 'L3_SEALED' ? 'text-research font-semibold' : ''}>L3 Sealed</span>
-                  </div>
-                  <div className="h-1.5 w-full bg-[var(--color-surface-3)] rounded-full overflow-hidden">
-                    <div
-                      className={`h-full transition-all duration-300 ${
-                        activeClaim.level === 'L3_SEALED'
-                          ? 'w-full bg-research'
-                          : activeClaim.level === 'L2_VERIFIED'
-                          ? 'w-3/4 bg-task-active'
-                          : activeClaim.level === 'L1_CITED'
-                          ? 'w-1/2 bg-task-blocked'
-                          : 'w-1/4 bg-task-failed'
-                      }`}
-                    />
-                  </div>
-                </div>
-
-                {/* Invariant rules */}
-                {activeClaim.invariants && activeClaim.invariants.length > 0 && (
-                  <div className="flex flex-wrap items-center gap-1.5 pt-1">
-                    <span className="text-[10px] text-[var(--color-fg-subtle)] font-medium uppercase tracking-wider mr-1">
-                      Invariants:
-                    </span>
-                    {activeClaim.invariants.map((inv) => (
-                      <span
-                        key={inv}
-                        className="rounded bg-[var(--color-surface-2)] px-2 py-0.5 font-mono text-[9.5px] text-[var(--color-fg-muted)] border border-[var(--color-border-muted)]"
-                      >
-                        {inv}
-                      </span>
-                    ))}
-                  </div>
-                )}
-
-                {/* Sealed Proof URI */}
-                {activeClaim.sealedProofUri && (
-                  <div className="flex items-center justify-between gap-2 rounded-lg bg-research/5 border border-research/20 px-3 py-1.5 text-xs font-mono text-research">
-                    <div className="flex items-center gap-2 truncate">
-                      <Lock className="h-3.5 w-3.5 shrink-0" />
-                      <span className="truncate">Proof URI: {activeClaim.sealedProofUri}</span>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => handleCopyProof(activeClaim.sealedProofUri!)}
-                      className="p-1 hover:text-fg-editor transition shrink-0"
-                      title="Copy proof URI"
-                    >
-                      {copiedProof ? <Check size={12} className="text-task-active" /> : <Copy size={12} />}
-                    </button>
-                  </div>
-                )}
-              </div>
-
-              {/* Inline Evidence Matrix */}
-              <div className="space-y-3">
-                <div className="flex items-center justify-between">
-                  <h3 className="text-xs font-semibold uppercase tracking-wider text-[var(--color-fg-subtle)]">
-                    Evidence Citations ({activeClaim.evidenceLinks.length})
-                  </h3>
-                </div>
-
-                {activeClaim.evidenceLinks.length === 0 ? (
-                  <div className="rounded-xl border border-border-subtle/80 bg-surface-1/60 p-6 text-center text-xs text-[var(--color-fg-subtle)]">
-                    No citation anchors attached to this claim yet. Run synthesis or cite passages from the Literature pane to ground evidence.
-                  </div>
-                ) : (
-                  activeClaim.evidenceLinks.map((link, idx) => (
-                    <div
-                      key={idx}
-                      className="rounded-xl border border-[var(--color-border-muted)] bg-[var(--color-surface-1)] p-4 space-y-2.5 text-xs"
-                    >
-                      <div className="flex items-center justify-between">
-                        <span
-                          className={`rounded px-2 py-0.5 text-[10px] font-semibold uppercase ${
-                            link.relation === 'SUPPORTS'
-                              ? 'bg-task-active/10 text-task-active border border-task-active/20'
-                              : link.relation === 'REFUTES'
-                              ? 'bg-task-failed/10 text-task-failed border border-task-failed/20'
-                              : 'bg-task-blocked/10 text-task-blocked border border-task-blocked/20'
-                          }`}
-                        >
-                          {link.relation}
-                        </span>
-                        <span className="text-[10px] font-mono text-[var(--color-fg-subtle)]">
-                          Verified by {link.verifiedBy}
-                        </span>
-                      </div>
-
-                      {link.exactText && (
-                        <blockquote className="border-l-2 border-task-active/60 bg-[var(--color-surface-2)]/50 p-2.5 rounded-r-lg italic text-xs leading-relaxed text-[var(--color-editor-fg)]">
-                          &ldquo;{link.exactText}&rdquo;
-                        </blockquote>
-                      )}
-
-                      <p className="text-[11px] text-[var(--color-fg-muted)]">
-                        <span className="font-semibold text-[var(--color-editor-fg)]">Rationale: </span>
-                        {link.rationale}
-                      </p>
-                    </div>
-                  ))
-                )}
-              </div>
+              <TraceabilityReviewerCard claims={[activeClaim]} title="Claim Traceability Check" onAskAgent={onAskAgent} />
+              <ActiveClaimDetailCard
+                claim={activeClaim}
+                sessionId={_sessionId}
+                copiedProof={copiedProof}
+                renderLevelBadge={renderLevelBadge}
+                onCopyProof={handleCopyProof}
+                onAskAgent={onAskAgent}
+                onOpenTab={onOpenTab}
+                onShowToast={onShowToast}
+              />
+              <SpatialPinPopover
+                anchor={pinAnchor}
+                contextBase={{
+                  workbench: 'research',
+                  sourceTitle: `Claim ${activeClaim.id.slice(0, 8)}`,
+                  resourceId: activeClaim.id,
+                  targetTab: 'findings',
+                }}
+                onAskSplit={(draft) => onAskAgent?.(draft)}
+                onDelegateBot={(draft) =>
+                  navigate(buildBossRoomRoute({ personaId: 'integrity-reviewer', threadId: 'new', prompt: draft }))
+                }
+                onShowToast={onShowToast}
+                onClose={() => setPinAnchor(null)}
+              />
             </>
           ) : (
             <HumanAgentGuide

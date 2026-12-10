@@ -10,6 +10,7 @@ import {
   FileCode,
 } from 'lucide-react';
 import type { ReviewerRecord } from '@/types/domain';
+import { ArtifactAgentBar } from '@/components/common/ArtifactAgentBar';
 import { renderStatusBadge, renderSeverityBadge, renderTargetIcon } from './badges';
 
 export interface ReviewInspectorDetailProps {
@@ -18,6 +19,8 @@ export interface ReviewInspectorDetailProps {
   copiedDigest: boolean;
   onMarkStale: (id: string) => void;
   onCopyDigest: (digest: string) => void;
+  onAskAgent?: (draft: string) => void;
+  onShowToast?: (msg: string) => void;
 }
 
 export const ReviewInspectorDetail: React.FC<ReviewInspectorDetailProps> = ({
@@ -26,6 +29,8 @@ export const ReviewInspectorDetail: React.FC<ReviewInspectorDetailProps> = ({
   copiedDigest,
   onMarkStale,
   onCopyDigest,
+  onAskAgent,
+  onShowToast,
 }) => {
   if (!selectedReview) {
     return (
@@ -108,6 +113,34 @@ export const ReviewInspectorDetail: React.FC<ReviewInspectorDetailProps> = ({
               )}
             </div>
           </div>
+
+          <ArtifactAgentBar
+            title="Review Co-Creation"
+            sourceTabId="evidence"
+            onAskAgent={onAskAgent}
+            onShowToast={onShowToast}
+            jobActions={[
+              {
+                jobId: 'engineering__review',
+                label: 'Run Independent Review',
+                lens: 'coding',
+                getInputs: () => ({
+                  diff: targetId || selectedReview.id,
+                  base_commit: 'HEAD',
+                }),
+              },
+            ]}
+            steerActions={[
+              {
+                id: 'fix-review-finding',
+                label:
+                  selectedReview.status === 'rejected' || !isFresh
+                    ? 'Ask Agent to Resolve & Re-Verify'
+                    : 'Discuss Finding with Agent',
+                prompt: `Review evidence record ${selectedReview.id} (${targetType}/${targetId}, reviewer: ${selectedReview.reviewer}, status: ${selectedReview.status}, fresh: ${isFresh ? 'yes' : 'no'}):\n\n${summary}\n\nInvestigate the target with \`coding_rank_symbols\` / file tools, propose or apply fixes, and verify regressions.`,
+              },
+            ]}
+          />
         </div>
 
         {/* Summary & Digest Card */}

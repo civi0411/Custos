@@ -44,6 +44,7 @@ export function renderAssistantPane(ctx: DomainPaneContext): React.ReactNode | n
         initialActionId={params.get('action') || undefined}
         supportedOperations={tabResource?.supportedOperations || []}
         onShowToast={onShowToast}
+        onAskAgent={onAskAgent}
         onOpenTab={onOpenTab}
       />
     );

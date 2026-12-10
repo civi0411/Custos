@@ -28,7 +28,7 @@ export const BotsRoomSidebar: React.FC<BotsRoomSidebarProps> = ({
   onSelectTarget,
   onOpenWorkspaceInStudio,
 }) => {
-  const { installedWorkbenches, setIsWorkbenchLibraryOpen } = useAppContext();
+  const { installedWorkbenches } = useAppContext();
   const { personas, botEscalations, refresh } = useGovernance();
   const [query, setQuery] = useState('');
   const [needsYouOnly, setNeedsYouOnly] = useState(false);
@@ -201,7 +201,7 @@ export const BotsRoomSidebar: React.FC<BotsRoomSidebarProps> = ({
             type="button"
             onClick={() => toggleExpand(p.id)}
             aria-label={expanded ? `Collapse ${p.name} threads` : `Expand ${p.name} threads`}
-            className="inline-flex size-4 items-center justify-center rounded text-fg-subtle hover:text-fg-editor cursor-pointer shrink-0"
+            className="inline-flex size-6 items-center justify-center rounded text-fg-subtle hover:text-fg-editor hover:bg-surface-2 cursor-pointer shrink-0"
           >
             {expanded ? <ChevronDown className="size-3" /> : <ChevronRight className="size-3" />}
           </button>
@@ -280,7 +280,7 @@ export const BotsRoomSidebar: React.FC<BotsRoomSidebarProps> = ({
             }}
             title={`New topic thread with @${p.id}`}
             aria-label={`New topic thread with ${p.name}`}
-            className="inline-flex size-5 items-center justify-center rounded opacity-0 group-hover:opacity-100 focus:opacity-100 text-fg-muted hover:bg-surface-3 hover:text-fg-editor cursor-pointer shrink-0 transition"
+            className="inline-flex size-6 items-center justify-center rounded opacity-0 group-hover:opacity-100 focus-visible:opacity-100 text-fg-muted hover:bg-surface-3 hover:text-fg-editor cursor-pointer shrink-0 transition"
           >
             <Plus className="size-3" />
           </button>
@@ -325,7 +325,7 @@ export const BotsRoomSidebar: React.FC<BotsRoomSidebarProps> = ({
       {/* Header */}
       <div className="flex h-9 shrink-0 items-center justify-between gap-1 border-b border-border-subtle bg-canvas-subtle px-3">
         <div className="flex items-center gap-1.5 min-w-0">
-          <Crown className="size-3.5 shrink-0 text-emerald-500 dark:text-amber-400" />
+          <Crown className="size-3.5 shrink-0 text-workbench-accent" />
           <span className="truncate text-xs font-semibold text-fg-editor">Team</span>
         </div>
       </div>
@@ -391,7 +391,7 @@ export const BotsRoomSidebar: React.FC<BotsRoomSidebarProps> = ({
                 }}
                 title="New Boss Campaign Thread"
                 aria-label="New Boss Campaign Thread"
-                className="p-0.5 rounded text-fg-subtle hover:text-fg-editor hover:bg-surface-2 cursor-pointer"
+                className="inline-flex size-6 items-center justify-center rounded text-fg-subtle hover:text-fg-editor hover:bg-surface-2 cursor-pointer"
               >
                 <Plus className="size-3" />
               </button>
@@ -399,7 +399,7 @@ export const BotsRoomSidebar: React.FC<BotsRoomSidebarProps> = ({
             <div
               className={`flex w-full items-center gap-1.5 rounded-xl border px-2 py-2 transition ${
                 isBossSelected && !activeTarget.threadId
-                  ? 'border-emerald-500/45 bg-surface-2 shadow-sm dark:border-amber-400/40'
+                  ? 'border-workbench-accent/55 bg-surface-2 shadow-sm'
                   : 'border-border-subtle bg-surface-1/70 hover:bg-surface-2/80'
               }`}
             >
@@ -407,7 +407,7 @@ export const BotsRoomSidebar: React.FC<BotsRoomSidebarProps> = ({
                 type="button"
                 onClick={() => toggleExpand(bossPersona.id)}
                 aria-label={bossExpanded ? 'Collapse Boss threads' : 'Expand Boss threads'}
-                className="inline-flex size-4 items-center justify-center rounded text-fg-subtle hover:text-fg-editor cursor-pointer shrink-0"
+                className="inline-flex size-6 items-center justify-center rounded text-fg-subtle hover:text-fg-editor hover:bg-surface-2 cursor-pointer shrink-0"
               >
                 {bossExpanded ? <ChevronDown className="size-3" /> : <ChevronRight className="size-3" />}
               </button>
@@ -554,7 +554,7 @@ export const BotsRoomSidebar: React.FC<BotsRoomSidebarProps> = ({
                         <span className="inline-flex items-center gap-1.5 min-w-0" style={{ color: group.color }}>
                           <WbIcon className="size-3 shrink-0" />
                           <span className="truncate">{group.label}</span>
-                          <span className="font-mono text-[9.5px] text-fg-subtle">{group.bots.length}</span>
+                          <span className="font-mono text-[10px] text-fg-subtle">{group.bots.length}</span>
                         </span>
                       </div>
                     )}
@@ -571,7 +571,6 @@ export const BotsRoomSidebar: React.FC<BotsRoomSidebarProps> = ({
                   count={uninstalledBots.length}
                   defaultOpen={false}
                   storageKey="custos.bots.wb.uninstalled"
-                  actions={<button type="button" onClick={() => setIsWorkbenchLibraryOpen(true)} className="text-[10px] text-fg-muted hover:text-fg-editor underline cursor-pointer">Manage</button>}
                   bodyClassName="space-y-0.5 opacity-80"
                 >
                   {uninstalledBots.map((p) => renderBotRow(p))}

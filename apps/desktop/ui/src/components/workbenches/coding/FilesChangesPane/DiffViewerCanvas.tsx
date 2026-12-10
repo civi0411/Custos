@@ -93,18 +93,19 @@ export const DiffViewerCanvas: React.FC<DiffViewerCanvasProps> = ({
   return (
     <>
       {/* Diff Header */}
-      <div className="flex h-9 shrink-0 items-center justify-between border-b border-[var(--color-border-subtle)] px-3 text-xs bg-[var(--color-surface-1)]/40 font-mono">
-        <div className="flex items-center gap-2 truncate text-[11px] text-[var(--color-fg-muted)]">
+      <div className="flex min-h-9 shrink-0 flex-wrap items-center justify-between gap-x-2 gap-y-1.5 border-b border-[var(--color-border-subtle)] px-3 py-1.5 text-xs bg-[var(--color-surface-1)]/40 font-mono">
+        <div className="flex min-w-0 flex-1 items-center gap-2 text-[11px] text-[var(--color-fg-muted)]">
           {onToggleExplorer && (
             <>
               <button
                 type="button"
                 onClick={onToggleExplorer}
-                className={`p-1 rounded transition mr-0.5 ${
+                className={`inline-flex size-6 items-center justify-center rounded transition mr-0.5 ${
                   isExplorerOpen
                     ? 'bg-[var(--color-surface-2)] text-[var(--color-editor-fg)]'
                     : 'text-[var(--color-fg-muted)] hover:text-[var(--color-editor-fg)] hover:bg-[var(--color-surface-2)]'
                 }`}
+                aria-label={isExplorerOpen ? 'Hide Files Navigator' : 'Show Files Navigator'}
                 title={isExplorerOpen ? 'Hide Files Navigator' : 'Show Files Navigator'}
               >
                 {isExplorerOpen ? <PanelLeftClose className="h-3.5 w-3.5" /> : <PanelLeft className="h-3.5 w-3.5" />}
@@ -115,13 +116,13 @@ export const DiffViewerCanvas: React.FC<DiffViewerCanvasProps> = ({
           {getFileIcon(selectedPath)}
           <span className="text-[var(--color-editor-fg)] font-semibold truncate">{selectedPath}</span>
           {currentDiffEntry && (
-            <span className="text-[10px] font-mono text-fg-muted">
+            <span className="shrink-0 text-[10px] font-mono text-fg-muted">
               {currentDiffEntry.is_staged ? '• Staged' : '• Modified'}
             </span>
           )}
         </div>
 
-        <div className="flex items-center gap-1.5">
+        <div className="flex flex-wrap items-center gap-1.5">
           {/* View Mode Toggle */}
           {fileContent && (
             <div className="flex items-center rounded bg-[var(--color-surface-2)] p-0.5 border border-[var(--color-border-subtle)] text-[10px] mr-1">
@@ -154,18 +155,20 @@ export const DiffViewerCanvas: React.FC<DiffViewerCanvasProps> = ({
               <button
                 type="button"
                 onClick={onPrevDiff}
-                className="hover:text-[var(--color-editor-fg)] transition p-0.5"
+                className="inline-flex size-6 items-center justify-center rounded hover:text-[var(--color-editor-fg)] hover:bg-surface-1 transition"
+                aria-label="Previous changed file"
                 title="Previous changed file"
               >
                 <ChevronUp className="h-3 w-3" />
               </button>
-              <span className="font-mono text-[9px] px-1 select-none">
+              <span className="font-mono text-[10px] px-1 select-none">
                 {currentDiffIndex >= 0 ? currentDiffIndex + 1 : 1}/{changedFileList.length}
               </span>
               <button
                 type="button"
                 onClick={onNextDiff}
-                className="hover:text-[var(--color-editor-fg)] transition p-0.5"
+                className="inline-flex size-6 items-center justify-center rounded hover:text-[var(--color-editor-fg)] hover:bg-surface-1 transition"
+                aria-label="Next changed file"
                 title="Next changed file"
               >
                 <ChevronDown className="h-3 w-3" />
@@ -179,7 +182,7 @@ export const DiffViewerCanvas: React.FC<DiffViewerCanvasProps> = ({
                 type="button"
                 disabled={!!actionInProgress}
                 onClick={onPrimaryAction}
-                className={`flex items-center gap-1 px-2 py-0.5 rounded text-[10px] transition disabled:opacity-50 ${
+                className={`flex items-center gap-1 px-2 py-1 rounded text-[10px] transition disabled:opacity-50 ${
                   currentDiffEntry.is_staged
                     ? 'border border-border-subtle bg-surface-2/60 text-fg-editor hover:bg-surface-2 hover:text-fg-editor font-medium'
                     : 'bg-workbench-accent text-on-accent hover:opacity-90 font-semibold'
@@ -201,7 +204,8 @@ export const DiffViewerCanvas: React.FC<DiffViewerCanvasProps> = ({
                 type="button"
                 disabled={!!actionInProgress}
                 onClick={onDiscardCurrent}
-                className="flex items-center gap-1 px-2 py-0.5 rounded text-[10px] text-fg-muted hover:text-fg-editor hover:bg-surface-2 transition"
+                className="flex items-center gap-1 px-2 py-1 rounded text-[10px] text-fg-muted hover:text-fg-editor hover:bg-surface-2 transition"
+                aria-label="Discard changes"
                 title="Discard changes"
               >
                 <Trash2 className="h-2.5 w-2.5" />
@@ -213,7 +217,8 @@ export const DiffViewerCanvas: React.FC<DiffViewerCanvasProps> = ({
           <button
             type="button"
             onClick={onCopyPath}
-            className="p-1 rounded text-[var(--color-fg-muted)] hover:text-[var(--color-editor-fg)] hover:bg-[var(--color-surface-2)] transition"
+            className="inline-flex size-6 items-center justify-center rounded text-[var(--color-fg-muted)] hover:text-[var(--color-editor-fg)] hover:bg-[var(--color-surface-2)] transition"
+            aria-label="Copy file path"
             title="Copy file path"
           >
             {copied ? <Check className="h-3 w-3 text-fg-editor" /> : <Copy className="h-3 w-3" />}

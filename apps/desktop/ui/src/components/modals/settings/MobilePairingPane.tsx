@@ -166,12 +166,12 @@ export const MobilePairingPane: React.FC = () => {
   const isExpired = offer !== null && remainingMs <= 0;
 
   return (
-    <div className="space-y-3 border-t border-border-default pt-4">
+    <div className="rounded-xl border border-border-muted bg-surface-1 p-4 space-y-3">
       <div className="flex items-center justify-between gap-3">
         <div>
-          <h3 className="text-sm font-semibold text-fg-editor">Mobile Companion</h3>
-          <p className="mt-0.5 text-xs text-fg-muted">
-            Scan a single-use QR code to pair Custos Mobile (iOS, Android, or Mobile Web) in zero keystrokes.
+          <h3 className="text-xs font-semibold text-fg-editor">Mobile Companion</h3>
+          <p className="mt-0.5 text-[11px] text-fg-muted">
+            Scan a single-use QR code to pair Custos Mobile over local Wi-Fi or Tailscale.
           </p>
         </div>
         <button
@@ -318,7 +318,9 @@ export const MobilePairingPane: React.FC = () => {
 
       <div className="space-y-2">
         {devices.length === 0 ? (
-          <p className="text-xs text-fg-muted">No mobile devices paired yet.</p>
+          <div className="rounded-lg border border-dashed border-border-muted bg-canvas/50 p-4 text-center text-xs text-fg-muted">
+            No mobile devices paired yet.
+          </div>
         ) : (
           devices.map((d) => (
             <div

@@ -122,7 +122,7 @@ export const BotSidebarThreadList: React.FC<BotSidebarThreadListProps> = ({
                   type="button"
                   onMouseDown={(e) => e.preventDefault()}
                   onClick={() => void commitRename(th.id)}
-                  className="p-0.5 text-task-active cursor-pointer"
+                  className="inline-flex size-6 items-center justify-center rounded text-task-active hover:bg-surface-2 cursor-pointer"
                   aria-label="Save thread title"
                 >
                   <Check className="size-3" />
@@ -131,7 +131,7 @@ export const BotSidebarThreadList: React.FC<BotSidebarThreadListProps> = ({
                   type="button"
                   onMouseDown={(e) => e.preventDefault()}
                   onClick={() => setEditingId(null)}
-                  className="p-0.5 text-fg-subtle cursor-pointer"
+                  className="inline-flex size-6 items-center justify-center rounded text-fg-subtle hover:bg-surface-2 cursor-pointer"
                   aria-label="Cancel rename"
                 >
                   <X className="size-3" />
@@ -139,20 +139,6 @@ export const BotSidebarThreadList: React.FC<BotSidebarThreadListProps> = ({
               </div>
             ) : (
               <div
-                role="button"
-                tabIndex={0}
-                onClick={() => onSelectThread(personaId, th.id)}
-                onDoubleClick={() => {
-                  setEditingId(th.id);
-                  setDraftTitle(th.title);
-                }}
-                onKeyDown={(e) => {
-                  if (e.target !== e.currentTarget) return;
-                  if (e.key === 'Enter' || e.key === ' ') {
-                    e.preventDefault();
-                    onSelectThread(personaId, th.id);
-                  }
-                }}
                 onContextMenu={(e) => {
                   e.preventDefault();
                   e.stopPropagation();
@@ -193,44 +179,52 @@ export const BotSidebarThreadList: React.FC<BotSidebarThreadListProps> = ({
                     e.currentTarget,
                   );
                 }}
-                className={`group/th flex w-full items-center gap-1.5 rounded-md px-2 py-1 text-left text-[11px] transition cursor-pointer ${
+                className={`group/th flex w-full items-center gap-0.5 rounded-md px-1 py-0.5 transition ${
                   selected
                     ? 'bg-surface-2 text-fg-editor font-medium'
                     : 'text-fg-muted hover:bg-surface-2/60 hover:text-fg-editor'
                 }`}
               >
-                <Sparkles className="size-3 shrink-0 opacity-70" />
-                <span className="truncate flex-1">{th.title}</span>
-                {th.needs_you_count > 0 ? (
-                  <span className="size-1.5 rounded-full bg-task-blocked shrink-0" title="Needs your approval" />
-                ) : th.active_workers.length > 0 ? (
-                  <Loader2 className="size-2.5 animate-spin text-task-active shrink-0" />
-                ) : null}
                 <button
                   type="button"
-                  onClick={(e) => {
-                    e.stopPropagation();
+                  onClick={() => onSelectThread(personaId, th.id)}
+                  onDoubleClick={() => {
                     setEditingId(th.id);
                     setDraftTitle(th.title);
                   }}
-                  title="Rename thread"
-                  aria-label={`Rename ${th.title}`}
-                  className="hidden group-hover/th:inline-flex p-0.5 rounded text-fg-subtle hover:text-fg-editor hover:bg-surface-3 cursor-pointer"
+                  className="flex min-w-0 flex-1 items-center gap-1.5 px-1 py-0.5 text-left text-[11px] cursor-pointer"
                 >
-                  <Pencil className="size-2.5" />
+                  <Sparkles className="size-3 shrink-0 opacity-70" />
+                  <span className="truncate flex-1">{th.title}</span>
+                  {th.needs_you_count > 0 ? (
+                    <span className="size-1.5 rounded-full bg-task-blocked shrink-0" title="Needs your approval" />
+                  ) : th.active_workers.length > 0 ? (
+                    <Loader2 className="size-2.5 animate-spin text-task-active shrink-0" />
+                  ) : null}
                 </button>
-                <button
-                  type="button"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    deleteThread();
-                  }}
-                  title="Delete thread"
-                  aria-label={`Delete ${th.title}`}
-                  className="hidden group-hover/th:inline-flex p-0.5 rounded text-fg-subtle hover:text-task-failed hover:bg-surface-3 cursor-pointer"
-                >
-                  <Trash2 className="size-2.5" />
-                </button>
+                <div className="flex items-center gap-0.5 opacity-0 group-hover/th:opacity-100 group-focus-within/th:opacity-100 transition-opacity shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setEditingId(th.id);
+                      setDraftTitle(th.title);
+                    }}
+                    title="Rename thread"
+                    aria-label={`Rename ${th.title}`}
+                    className="inline-flex size-6 items-center justify-center rounded text-fg-subtle hover:text-fg-editor hover:bg-surface-3 cursor-pointer"
+                  >
+                    <Pencil className="size-2.5" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={deleteThread}
+                    title="Delete thread"
+                    aria-label={`Delete ${th.title}`}
+                    className="inline-flex size-6 items-center justify-center rounded text-fg-subtle hover:text-task-failed hover:bg-surface-3 cursor-pointer"
+                  >
+                    <Trash2 className="size-2.5" />
+                  </button>
+                </div>
               </div>
             )}
 

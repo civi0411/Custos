@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Brain, ShieldCheck, ShieldAlert, Cpu, RotateCcw, Trash2 } from 'lucide-react';
 import { daemonClient } from '@/api/daemon_client';
 import { useGovernance } from '@/context/GovernanceContext';
-import { BotAvatar } from '@/components/workbenches/bots';
+import { BotAvatar } from '@/components/workbenches/bots/BotAvatar';
 import { DockCard as Card, DockHeaderBar as HeaderBar } from './DockPrimitives';
 
 interface ProofReceipt {
@@ -49,9 +49,10 @@ export const BotScopeMemoryPanel: React.FC<{
       return;
     }
     try {
+      const scopeKey = activePersona?.memory_scope?.trim() || `persona:${activePersonaId}`;
       const res = await daemonClient.shared.listScopedMemoryFacts({
         limit: 25,
-        persona_scope: `persona:${activePersonaId}`,
+        persona_scope: scopeKey,
         include_archived: true,
       });
       setFacts(res?.facts ?? []);
@@ -60,7 +61,7 @@ export const BotScopeMemoryPanel: React.FC<{
       setFacts([]);
       setArchivedFacts([]);
     }
-  }, [activePersonaId]);
+  }, [activePersonaId, activePersona?.memory_scope]);
 
   useEffect(() => {
     void loadScopedMemory();

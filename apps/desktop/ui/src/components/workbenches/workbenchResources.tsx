@@ -1,6 +1,6 @@
 import React from 'react';
 import WorktreeIcon from '~icons/codicon/worktree';
-import { Activity, BookOpen, Bot, FileCode, FileDiff, FileText, FlaskConical, FolderTree, Globe, ShieldCheck, Terminal, Layers, Server, Smartphone, ArrowRight, Send, Users, Calendar, MessageSquare, CheckSquare, LayoutGrid, NotebookTabs, TrendingUp, ShieldAlert, Clock, Plug } from 'lucide-react';
+import { Activity, BookOpen, Bot, FileCode, FileDiff, FileText, FlaskConical, FolderTree, Globe, ShieldCheck, Sparkles, Terminal, Layers, Server, Smartphone, ArrowRight, Send, Users, Calendar, MessageSquare, CheckSquare, LayoutGrid, NotebookTabs, TrendingUp, ShieldAlert, Clock, Plug } from 'lucide-react';
 import { getAgentBrandIcon } from '@/components/common/AgentIcons';
 import { daemonClient } from '@/api/daemon_client';
 import type { CapabilityDescriptor } from '@/types/domain';
@@ -12,6 +12,7 @@ export type OrcaTabId =
   // Core Conversation & Peer Chat
   | 'conversation'
   | 'chat'
+  | 'stage'
   // Tasks & Timeline
   | 'tasks'
   | 'task'
@@ -135,8 +136,8 @@ export interface ResourceTabsState {
   setActiveTabId: React.Dispatch<React.SetStateAction<string>>;
   splitTabId?: string | null;
   setSplitTabId?: React.Dispatch<React.SetStateAction<string | null>>;
-  pendingSplit?: { tabId: string; nonce: number } | null;
-  requestSplitTab?: (tabId: string) => void;
+  pendingSplit?: { tabId: string; nonce: number; ratio?: number } | null;
+  requestSplitTab?: (tabId: string, ratio?: number) => void;
   splitRatio?: number;
   setSplitRatio?: React.Dispatch<React.SetStateAction<number>>;
   toggleSplitTab?: (tabId: string) => void;
@@ -161,6 +162,14 @@ export const DEFAULT_RESOURCES: ResourceDefinition[] = [
     title: 'Chat',
     description: 'Agent conversation, steering and reasoning stream.',
     icon: MessageSquare,
+    group: 'Shared',
+    status: 'available',
+  },
+  {
+    id: 'stage',
+    title: 'Sovereign Stage',
+    description: 'Live interactive deliverable preview, diff, and provenance.',
+    icon: Sparkles,
     group: 'Shared',
     status: 'available',
   },
@@ -411,7 +420,7 @@ export function resolveResources(
 
   return DEFAULT_RESOURCES.map((def) => {
     // Client-local presentation items that do not require daemon capabilities
-    if (def.id === 'conversation' || def.id === 'bots' || def.id === 'emulator' || def.id === 'automations' || def.id === 'connections' || def.id === 'contacts' || def.id === 'calendar' || def.id === 'alpha' || def.id === 'tearsheet' || def.id === 'risk_audit' || def.id === 'execution') {
+    if (def.id === 'conversation' || def.id === 'stage' || def.id === 'bots' || def.id === 'emulator' || def.id === 'automations' || def.id === 'connections' || def.id === 'contacts' || def.id === 'calendar' || def.id === 'alpha' || def.id === 'tearsheet' || def.id === 'risk_audit' || def.id === 'execution') {
       return { ...def, status: 'available', supportedOperations: [] };
     }
     if (!loaded || failed) {
@@ -493,6 +502,7 @@ export const getTabIcon = (
     case 'experiments': return <NotebookTabs className={cls} />;
     case 'synthesis': return <ArrowRight className={cls} />;
     case 'artifacts': return <FileCode className={cls} />;
+    case 'stage': return <Sparkles className={cls} />;
     case 'drafts': return <FileText className={cls} />;
     case 'outbox': return <Send className={cls} />;
     case 'automations': return <Clock className={cls} />;

@@ -20,14 +20,14 @@ let pendingSearchFocusRequest = false;
 
 function renderFileIcon(name: string, isDir: boolean, isExpanded = false) {
   if (isDir) {
-    return isExpanded ? <FolderOpen className="size-3.5 shrink-0 text-amber-400/90" /> : <Folder className="size-3.5 shrink-0 text-amber-400/90" />;
+    return isExpanded ? <FolderOpen className="size-3.5 shrink-0 text-amber-600 dark:text-amber-400" /> : <Folder className="size-3.5 shrink-0 text-amber-600 dark:text-amber-400" />;
   }
   const ext = name.includes('.') ? name.slice(name.lastIndexOf('.') + 1).toLowerCase() : '';
-  if (ext === 'rs') return <FileCode className="size-3.5 shrink-0 text-orange-400/90" />;
-  if (ext === 'ts' || ext === 'tsx' || ext === 'js' || ext === 'jsx') return <FileCode className="size-3.5 shrink-0 text-sky-400/90" />;
-  if (ext === 'py' || ext === 'ipynb') return <FileCode className="size-3.5 shrink-0 text-emerald-400/90" />;
-  if (ext === 'json' || ext === 'toml' || ext === 'yaml' || ext === 'yml') return <FileJson className="size-3.5 shrink-0 text-violet-400/90" />;
-  if (ext === 'png' || ext === 'jpg' || ext === 'jpeg' || ext === 'svg' || ext === 'webp') return <FileImage className="size-3.5 shrink-0 text-pink-400/90" />;
+  if (ext === 'rs') return <FileCode className="size-3.5 shrink-0 text-orange-600 dark:text-orange-400" />;
+  if (ext === 'ts' || ext === 'tsx' || ext === 'js' || ext === 'jsx') return <FileCode className="size-3.5 shrink-0 text-sky-600 dark:text-sky-400" />;
+  if (ext === 'py' || ext === 'ipynb') return <FileCode className="size-3.5 shrink-0 text-emerald-600 dark:text-emerald-400" />;
+  if (ext === 'json' || ext === 'toml' || ext === 'yaml' || ext === 'yml') return <FileJson className="size-3.5 shrink-0 text-violet-600 dark:text-violet-400" />;
+  if (ext === 'png' || ext === 'jpg' || ext === 'jpeg' || ext === 'svg' || ext === 'webp') return <FileImage className="size-3.5 shrink-0 text-pink-600 dark:text-pink-400" />;
   if (ext === 'md' || ext === 'txt' || ext === 'pdf' || ext === 'tex' || ext === 'csv') return <FileText className="size-3.5 shrink-0 text-fg-muted" />;
   return <File className="size-3.5 shrink-0 text-fg-subtle" />;
 }
@@ -280,7 +280,7 @@ export const CodingDockPanel: React.FC<CodingDockPanelProps> = (props) => {
                                 e.stopPropagation();
                                 onOpenTab?.('files', `custos://diff?path=${encodeURIComponent(file.path)}`, name, 'split', activeWorkspace.id);
                               }}
-                              className="rounded p-0.5 text-fg-muted opacity-0 group-hover:opacity-100 hover:bg-surface-3 hover:text-fg-editor transition cursor-pointer"
+                              className="inline-flex size-6 items-center justify-center rounded text-fg-muted opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 focus-visible:opacity-100 hover:bg-surface-3 hover:text-fg-editor transition cursor-pointer"
                               title="Open diff in split"
                               aria-label={`Open ${name} diff in split`}
                             >
@@ -290,7 +290,7 @@ export const CodingDockPanel: React.FC<CodingDockPanelProps> = (props) => {
                               type="button"
                               disabled={loading}
                               onClick={(e) => void handleToggleStage(e, file)}
-                              className="rounded p-0.5 text-fg-muted opacity-0 group-hover:opacity-100 hover:bg-surface-3 hover:text-fg-editor transition cursor-pointer"
+                              className="inline-flex size-6 items-center justify-center rounded text-fg-muted opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 focus-visible:opacity-100 hover:bg-surface-3 hover:text-fg-editor transition cursor-pointer"
                               title={file.is_staged ? 'Unstage file' : 'Stage file'}
                               aria-label={file.is_staged ? `Unstage ${name}` : `Stage ${name}`}
                             >

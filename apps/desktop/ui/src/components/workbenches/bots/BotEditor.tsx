@@ -1,8 +1,10 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Sparkles, Save, X } from 'lucide-react';
+import { daemonClient } from '@/api/daemon_client';
 import { CollapsibleSection } from '@/components/common/CollapsibleSection';
 import { useAppContext } from '@/context/AppContext';
 import { canonicalWorkbenchId, getActiveContributions } from '@/components/workbenches/registry';
+import type { LocalModelDescriptor } from '@/types/domain';
 import {
   BOT_AVATAR_COLORS,
   BOT_MASCOT_IDS,
@@ -46,6 +48,9 @@ export function defaultCapabilitiesForTemplate(tpl: any): string[] {
   if (tid === 'bug-hunter') return ['fs_read', 'fs_write', 'shell', 'run_verifier'];
   if (tid === 'pr-guardian' || tid === 'ci-watch' || tid === 'incident-commander') return ['fs_read', 'shell', 'run_verifier'];
   if (tid === 'paper-analyst') return ['fs_read', 'net_http'];
+  const wb = String(tpl?.workbench || '').toLowerCase();
+  if (wb === 'coding' || wb === 'engineering') return ['fs_read', 'fs_write', 'shell', 'run_verifier'];
+  if (wb === 'quant' || wb === 'research') return ['fs_read', 'run_verifier'];
   return ['fs_read'];
 }
 
@@ -98,6 +103,20 @@ export function BotEditor({ templates, initialPersona, compact = false, onSave, 
   const [outfit, setOutfit] = useState<string | null>(initialAvatar.outfit ?? null);
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
+  const [localGgufModels, setLocalGgufModels] = useState<LocalModelDescriptor[]>([]);
+
+  useEffect(() => {
+    let mounted = true;
+    daemonClient
+      .listLocalModels()
+      .then((res) => {
+        if (mounted) setLocalGgufModels(res?.models || []);
+      })
+      .catch(() => {});
+    return () => {
+      mounted = false;
+    };
+  }, []);
 
   const modelChoices = useMemo(() => {
     const items: Array<{ key: string; accountId: string; modelId: string; label: string }> = [];
@@ -116,8 +135,18 @@ export function BotEditor({ templates, initialPersona, compact = false, onSave, 
         });
       }
     }
+    for (const gguf of localGgufModels) {
+      const nativeId = `native:${gguf.file_path}`;
+      const sizeGb = (gguf.file_size_bytes / (1024 * 1024 * 1024)).toFixed(1);
+      items.push({
+        key: `::${nativeId}`,
+        accountId: '',
+        modelId: nativeId,
+        label: `Local GGUF · ${gguf.model_name || gguf.file_name} (${sizeGb} GB)`,
+      });
+    }
     return items;
-  }, [connectedAccounts]);
+  }, [connectedAccounts, localGgufModels]);
 
   const applyTemplate = (tpl: any) => {
     setId(tpl.id);
@@ -210,7 +239,7 @@ export function BotEditor({ templates, initialPersona, compact = false, onSave, 
 
   return (
     <div
-      className={`${compact ? 'p-3' : 'p-5'} overflow-y-auto h-full text-fg-editor`}
+      className={compact ? 'p-3 text-fg-editor' : 'p-5 overflow-y-auto h-full text-fg-editor'}
       style={{
         backgroundImage: `linear-gradient(to bottom, color-mix(in srgb, ${avatarColor} 9%, transparent) 0%, transparent 130px)`,
       }}
@@ -222,14 +251,16 @@ export function BotEditor({ templates, initialPersona, compact = false, onSave, 
             {initialPersona ? `${initialPersona.name} · Settings` : roleTier === 'boss' ? 'Configure Boss' : 'Create Bot'}
           </h2>
         </div>
-        <button
-          type="button"
-          onClick={onCancel}
-          aria-label="Close bot settings"
-          className="p-1 text-fg-muted hover:text-fg-editor cursor-pointer"
-        >
-          <X className="w-4 h-4" />
-        </button>
+        {!compact && (
+          <button
+            type="button"
+            onClick={onCancel}
+            aria-label="Close bot settings"
+            className="inline-flex size-6 items-center justify-center rounded text-fg-muted hover:text-fg-editor hover:bg-surface-2 cursor-pointer"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        )}
       </div>
 
       {saveError && (

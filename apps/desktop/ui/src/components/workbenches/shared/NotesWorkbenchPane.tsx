@@ -9,6 +9,8 @@ import { NotesHistoryDrawer } from './NotesHistoryDrawer';
 import { NotesEditorSurface } from './NotesEditorSurface';
 import { contextMenuService } from '@/components/common/context-menu/ContextMenuService';
 import { PaneHeader } from '@/components/common/PaneHeader';
+import { useMasterListVisibility } from '@/hooks/useSpatialLayout';
+import { useAgentSurfaceSync } from '@/components/common/HumanAgentGuide';
 
 // Module-level draft cache to prevent data loss on tab close or screen switch
 const noteDrafts = new Map<string, { id?: string; title: string; content: string; tagsInput: string }>();
@@ -53,7 +55,7 @@ export const NotesWorkbenchPane: React.FC<NotesWorkbenchPaneProps> = ({
   const [listError, setListError] = useState<string | null>(null);
   const [justSaved, setJustSaved] = useState(false);
   const [justInserted, setJustInserted] = useState(false);
-  const [showListOverride, setShowListOverride] = useState(false);
+  const { showList, toggleList } = useMasterListVisibility(isInspectorOpen);
 
   const mounted = useRef(true);
   const saveInFlight = useRef(false);
@@ -86,6 +88,7 @@ export const NotesWorkbenchPane: React.FC<NotesWorkbenchPaneProps> = ({
     latestStateRef.current = { title, content, tagsInput, selectedNoteId, isDirty, sessionId };
   }, [title, content, tagsInput, selectedNoteId, isDirty, sessionId]);
 
+  useAgentSurfaceSync(() => { if (!latestStateRef.current.isDirty) void fetchNotes(); });
   useEffect(() => {
     mounted.current = true;
     return () => {
@@ -327,9 +330,7 @@ export const NotesWorkbenchPane: React.FC<NotesWorkbenchPaneProps> = ({
         leading={
           <>
             <FileText className="h-3.5 w-3.5 text-fg-muted shrink-0" />
-            {isInspectorOpen && (
-              <button type="button" onClick={() => setShowListOverride((v) => !v)} className="rounded border border-border-subtle bg-surface-2 px-1.5 py-0.5 text-[10px] text-fg-muted hover:text-fg-editor cursor-pointer">{showListOverride ? 'Hide List' : 'List'}</button>
-            )}
+            <button type="button" onClick={toggleList} aria-label={showList ? 'Hide notes list' : 'Show notes list'} className="rounded border border-border-subtle bg-surface-2 px-1.5 py-0.5 text-[10px] text-fg-muted hover:text-fg-editor cursor-pointer">{showList ? 'Hide List' : 'List'}</button>
             <div className="flex items-center text-[11px]">
               {isSaving ? (
                 <span className="flex items-center gap-1.5 text-fg-muted">
@@ -430,9 +431,9 @@ export const NotesWorkbenchPane: React.FC<NotesWorkbenchPaneProps> = ({
         </div>
       )}
       {/* Main Container */}
-      <div className="flex flex-1 overflow-hidden">
-        {(!isInspectorOpen || showListOverride) && (
-        <div className="flex w-64 flex-shrink-0 flex-col border-r border-[var(--color-border-default)] bg-[var(--color-surface-1)]">
+      <div className="wb-split flex flex-1 min-h-0 overflow-hidden">
+        {showList && (
+        <aside className="wb-master flex flex-col border-r border-[var(--color-border-default)] bg-[var(--color-surface-1)]">
           <div className="border-b border-[var(--color-border-muted)] p-2.5">
             <div className="relative">
               <Search className="absolute left-2.5 top-2 h-3.5 w-3.5 text-[var(--color-fg-muted)]" />
@@ -524,7 +525,7 @@ export const NotesWorkbenchPane: React.FC<NotesWorkbenchPaneProps> = ({
                     <span className="truncate text-xs font-medium text-[var(--color-editor-fg)]">
                       {note.title}
                     </span>
-                    <span className="rounded bg-[var(--color-surface-3)] px-1 py-0.5 text-[9px] font-semibold text-[var(--color-fg-muted)]">
+                    <span className="rounded bg-[var(--color-surface-3)] px-1 py-0.5 text-[10px] font-semibold text-[var(--color-fg-muted)]">
                       v{note.version}
                     </span>
                   </div>
@@ -533,12 +534,12 @@ export const NotesWorkbenchPane: React.FC<NotesWorkbenchPaneProps> = ({
                     {note.content.replace(/^#+\s+/gm, '')}
                   </p>
 
-                  <div className="mt-2 flex items-center justify-between text-[9px] text-[var(--color-fg-subtle)]">
+                  <div className="mt-2 flex items-center justify-between text-[10px] text-[var(--color-fg-subtle)]">
                     <div className="flex items-center gap-1 truncate">
                       {(note.tags || []).slice(0, 2).map((t, i) => (
                         <span
                           key={i}
-                          className="rounded bg-[var(--color-surface-2)] px-1 py-0.5 text-[9px] text-[var(--color-fg-muted)]"
+                          className="rounded bg-[var(--color-surface-2)] px-1 py-0.5 text-[10px] text-[var(--color-fg-muted)]"
                         >
                           #{t}
                         </span>
@@ -555,7 +556,7 @@ export const NotesWorkbenchPane: React.FC<NotesWorkbenchPaneProps> = ({
             <span>Notes: {notes.length}</span>
             <span>Markdown</span>
           </div>
-        </div>
+        </aside>
         )}
 
         <NotesEditorSurface

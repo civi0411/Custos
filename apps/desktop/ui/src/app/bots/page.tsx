@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
-import { Activity, ShieldCheck } from 'lucide-react';
+import { Activity, ShieldCheck, Sparkles } from 'lucide-react';
 import { daemonClient } from '@/api/daemon_client';
 import {
   buildBossRoomRoute,
@@ -8,15 +8,18 @@ import {
   toBotsPaneUrl,
   type BossRoomTarget,
 } from '@/architecture/bossNavigation';
+import { studioHandoffRouter } from '@/architecture/studioHandoff';
 import { BotsRoomSidebar } from '@/components/workbenches/bots/BotsRoomSidebar';
 import { BotsWorkbenchPane } from '@/components/workbenches/bots/BotsWorkbenchPane';
 import { BotCompanionPanel } from '@/components/shell/right-sidebar/BotCompanionPanel';
 import { BotScopeMemoryPanel } from '@/components/shell/right-sidebar/BotScopeMemoryPanel';
+import { SovereignStagePanel } from '@/components/stage/SovereignStagePanel';
+import { useStage } from '@/components/stage/StageContext';
 import { useAppContext } from '@/context/AppContext';
 import { useGovernance } from '@/context/GovernanceContext';
 import { useResizableWidth, useSpatialLayout } from '@/hooks/useSpatialLayout';
 
-type CompanionTab = 'command' | 'scope';
+type CompanionTab = 'command' | 'stage' | 'scope';
 
 /**
  * Dedicated Room 2 ("Boss & Bots") — separated cleanly from Room 1 (Workspaces)
@@ -46,7 +49,7 @@ export const BotsRoomPage: React.FC = () => {
     'custos.right-sidebar-width',
     300,
     260,
-    480,
+    860,
     'left',
   );
 
@@ -61,8 +64,15 @@ export const BotsRoomPage: React.FC = () => {
 
   const paneUrl = useMemo(() => toBotsPaneUrl(activeTarget), [activeTarget]);
   const [companionTab, setCompanionTab] = useState<CompanionTab>('command');
+  const stage = useStage();
   const [botItems, setBotItems] = useState<any[]>([]);
   const [loadingItems, setLoadingItems] = useState(false);
+
+  useEffect(() => {
+    if (isInspectorOpen && companionTab === 'stage') {
+      stage.markStageViewed();
+    }
+  }, [companionTab, isInspectorOpen, stage.markStageViewed]);
 
   const isBossSelected = useMemo(() => {
     if (!activeTarget.personaId) return false;
@@ -146,6 +156,33 @@ export const BotsRoomPage: React.FC = () => {
     [loadCompanionItems, refreshGov, showToast],
   );
 
+  useEffect(() => {
+    const findPending = (art: { runId?: string; taskId?: string; authorPersonaId?: string }) =>
+      botItems.find(
+        (it) =>
+          (it.status === 'pending' || it.status === 'needs_you' || !it.resolved_at) &&
+          ((art.runId && it.run_id === art.runId) ||
+            (art.taskId && it.task_id === art.taskId) ||
+            (art.authorPersonaId && it.persona_id === art.authorPersonaId)),
+      ) ?? botItems.find((it) => it.status === 'pending' || it.status === 'needs_you');
+
+    return stage.registerScopeBridge({
+      roomId: activeTarget.roomId,
+      isDockStageActive: companionTab === 'stage',
+      onActivateBotsStage: () => {
+        setIsInspectorOpen(true);
+        setCompanionTab('stage');
+        stage.markStageViewed();
+      },
+      canApproveDeliverable: (art) => Boolean(findPending(art)),
+      onApproveDeliverable: async (art) => {
+        const target = findPending(art);
+        if (!target?.id) return;
+        await handleResolveBotItem(target.id, 'accept');
+      },
+    });
+  }, [activeTarget.roomId, botItems, companionTab, handleResolveBotItem, setIsInspectorOpen, stage.markStageViewed, stage.registerScopeBridge]);
+
   const handleOpenWorkspaceInStudio = useCallback(
     (wsId?: string) => {
       if (wsId) setActiveWorkspaceId(wsId);
@@ -189,12 +226,22 @@ export const BotsRoomPage: React.FC = () => {
             }}
             onOpenWorkspaceInStudio={handleOpenWorkspaceInStudio}
             onOpenTab={(tabType, url, title) => {
-              handleOpenWorkspaceInStudio(activeTarget.workspaceId);
-              if (tabType && url) {
-                window.setTimeout(() => {
-                  window.dispatchEvent(new CustomEvent('custos:open-resource-tab', { detail: { id: tabType, title: title || tabType, url } }));
-                }, 60);
-              }
+              const ownerWb = ['alpha', 'tearsheet', 'risk_audit', 'execution'].includes(tabType)
+                ? 'quant'
+                : ['literature', 'findings', 'lab', 'artifacts', 'synthesis'].includes(tabType)
+                  ? 'research'
+                  : ['drafts', 'outbox', 'notes', 'automations'].includes(tabType)
+                    ? 'copilot'
+                    : 'engineering';
+              studioHandoffRouter.dispatch({
+                workbench: ownerWb,
+                tab: tabType,
+                url,
+                title: title || tabType,
+                workspaceId: activeTarget.workspaceId,
+                placement: 'split',
+              });
+              navigate('/studio');
             }}
           />
         </div>
@@ -205,7 +252,7 @@ export const BotsRoomPage: React.FC = () => {
         <aside
           ref={companionAsideRef}
           aria-label="Boss and Bot Companion"
-          style={{ width: `min(${companionWidth}px, max(260px, 36vw))` }}
+          style={{ width: `min(${companionTab === 'stage' ? Math.max(companionWidth, 520) : Math.min(companionWidth, 480)}px, max(260px, 36vw))` }}
           className="relative flex h-full shrink-0 flex-col overflow-hidden border-l border-border-subtle bg-canvas-subtle text-fg-editor"
         >
           <div
@@ -235,6 +282,26 @@ export const BotsRoomPage: React.FC = () => {
             <button
               type="button"
               role="tab"
+              aria-selected={companionTab === 'stage'}
+              onClick={() => {
+                setCompanionTab('stage');
+                stage.markStageViewed();
+              }}
+              className={`relative flex flex-1 items-center justify-center gap-1.5 px-2 text-[11.5px] transition cursor-pointer ${
+                companionTab === 'stage'
+                  ? 'font-medium text-fg-editor after:absolute after:inset-x-1 after:bottom-0 after:h-[2px] after:rounded-full after:bg-workbench-accent'
+                  : 'text-fg-muted hover:text-fg-editor'
+              }`}
+            >
+              <Sparkles className={`size-3.5 ${companionTab === 'stage' ? 'text-fg-editor' : 'text-fg-subtle'}`} />
+              <span>Stage</span>
+              {stage.unreadUpdate && companionTab !== 'stage' && (
+                <span className="size-1.5 rounded-full bg-workbench-accent" />
+              )}
+            </button>
+            <button
+              type="button"
+              role="tab"
               aria-selected={companionTab === 'scope'}
               onClick={() => setCompanionTab('scope')}
               className={`relative flex flex-1 items-center justify-center gap-1.5 px-2 text-[11.5px] transition cursor-pointer ${
@@ -247,8 +314,10 @@ export const BotsRoomPage: React.FC = () => {
               <span>Scope</span>
             </button>
           </header>
-          <div className="flex-1 min-h-0 overflow-y-auto p-2">
-            {companionTab === 'command' ? (
+          <div className={companionTab === 'stage' ? 'flex-1 min-h-0 overflow-hidden p-0' : 'flex-1 min-h-0 overflow-y-auto p-2'}>
+            {companionTab === 'stage' ? (
+              <SovereignStagePanel variant="dock" onClose={() => setIsInspectorOpen(false)} />
+            ) : companionTab === 'command' ? (
               <BotCompanionPanel
                 inspectedTabUrl={paneUrl}
                 botItems={botItems}

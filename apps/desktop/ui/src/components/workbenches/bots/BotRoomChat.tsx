@@ -1,9 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  ArtifactPreviewPane,
   extractRawArtifactsFromTurn,
   useArtifactPane,
 } from '@/components/chat/artifacts';
+import { useOptionalStage } from '@/components/stage/StageContext';
 import { useDownSidebar } from '@/components/shell/DownSidebar';
 import type { LiveRunSnapshot } from '@/types/domain';
 import type { OrcaTabId } from '../workbenchResources';
@@ -155,6 +155,7 @@ export function BotRoomChat({
     return out;
   }, [messages, resolvedStreams]);
 
+  const stage = useOptionalStage();
   const artifactPane = useArtifactPane(targetKey, artifactTurns);
 
   if (!target) return null;
@@ -235,7 +236,7 @@ export function BotRoomChat({
         onOpenWorkspace={onOpenWorkspace}
         onAcceptBotProposal={onAcceptBotProposal}
         artifactsByTurn={artifactPane.byTurn}
-        activeArtifactKey={artifactPane.activeArtifact?.key ?? null}
+        activeArtifactKey={stage?.artifact?.key ?? artifactPane.activeArtifact?.key ?? null}
         onOpenArtifact={artifactPane.openArtifact}
         onOpenTab={onOpenTab}
         onOpenLogs={(t) => {
@@ -285,17 +286,6 @@ export function BotRoomChat({
         textareaRef={textareaRef}
       />
       </div>
-      {artifactPane.activeArtifact && (
-        <ArtifactPreviewPane
-          artifact={artifactPane.activeArtifact}
-          versions={artifactPane.activeVersions}
-          onSelectVersion={artifactPane.openArtifact}
-          onClose={artifactPane.closeArtifact}
-          onAskToFix={(errMsg, art) => {
-            void onSend(`Fix the runtime error in artifact "${art.title}" (${art.artifactId}): ${errMsg}`);
-          }}
-        />
-      )}
     </div>
   );
 }

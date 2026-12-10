@@ -65,12 +65,28 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
   onOpenWorktrees,
   currentMode
 }) => {
-  const { workspaces, setActiveWorkspaceId, activeWorkspaceId, installedWorkbenches, setIsInspectorOpen, setIsOpenProjectOpen, setIsWorkbenchLibraryOpen, openSetup } = useAppContext();
+  const { workspaces, setActiveWorkspaceId, activeWorkspaceId, installedWorkbenches, workbenchStates, setIsInspectorOpen, setIsOpenProjectOpen, openSetup, openAccount } = useAppContext();
   const { personas } = useGovernance();
   const activeIds = new Set(getActiveContributions(installedWorkbenches).map((c) => c.canonicalId));
   const hasCoding = activeIds.has('coding');
   const hasResearch = activeIds.has('research');
   const hasQuant = activeIds.has('quant');
+  const openLibraryItem = (canonical: 'coding' | 'research' | 'quant', modeId: ActiveWorkbench, label: string, subtitle: string, icon: React.ElementType, iconColor: string, shortcutKey: string): PaletteItem => {
+    const state = workbenchStates?.[canonical] ?? 'not_installed';
+    const isDisabled = state === 'disabled';
+    const isBundled = state === 'bundled_ready';
+    return {
+      id: `install-${canonical}`,
+      category: 'modes',
+      title: `Switch to ${label} Workbench`,
+      subtitle: `${subtitle} · ${isDisabled ? 'Turned off — click to enable' : isBundled ? 'Bundled — click to enable' : 'Download on demand'}`,
+      icon,
+      iconColor,
+      badge: isDisabled ? 'Turned Off' : isBundled ? 'Ready' : 'Not Installed',
+      shortcut: `${formatKeyCombo({ alt: true, key: shortcutKey })}`,
+      action: () => { onSwitchMode(modeId); onClose(); },
+    };
+  };
   const navigate = useNavigate();
   const [query, setQuery] = useState('');
   const [selectedIndex, setSelectedIndex] = useState(0);
@@ -127,7 +143,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
       badge: currentMode === 'engineering' ? 'Current' : undefined,
       shortcut: `${formatKeyCombo({ alt: true, key: '2' })}`,
       action: () => { onSwitchMode('engineering'); onClose(); }
-    }] : []),
+    }] : [openLibraryItem('coding', 'engineering', 'Coding', 'Worktrees, code editor, terminal & coding agents', Code2, 'text-task-done', '2')]),
     ...(hasResearch ? [{
       id: 'mode-research',
       category: 'modes' as const,
@@ -138,7 +154,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
       badge: currentMode === 'research' ? 'Current' : undefined,
       shortcut: `${formatKeyCombo({ alt: true, key: '3' })}`,
       action: () => { onSwitchMode('research'); onClose(); }
-    }] : []),
+    }] : [openLibraryItem('research', 'research', 'Research', 'Notebook, sources, findings & reproducible runs', FlaskConical, 'text-research', '3')]),
     ...(hasQuant ? [{
       id: 'mode-quant',
       category: 'modes' as const,
@@ -149,7 +165,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
       badge: currentMode === 'quant' ? 'Current' : undefined,
       shortcut: `${formatKeyCombo({ alt: true, key: '4' })}`,
       action: () => { onSwitchMode('quant'); onClose(); }
-    }] : []),
+    }] : [openLibraryItem('quant', 'quant', 'Quant', 'Alpha studio, tearsheet, risk audit & execution', TrendingUp, 'text-task-blocked', '4')]),
 
     // Copilot & Project Surfaces
     {
@@ -161,15 +177,6 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
       iconColor: 'text-workbench-accent',
       shortcut: `${formatKeyCombo({ ctrlOrCmd: true, key: 'O' })}`,
       action: () => { setIsOpenProjectOpen(true); onClose(); }
-    },
-    {
-      id: 'manage-workbenches',
-      category: 'actions',
-      title: 'Manage Workbenches…',
-      subtitle: 'Enable or disable Copilot, Coding, Research & Quant lenses',
-      icon: Settings2,
-      iconColor: 'text-fg-muted',
-      action: () => { setIsWorkbenchLibraryOpen(true); onClose(); }
     },
     {
       id: 'copilot-inbox',
@@ -374,21 +381,30 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
     {
       id: 'action-setup',
       category: 'actions',
-      title: 'Open Setup & Connections',
-      subtitle: 'Link GitHub account, AI models, MCP servers, and mobile pairing',
+      title: 'Open Setup & Environment',
+      subtitle: 'Configure AI accounts, local runtimes, MCP tools, and gateway/mobile',
       icon: Settings2,
       iconColor: 'text-workbench-accent',
       shortcut: `${formatKeyCombo({ ctrlOrCmd: true, shift: true, key: ',' })}`,
       action: () => { openSetup('overview'); onClose(); }
     },
     {
-      id: 'action-setup-github',
+      id: 'action-account-profile',
       category: 'actions',
-      title: 'GitHub Account & Repositories',
-      subtitle: 'Activate GitHub bindings, PRs, Issues, and clone repositories',
+      title: 'Open Account & Profile',
+      subtitle: 'GitHub identity, repository bindings, usage quotas, and access keys',
       icon: GitBranch,
       iconColor: 'text-task-active',
-      action: () => { openSetup('github'); onClose(); }
+      action: () => { openAccount('profile'); onClose(); }
+    },
+    {
+      id: 'action-account-quotas',
+      category: 'actions',
+      title: 'Open Usage & Quotas',
+      subtitle: 'Inspect token usage and provider rate limits',
+      icon: GitBranch,
+      iconColor: 'text-fg-muted',
+      action: () => { openAccount('quotas'); onClose(); }
     },
     {
       id: 'action-settings',

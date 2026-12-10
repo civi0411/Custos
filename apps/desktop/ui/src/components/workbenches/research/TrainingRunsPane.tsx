@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { RefreshCw, Search } from 'lucide-react';
+import { Bot, RefreshCw, Search, SplitSquareHorizontal } from 'lucide-react';
+import { useNavigate } from 'react-router-dom';
 import { daemonClient } from '@/api/daemon_client';
 import type { CheckpointResumeAssessment, ResearchExecutionRecord } from '@/types/research';
 import { contextMenuService } from '@/components/common/context-menu/ContextMenuService';
@@ -31,6 +32,7 @@ export function TrainingRunsPane({
   const [assessment, setAssessment] = useState<{ id: string; result: CheckpointResumeAssessment } | null>(null);
   const [assessmentError, setAssessmentError] = useState<{ id: string; message: string } | null>(null);
   const searchRef = useRef<HTMLInputElement>(null);
+  const navigate = useNavigate();
   useAgentSurfaceSync(() => setRevision((v) => v + 1));
 
   useEffect(() => {
@@ -167,6 +169,30 @@ export function TrainingRunsPane({
             {selected.resumeFromAttemptId && <p className="break-all">Continues {selected.resumeFromAttemptId} from checkpoint {selected.resumedFromCheckpointId ?? 'unknown'}</p>}
             {selected.outputNamespace && <p className="break-all text-xs text-fg-muted">Output namespace: {selected.outputNamespace}</p>}
             {selected.checkpoint && <div><h3 className="font-medium text-fg-editor">Checkpoint inventory</h3><p className="text-xs text-fg-muted break-all mt-1">{selected.checkpoint.checkpointId} · {readable(selected.checkpoint.commitStatus)} · {readable(selected.checkpoint.resumabilityLevel)} · {selected.checkpoint.precision} · {selected.checkpoint.files.length} files</p></div>}
+            <div className="flex flex-wrap items-center gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => {
+                  const target = selected.outputNamespace || selected.checkpoint?.checkpointId || selected.recipeName;
+                  onAskAgent?.(`Compare baseline model outputs against fine-tuned checkpoint ${target} on our evaluation prompts.`);
+                }}
+                className="inline-flex items-center gap-1.5 rounded-md border border-border-default bg-surface-2 px-2.5 py-1 text-[11px] font-medium text-fg-editor hover:bg-surface-3 cursor-pointer"
+              >
+                <SplitSquareHorizontal className="size-3" />
+                Compare in Split Chat
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const target = selected.outputNamespace || selected.checkpoint?.checkpointId || '';
+                  navigate(target ? `/studio?wb=bots&assignModel=${encodeURIComponent(target)}` : '/studio?wb=bots');
+                }}
+                className="inline-flex items-center gap-1.5 rounded-md border border-border-default bg-surface-2 px-2.5 py-1 text-[11px] font-medium text-fg-editor hover:bg-surface-3 cursor-pointer"
+              >
+                <Bot className="size-3" />
+                Assign to Specialist Bot
+              </button>
+            </div>
             <div aria-live="polite"><h3 className="font-medium text-fg-editor">Continuation checks</h3>
               {assessmentError?.id === selected.id ? <p role="alert" className="mt-2 text-task-failed">Assessment unavailable: {assessmentError.message}. Refresh to retry.</p>
                 : !assessment || selected.id !== assessment.id ? <p className="mt-2 text-fg-muted">Checking saved metadata…</p>

@@ -27,4 +27,5 @@ export const engineeringContribution: WorkbenchContribution = {
     { id: 'browser', title: 'Browser Preview', position: 'main', defaultWidth: 'half' },
     { id: 'emulator', title: 'Phone Simulator', position: 'side', defaultWidth: 'third' },
   ],
+  loadStage: () => import('./stage').then((m) => m.codingStageContribution),
 };

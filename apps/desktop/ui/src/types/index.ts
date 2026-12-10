@@ -31,6 +31,8 @@ export interface ChatMessage {
   liveError?: string;
   runStatus?: string;
   activities?: import('./domain').LiveRunSnapshot['activities'];
+  uiSurfaces?: import('./domain').LiveRunSnapshot['ui_surfaces'];
+  persistedArtifacts?: any[];
   id?: string;
   role: 'user' | 'assistant';
   author: string;

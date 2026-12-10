@@ -4,6 +4,7 @@ export interface ImportedSourceFields {
   year?: string;
   doi?: string;
   abstract: string;
+  fullText?: string;
   notice?: string;
 }
 
@@ -88,10 +89,12 @@ export function parseTextFileToSource(raw: string, fileName: string): ImportedSo
     }
   }
 
+  const clamped = clampText(normalized);
   return {
     title: title || cleanTitleFromFilename(fileName),
     doi: extractIdentifier(normalized),
-    abstract: clampText(normalized),
+    abstract: clamped,
+    fullText: clamped.length > 600 || ext === 'md' || ext === 'tex' ? clamped : undefined,
   };
 }
 
@@ -379,8 +382,70 @@ export async function importSourceFromFile(file: File): Promise<ImportedSourceFi
   const ext = file.name.split('.').pop()?.toLowerCase() || '';
   if (ext === 'pdf' || file.type === 'application/pdf') {
     const buffer = await file.arrayBuffer();
-    return extractPdfSourceFields(new Uint8Array(buffer), file.name);
+    const pdfFields = await extractPdfSourceFields(new Uint8Array(buffer), file.name);
+    return { ...pdfFields, fullText: pdfFields.notice ? undefined : pdfFields.abstract };
   }
   const text = await file.text();
   return parseTextFileToSource(text, file.name);
+}
+
+export interface ParsedSourceSection {
+  id: string;
+  heading: string;
+  body: string;
+}
+
+export function parseMarkdownSections(text: string): ParsedSourceSection[] {
+  const normalized = text.replace(/\r\n?/g, '\n').trim();
+  if (!normalized) return [];
+  const lines = normalized.split('\n');
+  const sections: ParsedSourceSection[] = [];
+  let heading = 'Full Text';
+  let buffer: string[] = [];
+  const flush = () => {
+    const body = buffer.join('\n').trim();
+    if (body) sections.push({ id: `sec-${sections.length}`, heading, body });
+    buffer = [];
+  };
+  for (const line of lines) {
+    const h = line.match(/^#{1,4}\s+(.+)$/);
+    if (h) {
+      flush();
+      heading = h[1].trim();
+    } else {
+      buffer.push(line);
+    }
+  }
+  flush();
+  return sections;
+}
+
+export interface DeterministicClaimCandidate {
+  id: string;
+  statement: string;
+  citedDois: string[];
+  hasQuantitativeSignal: boolean;
+}
+
+export function extractDeterministicClaimCandidates(text: string): DeterministicClaimCandidate[] {
+  const normalized = text.replace(/\r\n?/g, '\n').replace(/\s+/g, ' ').trim();
+  if (!normalized) return [];
+  const sentences = normalized
+    .split(/(?<=[.!?])\s+/)
+    .map((s) => s.trim())
+    .filter((s) => s.length >= 28 && s.length <= 360);
+  const quantRe = /\b(\d+(?:\.\d+)?%?|p\s*[<≤=]\s*0?\.\d+|n\s*=\s*\d+|outperforms?|improves?|reduces?|increases?|achieves?)\b/i;
+  const globalDoiRe = /\b(10\.\d{4,9}\/[-._;()/:A-Z0-9]+)\b/gi;
+  const seen = new Set<string>();
+  const out: DeterministicClaimCandidate[] = [];
+  for (const sentence of sentences) {
+    const dois = Array.from(new Set(sentence.match(globalDoiRe) || []));
+    const hasQuantitativeSignal = quantRe.test(sentence);
+    if (!hasQuantitativeSignal && dois.length === 0) continue;
+    if (seen.has(sentence)) continue;
+    seen.add(sentence);
+    out.push({ id: `cand-${out.length}`, statement: sentence, citedDois: dois, hasQuantitativeSignal });
+    if (out.length >= 12) break;
+  }
+  return out;
 }

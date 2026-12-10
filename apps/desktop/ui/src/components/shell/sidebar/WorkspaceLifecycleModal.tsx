@@ -92,7 +92,7 @@ export const WorkspaceLifecycleModal: React.FC<WorkspaceLifecycleModalProps> = (
 
   return (
     <div
-      className="fixed inset-0 z-[1000] flex items-center justify-center bg-black/55 p-4 backdrop-blur-[2px]"
+      className="fixed inset-0 z-[1000] flex items-center justify-center bg-overlay-backdrop p-4 backdrop-blur-[2px]"
       role="dialog"
       aria-modal="true"
       aria-label={isDelete ? 'Delete Worktree' : 'Remove Project'}
@@ -181,7 +181,7 @@ export const WorkspaceLifecycleModal: React.FC<WorkspaceLifecycleModalProps> = (
               type="button"
               disabled={submitting}
               onClick={() => void runAction(true)}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-task-failed text-white text-xs font-medium hover:opacity-90 disabled:opacity-50 transition cursor-pointer"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-task-failed text-canvas text-xs font-medium hover:opacity-90 disabled:opacity-50 transition cursor-pointer"
             >
               {submitting && <Loader2 className="size-3 animate-spin" />}
               <span>Force Delete</span>
@@ -193,7 +193,7 @@ export const WorkspaceLifecycleModal: React.FC<WorkspaceLifecycleModalProps> = (
               onClick={() => void runAction(isDelete && hasDirty)}
               className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium disabled:opacity-50 transition cursor-pointer ${
                 isDelete
-                  ? 'bg-task-failed text-white hover:opacity-90'
+                  ? 'bg-task-failed text-canvas hover:opacity-90'
                   : 'bg-surface-2 hover:bg-surface-3 text-fg-editor border border-border-default'
               }`}
             >
