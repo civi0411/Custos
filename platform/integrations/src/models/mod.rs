@@ -3,6 +3,7 @@ pub mod cloud;
 pub mod contracts;
 pub mod local;
 pub mod routing;
+pub mod systemone_adapter;
 
 #[allow(unused_imports)]
 pub use contracts::*;

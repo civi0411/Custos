@@ -4,7 +4,7 @@ use custos_contracts::DomainError;
 use super::catalog::{find_by_service, strip_model_prefix};
 use super::classification::{
     anthropic_thinking_budget, build_anthropic_messages_and_system, build_anthropic_tools,
-    build_chat_messages, classify_provider, is_openai_reasoning_family,
+    build_chat_messages, build_ollama_chat_payload, classify_provider, is_openai_reasoning_family,
     maybe_apply_cache_breakpoints, responses_payload, supports_chat_reasoning_effort,
 };
 use super::provider::RouterModelProvider;
@@ -111,43 +111,7 @@ impl RouterModelProvider {
                     "Select an installed Ollama model".into(),
                 ));
             }
-            let mut options = serde_json::Map::new();
-            if let Some(v) = req.temperature {
-                options.insert("temperature".into(), serde_json::json!(v));
-            }
-            if let Some(v) = req.max_tokens {
-                options.insert("num_predict".into(), serde_json::json!(v));
-            }
-            let messages = build_chat_messages(req);
-            let mut payload = serde_json::json!({
-                "model": clean_model,
-                "messages": messages,
-                "stream": true,
-                "options": options
-            });
-            if let Some(effort) = req
-                .reasoning_effort
-                .as_deref()
-                .map(str::trim)
-                .filter(|s| !s.is_empty())
-            {
-                payload["think"] = serde_json::json!(effort != "none");
-            }
-            if let Some(tools) = req.tools.as_ref().filter(|t| !t.is_empty()) {
-                payload["tools"] = serde_json::json!(tools);
-            }
-            if let Some(spec) = &req.response_format {
-                match spec {
-                    custos_contracts::StructuredOutputSpec::JsonObject => {
-                        payload["format"] = serde_json::json!("json");
-                    }
-                    custos_contracts::StructuredOutputSpec::JsonSchema { schema, .. } => {
-                        payload["format"] = schema.clone();
-                    }
-                }
-                // Disable repetition penalty so GBNF grammar tokens are not suppressed.
-                payload["options"]["repeat_penalty"] = serde_json::json!(1.0);
-            }
+            let payload = build_ollama_chat_payload(clean_model, req, true);
             let request = self
                 .http_client
                 .post(format!("{root}/api/chat"))

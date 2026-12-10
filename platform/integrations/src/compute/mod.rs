@@ -10,11 +10,13 @@ pub mod checkpoint_store;
 pub mod colab;
 pub mod kaggle;
 pub mod rented_gpu;
+pub mod unsloth_driver;
 
 pub use checkpoint_store::CasCheckpointStoreAdapter;
 pub use colab::ColabTargetAdapter;
 pub use kaggle::KaggleTargetAdapter;
 pub use rented_gpu::RentedGpuTargetAdapter;
+pub use unsloth_driver::UnslothExecutionDriver;
 
 use custos_contracts::contracts::compute::{ExecutionTargetPort, ExecutionTargetResolver};
 use custos_contracts::ComputeBackendKind;
@@ -51,6 +53,7 @@ impl ExecutionTargetResolver for DefaultExecutionTargetResolver {
                 }
                 Arc::new(a)
             }
+            ComputeBackendKind::Local => Arc::new(UnslothExecutionDriver::default()),
             _ => Arc::new(ColabTargetAdapter::new(work_dir)),
         }
     }

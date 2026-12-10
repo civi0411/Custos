@@ -6,8 +6,51 @@
 use super::gguf_inspector::inspect_gguf_file;
 use custos_contracts::{LocalHardwareProfile, LocalModelDescriptor, LocalModelFolder};
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use tracing::{debug, info, warn};
+
+/// Discovers a paired multimodal projector (`mmproj*.gguf`) in the same directory as `model_path`
+/// or via an Ollama manifest pointing to `model_path`'s digest.
+pub fn find_paired_mmproj(model_path: &Path) -> Option<PathBuf> {
+    let dir = model_path.parent()?;
+    let mut entries = fs::read_dir(dir).ok()?;
+    let mut candidates = Vec::new();
+    while let Some(Ok(entry)) = entries.next() {
+        let p = entry.path();
+        if p.is_file() {
+            let name = p
+                .file_name()
+                .and_then(|s| s.to_str())
+                .map(str::to_ascii_lowercase)
+                .unwrap_or_default();
+            if name.ends_with(".gguf") && name.contains("mmproj") {
+                candidates.push(p);
+            }
+        }
+    }
+    if candidates.is_empty() {
+        return None;
+    }
+    let stem = model_path
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .map(str::to_ascii_lowercase)
+        .unwrap_or_default();
+    candidates
+        .iter()
+        .find(|p| {
+            let cname = p
+                .file_name()
+                .and_then(|s| s.to_str())
+                .map(str::to_ascii_lowercase)
+                .unwrap_or_default();
+            stem.split(['-', '_'])
+                .find(|part| part.len() >= 4)
+                .is_some_and(|prefix| cname.contains(prefix))
+        })
+        .cloned()
+        .or_else(|| candidates.into_iter().next())
+}
 
 pub fn scan_folder_for_models(
     folder: &LocalModelFolder,
@@ -57,11 +100,12 @@ fn collect_gguf_files(
             }
             collect_gguf_files(&path, current_depth + 1, max_depth, folder, hardware, acc);
         } else if path.is_file() {
-            let is_gguf = path
-                .extension()
-                .and_then(|ext| ext.to_str())
-                .map(|ext| ext.eq_ignore_ascii_case("gguf"))
-                .unwrap_or(false);
+            let file_name_lower = path
+                .file_name()
+                .and_then(|n| n.to_str())
+                .map(str::to_ascii_lowercase)
+                .unwrap_or_default();
+            let is_gguf = file_name_lower.ends_with(".gguf") && !file_name_lower.contains("mmproj");
 
             if is_gguf {
                 match inspect_gguf_file(&path, &folder.id, hardware) {
@@ -114,5 +158,41 @@ mod tests {
         let models = scan_folder_for_models(&folder, &hardware);
         assert_eq!(models.len(), 1);
         assert_eq!(models[0].file_path, model_path.to_string_lossy());
+    }
+
+    #[test]
+    fn skips_mmproj_from_llm_list_and_pairs_sibling_mmproj() {
+        let temp = tempfile::tempdir().unwrap();
+        let model_path = temp.path().join("qwen2.5-vl-7b-q4_k_m.gguf");
+        let mmproj_path = temp.path().join("mmproj-qwen2.5-vl-f16.gguf");
+        let mut minimal = b"GGUF".to_vec();
+        minimal.extend_from_slice(&3_u32.to_le_bytes());
+        minimal.extend_from_slice(&1_u64.to_le_bytes());
+        minimal.extend_from_slice(&0_u64.to_le_bytes());
+        fs::write(&model_path, &minimal).unwrap();
+        fs::write(&mmproj_path, &minimal).unwrap();
+
+        let folder = LocalModelFolder {
+            id: "vlm".into(),
+            folder_path: temp.path().to_string_lossy().into_owned(),
+            label: None,
+            is_active: true,
+            auto_scan: true,
+            created_at: 0,
+            updated_at: 0,
+        };
+        let hardware = LocalHardwareProfile {
+            total_ram_bytes: 16 * 1024 * 1024 * 1024,
+            metal_vram_limit_bytes: 8 * 1024 * 1024 * 1024,
+            free_ram_bytes: 8 * 1024 * 1024 * 1024,
+            is_apple_silicon: false,
+            chip_name: "test".into(),
+        };
+        let models = scan_folder_for_models(&folder, &hardware);
+        assert_eq!(models.len(), 1);
+        assert_eq!(
+            find_paired_mmproj(&model_path).as_deref(),
+            Some(mmproj_path.as_path())
+        );
     }
 }

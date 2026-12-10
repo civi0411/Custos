@@ -35,23 +35,20 @@ impl ModelTurnStreamDecoder {
             .unwrap_or_else(|| out_idx.map_or_else(|| "call-0".into(), |i| format!("call-{i}")))
     }
 
-    fn make_event(
+    fn push_str(
         &mut self,
-        attempt_id: Uuid,
-        actual_provider: &str,
-        actual_model: &str,
-        delta: TurnDelta,
-    ) -> ModelTurnEvent {
-        self.sequence += 1;
-        ModelTurnEvent {
-            attempt_id,
-            sequence: self.sequence,
-            actual_provider: Some(actual_provider.to_string()),
-            actual_model: Some(actual_model.to_string()),
-            actual_transport: Some("turn_sse".to_string()),
-            delta,
-            usage_certainty: Some("estimated".to_string()),
-            provider_response_id: None,
+        ev: &mut Vec<ModelTurnEvent>,
+        ctx: (Uuid, &str, &str),
+        text: Option<&str>,
+        reasoning: bool,
+    ) {
+        if let Some(s) = text.filter(|s| !s.is_empty()) {
+            let d = if reasoning {
+                TurnDelta::Reasoning { text: s.into() }
+            } else {
+                TurnDelta::Text { text: s.into() }
+            };
+            self.push_delta(ev, ctx, d);
         }
     }
 
@@ -61,7 +58,17 @@ impl ModelTurnStreamDecoder {
         ctx: (Uuid, &str, &str),
         delta: TurnDelta,
     ) {
-        events.push(self.make_event(ctx.0, ctx.1, ctx.2, delta));
+        self.sequence += 1;
+        events.push(ModelTurnEvent {
+            attempt_id: ctx.0,
+            sequence: self.sequence,
+            actual_provider: Some(ctx.1.to_string()),
+            actual_model: Some(ctx.2.to_string()),
+            actual_transport: Some("turn_sse".to_string()),
+            delta,
+            usage_certainty: Some("estimated".to_string()),
+            provider_response_id: None,
+        });
     }
 
     pub fn decode(
@@ -99,33 +106,19 @@ impl ModelTurnStreamDecoder {
                 if kind == "content_block_delta" {
                     let delta_type = value.pointer("/delta/type").and_then(Value::as_str);
                     if delta_type == Some("thinking_delta") {
-                        if let Some(thinking) = value
-                            .pointer("/delta/thinking")
-                            .and_then(Value::as_str)
-                            .filter(|s| !s.is_empty())
-                        {
-                            self.push_delta(
-                                &mut events,
-                                ctx,
-                                TurnDelta::Reasoning {
-                                    text: thinking.to_string(),
-                                },
-                            );
-                        }
+                        self.push_str(
+                            &mut events,
+                            ctx,
+                            value.pointer("/delta/thinking").and_then(Value::as_str),
+                            true,
+                        );
                     } else if delta_type == Some("text_delta") {
-                        if let Some(text) = value
-                            .pointer("/delta/text")
-                            .and_then(Value::as_str)
-                            .filter(|s| !s.is_empty())
-                        {
-                            self.push_delta(
-                                &mut events,
-                                ctx,
-                                TurnDelta::Text {
-                                    text: text.to_string(),
-                                },
-                            );
-                        }
+                        self.push_str(
+                            &mut events,
+                            ctx,
+                            value.pointer("/delta/text").and_then(Value::as_str),
+                            false,
+                        );
                     } else if delta_type == Some("input_json_delta") {
                         if let Some(partial) =
                             value.pointer("/delta/partial_json").and_then(Value::as_str)
@@ -217,27 +210,19 @@ impl ModelTurnStreamDecoder {
                 }
             }
             Wire::OpenAi => {
-                if let Some(reasoning) = value
+                let reasoning = value
                     .pointer("/choices/0/delta/reasoning_content")
                     .or_else(|| value.pointer("/choices/0/delta/reasoning"))
-                    .and_then(Value::as_str)
-                    .filter(|s| !s.is_empty())
-                {
-                    let d = TurnDelta::Reasoning {
-                        text: reasoning.to_string(),
-                    };
-                    self.push_delta(&mut events, ctx, d);
-                }
-                if let Some(text) = value
-                    .pointer("/choices/0/delta/content")
-                    .and_then(Value::as_str)
-                    .filter(|s| !s.is_empty())
-                {
-                    let d = TurnDelta::Text {
-                        text: text.to_string(),
-                    };
-                    self.push_delta(&mut events, ctx, d);
-                }
+                    .and_then(Value::as_str);
+                self.push_str(&mut events, ctx, reasoning, true);
+                self.push_str(
+                    &mut events,
+                    ctx,
+                    value
+                        .pointer("/choices/0/delta/content")
+                        .and_then(Value::as_str),
+                    false,
+                );
                 if let Some(calls) = value
                     .pointer("/choices/0/delta/tool_calls")
                     .and_then(Value::as_array)
@@ -315,42 +300,30 @@ impl ModelTurnStreamDecoder {
                 {
                     for part in parts {
                         if part.get("thought").and_then(Value::as_bool) == Some(true) {
-                            if let Some(thought) = part.get("text").and_then(Value::as_str) {
-                                if !thought.is_empty() {
-                                    events.push(self.make_event(
-                                        attempt_id,
-                                        actual_provider,
-                                        &model,
-                                        TurnDelta::Reasoning {
-                                            text: thought.to_string(),
-                                        },
-                                    ));
-                                }
-                            }
+                            self.push_str(
+                                &mut events,
+                                ctx,
+                                part.get("text").and_then(Value::as_str),
+                                true,
+                            );
                         } else if let Some(text) = part.get("text").and_then(Value::as_str) {
-                            if !text.is_empty() {
-                                events.push(self.make_event(
-                                    attempt_id,
-                                    actual_provider,
-                                    &model,
-                                    TurnDelta::Text {
-                                        text: text.to_string(),
-                                    },
-                                ));
-                            }
+                            self.push_str(&mut events, ctx, Some(text), false);
                         } else if let Some(func) = part.get("functionCall") {
-                            events.push(self.make_event(
-                                attempt_id,
-                                actual_provider,
-                                &model,
+                            self.push_delta(
+                                &mut events,
+                                ctx,
                                 TurnDelta::ToolCall {
                                     id: "gemini_call".to_string(),
-                                    name:
-                                        func.get("name").and_then(Value::as_str).map(String::from),
-                                    arguments_chunk:
-                                        func.get("args").map(|a| a.to_string()).unwrap_or_default(),
+                                    name: func
+                                        .get("name")
+                                        .and_then(Value::as_str)
+                                        .map(String::from),
+                                    arguments_chunk: func
+                                        .get("args")
+                                        .map(|a| a.to_string())
+                                        .unwrap_or_default(),
                                 },
-                            ));
+                            );
                         }
                     }
                 }
@@ -359,67 +332,104 @@ impl ModelTurnStreamDecoder {
                     count(v, "/usageMetadata/candidatesTokenCount"),
                 ) {
                     let cache_read = count(v, "/usageMetadata/cachedContentTokenCount");
-                    events.push(self.make_event(
-                        attempt_id,
-                        actual_provider,
-                        &model,
+                    self.push_delta(
+                        &mut events,
+                        ctx,
                         TurnDelta::Usage {
                             input_tokens: input as u64,
                             output_tokens: output as u64,
                             cache_read_tokens: cache_read.map(|c| c as u64),
                             cache_write_tokens: None,
                         },
-                    ));
+                    );
                 }
                 if let Some(reason) = v
                     .pointer("/candidates/0/finishReason")
                     .and_then(Value::as_str)
                 {
                     self.completed = true;
-                    events.push(self.make_event(
-                        attempt_id,
-                        actual_provider,
-                        &model,
+                    self.push_delta(
+                        &mut events,
+                        ctx,
                         TurnDelta::Completed {
                             finish_reason: Some(reason.to_string()),
                         },
-                    ));
+                    );
                 }
             }
             Wire::Ollama => {
-                if let Some(thinking) = value
-                    .pointer("/message/thinking")
-                    .and_then(Value::as_str)
-                    .filter(|s| !s.is_empty())
+                self.push_str(
+                    &mut events,
+                    ctx,
+                    value.pointer("/message/thinking").and_then(Value::as_str),
+                    true,
+                );
+                self.push_str(
+                    &mut events,
+                    ctx,
+                    value.pointer("/message/content").and_then(Value::as_str),
+                    false,
+                );
+                if let Some(tool_calls) = value
+                    .pointer("/message/tool_calls")
+                    .and_then(Value::as_array)
                 {
-                    let delta = TurnDelta::Reasoning {
-                        text: thinking.to_string(),
-                    };
-                    events.push(self.make_event(attempt_id, actual_provider, &model, delta));
-                }
-                if let Some(text) = value
-                    .pointer("/message/content")
-                    .and_then(Value::as_str)
-                    .filter(|s| !s.is_empty())
-                {
-                    let delta = TurnDelta::Text {
-                        text: text.to_string(),
-                    };
-                    events.push(self.make_event(attempt_id, actual_provider, &model, delta));
+                    for (idx, tc) in tool_calls.iter().enumerate() {
+                        let name = tc
+                            .pointer("/function/name")
+                            .and_then(Value::as_str)
+                            .unwrap_or_default();
+                        if name.is_empty() {
+                            continue;
+                        }
+                        let call_id = tc
+                            .get("id")
+                            .and_then(Value::as_str)
+                            .map(str::to_string)
+                            .unwrap_or_else(|| format!("ollama_call_{}_{idx}", attempt_id));
+                        let args_str = match tc
+                            .pointer("/function/arguments")
+                            .cloned()
+                            .unwrap_or_else(|| serde_json::json!({}))
+                        {
+                            Value::String(s) => s,
+                            other => other.to_string(),
+                        };
+                        self.push_delta(
+                            &mut events,
+                            ctx,
+                            TurnDelta::ToolCall {
+                                id: call_id.clone(),
+                                name: Some(name.to_string()),
+                                arguments_chunk: args_str,
+                            },
+                        );
+                        self.push_delta(
+                            &mut events,
+                            ctx,
+                            TurnDelta::ToolCallComplete { id: call_id },
+                        );
+                    }
                 }
                 if value.get("done").and_then(Value::as_bool) == Some(true) {
                     self.completed = true;
-                    let usage = TurnDelta::Usage {
-                        input_tokens: count(&value, "/prompt_eval_count").unwrap_or(0) as u64,
-                        output_tokens: count(&value, "/eval_count").unwrap_or(0) as u64,
-                        cache_read_tokens: None,
-                        cache_write_tokens: None,
-                    };
-                    let done = TurnDelta::Completed {
-                        finish_reason: Some("stop".to_string()),
-                    };
-                    events.push(self.make_event(attempt_id, actual_provider, &model, usage));
-                    events.push(self.make_event(attempt_id, actual_provider, &model, done));
+                    self.push_delta(
+                        &mut events,
+                        ctx,
+                        TurnDelta::Usage {
+                            input_tokens: count(&value, "/prompt_eval_count").unwrap_or(0) as u64,
+                            output_tokens: count(&value, "/eval_count").unwrap_or(0) as u64,
+                            cache_read_tokens: None,
+                            cache_write_tokens: None,
+                        },
+                    );
+                    self.push_delta(
+                        &mut events,
+                        ctx,
+                        TurnDelta::Completed {
+                            finish_reason: Some("stop".to_string()),
+                        },
+                    );
                 }
             }
             Wire::Codex => {
@@ -444,16 +454,15 @@ impl ModelTurnStreamDecoder {
                         self.item_tools
                             .insert(iid.to_string(), (call_id.clone(), name.clone()));
                     }
-                    events.push(self.make_event(
-                        attempt_id,
-                        actual_provider,
-                        &model,
+                    self.push_delta(
+                        &mut events,
+                        ctx,
                         TurnDelta::ToolCall {
                             id: call_id,
                             name,
                             arguments_chunk: String::new(),
                         },
-                    ));
+                    );
                 } else if kind == "response.function_call_arguments.delta" {
                     if let Some(delta) = value.get("delta").and_then(Value::as_str) {
                         let call_id = self.resolve_codex_call_id(
@@ -462,16 +471,15 @@ impl ModelTurnStreamDecoder {
                             value.get("output_index").and_then(Value::as_u64),
                         );
                         self.seen_arg_deltas.insert(call_id.clone());
-                        events.push(self.make_event(
-                            attempt_id,
-                            actual_provider,
-                            &model,
+                        self.push_delta(
+                            &mut events,
+                            ctx,
                             TurnDelta::ToolCall {
                                 id: call_id,
                                 name: value.get("name").and_then(Value::as_str).map(String::from),
                                 arguments_chunk: delta.to_string(),
                             },
-                        ));
+                        );
                     }
                 } else if kind == "response.function_call_arguments.done"
                     || (kind == "response.output_item.done"
@@ -494,50 +502,34 @@ impl ModelTurnStreamDecoder {
                         {
                             self.seen_arg_deltas.insert(call_id.clone());
                             let name = item.get("name").and_then(Value::as_str).map(String::from);
-                            events.push(self.make_event(
-                                attempt_id,
-                                actual_provider,
-                                &model,
+                            self.push_delta(
+                                &mut events,
+                                ctx,
                                 TurnDelta::ToolCall {
                                     id: call_id.clone(),
                                     name,
                                     arguments_chunk: args.to_string(),
                                 },
-                            ));
+                            );
                         }
                     }
                     if self.completed_tool_ids.insert(call_id.clone()) {
-                        events.push(self.make_event(
-                            attempt_id,
-                            actual_provider,
-                            &model,
+                        self.push_delta(
+                            &mut events,
+                            ctx,
                             TurnDelta::ToolCallComplete { id: call_id },
-                        ));
+                        );
                     }
                 } else if let Some(delta) = value.pointer("/delta").and_then(Value::as_str) {
                     if kind.contains("reasoning") {
-                        events.push(self.make_event(
-                            attempt_id,
-                            actual_provider,
-                            &model,
-                            TurnDelta::Reasoning {
-                                text: delta.to_string(),
-                            },
-                        ));
+                        self.push_str(&mut events, ctx, Some(delta), true);
                     } else if matches!(
                         kind,
                         "response.output_text.delta"
                             | "response.refusal.delta"
                             | "response.text.delta"
                     ) {
-                        events.push(self.make_event(
-                            attempt_id,
-                            actual_provider,
-                            &model,
-                            TurnDelta::Text {
-                                text: delta.to_string(),
-                            },
-                        ));
+                        self.push_str(&mut events, ctx, Some(delta), false);
                     }
                 }
                 if value.get("type").and_then(Value::as_str) == Some("response.completed") {
@@ -553,25 +545,23 @@ impl ModelTurnStreamDecoder {
                                 )
                             })
                             .map(|c| c as u64);
-                    events.push(self.make_event(
-                        attempt_id,
-                        actual_provider,
-                        &model,
+                    self.push_delta(
+                        &mut events,
+                        ctx,
                         TurnDelta::Usage {
                             input_tokens: input,
                             output_tokens: output,
                             cache_read_tokens: cache_read,
                             cache_write_tokens: None,
                         },
-                    ));
-                    events.push(self.make_event(
-                        attempt_id,
-                        actual_provider,
-                        &model,
+                    );
+                    self.push_delta(
+                        &mut events,
+                        ctx,
                         TurnDelta::Completed {
                             finish_reason: Some("stop".to_string()),
                         },
-                    ));
+                    );
                 }
             }
         }

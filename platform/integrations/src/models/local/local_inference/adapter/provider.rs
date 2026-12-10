@@ -15,6 +15,7 @@ use uuid::Uuid;
 use crate::local_inference::runtime::{
     backend, config_resolver,
     messages::extract_text_content,
+    preload::profile_from_resolved,
     resolution::resolve_model_path,
     runtime::{InferenceRuntime, ModelCacheKey, ModelSlotHandle, ModelSlotState},
     sidecar,
@@ -105,7 +106,29 @@ impl Provider for LocalInferenceProvider {
                     model_config.model_name
                 ))
             })?;
-        let backend = self.runtime.backend_for_model(&resolved)?;
+        let prefer_sidecar = std::env::var("CUSTOS_LOCAL_ENGINE")
+            .map(|v| v.eq_ignore_ascii_case("sidecar"))
+            .unwrap_or(false)
+            && resolved.backend_id.as_deref() != Some("mlx");
+
+        let backend = if prefer_sidecar && sidecar::find_llama_server_binary().is_some() {
+            None
+        } else {
+            match self.runtime.backend_for_model(&resolved) {
+                Ok(b) => Some(b),
+                Err(err) => {
+                    if resolved.backend_id.as_deref() != Some("mlx")
+                        && (sidecar::find_llama_server_binary().is_some()
+                            || sidecar::is_sidecar_healthy().await)
+                    {
+                        None
+                    } else {
+                        return Err(err);
+                    }
+                }
+            }
+        };
+        let backend_cache_id = backend.as_ref().map(|b| b.id()).unwrap_or("sidecar");
         let model_context_limit = resolved.context_limit;
 
         // Allow request_params to override thinking
@@ -122,7 +145,7 @@ impl Provider for LocalInferenceProvider {
         }
 
         let cache_key = ModelCacheKey::new(
-            backend.id(),
+            backend_cache_id,
             model_config.model_name.clone(),
             model_settings.chat_template.clone(),
         );
@@ -136,6 +159,7 @@ impl Provider for LocalInferenceProvider {
         let model_arc = model_slot.clone();
         let backend = backend.clone();
         let model_name = model_config.model_name.clone();
+        let sidecar_model_config = model_config.clone();
         let temperature = model_config.temperature;
         let max_tokens = model_config.max_tokens;
         let context_limit = model_context_limit;
@@ -182,14 +206,18 @@ impl Provider for LocalInferenceProvider {
             if sidecar::is_sidecar_healthy().await {
                 if let Some(active) = sidecar::get_loaded_sidecar_instance().await {
                     let clean_req = model_name.strip_prefix("native:").unwrap_or(&model_name);
-                    if active.model_name == clean_req || active.model_path.contains(clean_req) {
+                    let resolved_path = resolved_model.model_path.to_string_lossy();
+                    if active.model_name == clean_req
+                        || active.model_path == resolved_path.as_ref()
+                        || active.model_path.contains(clean_req)
+                    {
                         tracing::info!(model = %model_name, "Routing local inference directly to active sidecar engine");
                         if let Err(e) = sidecar::stream_sidecar_chat(
                             &active.model_name,
+                            &sidecar_model_config,
                             &system,
                             &messages,
-                            temperature,
-                            max_tokens,
+                            &tools,
                             tx.clone(),
                         )
                         .await
@@ -232,13 +260,18 @@ impl Provider for LocalInferenceProvider {
                         }
 
                         if let Some(ref admission) = runtime.get_admission_coordinator() {
+                            let req_mb = crate::models::local::local_inference::preload::estimate_required_memory_mb(
+                                &resolved_model.model_path,
+                                resolved_model.context_limit,
+                                None,
+                            );
                             let admission_req = custos_contracts::WorkloadAdmissionRequest {
                                 workload_kind:
                                     custos_contracts::ComputeWorkloadKind::LocalInference,
                                 owner_id: format!("infer_{}", model_name),
                                 preferred_device_id: None,
                                 require_exclusive: false,
-                                required_memory_mb: Some(4096),
+                                required_memory_mb: Some(req_mb),
                                 lane: Some(custos_contracts::ExecutionLane::Interactive),
                             };
                             match admission.admit_workload(&admission_req).await {
@@ -298,25 +331,51 @@ impl Provider for LocalInferenceProvider {
                             return;
                         }
 
-                        let force_single_model = std::env::var("CUSTOS_SINGLE_MODEL_LOCAL")
-                            .map(|v| v == "1" || v.eq_ignore_ascii_case("true"))
-                            .unwrap_or(false);
+                        crate::models::local::local_inference::preload::evict_other_slots_if_single_resident(
+                            &runtime,
+                            &cache_key,
+                            &model_name,
+                        )
+                        .await;
 
-                        if force_single_model {
-                            let other_model_slots = runtime.other_model_slots(&cache_key);
-                            for slot in other_model_slots {
-                                let mut other = slot.state.lock().await;
-                                if matches!(*other, ModelSlotState::Loaded { .. }) {
-                                    tracing::info!("Unloading previous model to free memory (single-model mode)");
-                                    *other = ModelSlotState::Empty;
-                                }
+                        let Some(backend_for_load) = backend.clone() else {
+                            let sidecar_profile = profile_from_resolved(&resolved_model);
+                            {
+                                let mut state = model_slot.state.lock().await;
+                                *state = ModelSlotState::Empty;
+                                model_slot.notify.notify_waiters();
                             }
-                        }
+                            drop(cold_load_guard);
+                            let sidecar_res = match sidecar::start_sidecar(
+                                &resolved_model.model_path,
+                                &sidecar_profile,
+                            )
+                            .await
+                            {
+                                Ok(instance) => {
+                                    sidecar::stream_sidecar_chat(
+                                        &instance.model_name,
+                                        &sidecar_model_config,
+                                        &system,
+                                        &messages,
+                                        &tools,
+                                        tx.clone(),
+                                    )
+                                    .await
+                                }
+                                Err(e) => Err(e),
+                            };
+                            release_slot_lease(&runtime, &model_slot).await;
+                            if let Err(e) = sidecar_res {
+                                let _ = log.error(&e);
+                                let _ = tx.send(Err(e)).await;
+                            }
+                            return;
+                        };
 
                         let model_id = model_name.clone();
                         let resolved_for_load = resolved_model.clone();
                         let settings_for_load = settings.clone();
-                        let backend_for_load = backend.clone();
                         let load_started = std::time::Instant::now();
 
                         let model_id_arg = model_id.clone();
@@ -337,43 +396,7 @@ impl Provider for LocalInferenceProvider {
                                         model = %model_id,
                                         "In-process load failed ({err}), falling back to modern llama-server sidecar..."
                                     );
-                                    let sidecar_profile = custos_contracts::LocalModelLoadProfile {
-                                        model_path: resolved_for_load
-                                            .model_path
-                                            .to_string_lossy()
-                                            .to_string(),
-                                        revision: 0,
-                                        context_size: resolved_for_load.context_limit as u64,
-                                        gpu_mode: if resolved_for_load.settings.n_gpu_layers
-                                            == Some(0)
-                                        {
-                                            "off"
-                                        } else if resolved_for_load.settings.n_gpu_layers
-                                            == Some(u32::MAX)
-                                        {
-                                            "max"
-                                        } else if resolved_for_load.settings.n_gpu_layers.is_some()
-                                        {
-                                            "manual"
-                                        } else {
-                                            "auto"
-                                        }
-                                        .to_string(),
-                                        gpu_layers: resolved_for_load
-                                            .settings
-                                            .n_gpu_layers
-                                            .filter(|layers| *layers != u32::MAX),
-                                        eval_batch_size: resolved_for_load.settings.n_batch,
-                                        cpu_threads: resolved_for_load
-                                            .settings
-                                            .n_threads
-                                            .and_then(|value| u32::try_from(value).ok()),
-                                        flash_attention: resolved_for_load.settings.flash_attention,
-                                        mmap: resolved_for_load.settings.use_mmap,
-                                        mlock: resolved_for_load.settings.use_mlock,
-                                        idle_timeout_seconds: None,
-                                        updated_at: 0,
-                                    };
+                                    let sidecar_profile = profile_from_resolved(&resolved_for_load);
                                     match sidecar::start_sidecar(
                                         &resolved_for_load.model_path,
                                         &sidecar_profile,
@@ -383,17 +406,19 @@ impl Provider for LocalInferenceProvider {
                                         Ok(instance) => {
                                             let mut state = model_slot.state.lock().await;
                                             *state = ModelSlotState::Empty;
+                                            model_slot.notify.notify_waiters();
                                             drop(cold_load_guard);
-                                            if let Err(e) = sidecar::stream_sidecar_chat(
+                                            let res = sidecar::stream_sidecar_chat(
                                                 &instance.model_name,
+                                                &sidecar_model_config,
                                                 &system,
                                                 &messages,
-                                                temperature,
-                                                max_tokens,
+                                                &tools,
                                                 tx.clone(),
                                             )
-                                            .await
-                                            {
+                                            .await;
+                                            release_slot_lease(&runtime, &model_slot).await;
+                                            if let Err(e) = res {
                                                 let _ = log.error(&e);
                                                 let _ = tx.send(Err(e)).await;
                                             }
@@ -410,6 +435,7 @@ impl Provider for LocalInferenceProvider {
                                 let mut state = model_slot.state.lock().await;
                                 *state = ModelSlotState::Empty;
                                 model_slot.notify.notify_waiters();
+                                release_slot_lease(&runtime, &model_slot).await;
                                 let _ = log.error(&err);
                                 let _ = tx.send(Err(err)).await;
                                 return;
@@ -418,6 +444,7 @@ impl Provider for LocalInferenceProvider {
                                 let mut state = model_slot.state.lock().await;
                                 *state = ModelSlotState::Empty;
                                 model_slot.notify.notify_waiters();
+                                release_slot_lease(&runtime, &model_slot).await;
                                 let err = ProviderError::ExecutionError(err.to_string());
                                 let _ = log.error(&err);
                                 let _ = tx.send(Err(err)).await;
@@ -428,7 +455,7 @@ impl Provider for LocalInferenceProvider {
                             u64::try_from(load_started.elapsed().as_millis()).unwrap_or(u64::MAX);
                         model_load_ms = Some(elapsed_ms);
                         tracing::info!(
-                            backend = backend.id(),
+                            backend = backend_for_load.id(),
                             model = %model_name,
                             model_load_ms = elapsed_ms,
                             "Loaded local inference model"
@@ -436,7 +463,7 @@ impl Provider for LocalInferenceProvider {
                         let _ = log.write(
                             &json!({
                                 "path": "model_load",
-                                "backend": backend.id(),
+                                "backend": backend_for_load.id(),
                                 "model": &model_name,
                                 "model_load_ms": elapsed_ms,
                             }),
@@ -503,7 +530,12 @@ impl Provider for LocalInferenceProvider {
                     log: &mut log,
                 };
 
-                let result = backend.generate(loaded, request);
+                let Some(backend_exec) = backend.as_ref() else {
+                    send_err!(ProviderError::ExecutionError(
+                        "Local inference backend missing".to_string()
+                    ));
+                };
+                let result = backend_exec.generate(loaded, request);
 
                 if let Err(err) = result {
                     let msg = match &err {
@@ -523,5 +555,17 @@ impl Provider for LocalInferenceProvider {
                 yield item;
             }
         }))
+    }
+}
+
+async fn release_slot_lease(runtime: &InferenceRuntime, slot: &ModelSlotHandle) {
+    if let Some(ref admission) = runtime.get_admission_coordinator() {
+        let lease_opt = match slot.lease_id.lock() {
+            Ok(mut g) => g.take(),
+            Err(p) => p.into_inner().take(),
+        };
+        if let Some(lease_id) = lease_opt {
+            let _ = admission.release_lease(&lease_id).await;
+        }
     }
 }

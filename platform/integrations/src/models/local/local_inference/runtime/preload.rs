@@ -4,6 +4,43 @@ use super::resolution::resolve_model_path;
 use super::runtime::{InferenceRuntime, ModelCacheKey, ModelSlotState};
 use super::sidecar;
 
+pub(crate) fn profile_from_resolved(
+    resolved: &super::ResolvedModelPaths,
+) -> custos_contracts::LocalModelLoadProfile {
+    custos_contracts::LocalModelLoadProfile {
+        model_path: resolved.model_path.to_string_lossy().to_string(),
+        revision: 0,
+        context_size: resolved.context_limit as u64,
+        gpu_mode: if resolved.settings.n_gpu_layers == Some(0) {
+            "off"
+        } else if resolved.settings.n_gpu_layers == Some(u32::MAX) {
+            "max"
+        } else if resolved.settings.n_gpu_layers.is_some() {
+            "manual"
+        } else {
+            "auto"
+        }
+        .to_string(),
+        gpu_layers: resolved
+            .settings
+            .n_gpu_layers
+            .filter(|layers| *layers != u32::MAX),
+        eval_batch_size: resolved.settings.n_batch,
+        cpu_threads: resolved
+            .settings
+            .n_threads
+            .and_then(|value| u32::try_from(value).ok()),
+        flash_attention: resolved.settings.flash_attention,
+        mmap: resolved.settings.use_mmap,
+        mlock: resolved.settings.use_mlock,
+        idle_timeout_seconds: None,
+        kv_cache_quant: None,
+        speculative_mode: None,
+        vision_enabled: None,
+        updated_at: 0,
+    }
+}
+
 pub async fn preload_model(
     model_name: &str,
     context_size: Option<usize>,
@@ -29,9 +66,97 @@ pub async fn preload_model(
         mmap: true,
         mlock: false,
         idle_timeout_seconds: None,
+        kv_cache_quant: None,
+        speculative_mode: None,
+        vision_enabled: None,
         updated_at: 0,
     };
     preload_model_with_profile(model_name, &profile).await
+}
+
+pub(crate) fn estimate_required_memory_mb(
+    model_path: &std::path::Path,
+    context_size: usize,
+    kv_quant: Option<&str>,
+) -> u64 {
+    let bytes = crate::models::local::local_inference::planning::OffloadPlacementPlanner::estimate_from_path(
+        model_path,
+        context_size,
+        1,
+        kv_quant,
+    )
+    .total_required_bytes;
+    (bytes / (1024 * 1024)).max(512)
+}
+
+pub(crate) async fn evict_other_slots_if_single_resident(
+    runtime: &InferenceRuntime,
+    keep_cache_key: &ModelCacheKey,
+    loading_label: &str,
+) {
+    // Default to SingleResident to protect unified memory / VRAM; opt-out via CUSTOS_SINGLE_MODEL_LOCAL=0|false.
+    let single_resident = std::env::var("CUSTOS_SINGLE_MODEL_LOCAL")
+        .map(|v| !(v == "0" || v.eq_ignore_ascii_case("false")))
+        .unwrap_or(true);
+    if !single_resident {
+        return;
+    }
+
+    for slot in runtime.other_model_slots(keep_cache_key) {
+        if slot.active_requests.load(std::sync::atomic::Ordering::Acquire) > 0 {
+            continue;
+        }
+        let mut other = slot.state.lock().await;
+        if matches!(*other, ModelSlotState::Loaded { .. }) {
+            tracing::info!(
+                "Evicting idle model to free memory for {loading_label} (SingleResident)"
+            );
+            *other = ModelSlotState::Empty;
+            drop(other);
+            let lease_id = match slot.lease_id.lock() {
+                Ok(mut g) => g.take(),
+                Err(p) => p.into_inner().take(),
+            };
+            if let (Some(lease_id), Some(admission)) =
+                (lease_id, runtime.get_admission_coordinator())
+            {
+                let _ = admission.release_lease(&lease_id).await;
+            }
+        }
+    }
+}
+
+async fn check_sidecar_admission(
+    runtime: &InferenceRuntime,
+    clean_model: &str,
+    required_memory_mb: u64,
+) -> Result<(), ProviderError> {
+    let Some(ref admission) = runtime.get_admission_coordinator() else {
+        return Ok(());
+    };
+    let admission_req = custos_contracts::WorkloadAdmissionRequest {
+        workload_kind: custos_contracts::ComputeWorkloadKind::LocalInference,
+        owner_id: format!("infer_sidecar_{clean_model}"),
+        preferred_device_id: None,
+        require_exclusive: false,
+        required_memory_mb: Some(required_memory_mb),
+        lane: Some(custos_contracts::ExecutionLane::Interactive),
+    };
+    let verdict = admission
+        .admit_workload(&admission_req)
+        .await
+        .map_err(|e| ProviderError::ExecutionError(e.to_string()))?;
+    match verdict {
+        custos_contracts::WorkloadAdmissionVerdict::Admitted { .. } => Ok(()),
+        custos_contracts::WorkloadAdmissionVerdict::Queued { reason, .. } => {
+            Err(ProviderError::ExecutionError(format!(
+                "Local inference queued: accelerator busy - {reason}"
+            )))
+        }
+        custos_contracts::WorkloadAdmissionVerdict::Rejected { reason } => Err(
+            ProviderError::ExecutionError(format!("Local inference rejected: {reason}")),
+        ),
+    }
 }
 
 pub async fn preload_model_with_profile(
@@ -73,7 +198,40 @@ pub async fn preload_model_with_profile(
     resolved.settings.use_mlock = profile.mlock;
     resolved.settings.use_mmap = profile.mmap;
 
-    let backend = runtime.backend_for_model(&resolved)?;
+    let prefer_sidecar = std::env::var("CUSTOS_LOCAL_ENGINE")
+        .map(|v| v.eq_ignore_ascii_case("sidecar"))
+        .unwrap_or(false)
+        && resolved.backend_id.as_deref() != Some(super::mlx::MLX_BACKEND_ID);
+    let required_memory_mb = estimate_required_memory_mb(
+        &resolved.model_path,
+        context_size,
+        profile.kv_cache_quant.as_deref(),
+    );
+
+    let backend = if prefer_sidecar {
+        if sidecar::find_llama_server_binary().is_some() {
+            check_sidecar_admission(&runtime, clean_model, required_memory_mb).await?;
+            return sidecar::start_sidecar(&resolved.model_path, profile).await;
+        }
+        runtime.backend_for_model(&resolved)?
+    } else {
+        match runtime.backend_for_model(&resolved) {
+            Ok(backend) => backend,
+            Err(err) => {
+                if resolved.backend_id.as_deref() != Some(super::mlx::MLX_BACKEND_ID)
+                    && sidecar::find_llama_server_binary().is_some()
+                {
+                    check_sidecar_admission(&runtime, clean_model, required_memory_mb).await?;
+                    tracing::info!(
+                        model = %clean_model,
+                        "In-process backend unavailable ({err}); booting via managed llama-server sidecar"
+                    );
+                    return sidecar::start_sidecar(&resolved.model_path, profile).await;
+                }
+                return Err(err);
+            }
+        }
+    };
     let cache_key = ModelCacheKey::new(
         backend.id(),
         clean_model.to_string(),
@@ -123,7 +281,7 @@ pub async fn preload_model_with_profile(
             owner_id: format!("infer_{}", clean_model),
             preferred_device_id: None,
             require_exclusive: false,
-            required_memory_mb: Some(4096),
+            required_memory_mb: Some(required_memory_mb),
             lane: Some(custos_contracts::ExecutionLane::Interactive),
         };
         let verdict = admission
@@ -156,22 +314,7 @@ pub async fn preload_model_with_profile(
     *state = ModelSlotState::Loading;
     drop(state);
 
-    let force_single_model = std::env::var("CUSTOS_SINGLE_MODEL_LOCAL")
-        .map(|v| v == "1" || v.eq_ignore_ascii_case("true"))
-        .unwrap_or(false);
-
-    if force_single_model {
-        let other_slots = runtime.other_model_slots(&cache_key);
-        for slot in other_slots {
-            let mut other = slot.state.lock().await;
-            if matches!(*other, ModelSlotState::Loaded { .. }) {
-                tracing::info!(
-                    "Evicting previous model to free memory for {clean_model} (single-model mode)"
-                );
-                *other = ModelSlotState::Empty;
-            }
-        }
-    }
+    evict_other_slots_if_single_resident(&runtime, &cache_key, clean_model).await;
 
     let model_id_clone = clean_model.to_string();
     let resolved_clone = resolved.clone();
@@ -194,6 +337,16 @@ pub async fn preload_model_with_profile(
                     Ok(instance) => {
                         let mut state = model_slot.state.lock().await;
                         *state = ModelSlotState::Empty;
+                        drop(state);
+                        let lease_id = match model_slot.lease_id.lock() {
+                            Ok(mut g) => g.take(),
+                            Err(p) => p.into_inner().take(),
+                        };
+                        if let (Some(lease_id), Some(admission)) =
+                            (lease_id, runtime.get_admission_coordinator())
+                        {
+                            let _ = admission.release_lease(&lease_id).await;
+                        }
                         drop(cold_load_guard);
                         return Ok(instance);
                     }

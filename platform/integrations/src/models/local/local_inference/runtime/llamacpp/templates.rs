@@ -1,35 +1,9 @@
-use std::ffi::CStr;
-
 use llama_cpp_2::model::{ChatTemplateResult, LlamaChatTemplate, LlamaModel};
 use llama_cpp_2::openai::OpenAIChatTemplateParams;
 
 use super::inference_engine::{LoadedChatTemplates, LoadedModel};
 use crate::errors::ProviderError;
 use crate::local::local_inference::model::{ChatTemplate, ModelSettings, ToolCallingMode};
-
-pub(crate) fn builtin_chat_template_names() -> Vec<String> {
-    let count = unsafe { llama_cpp_sys_2::llama_chat_builtin_templates(std::ptr::null_mut(), 0) };
-    if count <= 0 {
-        return Vec::new();
-    }
-
-    let mut templates = vec![std::ptr::null(); count as usize];
-    let written = unsafe {
-        llama_cpp_sys_2::llama_chat_builtin_templates(templates.as_mut_ptr(), templates.len())
-    };
-    templates.truncate(written.max(0) as usize);
-
-    templates
-        .into_iter()
-        .filter(|ptr| !ptr.is_null())
-        .filter_map(|ptr| {
-            unsafe { CStr::from_ptr(ptr) }
-                .to_str()
-                .ok()
-                .map(str::to_string)
-        })
-        .collect()
-}
 
 pub(crate) fn template_result_supports_native_tool_calling(result: &ChatTemplateResult) -> bool {
     result.parse_tool_calls

@@ -2,6 +2,7 @@
 
 pub mod adapter;
 pub mod discovery;
+pub mod planning;
 pub mod runtime;
 
 #[cfg(test)]
@@ -12,8 +13,7 @@ pub use adapter::{
     provider, provider_utils, LocalInferenceProvider, NativeLocalModelAdapter,
     LOCAL_LLM_MODEL_CONFIG_KEY,
 };
-pub use discovery::{folder_scanner, gguf_inspector, metal_probe};
-pub(crate) use runtime::extract_text_content;
+pub use discovery::{folder_scanner, gguf_inspector, hf_downloader, metal_probe, source_adapters};
 #[cfg(feature = "local-inference-native")]
 pub(crate) use runtime::llamacpp;
 #[cfg(feature = "safemlx")]
@@ -25,11 +25,10 @@ pub(crate) use runtime::native_tool_parsing;
 #[cfg(any(feature = "local-inference-native", feature = "safemlx"))]
 pub(crate) use runtime::thinking_output;
 pub use runtime::{
-    available_inference_memory_bytes, backend, builtin_chat_template_names, config_resolver,
-    evict_model, get_loaded_sidecar_instance, get_sidecar_port, is_model_loaded,
-    is_sidecar_healthy, list_loaded_instances, loaded_model_ids, local_context_limit, messages,
-    model, paths, preload, preload_model, preload_model_with_profile, prompt_template, resolution,
+    backend, config_resolver, embeddings, evict_model, get_loaded_sidecar_instance,
+    get_sidecar_port, is_sidecar_healthy, list_loaded_instances, messages, model, paths, preload,
+    preload_model, preload_model_with_profile, prompt_template, resolution,
     runtime as execution_runtime, set_admission_coordinator, set_sidecar_generation_verified,
-    sidecar, start_sidecar, stop_sidecar, tool_emulation, tool_parsing, verify_sidecar_generation,
-    InferenceRuntime, ResolvedModelPaths, LLAMACPP_BACKEND_ID,
+    shutdown_local_inference, sidecar, start_sidecar, stop_sidecar, tool_emulation, tool_parsing,
+    verify_sidecar_generation, InferenceRuntime, ResolvedModelPaths, LLAMACPP_BACKEND_ID,
 };

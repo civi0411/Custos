@@ -141,6 +141,51 @@ fn extract_message_text(msg: &serde_json::Value) -> String {
 }
 
 /// Builds OpenAI-compatible `messages` array, preferring non-empty multi-turn `req.messages`.
+pub(crate) fn build_ollama_chat_payload(
+    clean_model: &str,
+    req: &ProviderRequest,
+    stream: bool,
+) -> serde_json::Value {
+    let mut options = serde_json::Map::new();
+    if let Some(v) = req.temperature {
+        options.insert("temperature".into(), serde_json::json!(v));
+    }
+    if let Some(v) = req.max_tokens {
+        options.insert("num_predict".into(), serde_json::json!(v));
+    }
+    let messages = build_chat_messages(req);
+    let mut payload = serde_json::json!({
+        "model": clean_model,
+        "messages": messages,
+        "stream": stream,
+        "options": options
+    });
+    if let Some(effort) = req
+        .reasoning_effort
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        payload["think"] = serde_json::json!(effort != "none");
+    }
+    if let Some(tools) = req.tools.as_ref().filter(|t| !t.is_empty()) {
+        payload["tools"] = serde_json::json!(tools);
+    }
+    if let Some(spec) = &req.response_format {
+        match spec {
+            custos_contracts::StructuredOutputSpec::JsonObject => {
+                payload["format"] = serde_json::json!("json");
+            }
+            custos_contracts::StructuredOutputSpec::JsonSchema { schema, .. } => {
+                payload["format"] = schema.clone();
+            }
+        }
+        // Disable repetition penalty so GBNF grammar tokens are not suppressed.
+        payload["options"]["repeat_penalty"] = serde_json::json!(1.0);
+    }
+    payload
+}
+
 pub(crate) fn build_chat_messages(req: &ProviderRequest) -> Vec<serde_json::Value> {
     if let Some(msgs) = req.messages.as_ref().filter(|m| !m.is_empty()) {
         let has_system = msgs
