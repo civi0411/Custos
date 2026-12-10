@@ -246,6 +246,9 @@ mod catalog_snapshot_tests {
             mmap: true,
             mlock: false,
             idle_timeout_seconds: Some(900),
+            kv_cache_quant: Some("q8_0".into()),
+            speculative_mode: Some("ngram".into()),
+            vision_enabled: Some(true),
             updated_at: 400,
         };
         repo.save_local_model_load_profile(&profile).unwrap();

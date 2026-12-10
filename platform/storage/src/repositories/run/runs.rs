@@ -171,6 +171,46 @@ impl RunRepository {
         Ok(runs)
     }
 
+    pub fn list_runs_for_session(&self, session_id: &str) -> Result<Vec<Run>, DomainError> {
+        let conn = self.db.reader()?;
+        let mut stmt = conn
+            .prepare(
+                "SELECT id, task_id, workflow_revision, status, attempt, current_span_num, started_at, ended_at, metadata_json, state_version
+                 FROM runs
+                 WHERE json_extract(metadata_json, '$.session_id') = ?1
+                 ORDER BY started_at ASC",
+            )
+            .map_err(|e| DomainError::Validation(e.to_string()))?;
+        let rows = stmt
+            .query_map(params![session_id], Self::map_run)
+            .map_err(|e| DomainError::Validation(e.to_string()))?;
+        let mut runs = Vec::new();
+        for row in rows {
+            runs.push(row.map_err(|e| DomainError::Validation(e.to_string()))?);
+        }
+        Ok(runs)
+    }
+
+    pub fn list_non_terminal_runs(&self) -> Result<Vec<Run>, DomainError> {
+        let conn = self.db.reader()?;
+        let mut stmt = conn
+            .prepare(
+                "SELECT id, task_id, workflow_revision, status, attempt, current_span_num, started_at, ended_at, metadata_json, state_version
+                 FROM runs
+                 WHERE LOWER(status) NOT IN ('completed', 'failed', 'cancelled', 'succeeded')
+                 ORDER BY started_at ASC",
+            )
+            .map_err(|e| DomainError::Validation(e.to_string()))?;
+        let rows = stmt
+            .query_map([], Self::map_run)
+            .map_err(|e| DomainError::Validation(e.to_string()))?;
+        let mut runs = Vec::new();
+        for row in rows {
+            runs.push(row.map_err(|e| DomainError::Validation(e.to_string()))?);
+        }
+        Ok(runs)
+    }
+
     pub fn list_runs_for_task(&self, task_id: &str) -> Result<Vec<Run>, DomainError> {
         let conn = self.db.lock()?;
         let mut stmt = conn

@@ -31,6 +31,16 @@ impl FsArtifactStore {
     }
 
     pub fn enforce_quota_bytes(&self, max_bytes: u64) -> Result<u64, DomainError> {
+        self.enforce_quota_bytes_preserving(max_bytes, &std::collections::HashSet::new())
+    }
+
+    /// Enforces `max_bytes` on the CAS directory while never evicting hashes in `pinned_hashes`
+    /// (e.g. active `artifact_lineage` or sealed L3 proofs).
+    pub fn enforce_quota_bytes_preserving(
+        &self,
+        max_bytes: u64,
+        pinned_hashes: &std::collections::HashSet<String>,
+    ) -> Result<u64, DomainError> {
         if !self.base_dir.exists() {
             return Ok(0);
         }
@@ -83,6 +93,11 @@ impl FsArtifactStore {
             for (_, size, path) in blobs {
                 if total_bytes <= max_bytes {
                     break;
+                }
+                if let Some(fname) = path.file_name().and_then(|n| n.to_str()) {
+                    if pinned_hashes.contains(fname) {
+                        continue;
+                    }
                 }
                 if std::fs::remove_file(&path).is_ok() {
                     total_bytes = total_bytes.saturating_sub(size);

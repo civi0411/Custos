@@ -18,38 +18,39 @@ impl SharedCapabilitiesRepository {
         session_id: &str,
         notebook_id: Option<&str>,
     ) -> Result<Vec<NotebookCell>, DomainError> {
-        let conn = self.lock_conn()?;
-        let (sql, use_filter) = match notebook_id {
-            Some(nb) if !nb.trim().is_empty() => (
-                "SELECT id, session_id, cell_type, source, cell_index, execution_count, status, stdout, stderr, output_image, wall_ms, epoch, updated_at, notebook_id, cell_version
-                 FROM notebook_cells WHERE session_id = ?1 AND notebook_id = ?2 ORDER BY cell_index ASC",
-                true,
-            ),
-            _ => (
-                "SELECT id, session_id, cell_type, source, cell_index, execution_count, status, stdout, stderr, output_image, wall_ms, epoch, updated_at, notebook_id, cell_version
-                 FROM notebook_cells WHERE session_id = ?1 ORDER BY cell_index ASC",
-                false,
-            ),
-        };
-        let mut stmt = conn
-            .prepare(sql)
+        self.with_reader(|conn| {
+            let (sql, use_filter) = match notebook_id {
+                Some(nb) if !nb.trim().is_empty() => (
+                    "SELECT id, session_id, cell_type, source, cell_index, execution_count, status, stdout, stderr, output_image, wall_ms, epoch, updated_at, notebook_id, cell_version
+                     FROM notebook_cells WHERE session_id = ?1 AND notebook_id = ?2 ORDER BY cell_index ASC",
+                    true,
+                ),
+                _ => (
+                    "SELECT id, session_id, cell_type, source, cell_index, execution_count, status, stdout, stderr, output_image, wall_ms, epoch, updated_at, notebook_id, cell_version
+                     FROM notebook_cells WHERE session_id = ?1 ORDER BY cell_index ASC",
+                    false,
+                ),
+            };
+            let mut stmt = conn
+                .prepare(sql)
+                .map_err(|e| DomainError::Validation(e.to_string()))?;
+
+            let rows = if use_filter {
+                stmt.query_map(
+                    params![session_id, notebook_id],
+                    Self::map_notebook_cell_row,
+                )
+            } else {
+                stmt.query_map(params![session_id], Self::map_notebook_cell_row)
+            }
             .map_err(|e| DomainError::Validation(e.to_string()))?;
 
-        let rows = if use_filter {
-            stmt.query_map(
-                params![session_id, notebook_id],
-                Self::map_notebook_cell_row,
-            )
-        } else {
-            stmt.query_map(params![session_id], Self::map_notebook_cell_row)
-        }
-        .map_err(|e| DomainError::Validation(e.to_string()))?;
-
-        let mut res = Vec::new();
-        for r in rows {
-            res.push(r.map_err(|e| DomainError::Validation(e.to_string()))?);
-        }
-        Ok(res)
+            let mut res = Vec::new();
+            for r in rows {
+                res.push(r.map_err(|e| DomainError::Validation(e.to_string()))?);
+            }
+            Ok(res)
+        })
     }
 
     pub fn save_notebook_cell(&self, cell: &NotebookCell) -> Result<(), DomainError> {

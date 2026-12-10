@@ -77,37 +77,38 @@ impl SharedCapabilitiesRepository {
         path: &str,
         version: Option<u32>,
     ) -> Result<Vec<AnnotationRecord>, DomainError> {
-        let conn = self.lock_conn()?;
-        let rows = if let Some(ver) = version {
-            let mut stmt = conn
-                .prepare(
-                    "SELECT id, artifact_path, artifact_version, target_json, note, actor,
-                            status, side_chat_session_id, submitted_turn_id, created_at
-                     FROM artifact_annotations WHERE artifact_path = ?1 AND artifact_version = ?2 ORDER BY created_at ASC",
-                )
-                .map_err(|e| DomainError::Validation(e.to_string()))?;
-            let mapped = stmt
-                .query_map(params![path, ver], Self::map_annotation_row)
-                .map_err(|e| DomainError::Validation(e.to_string()))?;
-            mapped
-                .map(|r| r.map_err(|e| DomainError::Validation(e.to_string())))
-                .collect::<Result<Vec<_>, _>>()?
-        } else {
-            let mut stmt = conn
-                .prepare(
-                    "SELECT id, artifact_path, artifact_version, target_json, note, actor,
-                            status, side_chat_session_id, submitted_turn_id, created_at
-                     FROM artifact_annotations WHERE artifact_path = ?1 ORDER BY created_at ASC",
-                )
-                .map_err(|e| DomainError::Validation(e.to_string()))?;
-            let mapped = stmt
-                .query_map(params![path], Self::map_annotation_row)
-                .map_err(|e| DomainError::Validation(e.to_string()))?;
-            mapped
-                .map(|r| r.map_err(|e| DomainError::Validation(e.to_string())))
-                .collect::<Result<Vec<_>, _>>()?
-        };
-        Ok(rows)
+        self.with_reader(|conn| {
+            let rows = if let Some(ver) = version {
+                let mut stmt = conn
+                    .prepare(
+                        "SELECT id, artifact_path, artifact_version, target_json, note, actor,
+                                status, side_chat_session_id, submitted_turn_id, created_at
+                         FROM artifact_annotations WHERE artifact_path = ?1 AND artifact_version = ?2 ORDER BY created_at ASC",
+                    )
+                    .map_err(|e| DomainError::Validation(e.to_string()))?;
+                let mapped = stmt
+                    .query_map(params![path, ver], Self::map_annotation_row)
+                    .map_err(|e| DomainError::Validation(e.to_string()))?;
+                mapped
+                    .map(|r| r.map_err(|e| DomainError::Validation(e.to_string())))
+                    .collect::<Result<Vec<_>, _>>()?
+            } else {
+                let mut stmt = conn
+                    .prepare(
+                        "SELECT id, artifact_path, artifact_version, target_json, note, actor,
+                                status, side_chat_session_id, submitted_turn_id, created_at
+                         FROM artifact_annotations WHERE artifact_path = ?1 ORDER BY created_at ASC",
+                    )
+                    .map_err(|e| DomainError::Validation(e.to_string()))?;
+                let mapped = stmt
+                    .query_map(params![path], Self::map_annotation_row)
+                    .map_err(|e| DomainError::Validation(e.to_string()))?;
+                mapped
+                    .map(|r| r.map_err(|e| DomainError::Validation(e.to_string())))
+                    .collect::<Result<Vec<_>, _>>()?
+            };
+            Ok(rows)
+        })
     }
 
     pub fn list_pending_annotations(&self) -> Result<Vec<AnnotationRecord>, DomainError> {

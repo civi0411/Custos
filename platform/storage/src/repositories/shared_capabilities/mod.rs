@@ -20,18 +20,24 @@ use std::sync::{Arc, Mutex, MutexGuard};
 /// SQLite-backed persistence repository for Ring 2 Shared Capabilities.
 #[derive(Clone)]
 pub struct SharedCapabilitiesRepository {
+    pub(crate) conn_pool: Option<DbConnection>,
     pub(crate) db: Arc<Mutex<Connection>>,
 }
 
 impl SharedCapabilitiesRepository {
     pub fn new(db: DbConnection) -> Self {
+        let writer = db.writer_arc();
         Self {
-            db: db.writer_arc(),
+            conn_pool: Some(db),
+            db: writer,
         }
     }
 
     pub fn from_raw(db: Arc<Mutex<Connection>>) -> Self {
-        Self { db }
+        Self {
+            conn_pool: None,
+            db,
+        }
     }
 
     pub fn raw_db(&self) -> Arc<Mutex<Connection>> {
@@ -51,5 +57,22 @@ impl SharedCapabilitiesRepository {
         self.db
             .lock()
             .map_err(|e| DomainError::Validation(format!("Database writer mutex poisoned: {e}")))
+    }
+
+    /// Executes a read-only query on the pooled WAL reader when backed by [`DbConnection`],
+    /// avoiding global single-writer lock contention.
+    pub(crate) fn with_reader<T>(
+        &self,
+        f: impl FnOnce(&Connection) -> Result<T, DomainError>,
+    ) -> Result<T, DomainError> {
+        if let Some(ref pool) = self.conn_pool {
+            if !pool.is_memory() {
+                if let Ok(reader) = pool.reader() {
+                    return f(&reader);
+                }
+            }
+        }
+        let conn = self.lock_conn()?;
+        f(&conn)
     }
 }

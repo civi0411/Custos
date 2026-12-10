@@ -1,16 +1,16 @@
 use rusqlite::{Connection, Result};
 
-pub const CURRENT_SCHEMA_VERSION: i32 = 57;
+pub const CURRENT_SCHEMA_VERSION: i32 = 63;
 
 pub fn run_migrations(conn: &Connection) -> Result<()> {
     let user_version: i32 = conn.query_row("PRAGMA user_version;", [], |row| row.get(0))?;
     if user_version == CURRENT_SCHEMA_VERSION {
         let sanity_tables: i64 = conn.query_row(
-            "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name IN ('tasks', 'persona_rooms')",
+            "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name IN ('tasks', 'persona_rooms', 'blackboard_artifacts', 'artifact_versions', 'artifact_kv_state')",
             [],
             |row| row.get(0),
         )?;
-        if sanity_tables == 2 {
+        if sanity_tables == 5 {
             return Ok(());
         }
     }
@@ -289,7 +289,81 @@ pub fn run_migrations(conn: &Connection) -> Result<()> {
     {
         conn.execute_batch("ALTER TABLE persona_rooms ADD COLUMN workspace_id TEXT;")?;
     }
-    conn.execute_batch("PRAGMA user_version = 57;")?;
+    if user_version < 58 {
+        conn.execute_batch(include_str!(
+            "../../migrations/0058_on_demand_workbench_isolation.sql"
+        ))?;
+    }
+    if user_version < 59 {
+        conn.execute_batch(include_str!(
+            "../../migrations/0059_gateway_skills_archive_and_snapshots.sql"
+        ))?;
+    }
+    if user_version < 60 {
+        conn.execute_batch(include_str!(
+            "../../migrations/0060_sovereign_scope_blackboard_and_cas.sql"
+        ))?;
+    }
+    // Idempotent scope columns on `notes` and `session_file_snapshots`
+    let note_cols = conn
+        .prepare("PRAGMA table_info(notes)")?
+        .query_map([], |row| row.get::<_, String>(1))?
+        .collect::<Result<Vec<_>, _>>()?;
+    if !note_cols.is_empty() {
+        if !note_cols.iter().any(|c| c == "workspace_id") {
+            conn.execute_batch("ALTER TABLE notes ADD COLUMN workspace_id TEXT;")?;
+        }
+        if !note_cols.iter().any(|c| c == "project_id") {
+            conn.execute_batch("ALTER TABLE notes ADD COLUMN project_id TEXT;")?;
+        }
+        if !note_cols.iter().any(|c| c == "visibility") {
+            conn.execute_batch(
+                "ALTER TABLE notes ADD COLUMN visibility TEXT NOT NULL DEFAULT 'workspace';",
+            )?;
+        }
+    }
+    let snap_cols = conn
+        .prepare("PRAGMA table_info(session_file_snapshots)")?
+        .query_map([], |row| row.get::<_, String>(1))?
+        .collect::<Result<Vec<_>, _>>()?;
+    if !snap_cols.is_empty() && !snap_cols.iter().any(|c| c == "run_id") {
+        conn.execute_batch("ALTER TABLE session_file_snapshots ADD COLUMN run_id TEXT;")?;
+    }
+    let lmp_cols = conn
+        .prepare("PRAGMA table_info(local_model_load_profiles)")?
+        .query_map([], |row| row.get::<_, String>(1))?
+        .collect::<Result<Vec<_>, _>>()?;
+    if !lmp_cols.is_empty() {
+        for (col, ddl) in [
+            (
+                "kv_cache_quant",
+                "ALTER TABLE local_model_load_profiles ADD COLUMN kv_cache_quant TEXT;",
+            ),
+            (
+                "speculative_mode",
+                "ALTER TABLE local_model_load_profiles ADD COLUMN speculative_mode TEXT;",
+            ),
+            (
+                "vision_enabled",
+                "ALTER TABLE local_model_load_profiles ADD COLUMN vision_enabled INTEGER;",
+            ),
+        ] {
+            if !lmp_cols.iter().any(|c| c == col) {
+                conn.execute_batch(ddl)?;
+            }
+        }
+    }
+    if user_version < 62 {
+        conn.execute_batch(include_str!(
+            "../../migrations/0061_artifact_versions.sql"
+        ))?;
+    }
+    if user_version < 63 {
+        conn.execute_batch(include_str!(
+            "../../migrations/0062_artifact_kv_state.sql"
+        ))?;
+    }
+    conn.execute_batch("PRAGMA user_version = 63;")?;
     Ok(())
 }
 
@@ -314,7 +388,7 @@ mod tests {
 
         // If user_version is spoofed on an empty DB without sanity tables, full migrations still run.
         let spoofed = Connection::open_in_memory().unwrap();
-        spoofed.execute_batch("PRAGMA user_version = 57;").unwrap();
+        spoofed.execute_batch("PRAGMA user_version = 59;").unwrap();
         run_migrations(&spoofed).unwrap();
         let tables: i64 = spoofed
             .query_row(
@@ -324,5 +398,16 @@ mod tests {
             )
             .unwrap();
         assert_eq!(tables, 2);
+
+        let cols: Vec<String> = conn
+            .prepare("PRAGMA table_info(local_model_load_profiles)")
+            .unwrap()
+            .query_map([], |r| r.get(1))
+            .unwrap()
+            .collect::<Result<Vec<_>, _>>()
+            .unwrap();
+        assert!(cols.iter().any(|c| c == "kv_cache_quant"));
+        assert!(cols.iter().any(|c| c == "speculative_mode"));
+        assert!(cols.iter().any(|c| c == "vision_enabled"));
     }
 }

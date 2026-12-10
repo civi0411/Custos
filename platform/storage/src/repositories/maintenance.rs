@@ -196,37 +196,6 @@ impl MaintenanceRepository {
         Ok(deleted > 0)
     }
 
-    pub fn delete_session_clean(&self, session_id: &str) -> Result<bool, DomainError> {
-        let mut conn = self.db.lock()?;
-        let tx = conn
-            .transaction()
-            .map_err(|e| DomainError::Validation(e.to_string()))?;
-        let _ = tx.execute(
-            "UPDATE persona_rooms SET active_session_id = NULL WHERE active_session_id = ?1",
-            params![session_id],
-        );
-        for tbl in [
-            "session_journal",
-            "session_messages",
-            "promotions",
-            "attachments",
-        ] {
-            let _ = tx.execute(
-                &format!("DELETE FROM {tbl} WHERE session_id = ?1"),
-                params![session_id],
-            );
-        }
-        let deleted = tx
-            .execute(
-                "DELETE FROM sessions WHERE session_id = ?1",
-                params![session_id],
-            )
-            .map_err(|e| DomainError::Validation(e.to_string()))?;
-        tx.commit()
-            .map_err(|e| DomainError::Validation(e.to_string()))?;
-        Ok(deleted > 0)
-    }
-
     pub fn prune_storage(
         &self,
         opts: &StoragePruneOptions,
@@ -254,12 +223,34 @@ impl MaintenanceRepository {
             }
 
             if opts.prune_outbox_messages {
-                report.outbox_messages_deleted = conn
+                let cutoff_30d_iso = (now - chrono::Duration::days(30)).to_rfc3339();
+                let mut legacy_msgs = conn
                     .execute(
                         "DELETE FROM outbox_messages WHERE status NOT IN ('pending', 'approved', 'dispatching')",
                         [],
                     )
                     .unwrap_or(0);
+                if let Some(days) = opts.prune_telemetry_older_than_days {
+                    let cutoff_secs = (now - chrono::Duration::days(days as i64)).timestamp();
+                    let cutoff_iso = (now - chrono::Duration::days(days as i64)).to_rfc3339();
+                    legacy_msgs += conn
+                        .execute(
+                            "DELETE FROM outbox_messages WHERE (typeof(created_at) = 'integer' AND created_at <= ?1) OR (typeof(created_at) = 'text' AND created_at <= ?2)",
+                            params![cutoff_secs, cutoff_iso],
+                        )
+                        .unwrap_or(0);
+                }
+                let _ = conn.execute(
+                    "DELETE FROM effect_attempts WHERE status IN ('succeeded', 'failed', 'receipted') AND ended_at IS NOT NULL AND ended_at <= ?1",
+                    params![cutoff_30d_iso],
+                );
+                let old_entries = conn
+                    .execute(
+                        "DELETE FROM outbox_entries WHERE status IN ('receipted', 'failed') AND created_at <= ?1",
+                        params![cutoff_30d_iso],
+                    )
+                    .unwrap_or(0);
+                report.outbox_messages_deleted = legacy_msgs + old_entries;
             }
 
             if let Some(days) = opts.prune_telemetry_older_than_days {
@@ -344,20 +335,7 @@ impl MaintenanceRepository {
                         .transaction()
                         .map_err(|e| DomainError::Validation(e.to_string()))?;
                     for sid in &session_ids {
-                        for tbl in [
-                            "session_journal",
-                            "session_messages",
-                            "promotions",
-                            "attachments",
-                        ] {
-                            let _ = tx.execute(
-                                &format!("DELETE FROM {tbl} WHERE session_id = ?1"),
-                                params![sid],
-                            );
-                        }
-                        report.sessions_deleted += tx
-                            .execute("DELETE FROM sessions WHERE session_id = ?1", params![sid])
-                            .unwrap_or(0);
+                        report.sessions_deleted += delete_session_rows_in_tx(&tx, sid)?;
                     }
                     tx.commit()
                         .map_err(|e| DomainError::Validation(e.to_string()))?;
@@ -370,13 +348,37 @@ impl MaintenanceRepository {
                 report.vacuumed = true;
             }
             let _ = conn.execute_batch(
-                "PRAGMA incremental_vacuum(256); PRAGMA wal_checkpoint(TRUNCATE); PRAGMA optimize;",
+                "PRAGMA incremental_vacuum(256); PRAGMA wal_checkpoint(TRUNCATE); PRAGMA optimize; PRAGMA shrink_memory;",
             );
         }
 
         report.bytes_after = self.storage_stats().map(|s| s.db_bytes).unwrap_or(0);
         Ok(report)
     }
+}
+
+pub(crate) fn delete_session_rows_in_tx(
+    tx: &Connection,
+    session_id: &str,
+) -> Result<usize, DomainError> {
+    for sql in [
+        "UPDATE persona_rooms SET active_session_id = NULL WHERE active_session_id = ?1",
+        "UPDATE artifact_annotations SET side_chat_session_id = NULL WHERE side_chat_session_id = ?1",
+        "DELETE FROM note_versions WHERE note_id IN (SELECT id FROM notes WHERE session_id = ?1)",
+        "DELETE FROM notebook_kernel_sessions WHERE session_id = ?1 OR session_id LIKE (?1 || '::%')",
+        "DELETE FROM conv_archive_fts WHERE session_id = ?1",
+        "UPDATE cas_blobs SET pin_count = MAX(0, pin_count - 1) WHERE sha256 IN (SELECT before_hash FROM session_file_snapshots WHERE session_id = ?1 AND before_hash IS NOT NULL UNION SELECT after_hash FROM session_file_snapshots WHERE session_id = ?1 AND after_hash IS NOT NULL)",
+    ] {
+        let _ = tx.execute(sql, params![session_id]);
+    }
+    for tbl in "notebook_cells assistant_drafts notes session_journal session_messages promotions attachments session_file_snapshots conv_archive_turns".split_whitespace() {
+        let _ = tx.execute(&format!("DELETE FROM {tbl} WHERE session_id = ?1"), params![session_id]);
+    }
+    tx.execute(
+        "DELETE FROM sessions WHERE session_id = ?1",
+        params![session_id],
+    )
+    .map_err(|e| DomainError::Validation(e.to_string()))
 }
 
 fn delete_task_rows_in_tx(tx: &Connection, task_id: &str) -> Result<usize, DomainError> {
@@ -391,8 +393,21 @@ fn delete_task_rows_in_tx(tx: &Connection, task_id: &str) -> Result<usize, Domai
     );
 
     // Delete grandchild tables in strict FK dependency order before their parent rows.
+    tx.execute(
+        "DELETE FROM effect_attempts WHERE id IN (SELECT id FROM outbox_entries WHERE task_id = ?1) OR node_attempt_id IN (SELECT id FROM runs WHERE task_id = ?1)",
+        params![task_id],
+    )
+    .map_err(|e| DomainError::Validation(e.to_string()))?;
     let _ = tx.execute(
-        "DELETE FROM effect_attempts WHERE outbox_id IN (SELECT id FROM outbox_entries WHERE task_id = ?1)",
+        "DELETE FROM note_versions WHERE note_id IN (SELECT id FROM notes WHERE task_id = ?1)",
+        params![task_id],
+    );
+    let _ = tx.execute(
+        "DELETE FROM memory_fact_proposals WHERE worker_run_id IN (SELECT id FROM worker_runs WHERE task_id = ?1)",
+        params![task_id],
+    );
+    let _ = tx.execute(
+        "DELETE FROM reviewer_records WHERE (target_type = 'task' AND target_id = ?1) OR (target_type = 'run' AND target_id IN (SELECT id FROM runs WHERE task_id = ?1))",
         params![task_id],
     );
     let _ = tx.execute(
@@ -422,30 +437,28 @@ fn delete_task_rows_in_tx(tx: &Connection, task_id: &str) -> Result<usize, Domai
         );
     }
 
-    for tbl in [
-        "persona_ticket_bindings",
-        "persona_items",
-        "worker_runs",
-        "dispatch_claims",
-        "outbox_entries",
-        "decision_records",
-        "replan_records",
-        "workflow_revisions",
-        "runs",
-        "spans",
-        "continuation_packets",
-        "task_leases",
-        "approval_requests",
-        "audit_log",
-        "grants",
-        "promotions",
-        "attachments",
-        "task_events",
-    ] {
-        let _ = tx.execute(
-            &format!("DELETE FROM {tbl} WHERE task_id = ?1"),
-            params![task_id],
-        );
+    let _ = tx.execute(
+        "DELETE FROM memory_facts_fts WHERE rowid IN (SELECT rowid FROM memory_facts WHERE task_id = ?1)",
+        params![task_id],
+    );
+    let _ = tx.execute(
+        "UPDATE cas_blobs SET pin_count = MAX(0, pin_count - 1) WHERE sha256 IN (SELECT cas_sha256 FROM artifact_lineage WHERE cas_sha256 IS NOT NULL AND artifact_path IN (SELECT artifact_path FROM artifact_versions WHERE task_id = ?1))",
+        params![task_id],
+    );
+    let _ = tx.execute(
+        "DELETE FROM artifact_kv_state WHERE artifact_id IN (SELECT id FROM artifact_versions WHERE task_id = ?1)",
+        params![task_id],
+    );
+    let _ = tx.execute(
+        "DELETE FROM artifact_lineage_edges WHERE source_artifact_path IN (SELECT artifact_path FROM artifact_versions WHERE task_id = ?1) OR target_artifact_path IN (SELECT artifact_path FROM artifact_versions WHERE task_id = ?1)",
+        params![task_id],
+    );
+    let _ = tx.execute(
+        "DELETE FROM artifact_lineage WHERE artifact_path IN (SELECT artifact_path FROM artifact_versions WHERE task_id = ?1)",
+        params![task_id],
+    );
+    for tbl in "artifact_versions persona_room_messages persona_ticket_bindings persona_items blackboard_artifacts assistant_drafts notes memory_facts worker_runs dispatch_claims outbox_entries decision_records replan_records workflow_revisions runs spans continuation_packets task_leases approval_requests audit_log grants promotions attachments task_events".split_whitespace() {
+        let _ = tx.execute(&format!("DELETE FROM {tbl} WHERE task_id = ?1"), params![task_id]);
     }
     tx.execute("DELETE FROM tasks WHERE id = ?1", params![task_id])
         .map_err(|e| DomainError::Validation(e.to_string()))
