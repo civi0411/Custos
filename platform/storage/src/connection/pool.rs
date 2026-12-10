@@ -2,7 +2,7 @@ use rusqlite::Connection;
 use std::ops::Deref;
 use std::sync::{Arc, Mutex};
 
-pub const DEFAULT_POOL_MAX_SIZE: usize = 16;
+pub const DEFAULT_POOL_MAX_SIZE: usize = 6;
 
 pub struct ReaderPool {
     pub(crate) uri: String,

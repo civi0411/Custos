@@ -1,10 +1,11 @@
 use crate::connection::DbConnection;
 use crate::repositories::{
     AuthorityRepository, BrowserRepository, CommandLedgerRepository, ContinuationRepository,
-    DecisionRepository, ExperimentAttemptRepository, FleetAutomationRepository,
-    MaintenanceRepository, McpServerRepository, MemoryRepository, MobilePairingRepository,
-    OutboxRepository, PackageRepository, PersonaRepository, ProviderRepository, ReplanRepository,
-    RunRepository, SessionRepository, SharedCapabilitiesRepository, SpanRepository, TaskRepository,
+    ConvArchiveRepository, DecisionRepository, ExperimentAttemptRepository, FileSnapshotRepository,
+    FleetAutomationRepository, GatewayKeysRepository, MaintenanceRepository, McpServerRepository,
+    MemoryRepository, MobilePairingRepository, OutboxRepository, PackageRepository,
+    PersonaRepository, ProviderRepository, ReplanRepository, RunRepository, SessionRepository,
+    SharedCapabilitiesRepository, SovereignSpineRepository, SpanRepository, TaskRepository,
     WorkflowRevisionRepository, WorkspaceRepository,
 };
 pub use custos_contracts::contracts::storage::{
@@ -56,6 +57,10 @@ pub struct SqliteTaskStore {
     pub(super) mobile_pairing_repo: MobilePairingRepository,
     pub(super) authority_repo: AuthorityRepository,
     pub(super) maintenance_repo: MaintenanceRepository,
+    pub(super) file_snapshot_repo: FileSnapshotRepository,
+    pub(super) conv_archive_repo: ConvArchiveRepository,
+    pub(super) gateway_keys_repo: GatewayKeysRepository,
+    pub(super) sovereign_spine_repo: SovereignSpineRepository,
 }
 
 impl SqliteTaskStore {
@@ -83,6 +88,10 @@ impl SqliteTaskStore {
         let mobile_pairing_repo = MobilePairingRepository::new(db.clone());
         let authority_repo = AuthorityRepository::new(db.clone());
         let maintenance_repo = MaintenanceRepository::new(db.clone());
+        let file_snapshot_repo = FileSnapshotRepository::new(db.clone());
+        let conv_archive_repo = ConvArchiveRepository::new(db.clone());
+        let gateway_keys_repo = GatewayKeysRepository::new(db.clone());
+        let sovereign_spine_repo = SovereignSpineRepository::new(db.clone());
         Self {
             db,
             task_repo,
@@ -108,6 +117,10 @@ impl SqliteTaskStore {
             mobile_pairing_repo,
             authority_repo,
             maintenance_repo,
+            file_snapshot_repo,
+            conv_archive_repo,
+            gateway_keys_repo,
+            sovereign_spine_repo,
         }
     }
 
@@ -125,6 +138,22 @@ impl SqliteTaskStore {
 
     pub fn db(&self) -> &DbConnection {
         &self.db
+    }
+
+    pub fn file_snapshots(&self) -> &FileSnapshotRepository {
+        &self.file_snapshot_repo
+    }
+
+    pub fn conv_archive(&self) -> &ConvArchiveRepository {
+        &self.conv_archive_repo
+    }
+
+    pub fn gateway_keys(&self) -> &GatewayKeysRepository {
+        &self.gateway_keys_repo
+    }
+
+    pub fn sovereign_spine(&self) -> &SovereignSpineRepository {
+        &self.sovereign_spine_repo
     }
 
     pub fn shared_capabilities(&self) -> &SharedCapabilitiesRepository {

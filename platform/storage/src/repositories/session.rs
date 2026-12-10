@@ -51,33 +51,9 @@ impl SessionRepository {
         let tx = conn
             .transaction()
             .map_err(|e| DomainError::Validation(e.to_string()))?;
-
-        let _ = tx.execute(
-            "UPDATE persona_rooms SET active_session_id = NULL WHERE active_session_id = ?1",
-            params![session_id.0],
-        );
-        for tbl in [
-            "session_journal",
-            "session_messages",
-            "promotions",
-            "attachments",
-        ] {
-            let _ = tx.execute(
-                &format!("DELETE FROM {tbl} WHERE session_id = ?1"),
-                params![session_id.0],
-            );
-        }
-
-        let deleted = tx
-            .execute(
-                "DELETE FROM sessions WHERE session_id = ?1",
-                params![session_id.0],
-            )
-            .map_err(|e| DomainError::Validation(e.to_string()))?;
-
+        let deleted = super::maintenance::delete_session_rows_in_tx(&tx, &session_id.0)?;
         tx.commit()
             .map_err(|e| DomainError::Validation(e.to_string()))?;
-
         Ok(deleted > 0)
     }
 
@@ -94,7 +70,45 @@ impl SessionRepository {
             ],
         )
         .map_err(|e| DomainError::Validation(e.to_string()))?;
-        Ok(conn.last_insert_rowid())
+        let row_id = conn.last_insert_rowid();
+
+        let archive_role = match entry.entry_type.as_str() {
+            "user_message" | "user" => Some("user"),
+            "assistant_message" | "assistant" => Some("assistant"),
+            _ => None,
+        };
+        if let Some(role) = archive_role {
+            let trimmed = entry.entry_data.trim();
+            if !trimmed.is_empty() {
+                let archive_id = format!("ca_{}_{}", entry.session_id.0, row_id);
+                let turn_id = format!("turn_{row_id}");
+                if conn
+                    .execute(
+                        "INSERT OR IGNORE INTO conv_archive_turns (
+                            id, session_id, turn_seq, turn_id, role, content, epoch_index, created_at
+                        ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, 0, ?7)",
+                        params![
+                            archive_id,
+                            entry.session_id.0,
+                            row_id,
+                            turn_id,
+                            role,
+                            trimmed,
+                            entry.occurred_at,
+                        ],
+                    )
+                    .unwrap_or(0)
+                    > 0
+                {
+                    let _ = conn.execute(
+                        "INSERT INTO conv_archive_fts (turn_row_id, session_id, turn_id, role, content)
+                         VALUES (?1, ?2, ?3, ?4, ?5)",
+                        params![archive_id, entry.session_id.0, turn_id, role, trimmed],
+                    );
+                }
+            }
+        }
+        Ok(row_id)
     }
 
     pub fn get_journal(

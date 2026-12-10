@@ -266,6 +266,14 @@ impl TaskRepository {
         Ok(())
     }
 
+    pub fn count_tasks(&self) -> Result<usize, DomainError> {
+        let conn = self.db.reader()?;
+        let count: i64 = conn
+            .query_row("SELECT COUNT(*) FROM tasks", [], |row| row.get(0))
+            .map_err(|e| DomainError::Validation(e.to_string()))?;
+        Ok(count.max(0) as usize)
+    }
+
     pub fn list_tasks(&self) -> Result<Vec<Task>, DomainError> {
         let conn = self.db.lock()?;
         let mut stmt = conn

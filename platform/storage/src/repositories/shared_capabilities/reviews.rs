@@ -70,24 +70,25 @@ impl SharedCapabilitiesRepository {
     }
 
     pub fn get_review(&self, id: &str) -> Result<Option<ReviewerRecord>, DomainError> {
-        let conn = self.lock_conn()?;
-        let mut stmt = conn
-            .prepare(
-                "SELECT id, target_type, target_id, reviewer, method, status,
-                        evidence_summary, evidence_digest, findings_json, is_fresh,
-                        created_at, updated_at
-                 FROM reviewer_records WHERE id = ?1",
-            )
-            .map_err(|e| DomainError::Validation(e.to_string()))?;
+        self.with_reader(|conn| {
+            let mut stmt = conn
+                .prepare(
+                    "SELECT id, target_type, target_id, reviewer, method, status,
+                            evidence_summary, evidence_digest, findings_json, is_fresh,
+                            created_at, updated_at
+                     FROM reviewer_records WHERE id = ?1",
+                )
+                .map_err(|e| DomainError::Validation(e.to_string()))?;
 
-        let mut rows = stmt
-            .query_map(params![id], Self::row_to_review)
-            .map_err(|e| DomainError::Validation(e.to_string()))?;
+            let mut rows = stmt
+                .query_map(params![id], Self::row_to_review)
+                .map_err(|e| DomainError::Validation(e.to_string()))?;
 
-        match rows.next() {
-            Some(r) => Ok(Some(r.map_err(|e| DomainError::Validation(e.to_string()))?)),
-            None => Ok(None),
-        }
+            match rows.next() {
+                Some(r) => Ok(Some(r.map_err(|e| DomainError::Validation(e.to_string()))?)),
+                None => Ok(None),
+            }
+        })
     }
 
     pub fn list_reviews(
@@ -95,52 +96,54 @@ impl SharedCapabilitiesRepository {
         target_type: Option<ReviewTargetType>,
         target_id: Option<&str>,
     ) -> Result<Vec<ReviewerRecord>, DomainError> {
-        let conn = self.lock_conn()?;
-        let target_type_str = target_type.map(|t| match t {
-            ReviewTargetType::Task => "task",
-            ReviewTargetType::Artifact => "artifact",
-            ReviewTargetType::Diff => "diff",
-            ReviewTargetType::Run => "run",
-            ReviewTargetType::Note => "note",
-            ReviewTargetType::Workspace => "workspace",
-        });
+        self.with_reader(|conn| {
+            let target_type_str = target_type.map(|t| match t {
+                ReviewTargetType::Task => "task",
+                ReviewTargetType::Artifact => "artifact",
+                ReviewTargetType::Diff => "diff",
+                ReviewTargetType::Run => "run",
+                ReviewTargetType::Note => "note",
+                ReviewTargetType::Workspace => "workspace",
+            });
 
-        let mut sql = "SELECT id, target_type, target_id, reviewer, method, status,
-                              evidence_summary, evidence_digest, findings_json, is_fresh,
-                              created_at, updated_at
-                       FROM reviewer_records WHERE 1=1"
-            .to_string();
+            let mut sql = "SELECT id, target_type, target_id, reviewer, method, status,
+                                  evidence_summary, evidence_digest, findings_json, is_fresh,
+                                  created_at, updated_at
+                           FROM reviewer_records WHERE 1=1"
+                .to_string();
 
-        let mut params_vec: Vec<String> = Vec::new();
-        if let Some(tt) = target_type_str {
-            sql.push_str(" AND target_type = ?");
-            params_vec.push(tt.to_string());
-        }
-        if let Some(ti) = target_id {
-            sql.push_str(" AND target_id = ?");
-            params_vec.push(ti.to_string());
-        }
-        sql.push_str(" ORDER BY created_at DESC");
+            let mut params_vec: Vec<String> = Vec::new();
+            if let Some(tt) = target_type_str {
+                sql.push_str(" AND target_type = ?");
+                params_vec.push(tt.to_string());
+            }
+            if let Some(ti) = target_id {
+                sql.push_str(" AND target_id = ?");
+                params_vec.push(ti.to_string());
+            }
+            sql.push_str(" ORDER BY created_at DESC");
 
-        let mut stmt = conn
-            .prepare(&sql)
+            let mut stmt = conn
+                .prepare(&sql)
+                .map_err(|e| DomainError::Validation(e.to_string()))?;
+
+            let mapper =
+                Self::row_to_review as fn(&rusqlite::Row) -> rusqlite::Result<ReviewerRecord>;
+            let rows = if params_vec.is_empty() {
+                stmt.query_map([], mapper)
+            } else if params_vec.len() == 1 {
+                stmt.query_map(params![params_vec[0]], mapper)
+            } else {
+                stmt.query_map(params![params_vec[0], params_vec[1]], mapper)
+            }
             .map_err(|e| DomainError::Validation(e.to_string()))?;
 
-        let mapper = Self::row_to_review as fn(&rusqlite::Row) -> rusqlite::Result<ReviewerRecord>;
-        let rows = if params_vec.is_empty() {
-            stmt.query_map([], mapper)
-        } else if params_vec.len() == 1 {
-            stmt.query_map(params![params_vec[0]], mapper)
-        } else {
-            stmt.query_map(params![params_vec[0], params_vec[1]], mapper)
-        }
-        .map_err(|e| DomainError::Validation(e.to_string()))?;
-
-        let mut list = Vec::new();
-        for r in rows {
-            list.push(r.map_err(|e| DomainError::Validation(e.to_string()))?);
-        }
-        Ok(list)
+            let mut list = Vec::new();
+            for r in rows {
+                list.push(r.map_err(|e| DomainError::Validation(e.to_string()))?);
+            }
+            Ok(list)
+        })
     }
 
     pub fn mark_review_stale(&self, id: &str) -> Result<(), DomainError> {

@@ -247,13 +247,15 @@ impl ProviderRepository {
             .prepare(
                 "SELECT model_path, revision, context_size, gpu_mode, gpu_layers,
                         eval_batch_size, cpu_threads, flash_attention, mmap, mlock,
-                        idle_timeout_seconds, updated_at
+                        idle_timeout_seconds, updated_at, kv_cache_quant,
+                        speculative_mode, vision_enabled
                  FROM local_model_load_profiles WHERE model_path = ?1",
             )
             .map_err(|e| DomainError::Validation(e.to_string()))?;
         let mut rows = stmt
             .query_map(params![model_path], |row| {
                 let flash_attention_i: Option<i32> = row.get(7)?;
+                let vision_i: Option<i32> = row.get(14)?;
                 Ok(LocalModelLoadProfile {
                     model_path: row.get(0)?,
                     revision: row.get::<_, i64>(1)? as u64,
@@ -266,6 +268,9 @@ impl ProviderRepository {
                     mmap: row.get::<_, i32>(8)? != 0,
                     mlock: row.get::<_, i32>(9)? != 0,
                     idle_timeout_seconds: row.get::<_, Option<i64>>(10)?.map(|v| v as u64),
+                    kv_cache_quant: row.get(12)?,
+                    speculative_mode: row.get(13)?,
+                    vision_enabled: vision_i.map(|v| v != 0),
                     updated_at: row.get(11)?,
                 })
             })
@@ -285,14 +290,17 @@ impl ProviderRepository {
         conn.execute(
             "INSERT INTO local_model_load_profiles(model_path, revision, context_size, gpu_mode,
                 gpu_layers, eval_batch_size, cpu_threads, flash_attention, mmap, mlock,
-                idle_timeout_seconds, updated_at)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)
+                idle_timeout_seconds, updated_at, kv_cache_quant, speculative_mode, vision_enabled)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15)
              ON CONFLICT(model_path) DO UPDATE SET revision=excluded.revision,
                 context_size=excluded.context_size, gpu_mode=excluded.gpu_mode,
                 gpu_layers=excluded.gpu_layers, eval_batch_size=excluded.eval_batch_size,
                 cpu_threads=excluded.cpu_threads, flash_attention=excluded.flash_attention,
                 mmap=excluded.mmap, mlock=excluded.mlock,
-                idle_timeout_seconds=excluded.idle_timeout_seconds, updated_at=excluded.updated_at",
+                idle_timeout_seconds=excluded.idle_timeout_seconds, updated_at=excluded.updated_at,
+                kv_cache_quant=excluded.kv_cache_quant,
+                speculative_mode=excluded.speculative_mode,
+                vision_enabled=excluded.vision_enabled",
             params![
                 profile.model_path,
                 profile.revision as i64,
@@ -306,6 +314,9 @@ impl ProviderRepository {
                 profile.mlock as i32,
                 profile.idle_timeout_seconds.map(|v| v as i64),
                 profile.updated_at,
+                profile.kv_cache_quant,
+                profile.speculative_mode,
+                profile.vision_enabled.map(i32::from),
             ],
         )
         .map_err(|e| DomainError::Validation(e.to_string()))?;

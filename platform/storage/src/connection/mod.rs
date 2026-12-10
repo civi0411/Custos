@@ -1,8 +1,10 @@
 pub mod pool;
 pub mod pragmas;
+pub mod workbench;
 
 pub use pool::{PooledReader, ReaderPool, DEFAULT_POOL_MAX_SIZE};
 pub use pragmas::{apply_reader_pragmas, apply_writer_pragmas};
+pub use workbench::WorkbenchStorageBreakdown;
 
 use crate::migrations::run_migrations;
 use custos_contracts::DomainError;
@@ -88,6 +90,45 @@ impl DbConnection {
     /// Returns a clone of the sovereign writer Arc mutex handle.
     pub fn writer_arc(&self) -> Arc<Mutex<Connection>> {
         self.writer.clone()
+    }
+
+    /// Returns true when backed by an in-memory SQLite database.
+    pub fn is_memory(&self) -> bool {
+        self.reader_pool.is_memory
+    }
+
+    /// Returns the filesystem path of the primary database when file-backed.
+    pub fn database_path(&self) -> Option<std::path::PathBuf> {
+        if self.reader_pool.is_memory
+            || self.reader_pool.uri == ":memory:"
+            || self.reader_pool.uri.starts_with("file:")
+        {
+            None
+        } else {
+            Some(std::path::PathBuf::from(&self.reader_pool.uri))
+        }
+    }
+
+    /// Resolves the isolated per-workbench SQLite path (`<db_dir>/workbenches/wb_<id>.sqlite`)
+    /// without touching the filesystem until the workbench is actually activated.
+    pub fn workbench_db_path(&self, workbench_id: &str) -> Option<std::path::PathBuf> {
+        let sanitized: String = workbench_id
+            .chars()
+            .filter(|c| c.is_ascii_alphanumeric() || *c == '_' || *c == '-')
+            .collect();
+        if sanitized.is_empty() {
+            return None;
+        }
+        let main_path = self.database_path()?;
+        let parent = main_path
+            .parent()
+            .filter(|p| !p.as_os_str().is_empty())
+            .unwrap_or_else(|| std::path::Path::new("."));
+        Some(
+            parent
+                .join("workbenches")
+                .join(format!("wb_{sanitized}.sqlite")),
+        )
     }
 
     /// Acquires a pooled reader connection from the WAL reader pool.

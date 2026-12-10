@@ -146,6 +146,13 @@ impl PackageRepository {
             .map_err(|e| DomainError::Validation(e.to_string()))?;
 
         tx.execute(
+            "DELETE FROM package_inventory \
+             WHERE component_id = ?1 AND state IN ('failed', 'pending_install', 'discovered')",
+            rusqlite::params![component_id],
+        )
+        .map_err(|e| DomainError::Validation(e.to_string()))?;
+
+        tx.execute(
             "INSERT INTO package_inventory (component_id, version, platform, state, artifact_digest, installed_path, installed_at, updated_at) \
              VALUES (?1, ?2, ?3, 'installed', ?4, ?5, strftime('%Y-%m-%dT%H:%M:%SZ','now'), strftime('%Y-%m-%dT%H:%M:%SZ','now')) \
              ON CONFLICT(component_id, version, platform) DO UPDATE SET \
@@ -270,15 +277,21 @@ impl PackageRepository {
             .transaction()
             .map_err(|e| DomainError::Validation(e.to_string()))?;
 
-        tx.execute(
-            "UPDATE package_inventory SET \
-                state = CASE WHEN state = 'disabled' THEN 'installed' ELSE state END, \
-                enabled_in_profile = '1', \
-                updated_at = strftime('%Y-%m-%dT%H:%M:%SZ','now') \
-             WHERE component_id = ?1",
-            rusqlite::params![component_id],
-        )
-        .map_err(|e| DomainError::Validation(e.to_string()))?;
+        let updated = tx
+            .execute(
+                "UPDATE package_inventory SET \
+                    state = CASE WHEN state IN ('disabled', 'discovered') THEN 'installed' ELSE state END, \
+                    enabled_in_profile = '1', \
+                    updated_at = strftime('%Y-%m-%dT%H:%M:%SZ','now') \
+                 WHERE component_id = ?1",
+                rusqlite::params![component_id],
+            )
+            .map_err(|e| DomainError::Validation(e.to_string()))?;
+        if updated == 0 {
+            return Err(DomainError::Validation(format!(
+                "Package '{component_id}' is not installed"
+            )));
+        }
 
         let event_id = format!("ev_{}", custos_contracts::new_id("act"));
         tx.execute(
@@ -295,6 +308,11 @@ impl PackageRepository {
 
     /// Disables an installed package from the active profile.
     pub fn disable(&self, component_id: &str) -> Result<(), DomainError> {
+        if component_id == "assistant" || component_id == "copilot" {
+            return Err(DomainError::Validation(
+                "Built-in 'assistant' core cannot be disabled".into(),
+            ));
+        }
         let mut conn = self.db.lock()?;
         let tx = conn
             .transaction()
@@ -323,6 +341,124 @@ impl PackageRepository {
         Ok(())
     }
 
+    /// Uninstalls a non-builtin package from inventory and returns any recorded installed paths.
+    pub fn uninstall(&self, component_id: &str) -> Result<Vec<String>, DomainError> {
+        if component_id == "assistant" || component_id == "copilot" {
+            return Err(DomainError::Validation(
+                "Built-in 'assistant' core cannot be uninstalled".into(),
+            ));
+        }
+        let mut conn = self.db.lock()?;
+        let tx = conn
+            .transaction()
+            .map_err(|e| DomainError::Validation(e.to_string()))?;
+
+        let paths: Vec<String> = {
+            let mut stmt = tx
+                .prepare(
+                    "SELECT installed_path FROM package_inventory \
+                     WHERE component_id = ?1 AND installed_path IS NOT NULL AND installed_path != ''",
+                )
+                .map_err(|e| DomainError::Validation(e.to_string()))?;
+            let collected = stmt
+                .query_map(rusqlite::params![component_id], |row| {
+                    row.get::<_, String>(0)
+                })
+                .map_err(|e| DomainError::Validation(e.to_string()))?
+                .filter_map(|r| r.ok())
+                .collect();
+            collected
+        };
+
+        tx.execute(
+            "DELETE FROM package_inventory WHERE component_id = ?1 AND state != 'builtin'",
+            rusqlite::params![component_id],
+        )
+        .map_err(|e| DomainError::Validation(e.to_string()))?;
+
+        let event_id = format!("ev_{}", custos_contracts::new_id("act"));
+        tx.execute(
+            "INSERT INTO package_activation_events (id, component_id, version, event_type, detail_json) \
+             VALUES (?1, ?2, 'removed', 'uninstalled', ?3)",
+            rusqlite::params![event_id, component_id, "package_uninstalled"],
+        )
+        .map_err(|e| DomainError::Validation(e.to_string()))?;
+
+        tx.commit()
+            .map_err(|e| DomainError::Validation(e.to_string()))?;
+        Ok(paths)
+    }
+
+    /// Returns the most recent explicit lifecycle event for a component, if any.
+    pub fn latest_lifecycle_event(
+        &self,
+        component_id: &str,
+    ) -> Result<Option<String>, DomainError> {
+        let conn = self.db.lock()?;
+        conn.query_row(
+            "SELECT event_type FROM package_activation_events \
+             WHERE component_id = ?1 \
+               AND event_type IN ('installed', 'enabled', 'disabled', 'uninstalled') \
+             ORDER BY rowid DESC LIMIT 1",
+            rusqlite::params![component_id],
+            |row| row.get(0),
+        )
+        .optional()
+        .map_err(|e| DomainError::Validation(e.to_string()))
+    }
+
+    /// Returns `true` when this profile already holds real domain data or an isolated SQLite DB
+    /// for `workbench_id` (enabling evidence-based auto-recognition without manual activation).
+    pub fn has_usage_evidence(&self, workbench_id: &str) -> bool {
+        let canonical = match workbench_id {
+            "engineering" | "code" => "coding",
+            "copilot" => "assistant",
+            other => other,
+        };
+        if canonical == "assistant" {
+            return true;
+        }
+        if self
+            .db
+            .workbench_db_path(canonical)
+            .is_some_and(|p| p.is_file())
+        {
+            return true;
+        }
+        let Ok(conn) = self.db.lock() else {
+            return false;
+        };
+        match canonical {
+            "coding" => Self::table_has_rows(&conn, "execution_workspaces"),
+            "research" => {
+                Self::table_has_rows(&conn, "research_sources")
+                    || Self::table_has_rows(&conn, "research_claims")
+            }
+            "quant" => {
+                Self::table_has_rows(&conn, "quant_strategies")
+                    || Self::table_has_rows(&conn, "quant_order_tickets")
+            }
+            _ => false,
+        }
+    }
+
+    fn table_has_rows(conn: &rusqlite::Connection, table: &str) -> bool {
+        let exists: i64 = conn
+            .query_row(
+                "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = ?1",
+                [table],
+                |r| r.get(0),
+            )
+            .unwrap_or(0);
+        if exists == 0 {
+            return false;
+        }
+        let sql = format!("SELECT EXISTS(SELECT 1 FROM {table} LIMIT 1)");
+        conn.query_row(&sql, [], |r| r.get::<_, i64>(0))
+            .unwrap_or(0)
+            == 1
+    }
+
     /// Seeds the inventory with components from a specific distribution preset.
     pub fn seed_preset(
         &self,
@@ -330,11 +466,16 @@ impl PackageRepository {
     ) -> Result<(), DomainError> {
         let conn = self.db.lock()?;
         for comp in preset.components() {
+            let (ver, state) = if *comp == "assistant" {
+                ("builtin", "builtin")
+            } else {
+                ("0.1.0", "installed")
+            };
             conn.execute(
                 "INSERT OR IGNORE INTO package_inventory \
                  (component_id, version, channel, state, platform, updated_at) \
-                 VALUES (?1, 'builtin', 'stable', 'builtin', 'any', strftime('%Y-%m-%dT%H:%M:%SZ','now'))",
-                rusqlite::params![comp],
+                 VALUES (?1, ?2, 'stable', ?3, 'any', strftime('%Y-%m-%dT%H:%M:%SZ','now'))",
+                rusqlite::params![comp, ver, state],
             )
             .map_err(|e| DomainError::Validation(e.to_string()))?;
         }
@@ -343,184 +484,5 @@ impl PackageRepository {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn test_package_inventory_seed_and_lifecycle() {
-        let db = DbConnection::open_in_memory().unwrap();
-        let repo = PackageRepository::new(db);
-
-        // 1. Initial SADE seed activates all 4 canonical built-in workbenches; custom packs start absent
-        let enabled = repo.list_enabled_components().unwrap();
-        assert!(enabled.contains(&"assistant".to_string()));
-        assert!(enabled.contains(&"coding".to_string()));
-        assert!(enabled.contains(&"research".to_string()));
-        assert!(enabled.contains(&"quant".to_string()));
-        assert!(!enabled.contains(&"custom_bench".to_string()));
-
-        // 2. Disabling research/quant and seeding Developer preset keeps assistant + coding active
-        repo.disable("research").unwrap();
-        repo.disable("quant").unwrap();
-        repo.seed_preset(custos_contracts::packages::DistributionPreset::Developer)
-            .unwrap();
-        let enabled_dev = repo.list_enabled_components().unwrap();
-        assert!(enabled_dev.contains(&"assistant".to_string()));
-        assert!(enabled_dev.contains(&"coding".to_string()));
-        assert!(!enabled_dev.contains(&"research".to_string()));
-        assert!(!enabled_dev.contains(&"quant".to_string()));
-
-        // 3. Record activation intent for custom_bench
-        repo.record_activation_intent("custom_bench", "1.0.0", "macos-aarch64", "cmd_install_01")
-            .unwrap();
-
-        let inventory = repo.list_inventory().unwrap();
-        let custom_row = inventory
-            .iter()
-            .find(|r| r.component_id == "custom_bench")
-            .expect("custom_bench row exists");
-        assert_eq!(custom_row.state, "pending_install");
-        assert!(custom_row.activation_intent.is_some());
-
-        // 3. Commit installed
-        repo.commit_installed(
-            "custom_bench",
-            "1.0.0",
-            "macos-aarch64",
-            Some("sha256:abc123"),
-            "/path/to/custom_bench",
-        )
-        .unwrap();
-
-        let enabled_after = repo.list_enabled_components().unwrap();
-        assert!(enabled_after.contains(&"custom_bench".to_string()));
-
-        let inventory_after = repo.list_inventory().unwrap();
-        let active_custom = inventory_after
-            .iter()
-            .find(|r| r.component_id == "custom_bench")
-            .unwrap();
-        assert_eq!(active_custom.state, "installed");
-        assert_eq!(
-            active_custom.installed_path.as_deref(),
-            Some("/path/to/custom_bench")
-        );
-        assert!(active_custom.activation_intent.is_none());
-    }
-
-    #[test]
-    fn test_local_discovery_auto_probe_commit() {
-        let db = DbConnection::open_in_memory().unwrap();
-        let repo = PackageRepository::new(db);
-
-        // When a package directory already exists locally without any prior user download action,
-        // the local discovery probe can directly commit it to inventory.
-        repo.commit_installed(
-            "quant",
-            "0.2.0",
-            "universal",
-            Some("sha256:local_discovered_digest"),
-            "/Users/mac/.custos/packages/quant/0.2.0",
-        )
-        .unwrap();
-
-        let enabled = repo.list_enabled_components().unwrap();
-        assert!(enabled.contains(&"quant".to_string()));
-
-        let inventory = repo.list_inventory().unwrap();
-        let quant_row = inventory
-            .iter()
-            .find(|r| r.component_id == "quant")
-            .unwrap();
-        assert_eq!(quant_row.state, "installed");
-        assert_eq!(quant_row.version, "0.2.0");
-        assert_eq!(quant_row.platform.as_deref(), Some("universal"));
-        assert_eq!(
-            quant_row.installed_path.as_deref(),
-            Some("/Users/mac/.custos/packages/quant/0.2.0")
-        );
-    }
-
-    #[test]
-    fn test_discovered_candidate_does_not_overwrite_disabled_pack() {
-        let db = DbConnection::open_in_memory().unwrap();
-        let repo = PackageRepository::new(db);
-
-        // 1. Install quant package
-        repo.commit_installed(
-            "quant",
-            "0.2.0",
-            "universal",
-            Some("sha256:abc12345"),
-            "/Users/mac/.custos/packages/quant/0.2.0",
-        )
-        .unwrap();
-
-        assert!(repo
-            .list_enabled_components()
-            .unwrap()
-            .contains(&"quant".to_string()));
-
-        // 2. Explicitly disable quant
-        repo.disable("quant").unwrap();
-        assert!(!repo
-            .list_enabled_components()
-            .unwrap()
-            .contains(&"quant".to_string()));
-
-        // 3. Daemon restart simulates local discovery candidate registration
-        let registered = repo
-            .register_discovered_candidate(
-                "quant",
-                "0.2.0",
-                "universal",
-                "sha256:abc12345",
-                "/Users/mac/.custos/packages/quant/0.2.0",
-            )
-            .unwrap();
-
-        // Must NOT overwrite disabled state
-        assert!(!registered);
-        assert!(!repo
-            .list_enabled_components()
-            .unwrap()
-            .contains(&"quant".to_string()));
-
-        // 4. Re-enabling restores active admission
-        repo.enable("quant").unwrap();
-        assert!(repo
-            .list_enabled_components()
-            .unwrap()
-            .contains(&"quant".to_string()));
-    }
-
-    #[test]
-    fn test_discovered_candidate_not_auto_admitted_as_installed() {
-        let db = DbConnection::open_in_memory().unwrap();
-        let repo = PackageRepository::new(db);
-
-        // Discovery scans an untrusted local package
-        let registered = repo
-            .register_discovered_candidate(
-                "unverified_plugin",
-                "1.0.0",
-                "universal",
-                "sha256:discovered_hash",
-                "/Users/mac/.custos/packages/unverified_plugin/1.0.0",
-            )
-            .unwrap();
-        assert!(registered);
-
-        // Discovered package must NOT be admitted to enabled components
-        let enabled = repo.list_enabled_components().unwrap();
-        assert!(!enabled.contains(&"unverified_plugin".to_string()));
-
-        // Inventory must store state as 'discovered', not 'installed'
-        let inventory = repo.list_inventory().unwrap();
-        let row = inventory
-            .iter()
-            .find(|r| r.component_id == "unverified_plugin")
-            .expect("row exists");
-        assert_eq!(row.state, "discovered");
-    }
-}
+#[path = "packages_tests.rs"]
+mod tests;

@@ -59,91 +59,112 @@ impl SharedCapabilitiesRepository {
     }
 
     pub fn get_note(&self, id: &str) -> Result<Option<NoteRecord>, DomainError> {
-        let conn = self.lock_conn()?;
-        let mut stmt = conn
-            .prepare(
-                "SELECT id, title, content, version, content_hash, session_id, task_id, tags_json, created_at, updated_at
-                 FROM notes WHERE id = ?1",
-            )
-            .map_err(|e| DomainError::Validation(e.to_string()))?;
+        self.with_reader(|conn| {
+            let mut stmt = conn
+                .prepare(
+                    "SELECT id, title, content, version, content_hash, session_id, task_id, tags_json, created_at, updated_at
+                     FROM notes WHERE id = ?1",
+                )
+                .map_err(|e| DomainError::Validation(e.to_string()))?;
 
-        let mut rows = stmt
-            .query_map(params![id], Self::map_note_row)
-            .map_err(|e| DomainError::Validation(e.to_string()))?;
+            let mut rows = stmt
+                .query_map(params![id], Self::map_note_row)
+                .map_err(|e| DomainError::Validation(e.to_string()))?;
 
-        match rows.next() {
-            Some(r) => Ok(Some(r.map_err(|e| DomainError::Validation(e.to_string()))?)),
-            None => Ok(None),
-        }
+            match rows.next() {
+                Some(r) => Ok(Some(r.map_err(|e| DomainError::Validation(e.to_string()))?)),
+                None => Ok(None),
+            }
+        })
     }
 
     pub fn list_notes(&self, session_id: Option<&str>) -> Result<Vec<NoteRecord>, DomainError> {
-        let conn = self.lock_conn()?;
-        let query = if session_id.is_some() {
-            "SELECT id, title, content, version, content_hash, session_id, task_id, tags_json, created_at, updated_at
-             FROM notes WHERE session_id = ?1 ORDER BY updated_at DESC"
-        } else {
-            "SELECT id, title, content, version, content_hash, session_id, task_id, tags_json, created_at, updated_at
-             FROM notes ORDER BY updated_at DESC"
-        };
+        self.with_reader(|conn| {
+            let query = if session_id.is_some() {
+                "SELECT id, title, content, version, content_hash, session_id, task_id, tags_json, created_at, updated_at
+                 FROM notes WHERE session_id = ?1 AND COALESCE(tags_json, '') NOT LIKE '%\"blackboard:%' ORDER BY updated_at DESC"
+            } else {
+                "SELECT id, title, content, version, content_hash, session_id, task_id, tags_json, created_at, updated_at
+                 FROM notes WHERE COALESCE(tags_json, '') NOT LIKE '%\"blackboard:%' ORDER BY updated_at DESC"
+            };
 
-        let mut stmt = conn
-            .prepare(query)
-            .map_err(|e| DomainError::Validation(e.to_string()))?;
+            let mut stmt = conn
+                .prepare(query)
+                .map_err(|e| DomainError::Validation(e.to_string()))?;
 
-        let param_vec: Vec<&dyn rusqlite::ToSql> = if let Some(ref sid) = session_id {
-            vec![sid]
-        } else {
-            vec![]
-        };
+            let param_vec: Vec<&dyn rusqlite::ToSql> = if let Some(ref sid) = session_id {
+                vec![sid]
+            } else {
+                vec![]
+            };
 
-        let rows = stmt
-            .query_map(rusqlite::params_from_iter(param_vec), Self::map_note_row)
-            .map_err(|e| DomainError::Validation(e.to_string()))?;
+            let rows = stmt
+                .query_map(rusqlite::params_from_iter(param_vec), Self::map_note_row)
+                .map_err(|e| DomainError::Validation(e.to_string()))?;
 
-        let mut res = Vec::new();
-        for r in rows {
-            res.push(r.map_err(|e| DomainError::Validation(e.to_string()))?);
-        }
-        Ok(res)
+            let mut res = Vec::new();
+            for r in rows {
+                res.push(r.map_err(|e| DomainError::Validation(e.to_string()))?);
+            }
+            Ok(res)
+        })
     }
 
     pub fn list_note_versions(&self, note_id: &str) -> Result<Vec<NoteVersionRecord>, DomainError> {
-        let conn = self.lock_conn()?;
-        let mut stmt = conn
-            .prepare(
-                "SELECT id, note_id, version, content, content_hash, created_at
-                 FROM note_versions WHERE note_id = ?1 ORDER BY version DESC",
-            )
-            .map_err(|e| DomainError::Validation(e.to_string()))?;
+        self.with_reader(|conn| {
+            let mut stmt = conn
+                .prepare(
+                    "SELECT id, note_id, version, content, content_hash, created_at
+                     FROM note_versions WHERE note_id = ?1 ORDER BY version DESC",
+                )
+                .map_err(|e| DomainError::Validation(e.to_string()))?;
 
-        let rows = stmt
-            .query_map(params![note_id], |row| {
-                let v: i64 = row.get(2)?;
-                Ok(NoteVersionRecord {
-                    id: row.get(0)?,
-                    note_id: row.get(1)?,
-                    version: v as u32,
-                    content: row.get(3)?,
-                    content_hash: row.get(4)?,
-                    created_at: row.get(5)?,
+            let rows = stmt
+                .query_map(params![note_id], |row| {
+                    let v: i64 = row.get(2)?;
+                    Ok(NoteVersionRecord {
+                        id: row.get(0)?,
+                        note_id: row.get(1)?,
+                        version: v as u32,
+                        content: row.get(3)?,
+                        content_hash: row.get(4)?,
+                        created_at: row.get(5)?,
+                    })
                 })
-            })
-            .map_err(|e| DomainError::Validation(e.to_string()))?;
+                .map_err(|e| DomainError::Validation(e.to_string()))?;
 
-        let mut res = Vec::new();
-        for r in rows {
-            res.push(r.map_err(|e| DomainError::Validation(e.to_string()))?);
-        }
-        Ok(res)
+            let mut res = Vec::new();
+            for r in rows {
+                res.push(r.map_err(|e| DomainError::Validation(e.to_string()))?);
+            }
+            Ok(res)
+        })
     }
 
     pub fn delete_note(&self, id: &str) -> Result<bool, DomainError> {
-        let conn = self.lock_conn()?;
-        conn.execute("DELETE FROM note_versions WHERE note_id = ?1", params![id])
+        let mut conn = self.lock_conn()?;
+        let tx = conn
+            .transaction()
             .map_err(|e| DomainError::Validation(e.to_string()))?;
-        let deleted = conn
+        let artifact_path = format!("notes/{id}.md");
+        tx.execute("DELETE FROM note_versions WHERE note_id = ?1", params![id])
+            .map_err(|e| DomainError::Validation(e.to_string()))?;
+        let _ = tx.execute(
+            "DELETE FROM artifact_annotations WHERE artifact_path = ?1",
+            params![artifact_path],
+        );
+        let _ = tx.execute(
+            "DELETE FROM artifact_lineage WHERE artifact_path = ?1",
+            params![artifact_path],
+        );
+        let _ = tx.execute(
+            "DELETE FROM reviewer_records WHERE target_type = 'note' AND target_id = ?1",
+            params![id],
+        );
+        let deleted = tx
             .execute("DELETE FROM notes WHERE id = ?1", params![id])
+            .map_err(|e| DomainError::Validation(e.to_string()))?;
+        tx.commit()
             .map_err(|e| DomainError::Validation(e.to_string()))?;
         Ok(deleted > 0)
     }
