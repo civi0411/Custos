@@ -90,7 +90,7 @@ impl RepoMapCompiler {
             if file.is_binary {
                 continue;
             }
-            let mut sigs = extract_signatures(&entry.path, &file.content);
+            let mut sigs = extract_signatures_cached(&entry.path, &file.content);
             sigs.truncate(6);
 
             let line = if sigs.is_empty() {
@@ -217,6 +217,29 @@ fn score_entry(entry: &WorkspaceFileEntry, focus_lower: &str, focus_tokens: &[St
     }
     let depth = entry.path.matches('/').count() as i32;
     score - depth * 12
+}
+
+fn extract_signatures_cached(path: &str, content: &str) -> Vec<String> {
+    use std::num::NonZeroUsize;
+    use std::sync::{Mutex, OnceLock};
+
+    static BLOB_SIG_CACHE: OnceLock<Mutex<lru::LruCache<blake3::Hash, Vec<String>>>> =
+        OnceLock::new();
+    let cache_mutex = BLOB_SIG_CACHE.get_or_init(|| {
+        let cap = NonZeroUsize::new(4_096).unwrap_or(NonZeroUsize::MIN);
+        Mutex::new(lru::LruCache::new(cap))
+    });
+    let hash = blake3::hash(content.as_bytes());
+    if let Ok(mut guard) = cache_mutex.lock() {
+        if let Some(cached) = guard.get(&hash) {
+            return cached.clone();
+        }
+    }
+    let extracted = extract_signatures(path, content);
+    if let Ok(mut guard) = cache_mutex.lock() {
+        guard.put(hash, extracted.clone());
+    }
+    extracted
 }
 
 fn extract_signatures(path: &str, content: &str) -> Vec<String> {

@@ -5,14 +5,19 @@ use custos_contracts::{
     DomainError, Session, SessionId, SessionJournalEntry, SessionMode, SessionStatus, TaskId,
     WorkbenchLens,
 };
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::sync::Arc;
 use tokio::sync::RwLock;
+
+const SESSION_CACHE_CAP: usize = 128;
+const JOURNAL_CACHE_CAP: usize = 64;
 
 pub struct SessionManager {
     store: Option<Arc<dyn SessionStore>>,
     sessions: Arc<RwLock<HashMap<SessionId, Session>>>,
+    session_order: Arc<RwLock<VecDeque<SessionId>>>,
     journals: Arc<RwLock<HashMap<SessionId, SessionJournal>>>,
+    journal_order: Arc<RwLock<VecDeque<SessionId>>>,
 }
 
 impl Default for SessionManager {
@@ -27,7 +32,9 @@ impl SessionManager {
         Self {
             store: None,
             sessions: Arc::new(RwLock::new(HashMap::new())),
+            session_order: Arc::new(RwLock::new(VecDeque::new())),
             journals: Arc::new(RwLock::new(HashMap::new())),
+            journal_order: Arc::new(RwLock::new(VecDeque::new())),
         }
     }
 
@@ -36,8 +43,44 @@ impl SessionManager {
         Self {
             store: Some(store),
             sessions: Arc::new(RwLock::new(HashMap::new())),
+            session_order: Arc::new(RwLock::new(VecDeque::new())),
             journals: Arc::new(RwLock::new(HashMap::new())),
+            journal_order: Arc::new(RwLock::new(VecDeque::new())),
         }
+    }
+
+    async fn cache_session_bounded(&self, id: SessionId, session: Session) {
+        let mut sess_lock = self.sessions.write().await;
+        let mut order = self.session_order.write().await;
+        if self.store.is_some() && !sess_lock.contains_key(&id) {
+            while sess_lock.len() >= SESSION_CACHE_CAP {
+                if let Some(oldest) = order.pop_front() {
+                    sess_lock.remove(&oldest);
+                } else {
+                    break;
+                }
+            }
+        }
+        order.retain(|k| k != &id);
+        order.push_back(id.clone());
+        sess_lock.insert(id, session);
+    }
+
+    async fn cache_journal_bounded(&self, id: SessionId, journal: SessionJournal) {
+        let mut journ_lock = self.journals.write().await;
+        let mut order = self.journal_order.write().await;
+        if self.store.is_some() && !journ_lock.contains_key(&id) {
+            while journ_lock.len() >= JOURNAL_CACHE_CAP {
+                if let Some(oldest) = order.pop_front() {
+                    journ_lock.remove(&oldest);
+                } else {
+                    break;
+                }
+            }
+        }
+        order.retain(|k| k != &id);
+        order.push_back(id.clone());
+        journ_lock.insert(id, journal);
     }
 
     pub async fn create_session(&self, mode: SessionMode) -> Session {
@@ -51,11 +94,8 @@ impl SessionManager {
             }
         }
 
-        let mut sess_lock = self.sessions.write().await;
-        let mut journ_lock = self.journals.write().await;
-
-        sess_lock.insert(id.clone(), session.clone());
-        journ_lock.insert(id, journal);
+        self.cache_session_bounded(id.clone(), session.clone()).await;
+        self.cache_journal_bounded(id, journal).await;
 
         session
     }
@@ -70,11 +110,7 @@ impl SessionManager {
 
         if let Some(ref store) = self.store {
             if let Ok(Some(session)) = store.get_session(id).await {
-                let mut sess_lock = self.sessions.write().await;
-                if sess_lock.len() >= 128 {
-                    sess_lock.clear();
-                }
-                sess_lock.insert(id.clone(), session.clone());
+                self.cache_session_bounded(id.clone(), session.clone()).await;
                 return Some(session);
             }
         }
@@ -94,15 +130,39 @@ impl SessionManager {
             if let Ok(entries) = store.get_journal(id).await {
                 let mut journal = SessionJournal::new(id.clone());
                 journal.entries = entries;
-                let mut journ_lock = self.journals.write().await;
-                if journ_lock.len() >= 64 {
-                    journ_lock.clear();
-                }
-                journ_lock.insert(id.clone(), journal.clone());
+                self.cache_journal_bounded(id.clone(), journal.clone()).await;
                 return Some(journal);
             }
         }
 
+        None
+    }
+
+    pub async fn latest_user_message(&self, id: &SessionId) -> Option<String> {
+        {
+            let lock = self.journals.read().await;
+            if let Some(journal) = lock.get(id) {
+                return journal
+                    .entries
+                    .iter()
+                    .rev()
+                    .find(|e| e.entry_type == "user_message")
+                    .map(|e| e.entry_data.clone());
+            }
+        }
+        if let Some(ref store) = self.store {
+            if let Ok(entries) = store.get_journal(id).await {
+                let msg = entries
+                    .iter()
+                    .rev()
+                    .find(|e| e.entry_type == "user_message")
+                    .map(|e| e.entry_data.clone());
+                let mut journal = SessionJournal::new(id.clone());
+                journal.entries = entries;
+                self.cache_journal_bounded(id.clone(), journal).await;
+                return msg;
+            }
+        }
         None
     }
 
@@ -450,10 +510,8 @@ impl SessionManager {
                 let mut journal = SessionJournal::new(id.clone());
                 journal.entries = entries;
 
-                let mut sessions = self.sessions.write().await;
-                let mut journals = self.journals.write().await;
-                sessions.insert(id.clone(), sess);
-                journals.insert(id.clone(), journal);
+                self.cache_session_bounded(id.clone(), sess).await;
+                self.cache_journal_bounded(id.clone(), journal).await;
             }
         }
 

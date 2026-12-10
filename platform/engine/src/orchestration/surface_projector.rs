@@ -46,42 +46,30 @@ impl SurfaceProjector {
 
         // 1b. Claude-style `publish_artifact` side-by-side deliverable (projected before prompt truncation)
         if lower == "publish_artifact" {
-            let src = if tool_output
+            let content = tool_output
                 .get("content")
                 .and_then(|v| v.as_str())
-                .is_some()
-            {
+                .filter(|s| !s.trim().is_empty())
+                .or_else(|| tool_args.get("content").and_then(|v| v.as_str()))
+                .unwrap_or("");
+            let pick_str = |key: &str| {
                 tool_output
-            } else {
-                tool_args
+                    .get(key)
+                    .and_then(|v| v.as_str())
+                    .filter(|s| !s.trim().is_empty())
+                    .or_else(|| {
+                        tool_args
+                            .get(key)
+                            .and_then(|v| v.as_str())
+                            .filter(|s| !s.trim().is_empty())
+                    })
             };
-            let content = src.get("content").and_then(|v| v.as_str()).unwrap_or("");
             if !content.trim().is_empty() {
-                let title = src
-                    .get("title")
-                    .and_then(|v| v.as_str())
-                    .filter(|s| !s.trim().is_empty())
-                    .unwrap_or("Artifact")
-                    .to_string();
-                let artifact_id = src
-                    .get("artifact_id")
-                    .and_then(|v| v.as_str())
-                    .filter(|s| !s.trim().is_empty())
-                    .unwrap_or("artifact")
-                    .to_string();
-                let kind = src
-                    .get("kind")
-                    .and_then(|v| v.as_str())
-                    .unwrap_or("markdown")
-                    .to_ascii_lowercase();
-                let language = src
-                    .get("language")
-                    .and_then(|v| v.as_str())
-                    .map(str::to_string);
-                let updated_at = src
-                    .get("updated_at")
-                    .and_then(|v| v.as_str())
-                    .map(str::to_string);
+                let title = pick_str("title").unwrap_or("Artifact").to_string();
+                let artifact_id = pick_str("artifact_id").unwrap_or("artifact").to_string();
+                let kind = pick_str("kind").unwrap_or("markdown").to_ascii_lowercase();
+                let language = pick_str("language").map(str::to_string);
+                let updated_at = pick_str("updated_at").map(str::to_string);
                 return Some(UiSurfaceEnvelope {
                     id: custos_contracts::new_id("surf"),
                     source: SurfaceSource::ModelWidget,

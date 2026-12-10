@@ -126,3 +126,37 @@ async fn coordinator_ingests_and_queries_persisted_waterfall() {
         Some(2000),
     );
 }
+
+#[tokio::test]
+async fn supervision_preserves_error_terminal_status() {
+    let store = Arc::new(custos_storage::SqliteTaskStore::new_in_memory().unwrap());
+    let coord = Arc::new(SupervisionCoordinator::new(
+        Some(store),
+        crate::workflow::live::LiveRuns::default(),
+    ));
+    coord.ensure_started();
+    coord.notify_run_status(
+        "run_err_1",
+        Some("quant"),
+        "quant_analyst",
+        SupervisionRunStatus::Running,
+        1000,
+        None,
+    );
+    coord.notify_run_status(
+        "run_err_1",
+        Some("quant"),
+        "quant_analyst",
+        SupervisionRunStatus::Error,
+        1000,
+        Some(2500),
+    );
+    tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    let waterfall = coord
+        .get_run_waterfall("run_err_1")
+        .await
+        .unwrap()
+        .expect("run_err_1 must be persisted");
+    assert_eq!(waterfall.run.status, SupervisionRunStatus::Error);
+    assert_eq!(waterfall.run.workbench_id.as_deref(), Some("quant"));
+}

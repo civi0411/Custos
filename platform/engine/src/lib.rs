@@ -8,7 +8,6 @@
 //! ZERO concrete I/O: All storage, persistence, network, and execution drivers are dynamically injected
 //! through constructor trait ports (SPI).
 
-pub mod application;
 pub mod authority;
 pub mod components;
 pub mod context;

@@ -66,11 +66,11 @@ impl TaskRuntime {
             duration_ms: None,
             metadata: serde_json::json!({ "task_id": run.task_id, "mode": actual_mode }),
         };
-        self.supervision.notify_run_state(
+        self.supervision.notify_run_status(
             &run.id,
             wb_id.as_deref(),
             &cmd.actor,
-            true,
+            custos_contracts::supervision::SupervisionRunStatus::Running,
             run_started_ms,
             None,
         );
@@ -231,11 +231,11 @@ impl TaskRuntime {
                         signature_hash: sig_hash,
                         timestamp_ms: err_ms,
                     });
-                self.supervision.notify_run_state(
+                self.supervision.notify_run_status(
                     &run.id,
                     wb_id.as_deref(),
                     &cmd.actor,
-                    false,
+                    custos_contracts::supervision::SupervisionRunStatus::Error,
                     run_started_ms,
                     Some(err_ms),
                 );
@@ -405,11 +405,16 @@ impl TaskRuntime {
         self.supervision.record_span(root_span);
         if handle.status.is_terminal() || handle.status == RunStatus::Suspended {
             if handle.status.is_terminal() {
-                self.supervision.notify_run_state(
+                let terminal_status = if handle.status == RunStatus::Completed {
+                    custos_contracts::supervision::SupervisionRunStatus::Success
+                } else {
+                    custos_contracts::supervision::SupervisionRunStatus::Error
+                };
+                self.supervision.notify_run_status(
                     &handle.run_id,
                     wb_id.as_deref(),
                     &cmd.actor,
-                    false,
+                    terminal_status,
                     run_started_ms,
                     Some(done_ms),
                 );

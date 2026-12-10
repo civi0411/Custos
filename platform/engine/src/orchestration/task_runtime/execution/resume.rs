@@ -110,11 +110,16 @@ impl TaskRuntime {
                 .unwrap_or("system")
                 .to_string();
             let now_ms = chrono::Utc::now().timestamp_millis();
-            self.supervision.notify_run_state(
+            let wb_id = run
+                .metadata
+                .get("workbench_id")
+                .and_then(|v| v.as_str())
+                .map(str::to_string);
+            self.supervision.notify_run_status(
                 run_id,
-                None,
+                wb_id.as_deref(),
                 &actor,
-                false,
+                custos_contracts::supervision::SupervisionRunStatus::Success,
                 run.started_at.timestamp_millis(),
                 Some(now_ms),
             );

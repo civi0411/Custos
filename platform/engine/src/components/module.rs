@@ -45,6 +45,39 @@ impl ModuleRegistry {
         }
     }
 
+    /// Unregisters a workbench module and all of its aliases from memory.
+    /// Built-in core 'assistant' cannot be unregistered.
+    pub fn unregister(&self, id_or_alias: &str) -> bool {
+        let canonical_id = if let Ok(lock) = self.modules.read() {
+            if lock.contains_key(id_or_alias) {
+                Some(id_or_alias.to_string())
+            } else {
+                self.aliases
+                    .read()
+                    .ok()
+                    .and_then(|a| a.get(id_or_alias).cloned())
+            }
+        } else {
+            None
+        };
+        let Some(target) = canonical_id else {
+            return false;
+        };
+        if target == "assistant" {
+            return false;
+        }
+        let removed = self
+            .modules
+            .write()
+            .ok()
+            .and_then(|mut lock| lock.remove(&target))
+            .is_some();
+        if let Ok(mut alias_lock) = self.aliases.write() {
+            alias_lock.retain(|_, v| v != &target);
+        }
+        removed
+    }
+
     /// Resolves a workbench module by its canonical ID or any registered alias.
     pub fn get(&self, id_or_alias: &str) -> Option<Arc<dyn WorkbenchModule>> {
         if let Ok(lock) = self.modules.read() {

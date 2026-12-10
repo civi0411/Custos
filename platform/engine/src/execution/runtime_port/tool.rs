@@ -50,12 +50,23 @@ pub trait GovernedToolExecutor: Send + Sync {
     async fn dynamic_tools_for_actor(&self, _actor: &str) -> Vec<serde_json::Value> {
         self.dynamic_tools().await
     }
+
+    /// Context-budgeted variant so small-context local GGUFs collapse large MCP tool schemas earlier.
+    async fn dynamic_tools_for_actor_with_context(
+        &self,
+        actor: &str,
+        _context_window_tokens: Option<usize>,
+    ) -> Vec<serde_json::Value> {
+        self.dynamic_tools_for_actor(actor).await
+    }
 }
 
 /// Evaluates tool name and arguments to classify deterministic risk level
 pub(crate) fn classify_tool_risk(name: &str, _params: &serde_json::Value) -> RiskLevel {
     match name {
-        "read_file" | "list_dir" | "search_web" | "view_file" | "inspect" => RiskLevel::Low,
+        "read_file" | "list_dir" | "search_web" | "view_file" | "inspect" | "view_image" => {
+            RiskLevel::Low
+        }
         "edit_file" | "write_file" | "create_file" | "patch" => RiskLevel::High,
         "shell" | "bash" | "exec" | "run_command" | "terminal" => RiskLevel::High,
         "delete_file" | "rm" | "drop_table" | "force_push" => RiskLevel::Critical,

@@ -158,7 +158,9 @@ impl CompletionGate {
                     | "deflated_sharpe_verifier"
                     | "lookahead_bias_checker"
                     | "pbo_overfitting_verifier"
+                    | "quant_evidence_assess"
                     | "alce"
+                    | "alce_lexical_signal_v1"
                     | "user_acceptance_oracle"
             ),
             EvidenceKind::Diff => matches!(verifier_id, "diff" | "patch_preview"),

@@ -23,6 +23,7 @@ struct DeviceSlot {
     device: ComputeDeviceRef,
     active_exclusive_lease: Option<WorkloadLease>,
     active_shared_leases: HashMap<String, WorkloadLease>,
+    lease_memory_mb: HashMap<String, u64>,
     queue: VecDeque<WorkloadAdmissionRequest>,
 }
 
@@ -32,12 +33,17 @@ impl DeviceSlot {
             device,
             active_exclusive_lease: None,
             active_shared_leases: HashMap::new(),
+            lease_memory_mb: HashMap::new(),
             queue: VecDeque::new(),
         }
     }
 
     fn active_shared_count(&self) -> usize {
         self.active_shared_leases.len()
+    }
+
+    fn active_reserved_memory_mb(&self) -> u64 {
+        self.lease_memory_mb.values().copied().sum()
     }
 }
 
@@ -356,13 +362,23 @@ impl WorkloadAdmissionPort for WorkloadAdmissionCoordinator {
             }
         }
 
-        // 4. Memory capacity preflight check
+        // 4. Cumulative memory capacity preflight check
         if let Some(req_mb) = request.required_memory_mb {
+            let committed_mb = slot.active_reserved_memory_mb();
             if req_mb > slot.device.total_memory_mb {
                 return Ok(WorkloadAdmissionVerdict::Rejected {
                     reason: format!(
                         "Requested memory ({} MB) exceeds device total capacity ({} MB)",
                         req_mb, slot.device.total_memory_mb
+                    ),
+                });
+            }
+            if committed_mb.saturating_add(req_mb) > slot.device.total_memory_mb {
+                return Ok(WorkloadAdmissionVerdict::Queued {
+                    queue_position: slot.queue.len() + 1,
+                    reason: format!(
+                        "Cumulative memory demand ({} + {} MB) exceeds device capacity ({} MB)",
+                        committed_mb, req_mb, slot.device.total_memory_mb
                     ),
                 });
             }
@@ -387,6 +403,9 @@ impl WorkloadAdmissionPort for WorkloadAdmissionCoordinator {
         } else {
             slot.active_shared_leases
                 .insert(lease_id.clone(), lease.clone());
+        }
+        if let Some(req_mb) = request.required_memory_mb {
+            slot.lease_memory_mb.insert(lease_id.clone(), req_mb);
         }
 
         leases.insert(lease_id, lease.clone());
@@ -418,6 +437,8 @@ impl WorkloadAdmissionPort for WorkloadAdmissionCoordinator {
                 }
             }
             slot.active_shared_leases.remove(lease_id);
+            slot.lease_memory_mb.remove(lease_id);
+            let _ = slot.queue.pop_front();
         }
 
         Ok(())
