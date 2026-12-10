@@ -12,6 +12,49 @@ use super::SUBAGENT_ACTOR_PREFIX;
 use crate::api::contexts::DaemonBroadcastEvent;
 use crate::tool_executor::DaemonGovernedToolExecutor;
 
+pub(crate) fn enforce_persona_workbench_access(
+    profile: &custos_contracts::oi::AgentPersonaProfile,
+    name: &str,
+) -> Result<(), DomainError> {
+    if profile.role_tier == PersonaRoleTier::Boss {
+        return Ok(());
+    }
+    let has = |wb: &str| {
+        profile
+            .acts_for
+            .allowed_workbenches
+            .iter()
+            .any(|w| w.as_str() == wb)
+    };
+    let required = match name {
+        "bash" | "edit_file" | "write_file" | "patch_preview" => Some("coding"),
+        n if n.starts_with("coding_") => Some("coding"),
+        "run_backtest" => Some("quant"),
+        "save_note"
+        | "list_notes"
+        | "save_draft"
+        | "queue_outbox"
+        | "list_drafts"
+        | "list_outbox"
+        | "list_automations"
+        | "automation_list_jobs"
+        | "automation_schedule_job"
+        | "schedule_task" => Some("assistant"),
+        n if n.starts_with("quant_") => Some("quant"),
+        n if n.starts_with("research_") | n.starts_with("notebook_") => Some("research"),
+        _ => None,
+    };
+    if let Some(wb) = required {
+        if !(has(wb) || (wb == "assistant" && has("copilot"))) {
+            return Err(DomainError::Unauthorized(format!(
+                "Tool '{name}' requires workbench '{wb}' not granted to '{}'",
+                profile.name
+            )));
+        }
+    }
+    Ok(())
+}
+
 impl DaemonGovernedToolExecutor {
     pub(crate) async fn execute_manage_work_item(
         &self,
@@ -36,6 +79,20 @@ impl DaemonGovernedToolExecutor {
             .get("item_id")
             .and_then(|v| v.as_str())
             .and_then(|id| store.personas().get_item_sync(id).ok().flatten());
+        if let Some(ref item) = existing {
+            let is_boss = persona_id == "boss"
+                || store
+                    .personas()
+                    .get_persona(&persona_id)
+                    .await?
+                    .is_some_and(|p| p.role_tier == custos_contracts::oi::PersonaRoleTier::Boss);
+            if item.persona_id != persona_id && !is_boss {
+                return Err(DomainError::Unauthorized(format!(
+                    "Persona '{persona_id}' cannot modify work item owned by '{}'",
+                    item.persona_id
+                )));
+            }
+        }
         let now = Utc::now().to_rfc3339();
 
         let bucket = match params.get("status").and_then(|v| v.as_str()) {

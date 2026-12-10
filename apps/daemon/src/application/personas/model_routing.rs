@@ -169,6 +169,14 @@ impl LocalApiDispatcher {
                     .filter(|s| !s.trim().is_empty())
             });
 
+        let is_local_spec = |model: &str| {
+            model.starts_with("native:")
+                || model.starts_with("ollama/")
+                || model.starts_with("lmstudio/")
+                || model.starts_with("local/")
+                || model.starts_with("local:")
+        };
+
         if let Some(repo) = self.providers.repo.as_ref() {
             // 1. Persona pinned model takes priority if explicitly configured on this Bot,
             //    UNLESS the caller explicitly passed a model on this request.
@@ -177,6 +185,13 @@ impl LocalApiDispatcher {
                     find_account_advertising_model(repo, m, explicit_account, req_effort)
                 {
                     return (Some(m.to_string()), Some(acc), eff);
+                }
+                if is_local_spec(m) {
+                    return (
+                        Some(m.to_string()),
+                        None,
+                        req_effort.map(ToString::to_string),
+                    );
                 }
             }
             if let Some(p) = profile {
@@ -193,6 +208,15 @@ impl LocalApiDispatcher {
                         p.preferred_effort.as_deref().or(req_effort),
                     ) {
                         return (Some(pm.to_string()), Some(acc), eff);
+                    }
+                    if is_local_spec(pm) {
+                        return (
+                            Some(pm.to_string()),
+                            None,
+                            p.preferred_effort
+                                .clone()
+                                .or_else(|| req_effort.map(ToString::to_string)),
+                        );
                     }
                 }
             }

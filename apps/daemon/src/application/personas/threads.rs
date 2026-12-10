@@ -77,6 +77,18 @@ impl LocalApiDispatcher {
             .personas()
             .list_items_sync(filter_pid, Some(PersonaItemBucket::Working))
             .unwrap_or_default();
+        let finished_race_items: Vec<_> = store
+            .personas()
+            .list_items_sync(filter_pid, Some(PersonaItemBucket::Handled))
+            .unwrap_or_default()
+            .into_iter()
+            .filter(|item| {
+                item.payload_json
+                    .get("race_group_id")
+                    .and_then(|v| v.as_str())
+                    .is_some_and(|s| !s.is_empty())
+            })
+            .collect();
         let needs_items = store
             .personas()
             .list_items_sync(filter_pid, Some(PersonaItemBucket::NeedsYou))
@@ -95,8 +107,9 @@ impl LocalApiDispatcher {
             let is_home = room.id.starts_with("dm:");
             let active_workers: Vec<serde_json::Value> = working_items
                 .iter()
+                .chain(finished_race_items.iter())
                 .filter(|item| {
-                    item.persona_id == owner_pid
+                    (item.persona_id == owner_pid || owner_pid == "boss")
                         && item.payload_json.get("thread_id").and_then(|v| v.as_str())
                             == Some(room.id.as_str())
                 })
@@ -108,6 +121,7 @@ impl LocalApiDispatcher {
                         "workspace_id": item.payload_json.get("workspace_id"),
                         "workspace_name": item.payload_json.get("workspace_name"),
                         "branch": item.payload_json.get("branch"),
+                        "worker_status": item.payload_json.get("worker_status"),
                     })
                 })
                 .collect();

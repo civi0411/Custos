@@ -10,9 +10,7 @@ impl LocalApiDispatcher {
         ext_ref: &custos_contracts::evidence::ExternalJobRef,
         params: &serde_json::Value,
     ) -> Arc<dyn ExecutionTargetPort> {
-        let work_dir = dirs::home_dir()
-            .map(|h| h.join(".custos"))
-            .unwrap_or_else(|| std::path::PathBuf::from("/tmp/custos"));
+        let work_dir = custos_protocol::profile::custos_home_dir();
         let ssh_host = params
             .get("ssh_host")
             .and_then(|v| v.as_str())
@@ -45,6 +43,13 @@ impl LocalApiDispatcher {
         match req.method.as_str() {
             METHOD_COMPUTE_TARGETS_LIST => {
                 let targets = serde_json::json!([
+                    {
+                        "backend": "local",
+                        "name": "Local Unsloth Driver",
+                        "description": "Zero-egress local QLoRA/DPO fine-tuning via external unsloth CLI with GGUF Q4_K_M export.",
+                        "supports_interactive": false,
+                        "decoupled_release": false
+                    },
                     {
                         "backend": "colab",
                         "name": "Google Colab",
@@ -94,9 +99,7 @@ impl LocalApiDispatcher {
                     .get("recipe_id")
                     .and_then(|v| v.as_str())
                     .unwrap_or("default");
-                let work_dir = dirs::home_dir()
-                    .map(|h| h.join(".custos"))
-                    .unwrap_or_else(|| std::path::PathBuf::from("/tmp/custos"));
+                let work_dir = custos_protocol::profile::custos_home_dir();
                 let backend_kind = match backend_str {
                     "colab" => ComputeBackendKind::Colab,
                     "kaggle" => ComputeBackendKind::Kaggle,
@@ -176,9 +179,7 @@ impl LocalApiDispatcher {
                     backend_kind,
                     parent_checkpoint_id,
                 );
-                let work_dir = dirs::home_dir()
-                    .map(|h| h.join(".custos"))
-                    .unwrap_or_else(|| std::path::PathBuf::from("/tmp/custos"));
+                let work_dir = custos_protocol::profile::custos_home_dir();
 
                 let adapter = self.resolve_target_adapter(
                     backend_kind,

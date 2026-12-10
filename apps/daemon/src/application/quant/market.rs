@@ -40,15 +40,34 @@ impl LocalApiDispatcher {
                 };
                 let symbol = cmd.symbol.clone();
                 let timeframe = cmd.timeframe.clone();
+                let venue = cmd.venue.clone();
+                let raw_bars = cmd.bars.clone();
                 match MarketService::ingest_market_bars(cmd, quant).await {
-                    Ok(count) => ApiResponse::success(
-                        req.id,
-                        serde_json::json!({
-                            "symbol": symbol,
-                            "timeframe": timeframe,
-                            "stored_bars": count,
-                        }),
-                    ),
+                    Ok(count) => {
+                        let qts2_shards = self
+                            .open_dataset_store_for("quant")
+                            .ok()
+                            .and_then(|ds| {
+                                super::materialize::persist_qts2_bars(
+                                    ds.pod_dir(),
+                                    &venue,
+                                    &symbol,
+                                    &timeframe,
+                                    &raw_bars,
+                                )
+                                .ok()
+                            })
+                            .unwrap_or(0);
+                        ApiResponse::success(
+                            req.id,
+                            serde_json::json!({
+                                "symbol": symbol,
+                                "timeframe": timeframe,
+                                "stored_bars": count,
+                                "qts2_shards": qts2_shards,
+                            }),
+                        )
+                    }
                     Err(e) => {
                         ApiResponse::error(req.id, format!("Failed to save market bars: {e}"))
                     }

@@ -78,14 +78,34 @@ impl LocalApiDispatcher {
         self
     }
 
+    pub fn with_cas(mut self, cas: Arc<dyn custos_contracts::CasPort>) -> Self {
+        self.env.cas = Some(cas);
+        self
+    }
+
+    pub(crate) fn resolve_cas_store(&self) -> Arc<dyn custos_contracts::CasPort> {
+        if let Some(ref cas) = self.env.cas {
+            return cas.clone();
+        }
+        let dir = self
+            .kernel
+            .sqlite_store
+            .as_ref()
+            .and_then(|s| s.db().database_path())
+            .and_then(|p| p.parent().map(|d| d.join("artifacts")))
+            .unwrap_or_else(|| custos_protocol::profile::custos_home_dir().join("artifacts"));
+        Arc::new(custos_storage::FsArtifactStore::new(dir))
+    }
+
     #[cfg(feature = "custos-workbench-quant")]
     pub fn with_quant(self, quant: Arc<dyn custos_workbench_quant::QuantPort>) -> Self {
         if let Ok(mut guard) = self.workbenches.quant.write() {
             *guard = Some(quant.clone());
         }
         if self.workbenches.pack_registry.has_pack("quant") {
+            let feed = self.public_market_feed_port();
             self.workbenches.pack_registry.register(Arc::new(
-                custos_workbench_quant::QuantPack::with_port(quant),
+                custos_workbench_quant::QuantPack::with_ports(quant, feed),
             ));
         }
         self
@@ -140,7 +160,7 @@ impl LocalApiDispatcher {
             return existing;
         }
         let adapter: Arc<dyn custos_workbench_research::LiteratureLookupPort> =
-            Arc::new(custos_workbench_research::HttpLiteratureLookupAdapter::new());
+            Arc::new(contexts::ResilientLiteratureLookupAdapter::new());
         if let Ok(mut guard) = self.workbenches.literature_lookup.write() {
             return guard.get_or_insert_with(|| adapter.clone()).clone();
         }
@@ -157,6 +177,7 @@ impl LocalApiDispatcher {
     }
 
     pub(crate) fn activate_workbench_resources(&self, component_id: &str) {
+        self.workbenches.set_hibernated(component_id, false);
         let Some(store) = self.kernel.sqlite_store.as_ref() else {
             return;
         };
@@ -165,17 +186,36 @@ impl LocalApiDispatcher {
             #[cfg(feature = "custos-workbench-quant")]
             "quant" => {
                 if let Ok(mut guard) = self.workbenches.quant.write() {
-                    let repo = guard
-                        .get_or_insert_with(|| {
-                            Arc::new(custos_workbench_quant::QuantRepository::new(
-                                store.db().writer_arc(),
-                            ))
-                        })
-                        .clone();
-                    if self.workbenches.pack_registry.has_pack("quant") {
-                        self.workbenches
-                            .pack_registry
-                            .register(Arc::new(custos_workbench_quant::QuantPack::with_port(repo)));
+                    if guard.is_none() {
+                        match store.db().open_workbench_writer("quant") {
+                            Ok((wb_conn, is_new)) => {
+                                let repo = Arc::new(custos_workbench_quant::QuantRepository::new(
+                                    wb_conn.clone(),
+                                ));
+                                if is_new {
+                                    store.db().migrate_legacy_workbench_tables(
+                                        &wb_conn,
+                                        &[
+                                            "quant_strategies",
+                                            "quant_positions",
+                                            "quant_fills",
+                                            "quant_order_tickets",
+                                            "quant_backtest_tearsheets",
+                                            "quant_market_bars",
+                                            "quant_market_bar_meta",
+                                            "quant_evidence_snapshots",
+                                        ],
+                                    );
+                                }
+                                *guard = Some(repo.clone());
+                                if let Ok(mut repo_guard) = self.workbenches.quant_repo.write() {
+                                    *repo_guard = Some(repo);
+                                }
+                            }
+                            Err(err) => {
+                                tracing::error!(error = %err, "Failed opening isolated quant SQLite");
+                            }
+                        }
                     }
                 }
                 if let Ok(mut feed_guard) = self.workbenches.public_market_feed.write() {
@@ -187,23 +227,76 @@ impl LocalApiDispatcher {
             }
             #[cfg(feature = "custos-workbench-research")]
             "research" => {
+                let lookup_adapter: Arc<dyn custos_workbench_research::LiteratureLookupPort> = {
+                    if let Ok(mut lookup_guard) = self.workbenches.literature_lookup.write() {
+                        lookup_guard
+                            .get_or_insert_with(|| {
+                                Arc::new(contexts::ResilientLiteratureLookupAdapter::new())
+                            })
+                            .clone()
+                    } else {
+                        Arc::new(contexts::ResilientLiteratureLookupAdapter::new())
+                    }
+                };
                 if let Ok(mut guard) = self.workbenches.research.write() {
                     if guard.is_none() {
-                        *guard = Some(Arc::new(
-                            custos_workbench_research::ResearchRepository::new(
-                                custos_workbench_research::repository::DbConnection::new(
-                                    store.db().writer_arc(),
+                        match store.db().open_workbench_writer("research") {
+                            Ok((wb_conn, is_new)) => {
+                                let repo =
+                                    Arc::new(custos_workbench_research::ResearchRepository::new(
+                                        custos_workbench_research::repository::DbConnection::new(
+                                            wb_conn.clone(),
+                                        ),
+                                    ));
+                                if is_new {
+                                    store.db().migrate_legacy_workbench_tables(
+                                        &wb_conn,
+                                        &[
+                                            "research_sources",
+                                            "research_passage_anchors",
+                                            "research_claims",
+                                            "research_claim_evidence_links",
+                                            "research_experiment_runs",
+                                            "research_recipes",
+                                            "research_execution_records",
+                                            "research_synthesis_proposals",
+                                        ],
+                                    );
+                                }
+                                *guard = Some(repo.clone());
+                                if self.workbenches.pack_registry.has_pack("research") {
+                                    self.workbenches.pack_registry.register(Arc::new(
+                                        custos_workbench_research::ResearchPack::with_ports(
+                                            repo,
+                                            lookup_adapter.clone(),
+                                        ),
+                                    ));
+                                }
+                            }
+                            Err(err) => {
+                                tracing::error!(error = %err, "Failed opening isolated research SQLite");
+                            }
+                        }
+                    } else if let Some(existing) = guard.clone() {
+                        if self.workbenches.pack_registry.has_pack("research") {
+                            self.workbenches.pack_registry.register(Arc::new(
+                                custos_workbench_research::ResearchPack::with_ports(
+                                    existing,
+                                    lookup_adapter.clone(),
                                 ),
-                            ),
-                        ));
+                            ));
+                        }
                     }
                 }
-                if let Ok(mut lookup_guard) = self.workbenches.literature_lookup.write() {
-                    if lookup_guard.is_none() {
-                        *lookup_guard = Some(Arc::new(
-                            custos_workbench_research::HttpLiteratureLookupAdapter::new(),
-                        ));
-                    }
+            }
+            #[cfg(feature = "custos-workbench-coding")]
+            "coding" | "engineering" => {
+                use custos_engine::contracts::pack::WorkbenchModule;
+                if let Err(err) = store.db().init_workbench_sqlite_migrations(
+                    "coding",
+                    custos_workbench_coding::CodingModule::new().migrations(),
+                ) {
+                    tracing::error!(error = %err, "Failed initializing isolated coding SQLite schema");
                 }
             }
             #[cfg(feature = "custos-workbench-assistant")]
@@ -220,6 +313,7 @@ impl LocalApiDispatcher {
             }
             _ => {}
         }
+        self.wire_pack_ports_for(component_id);
         self.sync_supervision_profiles();
         self.sync_pack_verifiers();
     }
@@ -234,14 +328,21 @@ impl LocalApiDispatcher {
     }
 
     pub(crate) async fn release_workbench_resources(&self, component_id: &str) {
+        self.workbenches.set_hibernated(component_id, true);
         match component_id {
             #[cfg(feature = "custos-workbench-quant")]
             "quant" => {
                 if let Ok(mut guard) = self.workbenches.quant.write() {
                     *guard = None;
                 }
+                if let Ok(mut repo_guard) = self.workbenches.quant_repo.write() {
+                    *repo_guard = None;
+                }
                 if let Ok(mut feed_guard) = self.workbenches.public_market_feed.write() {
                     *feed_guard = None;
+                }
+                if let Ok(mut lvl_guard) = self.workbenches.price_level_index.write() {
+                    *lvl_guard = None;
                 }
             }
             #[cfg(feature = "custos-workbench-research")]
@@ -261,10 +362,8 @@ impl LocalApiDispatcher {
             }
             _ => {}
         }
-        let still_needs_notebook = self
-            .workbenches
-            .pack_registry
-            .list_packs()
+        let active_packs = self.workbenches.pack_registry.list_packs();
+        let still_needs_notebook = active_packs
             .iter()
             .any(|p| p.required_capabilities.iter().any(|c| c == "notebook"));
         if !still_needs_notebook {
@@ -272,11 +371,24 @@ impl LocalApiDispatcher {
                 kernel.shutdown_all().await;
             }
         }
+        let still_needs_terminal = active_packs
+            .iter()
+            .any(|p| p.required_capabilities.iter().any(|c| c == "terminal"));
+        if !still_needs_terminal {
+            let _ = self
+                .env
+                .terminal
+                .reap_exited_and_idle(std::time::Duration::ZERO);
+        }
+        self.workbenches
+            .worker_supervisor
+            .evict_component(component_id);
         self.kernel
             .supervision
             .profiles()
             .unregister_profile(component_id);
         self.sync_supervision_profiles();
+        self.sync_pack_verifiers();
     }
 
     pub fn with_supervision(
@@ -369,6 +481,7 @@ impl LocalApiDispatcher {
 
     pub fn with_workspace(mut self, workspace: Arc<WorkspaceCoordinator>) -> Self {
         self.env.workspace = Some(workspace);
+        self.wire_pack_ports_for("coding");
         self
     }
 
@@ -388,6 +501,7 @@ impl LocalApiDispatcher {
         if let Ok(mut guard) = self.workbenches.public_market_feed.write() {
             *guard = Some(feed);
         }
+        self.wire_pack_ports_for("quant");
         self
     }
 
@@ -452,14 +566,10 @@ impl LocalApiDispatcher {
         mut self,
         pack_registry: Arc<custos_engine::DomainPackRegistry>,
     ) -> Self {
-        #[cfg(feature = "custos-workbench-quant")]
-        if pack_registry.has_pack("quant") {
-            if let Some(repo) = self.quant_port() {
-                pack_registry
-                    .register(Arc::new(custos_workbench_quant::QuantPack::with_port(repo)));
-            }
-        }
         self.workbenches.pack_registry = pack_registry;
+        for id in ["assistant", "coding", "quant"] {
+            self.wire_pack_ports_for(id);
+        }
         self
     }
 

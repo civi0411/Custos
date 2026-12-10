@@ -568,6 +568,7 @@ impl LocalApiDispatcher {
             created_at: Utc::now().to_rfc3339(),
         };
         let _ = store.personas().append_room_message(&owner_msg).await;
+        rooms::dual_write_room_turn(store, home_session_id.as_deref(), &owner_msg, "user");
         let _ = self
             .kernel
             .event_bus

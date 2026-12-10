@@ -63,12 +63,19 @@ impl LocalApiDispatcher {
         }
 
         let baseline = &target_workspaces[0];
-        let Some(owner_task) = baseline.owner_task_id.as_deref() else {
+        let race_group = baseline
+            .metadata
+            .get("race_group_id")
+            .and_then(|v| v.as_str())
+            .map(str::trim)
+            .filter(|s| !s.is_empty());
+        let owner_task = baseline.owner_task_id.as_deref();
+        if owner_task.is_none() && race_group.is_none() {
             return ApiResponse::error(
                 req.id,
                 "Comparison requires Task-owned candidate worktrees",
             );
-        };
+        }
         let Some(base_commit) = baseline
             .base_commit_hash
             .as_deref()
@@ -79,10 +86,19 @@ impl LocalApiDispatcher {
         let requested_task = req.params.get("task_id").and_then(|value| value.as_str());
         let mut selected_ids = std::collections::HashSet::new();
         for candidate in &target_workspaces {
+            let same_task = owner_task.is_some()
+                && candidate.owner_task_id.as_deref() == owner_task
+                && requested_task.is_none_or(|t| Some(t) == owner_task);
+            let same_race = race_group.is_some()
+                && candidate
+                    .metadata
+                    .get("race_group_id")
+                    .and_then(|v| v.as_str())
+                    .map(str::trim)
+                    == race_group;
             if !selected_ids.insert(candidate.id.to_string())
                 || !candidate.is_ready()
-                || candidate.owner_task_id.as_deref() != Some(owner_task)
-                || requested_task.is_some_and(|task| task != owner_task)
+                || (!same_task && !same_race)
                 || candidate.base_commit_hash.as_deref() != Some(base_commit)
             {
                 return ApiResponse::error(

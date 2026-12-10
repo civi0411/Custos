@@ -92,11 +92,10 @@ pub async fn handle_save(dispatcher: &LocalApiDispatcher, req: ApiRequest) -> Ap
     }
     draft.payload_lock = if draft.status == "approved" {
         let payload = serde_json::json!({"title": draft.title, "content": draft.content, "kind": draft.kind, "recipient": draft.recipient});
-        Some(
-            blake3::hash(payload.to_string().as_bytes())
-                .to_hex()
-                .to_string(),
-        )
+        Some(format!(
+            "sha256:{}",
+            custos_contracts::digest(payload.to_string().as_bytes())
+        ))
     } else {
         None
     };

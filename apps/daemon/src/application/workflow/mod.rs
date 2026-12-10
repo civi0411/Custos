@@ -31,9 +31,15 @@ impl LocalApiDispatcher {
                 {
                     return ApiResponse::error(req.id, "Unknown session");
                 }
-                let all_runs = if let Some(ref sqlite) = self.kernel.sqlite_store {
-                    match sqlite.runs().list_all_runs() {
-                        Ok(runs) => runs,
+                let all_runs = if let Some(sqlite) = self.kernel.sqlite_store.clone() {
+                    let sid_owned = session.to_string();
+                    match tokio::task::spawn_blocking(move || {
+                        sqlite.runs().list_runs_for_session(&sid_owned)
+                    })
+                    .await
+                    {
+                        Ok(Ok(runs)) => runs,
+                        Ok(Err(e)) => return ApiResponse::error(req.id, e.to_string()),
                         Err(e) => return ApiResponse::error(req.id, e.to_string()),
                     }
                 } else if let Some(store) = &self.kernel.usage_runs {
@@ -119,6 +125,13 @@ impl LocalApiDispatcher {
                 let explicit_external_session_id = req
                     .params
                     .get("external_session_id")
+                    .and_then(|v| v.as_str())
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                    .map(String::from);
+                let explicit_workbench_id = req
+                    .params
+                    .get("workbench_id")
                     .and_then(|v| v.as_str())
                     .map(str::trim)
                     .filter(|s| !s.is_empty())
@@ -291,27 +304,71 @@ impl LocalApiDispatcher {
                 let prompt = if let Some(p) = params.prompt {
                     Some(p)
                 } else if let Some(ref sid) = params.session_id {
-                    if let Some(journal) = self
-                        .kernel
+                    self.kernel
                         .session_manager
-                        .get_journal(&SessionId(sid.to_string()))
+                        .latest_user_message(&SessionId(sid.to_string()))
                         .await
-                    {
-                        journal
-                            .entries
-                            .iter()
-                            .rev()
-                            .find(|e| e.entry_type == "user_message")
-                            .map(|e| e.entry_data.clone())
-                    } else {
-                        None
-                    }
                 } else {
                     None
                 };
 
                 if let Some(p) = prompt {
                     cmd = cmd.with_prompt(p);
+                }
+
+                // Resolve workbench_id from request or task metadata and compile bounded domain context.
+                let mut wb_id = explicit_workbench_id;
+                if wb_id.is_none() {
+                    if let Ok(Some(task)) = self.kernel.task_service.get_task(&cmd.task_id).await {
+                        wb_id = task
+                            .metadata
+                            .get("workbench_id")
+                            .or_else(|| task.metadata.get("pack_id"))
+                            .or_else(|| task.metadata.get("lens"))
+                            .and_then(|v| v.as_str())
+                            .map(str::to_string);
+                    }
+                }
+                if let Some(wb) = wb_id {
+                    let canonical = match wb.as_str() {
+                        "coding" | "code" => "engineering",
+                        "copilot" | "chat" => "assistant",
+                        other => other,
+                    };
+                    cmd.workbench_id = Some(match wb.as_str() {
+                        "engineering" | "code" => "coding".to_string(),
+                        "copilot" | "chat" => "assistant".to_string(),
+                        other => other.to_string(),
+                    });
+                    if let Some(pack) = self.workbenches.pack_registry.get_pack(canonical) {
+                        cmd.domain_context_overlay = pack
+                            .compile_domain_context(cmd.workspace_id.as_deref(), &cmd.task_id)
+                            .await;
+                    }
+                    if let Some(stage_guidance) = custos_engine::ModuleRegistry::global()
+                        .get(canonical)
+                        .and_then(|m| m.artifact_author_guidance())
+                    {
+                        let line = format!("[Sovereign Stage Authoring] {stage_guidance}");
+                        cmd.domain_context_overlay = Some(match cmd.domain_context_overlay.take() {
+                            Some(existing) if !existing.trim().is_empty() => format!("{existing}\n\n{line}"),
+                            _ => line,
+                        });
+                    }
+                }
+                if let Some(skill_overlay) =
+                    crate::application::skills::resolve_skill_and_agents_overlay(
+                        self.kernel.sqlite_store.as_deref(),
+                        cmd.prompt.as_deref(),
+                        cmd.workspace_root.as_deref(),
+                    )
+                {
+                    cmd.domain_context_overlay = Some(match cmd.domain_context_overlay.take() {
+                        Some(existing) if !existing.is_empty() => {
+                            format!("{skill_overlay}\n\n{existing}")
+                        }
+                        _ => skill_overlay,
+                    });
                 }
 
                 let background = params.background;
@@ -401,9 +458,15 @@ impl LocalApiDispatcher {
         harness_id: &str,
     ) -> Option<String> {
         let runs = if let Some(sqlite) = self.kernel.sqlite_store.clone() {
-            tokio::task::spawn_blocking(move || sqlite.runs().list_all_runs().unwrap_or_default())
-                .await
-                .unwrap_or_default()
+            let sid_owned = session_id.to_string();
+            tokio::task::spawn_blocking(move || {
+                sqlite
+                    .runs()
+                    .list_runs_for_session(&sid_owned)
+                    .unwrap_or_default()
+            })
+            .await
+            .unwrap_or_default()
         } else {
             let store = self.kernel.usage_runs.as_ref()?;
             let tasks = self.kernel.task_service.list_tasks().await.ok()?;

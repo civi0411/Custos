@@ -276,9 +276,16 @@ impl LocalApiDispatcher {
             }
             "v1.sessions.metrics" | "v1.session.metrics" => {
                 let session_opt = req.params.get("session_id").and_then(|v| v.as_str());
-                let all_runs = if let Some(ref sqlite) = self.kernel.sqlite_store {
-                    match sqlite.runs().list_all_runs() {
-                        Ok(runs) => runs,
+                let all_runs = if let Some(sqlite) = self.kernel.sqlite_store.clone() {
+                    let sid_owned = session_opt.map(str::to_string);
+                    match tokio::task::spawn_blocking(move || match sid_owned {
+                        Some(sid) => sqlite.runs().list_runs_for_session(&sid),
+                        None => sqlite.runs().list_recent_runs_bounded(5_000),
+                    })
+                    .await
+                    {
+                        Ok(Ok(runs)) => runs,
+                        Ok(Err(e)) => return ApiResponse::error(req.id, e.to_string()),
                         Err(e) => return ApiResponse::error(req.id, e.to_string()),
                     }
                 } else if let Some(store) = &self.kernel.usage_runs {

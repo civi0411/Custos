@@ -3,8 +3,8 @@
 use chrono::Utc;
 use custos_contracts::oi::{PersonaItem, PersonaItemBucket, PersonaItemKind};
 use custos_contracts::{
-    DomainError, PersonaRegistryPort, PersonaTriagePort, RunStatus, StartRunCommand, WorkspaceId,
-    WorkspaceKind, WorkspaceLineage,
+    DomainError, PersonaRegistryPort, RunStatus, StartRunCommand, WorkspaceId, WorkspaceKind,
+    WorkspaceLineage,
 };
 use custos_engine::workspace::CreateWorkspaceRequest;
 use std::time::{Duration, Instant};
@@ -105,6 +105,12 @@ impl DaemonGovernedToolExecutor {
                 kind: "persona".into(),
                 id: caller_persona_id.clone(),
             })?;
+        if profile.role_tier != custos_contracts::oi::PersonaRoleTier::Boss {
+            return Err(DomainError::Unauthorized(format!(
+                "Only Boss-tier personas may call spawn_worker (caller '{caller_persona_id}' is {:?})",
+                profile.role_tier
+            )));
+        }
 
         let workspace_id_str = params
             .get("workspace_id")
@@ -273,10 +279,28 @@ impl DaemonGovernedToolExecutor {
             10,
         );
         let worker_actor = format!("{SUBAGENT_ACTOR_PREFIX}{}", profile.id);
+        let mem_scope = custos_contracts::context::memory::MemoryScope {
+            include_personal: false,
+            persona_scope: Some(profile.memory_scope.as_str().to_string()),
+            ..Default::default()
+        };
+        let memories: Vec<String> =
+            custos_contracts::contracts::memory::MemoryPort::recall_context(
+                store.memory(),
+                &custos_contracts::context::memory::RecallQuery {
+                    text: prompt.to_string(),
+                    limit: 6,
+                    token_budget: Some(768),
+                },
+                &mem_scope,
+            )
+            .await
+            .map(|entries| entries.into_iter().map(|e| e.content).collect())
+            .unwrap_or_default();
         let (static_sys, dynamic_prompt, _) =
             crate::application::personas::model_routing::assemble_split_persona_prompt(
                 &profile,
-                &[],
+                &memories,
                 &spill_refs,
                 &worker_prompt,
                 false,
@@ -330,7 +354,9 @@ impl DaemonGovernedToolExecutor {
             updated_at: now_str,
             resolved_at: None,
         };
-        let _ = store.personas().upsert_item(&work_item).await;
+        let _ =
+            crate::application::personas::blackboard::upsert_persona_item_compat(store, &work_item)
+                .await;
         if let Some(ref bus) = self.event_bus {
             let _ = bus.send(DaemonBroadcastEvent::PersonaItemUpdated {
                 persona_id: profile.id.clone(),
@@ -359,7 +385,11 @@ impl DaemonGovernedToolExecutor {
                         if let Some(obj) = work_item.payload_json.as_object_mut() {
                             obj.insert("worker_status".into(), serde_json::json!("completed"));
                         }
-                        let _ = store.personas().upsert_item(&work_item).await;
+                        let _ =
+                            crate::application::personas::blackboard::upsert_persona_item_compat(
+                                store, &work_item,
+                            )
+                            .await;
                         if let Some(ref bus) = self.event_bus {
                             let _ = bus.send(DaemonBroadcastEvent::PersonaItemUpdated {
                                 persona_id: profile.id.clone(),
@@ -390,7 +420,11 @@ impl DaemonGovernedToolExecutor {
                         if let Some(obj) = work_item.payload_json.as_object_mut() {
                             obj.insert("worker_status".into(), serde_json::json!("suspended"));
                         }
-                        let _ = store.personas().upsert_item(&work_item).await;
+                        let _ =
+                            crate::application::personas::blackboard::upsert_persona_item_compat(
+                                store, &work_item,
+                            )
+                            .await;
                         if let Some(ref bus) = self.event_bus {
                             let _ = bus.send(DaemonBroadcastEvent::PersonaItemUpdated {
                                 persona_id: profile.id.clone(),
@@ -426,7 +460,11 @@ impl DaemonGovernedToolExecutor {
                         if let Some(obj) = work_item.payload_json.as_object_mut() {
                             obj.insert("worker_status".into(), serde_json::json!("failed"));
                         }
-                        let _ = store.personas().upsert_item(&work_item).await;
+                        let _ =
+                            crate::application::personas::blackboard::upsert_persona_item_compat(
+                                store, &work_item,
+                            )
+                            .await;
                         if let Some(ref bus) = self.event_bus {
                             let _ = bus.send(DaemonBroadcastEvent::PersonaItemUpdated {
                                 persona_id: profile.id.clone(),
@@ -459,7 +497,10 @@ impl DaemonGovernedToolExecutor {
                 if let Some(obj) = work_item.payload_json.as_object_mut() {
                     obj.insert("worker_status".into(), serde_json::json!("timed_out"));
                 }
-                let _ = store.personas().upsert_item(&work_item).await;
+                let _ = crate::application::personas::blackboard::upsert_persona_item_compat(
+                    store, &work_item,
+                )
+                .await;
                 if let Some(ref bus) = self.event_bus {
                     let _ = bus.send(DaemonBroadcastEvent::PersonaItemUpdated {
                         persona_id: profile.id.clone(),

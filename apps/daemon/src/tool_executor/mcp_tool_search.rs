@@ -96,12 +96,23 @@ pub(crate) fn is_mcp_mutation_tool(namespaced_name: &str) -> bool {
     })
 }
 
-/// Compiles MCP tool declarations using progressive disclosure when `tools.len() > 12`.
+/// Compiles MCP tool declarations using progressive disclosure when `tools.len() > 12`
+/// or schemas exceed 10% of the model context window.
+#[allow(dead_code)]
 pub(crate) fn compile_mcp_tool_declarations(tools: Vec<ToolDefinition>) -> Vec<serde_json::Value> {
+    compile_mcp_tool_declarations_for_context(tools, Some(128_000))
+}
+
+pub(crate) fn compile_mcp_tool_declarations_for_context(
+    tools: Vec<ToolDefinition>,
+    context_window_tokens: Option<usize>,
+) -> Vec<serde_json::Value> {
     if tools.is_empty() {
         return Vec::new();
     }
-    if tools.len() <= MCP_PROGRESSIVE_DISCLOSURE_THRESHOLD {
+    if tools.len() <= MCP_PROGRESSIVE_DISCLOSURE_THRESHOLD
+        && !super::mcp_ranker::should_defer_mcp_schemas(&tools, context_window_tokens)
+    {
         return tools
             .into_iter()
             .map(|t| {
@@ -179,60 +190,17 @@ pub(crate) fn search_federated_mcp_tools(
     tools: &[ToolDefinition],
     query: &str,
 ) -> serde_json::Value {
-    let q_lower = query.trim().to_ascii_lowercase();
-    let tokens: Vec<&str> = q_lower
-        .split(|c: char| !c.is_alphanumeric())
-        .filter(|s| !s.is_empty())
-        .collect();
-
-    let mut scored: Vec<(i32, &ToolDefinition)> = tools
-        .iter()
-        .filter_map(|tool| {
-            if tokens.is_empty() {
-                return Some((1, tool));
-            }
-            let name_lower = tool.name.to_ascii_lowercase();
-            let (prefix, short) = name_lower.split_once("__").unwrap_or(("", &name_lower));
-            let desc_lower = tool.description.to_ascii_lowercase();
-
-            let mut score = 0i32;
-            if name_lower == q_lower || short == q_lower {
-                score += 120;
-            } else if name_lower.contains(&q_lower) {
-                score += 60;
-            }
-            for tok in &tokens {
-                if prefix == *tok {
-                    score += 35;
-                } else if prefix.contains(tok) {
-                    score += 20;
-                }
-                if short == *tok {
-                    score += 40;
-                } else if short.contains(tok) {
-                    score += 25;
-                }
-                if desc_lower.contains(tok) {
-                    score += 10;
-                }
-            }
-            (score > 0).then_some((score, tool))
-        })
-        .collect();
-
-    scored.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| a.1.name.cmp(&b.1.name)));
-
-    let matches: Vec<serde_json::Value> = scored
-        .into_iter()
-        .take(MAX_SEARCH_RESULTS)
-        .map(|(_, t)| {
-            serde_json::json!({
-                "name": t.name,
-                "description": t.description,
-                "parameters": t.parameters,
+    let matches: Vec<serde_json::Value> =
+        super::mcp_ranker::rank_mcp_tools_rrf(tools, query, MAX_SEARCH_RESULTS)
+            .into_iter()
+            .map(|t| {
+                serde_json::json!({
+                    "name": t.name,
+                    "description": t.description,
+                    "parameters": t.parameters,
+                })
             })
-        })
-        .collect();
+            .collect();
 
     serde_json::json!({
         "query": query,
@@ -242,9 +210,19 @@ pub(crate) fn search_federated_mcp_tools(
 }
 
 impl DaemonGovernedToolExecutor {
+    #[allow(dead_code)]
     pub(crate) async fn list_mcp_declarations_for_actor(
         &self,
         actor: &str,
+    ) -> Vec<serde_json::Value> {
+        self.list_mcp_declarations_for_actor_with_context(actor, None)
+            .await
+    }
+
+    pub(crate) async fn list_mcp_declarations_for_actor_with_context(
+        &self,
+        actor: &str,
+        context_window_tokens: Option<usize>,
     ) -> Vec<serde_json::Value> {
         let Some(ref hub) = self.mcp_hub else {
             return Vec::new();
@@ -259,7 +237,7 @@ impl DaemonGovernedToolExecutor {
         if actor.starts_with("look_around:") {
             tools.retain(|t| !is_mcp_mutation_tool(&t.name));
         }
-        compile_mcp_tool_declarations(tools)
+        compile_mcp_tool_declarations_for_context(tools, context_window_tokens.or(Some(128_000)))
     }
 
     pub(crate) async fn execute_mcp_search_tools(

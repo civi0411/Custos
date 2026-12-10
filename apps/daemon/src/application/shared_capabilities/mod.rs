@@ -1,5 +1,6 @@
 //! Ring 2 Shared Capabilities Use Cases (Notebooks, Reviews, Artifacts, Annotations & Notes).
 
+pub mod artifact_versions;
 pub mod artifacts;
 pub mod notebooks;
 pub mod reviewer;
@@ -34,6 +35,13 @@ impl LocalApiDispatcher {
             | "v1.artifacts.annotations.save"
             | "v1.research.annotations.list"
             | "v1.research.annotations.save" => self.handle_shared_artifacts(req).await,
+
+            METHOD_ARTIFACTS_LIST_SCOPED
+            | METHOD_ARTIFACTS_SAVE_VERSION
+            | METHOD_ARTIFACTS_KV_GET
+            | METHOD_ARTIFACTS_KV_SET => {
+                self.handle_artifact_versions(req).await
+            }
 
             unknown => ApiResponse::error(
                 req.id,

@@ -219,7 +219,10 @@ impl DaemonRunCompletionHook {
                     cmd = cmd.with_workspace_id(ws_id.clone());
                 }
                 if let Some(ref ws_root) = parent_ws_root {
-                    cmd = cmd.with_workspace_root(ws_root.clone());
+                    // Never leak Bot A's private isolated worktree path into Bot B on room handoff.
+                    if !ws_root.contains("/worktrees/") && !ws_root.contains("\\worktrees\\") {
+                        cmd = cmd.with_workspace_root(ws_root.clone());
+                    }
                 }
                 cmd.persona_id = Some(target_id.clone());
                 cmd.room_seq = Some(next_seq);
@@ -250,31 +253,43 @@ impl RunCompletionHook for DaemonRunCompletionHook {
             return;
         }
 
+        let is_dag_step = self
+            .store
+            .runs()
+            .get_run(&outcome.run_id)
+            .ok()
+            .flatten()
+            .and_then(|r| r.metadata.get("node_id").cloned())
+            .is_some();
+
         // Close ephemeral one-shot tasks (chat turns, persona asks, scheduled jobs) and failed runs cleanly.
-        if let Ok(Some(mut task)) = self.store.tasks().get_task(&outcome.task_id) {
-            if task.status == custos_contracts::TaskStatus::Running {
-                let is_ephemeral = task.metadata.get("kind").and_then(|v| v.as_str())
-                    == Some("conversation_chat_turn")
-                    || task.metadata.get("turn_task").and_then(|v| v.as_bool()) == Some(true)
-                    || task.title.starts_with("Chat turn:")
-                    || task.title.starts_with("Scheduled:")
-                    || outcome.persona_id.is_some()
-                    || outcome.actor.starts_with("persona")
-                    || outcome.actor.starts_with("scheduler:")
-                    || outcome.actor.starts_with("automation:");
-                let next = if outcome.status == RunStatus::Cancelled {
-                    Some(custos_contracts::TaskStatus::Cancelled)
-                } else if !outcome.succeeded {
-                    Some(custos_contracts::TaskStatus::Failed)
-                } else if is_ephemeral {
-                    Some(custos_contracts::TaskStatus::Succeeded)
-                } else {
-                    None
-                };
-                if let Some(st) = next {
-                    task.status = st;
-                    task.updated_at = Utc::now();
-                    let _ = self.store.tasks().save_task(&task);
+        // Never close a parent task prematurely when an intermediate multi-node DAG wave step finishes.
+        if !is_dag_step {
+            if let Ok(Some(mut task)) = self.store.tasks().get_task(&outcome.task_id) {
+                if task.status == custos_contracts::TaskStatus::Running {
+                    let is_ephemeral = task.metadata.get("kind").and_then(|v| v.as_str())
+                        == Some("conversation_chat_turn")
+                        || task.metadata.get("turn_task").and_then(|v| v.as_bool()) == Some(true)
+                        || task.title.starts_with("Chat turn:")
+                        || task.title.starts_with("Scheduled:")
+                        || outcome.persona_id.is_some()
+                        || outcome.actor.starts_with("persona")
+                        || outcome.actor.starts_with("scheduler:")
+                        || outcome.actor.starts_with("automation:");
+                    let next = if outcome.status == RunStatus::Cancelled {
+                        Some(custos_contracts::TaskStatus::Cancelled)
+                    } else if !outcome.succeeded {
+                        Some(custos_contracts::TaskStatus::Failed)
+                    } else if is_ephemeral {
+                        Some(custos_contracts::TaskStatus::Succeeded)
+                    } else {
+                        None
+                    };
+                    if let Some(st) = next {
+                        task.status = st;
+                        task.updated_at = Utc::now();
+                        let _ = self.store.tasks().save_task(&task);
+                    }
                 }
             }
         }
@@ -286,6 +301,21 @@ impl RunCompletionHook for DaemonRunCompletionHook {
                     "error"
                 }
                 .into();
+                if let Ok(child_artifacts) = self
+                    .store
+                    .sovereign_spine()
+                    .list_artifact_versions_by_run(&outcome.run_id)
+                {
+                    for art in child_artifacts {
+                        let _ = self.event_bus.send(DaemonBroadcastEvent::DomainDataUpdated {
+                            workbench_id: art.workbench_id.unwrap_or_else(|| "copilot".into()),
+                            topic: "stage".into(),
+                            workspace_id: art.workspace_id,
+                            task_id: Some(outcome.task_id.clone()),
+                            actor: Some(outcome.actor.clone()),
+                        });
+                    }
+                }
                 let _ = self.event_bus.send(DaemonBroadcastEvent::RunUpdated {
                     run_id: outcome.run_id.clone(),
                     task_id: outcome.task_id.clone(),

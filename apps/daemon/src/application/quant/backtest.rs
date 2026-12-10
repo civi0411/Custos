@@ -98,6 +98,22 @@ impl LocalApiDispatcher {
                 }
             }
 
+            METHOD_QUANT_SWEEP_RUN => {
+                let cmd: RunStrategySweepRequest = match serde_json::from_value(req.params) {
+                    Ok(c) => c,
+                    Err(e) => {
+                        return ApiResponse::error(req.id, format!("Invalid sweep payload: {e}"))
+                    }
+                };
+                match SweepService::run_sweep(cmd, quant).await {
+                    Ok(res) => ApiResponse::success(
+                        req.id,
+                        serde_json::to_value(&res).unwrap_or(serde_json::Value::Null),
+                    ),
+                    Err(e) => ApiResponse::error(req.id, e.to_string()),
+                }
+            }
+
             _ => ApiResponse::error(
                 req.id,
                 format!("Unknown quant backtest method: {}", req.method),

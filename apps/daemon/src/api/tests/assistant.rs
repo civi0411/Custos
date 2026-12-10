@@ -212,7 +212,11 @@ async fn assistant_draft_creation_review_and_scope_are_enforced() {
     let reviewed = dispatcher.handle_request(request(draft)).await;
     assert!(reviewed.is_success(), "{:?}", reviewed.error);
     let mut reviewed = reviewed.result.unwrap();
-    assert_eq!(reviewed["payload_lock"].as_str().unwrap().len(), 64);
+    let lock = reviewed["payload_lock"].as_str().unwrap();
+    assert!(
+        lock.starts_with("sha256:") && lock.len() == 71,
+        "unexpected lock: {lock}"
+    );
     reviewed["content"] = serde_json::json!("Changed after review");
     assert!(!dispatcher
         .handle_request(request(reviewed))

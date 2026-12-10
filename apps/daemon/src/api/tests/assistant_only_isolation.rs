@@ -329,6 +329,18 @@ async fn test_assistant_only_blocks_uninstalled_workbench_tool_authorization() {
 #[tokio::test]
 async fn test_capability_validation_blocks_enabling_pack_without_required_capability() {
     let (mut dispatcher, _) = setup_assistant_only_env().await;
+    // Stage quant & research as disabled installed packages so enable() tests capability gating
+    let store = dispatcher.kernel.sqlite_store.as_ref().unwrap();
+    store
+        .packages()
+        .commit_installed("quant", "0.1.0", "any", None, "packages/quant/0.1.0")
+        .unwrap();
+    store.packages().disable("quant").unwrap();
+    store
+        .packages()
+        .commit_installed("research", "0.1.0", "any", None, "packages/research/0.1.0")
+        .unwrap();
+    store.packages().disable("research").unwrap();
     // In assistant-only profile, no python kernel coordinator is configured
     dispatcher.env.python_kernel = None;
 

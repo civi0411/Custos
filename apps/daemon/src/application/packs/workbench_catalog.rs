@@ -14,10 +14,9 @@ impl LocalApiDispatcher {
         req_id: &str,
     ) -> Result<(), ApiResponse> {
         let canonical = match pack_id {
-            "quant" => "quant",
-            "research" => "research",
             "coding" | "engineering" => "engineering",
             "assistant" | "copilot" => "assistant",
+            other if !other.trim().is_empty() => other,
             _ => {
                 return Err(ApiResponse::error(
                     req_id,
@@ -103,37 +102,10 @@ impl LocalApiDispatcher {
                         }
                     }
 
-                    let (status, reason) = match job.job_id.as_str() {
-                        "engineering__repo_explain"
-                        | "engineering__review"
-                        | "research__source_qa"
-                        | "research__dataset_audit"
-                        | "research__reproduce"
-                        | "assistant__inbox_triage"
-                        | "assistant__schedule_proposal"
-                        | "quant__alpha_discover"
-                        | "quant__backtest_full"
-                        | "quant__risk_audit"
-                        | "quant__execution_plan" => (JobOperationalStatus::Available, None),
-
-                        "engineering__migration" => (
-                            JobOperationalStatus::Planned,
-                            Some("Multi-phase dependency migration requires external package registry connector".into()),
-                        ),
-                        "assistant__mutate_execution" => (
-                            JobOperationalStatus::Planned,
-                            Some("Governed outbox execution requires configured SMTP/Calendar live connector".into()),
-                        ),
-                        "assistant__reminder_automation" => (
-                            JobOperationalStatus::Planned,
-                            Some("Recurring reminder daemon automation is planned for post-MVP".into()),
-                        ),
-
-                        _ => (
-                            JobOperationalStatus::Degraded,
-                            Some("Provider not configured — configure an API key or OAuth provider in Settings > Providers".into()),
-                        ),
-                    };
+                    let (status, reason) = super::job_runner::classify_job_operational_status(
+                        job.job_id.as_str(),
+                        self.kernel.workflow.is_some(),
+                    );
 
                     catalog_items.push(PacksJobCatalogItem {
                         job_id: job.job_id,
@@ -164,31 +136,10 @@ impl LocalApiDispatcher {
 
                 match self.workbenches.pack_registry.get_job(job_id) {
                     Some(job) => {
-                        let (status, reason) = match job.job_id.as_str() {
-                            "engineering__repo_explain"
-                            | "engineering__review"
-                            | "research__source_qa"
-                            | "research__dataset_audit"
-                            | "research__reproduce"
-                            | "assistant__inbox_triage"
-                            | "assistant__schedule_proposal"
-                            | "quant__alpha_discover"
-                            | "quant__backtest_full"
-                            | "quant__risk_audit"
-                            | "quant__execution_plan" => (JobOperationalStatus::Available, None),
-
-                            "engineering__migration"
-                            | "assistant__mutate_execution"
-                            | "assistant__reminder_automation" => (
-                                JobOperationalStatus::Planned,
-                                Some("Capability planned for post-MVP or requires live external connector".into()),
-                            ),
-
-                            _ => (
-                                JobOperationalStatus::Degraded,
-                                Some("Provider not configured — configure an API key or OAuth provider in Settings > Providers".into()),
-                            ),
-                        };
+                        let (status, reason) = super::job_runner::classify_job_operational_status(
+                            job.job_id.as_str(),
+                            self.kernel.workflow.is_some(),
+                        );
 
                         let item = PacksJobCatalogItem {
                             job_id: job.job_id,
@@ -237,99 +188,7 @@ impl LocalApiDispatcher {
                 }
             }
             METHOD_PACKS_JOBS_RUN | "packs.jobs.run" | "custos.packs.jobs.run" => {
-                let job_id = match req.params.get("job_id").and_then(|v| v.as_str()) {
-                    Some(id) if !id.trim().is_empty() => id,
-                    _ => return ApiResponse::error(req.id, "Missing job_id parameter"),
-                };
-
-                let job = match self.workbenches.pack_registry.get_job(job_id) {
-                    Some(j) => j,
-                    None => {
-                        return ApiResponse::error(
-                            req.id,
-                            format!("Workbench Job '{job_id}' not found"),
-                        )
-                    }
-                };
-
-                let session_id = req
-                    .params
-                    .get("session_id")
-                    .and_then(|v| v.as_str())
-                    .map(|s| s.to_string());
-                let workspace_id = req
-                    .params
-                    .get("workspace_id")
-                    .and_then(|v| v.as_str())
-                    .map(|s| s.to_string());
-                let inputs = req
-                    .params
-                    .get("inputs")
-                    .cloned()
-                    .unwrap_or(serde_json::Value::Null);
-                if !inputs.is_null() {
-                    tracing::debug!(job_id = %job_id, inputs = ?inputs, "Running job with pre-populated inputs");
-                }
-
-                let title = format!("[{}] {}", job.name, job.description);
-                let mut metadata = serde_json::json!({
-                    "source": "packs_job",
-                    "job_id": job.job_id,
-                    "pack_id": match &job.lens {
-                        custos_contracts::WorkbenchLens::Coding => "engineering",
-                        custos_contracts::WorkbenchLens::Research => "research",
-                        custos_contracts::WorkbenchLens::Assistant => "assistant",
-                        custos_contracts::WorkbenchLens::Quant => "quant",
-                        custos_contracts::WorkbenchLens::Custom(id) => id.as_str(),
-                    },
-                    "lens": job.lens.as_str(),
-                    "primary_role": job.primary_role,
-                    "inputs": inputs,
-                });
-
-                if let Some(ref sid) = session_id {
-                    metadata["session_id"] = serde_json::json!(sid);
-                }
-                if let Some(ref wid) = workspace_id {
-                    metadata["workspace_id"] = serde_json::json!(wid);
-                }
-
-                let cmd = CreateTask {
-                    title,
-                    metadata: Some(metadata),
-                    contract: None,
-                };
-
-                match self.kernel.task_service.execute_create(cmd).await {
-                    Ok((task, _event)) => {
-                        if let Some(ref sid) = session_id {
-                            let _ = self
-                                .kernel
-                                .session_manager
-                                .append_user_message(
-                                    &SessionId(sid.clone()),
-                                    &format!(
-                                        "Prepared workbench job `{}` (Task {})",
-                                        job.job_id, task.id
-                                    ),
-                                )
-                                .await;
-                        }
-
-                        ApiResponse::success(
-                            req.id,
-                            serde_json::json!({
-                                "task_id": task.id,
-                                "job_id": job.job_id,
-                                "status": "created",
-                                "lens": job.lens,
-                                "primary_role": job.primary_role,
-                                "recommended_topology": job.recommended_topology,
-                            }),
-                        )
-                    }
-                    Err(e) => ApiResponse::error(req.id, e.to_string()),
-                }
+                self.execute_workbench_job_run(req).await
             }
             unknown => ApiResponse::error(req.id, format!("Unknown method: {unknown}")),
         }

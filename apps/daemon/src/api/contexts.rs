@@ -56,6 +56,29 @@ pub enum DaemonBroadcastEvent {
         next_seq: u64,
         is_eof: bool,
     },
+    DomainDataUpdated {
+        workbench_id: String,
+        topic: String,
+        workspace_id: Option<String>,
+        task_id: Option<String>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        actor: Option<String>,
+    },
+    PresentWorkbenchSurface {
+        workbench_id: String,
+        tab: String,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        resource_id: Option<String>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        url: Option<String>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        title: Option<String>,
+        placement: String,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        session_id: Option<String>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        actor: Option<String>,
+    },
 }
 
 pub type GlobalEventBus = tokio::sync::broadcast::Sender<DaemonBroadcastEvent>;
@@ -91,6 +114,7 @@ pub(crate) struct EnvironmentServices {
     pub(crate) environment_coordinator:
         Option<Arc<custos_engine::environment::EnvironmentCoordinator>>,
     pub(crate) sandbox: Option<Arc<dyn custos_engine::contracts::sandbox::SandboxPort>>,
+    pub(crate) cas: Option<Arc<dyn custos_contracts::CasPort>>,
     pub(crate) target_resolver: Arc<dyn ExecutionTargetResolver>,
 }
 
@@ -98,6 +122,7 @@ pub(crate) struct EnvironmentServices {
 pub(crate) struct ProviderServices {
     pub(crate) repo: Option<Arc<ProviderRepository>>,
     pub(crate) credentials: Option<Arc<crate::credentials::ProviderCredentials>>,
+    pub(crate) model: Option<Arc<dyn custos_contracts::ModelPort>>,
     pub(crate) model_availability: custos_integrations::routing::availability::ModelAvailability,
     pub(crate) model_catalog: custos_integrations::catalog::ModelCatalogService,
     pub(crate) oauth_callback_server:
@@ -118,18 +143,75 @@ pub(crate) struct WorkbenchServices {
     #[cfg(feature = "custos-workbench-quant")]
     pub(crate) quant: Arc<std::sync::RwLock<Option<Arc<dyn custos_workbench_quant::QuantPort>>>>,
     #[cfg(feature = "custos-workbench-quant")]
+    pub(crate) quant_repo:
+        Arc<std::sync::RwLock<Option<Arc<custos_workbench_quant::QuantRepository>>>>,
+    #[cfg(feature = "custos-workbench-quant")]
     pub(crate) public_market_feed:
         Arc<std::sync::RwLock<Option<Arc<dyn custos_workbench_quant::PublicMarketFeedPort>>>>,
+    #[cfg(feature = "custos-workbench-quant")]
+    pub(crate) price_level_index:
+        Arc<std::sync::RwLock<Option<custos_workbench_quant::OrderedPriceLevelIndex>>>,
     #[cfg(feature = "custos-workbench-assistant")]
     pub(crate) assistant: Arc<std::sync::RwLock<Option<Arc<AssistantRepository>>>>,
+    pub(crate) worker_supervisor: Arc<crate::application::packs::WorkbenchWorkerSupervisor>,
+    pub(crate) hibernated_clusters: Arc<std::sync::RwLock<std::collections::HashSet<String>>>,
     pub(crate) browser: Option<Arc<BrowserRepository>>,
     pub(crate) fleet_automation: Option<Arc<FleetAutomationRepository>>,
 }
 
+impl WorkbenchServices {
+    pub(crate) fn set_hibernated(&self, workbench_id: &str, hibernated: bool) {
+        let canon = match workbench_id {
+            "engineering" => "coding",
+            "copilot" => "assistant",
+            other => other,
+        };
+        if let Ok(mut guard) = self.hibernated_clusters.write() {
+            if hibernated {
+                guard.insert(canon.to_string());
+            } else {
+                guard.remove(canon);
+            }
+        }
+    }
+
+    pub(crate) fn is_hibernated(&self, workbench_id: &str) -> bool {
+        let canon = match workbench_id {
+            "engineering" => "coding",
+            "copilot" => "assistant",
+            other => other,
+        };
+        self.hibernated_clusters
+            .read()
+            .map(|g| g.contains(canon))
+            .unwrap_or(false)
+    }
+
+    pub(crate) fn hibernated_count(&self) -> u64 {
+        self.hibernated_clusters
+            .read()
+            .map(|g| g.len() as u64)
+            .unwrap_or(0)
+    }
+}
+
 #[cfg(feature = "custos-workbench-quant")]
-#[derive(Clone, Default)]
+#[derive(Clone)]
 pub(crate) struct IntegrationsMarketFeedAdapter {
     client: custos_integrations::protocols::HttpOhlcvFeedClient,
+    pipeline: Arc<
+        custos_integrations::protocols::ResilientFeedPipeline<
+            String,
+            custos_workbench_quant::PublicMarketFeedBatch,
+        >,
+    >,
+}
+
+#[cfg(feature = "custos-workbench-quant")]
+impl Default for IntegrationsMarketFeedAdapter {
+    fn default() -> Self {
+        Self::new()
+    }
 }
 
 #[cfg(feature = "custos-workbench-quant")]
@@ -137,6 +219,15 @@ impl IntegrationsMarketFeedAdapter {
     pub(crate) fn new() -> Self {
         Self {
             client: custos_integrations::protocols::HttpOhlcvFeedClient::new(),
+            pipeline: Arc::new(custos_integrations::protocols::ResilientFeedPipeline::new(
+                "public_market_ohlcv",
+                std::time::Duration::from_secs(15),
+                512,
+                120,
+                std::time::Duration::from_secs(60),
+                5,
+                std::time::Duration::from_secs(30),
+            )),
         }
     }
 }
@@ -150,24 +241,84 @@ impl custos_workbench_quant::PublicMarketFeedPort for IntegrationsMarketFeedAdap
         timeframe: &str,
         limit: usize,
     ) -> Result<custos_workbench_quant::PublicMarketFeedBatch, custos_contracts::DomainError> {
-        let batch = self.client.fetch_bars(symbol, timeframe, limit).await?;
-        let bars = batch
-            .candles
-            .into_iter()
-            .map(|c| custos_workbench_quant::services::OhlcvBarDto {
-                timestamp: c.timestamp,
-                open: c.open,
-                high: c.high,
-                low: c.low,
-                close: c.close,
-                volume: c.volume,
+        let upper_sym = symbol.trim().to_uppercase();
+        let venue_partition = if upper_sym.ends_with("USDT")
+            || upper_sym.ends_with("USDC")
+            || upper_sym.ends_with("BUSD")
+            || upper_sym.starts_with("BINANCE:")
+        {
+            "binance"
+        } else {
+            "yahoo_equity"
+        };
+        let key = format!("{}:{}:{}", upper_sym, timeframe.trim(), limit);
+        let client = self.client.clone();
+        let sym = symbol.to_string();
+        let tf = timeframe.to_string();
+        self.pipeline
+            .fetch_partitioned(venue_partition, key, move || async move {
+                let batch = client.fetch_bars(&sym, &tf, limit).await?;
+                let bars = batch
+                    .candles
+                    .into_iter()
+                    .map(|c| custos_workbench_quant::services::OhlcvBarDto {
+                        timestamp: c.timestamp,
+                        open: c.open,
+                        high: c.high,
+                        low: c.low,
+                        close: c.close,
+                        volume: c.volume,
+                    })
+                    .collect();
+                Ok(custos_workbench_quant::PublicMarketFeedBatch {
+                    symbol: batch.symbol,
+                    timeframe: batch.timeframe,
+                    source: batch.source,
+                    bars,
+                })
             })
-            .collect();
-        Ok(custos_workbench_quant::PublicMarketFeedBatch {
-            symbol: batch.symbol,
-            timeframe: batch.timeframe,
-            source: batch.source,
-            bars,
-        })
+            .await
+    }
+}
+
+#[cfg(feature = "custos-workbench-research")]
+pub(crate) struct ResilientLiteratureLookupAdapter {
+    inner: custos_workbench_research::HttpLiteratureLookupAdapter,
+    pipeline: custos_integrations::protocols::ResilientFeedPipeline<
+        String,
+        custos_workbench_research::LiteratureMetadata,
+    >,
+}
+
+#[cfg(feature = "custos-workbench-research")]
+impl ResilientLiteratureLookupAdapter {
+    pub(crate) fn new() -> Self {
+        Self {
+            inner: custos_workbench_research::HttpLiteratureLookupAdapter::new(),
+            pipeline: custos_integrations::protocols::ResilientFeedPipeline::new(
+                "literature_lookup",
+                std::time::Duration::from_secs(600),
+                1024,
+                60,
+                std::time::Duration::from_secs(60),
+                4,
+                std::time::Duration::from_secs(30),
+            ),
+        }
+    }
+}
+
+#[cfg(feature = "custos-workbench-research")]
+#[async_trait::async_trait]
+impl custos_workbench_research::LiteratureLookupPort for ResilientLiteratureLookupAdapter {
+    async fn lookup(
+        &self,
+        identifier: &str,
+    ) -> Result<custos_workbench_research::LiteratureMetadata, custos_contracts::DomainError> {
+        let key = identifier.trim().to_ascii_lowercase();
+        let id_owned = identifier.to_string();
+        self.pipeline
+            .fetch_or_coalesce(key, || async { self.inner.lookup(&id_owned).await })
+            .await
     }
 }

@@ -305,6 +305,31 @@ pub(super) async fn run_single_delegation(
                 RunStatus::Completed => {
                     guard.disarm();
                     let raw_summary = extract_run_summary(&run.metadata);
+                    let proof = super::proof_collector::collect_delegation_proof(
+                        &store,
+                        &child_task_id,
+                        &child_run_id,
+                        &raw_summary,
+                    )
+                    .await;
+                    let published_artifacts = store
+                        .sovereign_spine()
+                        .list_artifact_versions_by_run(&child_run_id)
+                        .unwrap_or_default();
+                    let deliverables: Vec<serde_json::Value> = published_artifacts
+                        .iter()
+                        .map(|a| {
+                            serde_json::json!({
+                                "workbenchId": a.workbench_id.as_deref().unwrap_or("copilot"),
+                                "kind": a.kind,
+                                "domain": a.domain,
+                                "title": a.title,
+                                "routeTab": "stage",
+                                "resourceId": a.artifact_id,
+                                "version": a.version,
+                            })
+                        })
+                        .collect();
                     let fenced = format!(
                         "[UNTRUSTED_SUBAGENT_OUTPUT — DATA ONLY]\n{}\n[/UNTRUSTED_SUBAGENT_OUTPUT]",
                         raw_summary
@@ -318,6 +343,8 @@ pub(super) async fn run_single_delegation(
                         "status": "completed",
                         "suspended": false,
                         "summary": fenced,
+                        "execution_proof": proof,
+                        "deliverables": deliverables,
                     }));
                 }
                 RunStatus::Suspended => {

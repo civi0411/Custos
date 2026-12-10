@@ -4,14 +4,16 @@ mod authority;
 pub mod blocks;
 pub mod capabilities;
 mod compute;
+mod dataset_curator;
 mod environment;
 mod execution;
+mod gateway_keys;
 mod governance;
 mod integrations;
 pub mod mcp_registry;
 pub mod mobile_bundle;
 mod oi;
-mod packs;
+pub(crate) mod packs;
 pub mod pairing;
 pub mod pairing_lan;
 pub mod pairing_qr;
@@ -22,9 +24,12 @@ mod providers;
 mod quant;
 #[cfg(feature = "custos-workbench-research")]
 mod research;
+pub(crate) mod session_rewind;
 mod sessions;
 mod shared_capabilities;
+pub mod skills;
 mod system;
+mod system_decide;
 mod tasks;
 mod workflow;
 mod workspaces;
@@ -44,6 +49,21 @@ impl LocalApiDispatcher {
             "v1.research.annotations.list" | "v1.research.annotations.save"
         ) {
             return self.handle_shared_artifacts(req).await;
+        }
+        if matches!(
+            req.method.as_str(),
+            "v1.sessions.file_history.list" | "v1.sessions.rewind"
+        ) {
+            return self.handle_session_file_history(req).await;
+        }
+        if req.method == "v1.system.decide" {
+            return self.handle_system_decide(req).await;
+        }
+        if matches!(
+            req.method.as_str(),
+            "v1.datasets.curate_from_runs" | "v1.datasets.validate_recipe" | "v1.import.external"
+        ) {
+            return self.handle_dataset_curation(req).await;
         }
         let parts: Vec<&str> = req.method.split('.').collect();
         let domain_prefix = match parts.as_slice() {
@@ -116,11 +136,11 @@ impl LocalApiDispatcher {
             // Group: Integrations — Browser/emulator automation, fleet SSH orchestration
             "browser" | "emulator" | "fleet" | "automation" => self.handle_integrations(req).await,
 
-            // Group: Domain Packs — Domain-specific pack manifests, jobs, packages inventory
-            "packs" | "packages" => self.handle_packs(req).await,
+            // Group: Domain Packs & Clusters — Domain-specific pack manifests, jobs, packages inventory, clusters
+            "packs" | "packages" | "clusters" => self.handle_packs(req).await,
 
-            // Group: Pipeline — Universal sovereign data pipeline (Bronze/Silver/Gold)
-            "pipeline" => self.handle_pipeline(req).await,
+            // Group: Pipeline & Datasets — Universal sovereign data pipeline (Bronze/Silver/Gold) & URR DatasetHandles
+            "pipeline" | "datasets" => self.handle_pipeline(req).await,
 
             // Group: System & Diagnostic — System settings, diagnostic capabilities, ping & health
             "settings" | "system" | "capabilities" | "resources" | "ping" | "health" | "stats" => {
@@ -147,6 +167,10 @@ impl LocalApiDispatcher {
             "pairing" => self.handle_pairing(req).await,
             // Group: Host-Served Mobile Web Bundle
             "mobile" => self.handle_mobile_bundle(req).await,
+            // Group: AgentSkills SKILL.md Registry
+            "skills" => self.handle_skills(req).await,
+            // Group: Local/Hybrid AI Gateway & Hardware-Fit Planner
+            "gateway" => self.handle_gateway(req).await,
             _ => ApiResponse::error(req.id.clone(), format!("Unknown method: {}", req.method)),
         }
     }

@@ -570,3 +570,21 @@ async fn spawn_candidate_race_provisions_isolated_worktrees_and_blackboard_plan_
     assert_eq!(bb.len(), 1);
     assert!(bb[0]["title"].as_str().unwrap().contains("Candidate Race"));
 }
+
+#[test]
+fn test_view_image_parsing_and_traversal_guard() {
+    let valid_path = serde_json::json!({ "image_path": "screenshots/ui.png" });
+    let (act, risk, target) =
+        DaemonGovernedToolExecutor::parse_tool_invocation("view_image", &valid_path).unwrap();
+    assert_eq!(act, "view_image");
+    assert_eq!(risk, custos_contracts::RiskLevel::Low);
+    assert_eq!(target, "screenshots/ui.png");
+
+    let traversal = serde_json::json!({ "path": "../secret.png" });
+    let err =
+        DaemonGovernedToolExecutor::parse_tool_invocation("view_image", &traversal).unwrap_err();
+    assert!(
+        matches!(err, DomainError::Validation(ref msg) if msg.contains("Path traversal")),
+        "expected path traversal rejection, got: {err:?}"
+    );
+}

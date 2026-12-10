@@ -67,7 +67,121 @@ impl LocalApiDispatcher {
             | METHOD_GITHUB_GIT_IDENTITY_SET
             | METHOD_GITHUB_ACTIVATE_DEFAULTS => self.handle_workspaces_github(req).await,
 
+            #[cfg(feature = "custos-workbench-coding")]
+            "v1.workspaces.symbol_index.rank" => self.handle_workspace_symbol_index_rank(req).await,
+            #[cfg(not(feature = "custos-workbench-coding"))]
+            "v1.workspaces.symbol_index.rank" => ApiResponse::error(
+                req.id,
+                "pack_disabled: Domain 'coding' is not installed or disabled under lite profile",
+            ),
+
             unknown => ApiResponse::error(req.id, format!("Unknown method: {unknown}")),
         }
+    }
+
+    #[cfg(feature = "custos-workbench-coding")]
+    async fn handle_workspace_symbol_index_rank(&self, req: ApiRequest) -> ApiResponse {
+        use custos_contracts::pipeline::WorkbenchDataPod;
+        use sha2::{Digest, Sha256};
+
+        if let Err(denied) = self.require_pack_enabled("coding", &req.id) {
+            return denied;
+        }
+        let workspace_id = match req.params.get("workspace_id").and_then(|v| v.as_str()) {
+            Some(id) if !id.trim().is_empty() => id,
+            _ => return ApiResponse::error(req.id, "Missing workspace_id parameter"),
+        };
+        let focus = req
+            .params
+            .get("focus_query")
+            .and_then(|v| v.as_str())
+            .unwrap_or("");
+        let top_k = req
+            .params
+            .get("top_k")
+            .and_then(|v| v.as_u64())
+            .unwrap_or(12)
+            .clamp(1, 64) as usize;
+
+        let Some(ref coord) = self.env.workspace else {
+            return ApiResponse::error(req.id, "WorkspaceCoordinator not configured");
+        };
+        let ws_id = custos_contracts::WorkspaceId(workspace_id.to_string());
+        let ws = match coord.get_workspace(&ws_id).await {
+            Ok(Some(ws)) => ws,
+            Ok(None) => return ApiResponse::error(req.id, "Workspace not found"),
+            Err(e) => return ApiResponse::error(req.id, e.to_string()),
+        };
+        let ds_store = match self.open_dataset_store_for("coding") {
+            Ok(s) => s,
+            Err(e) => return ApiResponse::error(req.id, e.to_string()),
+        };
+        let pod = custos_workbench_coding::CodingSymbolPod::open(
+            ds_store.pod_dir().to_path_buf(),
+            512 * 1024 * 1024,
+        );
+        let mut index = match pod.load_or_create() {
+            Ok(i) => i,
+            Err(e) => return ApiResponse::error(req.id, e.to_string()),
+        };
+        let tree = match self.env.files.get_file_tree(&ws, None, Some(3)).await {
+            Ok(t) => t,
+            Err(e) => return ApiResponse::error(req.id, e.to_string()),
+        };
+        let mut snapshot_files = Vec::new();
+        let mut fresh_blobs = 0usize;
+        let mut cached_blobs = 0usize;
+        for entry in tree.entries.iter().filter(|e| !e.is_dir).take(200) {
+            if ![".rs", ".ts", ".tsx", ".py", ".go", ".js"]
+                .iter()
+                .any(|ext| entry.path.ends_with(ext))
+            {
+                continue;
+            }
+            let Ok(file) = self
+                .env
+                .files
+                .read_file(&ws, &entry.path, Some(32_768))
+                .await
+            else {
+                continue;
+            };
+            if file.is_binary {
+                continue;
+            }
+            let blob_hash = format!("{:x}", Sha256::digest(file.content.as_bytes()));
+            if index.index_blob_if_missing(&blob_hash, &entry.path, &file.content) {
+                fresh_blobs += 1;
+            } else {
+                cached_blobs += 1;
+            }
+            snapshot_files.push((entry.path.clone(), blob_hash));
+        }
+        if fresh_blobs > 0 {
+            let _ = pod.persist(&index);
+        }
+        let ranked: Vec<serde_json::Value> = index
+            .rank_relevant_files(&snapshot_files, focus, top_k)
+            .into_iter()
+            .map(|(path, score, signatures)| {
+                serde_json::json!({
+                    "path": path,
+                    "score": score,
+                    "signatures": signatures,
+                })
+            })
+            .collect();
+        let fp = pod.footprint();
+        ApiResponse::success(
+            req.id,
+            serde_json::json!({
+                "workspace_id": workspace_id,
+                "fresh_blobs": fresh_blobs,
+                "cached_blobs": cached_blobs,
+                "total_indexed_blobs": index.blob_count(),
+                "index_bytes": fp.index_bytes,
+                "ranked": ranked,
+            }),
+        )
     }
 }

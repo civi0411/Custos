@@ -216,19 +216,25 @@ pub(crate) async fn dispatch_sandbox_recipient(
     );
 
     if !prefer_developer_sandbox {
-        for pack_id in ["assistant", "coding", "research", "quant"] {
-            if let Some(pack) = dispatcher.workbenches.pack_registry.get_pack(pack_id) {
-                if pack.tool_declarations().iter().any(|decl| {
-                    decl.get("function")
-                        .and_then(|f| f.get("name"))
-                        .and_then(|n| n.as_str())
-                        == Some(tool_name)
-                }) {
-                    return pack
-                        .execute_tool(tool_name, &args)
-                        .await
-                        .map_err(|e| e.to_string());
+        for manifest in dispatcher.workbenches.pack_registry.list_packs() {
+            let Some(pack) = dispatcher.workbenches.pack_registry.get_pack(&manifest.id) else {
+                continue;
+            };
+            if pack.tool_declarations().iter().any(|decl| {
+                decl.get("function")
+                    .and_then(|f| f.get("name"))
+                    .and_then(|n| n.as_str())
+                    == Some(tool_name)
+            }) {
+                let mut enriched = args.clone();
+                if let Some(obj) = enriched.as_object_mut() {
+                    obj.entry("task_id")
+                        .or_insert_with(|| serde_json::Value::String(entry.task_id.clone()));
                 }
+                return pack
+                    .execute_tool(tool_name, &enriched)
+                    .await
+                    .map_err(|e| e.to_string());
             }
         }
     }

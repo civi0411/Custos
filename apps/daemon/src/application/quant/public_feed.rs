@@ -56,6 +56,7 @@ impl LocalApiDispatcher {
             Err(err) => return ApiResponse::error(req.id, err.to_string()),
         };
 
+        let raw_bars = batch.bars.clone();
         let ingest_req = IngestMarketBarsRequest {
             symbol: batch.symbol.clone(),
             timeframe: batch.timeframe.clone(),
@@ -69,15 +70,32 @@ impl LocalApiDispatcher {
         };
 
         match MarketService::ingest_market_bars(ingest_req, quant).await {
-            Ok(count) => ApiResponse::success(
-                req.id,
-                serde_json::json!({
-                    "symbol": batch.symbol,
-                    "timeframe": batch.timeframe,
-                    "stored_bars": count,
-                    "source": batch.source,
-                }),
-            ),
+            Ok(count) => {
+                let qts2_shards = self
+                    .open_dataset_store_for("quant")
+                    .ok()
+                    .and_then(|ds| {
+                        super::materialize::persist_qts2_bars(
+                            ds.pod_dir(),
+                            &batch.source,
+                            &batch.symbol,
+                            &batch.timeframe,
+                            &raw_bars,
+                        )
+                        .ok()
+                    })
+                    .unwrap_or(0);
+                ApiResponse::success(
+                    req.id,
+                    serde_json::json!({
+                        "symbol": batch.symbol,
+                        "timeframe": batch.timeframe,
+                        "stored_bars": count,
+                        "qts2_shards": qts2_shards,
+                        "source": batch.source,
+                    }),
+                )
+            }
             Err(e) => {
                 ApiResponse::error(req.id, format!("Failed storing fetched market bars: {e}"))
             }

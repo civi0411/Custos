@@ -12,11 +12,13 @@ impl LocalApiDispatcher {
 
         match req.method.as_str() {
             METHOD_BROWSER_TABS_LIST => {
-                let session_id = match req.params.get("session_id").and_then(|v| v.as_str()) {
-                    Some(s) => s,
-                    None => return ApiResponse::error(req.id, "Missing session_id parameter"),
-                };
-                match fleet.list_browser_tabs(Some(session_id)) {
+                let session_id = req
+                    .params
+                    .get("session_id")
+                    .and_then(|v| v.as_str())
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty());
+                match fleet.list_browser_tabs(session_id) {
                     Ok(tabs) => match serde_json::to_value(&tabs) {
                         Ok(val) => ApiResponse::success(req.id, val),
                         Err(e) => ApiResponse::error(req.id, e.to_string()),

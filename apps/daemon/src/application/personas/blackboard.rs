@@ -2,9 +2,8 @@
 
 use crate::api::contexts::DaemonBroadcastEvent;
 use crate::api::*;
-use custos_contracts::{new_id, DomainError, NoteRecord};
-use custos_storage::SqliteTaskStore;
-use serde::{Deserialize, Serialize};
+use custos_contracts::{new_id, DomainError};
+use custos_storage::{BlackboardArtifactRow, SqliteTaskStore};
 
 pub const VALID_BLACKBOARD_KINDS: &[&str] = &[
     "plan_spec",
@@ -12,20 +11,19 @@ pub const VALID_BLACKBOARD_KINDS: &[&str] = &[
     "code_patch",
     "test_verdict",
     "research_evidence",
+    "dataset_handle",
 ];
 
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
-struct BlackboardTagMeta {
-    #[serde(default)]
-    summary: String,
-    #[serde(default)]
-    room_id: Option<String>,
-    #[serde(default)]
-    task_id: Option<String>,
-    #[serde(default)]
-    author_persona_id: Option<String>,
-    #[serde(default)]
-    workspace_id: Option<String>,
+fn normalize_blackboard_kind(raw: &str) -> String {
+    match raw.trim().to_ascii_lowercase().as_str() {
+        "planspec" | "plan_spec" => "plan_spec".into(),
+        "interfacecontract" | "interface_contract" => "interface_contract".into(),
+        "codepatch" | "code_patch" => "code_patch".into(),
+        "testverdict" | "test_verdict" => "test_verdict".into(),
+        "researchevidence" | "research_evidence" => "research_evidence".into(),
+        "datasethandle" | "dataset_handle" => "dataset_handle".into(),
+        other => other.into(),
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -46,7 +44,7 @@ pub(crate) fn publish_blackboard_artifact_record(
     event_bus: Option<&crate::api::contexts::GlobalEventBus>,
     input: PublishBlackboardInput,
 ) -> Result<serde_json::Value, DomainError> {
-    let kind = input.kind.trim().to_ascii_lowercase();
+    let kind = normalize_blackboard_kind(&input.kind);
     if !VALID_BLACKBOARD_KINDS.contains(&kind.as_str()) {
         return Err(DomainError::Validation(format!(
             "Unsupported blackboard artifact kind '{kind}'; expected one of: {}",
@@ -64,6 +62,30 @@ pub(crate) fn publish_blackboard_artifact_record(
             "Blackboard artifact requires non-empty 'content'".into(),
         ));
     }
+    let mut urr_ref: Option<String> = None;
+    if kind == "dataset_handle" {
+        let trimmed = input.content.trim();
+        let valid_urr_or_handle = if trimmed.starts_with("urr://") {
+            let ok = custos_contracts::UniversalResourceRef::parse(trimmed).is_ok();
+            if ok {
+                urr_ref = Some(trimmed.to_string());
+            }
+            ok
+        } else if let Ok(h) =
+            serde_json::from_str::<custos_contracts::pipeline::DatasetHandle>(trimmed)
+        {
+            urr_ref = Some(h.urr.to_uri());
+            true
+        } else {
+            false
+        };
+        if !valid_urr_or_handle {
+            return Err(DomainError::Validation(
+                "Blackboard 'dataset_handle' content must be a valid DatasetHandle JSON or 'urr://' URI"
+                    .into(),
+            ));
+        }
+    }
     let summary = if input.summary.trim().is_empty() {
         input.content.chars().take(180).collect::<String>()
     } else {
@@ -77,47 +99,55 @@ pub(crate) fn publish_blackboard_artifact_record(
         .map(String::from)
         .unwrap_or_else(|| new_id("bb"));
 
-    let meta = BlackboardTagMeta {
-        summary,
-        room_id: input.room_id.clone(),
-        task_id: input.task_id.clone(),
-        author_persona_id: input.author_persona_id.clone(),
-        workspace_id: input.workspace_id.clone(),
-    };
-    let meta_json = serde_json::to_string(&meta).unwrap_or_else(|_| "{}".into());
-    let now = chrono::Utc::now().timestamp_millis();
+    let now = chrono::Utc::now().timestamp();
     let existing = store
-        .shared_capabilities()
-        .get_note(&artifact_id)
+        .sovereign_spine()
+        .get_blackboard_artifact(&artifact_id)
         .ok()
         .flatten();
-    let note = NoteRecord {
+    if let (Some(ref ex), Some(ref ws)) = (&existing, &input.workspace_id) {
+        if let Some(ref ex_ws) = ex.workspace_id {
+            if ex_ws != ws {
+                return Err(DomainError::Unauthorized(format!(
+                    "Cannot overwrite blackboard artifact '{artifact_id}' owned by another workspace"
+                )));
+            }
+        }
+    }
+    let row = BlackboardArtifactRow {
         id: artifact_id.clone(),
+        kind: kind.clone(),
         title: title.to_string(),
+        summary,
         content: input.content.clone(),
+        content_hash: custos_contracts::digest(input.content.as_bytes()),
         version: existing
             .as_ref()
-            .map(|n| n.version.saturating_add(1))
+            .map(|r| r.version.saturating_add(1))
             .unwrap_or(1),
-        content_hash: custos_contracts::digest(input.content.as_bytes()),
-        session_id: input.room_id.clone(),
+        room_id: input.room_id.clone(),
         task_id: input.task_id.clone(),
-        tags: vec![format!("blackboard:{kind}"), format!("bb_meta:{meta_json}")],
-        created_at: existing.as_ref().map(|n| n.created_at).unwrap_or(now),
+        workspace_id: input.workspace_id.clone(),
+        project_id: None,
+        author_persona_id: input.author_persona_id.clone(),
+        urr_ref,
+        verifier_seal: None,
+        cas_preview_hash: None,
+        created_at: existing.as_ref().map(|r| r.created_at).unwrap_or(now),
         updated_at: now,
     };
-    store.shared_capabilities().save_note(&note)?;
+    store.sovereign_spine().upsert_blackboard_artifact(&row)?;
 
     if let Some(bus) = event_bus {
         let _ = bus.send(DaemonBroadcastEvent::BlackboardUpdated {
             artifact_id,
-            kind: kind.clone(),
+            kind,
             task_id: input.task_id,
             room_id: input.room_id,
         });
     }
 
-    Ok(note_to_blackboard_json(&note, &kind, &meta))
+    Ok(row_to_blackboard_json(&row))
 }
 
 /// Upserts a `PersonaItem`, gracefully falling back to `('up_next', 'task_result')` only when
@@ -145,49 +175,23 @@ pub(crate) async fn upsert_persona_item_compat(
     }
 }
 
-fn parse_blackboard_note(note: &NoteRecord) -> Option<(String, BlackboardTagMeta)> {
-    let kind = note
-        .tags
-        .iter()
-        .find_map(|t| t.strip_prefix("blackboard:"))?
-        .to_string();
-    let mut meta = note
-        .tags
-        .iter()
-        .find_map(|t| t.strip_prefix("bb_meta:"))
-        .and_then(|raw| serde_json::from_str::<BlackboardTagMeta>(raw).ok())
-        .unwrap_or_default();
-    if meta.task_id.is_none() {
-        meta.task_id = note.task_id.clone();
-    }
-    if meta.room_id.is_none() {
-        meta.room_id = note.session_id.clone();
-    }
-    if meta.summary.is_empty() {
-        meta.summary = note.content.chars().take(180).collect();
-    }
-    Some((kind, meta))
-}
-
-fn note_to_blackboard_json(
-    note: &NoteRecord,
-    kind: &str,
-    meta: &BlackboardTagMeta,
-) -> serde_json::Value {
+fn row_to_blackboard_json(row: &BlackboardArtifactRow) -> serde_json::Value {
     serde_json::json!({
-        "id": note.id,
-        "kind": kind,
-        "title": note.title,
-        "summary": meta.summary,
-        "content": note.content,
-        "version": note.version,
-        "content_hash": note.content_hash,
-        "task_id": meta.task_id,
-        "room_id": meta.room_id,
-        "author_persona_id": meta.author_persona_id,
-        "workspace_id": meta.workspace_id,
-        "created_at": note.created_at,
-        "updated_at": note.updated_at,
+        "id": row.id,
+        "kind": row.kind,
+        "title": row.title,
+        "summary": row.summary,
+        "content": row.content,
+        "version": row.version,
+        "content_hash": row.content_hash,
+        "task_id": row.task_id,
+        "room_id": row.room_id,
+        "author_persona_id": row.author_persona_id,
+        "workspace_id": row.workspace_id,
+        "urr_ref": row.urr_ref,
+        "verifier_seal": row.verifier_seal,
+        "created_at": row.created_at,
+        "updated_at": row.updated_at,
     })
 }
 
@@ -198,38 +202,47 @@ pub(crate) fn list_blackboard_artifacts_sync(
     kind_filter: Option<&str>,
     limit: usize,
 ) -> Result<Vec<serde_json::Value>, DomainError> {
-    let mut notes = store.shared_capabilities().list_notes(None)?;
-    notes.sort_by_key(|n| std::cmp::Reverse(n.updated_at));
-    let mut out = Vec::new();
-    for note in notes {
-        let Some((kind, meta)) = parse_blackboard_note(&note) else {
-            continue;
-        };
-        if let Some(k) = kind_filter.filter(|s| !s.is_empty()) {
-            if !kind.eq_ignore_ascii_case(k) {
-                continue;
+    let normalized_kind = kind_filter
+        .filter(|s| !s.trim().is_empty())
+        .map(normalize_blackboard_kind);
+    let rows = match (
+        task_id.filter(|s| !s.is_empty()),
+        room_id.filter(|s| !s.is_empty()),
+    ) {
+        (Some(tid), Some(rid)) => {
+            // Union room and task blackboard artifacts, deduplicated by id
+            let mut combined = store.sovereign_spine().list_blackboard_artifacts(
+                Some(rid),
+                None,
+                None,
+                normalized_kind.as_deref(),
+                limit,
+            )?;
+            let task_rows = store.sovereign_spine().list_blackboard_artifacts(
+                None,
+                Some(tid),
+                None,
+                normalized_kind.as_deref(),
+                limit,
+            )?;
+            for r in task_rows {
+                if !combined.iter().any(|c| c.id == r.id) {
+                    combined.push(r);
+                }
             }
+            combined.sort_by_key(|r| std::cmp::Reverse(r.updated_at));
+            combined.truncate(limit.clamp(1, 100));
+            combined
         }
-        let matches_scope = match (
-            task_id.filter(|s| !s.is_empty()),
-            room_id.filter(|s| !s.is_empty()),
-        ) {
-            (Some(tid), Some(rid)) => {
-                meta.task_id.as_deref() == Some(tid) || meta.room_id.as_deref() == Some(rid)
-            }
-            (Some(tid), None) => meta.task_id.as_deref() == Some(tid),
-            (None, Some(rid)) => meta.room_id.as_deref() == Some(rid),
-            (None, None) => true,
-        };
-        if !matches_scope {
-            continue;
-        }
-        out.push(note_to_blackboard_json(&note, &kind, &meta));
-        if out.len() >= limit.clamp(1, 100) {
-            break;
-        }
-    }
-    Ok(out)
+        (tid, rid) => store.sovereign_spine().list_blackboard_artifacts(
+            rid,
+            tid,
+            None,
+            normalized_kind.as_deref(),
+            limit.clamp(1, 100),
+        )?,
+    };
+    Ok(rows.iter().map(row_to_blackboard_json).collect())
 }
 
 /// Builds compact `[Blackboard <kind> #<id> by <author>: <title> — <summary>]` capsules for `spill_refs`.

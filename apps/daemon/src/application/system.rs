@@ -70,8 +70,21 @@ impl LocalApiDispatcher {
                 let Some(store) = self.kernel.sqlite_store.clone() else {
                     return ApiResponse::error(req.id, "SqliteTaskStore not configured on daemon");
                 };
+                let extra_hibernated = self.workbenches.hibernated_count();
                 match tokio::task::spawn_blocking(move || read_storage_quota_policy(&store)).await {
-                    Ok(Ok(policy)) => ApiResponse::success(req.id, policy),
+                    Ok(Ok(mut policy)) => {
+                        if let Some(obj) = policy.as_object_mut() {
+                            let base = obj
+                                .get("hibernated_runtimes")
+                                .and_then(|v| v.as_u64())
+                                .unwrap_or(0);
+                            obj.insert(
+                                "hibernated_runtimes".into(),
+                                serde_json::json!(base.saturating_add(extra_hibernated)),
+                            );
+                        }
+                        ApiResponse::success(req.id, policy)
+                    }
                     Ok(Err(e)) => ApiResponse::error(req.id, e.to_string()),
                     Err(e) => ApiResponse::error(req.id, format!("Storage quota read failed: {e}")),
                 }
@@ -136,12 +149,21 @@ impl LocalApiDispatcher {
                 let Some(store) = self.kernel.sqlite_store.clone() else {
                     return ApiResponse::error(req.id, "SqliteTaskStore not configured on daemon");
                 };
-                match tokio::task::spawn_blocking(move || store.maintenance().storage_stats()).await
+                match tokio::task::spawn_blocking(move || {
+                    let stats = store.maintenance().storage_stats()?;
+                    let mut val = serde_json::to_value(stats).unwrap_or_default();
+                    let wb_total: u64 = ["coding", "research", "quant", "assistant"]
+                        .iter()
+                        .map(|wb| store.db().workbench_storage_breakdown(wb).total_bytes)
+                        .sum();
+                    if let Some(obj) = val.as_object_mut() {
+                        obj.insert("workbenches_bytes".into(), serde_json::json!(wb_total));
+                    }
+                    Ok::<_, DomainError>(val)
+                })
+                .await
                 {
-                    Ok(Ok(stats)) => ApiResponse::success(
-                        req.id,
-                        serde_json::to_value(stats).unwrap_or_default(),
-                    ),
+                    Ok(Ok(val)) => ApiResponse::success(req.id, val),
                     Ok(Err(e)) => ApiResponse::error(req.id, e.to_string()),
                     Err(e) => ApiResponse::error(req.id, format!("Storage stats task failed: {e}")),
                 }
@@ -159,8 +181,13 @@ impl LocalApiDispatcher {
                         prune_telemetry_older_than_days: Some(14),
                         vacuum: true,
                     });
-                match tokio::task::spawn_blocking(move || store.maintenance().prune_storage(&opts))
-                    .await
+                match tokio::task::spawn_blocking(move || {
+                    for wb in ["coding", "research", "quant", "assistant"] {
+                        store.db().checkpoint_workbench_sqlite(wb);
+                    }
+                    store.maintenance().prune_storage(&opts)
+                })
+                .await
                 {
                     Ok(Ok(report)) => ApiResponse::success(
                         req.id,
@@ -168,6 +195,41 @@ impl LocalApiDispatcher {
                     ),
                     Ok(Err(e)) => ApiResponse::error(req.id, e.to_string()),
                     Err(e) => ApiResponse::error(req.id, format!("Storage prune task failed: {e}")),
+                }
+            }
+            "v1.system.backup.export" => {
+                let Some(store) = self.kernel.sqlite_store.clone() else {
+                    return ApiResponse::error(req.id, "SqliteTaskStore not configured on daemon");
+                };
+                let dest_dir = match req
+                    .params
+                    .get("destination_dir")
+                    .and_then(|v| v.as_str())
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                {
+                    Some(custom) => {
+                        let p = std::path::PathBuf::from(custom);
+                        if p.components()
+                            .any(|c| matches!(c, std::path::Component::ParentDir))
+                        {
+                            return ApiResponse::error(
+                                req.id,
+                                "Invalid destination_dir: '..' parent traversal rejected",
+                            );
+                        }
+                        p
+                    }
+                    None => custos_protocol::profile::custos_home_dir()
+                        .join("backups")
+                        .join(format!("snapshot-{}", chrono::Utc::now().timestamp())),
+                };
+                match tokio::task::spawn_blocking(move || store.db().export_hot_backup(&dest_dir))
+                    .await
+                {
+                    Ok(Ok(manifest)) => ApiResponse::success(req.id, manifest),
+                    Ok(Err(e)) => ApiResponse::error(req.id, e.to_string()),
+                    Err(e) => ApiResponse::error(req.id, format!("Backup export task failed: {e}")),
                 }
             }
             "v1.system.caffeinate" => {
@@ -187,32 +249,21 @@ impl LocalApiDispatcher {
                 )
             }
             METHOD_SETTINGS_GET => {
-                let store = match self.kernel.sqlite_store.as_ref() {
-                    Some(s) => s,
-                    None => {
-                        return ApiResponse::error(
-                            req.id,
-                            "SqliteTaskStore not configured on daemon",
-                        )
-                    }
+                let Some(store) = self.kernel.sqlite_store.clone() else {
+                    return ApiResponse::error(req.id, "SqliteTaskStore not configured on daemon");
                 };
-                match store.get_settings() {
-                    Ok(settings) => ApiResponse::success(
+                match tokio::task::spawn_blocking(move || store.get_settings()).await {
+                    Ok(Ok(settings)) => ApiResponse::success(
                         req.id,
                         serde_json::to_value(&settings).unwrap_or_default(),
                     ),
-                    Err(e) => ApiResponse::error(req.id, e.to_string()),
+                    Ok(Err(e)) => ApiResponse::error(req.id, e.to_string()),
+                    Err(e) => ApiResponse::error(req.id, format!("Settings task failed: {e}")),
                 }
             }
             METHOD_SETTINGS_SET => {
-                let store = match self.kernel.sqlite_store.as_ref() {
-                    Some(s) => s,
-                    None => {
-                        return ApiResponse::error(
-                            req.id,
-                            "SqliteTaskStore not configured on daemon",
-                        )
-                    }
+                let Some(store) = self.kernel.sqlite_store.clone() else {
+                    return ApiResponse::error(req.id, "SqliteTaskStore not configured on daemon");
                 };
                 if let Some(map) = req.params.as_object() {
                     let mut updates = std::collections::HashMap::with_capacity(map.len());
@@ -226,15 +277,18 @@ impl LocalApiDispatcher {
                         };
                         updates.insert(k.clone(), val_str);
                     }
-                    if let Err(e) = store.set_settings(&updates) {
-                        return ApiResponse::error(req.id, e.to_string());
-                    }
-                    match store.get_settings() {
-                        Ok(settings) => ApiResponse::success(
+                    match tokio::task::spawn_blocking(move || {
+                        store.set_settings(&updates)?;
+                        store.get_settings()
+                    })
+                    .await
+                    {
+                        Ok(Ok(settings)) => ApiResponse::success(
                             req.id,
                             serde_json::to_value(&settings).unwrap_or_default(),
                         ),
-                        Err(e) => ApiResponse::error(req.id, e.to_string()),
+                        Ok(Err(e)) => ApiResponse::error(req.id, e.to_string()),
+                        Err(e) => ApiResponse::error(req.id, format!("Settings task failed: {e}")),
                     }
                 } else {
                     ApiResponse::error(
@@ -313,9 +367,17 @@ impl LocalApiDispatcher {
                 }
             }
             "v1.stats.summary" => {
-                let tasks_count = match self.kernel.task_service.list_tasks().await {
-                    Ok(tasks) => tasks.len(),
-                    Err(error) => return ApiResponse::error(req.id, error.to_string()),
+                let tasks_count = if let Some(sqlite) = self.kernel.sqlite_store.clone() {
+                    match tokio::task::spawn_blocking(move || sqlite.tasks().count_tasks()).await {
+                        Ok(Ok(count)) => count,
+                        Ok(Err(error)) => return ApiResponse::error(req.id, error.to_string()),
+                        Err(error) => return ApiResponse::error(req.id, error.to_string()),
+                    }
+                } else {
+                    match self.kernel.task_service.list_tasks().await {
+                        Ok(tasks) => tasks.len(),
+                        Err(error) => return ApiResponse::error(req.id, error.to_string()),
+                    }
                 };
                 let pending_hooks = self.kernel.hook_channel.list_pending().len();
                 let automations_count = match self.workbenches.fleet_automation.as_ref() {
@@ -355,9 +417,49 @@ pub(crate) fn read_storage_quota_policy(
         .get("runtime.idle_hibernate_minutes")
         .and_then(|v| v.parse::<u64>().ok())
         .unwrap_or(10);
+    let home = custos_protocol::profile::custos_home_dir();
+    let profile_cas = store
+        .db()
+        .database_path()
+        .and_then(|p| p.parent().map(|d| d.join("cas")));
+    let cas_used_bytes = measure_dir_bytes_recursive(&home.join("artifacts"))
+        + profile_cas
+            .as_deref()
+            .map(measure_dir_bytes_recursive)
+            .unwrap_or(0);
+    let hibernated_runtimes = store
+        .packages()
+        .list_inventory()
+        .map(|items| {
+            items
+                .into_iter()
+                .filter(|i| i.state == "installed" && i.enabled_in_profile.as_deref() == Some("0"))
+                .count() as u64
+        })
+        .unwrap_or(0);
     Ok(serde_json::json!({
         "cas_quota_mb": cas_quota_mb,
+        "cas_used_bytes": cas_used_bytes,
+        "hibernated_runtimes": hibernated_runtimes,
         "worktree_ttl_hours": worktree_ttl_hours,
         "idle_hibernate_minutes": idle_hibernate_minutes,
     }))
+}
+
+fn measure_dir_bytes_recursive(root: &std::path::Path) -> u64 {
+    let Ok(entries) = std::fs::read_dir(root) else {
+        return 0;
+    };
+    let mut total = 0u64;
+    for entry in entries.flatten() {
+        let p = entry.path();
+        if let Ok(meta) = entry.metadata() {
+            if meta.is_file() {
+                total = total.saturating_add(meta.len());
+            } else if meta.is_dir() {
+                total = total.saturating_add(measure_dir_bytes_recursive(&p));
+            }
+        }
+    }
+    total
 }
