@@ -1,3 +1,35 @@
+import { STAGE_BRIDGE_IFRAME_SCRIPT } from '@/components/stage/stageBridge';
+
+const HOST_THEME_VAR_NAMES = [
+  '--color-canvas',
+  '--color-surface-0',
+  '--color-surface-1',
+  '--color-surface-2',
+  '--color-fg-default',
+  '--color-fg-editor',
+  '--color-fg-muted',
+  '--color-fg-subtle',
+  '--color-border-subtle',
+  '--color-workbench-accent',
+  '--chart-1',
+  '--chart-2',
+  '--chart-3',
+  '--chart-4',
+  '--chart-5',
+  '--chart-6',
+];
+
+export function readHostThemeTokens(): Record<string, string> {
+  const tokens: Record<string, string> = {};
+  if (typeof document === 'undefined' || typeof getComputedStyle !== 'function') return tokens;
+  const computed = getComputedStyle(document.documentElement);
+  for (const name of HOST_THEME_VAR_NAMES) {
+    const val = computed.getPropertyValue(name).trim();
+    if (val) tokens[name] = val;
+  }
+  return tokens;
+}
+
 export function detectHostDarkTheme(): boolean {
   if (typeof document === 'undefined') return true;
   const root = document.documentElement;
@@ -9,23 +41,24 @@ export function detectHostDarkTheme(): boolean {
 }
 
 function buildThemeStyle(isDark: boolean): string {
-  const bg = isDark ? '#111214' : '#f8f9fb';
-  const surface = isDark ? '#181a1f' : '#ffffff';
-  const fg = isDark ? '#e6e8ec' : '#141619';
-  const muted = isDark ? '#8b929e' : '#5f6672';
-  const border = isDark ? 'rgba(255,255,255,0.1)' : 'rgba(15,23,42,0.12)';
-  const accent = isDark ? '#f59e0b' : '#059669';
+  const hostTokens = readHostThemeTokens();
+  const bg = hostTokens['--color-canvas'] || (isDark ? '#111214' : '#f8f9fb');
+  const surface = hostTokens['--color-surface-1'] || (isDark ? '#181a1f' : '#ffffff');
+  const fg = hostTokens['--color-fg-editor'] || hostTokens['--color-fg-default'] || (isDark ? '#e6e8ec' : '#141619');
+  const muted = hostTokens['--color-fg-muted'] || (isDark ? '#8b929e' : '#5f6672');
+  const border = hostTokens['--color-border-subtle'] || (isDark ? 'rgba(255,255,255,0.1)' : 'rgba(15,23,42,0.12)');
+  const accent = hostTokens['--color-workbench-accent'] || (isDark ? '#f59e0b' : '#059669');
+  const hostCss = Object.entries(hostTokens)
+    .map(([k, v]) => `${k}:${v};`)
+    .join('');
   return `<style>
-:root{color-scheme:${isDark ? 'dark' : 'light'};--bg-canvas:${bg};--bg-surface:${surface};--fg-primary:${fg};--fg-muted:${muted};--border:${border};--accent:${accent};}
+:root{color-scheme:${isDark ? 'dark' : 'light'};--bg-canvas:${bg};--bg-surface:${surface};--fg-primary:${fg};--fg-muted:${muted};--border:${border};--accent:${accent};${hostCss}}
 *{box-sizing:border-box;}
 body{margin:0;padding:16px;font-family:-apple-system,BlinkMacSystemFont,'Inter',sans-serif;background:var(--bg-canvas);color:var(--fg-primary);line-height:1.55;}
 </style>`;
 }
 
-const ERROR_BRIDGE_SCRIPT = `<script>
-window.addEventListener('error',function(e){parent.postMessage({type:'custos-artifact-error',message:String(e.message||'Runtime error')},'*');});
-window.addEventListener('unhandledrejection',function(e){parent.postMessage({type:'custos-artifact-error',message:String((e.reason&&e.reason.message)||e.reason||'Unhandled rejection')},'*');});
-</script>`;
+const ERROR_BRIDGE_SCRIPT = STAGE_BRIDGE_IFRAME_SCRIPT;
 
 export function buildSandboxedHtmlDoc(rawHtml: string, isDark: boolean): string {
   const themeStyle = buildThemeStyle(isDark);
@@ -38,13 +71,47 @@ export function buildSandboxedHtmlDoc(rawHtml: string, isDark: boolean): string 
   return `<!doctype html><html class="${isDark ? 'dark' : 'light'}"><head><meta charset="utf-8"/>${themeStyle}${ERROR_BRIDGE_SCRIPT}</head><body>${rawHtml}</body></html>`;
 }
 
+function resolveVendorOrigin(): string {
+  if (typeof window === 'undefined') return '';
+  const origin = window.location?.origin || '';
+  return /^https?:|^tauri:/i.test(origin) ? origin : '';
+}
+
+const OFFLINE_UTILITY_STYLE = `<style>
+.flex{display:flex;}.inline-flex{display:inline-flex;}.grid{display:grid;}.flex-col{flex-direction:column;}.flex-wrap{flex-wrap:wrap;}
+.items-center{align-items:center;}.justify-between{justify-content:space-between;}.justify-center{justify-content:center;}
+.gap-1{gap:.25rem;}.gap-2{gap:.5rem;}.gap-3{gap:.75rem;}.gap-4{gap:1rem;}
+.p-2{padding:.5rem;}.p-3{padding:.75rem;}.p-4{padding:1rem;}.p-6{padding:1.5rem;}.px-3{padding-left:.75rem;padding-right:.75rem;}.py-1\.5{padding-top:.375rem;padding-bottom:.375rem;}
+.rounded{border-radius:.25rem;}.rounded-lg{border-radius:.5rem;}.rounded-xl{border-radius:.75rem;}.border{border:1px solid var(--border);}
+.text-xs{font-size:.75rem;}.text-sm{font-size:.875rem;}.text-lg{font-size:1.125rem;}.font-semibold{font-weight:600;}.font-mono{font-family:ui-monospace,monospace;}
+.w-full{width:100%;}.min-w-0{min-width:0;}.space-y-3>*+*{margin-top:.75rem;}.space-y-4>*+*{margin-top:1rem;}
+</style>`;
+
 export function buildSandboxedReactDoc(rawCode: string, isDark: boolean): string {
   const encodedSource = JSON.stringify(rawCode);
+  const vendorOrigin = resolveVendorOrigin();
+  const useLocal = Boolean(vendorOrigin) && (typeof navigator === 'undefined' || !navigator.onLine);
+  const reactUrl = vendorOrigin ? `${vendorOrigin}/stage-vendor/react-runtime.mjs` : 'https://esm.sh/react@19.1.0';
+  const reactDomUrl = vendorOrigin ? `${vendorOrigin}/stage-vendor/react-runtime.mjs` : 'https://esm.sh/react-dom@19.1.0/client';
+  const jsxUrl = vendorOrigin ? `${vendorOrigin}/stage-vendor/react-runtime.mjs` : 'https://esm.sh/react@19.1.0/jsx-runtime';
+  const lucideUrl =
+    useLocal && vendorOrigin
+      ? `${vendorOrigin}/stage-vendor/lucide-fallback.mjs`
+      : 'https://esm.sh/lucide-react@0.469.0?external=react';
+  const localTsUrl = vendorOrigin ? `${vendorOrigin}/stage-vendor/ts-compiler.mjs` : '';
+  const importMap = {
+    imports: {
+      react: reactUrl,
+      'react-dom/client': reactDomUrl,
+      'react/jsx-runtime': jsxUrl,
+      'lucide-react': lucideUrl,
+    },
+  };
   return `<!doctype html>
 <html class="${isDark ? 'dark' : 'light'}"><head><meta charset="utf-8"/>
-<script src="https://cdn.tailwindcss.com"></script>
+${useLocal ? OFFLINE_UTILITY_STYLE : '<script src="https://cdn.tailwindcss.com"></script>'}
 <script type="importmap">
-{"imports":{"react":"https://esm.sh/react@19.1.0","react-dom/client":"https://esm.sh/react-dom@19.1.0/client","react/jsx-runtime":"https://esm.sh/react@19.1.0/jsx-runtime","lucide-react":"https://esm.sh/lucide-react@0.469.0?external=react"}}
+${JSON.stringify(importMap)}
 </script>
 ${buildThemeStyle(isDark)}
 ${ERROR_BRIDGE_SCRIPT}
@@ -53,12 +120,19 @@ ${ERROR_BRIDGE_SCRIPT}
 import React from 'react';
 import { createRoot } from 'react-dom/client';
 const src = ${encodedSource};
+const localTsUrl = ${JSON.stringify(localTsUrl)};
+async function loadCompiler() {
+  if (localTsUrl) {
+    try { return await import(localTsUrl); } catch {}
+  }
+  return await import('https://esm.sh/sucrase@3.35.0');
+}
 (async () => {
   try {
-    const { transform } = await import('https://esm.sh/sucrase@3.35.0');
+    const compiler = await loadCompiler();
     const hasDefaultExport = /export\\s+default\\b/.test(src);
     const wrapped = hasDefaultExport ? src : src + '\\nexport default (typeof App !== "undefined" ? App : () => null);';
-    const { code } = transform(wrapped, { transforms: ['typescript', 'jsx'], jsxRuntime: 'automatic', production: true });
+    const { code } = compiler.transform(wrapped, { transforms: ['typescript', 'jsx'], jsxRuntime: 'automatic', production: true });
     const blobUrl = URL.createObjectURL(new Blob([code], { type: 'text/javascript' }));
     const mod = await import(blobUrl);
     URL.revokeObjectURL(blobUrl);
@@ -112,7 +186,12 @@ const definition = ${encoded};
     const { svg } = await mermaid.render('custos_mmd_' + Date.now(), definition);
     document.getElementById('diagram').innerHTML = svg;
   } catch (err) {
-    document.getElementById('diagram').innerHTML = '';
+    const pre = document.createElement('pre');
+    pre.style.cssText = 'max-width:90vw;overflow:auto;padding:12px;border-radius:8px;border:1px solid rgba(128,128,128,0.25);font-size:12px;';
+    pre.textContent = definition;
+    const el = document.getElementById('diagram');
+    el.innerHTML = '';
+    el.appendChild(pre);
     parent.postMessage({ type: 'custos-artifact-error', message: String(err?.message || err) }, '*');
   }
 })();

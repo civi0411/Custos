@@ -16,6 +16,9 @@ import { useGovernance } from '@/context/GovernanceContext';
 import { AgentWorkingStatus } from './AgentWorkingStatus';
 import { ComposerPlusMenu } from './ComposerPlusMenu';
 import { ModelSelector } from './ModelSelector';
+import { PromptQueueStack, type QueuedPromptItem } from './PromptQueueStack';
+import { LocalVoiceDictationBar } from './LocalVoiceDictationBar';
+import { inspectVisionAttachmentState } from './attachmentEncoder';
 
 export type AutonomyTier = 'supervised' | 'balanced' | 'auto';
 
@@ -59,6 +62,10 @@ export interface UnifiedComposerProps {
   onStopClick: (runId: string) => void;
   autonomyTier: AutonomyTier;
   onChangeAutonomyTier: (tier: AutonomyTier) => void;
+  queuedPrompts?: QueuedPromptItem[];
+  onEnqueuePrompt?: (text: string) => void;
+  onEditQueuedPrompt?: (id: string) => void;
+  onDropQueuedPrompt?: (id: string) => void;
 }
 
 export const UnifiedComposer: React.FC<UnifiedComposerProps> = ({
@@ -84,6 +91,10 @@ export const UnifiedComposer: React.FC<UnifiedComposerProps> = ({
   onStopClick,
   autonomyTier,
   onChangeAutonomyTier,
+  queuedPrompts = [],
+  onEnqueuePrompt,
+  onEditQueuedPrompt,
+  onDropQueuedPrompt,
 }) => {
   const { personas } = useGovernance();
   const [menuIndex, setMenuIndex] = useState(0);
@@ -166,6 +177,7 @@ export const UnifiedComposer: React.FC<UnifiedComposerProps> = ({
       e.preventDefault();
       if (liveMessage) {
         if (inputText.trim() && session.nativeHarnessId) onSteer();
+        else if (inputText.trim() && onEnqueuePrompt) onEnqueuePrompt(inputText);
       } else {
         onSend();
       }
@@ -179,8 +191,11 @@ export const UnifiedComposer: React.FC<UnifiedComposerProps> = ({
 
   const contextBudget = useMemo(() => {
     const m = (displayModel || '').toLowerCase();
+    const isLocalModel =
+      m.startsWith('native:') || m.startsWith('ollama/') || m.startsWith('lmstudio/') || m.startsWith('local');
     const limit = m.includes('gemini') ? 1_000_000
       : m.includes('claude') || m.includes('gpt-5') || m.includes('gpt-6') || m.includes('o3') || m.includes('o4') ? 200_000
+      : isLocalModel ? 8_192
       : 128_000;
     const msgChars = (session.messages || []).reduce((acc, item) => acc + (item.text?.length || 0), 0);
     const liveChars = (liveMessage?.text?.length || 0) + inputText.length;
@@ -235,19 +250,37 @@ export const UnifiedComposer: React.FC<UnifiedComposerProps> = ({
         </div>
       )}
 
-      {attachedFiles.length > 0 && (
-        <div className="flex flex-wrap gap-1.5 pb-2 mb-1.5">
-          {attachedFiles.map((file, idx) => (
-            <div key={idx} className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-surface-2 text-fg-editor text-[11px] font-mono">
-              <FileCode className="size-3 text-fg-muted" />
-              <span className="truncate max-w-[140px]">{file.name}</span>
-              <button type="button" onClick={() => onRemoveFile(idx)} className="text-fg-subtle hover:text-fg-editor ml-0.5 cursor-pointer">
-                <X className="size-3" />
-              </button>
-            </div>
-          ))}
-        </div>
-      )}
+      {attachedFiles.length > 0 && (() => {
+        const vState = inspectVisionAttachmentState(attachedFiles, displayModel);
+        return (
+          <div className="flex flex-wrap items-center gap-1.5 pb-2 mb-1.5">
+            {attachedFiles.map((file, idx) => (
+              <div key={idx} className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-surface-2 text-fg-editor text-[11px] font-mono">
+                <FileCode className="size-3 text-fg-muted" />
+                <span className="truncate max-w-[140px]">{file.name}</span>
+                <button type="button" onClick={() => onRemoveFile(idx)} aria-label={`Remove attachment ${file.name}`} className="inline-flex size-5 items-center justify-center rounded text-fg-subtle hover:text-fg-editor ml-0.5 cursor-pointer">
+                  <X className="size-3" />
+                </button>
+              </div>
+            ))}
+            {vState === 'paired_local' && (
+              <span className="px-2 py-0.5 rounded-md border border-task-active/35 bg-task-active/10 text-[10px] font-mono text-task-active">
+                Vision Ready (mmproj)
+              </span>
+            )}
+            {vState === 'warn_unverified' && (
+              <span className="px-2 py-0.5 rounded-md border border-task-blocked/35 bg-task-blocked/10 text-[10px] font-mono text-task-blocked">
+                Model may lack mmproj vision projector
+              </span>
+            )}
+            {vState === 'too_large' && (
+              <span className="px-2 py-0.5 rounded-md border border-task-failed/35 bg-task-failed/10 text-[10px] font-mono text-task-failed">
+                Image exceeds 5 MiB limit
+              </span>
+            )}
+          </div>
+        );
+      })()}
 
       <div className={`conversation-welcome-composer bg-surface-1/95 border border-border-default/80 rounded-2xl transition-all focus-within:border-workbench-accent/45 focus-within:ring-2 focus-within:ring-workbench-accent/15 shadow-[var(--shadow-soft)] ${
         variant === 'welcome' ? 'p-3.5' : 'px-3.5 pt-2.5 pb-2'
@@ -273,10 +306,13 @@ export const UnifiedComposer: React.FC<UnifiedComposerProps> = ({
 
         <div className={`conversation-welcome-toolbar flex items-center justify-between gap-2 ${variant === 'welcome' ? 'pt-2 mt-1' : 'pt-1.5'}`}>
           <div className="relative flex items-center gap-1.5">
-            <button type="button" onClick={() => setIsPlusMenuOpen((p) => !p)} title="Attach file or skills"
+            <button type="button" onClick={() => setIsPlusMenuOpen((p) => !p)} title="Attach file or skills" aria-label="Attach file or skills"
               className="size-8 rounded-full hover:bg-surface-2 text-fg-muted hover:text-fg-editor flex items-center justify-center transition cursor-pointer">
               <Plus className="size-4" />
             </button>
+            <LocalVoiceDictationBar
+              onTranscript={(spoken) => setInputText(inputText.trim() ? `${inputText.trim()} ${spoken}` : spoken)}
+            />
             <ComposerPlusMenu isOpen={isPlusMenuOpen} onClose={() => setIsPlusMenuOpen(false)} onAddFilesOrPhotos={onTriggerFileInput} onOpenSkills={onOpenSkills} onAddPlugins={onOpenPlugins} position="top" />
           </div>
 
@@ -315,6 +351,16 @@ export const UnifiedComposer: React.FC<UnifiedComposerProps> = ({
               </span>
             )}
             <ModelSelector currentModel={displayModel} onSelectModel={onSelectModel} />
+            {liveMessage && inputText.trim() && onEnqueuePrompt && (
+              <button
+                type="button"
+                onClick={() => onEnqueuePrompt(inputText)}
+                className="px-2 py-1 rounded-full border border-border-default bg-surface-2 text-[10.5px] font-mono text-fg-editor hover:bg-surface-3 cursor-pointer"
+                title="Queue follow-up prompt (auto-sends when turn finishes)"
+              >
+                + Queue
+              </button>
+            )}
             <button
               type="button"
               onClick={(event) => {
@@ -327,7 +373,8 @@ export const UnifiedComposer: React.FC<UnifiedComposerProps> = ({
                 }
               }}
               disabled={isSubmitting || (!liveMessage && !inputText.trim() && attachedFiles.length === 0)}
-              className={`size-8 rounded-full flex items-center justify-center transition cursor-pointer ${
+              aria-label={liveMessage ? (canSteer && inputText.trim() ? 'Steer agent' : 'Stop run') : 'Send message'}
+              className={`size-8 rounded-full flex items-center justify-center transition disabled:cursor-not-allowed cursor-pointer ${
                 liveMessage
                   ? canSteer && inputText.trim()
                     ? 'bg-task-blocked text-on-accent'
@@ -371,7 +418,17 @@ export const UnifiedComposer: React.FC<UnifiedComposerProps> = ({
           />
         </div>
       )}
-      <div className="max-w-[740px] mx-auto">{box}</div>
+      <div className="max-w-[740px] mx-auto">
+        {queuedPrompts.length > 0 && onEditQueuedPrompt && onDropQueuedPrompt && (
+          <PromptQueueStack
+            items={queuedPrompts}
+            canSteer={canSteer}
+            onEdit={onEditQueuedPrompt}
+            onDrop={onDropQueuedPrompt}
+          />
+        )}
+        {box}
+      </div>
     </div>
   );
 };

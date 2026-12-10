@@ -1,5 +1,6 @@
 import { SecuritySurface } from '@/components/common/SecuritySurface';
 import { AgentActionCard } from '@/components/chat/AgentActionCard';
+import { DecisionVerdictCard, type DecisionQuestionEntry } from '@/components/chat/DecisionVerdictCard';
 import { BotDelegationRow, type BotDelegationItem } from '@/components/workbenches/bots/BotDelegationRow';
 import { BossIntelligenceStrip, type ProofReceiptSummary } from '@/components/workbenches/bots/BossIntelligenceStrip';
 import {
@@ -136,6 +137,39 @@ export function ensureDefaultChatIntelligenceRenderers(): void {
     ),
   });
 
+  // 3b. SystemOne Decision Verdict Card
+  chatIntelligenceRegistry.register({
+    id: 'surface.decision_verdict',
+    priority: 25,
+    category: 'surface',
+    matches: (item) => {
+      const surface = tryExtractUiSurface(item);
+      if ((surface?.payload as { surface_type?: string } | undefined)?.surface_type === 'decision_verdict') return true;
+      return item.kind === 'tool_output' && extractToolName(item.payload) === 'system_decide';
+    },
+    summarize: () => 'SystemOne judgment verdict',
+    render: ({ item }) => {
+      const surface = tryExtractUiSurface(item);
+      const raw = (surface?.payload ?? item.payload?.output ?? item.payload?.result ?? item.payload) as Record<string, any> | undefined;
+      const list = Array.isArray(raw?.entries) ? raw.entries : Array.isArray(raw?.answers) ? raw.answers : [];
+      const entries: DecisionQuestionEntry[] = list.map((e: any) => ({
+        question: String(e?.question ?? e?.id ?? 'Decision'),
+        noul: typeof e?.noul === 'number' ? e.noul : undefined,
+        choice: typeof e?.choice === 'string' ? e.choice : undefined,
+        score: typeof e?.score === 'number' ? e.score : undefined,
+        confidence: typeof e?.confidence === 'number' ? e.confidence : undefined,
+        probabilities: e?.probabilities && typeof e.probabilities === 'object' ? e.probabilities : undefined,
+      }));
+      return (
+        <DecisionVerdictCard
+          model={String(raw?.model ?? 'SystemOne')}
+          backend={String(raw?.backend ?? 'local')}
+          entries={entries}
+        />
+      );
+    },
+  });
+
   // 4. Declarative UiSurface & MCP Apps Widget
   chatIntelligenceRegistry.register({
     id: 'surface.ui_widget',
@@ -209,6 +243,13 @@ export function ensureDefaultChatIntelligenceRenderers(): void {
                 : undefined,
           childRunId: entry?.child_run_id ?? entry?.run_id,
           childTaskId: entry?.child_task_id ?? entry?.task_id,
+          executionProof: entry?.execution_proof
+            ? {
+                filesTouched: Array.isArray(entry.execution_proof.files_touched) ? entry.execution_proof.files_touched.length : 0,
+                commandsExecuted: Number(entry.execution_proof.commands_executed ?? 0),
+                contradictionWarning: entry.execution_proof.contradiction_warning ?? undefined,
+              }
+            : undefined,
         };
       });
 

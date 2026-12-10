@@ -1,4 +1,4 @@
-export type ArtifactKind = 'html' | 'react' | 'svg' | 'mermaid' | 'markdown' | 'code';
+export type ArtifactKind = 'html' | 'react' | 'svg' | 'mermaid' | 'markdown' | 'code' | 'csv' | 'diff';
 
 export interface ArtifactRecord {
   /** Unique key per occurrence/version (e.g. `${artifactId}:v${version}`) */
@@ -7,12 +7,24 @@ export interface ArtifactRecord {
   artifactId: string;
   title: string;
   kind: ArtifactKind;
+  domain?: string;
   content: string;
+  structured?: Record<string, any> | null;
+  digest?: string;
+  sourceUrr?: string;
+  casSha256?: string;
   language?: string;
   version: number;
   updatedAt?: string;
   streaming?: boolean;
   source: 'tool' | 'fenced';
+  workbenchId?: string;
+  workspaceId?: string;
+  taskId?: string;
+  sessionId?: string;
+  runId?: string;
+  author?: 'agent' | 'human';
+  authorPersonaId?: string;
 }
 
 function parseMaybeObj(val: unknown): Record<string, any> | null {
@@ -30,7 +42,7 @@ function parseMaybeObj(val: unknown): Record<string, any> | null {
 
 function normalizeKind(raw: unknown): ArtifactKind {
   const s = String(raw || '').toLowerCase().trim();
-  if (s === 'html' || s === 'react' || s === 'svg' || s === 'mermaid' || s === 'markdown' || s === 'code') return s;
+  if (s === 'html' || s === 'react' || s === 'svg' || s === 'mermaid' || s === 'markdown' || s === 'code' || s === 'csv' || s === 'diff') return s;
   if (s === 'tsx' || s === 'jsx') return 'react';
   return 'markdown';
 }
@@ -39,16 +51,32 @@ function toRawArtifact(raw: unknown, streaming = false): Omit<ArtifactRecord, 'k
   const obj = parseMaybeObj(raw);
   if (!obj) return null;
   const content = typeof obj.content === 'string' ? obj.content : '';
-  if (!content.trim()) return null;
+  const hasPersistedHandle = Boolean(
+    (obj.artifact_id || obj.artifactId) &&
+      (obj.cas_sha256 || obj.content_hash || typeof obj.version === 'number'),
+  );
+  if (!content.trim() && !hasPersistedHandle) return null;
   const artifactId = String(obj.artifact_id || obj.artifactId || obj.id || 'artifact').trim() || 'artifact';
   const title = String(obj.title || artifactId).trim() || 'Artifact';
   return {
     artifactId,
     title,
     kind: normalizeKind(obj.kind),
+    domain: typeof obj.domain === 'string' && obj.domain.trim() ? obj.domain.trim() : undefined,
     content,
+    structured: obj.structured && typeof obj.structured === 'object' ? obj.structured : undefined,
+    digest: typeof obj.digest === 'string' ? obj.digest : undefined,
+    sourceUrr: typeof obj.source_urr === 'string' ? obj.source_urr : typeof obj.sourceUrr === 'string' ? obj.sourceUrr : undefined,
+    casSha256: typeof obj.cas_sha256 === 'string' ? obj.cas_sha256 : typeof obj.content_hash === 'string' ? obj.content_hash : undefined,
     language: typeof obj.language === 'string' && obj.language.trim() ? obj.language.trim() : undefined,
     updatedAt: typeof obj.updated_at === 'string' ? obj.updated_at : undefined,
+    workbenchId: typeof obj.workbench_id === 'string' ? obj.workbench_id : undefined,
+    workspaceId: typeof obj.workspace_id === 'string' ? obj.workspace_id : undefined,
+    taskId: typeof obj.task_id === 'string' ? obj.task_id : undefined,
+    sessionId: typeof obj.session_id === 'string' ? obj.session_id : undefined,
+    runId: typeof obj.run_id === 'string' ? obj.run_id : undefined,
+    author: obj.author === 'human' ? 'human' : 'agent',
+    authorPersonaId: typeof obj.author_persona_id === 'string' ? obj.author_persona_id : undefined,
     streaming: streaming || undefined,
     source: 'tool',
   };

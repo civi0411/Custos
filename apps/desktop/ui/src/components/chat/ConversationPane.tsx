@@ -10,39 +10,27 @@ import type { OrcaTabId } from '@/components/workbenches/OrcaTabbedContainer';
 import { CopilotLiveDesk } from './CopilotLiveDesk';
 import { ConversationDockedComposer } from './ConversationDockedComposer';
 import { ConversationMessageRow } from './ConversationMessageRow';
-import { ArtifactPreviewPane, useStudioArtifactPane } from './artifacts';
+import { useStudioArtifactPane } from './artifacts';
+import { useOptionalStage } from '@/components/stage/StageContext';
 import { PlanPreviewCard, type PlanPreviewData } from './PlanPreviewCard';
 import { UnifiedComposer, type AutonomyTier } from './UnifiedComposer';
+import { usePromptQueue } from './usePromptQueue';
+import { encodeComposerAttachments } from './attachmentEncoder';
 import { TaskAnchorBanner } from '@/components/shell/TaskAnchorBanner';
 import { daemonClient } from '@/api/daemon_client';
 import { useAppContext } from '@/context/AppContext';
 import { useGovernance } from '@/context/GovernanceContext';
 import { useLiveRunSnapshot } from '@/context/app/scopedLiveRun';
+import { TurnNavigatorRail } from '@/components/common/TurnNavigatorRail';
+import {
+  appendConversationDraft,
+  clearAcceptedConversationDraft,
+  readConversationDraft,
+  subscribeComposer,
+  writeConversationDraft,
+} from './conversationDrafts';
 
-// Ephemeral presentation drafts only; daemon messages remain the durable record.
-const conversationDrafts = new Map<string, string>();
-export function readConversationDraft(sessionId: string): string {
-  return conversationDrafts.get(sessionId) || '';
-}
-export function writeConversationDraft(sessionId: string, text: string): void {
-  if (!sessionId) return;
-  if (text) conversationDrafts.set(sessionId, text); else conversationDrafts.delete(sessionId);
-  window.dispatchEvent(new Event('custos:composer-updated'));
-}
-export function appendConversationDraft(sessionId: string, text: string): void {
-  if (!sessionId || !text) return;
-  const previous = readConversationDraft(sessionId);
-  writeConversationDraft(sessionId, previous ? `${previous}\n\n${text}` : text);
-}
-export function clearAcceptedConversationDraft(sessionId: string, submitted: string, accepted: boolean): boolean {
-  if (!accepted || readConversationDraft(sessionId) !== submitted) return false;
-  writeConversationDraft(sessionId, '');
-  return true;
-}
-const subscribeComposer = (listener: () => void) => {
-  window.addEventListener('custos:composer-updated', listener);
-  return () => window.removeEventListener('custos:composer-updated', listener);
-};
+export { appendConversationDraft, clearAcceptedConversationDraft, readConversationDraft, writeConversationDraft };
 
 export interface ConversationPaneProps {
   session: Partial<Session> & { id: string; title: string; messages: ChatMessage[] };
@@ -51,7 +39,7 @@ export interface ConversationPaneProps {
   taskAttentionCount?: number;
   mode: ActiveWorkbench;
   onSendMessage: (text: string) => Promise<boolean> | void;
-  onOpenTab?: (id: OrcaTabId, url?: string, title?: string) => void;
+  onOpenTab?: (id: OrcaTabId, url?: string, title?: string, targetPane?: 'primary' | 'split', targetWorkspaceId?: string) => void;
   onSelectTask?: (id: string) => void;
   onClearTask?: () => void;
   onPromoteToTask?: () => void;
@@ -105,6 +93,10 @@ export function ConversationPane({
     setActiveWorkbench,
     setIsInspectorOpen,
   } = useAppContext();
+  const openWorkbenchSafely = (lens: 'engineering' | 'research' | 'quant') => {
+    setActiveWorkbench(lens);
+    return true;
+  };
   const { personas, refresh: refreshGovernance } = useGovernance();
   const [llmConfigured, setLlmConfigured] = useState<boolean | null>(null);
   const [autonomyTier, setAutonomyTier] = useState<AutonomyTier>('balanced');
@@ -149,7 +141,9 @@ export function ConversationPane({
     const distanceToBottom = el.scrollHeight - el.scrollTop - el.clientHeight;
     const isBottom = distanceToBottom > 24;
     isPinnedToBottomRef.current = distanceToBottom <= 48;
-    setScrollEdges({ top: isTop, bottom: isBottom });
+    setScrollEdges((prev) =>
+      prev.top === isTop && prev.bottom === isBottom ? prev : { top: isTop, bottom: isBottom },
+    );
   }, []);
 
   useEffect(() => {
@@ -185,7 +179,7 @@ export function ConversationPane({
   const dispatchAskPersona = async (personaId: string, prompt: string, targetWorkbench?: string) => {
     const targetP = personas.find((p) => p.id === personaId);
     const usePinned = Boolean(targetP?.preferred_model);
-    const routedModel = !usePinned && selectedModel && !selectedModel.startsWith('native:') ? selectedModel : undefined;
+    const routedModel = !usePinned && selectedModel ? selectedModel : undefined;
     const res = await daemonClient.personas.askPersona({
       persona_id: personaId,
       prompt,
@@ -245,10 +239,9 @@ export function ConversationPane({
         const nextLens = cmd === '/coding' ? 'engineering' : cmd === '/research' ? 'research' : 'quant';
         const apiLens = cmd === '/coding' ? 'coding' : cmd === '/research' ? 'research' : 'quant';
         clearAcceptedConversationDraft(sessionId, submitted, overrideText === undefined);
-        if (session.sessionId || session.id) {
+        if (openWorkbenchSafely(nextLens) && (session.sessionId || session.id)) {
           void daemonClient.openSessionInLens(session.sessionId || session.id, apiLens).catch(() => {});
         }
-        setActiveWorkbench(nextLens);
         return;
       }
       if (cmd === '/promote') {
@@ -293,27 +286,25 @@ export function ConversationPane({
 
     submitting.current = true; setIsSubmitting(true);
     try {
-      // 2. Real @persona routing when prompt starts with @<persona_id>
-      const personaMatch = text.match(/^@([a-zA-Z0-9_-]+)\s+([\s\S]+)$/);
-      if (personaMatch && attachedFiles.length === 0) {
-        const targetId = personaMatch[1];
-        const matchedPersona = personas.find((p) => p.id.toLowerCase() === targetId.toLowerCase());
-        if (matchedPersona) {
-          const sid = session.sessionId || session.id;
-          if (sid) void daemonClient.appendSessionMessage(sid, 'user', text).catch(() => {});
-          await dispatchAskPersona(matchedPersona.id, personaMatch[2].trim(), matchedPersona.default_workbench);
-          clearAcceptedConversationDraft(sessionId, submitted, overrideText === undefined);
-          return;
-        }
+      // 2. Real @persona routing (leading, colon, or unambiguous mention anywhere in message)
+      const leadMatch = text.match(/^@([a-zA-Z0-9_-]+)(?::|\s+)([\s\S]+)$/);
+      const anyMention = leadMatch
+        ? { id: leadMatch[1], prompt: leadMatch[2].trim() }
+        : (() => {
+            const matches = Array.from(text.matchAll(/(?:^|\s)@([a-zA-Z0-9_-]+)\b/g)).map((m) => m[1]);
+            const hit = matches.find((id) => personas.some((p) => p.id.toLowerCase() === id.toLowerCase()));
+            return hit ? { id: hit, prompt: text.replace(new RegExp(`@${hit}\\b`, 'i'), '').trim() || text } : null;
+          })();
+      const matchedPersona = anyMention ? personas.find((p) => p.id.toLowerCase() === anyMention.id.toLowerCase()) : null;
+      if (matchedPersona && anyMention && attachedFiles.length === 0) {
+        const sid = session.sessionId || session.id;
+        if (sid) void daemonClient.appendSessionMessage(sid, 'user', text).catch(() => {});
+        await dispatchAskPersona(matchedPersona.id, anyMention.prompt, matchedPersona.default_workbench);
+        clearAcceptedConversationDraft(sessionId, submitted, overrideText === undefined);
+        return;
       }
 
-      const contents = await Promise.all(attachedFiles.map(async file => {
-        if (file.size > 100000) throw new Error(`File ${file.name} exceeds the text attachment limit.`);
-        if (!/^(text\/|application\/(json|xml|javascript))/.test(file.type) && !/\.(txt|md|csv|ts|tsx|js|json|py|rs|yaml|yml|toml|log|xml|html|css)$/i.test(file.name)) {
-          throw new Error(`Binary attachment ${file.name} is not supported by this text composer.`);
-        }
-        return `--- Attached File: ${file.name} ---\n${await file.text()}`;
-      }));
+      const contents = await encodeComposerAttachments(attachedFiles);
       const prompt = [text, ...contents].filter(Boolean).join('\n\n');
       isPinnedToBottomRef.current = true;
       const accepted = await onSendMessage(prompt);
@@ -342,6 +333,8 @@ export function ConversationPane({
   };
 
   const onStopClick = (runId: string) => { handleStopRun?.(runId); };
+  const promptQueue = usePromptQueue(Boolean(liveMessage), async (qText) => { await handleSend(qText); });
+  const stage = useOptionalStage();
   const artifactPane = useStudioArtifactPane(session.id || mode, session.messages ?? [], liveMessage?.runId, liveSnapshot);
 
   return (
@@ -371,7 +364,7 @@ export function ConversationPane({
       <div
         ref={scrollRef}
         onScroll={handleScroll}
-        className="conversation-scroll flex-1 overflow-y-auto px-5 pt-6 pb-8 min-h-0 relative select-text"
+        className={`conversation-scroll flex-1 overflow-y-auto px-5 pt-6 pb-8 min-h-0 relative select-text ${hasMessages && session.messages.length >= 3 ? 'has-turn-rail' : ''}`}
       >
         {/* Empty State / Welcome Starters */}
         {!hasMessages ? (() => {
@@ -394,7 +387,7 @@ export function ConversationPane({
               <div className="w-full mb-4 flex items-center justify-between gap-3 rounded-xl border border-task-blocked/25 bg-task-blocked/8 px-3.5 py-2.5 text-xs text-task-blocked">
                 <div className="flex items-center gap-2 min-w-0">
                   <AlertCircle className="size-4 shrink-0 text-task-blocked" />
-                  <span className="truncate">No AI provider connected yet. Configure an API key, OAuth account, or Ollama first.</span>
+                  <span className="truncate">No AI provider connected yet. Configure Cloud AI or a Local Model first.</span>
                 </div>
                 <button
                   type="button"
@@ -443,17 +436,10 @@ export function ConversationPane({
                   }}
                   onOpenWorkbench={(lens) => {
                     setPlanPreview(null);
-                    setActiveWorkbench(lens);
+                    openWorkbenchSafely(lens);
                   }}
                   onDismiss={() => setPlanPreview(null)}
                 />
-              </div>
-            )}
-
-            {botDispatchNotice && (
-              <div className="w-full mt-3 flex items-center justify-between gap-2 rounded-xl border border-workbench-accent/30 bg-surface-1 px-3 py-2 text-xs">
-                <span className="truncate text-fg-editor"><Bot className="inline size-3.5 mr-1.5 text-workbench-accent" />{botDispatchNotice.summary}</span>
-                <button type="button" onClick={() => navigate(buildBossRoomRoute({ personaId: botDispatchNotice.personaId, workspaceId: boundWorkspace?.id || activeWorkspaceId || undefined }))} className="shrink-0 text-[11px] font-medium text-workbench-accent hover:underline cursor-pointer">Open Bot →</button>
               </div>
             )}
 
@@ -478,8 +464,8 @@ export function ConversationPane({
               const liveError = isLive && liveSnapshot?.error ? liveSnapshot.error : msg.liveError;
 
               return (
+                <div key={msg.id || i} data-turn-id={String(msg.id || i)}>
                 <ConversationMessageRow
-                  key={msg.id || i}
                   msg={msg}
                   index={i}
                   session={session}
@@ -489,7 +475,7 @@ export function ConversationPane({
                   activities={activities}
                   uiSurfaces={isLive ? liveSnapshot?.ui_surfaces : (msg as any).uiSurfaces}
                   artifacts={artifactPane.byTurn[String(msg.id || i)]}
-                  activeArtifactKey={artifactPane.activeArtifact?.key ?? null}
+                  activeArtifactKey={stage?.artifact?.key ?? artifactPane.activeArtifact?.key ?? null}
                   onOpenArtifact={artifactPane.openArtifact}
                   liveError={liveError}
                   activeLiveRunId={liveMessage?.runId}
@@ -497,6 +483,7 @@ export function ConversationPane({
                   onShowToast={onShowToast}
                   onForwardAnswer={(answer) => { void handleSend(answer); }}
                 />
+                </div>
               );
             })}
             {planPreview && (
@@ -513,19 +500,41 @@ export function ConversationPane({
                 onDismiss={() => setPlanPreview(null)}
               />
             )}
-            {botDispatchNotice && (
-              <div className="flex items-center justify-between gap-2 rounded-xl border border-workbench-accent/30 bg-surface-1 px-3 py-2 text-xs">
-                <span className="truncate text-fg-editor"><Bot className="inline size-3.5 mr-1.5 text-workbench-accent" />{botDispatchNotice.summary}</span>
-                <button type="button" onClick={() => navigate(buildBossRoomRoute({ personaId: botDispatchNotice.personaId, workspaceId: boundWorkspace?.id || activeWorkspaceId || undefined }))} className="shrink-0 text-[11px] font-medium text-workbench-accent hover:underline cursor-pointer">Open Bot →</button>
-              </div>
-            )}
+          </div>
+        )}
+        {botDispatchNotice && (
+          <div className="max-w-[740px] mx-auto w-full mt-3 flex items-center justify-between gap-2 rounded-xl border border-workbench-accent/30 bg-surface-1 px-3 py-2 text-xs">
+            <span className="truncate text-fg-editor"><Bot className="inline size-3.5 mr-1.5 text-workbench-accent" />{botDispatchNotice.summary}</span>
+            <div className="flex items-center gap-2 shrink-0">
+              {onOpenTab && <button type="button" onClick={() => onOpenTab('bots', `custos://bots?persona=${encodeURIComponent(botDispatchNotice.personaId)}`, `@${botDispatchNotice.personaId}`, 'split')} className="text-[11px] font-medium text-fg-muted hover:text-fg-editor cursor-pointer">Split</button>}
+              <button type="button" onClick={() => navigate(buildBossRoomRoute({ personaId: botDispatchNotice.personaId, workspaceId: boundWorkspace?.id || activeWorkspaceId || undefined }))} className="text-[11px] font-medium text-workbench-accent hover:underline cursor-pointer">Open Bot →</button>
+            </div>
           </div>
         )}
       </div>
 
-      {/* Scroll blur cue (top only — bottom has docked composer) */}
+      {/* Scroll blur cue & Floating Turn Navigator + Hand-Off to @Boss */}
       {hasMessages && (
-        <div aria-hidden="true" className={`conversation-scroll-blur conversation-scroll-blur-top ${scrollEdges.top ? 'is-visible' : ''}`} />
+        <>
+          <div aria-hidden="true" className={`conversation-scroll-blur conversation-scroll-blur-top ${scrollEdges.top ? 'is-visible' : ''}`} />
+          <div className="conversation-turn-rail absolute right-2.5 top-1/2 -translate-y-1/2 z-10 flex flex-col items-end gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                const tail = session.messages.slice(-4).map((m) => `${m.role}: ${(m.text || '').slice(0, 240)}`).join('\n');
+                navigate(buildBossRoomRoute({ personaId: 'boss', workspaceId: boundWorkspace?.id || activeWorkspaceId || undefined, prompt: `Hand-off from ${mode} (${session.title}):\n${tail}` }));
+              }}
+              title="Hand off session summary to @Boss"
+              className="rounded-full border border-border-subtle bg-surface-1/90 px-2 py-1 text-[10px] font-medium text-workbench-accent shadow-sm hover:bg-surface-2 cursor-pointer"
+            >
+              @Boss ↗
+            </button>
+            <TurnNavigatorRail
+              turns={session.messages.map((m, idx) => ({ id: String(m.id || idx), role: m.role === 'user' ? 'user' : 'assistant', label: m.role === 'user' ? 'You' : 'Agent' }))}
+              onSelectTurn={(id) => scrollRef.current?.querySelector<HTMLElement>(`[data-turn-id="${id}"]`)?.scrollIntoView({ behavior: 'smooth', block: 'start' })}
+            />
+          </div>
+        </>
       )}
 
       {/* DOCKED BOTTOM COMPOSER - When hasMessages */}
@@ -565,19 +574,13 @@ export function ConversationPane({
           onStopClick={onStopClick}
           autonomyTier={autonomyTier}
           onChangeAutonomyTier={setAutonomyTier}
+          queuedPrompts={promptQueue.queue}
+          onEnqueuePrompt={(t) => { promptQueue.enqueue(t); clearAcceptedConversationDraft(draftSessionId, inputText, true); }}
+          onEditQueuedPrompt={(id) => { const t = promptQueue.popText(id); if (t) setInputText(t); }}
+          onDropQueuedPrompt={promptQueue.drop}
         />
       )}
       </div>
-      {artifactPane.activeArtifact && (
-        <ArtifactPreviewPane
-          artifact={artifactPane.activeArtifact}
-          versions={artifactPane.activeVersions}
-          workspaceId={boundWorkspace?.id || activeWorkspaceId || undefined}
-          onSelectVersion={artifactPane.openArtifact}
-          onClose={artifactPane.closeArtifact}
-          onAskToFix={(errMsg, art) => { void handleSend(`Fix the runtime error in artifact "${art.title}" (${art.artifactId}): ${errMsg}`); }}
-        />
-      )}
     </div>
   );
 }

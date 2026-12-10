@@ -1,6 +1,9 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { ExternalLink, Loader2, Shield } from 'lucide-react';
 import { daemonClient } from '@/api/daemon_client';
+import { useAppContext } from '@/context/AppContext';
+import { useOptionalStage } from '@/components/stage/StageContext';
+import { dispatchStageBridgeMessage, parseStageBridgeMessage } from '@/components/stage/stageBridge';
 
 export interface McpAppSandboxFrameProps {
   serverId: string;
@@ -34,6 +37,8 @@ export const McpAppSandboxFrame: React.FC<McpAppSandboxFrameProps> = ({
   toolResult,
 }) => {
   const iframeRef = useRef<HTMLIFrameElement>(null);
+  const stage = useOptionalStage();
+  const { installedWorkbenches } = useAppContext();
   const [html, setHtml] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
@@ -88,11 +93,22 @@ export const McpAppSandboxFrame: React.FC<McpAppSandboxFrameProps> = ({
           },
           '*',
         );
+      } else if (stage) {
+        const parsed = parseStageBridgeMessage(msg);
+        if (parsed) {
+          void dispatchStageBridgeMessage(parsed, {
+            artifact: stage.artifact,
+            enabledWorkbenches: installedWorkbenches,
+            host: stage.host,
+            sourceWindow: iframeRef.current.contentWindow,
+            onError: (errMsg) => setError(errMsg),
+          });
+        }
       }
     };
     window.addEventListener('message', onMessage);
     return () => window.removeEventListener('message', onMessage);
-  }, [toolInput, toolResult]);
+  }, [installedWorkbenches, stage, toolInput, toolResult]);
 
   return (
     <div className="my-2 overflow-hidden rounded-xl border border-border-subtle bg-surface-1/70">

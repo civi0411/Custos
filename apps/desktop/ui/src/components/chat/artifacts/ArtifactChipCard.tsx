@@ -1,5 +1,5 @@
 import React from 'react';
-import { ArrowUpRight, Blocks, Code2, FileText, GitFork, Globe, Loader2, Shapes } from 'lucide-react';
+import { ArrowUpRight, Blocks, Code2, FileDiff, FileText, GitFork, Globe, Loader2, Shapes, Table2 } from 'lucide-react';
 import type { ArtifactKind, ArtifactRecord } from './artifactTypes';
 
 export function artifactKindIcon(kind: ArtifactKind) {
@@ -14,6 +14,10 @@ export function artifactKindIcon(kind: ArtifactKind) {
       return GitFork;
     case 'code':
       return Code2;
+    case 'csv':
+      return Table2;
+    case 'diff':
+      return FileDiff;
     default:
       return FileText;
   }
@@ -32,6 +36,10 @@ export function artifactKindLabel(kind: ArtifactKind, language?: string): string
       return 'Diagram';
     case 'code':
       return 'Code';
+    case 'csv':
+      return 'CSV';
+    case 'diff':
+      return 'Diff';
     default:
       return 'Document';
   }

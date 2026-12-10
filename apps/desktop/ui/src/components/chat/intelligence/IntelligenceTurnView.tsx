@@ -147,27 +147,60 @@ export const IntelligenceTurnView: React.FC<IntelligenceTurnViewProps> = ({
               )}
             </button>
 
-            {touchedFiles.length > 0 && callbacks.onOpenTab && (
-              <div className="flex flex-wrap items-center gap-1">
-                {touchedFiles.map((filePath) => {
-                  const base = filePath.split('/').pop() || filePath;
-                  return (
+            {(() => {
+              const delivChips = activities
+                .filter((act) => act.kind === 'tool_output')
+                .map((act) => {
+                  const p = act.payload || {};
+                  const tool = String(p.name || p.tool || '').toLowerCase();
+                  const out = (typeof p.output === 'object' && p.output ? p.output : p.result) || {};
+                  if (tool === 'run_backtest') return { tab: 'tearsheet' as const, label: 'Tearsheet', url: out.strategy_id ? `custos://resource/tearsheet?strategy=${encodeURIComponent(String(out.strategy_id))}` : undefined };
+                  if (tool === 'quant_strategy_sweep') return { tab: 'alpha' as const, label: 'Sweep Matrix' };
+                  if (tool === 'research_verify_claim' || tool === 'research_propose_claim') return { tab: 'findings' as const, label: 'Findings' };
+                  if (tool === 'notebook_upsert_cell') return { tab: 'lab' as const, label: 'Notebook' };
+                  if (tool === 'research_save_source') return { tab: 'literature' as const, label: 'Literature' };
+                  if (tool === 'research_save_synthesis_proposal') return { tab: 'synthesis' as const, label: 'Synthesis' };
+                  if (tool === 'publish_artifact') return { tab: 'artifacts' as const, label: String(out.title || 'Artifact'), url: out.artifact_id ? `custos://resource/artifacts?artifact=${encodeURIComponent(String(out.artifact_id))}` : undefined };
+                  if (tool === 'save_draft') return { tab: 'drafts' as const, label: 'Draft' };
+                  if (tool === 'queue_outbox') return { tab: 'outbox' as const, label: 'Outbox' };
+                  return null;
+                })
+                .filter((x): x is { tab: any; label: string; url?: string } => Boolean(x))
+                .filter((chip, idx, arr) => arr.findIndex((c) => c.tab === chip.tab && c.label === chip.label) === idx)
+                .slice(0, 3);
+              if (!callbacks.onOpenTab || (touchedFiles.length === 0 && delivChips.length === 0)) return null;
+              return (
+                <div className="flex flex-wrap items-center gap-1">
+                  {delivChips.map((chip, idx) => (
                     <button
-                      key={filePath}
+                      key={`${chip.tab}-${idx}`}
                       type="button"
-                      onClick={() =>
-                        callbacks.onOpenTab?.('files', `custos://file?path=${encodeURIComponent(filePath)}`, base)
-                      }
-                      title={`Open ${filePath}`}
-                      className="inline-flex items-center gap-1 rounded-md border border-border-subtle bg-surface-2/70 px-1.5 py-0.5 font-mono text-[10px] text-fg-muted hover:border-workbench-accent/50 hover:text-fg-editor transition cursor-pointer"
+                      onClick={() => callbacks.onOpenTab?.(chip.tab, chip.url, chip.label)}
+                      className="inline-flex items-center gap-1 rounded-md border border-workbench-accent/40 bg-workbench-accent/10 px-1.5 py-0.5 text-[10px] font-medium text-workbench-accent hover:bg-workbench-accent/20 transition cursor-pointer"
                     >
-                      <FileCode className="size-2.5 shrink-0 text-sky-400" />
-                      <span className="max-w-[120px] truncate">{base}</span>
+                      <span>{chip.label}</span>
                     </button>
-                  );
-                })}
-              </div>
-            )}
+                  ))}
+                  {touchedFiles.map((filePath) => {
+                    const base = filePath.split('/').pop() || filePath;
+                    return (
+                      <button
+                        key={filePath}
+                        type="button"
+                        onClick={() =>
+                          callbacks.onOpenTab?.('files', `custos://file?path=${encodeURIComponent(filePath)}`, base)
+                        }
+                        title={`Open ${filePath}`}
+                        className="inline-flex items-center gap-1 rounded-md border border-border-subtle bg-surface-2/70 px-1.5 py-0.5 font-mono text-[10px] text-fg-muted hover:border-workbench-accent/50 hover:text-fg-editor transition cursor-pointer"
+                      >
+                        <FileCode className="size-2.5 shrink-0 text-state-info" />
+                        <span className="max-w-[120px] truncate">{base}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              );
+            })()}
           </div>
 
           {expanded && (

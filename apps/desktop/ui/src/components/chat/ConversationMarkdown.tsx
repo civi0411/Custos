@@ -3,6 +3,7 @@ import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import { MARKDOWN_COMPONENTS } from './markdownComponents';
 import { stabilizeStreamingMarkdown } from './intelligence/streamingMarkdown';
+import { splitInlineThinking, ThinkingGhostBlock } from './ThinkingGhostBlock';
 
 export { MARKDOWN_COMPONENTS };
 
@@ -19,24 +20,59 @@ interface ConversationMarkdownProps {
   isStreaming?: boolean;
 }
 
+const MarkdownBlock = React.memo(function MarkdownBlock({
+  source,
+}: {
+  source: string;
+}) {
+  if (!source) return null;
+  const gfm = (
+    <ReactMarkdown remarkPlugins={[remarkGfm]} components={MARKDOWN_COMPONENTS}>
+      {source}
+    </ReactMarkdown>
+  );
+  if (!hasLatexMathSyntax(source)) return gfm;
+  return (
+    <React.Suspense fallback={gfm}>
+      <LazyMathMarkdownView renderedText={source} />
+    </React.Suspense>
+  );
+});
+
+function splitSettledStreamingPrefix(answer: string): { settled: string; tail: string } {
+  const splitAt = answer.lastIndexOf('\n\n');
+  if (splitAt <= 0) return { settled: '', tail: answer };
+  const candidate = answer.slice(0, splitAt);
+  // Keep fenced code/math blocks intact until their closing delimiter arrives.
+  const fenceCount = (candidate.match(/```/g) || []).length;
+  const mathFenceCount = (candidate.match(/\$\$/g) || []).length;
+  if (fenceCount % 2 !== 0 || mathFenceCount % 2 !== 0) {
+    return { settled: '', tail: answer };
+  }
+  return { settled: candidate, tail: answer.slice(splitAt + 2) };
+}
+
 export const ConversationMarkdown = React.memo(function ConversationMarkdown({
   text,
   isStreaming = false,
 }: ConversationMarkdownProps) {
-  const renderedText = stabilizeStreamingMarkdown(text, isStreaming);
-  const gfmView = (
-    <ReactMarkdown remarkPlugins={[remarkGfm]} components={MARKDOWN_COMPONENTS}>
-      {renderedText}
-    </ReactMarkdown>
-  );
-
-  if (!hasLatexMathSyntax(renderedText)) {
-    return gfmView;
-  }
+  const split = splitInlineThinking(text);
+  const { settled, tail } = isStreaming
+    ? splitSettledStreamingPrefix(split.answer)
+    : { settled: '', tail: split.answer };
+  const renderedTail = stabilizeStreamingMarkdown(tail, isStreaming);
 
   return (
-    <React.Suspense fallback={gfmView}>
-      <LazyMathMarkdownView renderedText={renderedText} />
-    </React.Suspense>
+    <>
+      {split.thinking && (
+        <ThinkingGhostBlock
+          thinking={split.thinking}
+          isStreaming={isStreaming}
+          isActiveThink={split.isThinkingOpen}
+        />
+      )}
+      {settled && <MarkdownBlock source={settled} />}
+      {renderedTail && <MarkdownBlock source={renderedTail} />}
+    </>
   );
 });

@@ -6,11 +6,13 @@
   position: relative;
 }
 
-.has-tooltip:hover {
+.has-tooltip:hover,
+.has-tooltip:focus-within {
   z-index: 60;
 }
 
-.has-tooltip:hover .tooltip-label {
+.has-tooltip:hover .tooltip-label,
+.has-tooltip:has(:focus-visible) .tooltip-label {
   opacity: 1 !important;
   visibility: visible !important;
 }
@@ -39,7 +41,8 @@
   transform: translateX(-4px);
 }
 
-.has-tooltip:hover .tooltip-label:not(.tooltip-top):not(.tooltip-bottom):not(.tooltip-left):not(.tooltip-right) {
+.has-tooltip:hover .tooltip-label:not(.tooltip-top):not(.tooltip-bottom):not(.tooltip-left):not(.tooltip-right),
+.has-tooltip:has(:focus-visible) .tooltip-label:not(.tooltip-top):not(.tooltip-bottom):not(.tooltip-left):not(.tooltip-right) {
   transform: translateX(0) !important;
 }
 
@@ -47,7 +50,8 @@
   transform: translateY(-50%) translateX(-4px);
 }
 
-.has-tooltip:hover .tooltip-label.tooltip-right {
+.has-tooltip:hover .tooltip-label.tooltip-right,
+.has-tooltip:has(:focus-visible) .tooltip-label.tooltip-right {
   transform: translateY(-50%) translateX(0) !important;
 }
 
@@ -55,7 +59,8 @@
   transform: translateY(-50%) translateX(4px);
 }
 
-.has-tooltip:hover .tooltip-label.tooltip-left {
+.has-tooltip:hover .tooltip-label.tooltip-left,
+.has-tooltip:has(:focus-visible) .tooltip-label.tooltip-left {
   transform: translateY(-50%) translateX(0) !important;
 }
 
@@ -63,7 +68,8 @@
   transform: translateX(-50%) translateY(-4px);
 }
 
-.has-tooltip:hover .tooltip-label.tooltip-bottom {
+.has-tooltip:hover .tooltip-label.tooltip-bottom,
+.has-tooltip:has(:focus-visible) .tooltip-label.tooltip-bottom {
   transform: translateX(-50%) translateY(0) !important;
 }
 
@@ -71,98 +77,29 @@
   transform: translateX(-50%) translateY(4px);
 }
 
-.has-tooltip:hover .tooltip-label.tooltip-top {
+.has-tooltip:hover .tooltip-label.tooltip-top,
+.has-tooltip:has(:focus-visible) .tooltip-label.tooltip-top {
   transform: translateX(-50%) translateY(0) !important;
 }
 
 /* Start/end aligned tooltips anchor to an edge and must not be shifted by the centered transform. */
 .tooltip-label.tooltip-bottom:is(.tooltip-align-start, .tooltip-align-end) { transform: translateY(-4px); }
 .tooltip-label.tooltip-top:is(.tooltip-align-start, .tooltip-align-end) { transform: translateY(4px); }
-.has-tooltip:hover .tooltip-label:is(.tooltip-top, .tooltip-bottom):is(.tooltip-align-start, .tooltip-align-end) {
+.has-tooltip:hover .tooltip-label:is(.tooltip-top, .tooltip-bottom):is(.tooltip-align-start, .tooltip-align-end),
+.has-tooltip:has(:focus-visible) .tooltip-label:is(.tooltip-top, .tooltip-bottom):is(.tooltip-align-start, .tooltip-align-end) {
   transform: translateY(0) !important;
 }
 .tooltip-label.tooltip-right:is(.tooltip-align-start, .tooltip-align-end) { transform: translateX(-4px); }
 .tooltip-label.tooltip-left:is(.tooltip-align-start, .tooltip-align-end) { transform: translateX(4px); }
-.has-tooltip:hover .tooltip-label:is(.tooltip-left, .tooltip-right):is(.tooltip-align-start, .tooltip-align-end) {
+.has-tooltip:hover .tooltip-label:is(.tooltip-left, .tooltip-right):is(.tooltip-align-start, .tooltip-align-end),
+.has-tooltip:has(:focus-visible) .tooltip-label:is(.tooltip-left, .tooltip-right):is(.tooltip-align-start, .tooltip-align-end) {
   transform: translateX(0) !important;
 }
 
-
 /* ============================================================
-   DIFF LINES — used in DiffSection / engineering workbench
+   PRIMARY BUTTON
    ============================================================ */
 
-.diff-line {
-  display: flex;
-  font-family: var(--font-mono);
-  font-size: 0.75rem;
-  line-height: 1.6;
-}
-
-.diff-line-add {
-  background: color-mix(in srgb, var(--color-state-success) 11%, transparent);
-  color: var(--color-state-success);
-}
-
-.diff-line-del {
-  background: color-mix(in srgb, var(--color-state-danger) 11%, transparent);
-  color: var(--color-state-danger);
-}
-
-.diff-line-ctx {
-  color: var(--color-fg-subtle);
-}
-
-.diff-gutter {
-  user-select: none;
-  color: var(--color-fg-subtle);
-  padding: 0 12px;
-  min-width: 48px;
-  text-align: right;
-  border-right: 1px solid var(--color-border-subtle);
-}
-
-
-/* ============================================================
-   FILE TREE — VS Code-style
-   ============================================================ */
-
-.file-tree-item {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  padding: 2px 8px;
-  font-size: 0.8125rem;
-  color: var(--color-editor-fg);
-  cursor: pointer;
-  border-radius: 3px;
-  transition: background-color 0.08s;
-  user-select: none;
-  min-width: 0;
-}
-
-.file-tree-item:hover {
-  background: var(--color-surface-2);
-}
-
-.file-tree-item.active {
-  background: var(--color-accent-subtle);
-  color: var(--color-accent);
-}
-
-.file-tree-item .file-icon {
-  width: 14px;
-  height: 14px;
-  flex-shrink: 0;
-  color: var(--color-fg-muted);
-}
-
-
-/* ============================================================
-   BUTTON VARIANTS
-   ============================================================ */
-
-/* Primary button */
 .btn-primary {
   background: var(--color-editor-fg);
   color: var(--color-canvas);
@@ -179,65 +116,6 @@
 
 .btn-primary:hover {
   opacity: 0.9;
-}
-
-/* Ghost button */
-.btn-ghost {
-  background: transparent;
-  color: var(--color-fg-muted);
-  font-size: 0.8125rem;
-  padding: 4px 10px;
-  border-radius: 6px;
-  border: 1px solid transparent;
-  transition: background-color 0.1s, color 0.1s, border-color 0.1s;
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-}
-
-.btn-ghost:hover {
-  background: var(--color-surface-2);
-  color: var(--color-editor-fg);
-  border-color: var(--color-border-default);
-}
-
-/* Danger button */
-.btn-danger {
-  background: transparent;
-  color: var(--color-task-failed);
-  font-size: 0.8125rem;
-  padding: 4px 10px;
-  border-radius: 6px;
-  border: 1px solid color-mix(in srgb, var(--color-state-danger) 40%, transparent);
-  transition: background-color 0.1s;
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-}
-
-.btn-danger:hover {
-  background: color-mix(in srgb, var(--color-state-danger) 11%, transparent);
-  border-color: color-mix(in srgb, var(--color-state-danger) 60%, transparent);
-}
-
-/* Icon button — used in toolbars */
-.btn-icon {
-  width: 1.75rem;
-  height: 1.75rem;
-  border-radius: 5px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  color: var(--color-fg-muted);
-  background: transparent;
-  border: 1px solid transparent;
-  transition: background-color 0.08s, color 0.08s, border-color 0.08s;
-}
-
-.btn-icon:hover {
-  background: var(--color-surface-2);
-  color: var(--color-editor-fg);
-  border-color: var(--color-border-default);
 }
 
 /* ============================================================

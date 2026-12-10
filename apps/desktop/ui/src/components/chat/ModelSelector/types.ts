@@ -21,6 +21,12 @@ export interface ModelOption {
   supportsThinking?: boolean;
   familyKey?: string;
   variantEffort?: string;
+  localFilePath?: string;
+  fileSizeBytes?: number;
+  quantization?: string;
+  isLoaded?: boolean;
+  compatibility?: 'green' | 'yellow' | 'red';
+  rawContextLength?: number;
 }
 
 export interface UnifiedModelItem {
@@ -41,6 +47,12 @@ export interface UnifiedModelItem {
   isConfigured: boolean;
   description?: string;
   contextWindow?: string;
+  localFilePath?: string;
+  fileSizeBytes?: number;
+  quantization?: string;
+  isLoaded?: boolean;
+  compatibility?: 'green' | 'yellow' | 'red';
+  rawContextLength?: number;
 }
 
 export interface ModelSelectorProps {
@@ -57,8 +69,8 @@ export function getProviderInfo(modelId: string): {
   const m = (modelId || '').toLowerCase();
   if (m.startsWith('native:')) return { provider: 'local', label: 'Local (Native Metal)' };
   if (m.startsWith('local/') || m.startsWith('local:')) return { provider: 'local', label: 'Local (Apple Silicon)' };
-  if (m.startsWith('ollama/')) return { provider: 'local', label: 'Local (Ollama)' };
-  if (m.startsWith('lmstudio/') || m.includes('lmstudio')) return { provider: 'lmstudio', label: 'LM Studio' };
+  if (m.startsWith('ollama/')) return { provider: 'local', label: 'Local Engine' };
+  if (m.startsWith('lmstudio/') || m.includes('lmstudio')) return { provider: 'lmstudio', label: 'Local Server' };
   if (m.startsWith('copilot/')) return { provider: 'copilot', label: 'GitHub Copilot' };
   if (m.startsWith('antigravity/')) return { provider: 'antigravity', label: 'Google Antigravity' };
   if (m.startsWith('groq/') || m.includes('groq')) return { provider: 'groq', label: 'Groq LPU' };

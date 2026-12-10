@@ -158,12 +158,19 @@ button[disabled],
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .agent-working-spinner {
-    animation: none;
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    scroll-behavior: auto !important;
+    transition-duration: 0.01ms !important;
   }
 
-  .animate-reveal {
-    animation: none;
+  .agent-working-spinner,
+  .animate-reveal,
+  .status-dot.running {
+    animation: none !important;
   }
 }
 
