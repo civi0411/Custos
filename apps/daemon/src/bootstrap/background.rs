@@ -10,19 +10,12 @@ pub fn spawn_background_sweepers(
     credentials: Arc<crate::credentials::ProviderCredentials>,
     store: Arc<SqliteTaskStore>,
 ) {
-    let startup_credentials = credentials.clone();
-    tokio::spawn(async move {
-        if startup_credentials.initialize().await.is_err() {
-            tracing::warn!(
-                "Provider secure storage needs attention; affected accounts remain blocked"
-            );
-        }
-    });
-
     // Background OAuth Token Sweeper Job: runs every 5 minutes and refreshes expiring tokens
     let sweeper_credentials = credentials;
     tokio::spawn(async move {
         let mut interval = tokio::time::interval(Duration::from_secs(300));
+        interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+        interval.tick().await;
         loop {
             interval.tick().await;
             let now_ms = chrono::Utc::now().timestamp_millis();
@@ -101,10 +94,12 @@ pub fn spawn_background_sweepers(
         }
     });
 
-    // Background Storage, CAS Quota, Scratch & Clean Worktree Reaper: runs every hour
+    // Background Storage, CAS Quota, Scratch & Clean Worktree Reaper: runs every hour (skips t=0 boot contention)
     let pruning_store = store;
     tokio::spawn(async move {
         let mut interval = tokio::time::interval(Duration::from_secs(3600));
+        interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+        interval.tick().await;
         loop {
             interval.tick().await;
             let st = pruning_store.clone();

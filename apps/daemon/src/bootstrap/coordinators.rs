@@ -27,6 +27,84 @@ use crate::credentials::ProviderCredentials;
 use crate::oauth_callback_server::OAuthCallbackServer;
 use custos_integrations::harness::HarnessRegistry;
 
+static MODEL_PROFILE_STORE: std::sync::OnceLock<Arc<SqliteTaskStore>> = std::sync::OnceLock::new();
+
+fn resolve_saved_model_settings(
+    model_id: &str,
+) -> custos_integrations::local::local_inference::config_resolver::ModelSettingsResolverResult {
+    let Some(store) = MODEL_PROFILE_STORE.get() else {
+        return Ok(None);
+    };
+    let clean_id = model_id.strip_prefix("native:").unwrap_or(model_id);
+    let profile = match store.providers().get_local_model_load_profile(clean_id) {
+        Ok(Some(p)) => Some(p),
+        _ => {
+            if let Ok(cached) = store.providers().list_cached_models(None) {
+                if let Some(m) = cached.into_iter().find(|m| {
+                    m.file_path == clean_id || m.file_name == clean_id
+                }) {
+                    store
+                        .providers()
+                        .get_local_model_load_profile(&m.file_path)
+                        .ok()
+                        .flatten()
+                } else {
+                    None
+                }
+            } else {
+                None
+            }
+        }
+    };
+    let Some(p) = profile else {
+        return Ok(None);
+    };
+    let mut settings = custos_integrations::local::local_inference::model::ModelSettings::default();
+    if p.context_size > 0 {
+        settings.context_size = Some(p.context_size.min(u32::MAX as u64) as u32);
+    }
+    settings.n_gpu_layers = match p.gpu_mode.as_str() {
+        "off" => Some(0),
+        "manual" => p.gpu_layers,
+        "max" => Some(u32::MAX),
+        _ => None,
+    };
+    settings.n_batch = p.eval_batch_size;
+    settings.n_threads = p.cpu_threads.map(|v| v.min(i32::MAX as u32) as i32);
+    settings.flash_attention = p.flash_attention;
+    settings.use_mmap = p.mmap;
+    settings.use_mlock = p.mlock;
+    Ok(Some(settings))
+}
+
+fn detect_admission_devices() -> Vec<custos_contracts::ComputeDeviceRef> {
+    let mut devices = vec![custos_contracts::ComputeDeviceRef::cpu()];
+    #[cfg(target_os = "macos")]
+    {
+        let hw =
+            custos_integrations::local::local_inference::metal_probe::probe_local_hardware();
+        let mps_mb = (hw.metal_vram_limit_bytes / (1024 * 1024)).max(512);
+        devices.push(custos_contracts::ComputeDeviceRef::apple_mps(mps_mb));
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let gpu = custos_integrations::host::telemetry::gpu_metrics::collect_gpu_telemetry(false);
+        for (idx, dev) in gpu.devices.into_iter().enumerate() {
+            let mem_mb = dev
+                .total_vram_bytes
+                .map(|b| (b / (1024 * 1024)).max(512))
+                .unwrap_or(8192);
+            devices.push(custos_contracts::ComputeDeviceRef::cuda(
+                idx as u32,
+                dev.name,
+                mem_mb,
+                None,
+            ));
+        }
+    }
+    devices
+}
+
 pub struct CoordinatorServices {
     pub workflow: Arc<TaskRuntime>,
     pub harnesses: Arc<HarnessRegistry>,
@@ -62,7 +140,14 @@ pub fn init_coordinators_and_api(
     let workspace_coordinator =
         Arc::new(WorkspaceCoordinator::new(store.clone(), workspace_provider));
 
-    let admission_coordinator = Arc::new(WorkloadAdmissionCoordinator::default());
+    let _ = MODEL_PROFILE_STORE.set(store.clone());
+    custos_integrations::local::local_inference::config_resolver::set_model_settings_resolver(
+        resolve_saved_model_settings,
+    );
+
+    let admission_coordinator = Arc::new(WorkloadAdmissionCoordinator::with_custom_devices(
+        detect_admission_devices(),
+    ));
     let local_inference =
         custos_integrations::local::InferenceRuntime::with_admission(admission_coordinator.clone())
             .ok();
@@ -71,6 +156,10 @@ pub fn init_coordinators_and_api(
     let completion_hook = Arc::new(crate::application::personas::DaemonRunCompletionHook::new(
         store.clone(),
         event_bus.clone(),
+    ));
+
+    let cas_store = Arc::new(custos_storage::FsArtifactStore::new(
+        custos_protocol::profile::custos_home_dir().join("artifacts"),
     ));
 
     let kernel_grants = kernel.authority().grants.clone();
@@ -85,7 +174,8 @@ pub fn init_coordinators_and_api(
         .with_supervision(supervision.clone())
         .with_sqlite_store(store.clone())
         .with_event_bus(event_bus.clone())
-        .with_workspace_coordinator(workspace_coordinator.clone()),
+        .with_workspace_coordinator(workspace_coordinator.clone())
+        .with_cas(cas_store.clone()),
     );
     mcp_hub.set_gate_sync(model_tool_executor.clone());
 
@@ -123,19 +213,16 @@ pub fn init_coordinators_and_api(
     let default_harness_id = harnesses.default_harness_id().map(str::to_string);
     let harness_runtimes = harnesses.runtimes();
 
-    let cas_store = Arc::new(custos_storage::FsArtifactStore::new(
-        custos_protocol::profile::custos_home_dir().join("artifacts"),
-    ));
     let files_coordinator = Arc::new(LocalWorkspaceFilesAdapter::new());
     let live_runs_for_reaper = live_runs.clone();
 
     let workflow = Arc::new(
         TaskRuntime::new()
             .with_live_runs(live_runs)
-            .with_cas(cas_store)
+            .with_cas(cas_store.clone())
             .with_files_port(files_coordinator.clone())
             .with_kernel(kernel.clone())
-            .with_model(model)
+            .with_model(model.clone())
             .with_harnesses(harness_runtimes, default_harness_id.as_deref())
             .with_sandbox(sandbox.clone())
             .with_command_runner(Arc::new(
@@ -167,9 +254,10 @@ pub fn init_coordinators_and_api(
     // Register lazily-spawned PythonKernelCoordinator so on-demand packages requiring `notebook`
     // (e.g. `research`) can be enabled dynamically without restarting the daemon; no Python worker
     // process is spawned until a cell executes.
-    let python_coordinator = Some(Arc::new(PythonKernelCoordinator::new(Arc::new(
-        custos_integrations::notebook::LocalPythonDriver,
-    ))));
+    let python_coordinator = Some(Arc::new(
+        PythonKernelCoordinator::new(Arc::new(custos_integrations::notebook::LocalPythonDriver))
+            .with_admission_coordinator(admission_coordinator.clone()),
+    ));
 
     let oauth_callback_server =
         Arc::new(OAuthCallbackServer::with_credentials(credentials.clone()));
@@ -184,6 +272,50 @@ pub fn init_coordinators_and_api(
         target_resolver: None,
     };
 
+    let pty_term_for_poller = terminal_coordinator.clone();
+    let pty_bus_for_poller = event_bus.clone();
+
+    let environment_coordinator =
+        Arc::new(custos_engine::environment::EnvironmentCoordinator::new(
+            workspace_coordinator.clone(),
+            Some(terminal_coordinator.clone() as Arc<dyn custos_engine::contracts::TerminalPort>),
+        ));
+
+    let local_api = LocalApiDispatcher::with_dependencies(
+        task_service,
+        session_manager,
+        bridge_service,
+        api_deps,
+    )
+    .with_event_bus(event_bus)
+    .with_workflow(workflow.clone())
+    .with_supervision(supervision)
+    .with_usage_runs(store.clone())
+    .with_sqlite_store(store.clone())
+    .with_cas(cas_store)
+    .with_trusted_kernel(kernel)
+    .with_grants(kernel_grants)
+    .with_workspace(workspace_coordinator.clone())
+    .with_sandbox(sandbox)
+    .with_environment_coordinator(environment_coordinator.clone())
+    .with_model_availability(availability)
+    .with_model_port(model)
+    .with_providers(Arc::new(store.providers().clone()))
+    .with_credentials(credentials)
+    .with_fleet_automation(Arc::new(store.fleet_automation().clone()))
+    .with_oauth_callback_server(oauth_callback_server);
+
+    let push_gateway = Arc::new(custos_protocol::relay::ZeroPiiPushGateway::new(Arc::new(
+        crate::push::RelayZeroPiiPushAdapter::from_env(),
+    )));
+
+    let local_api = Arc::new(
+        local_api
+            .with_outbox(Arc::new(store.outbox().clone()))
+            .with_admission_coordinator(admission_coordinator.clone())
+            .with_push_gateway(push_gateway),
+    );
+
     if let Ok(rt_handle) = tokio::runtime::Handle::try_current() {
         let idle_store = store.clone();
         let idle_mcp = mcp_hub;
@@ -191,6 +323,7 @@ pub fn init_coordinators_and_api(
         let idle_term = terminal_coordinator.clone();
         let idle_live = live_runs_for_reaper;
         let idle_llm = local_inference;
+        let idle_workers = local_api.workbenches.worker_supervisor.clone();
         rt_handle.spawn(async move {
             let mut ticker = tokio::time::interval(std::time::Duration::from_secs(60));
             loop {
@@ -219,38 +352,46 @@ pub fn init_coordinators_and_api(
                     Some(llm) => llm.evict_idle_models(idle_ttl).await,
                     None => 0,
                 };
-                if mcp_reaped + py_reaped + term_reaped + live_reaped + llm_reaped > 0 {
+                let workers_reaped = idle_workers.reap_idle(idle_ttl);
+                if mcp_reaped + py_reaped + term_reaped + live_reaped + llm_reaped + workers_reaped
+                    > 0
+                {
                     tracing::info!(
                         mcp_reaped,
                         py_reaped,
                         term_reaped,
                         live_reaped,
                         llm_reaped,
+                        workers_reaped,
                         idle_mins,
-                        "Hibernated idle child runtimes and evicted expired replay buffers"
+                        "Hibernated idle child runtimes, sidecar workers, and evicted expired replay buffers"
                     );
                 }
             }
         });
 
-        let pty_term = terminal_coordinator.clone();
-        let pty_bus = event_bus.clone();
         rt_handle.spawn(async move {
             use custos_engine::contracts::terminal::TerminalPort;
             let mut seen: std::collections::HashMap<String, (u64, bool)> =
                 std::collections::HashMap::new();
+            let mut idle_ticks: u32 = 0;
             loop {
-                let sessions = pty_term.list_sessions(None).await.unwrap_or_default();
+                let sessions = pty_term_for_poller
+                    .list_sessions(None)
+                    .await
+                    .unwrap_or_default();
                 if sessions.is_empty() {
                     if !seen.is_empty() {
                         seen.clear();
                     }
-                    tokio::time::sleep(std::time::Duration::from_millis(1000)).await;
+                    idle_ticks = 0;
+                    tokio::time::sleep(std::time::Duration::from_millis(3000)).await;
                     continue;
                 }
                 seen.retain(|id, _| sessions.iter().any(|s| &s.id == id));
+                let mut any_changed = false;
                 for s in &sessions {
-                    if let Ok(chunk) = pty_term.read_output(&s.id, u64::MAX, 1).await {
+                    if let Ok(chunk) = pty_term_for_poller.read_output(&s.id, u64::MAX, 1).await {
                         let next_state = (chunk.next_seq, chunk.is_eof);
                         let changed = match seen.get(&s.id) {
                             Some(&(prev_seq, prev_eof)) => {
@@ -260,7 +401,8 @@ pub fn init_coordinators_and_api(
                         };
                         seen.insert(s.id.clone(), next_state);
                         if changed {
-                            let _ = pty_bus.send(
+                            any_changed = true;
+                            let _ = pty_bus_for_poller.send(
                                 crate::api::contexts::DaemonBroadcastEvent::TerminalOutputReady {
                                     session_id: s.id.clone(),
                                     next_seq: chunk.next_seq,
@@ -270,49 +412,21 @@ pub fn init_coordinators_and_api(
                         }
                     }
                 }
-                tokio::time::sleep(std::time::Duration::from_millis(60)).await;
+                let sleep_ms = if any_changed {
+                    idle_ticks = 0;
+                    60
+                } else {
+                    idle_ticks = idle_ticks.saturating_add(1);
+                    if idle_ticks < 10 {
+                        250
+                    } else {
+                        1500
+                    }
+                };
+                tokio::time::sleep(std::time::Duration::from_millis(sleep_ms)).await;
             }
         });
     }
-
-    let environment_coordinator =
-        Arc::new(custos_engine::environment::EnvironmentCoordinator::new(
-            workspace_coordinator.clone(),
-            Some(terminal_coordinator.clone() as Arc<dyn custos_engine::contracts::TerminalPort>),
-        ));
-
-    let local_api = LocalApiDispatcher::with_dependencies(
-        task_service,
-        session_manager,
-        bridge_service,
-        api_deps,
-    )
-    .with_event_bus(event_bus)
-    .with_workflow(workflow.clone())
-    .with_supervision(supervision)
-    .with_usage_runs(store.clone())
-    .with_sqlite_store(store.clone())
-    .with_trusted_kernel(kernel)
-    .with_grants(kernel_grants)
-    .with_workspace(workspace_coordinator.clone())
-    .with_sandbox(sandbox)
-    .with_environment_coordinator(environment_coordinator.clone())
-    .with_model_availability(availability)
-    .with_providers(Arc::new(store.providers().clone()))
-    .with_credentials(credentials)
-    .with_fleet_automation(Arc::new(store.fleet_automation().clone()))
-    .with_oauth_callback_server(oauth_callback_server);
-
-    let push_gateway = Arc::new(custos_protocol::relay::ZeroPiiPushGateway::new(Arc::new(
-        crate::push::RelayZeroPiiPushAdapter::from_env(),
-    )));
-
-    let local_api = Arc::new(
-        local_api
-            .with_outbox(Arc::new(store.outbox().clone()))
-            .with_admission_coordinator(admission_coordinator.clone())
-            .with_push_gateway(push_gateway),
-    );
 
     Ok(CoordinatorServices {
         workflow,

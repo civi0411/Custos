@@ -1,6 +1,8 @@
 pub mod caller_scope;
 mod endpoints;
 pub mod handler;
+pub mod identity;
+mod openai_gateway;
 pub mod security;
 pub mod server;
 pub mod sse;
