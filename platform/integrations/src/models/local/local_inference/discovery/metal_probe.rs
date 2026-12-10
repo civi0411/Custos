@@ -151,7 +151,7 @@ fn probe_non_macos_hardware() -> LocalHardwareProfile {
         .map(|mb| mb.saturating_mul(1024 * 1024))
         .unwrap_or(16 * 1024 * 1024 * 1024);
     let free_ram_bytes = read_linux_available_ram_bytes()
-        .unwrap_or_else(|| total_ram_bytes / 2)
+        .unwrap_or(total_ram_bytes / 2)
         .min(total_ram_bytes);
 
     let dedicated_gpu = snapshot
