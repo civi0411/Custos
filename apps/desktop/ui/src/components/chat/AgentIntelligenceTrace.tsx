@@ -168,7 +168,7 @@ export const AgentIntelligenceTrace: React.FC<AgentIntelligenceTraceProps> = ({
                       title={`Open ${filePath}`}
                       className="inline-flex items-center gap-1 rounded-md border border-border-subtle bg-surface-2/70 px-1.5 py-0.5 font-mono text-[10px] text-fg-muted hover:border-workbench-accent/50 hover:text-fg-editor transition cursor-pointer"
                     >
-                      <FileCode className="size-2.5 shrink-0 text-sky-400" />
+                      <FileCode className="size-2.5 shrink-0 text-state-info" />
                       <span className="max-w-[120px] truncate">{base}</span>
                     </button>
                   );

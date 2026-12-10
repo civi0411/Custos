@@ -9,6 +9,7 @@ import { AgentThinkingPulse } from './AgentIntelligenceTrace';
 import { IntelligenceTurnView } from './intelligence/IntelligenceTurnView';
 import type { IntelligenceItem, UiSurfaceEnvelope } from '@/architecture/chatIntelligenceRegistry';
 import { ConversationMarkdown } from './ConversationMarkdown';
+import { MessageTimingPill } from './MessageTimingPill';
 import { ArtifactChipCard, type ArtifactRecord } from './artifacts';
 import { WorkbenchOwlIcon } from '@/components/workbenches/WorkbenchMascotIcon';
 
@@ -31,7 +32,7 @@ interface ConversationMessageRowProps {
   onForwardAnswer: (answer: string) => void;
 }
 
-export const ConversationMessageRow: React.FC<ConversationMessageRowProps> = ({
+export const ConversationMessageRow: React.FC<ConversationMessageRowProps> = React.memo(({
   msg,
   index,
   session,
@@ -109,10 +110,7 @@ export const ConversationMessageRow: React.FC<ConversationMessageRowProps> = ({
       <div className="flex-1 min-w-0 space-y-2">
         <div className="flex items-center gap-2 text-[11px]">
           <span className="font-semibold text-fg-editor">{msg.author || 'Custos'}</span>
-          {msg.duration && <span className="font-mono text-[10px] text-fg-subtle">{msg.duration}</span>}
-          {msg.badge && !['queued', 'running'].includes(msg.badge) && (
-            <span className="font-mono text-[10px] text-fg-subtle">· {msg.badge}</span>
-          )}
+          <MessageTimingPill duration={msg.duration} badge={msg.badge} />
         </div>
 
         {((activities && activities.length > 0) || (uiSurfaces && uiSurfaces.length > 0)) && (
@@ -222,4 +220,4 @@ export const ConversationMessageRow: React.FC<ConversationMessageRowProps> = ({
       </div>
     </div>
   );
-};
+});

@@ -22,10 +22,17 @@ select:hover {
   border-color: var(--color-border-emphasis);
 }
 
-select:focus {
+select:focus:not(:focus-visible) {
   outline: none;
   border-color: var(--color-border-emphasis);
   box-shadow: none;
+}
+
+select.wb-select-bare {
+  border: 0 !important;
+  background-color: transparent !important;
+  padding-top: 2px;
+  padding-bottom: 2px;
 }
 
 select option {
@@ -84,7 +91,7 @@ select:disabled {
 
 select:focus-visible,
 .app-select-trigger:focus-visible {
-  outline: 1px solid var(--color-border-emphasis);
+  outline: 2px solid var(--color-focus-ring);
   outline-offset: 2px;
 }
 
@@ -198,8 +205,15 @@ input[type="range"]:disabled {
 
 .app-native-select .app-select-trigger {
   min-height: 32px;
-  padding: 7px 10px;
+  padding: 6px 10px;
   box-shadow: none;
+}
+
+.app-native-select.is-sm .app-select-trigger {
+  min-height: 26px;
+  padding: 2px 8px;
+  font-size: 11px;
+  border-radius: 7px;
 }
 
 .app-select-trigger .workbench-accent,
@@ -208,9 +222,10 @@ input[type="range"]:disabled {
 }
 
 .app-native-select .app-dropdown-menu {
-  left: auto;
-  right: 0;
-  width: max(100%, 180px);
+  left: 0;
+  right: auto;
+  width: max(100%, 168px);
+  max-width: min(260px, calc(100vw - 24px));
 }
 
 .app-select-trigger>div {

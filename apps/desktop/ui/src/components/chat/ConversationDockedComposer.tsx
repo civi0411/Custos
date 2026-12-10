@@ -3,6 +3,7 @@ import { ArrowDown } from 'lucide-react';
 import type { ChatMessage, Session } from '@/types';
 import type { ActiveWorkbench } from '@/types/workbench';
 import { UnifiedComposer, type AutonomyTier } from './UnifiedComposer';
+import type { QueuedPromptItem } from './PromptQueueStack';
 
 interface ConversationDockedComposerProps {
   mode: ActiveWorkbench;
@@ -29,6 +30,10 @@ interface ConversationDockedComposerProps {
   onChangeAutonomyTier?: (tier: AutonomyTier) => void;
   showJumpToLatest?: boolean;
   onJumpToLatest?: () => void;
+  queuedPrompts?: QueuedPromptItem[];
+  onEnqueuePrompt?: (text: string) => void;
+  onEditQueuedPrompt?: (id: string) => void;
+  onDropQueuedPrompt?: (id: string) => void;
 }
 
 export const ConversationDockedComposer: React.FC<ConversationDockedComposerProps> = ({

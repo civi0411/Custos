@@ -13,9 +13,11 @@
 
 .wb-pane-toolbar {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   flex-shrink: 0;
-  gap: 8px;
+  gap: 6px;
+  height: auto;
   min-height: 36px;
   padding: 4px 12px;
   border-bottom: 1px solid color-mix(in srgb, var(--color-border-subtle) 75%, transparent);
@@ -41,7 +43,8 @@
 .wb-empty-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin-top: 4px; }
 .wb-agent-output { flex: 1; min-height: 0; overflow: auto; padding: 12px; }
 .wb-agent-output > .wb-empty { height: 100%; }
-.wb-agent-composer { flex-shrink: 0; margin: 0 12px 12px; padding: 10px 12px; border: 1px solid color-mix(in srgb, var(--color-border-default) 80%, transparent); border-radius: 12px; background: color-mix(in srgb, var(--color-surface-1) 80%, transparent); }
+.wb-agent-composer { flex-shrink: 0; margin: 0 12px 12px; padding: 10px 12px; border: 1px solid color-mix(in srgb, var(--color-border-default) 80%, transparent); border-radius: 12px; background: color-mix(in srgb, var(--color-surface-1) 80%, transparent); transition: border-color 140ms ease; }
+.wb-agent-composer:focus-within { border-color: var(--color-border-emphasis); }
 .wb-agent-composer textarea { display: block; width: 100%; resize: vertical; min-height: 65px; max-height: 220px; padding: 2px; margin-bottom: 8px; background: transparent; color: var(--color-editor-fg); outline: none; font-size: 13px; line-height: 1.6; }
 .wb-disclosure { margin: 14px 0; border-top: 1px solid var(--color-border-subtle); padding-top: 10px; color: var(--color-fg-muted); font-size: 12px; }
 .wb-disclosure summary { cursor: pointer; }
@@ -144,7 +147,7 @@
 
 .workbench-resource button:disabled {
   opacity: .45;
-  cursor: default;
+  cursor: not-allowed;
 }
 
 .workbench-resource :is(input, textarea)::placeholder {
@@ -156,7 +159,29 @@
   overflow-wrap: anywhere;
 }
 
+@container resource-pane (max-width: 560px) {
+  .conversation-turn-rail {
+    display: none !important;
+  }
+}
+
+@container resource-pane (min-width: 561px) {
+  .conversation-scroll.has-turn-rail {
+    padding-right: 48px;
+  }
+}
+
 @container resource-pane (max-width: 680px) {
+  .workbench-resource :is(
+    [class*="grid-cols-3"],
+    [class*="grid-cols-4"],
+    [class*="grid-cols-5"],
+    [class*="grid-cols-6"],
+    [class*="grid-cols-12"]
+  ) {
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+  }
+
   .wb-split {
     flex-direction: column;
   }
@@ -186,6 +211,10 @@
   .wb-master {
     flex-basis: 27%;
     max-height: 156px;
+  }
+
+  .wb-form-row {
+    flex-direction: column;
   }
 
   /* Container sizing wins over viewport breakpoints inside split resources. */

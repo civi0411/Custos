@@ -1,0 +1,300 @@
+/* ============================================================
+   CUSTOS SADE — CURATED THEME PRESETS (LIGHT + DARK PAIRS)
+   Each preset refines paper/obsidian tone, surface hierarchy,
+   focus ring, accent, and syntax tokens cleanly over theme.css.
+   ============================================================ */
+
+/* 1. Nordic Slate — Cool mist slate for long coding sessions */
+:root[data-theme-preset="nordic-slate"] {
+  --bg-canvas: #f6f8fb;
+  --bg-canvas-subtle: #edf1f7;
+  --bg-canvas-inset: #e2e8f2;
+
+  --surface-0: #edf1f7;
+  --surface-1: #ffffff;
+  --surface-2: #e6ecf4;
+  --surface-3: #dae2ee;
+  --surface-overlay: #ffffff;
+
+  --fg-editor: #111827;
+  --fg-muted: #475569;
+  --fg-subtle: #64748b;
+
+  --border-default: #d3dce8;
+  --border-emphasis: #9aa9be;
+  --focus-ring: #1d4ed8;
+  --accent: #1d4ed8;
+  --on-accent: #ffffff;
+  --fg-on-emphasis: #ffffff;
+
+  --syn-keyword: #be123c;
+  --syn-string: #0f5298;
+  --syn-number: #1d4ed8;
+  --syn-type: #b45309;
+  --syn-function: #5b21b6;
+}
+
+:root[data-theme="dark"][data-theme-preset="nordic-slate"] {
+  --bg-canvas: #131922;
+  --bg-canvas-subtle: #18202c;
+  --bg-canvas-inset: #0e131b;
+
+  --surface-0: #0e131b;
+  --surface-1: #18202c;
+  --surface-2: #212c3b;
+  --surface-3: #2a3749;
+  --surface-overlay: #1a2330;
+
+  --fg-editor: #eef3f9;
+  --fg-muted: #9fb0c7;
+  --fg-subtle: #788aa4;
+
+  --focus-ring: #60a5fa;
+  --accent: #60a5fa;
+  --on-accent: #081526;
+  --fg-on-emphasis: #081526;
+  --statusbar-bg: #0e131b;
+  --statusbar-fg: #93a4bc;
+
+  --syn-keyword: #f472b6;
+  --syn-string: #93c5fd;
+  --syn-number: #7dd3fc;
+  --syn-type: #fbbf24;
+  --syn-function: #c4b5fd;
+}
+
+/* 2. Sage Editorial — Calm botanical paper & midnight pine for research */
+:root[data-theme-preset="sage-editorial"] {
+  --bg-canvas: #f7f9f4;
+  --bg-canvas-subtle: #eef3e9;
+  --bg-canvas-inset: #e4ebdd;
+
+  --surface-0: #eef3e9;
+  --surface-1: #fcfdf9;
+  --surface-2: #e7ede0;
+  --surface-3: #dbe4d1;
+  --surface-overlay: #fcfdf9;
+
+  --fg-editor: #17211b;
+  --fg-muted: #506156;
+  --fg-subtle: #6b7d72;
+
+  --border-default: #d2dccb;
+  --border-emphasis: #9cae93;
+  --focus-ring: #2f6f4e;
+  --accent: #2f6f4e;
+  --on-accent: #ffffff;
+  --fg-on-emphasis: #ffffff;
+
+  --syn-keyword: #9f2d30;
+  --syn-string: #22543d;
+  --syn-number: #1d4ed8;
+  --syn-type: #a16207;
+  --syn-function: #6d28d9;
+}
+
+:root[data-theme="dark"][data-theme-preset="sage-editorial"] {
+  --bg-canvas: #141915;
+  --bg-canvas-subtle: #1a211b;
+  --bg-canvas-inset: #0f1410;
+
+  --surface-0: #0f1410;
+  --surface-1: #1a211b;
+  --surface-2: #232c24;
+  --surface-3: #2d382f;
+  --surface-overlay: #1d251f;
+
+  --fg-editor: #edf2ee;
+  --fg-muted: #a2b3a6;
+  --fg-subtle: #7c8e81;
+
+  --focus-ring: #6ee7b7;
+  --accent: #6ee7b7;
+  --on-accent: #092417;
+  --fg-on-emphasis: #092417;
+  --statusbar-bg: #0f1410;
+  --statusbar-fg: #95a799;
+
+  --syn-keyword: #fca5a5;
+  --syn-string: #86efac;
+  --syn-number: #7dd3fc;
+  --syn-type: #fcd34d;
+  --syn-function: #d8b4fe;
+}
+
+/* 3. Amber Ledger — Archival parchment & roasted espresso for quant & notes */
+:root[data-theme-preset="amber-ledger"] {
+  --bg-canvas: #fbf8f1;
+  --bg-canvas-subtle: #f3ede0;
+  --bg-canvas-inset: #eae1cf;
+
+  --surface-0: #f3ede0;
+  --surface-1: #fffdf8;
+  --surface-2: #ede4d3;
+  --surface-3: #e3d7c0;
+  --surface-overlay: #fffdf8;
+
+  --fg-editor: #1f1912;
+  --fg-muted: #65594b;
+  --fg-subtle: #807262;
+
+  --border-default: #ded2bd;
+  --border-emphasis: #b5a387;
+  --focus-ring: #9a4d09;
+  --accent: #9a4d09;
+  --on-accent: #ffffff;
+  --fg-on-emphasis: #ffffff;
+
+  --syn-keyword: #b42318;
+  --syn-string: #166534;
+  --syn-number: #9a4d09;
+  --syn-type: #b45309;
+  --syn-function: #6d28d9;
+}
+
+:root[data-theme="dark"][data-theme-preset="amber-ledger"] {
+  --bg-canvas: #191613;
+  --bg-canvas-subtle: #211c18;
+  --bg-canvas-inset: #13100e;
+
+  --surface-0: #13100e;
+  --surface-1: #211c18;
+  --surface-2: #2c251f;
+  --surface-3: #372f28;
+  --surface-overlay: #241f1b;
+
+  --fg-editor: #f5efe6;
+  --fg-muted: #b8aa98;
+  --fg-subtle: #908270;
+
+  --focus-ring: #f59e0b;
+  --accent: #f59e0b;
+  --on-accent: #1c1204;
+  --fg-on-emphasis: #1c1204;
+  --statusbar-bg: #13100e;
+  --statusbar-fg: #ab9c8a;
+
+  --syn-keyword: #fb7185;
+  --syn-string: #bef264;
+  --syn-number: #fbbf24;
+  --syn-type: #fdba74;
+  --syn-function: #d8b4fe;
+}
+
+/* 4. Tokyo Dusk — Crisp lavender-indigo depth for multi-agent & terminal */
+:root[data-theme-preset="tokyo-dusk"] {
+  --bg-canvas: #f6f7fb;
+  --bg-canvas-subtle: #eceef6;
+  --bg-canvas-inset: #e2e5f0;
+
+  --surface-0: #eceef6;
+  --surface-1: #ffffff;
+  --surface-2: #e5e8f3;
+  --surface-3: #d8dcec;
+  --surface-overlay: #ffffff;
+
+  --fg-editor: #141624;
+  --fg-muted: #525870;
+  --fg-subtle: #6e7590;
+
+  --border-default: #d4d8e8;
+  --border-emphasis: #9aa2bf;
+  --focus-ring: #4f46e5;
+  --accent: #4f46e5;
+  --on-accent: #ffffff;
+  --fg-on-emphasis: #ffffff;
+
+  --syn-keyword: #be123c;
+  --syn-string: #0f766e;
+  --syn-number: #4f46e5;
+  --syn-type: #b45309;
+  --syn-function: #4338ca;
+}
+
+:root[data-theme="dark"][data-theme-preset="tokyo-dusk"] {
+  --bg-canvas: #151724;
+  --bg-canvas-subtle: #1b1e2e;
+  --bg-canvas-inset: #10121d;
+
+  --surface-0: #10121d;
+  --surface-1: #1b1e2e;
+  --surface-2: #24283d;
+  --surface-3: #2f344d;
+  --surface-overlay: #1e2133;
+
+  --fg-editor: #eceffe;
+  --fg-muted: #a2a8c8;
+  --fg-subtle: #7880a4;
+
+  --focus-ring: #818cf8;
+  --accent: #818cf8;
+  --on-accent: #0c0e24;
+  --fg-on-emphasis: #0c0e24;
+  --statusbar-bg: #10121d;
+  --statusbar-fg: #969dbe;
+
+  --syn-keyword: #f7768e;
+  --syn-string: #9ece6a;
+  --syn-number: #ff9e64;
+  --syn-type: #e0af68;
+  --syn-function: #7aa2f7;
+}
+
+/* 5. Rose Carbon — High-contrast monochrome chalk & crimson signal */
+:root[data-theme-preset="rose-carbon"] {
+  --bg-canvas: #fafaf9;
+  --bg-canvas-subtle: #f2f2f0;
+  --bg-canvas-inset: #e8e8e5;
+
+  --surface-0: #f2f2f0;
+  --surface-1: #ffffff;
+  --surface-2: #ebebe8;
+  --surface-3: #dfdfd9;
+  --surface-overlay: #ffffff;
+
+  --fg-editor: #141413;
+  --fg-muted: #5a5a56;
+  --fg-subtle: #767670;
+
+  --border-default: #dcdcd6;
+  --border-emphasis: #ababa3;
+  --focus-ring: #be123c;
+  --accent: #be123c;
+  --on-accent: #ffffff;
+  --fg-on-emphasis: #ffffff;
+
+  --syn-keyword: #be123c;
+  --syn-string: #0f766e;
+  --syn-number: #1d4ed8;
+  --syn-type: #b45309;
+  --syn-function: #7e22ce;
+}
+
+:root[data-theme="dark"][data-theme-preset="rose-carbon"] {
+  --bg-canvas: #141415;
+  --bg-canvas-subtle: #1b1b1d;
+  --bg-canvas-inset: #0f0f10;
+
+  --surface-0: #0f0f10;
+  --surface-1: #1b1b1d;
+  --surface-2: #252528;
+  --surface-3: #303034;
+  --surface-overlay: #1e1e21;
+
+  --fg-editor: #f4f4f5;
+  --fg-muted: #a6a6ab;
+  --fg-subtle: #7e7e85;
+
+  --focus-ring: #fb7185;
+  --accent: #fb7185;
+  --on-accent: #24070e;
+  --fg-on-emphasis: #24070e;
+  --statusbar-bg: #0f0f10;
+  --statusbar-fg: #9c9ca2;
+
+  --syn-keyword: #fb7185;
+  --syn-string: #6ee7b7;
+  --syn-number: #93c5fd;
+  --syn-type: #fcd34d;
+  --syn-function: #f0abfc;
+}

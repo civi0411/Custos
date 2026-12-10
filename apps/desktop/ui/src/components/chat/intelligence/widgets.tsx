@@ -193,8 +193,15 @@ const ArtifactHydrationWidget: React.FC<{
     try {
       const res = await daemonClient.shared.getArtifactById(artifactId);
       const raw = res?.content ?? res?.data ?? res;
-      const parsed = typeof raw === 'string' ? JSON.parse(raw) : raw;
-      if (parsed && parsed.payload?.surface_type) {
+      let parsed: any = raw;
+      if (typeof raw === 'string') {
+        try {
+          parsed = JSON.parse(raw);
+        } catch {
+          parsed = raw;
+        }
+      }
+      if (parsed && typeof parsed === 'object' && parsed.payload?.surface_type) {
         setHydrated(parsed as UiSurfaceEnvelope);
       } else {
         setHydrated({

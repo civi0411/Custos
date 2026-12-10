@@ -18,6 +18,7 @@ import { ProviderIcon } from './ProviderIcon';
 import { getConnectedModelOptions } from './catalog';
 import { EffortSubmenu } from './EffortSubmenu';
 import { ModelRow } from './ModelRow';
+import { ModelQuickConfigView } from './ModelQuickConfigView';
 import {
   ModelSelectorDropdownFooter,
   ModelSelectorProviderPills,
@@ -53,6 +54,7 @@ export const ModelSelectorView: React.FC<ModelSelectorProps> = ({
   const [localScannedModels, setLocalScannedModels] = useState<LocalModelDescriptor[]>([]);
   const [loadingNativeModel, setLoadingNativeModel] = useState<string | null>(null);
   const [nativeLoadError, setNativeLoadError] = useState<string | null>(null);
+  const [quickConfigModel, setQuickConfigModel] = useState<UnifiedModelItem | null>(null);
 
   const refreshLoadedInstances = async () => {
     try {
@@ -110,7 +112,9 @@ export const ModelSelectorView: React.FC<ModelSelectorProps> = ({
 
     // 1. Instances currently resident in RAM
     const loadedPaths = new Set(loadedInstances.map((inst) => inst.model_path));
+    const scannedByPath = new Map(localScannedModels.map((m) => [m.file_path, m]));
     const nativeLoadedOptions: ModelOption[] = loadedInstances.map((inst) => {
+      const desc = scannedByPath.get(inst.model_path);
       return {
         accountId: 'local-native',
         id: `native:${inst.model_path}`,
@@ -120,10 +124,16 @@ export const ModelSelectorView: React.FC<ModelSelectorProps> = ({
         badge: 'Loaded',
         badgeColor: 'emerald',
         description: 'Loaded in the Custos local inference runtime',
-        contextWindow: inst.context_limit > 0 ? `${Math.round(inst.context_limit / 1000)}k tokens` : undefined,
+        contextWindow: inst.context_limit > 0 ? `${Math.round(inst.context_limit / 1000)}k` : undefined,
         isConfigured: true,
         efforts: [],
         supportsThinking: false,
+        localFilePath: inst.model_path,
+        fileSizeBytes: desc?.file_size_bytes ?? inst.memory_used_bytes,
+        quantization: desc?.quantization,
+        isLoaded: true,
+        compatibility: desc?.compatibility,
+        rawContextLength: inst.context_limit || desc?.context_length,
       };
     });
 
@@ -138,13 +148,19 @@ export const ModelSelectorView: React.FC<ModelSelectorProps> = ({
           name: m.model_name || formatModelDisplayName(m.file_name),
           provider: 'local' as const,
           providerName: 'Local (Native)',
-          badge: `${sizeGb} GB`,
+          badge: `${sizeGb}G`,
           badgeColor: 'teal',
           description: `GGUF · Arch: ${m.architecture || 'gguf'} · Quant: ${m.quantization || 'Q4'}`,
-          contextWindow: m.context_length ? `${m.context_length}` : undefined,
+          contextWindow: m.context_length ? `${Math.round(m.context_length / 1000)}k` : undefined,
           isConfigured: true,
           efforts: [],
           supportsThinking: false,
+          localFilePath: m.file_path,
+          fileSizeBytes: m.file_size_bytes,
+          quantization: m.quantization,
+          isLoaded: false,
+          compatibility: m.compatibility,
+          rawContextLength: m.context_length,
         };
       });
 
@@ -293,6 +309,17 @@ export const ModelSelectorView: React.FC<ModelSelectorProps> = ({
     setHoveredEffortItem(null);
   };
 
+  const handleUnloadLocalModel = async (model: UnifiedModelItem) => {
+    if (!model.localFilePath) return;
+    setNativeLoadError(null);
+    try {
+      await daemonClient.unloadLocalModel(model.localFilePath);
+      await refreshLoadedInstances();
+    } catch (error) {
+      setNativeLoadError(error instanceof Error ? error.message : String(error));
+    }
+  };
+
   const handleDirectModelClick = (model: UnifiedModelItem) => {
     handleSelectWithEffort(model, model.selectedEffort);
   };
@@ -395,137 +422,159 @@ export const ModelSelectorView: React.FC<ModelSelectorProps> = ({
       {isOpen && (
         <div
           ref={menuRef}
-          className="app-dropdown-menu absolute bottom-full mb-2 right-0 z-50 flex flex-col w-80 md:w-88 rounded-xl border border-border-default bg-surface-overlay/98 backdrop-blur-2xl shadow-2xl overflow-visible duration-150"
+          className="app-dropdown-menu absolute bottom-full mb-2 right-0 z-50 flex flex-col w-[min(22rem,calc(100cqw-24px))] rounded-xl border border-border-default bg-surface-overlay/98 backdrop-blur-2xl shadow-2xl overflow-visible duration-150"
           style={{ maxHeight: 'min(460px, 60vh)' }}
         >
-          {/* Header */}
-          <div className="shrink-0 rounded-t-[inherit] p-2.5 border-b border-border-muted/60 bg-surface-0/60">
-            <div className="flex items-center justify-between mb-2 px-1">
-              <span className="text-[11px] font-semibold tracking-wide text-fg-muted uppercase">
-                Model
-              </span>
-              <span className="text-[10px] text-fg-subtle font-mono">
-                {unifiedModels.length} models
-              </span>
-            </div>
-
-            {/* Provider Filter Tabs */}
-            <ModelSelectorProviderPills
-              availableProviders={availableProviders}
-              selectedProviderFilter={selectedProviderFilter}
-              onSelectFilter={setSelectedProviderFilter}
-            />
-
-            {/* Search Input */}
-            <div className="relative">
-              <Search size={13} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-fg-subtle" />
-              <input
-                ref={searchInputRef}
-                type="text"
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Search models..."
-                className="w-full bg-surface-2 border border-border-muted/70 focus:border-task-done focus:ring-1 focus:ring-task-done/20 rounded-lg pl-8 pr-3 py-1.5 text-xs text-fg-editor placeholder-fg-subtle outline-none transition"
-              />
-            </div>
-          </div>
-
-          {/* Model Options List */}
-          {nativeLoadError && (
-            <div role="alert" className="mx-2 mt-2 rounded-md border border-task-failed/30 bg-task-failed/10 p-2 text-xs text-task-failed">
-              {nativeLoadError}
-            </div>
-          )}
-          <div className="min-h-0 overflow-y-auto p-1.5 space-y-2" style={{ maxHeight: '320px' }}>
-            {groupedByProvider.length === 0 ? (
-              <div className="p-4 text-center text-fg-subtle text-xs">
-                No models matching "{searchQuery}"
-              </div>
-            ) : (
-              groupedByProvider.map((group) => (
-                <div key={group.providerKey} className="space-y-0.5">
-                  {/* Provider Section Header */}
-                  <div className="px-2 pt-1.5 pb-1 flex items-center justify-between text-[10px] font-semibold text-fg-subtle uppercase tracking-wider">
-                    <span className="flex items-center gap-1.5 text-fg-muted">
-                      <ProviderIcon provider={group.providerKey} size={12} />
-                      <span>{group.providerName}</span>
-                    </span>
-                    <span className="font-mono text-[9px] opacity-70">
-                      {group.models.length}
-                    </span>
-                  </div>
-
-                  {/* Provider Models */}
-                  {group.models.map((m, mIdx) => (
-                    <ModelRow
-                      key={`${group.providerKey}-${m.baseId || m.id}-${mIdx}`}
-                      model={m}
-                      providerKey={group.providerKey}
-                      index={mIdx}
-                      isSelected={activeUnifiedItem?.baseId === m.baseId}
-                      isHovered={hoveredBaseId === m.baseId}
-                      loadingNativeModel={loadingNativeModel}
-                      onHover={(e, model) => {
-                        setHoveredBaseId(model.baseId);
-                        if (model.supportsEffort) {
-                          const rowRect = e.currentTarget.getBoundingClientRect();
-                          const menuRect = menuRef.current?.getBoundingClientRect();
-                          if (menuRect) {
-                            const targetTop = Math.max(8, Math.min(rowRect.top - 28, window.innerHeight - (model.efforts.length * 32 + 16) - 8));
-                            const targetLeft = menuRect.right + 134 < window.innerWidth ? menuRect.right + 6 : Math.max(8, menuRect.left - 134);
-                            setHoveredEffortItem({
-                              model,
-                              top: targetTop,
-                              left: targetLeft,
-                            });
-                          }
-                        } else {
-                          setHoveredEffortItem(null);
-                        }
-                      }}
-                      onClick={handleDirectModelClick}
-                    />
-                  ))}
-                </div>
-              ))
-            )}
-          </div>
-
-          {/* FLYOUT SUBMENU */}
-          {hoveredEffortItem && (
-            <EffortSubmenu
-              hoveredEffortItem={hoveredEffortItem}
-              onSelectEffort={handleSelectWithEffort}
-              onMouseEnter={() => setHoveredBaseId(hoveredEffortItem.model.baseId)}
-              onMouseLeave={() => {
-                setHoveredEffortItem(null);
-                setHoveredBaseId(null);
+          {quickConfigModel && quickConfigModel.localFilePath ? (
+            <ModelQuickConfigView
+              modelName={quickConfigModel.name}
+              filePath={quickConfigModel.localFilePath}
+              weightBytes={quickConfigModel.fileSizeBytes ?? 0}
+              maxContextLength={quickConfigModel.rawContextLength}
+              onBack={() => setQuickConfigModel(null)}
+              onSaveAndLoad={async (filePath) => {
+                await daemonClient.ensureLocalModel(filePath, true);
+                await refreshLoadedInstances();
+                handleSelect(`native:${filePath}`);
+                setQuickConfigModel(null);
+                setIsOpen(false);
               }}
-              submenuRef={submenuRef}
             />
-          )}
+          ) : (
+            <>
+              {/* Header */}
+              <div className="shrink-0 rounded-t-[inherit] p-2.5 border-b border-border-muted/60 bg-surface-0/60">
+                <div className="flex items-center justify-between mb-2 px-1">
+                  <span className="text-[11px] font-semibold tracking-wide text-fg-muted uppercase">
+                    Model
+                  </span>
+                  <span className="text-[10px] text-fg-subtle font-mono">
+                    {unifiedModels.length} models
+                  </span>
+                </div>
 
-          {/* Footer */}
-          <ModelSelectorDropdownFooter
-            onUnsetModel={() => {
-              handleSelect('', undefined, undefined);
-              setIsOpen(false);
-              setHoveredBaseId(null);
-              setHoveredEffortItem(null);
-            }}
-            onOpenLocalModels={() => {
-              setIsOpen(false);
-              setHoveredBaseId(null);
-              setHoveredEffortItem(null);
-              openSetup('local');
-            }}
-            onManageProviders={() => {
-              setIsOpen(false);
-              setHoveredBaseId(null);
-              setHoveredEffortItem(null);
-              openSetup('models');
-            }}
-          />
+                {/* Provider Filter Tabs */}
+                <ModelSelectorProviderPills
+                  availableProviders={availableProviders}
+                  selectedProviderFilter={selectedProviderFilter}
+                  onSelectFilter={setSelectedProviderFilter}
+                />
+
+                {/* Search Input */}
+                <div className="relative">
+                  <Search size={13} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-fg-subtle" />
+                  <input
+                    ref={searchInputRef}
+                    type="text"
+                    value={searchQuery}
+                    onChange={(e) => setSearchQuery(e.target.value)}
+                    placeholder="Search models..."
+                    className="w-full bg-surface-2 border border-border-muted/70 focus:border-task-done focus:ring-1 focus:ring-task-done/20 rounded-lg pl-8 pr-3 py-1.5 text-xs text-fg-editor placeholder-fg-subtle outline-none transition"
+                  />
+                </div>
+              </div>
+
+              {/* Model Options List */}
+              {nativeLoadError && (
+                <div role="alert" className="mx-2 mt-2 rounded-md border border-task-failed/30 bg-task-failed/10 p-2 text-xs text-task-failed">
+                  {nativeLoadError}
+                </div>
+              )}
+              <div className="min-h-0 overflow-y-auto p-1.5 space-y-2" style={{ maxHeight: '320px' }}>
+                {groupedByProvider.length === 0 ? (
+                  <div className="p-4 text-center text-fg-subtle text-xs">
+                    No models matching "{searchQuery}"
+                  </div>
+                ) : (
+                  groupedByProvider.map((group) => (
+                    <div key={group.providerKey} className="space-y-0.5">
+                      <div className="px-2 pt-1.5 pb-1 flex items-center justify-between text-[10px] font-semibold text-fg-subtle uppercase tracking-wider">
+                        <span className="flex items-center gap-1.5 text-fg-muted">
+                          <ProviderIcon provider={group.providerKey} size={12} />
+                          <span>{group.providerName}</span>
+                        </span>
+                        <span className="font-mono text-[9px] opacity-70">
+                          {group.models.length}
+                        </span>
+                      </div>
+
+                      {group.models.map((m, mIdx) => (
+                        <ModelRow
+                          key={`${group.providerKey}-${m.baseId || m.id}-${mIdx}`}
+                          model={m}
+                          providerKey={group.providerKey}
+                          index={mIdx}
+                          isSelected={activeUnifiedItem?.baseId === m.baseId}
+                          isHovered={hoveredBaseId === m.baseId}
+                          loadingNativeModel={loadingNativeModel}
+                          onHover={(e, model) => {
+                            setHoveredBaseId(model.baseId);
+                            if (model.supportsEffort) {
+                              const rowRect = e.currentTarget.getBoundingClientRect();
+                              const menuRect = menuRef.current?.getBoundingClientRect();
+                              if (menuRect) {
+                                const targetTop = Math.max(8, Math.min(rowRect.top - 28, window.innerHeight - (model.efforts.length * 32 + 16) - 8));
+                                const targetLeft = menuRect.right + 134 < window.innerWidth ? menuRect.right + 6 : Math.max(8, menuRect.left - 134);
+                                setHoveredEffortItem({
+                                  model,
+                                  top: targetTop,
+                                  left: targetLeft,
+                                });
+                              }
+                            } else {
+                              setHoveredEffortItem(null);
+                            }
+                          }}
+                          onClick={handleDirectModelClick}
+                          onConfigureLocal={(model) => {
+                            setHoveredEffortItem(null);
+                            setQuickConfigModel(model);
+                          }}
+                          onUnloadLocal={(model) => {
+                            void handleUnloadLocalModel(model);
+                          }}
+                        />
+                      ))}
+                    </div>
+                  ))
+                )}
+              </div>
+
+              {hoveredEffortItem && (
+                <EffortSubmenu
+                  hoveredEffortItem={hoveredEffortItem}
+                  onSelectEffort={handleSelectWithEffort}
+                  onMouseEnter={() => setHoveredBaseId(hoveredEffortItem.model.baseId)}
+                  onMouseLeave={() => {
+                    setHoveredEffortItem(null);
+                    setHoveredBaseId(null);
+                  }}
+                  submenuRef={submenuRef}
+                />
+              )}
+
+              <ModelSelectorDropdownFooter
+                onUnsetModel={() => {
+                  handleSelect('', undefined, undefined);
+                  setIsOpen(false);
+                  setHoveredBaseId(null);
+                  setHoveredEffortItem(null);
+                }}
+                onOpenLocalModels={() => {
+                  setIsOpen(false);
+                  setHoveredBaseId(null);
+                  setHoveredEffortItem(null);
+                  openSetup('local');
+                }}
+                onManageProviders={() => {
+                  setIsOpen(false);
+                  setHoveredBaseId(null);
+                  setHoveredEffortItem(null);
+                  openSetup('models');
+                }}
+              />
+            </>
+          )}
         </div>
       )}
     </div>
