@@ -13,7 +13,7 @@ use custos_contracts::contracts::supervision::{
 use custos_contracts::supervision::{
     default_rules, group_step_errors, ErrorGroupSummary, RunStepSpan, StepError,
     SupervisionFinding, SupervisionLogEntry, SupervisionProfile, SupervisionRule,
-    SupervisionRunRecord,
+    SupervisionRunRecord, SupervisionRunStatus,
 };
 use custos_contracts::DomainError;
 use std::collections::HashMap;
@@ -115,10 +115,10 @@ impl SupervisionCoordinator {
                 if !has_active {
                     let notify = sweeper.sweeper_notify.clone();
                     drop(sweeper);
-                    // Wait for notification or exit cleanly once coordinator is dropped.
+                    // Wait indefinitely for active runs, checking weak drop only every 5 minutes.
                     tokio::select! {
                         _ = notify.notified() => {}
-                        _ = tokio::time::sleep(std::time::Duration::from_secs(SWEEP_INTERVAL_SECS)) => {
+                        _ = tokio::time::sleep(std::time::Duration::from_secs(300)) => {
                             if weak_sweeper.strong_count() == 0 {
                                 break;
                             }
@@ -153,11 +153,35 @@ impl SupervisionTraceSink for SupervisionCoordinator {
         started_at_ms: i64,
         ended_at_ms: Option<i64>,
     ) {
+        let status = if active {
+            SupervisionRunStatus::Running
+        } else {
+            SupervisionRunStatus::Success
+        };
+        self.notify_run_status(
+            run_id,
+            workbench_id,
+            agent,
+            status,
+            started_at_ms,
+            ended_at_ms,
+        );
+    }
+
+    fn notify_run_status(
+        &self,
+        run_id: &str,
+        workbench_id: Option<&str>,
+        agent: &str,
+        status: SupervisionRunStatus,
+        started_at_ms: i64,
+        ended_at_ms: Option<i64>,
+    ) {
         self.enqueue(SupervisionCommand::RunState {
             run_id: run_id.to_string(),
             workbench_id: workbench_id.map(str::to_string),
             agent: agent.to_string(),
-            active,
+            status,
             started_at_ms,
             ended_at_ms,
         });

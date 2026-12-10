@@ -73,6 +73,26 @@ impl EvidencePipeline {
         }
     }
 
+    /// Replaces all non-standard (pack-contributed) verifiers atomically so disabled or
+    /// uninstalled workbenches never leave sticky verifiers resident in the pipeline.
+    pub fn replace_pack_verifiers_shared(&self, pack_verifiers: Vec<Arc<dyn Verifier>>) {
+        const BUILTIN_IDS: &[&str] = &[
+            "command_exit_code",
+            "hash",
+            "exact_match",
+            "citation",
+            "semantic_support",
+            "patch_preview",
+            "diff",
+        ];
+        if let Ok(mut guard) = self.verifiers.write() {
+            guard.retain(|id, _| BUILTIN_IDS.contains(&id.as_str()));
+            for verifier in pack_verifiers {
+                guard.insert(verifier.verifier_id().to_string(), verifier);
+            }
+        }
+    }
+
     /// Verifies a single evidence bundle using the appropriate registered verifier.
     pub async fn verify_bundle(
         &self,

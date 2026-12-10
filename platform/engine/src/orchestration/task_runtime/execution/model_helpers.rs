@@ -10,7 +10,7 @@ use std::sync::Arc;
 use custos_contracts::contracts::harness::RunObserver;
 use custos_contracts::contracts::supervision::SupervisionTraceSink;
 use custos_contracts::inference::ToolCall;
-use custos_contracts::{new_id, CasPort, DomainError, Run, RunStatus, StartRunCommand, WorkerRun};
+use custos_contracts::{CasPort, DomainError, Run, RunStatus, StartRunCommand, WorkerRun};
 
 use crate::execution::fast_path::{FastPathFilter, FastPathResult};
 use crate::execution::runtime_port::{GovernedToolExecutor, InvocationContext, ToolResult};
@@ -356,19 +356,9 @@ pub(super) fn process_executed_tool_batches(
             ),
         };
 
-        supervision.record_span(custos_contracts::supervision::RunStepSpan {
-            id: new_id("step"),
-            run_id: run.id.clone(),
-            worker_run_id: Some(wrun.id.clone()),
-            parent_id: None,
-            kind: custos_contracts::supervision::StepSpanKind::Tool,
-            name: call.name.clone(),
-            status,
-            started_at_ms: started_ms,
-            ended_at_ms: Some(ended_ms),
-            duration_ms: Some(ended_ms.saturating_sub(started_ms)),
-            metadata: serde_json::json!({ "call_id": call.call_id, "arguments": call.arguments }),
-        });
+        // Tool StepSpanKind::Tool telemetry is recorded inside GovernedToolExecutor with redaction;
+        // avoid emitting a duplicate unredacted span here.
+        let _ = (supervision, status, started_ms, ended_ms);
 
         if let Some(surface) = crate::orchestration::surface_projector::SurfaceProjector::project(
             &call.name,
@@ -465,8 +455,21 @@ pub(super) fn is_parallel_read_only_tool(name: &str) -> bool {
             | "list_workspaces"
             | "list_notes"
             | "recall_memory"
+            | "read_blackboard_artifact"
+            | "dataset_list"
+            | "dataset_inspect"
+            | "mcp_search_tools"
             | "list_team_bots"
             | "patch_preview"
+            | "quant_bars_read"
+            | "quant_positions_read"
+            | "quant_indicators_compute"
+            | "quant_lookahead_audit"
+            | "quant_dsr_calculate"
+            | "quant_pbo_evaluate"
+            | "research_lookup_paper"
+            | "research_list_sources"
+            | "research_list_claims"
     )
 }
 

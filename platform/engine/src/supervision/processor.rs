@@ -20,7 +20,7 @@ pub(super) enum SupervisionCommand {
         run_id: String,
         workbench_id: Option<String>,
         agent: String,
-        active: bool,
+        status: SupervisionRunStatus,
         started_at_ms: i64,
         ended_at_ms: Option<i64>,
     },
@@ -62,15 +62,11 @@ impl SupervisionCoordinator {
                         run_id,
                         workbench_id,
                         agent,
-                        active: is_active,
+                        status,
                         started_at_ms,
                         ended_at_ms,
                     } => {
-                        let status = if is_active {
-                            SupervisionRunStatus::Running
-                        } else {
-                            SupervisionRunStatus::Success
-                        };
+                        let is_active = status.is_active();
                         let duration_ms = ended_at_ms.map(|e| e.saturating_sub(started_at_ms));
                         let entry =
                             active
@@ -196,7 +192,9 @@ impl SupervisionCoordinator {
         }
 
         for mut window in completed_runs {
-            window.record.status = SupervisionRunStatus::Success;
+            if window.record.status.is_active() {
+                window.record.status = SupervisionRunStatus::Success;
+            }
             findings_out.extend(self.evaluate_window(&mut window, now_ms));
         }
 

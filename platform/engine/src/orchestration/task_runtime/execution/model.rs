@@ -39,6 +39,7 @@ impl TaskRuntime {
                 .as_deref()
                 .filter(|m| !m.trim().is_empty())
                 .unwrap_or_else(|| model.provider_id());
+            let effective_ctx_window = resolve_effective_context_window(target_model, run);
 
             if let Some(ref store) = self.run_store {
                 store.save_launch_attempt(&launch).await?;
@@ -61,14 +62,19 @@ impl TaskRuntime {
                 // skipping journal prepending avoids duplicate history and preserves Block 1 prefix cache.
                 if cmd.persona_id.is_none() {
                     let journal = session_store.get_journal(&session_id).await?;
-                    let compiled =
-                        crate::context::compile_session_history(&journal, &prompt_text, 48_000);
+                    let history_budget = (effective_ctx_window * 3) / 8;
+                    let compiled = crate::context::compile_session_history(
+                        &journal,
+                        &prompt_text,
+                        history_budget,
+                    );
                     run.metadata["session_context"] = serde_json::json!({
                         "compiler_version": "journal-recent-v2",
                         "session_id": session_id.0,
                         "included_entry_ids": compiled.included_entry_ids,
                         "omitted_entry_ids": compiled.omitted_entry_ids,
                         "estimated_tokens": compiled.estimated_tokens,
+                        "context_window_tokens": effective_ctx_window,
                         "destination_model": target_model,
                     });
                     prompt_text = compiled.prompt;
@@ -104,7 +110,13 @@ impl TaskRuntime {
             }
 
             let available_tools = match &self.tool_executor {
-                Some(exec) => exec.dynamic_tools_for_actor(&cmd.actor).await,
+                Some(exec) => {
+                    exec.dynamic_tools_for_actor_with_context(
+                        &cmd.actor,
+                        Some(effective_ctx_window),
+                    )
+                    .await
+                }
                 None => Vec::new(),
             };
 
@@ -135,25 +147,52 @@ impl TaskRuntime {
                 resolved_branch.as_deref(),
                 !available_tools.is_empty(),
             );
-            if let (Some(ref files_port), Some(ref ws)) = (&self.files_port, &resolved_ws) {
-                if let Some(repo_map) = resolve_or_compile_repo_map(
-                    files_port.as_ref(),
-                    &self.repo_map_cache,
-                    ws,
-                    resolved_branch.as_deref(),
-                    &raw_user_prompt,
-                )
-                .await
-                {
-                    system_prompt = Some(match system_prompt {
-                        Some(mut base) => {
-                            base.push_str("\n\n");
-                            base.push_str(&repo_map);
-                            base
-                        }
-                        None => repo_map,
-                    });
+            let needs_repo_map = available_tools.is_empty()
+                || available_tools.iter().any(|t| {
+                    matches!(
+                        t.get("function")
+                            .and_then(|f| f.get("name"))
+                            .and_then(|n| n.as_str()),
+                        Some("edit_file" | "read_file" | "write_file" | "grep_search")
+                    )
+                });
+            if needs_repo_map {
+                if let (Some(ref files_port), Some(ref ws)) = (&self.files_port, &resolved_ws) {
+                    if let Some(repo_map) = resolve_or_compile_repo_map(
+                        files_port.as_ref(),
+                        &self.repo_map_cache,
+                        ws,
+                        resolved_branch.as_deref(),
+                        &raw_user_prompt,
+                    )
+                    .await
+                    {
+                        system_prompt = Some(match system_prompt {
+                            Some(mut base) => {
+                                base.push_str("\n\n");
+                                base.push_str(&repo_map);
+                                base
+                            }
+                            None => repo_map,
+                        });
+                    }
                 }
+            }
+            if let Some(overlay) = cmd
+                .domain_context_overlay
+                .as_deref()
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+            {
+                let bounded: String = overlay.chars().take(512).collect();
+                system_prompt = Some(match system_prompt {
+                    Some(mut base) => {
+                        base.push_str("\n\n");
+                        base.push_str(&bounded);
+                        base
+                    }
+                    None => bounded,
+                });
             }
             let prompt_cache_key = resolve_prompt_cache_key(cmd);
             let mut turn_messages =
@@ -490,4 +529,31 @@ impl TaskRuntime {
         }
         Ok(turn_output)
     }
+}
+
+fn resolve_effective_context_window(target_model: &str, run: &Run) -> usize {
+    if let Some(explicit) = run
+        .metadata
+        .get("context_window_tokens")
+        .or_else(|| run.metadata.get("context_size"))
+        .and_then(|v| v.as_u64())
+        .and_then(|v| usize::try_from(v).ok())
+        .filter(|&v| v >= 1024)
+    {
+        return explicit;
+    }
+    let lower = target_model.trim().to_ascii_lowercase();
+    if lower.starts_with("native:")
+        || lower.starts_with("ollama/")
+        || lower.starts_with("lmstudio/")
+        || lower.starts_with("local/")
+        || lower.starts_with("local:")
+    {
+        return std::env::var("CUSTOS_LOCAL_CONTEXT_SIZE")
+            .ok()
+            .and_then(|v| v.trim().parse::<usize>().ok())
+            .filter(|&v| v >= 1024)
+            .unwrap_or(8_192);
+    }
+    128_000
 }

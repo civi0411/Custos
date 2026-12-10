@@ -128,6 +128,35 @@ pub fn compile_session_history(
                     omitted_entry_ids.push(eid);
                 }
             }
+            if effective_start > 0 && max_history_chars >= 256 {
+                let dropped_epochs: Vec<crate::context::epoch_compactor::EpochTurn> = rev_turns
+                    [..effective_start]
+                    .iter()
+                    .enumerate()
+                    .map(|(i, (id, txt, sz))| {
+                        let (role, body) = if let Some(rest) = txt.strip_prefix("User: ") {
+                            ("user", rest.trim())
+                        } else {
+                            (
+                                "assistant",
+                                txt.strip_prefix("Assistant: ").unwrap_or(txt).trim(),
+                            )
+                        };
+                        crate::context::epoch_compactor::EpochTurn {
+                            turn_id: format!("turn_{}", id.unwrap_or(i as i64)),
+                            role: role.to_string(),
+                            content: body.to_string(),
+                            estimated_tokens: sz / 4,
+                        }
+                    })
+                    .collect();
+                if let Some(cf) =
+                    crate::context::epoch_compactor::build_carried_forward_block(&dropped_epochs)
+                {
+                    history.push_str(&cf);
+                    history.push_str("\n[Earlier turns archived in FTS5 — call search_conversation to recall exact details]\n");
+                }
+            }
             for (id, text, _) in &rev_turns[effective_start..] {
                 if let Some(eid) = *id {
                     included_entry_ids.push(eid);

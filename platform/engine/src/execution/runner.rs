@@ -149,11 +149,16 @@ impl AgentRuntimePort for SupervisedAgentRunner {
         let ended_at_ms = chrono::Utc::now().timestamp_millis();
 
         if let Some(ref sink) = self.trace_sink {
-            sink.notify_run_state(
+            let run_status = if result.is_ok() {
+                custos_contracts::supervision::SupervisionRunStatus::Success
+            } else {
+                custos_contracts::supervision::SupervisionRunStatus::Error
+            };
+            sink.notify_run_status(
                 run_id,
                 self.workbench_id.as_deref(),
                 &agent_id,
-                false,
+                run_status,
                 started_at_ms,
                 Some(ended_at_ms),
             );
@@ -224,11 +229,16 @@ impl AgentRuntimePort for SupervisedAgentRunner {
         let ended_at_ms = chrono::Utc::now().timestamp_millis();
 
         if let Some(ref sink) = self.trace_sink {
-            sink.notify_run_state(
+            let run_status = if result.is_ok() {
+                custos_contracts::supervision::SupervisionRunStatus::Success
+            } else {
+                custos_contracts::supervision::SupervisionRunStatus::Error
+            };
+            sink.notify_run_status(
                 &run_id,
                 self.workbench_id.as_deref(),
                 &agent_id,
-                false,
+                run_status,
                 started_at_ms,
                 Some(ended_at_ms),
             );

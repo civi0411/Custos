@@ -70,6 +70,7 @@ impl TaskRuntime {
             .await?;
 
         let mut provider_account_id = serde_json::Value::Null;
+        let mut inferred_workbench_id = cmd.workbench_id.clone();
         // 2. Verify and drive Task lifecycle if KernelPort is available
         if let Some(ref kernel) = self.kernel {
             let task = match kernel.get_task(&cmd.task_id).await {
@@ -92,6 +93,19 @@ impl TaskRuntime {
                 .get("provider_account_id")
                 .cloned()
                 .unwrap_or(serde_json::Value::Null);
+            if inferred_workbench_id.is_none() {
+                inferred_workbench_id = task
+                    .metadata
+                    .get("workbench_id")
+                    .or_else(|| task.metadata.get("pack_id"))
+                    .or_else(|| task.metadata.get("lens"))
+                    .and_then(|v| v.as_str())
+                    .map(|s| match s {
+                        "engineering" | "code" => "coding".to_string(),
+                        "copilot" | "chat" => "assistant".to_string(),
+                        other => other.to_string(),
+                    });
+            }
             if task.status == TaskStatus::Draft {
                 if let Err(e) = kernel.transition_task(&task.id, TaskStatus::Queued).await {
                     let _ = self.dispatcher.release_claim(&claim.id).await;
@@ -162,6 +176,9 @@ impl TaskRuntime {
         if let Some(ref ws_root) = cmd.workspace_root {
             run.metadata["workspace_root"] = serde_json::json!(ws_root);
         }
+        if let Some(ref wb_id) = inferred_workbench_id {
+            run.metadata["workbench_id"] = serde_json::json!(wb_id);
+        }
         let host_name = std::env::var("HOSTNAME").unwrap_or_else(|_| "localhost".to_string());
         run.metadata["host"] = serde_json::json!(host_name);
         run.metadata["generation"] = serde_json::json!(run.attempt);
@@ -226,6 +243,9 @@ impl TaskRuntime {
         }
         if let Some(ref ws_root) = cmd.workspace_root {
             run.metadata["workspace_root"] = serde_json::json!(ws_root);
+        }
+        if let Some(ref wb_id) = inferred_workbench_id {
+            run.metadata["workbench_id"] = serde_json::json!(wb_id);
         }
 
         let token = match self.live.register(&run, &cmd) {

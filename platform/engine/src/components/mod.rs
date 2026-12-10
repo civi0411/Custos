@@ -107,14 +107,18 @@ pub fn register_pack_verifiers_into_pipeline(
     register_pack_verifiers_shared(pack_registry, pipeline);
 }
 
-/// Registers all verifiers from `pack_registry` into a shared `EvidencePipeline` (post-bootstrap).
+/// Atomically synchronizes pack-contributed verifiers from `pack_registry` into `EvidencePipeline`,
+/// removing verifiers from any disabled or uninstalled workbenches.
 pub fn register_pack_verifiers_shared(
     pack_registry: &DomainPackRegistry,
     pipeline: &EvidencePipeline,
 ) {
-    for verifier in pack_registry.list_all_verifiers() {
-        pipeline.register_verifier_shared(Arc::new(verifier::PackVerifierAdapter(verifier)));
-    }
+    let verifiers = pack_registry
+        .list_all_verifiers()
+        .into_iter()
+        .map(|v| Arc::new(verifier::PackVerifierAdapter(v)) as Arc<dyn crate::evidence::Verifier>)
+        .collect();
+    pipeline.replace_pack_verifiers_shared(verifiers);
 }
 
 #[cfg(test)]

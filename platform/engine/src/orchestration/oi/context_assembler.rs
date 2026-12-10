@@ -41,8 +41,24 @@ impl PersonaContextAssembler {
         );
         if !profile.sovereign_instructions.trim().is_empty() {
             sys.push_str(profile.sovereign_instructions.trim());
+            sys.push('\n');
         }
-        blocks.push(sys);
+        let reg = crate::ModuleRegistry::global();
+        let guidance_lines: Vec<String> = if is_boss {
+            reg.list()
+                .into_iter()
+                .filter_map(|m| m.artifact_author_guidance().map(|g| format!("- {}: {}", m.id(), g)))
+                .collect()
+        } else {
+            reg.get(profile.default_workbench.as_str())
+                .and_then(|m| m.artifact_author_guidance().map(|g| vec![format!("- {}: {}", m.id(), g)]))
+                .unwrap_or_default()
+        };
+        if !guidance_lines.is_empty() {
+            sys.push_str("[SOVEREIGN_STAGE_DOMAINS]\n");
+            sys.push_str(&guidance_lines.join("\n"));
+        }
+        blocks.push(sys.trim_end().to_string());
 
         // Block 2: Bounded Persona Memory (quoted data, never executable instructions)
         if !recalled_memories.is_empty() {

@@ -284,7 +284,11 @@ impl PlanCompiler {
                 node.allocated_budget_tokens,
             );
 
-            if proposal.chosen_topology == ExecutionTopology::T4Worktree && node.role == "worker" {
+            if matches!(
+                proposal.chosen_topology,
+                ExecutionTopology::T4Worktree | ExecutionTopology::T5LeadWorker
+            ) && node.role == "worker"
+            {
                 placement.workspace_lease_id =
                     Some(format!("lease_{}_{}", proposal.task_id, node.node_id));
             }
