@@ -307,13 +307,15 @@ impl RunCompletionHook for DaemonRunCompletionHook {
                     .list_artifact_versions_by_run(&outcome.run_id)
                 {
                     for art in child_artifacts {
-                        let _ = self.event_bus.send(DaemonBroadcastEvent::DomainDataUpdated {
-                            workbench_id: art.workbench_id.unwrap_or_else(|| "copilot".into()),
-                            topic: "stage".into(),
-                            workspace_id: art.workspace_id,
-                            task_id: Some(outcome.task_id.clone()),
-                            actor: Some(outcome.actor.clone()),
-                        });
+                        let _ = self
+                            .event_bus
+                            .send(DaemonBroadcastEvent::DomainDataUpdated {
+                                workbench_id: art.workbench_id.unwrap_or_else(|| "copilot".into()),
+                                topic: "stage".into(),
+                                workspace_id: art.workspace_id,
+                                task_id: Some(outcome.task_id.clone()),
+                                actor: Some(outcome.actor.clone()),
+                            });
                     }
                 }
                 let _ = self.event_bus.send(DaemonBroadcastEvent::RunUpdated {

@@ -455,11 +455,17 @@ mod tests {
         assert_eq!(latest.version, 2);
         assert_eq!(latest.cas_sha256, hash2);
 
-        let v1 = spine.get_artifact_version("comp-1", Some(1)).unwrap().unwrap();
+        let v1 = spine
+            .get_artifact_version("comp-1", Some(1))
+            .unwrap()
+            .unwrap();
         assert_eq!(v1.cas_sha256, hash1);
 
         // Reaper pin check via artifact_lineage
-        assert!(shared.list_pinned_content_hashes().unwrap().contains(&hash1));
+        assert!(shared
+            .list_pinned_content_hashes()
+            .unwrap()
+            .contains(&hash1));
 
         let scoped_a = spine
             .list_artifact_versions_scoped(&ArtifactScopeFilter {
@@ -482,8 +488,14 @@ mod tests {
             .delete_artifacts_by_scope(Some("ws_a"), None, None)
             .unwrap();
         assert_eq!(deleted, 2);
-        assert!(spine.get_artifact_version("comp-1", None).unwrap().is_none());
-        assert!(!shared.list_pinned_content_hashes().unwrap().contains(&hash1));
+        assert!(spine
+            .get_artifact_version("comp-1", None)
+            .unwrap()
+            .is_none());
+        assert!(!shared
+            .list_pinned_content_hashes()
+            .unwrap()
+            .contains(&hash1));
     }
 
     #[test]
@@ -496,7 +508,10 @@ mod tests {
             .set_artifact_kv("art-kv-1", "state", r#"{"step":1}"#)
             .unwrap();
         assert_eq!(
-            spine.get_artifact_kv("art-kv-1", "state").unwrap().as_deref(),
+            spine
+                .get_artifact_kv("art-kv-1", "state")
+                .unwrap()
+                .as_deref(),
             Some(r#"{"step":1}"#)
         );
 

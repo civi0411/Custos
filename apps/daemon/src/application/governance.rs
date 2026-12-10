@@ -56,7 +56,10 @@ impl LocalApiDispatcher {
                         .fleet_automation()
                         .list_headless_jobs()
                         .unwrap_or_default();
-                    let runs = store.runs().list_recent_runs_bounded(1_000).unwrap_or_default();
+                    let runs = store
+                        .runs()
+                        .list_recent_runs_bounded(1_000)
+                        .unwrap_or_default();
                     (escalations, handled, proposals, persona_list, jobs, runs)
                 })
                 .await

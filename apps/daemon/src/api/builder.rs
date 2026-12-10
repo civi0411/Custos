@@ -593,9 +593,4 @@ impl LocalApiDispatcher {
         self.providers.oauth_callback_server = Some(oauth_callback_server);
         self
     }
-
-    #[deprecated(note = "use with_pack_registry instead (A02 deduplication)")]
-    pub fn with_packs(self, pack_registry: Arc<custos_engine::DomainPackRegistry>) -> Self {
-        self.with_pack_registry(pack_registry)
-    }
 }

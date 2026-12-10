@@ -94,7 +94,8 @@ impl SessionManager {
             }
         }
 
-        self.cache_session_bounded(id.clone(), session.clone()).await;
+        self.cache_session_bounded(id.clone(), session.clone())
+            .await;
         self.cache_journal_bounded(id, journal).await;
 
         session
@@ -110,7 +111,8 @@ impl SessionManager {
 
         if let Some(ref store) = self.store {
             if let Ok(Some(session)) = store.get_session(id).await {
-                self.cache_session_bounded(id.clone(), session.clone()).await;
+                self.cache_session_bounded(id.clone(), session.clone())
+                    .await;
                 return Some(session);
             }
         }
@@ -130,7 +132,8 @@ impl SessionManager {
             if let Ok(entries) = store.get_journal(id).await {
                 let mut journal = SessionJournal::new(id.clone());
                 journal.entries = entries;
-                self.cache_journal_bounded(id.clone(), journal.clone()).await;
+                self.cache_journal_bounded(id.clone(), journal.clone())
+                    .await;
                 return Some(journal);
             }
         }

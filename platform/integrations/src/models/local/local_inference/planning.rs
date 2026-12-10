@@ -233,13 +233,12 @@ impl OffloadPlacementPlanner {
         parallel_slots: u32,
         kv_quant: Option<&str>,
     ) -> HardwareFitEstimate {
-        let hw = crate::models::local::local_inference::discovery::metal_probe::probe_local_hardware();
+        let hw =
+            crate::models::local::local_inference::discovery::metal_probe::probe_local_hardware();
         let file_bytes = std::fs::metadata(model_path).map(|m| m.len()).unwrap_or(0);
         let inspect =
             crate::models::local::local_inference::discovery::gguf_inspector::inspect_gguf_file(
-                model_path,
-                "runtime",
-                &hw,
+                model_path, "runtime", &hw,
             )
             .ok();
         let ctx_len = if context_size > 0 {

@@ -47,11 +47,17 @@ impl PersonaContextAssembler {
         let guidance_lines: Vec<String> = if is_boss {
             reg.list()
                 .into_iter()
-                .filter_map(|m| m.artifact_author_guidance().map(|g| format!("- {}: {}", m.id(), g)))
+                .filter_map(|m| {
+                    m.artifact_author_guidance()
+                        .map(|g| format!("- {}: {}", m.id(), g))
+                })
                 .collect()
         } else {
             reg.get(profile.default_workbench.as_str())
-                .and_then(|m| m.artifact_author_guidance().map(|g| vec![format!("- {}: {}", m.id(), g)]))
+                .and_then(|m| {
+                    m.artifact_author_guidance()
+                        .map(|g| vec![format!("- {}: {}", m.id(), g)])
+                })
                 .unwrap_or_default()
         };
         if !guidance_lines.is_empty() {

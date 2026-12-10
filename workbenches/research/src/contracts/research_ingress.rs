@@ -55,7 +55,10 @@ pub fn source_draft_with_bytes(
             }
         }
     } else if source.content_hash.trim().is_empty() {
-        let fallback_text = source.full_text.as_deref().or(source.abstract_text.as_deref());
+        let fallback_text = source
+            .full_text
+            .as_deref()
+            .or(source.abstract_text.as_deref());
         if let Some(text) = fallback_text {
             let digest = Sha256::digest(text.as_bytes());
             source.content_hash = format!(

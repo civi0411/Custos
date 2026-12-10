@@ -255,7 +255,9 @@ fn extract_deliverable_from_tool_payload(payload: &serde_json::Value) -> Option<
                 .and_then(|v| v.as_str())
                 .map(|s| format!("Backtest · {s}"))
                 .unwrap_or_else(|| "Quant Backtest".into()),
-            out.get("strategy_id").and_then(|v| v.as_str()).map(str::to_string),
+            out.get("strategy_id")
+                .and_then(|v| v.as_str())
+                .map(str::to_string),
         ),
         "quant_strategy_sweep" => (
             "quant",
@@ -264,19 +266,33 @@ fn extract_deliverable_from_tool_payload(payload: &serde_json::Value) -> Option<
                 .and_then(|v| v.as_str())
                 .map(|f| format!("Sweep · {f}"))
                 .unwrap_or_else(|| "Walk-Forward Sweep".into()),
-            out.get("symbol").and_then(|v| v.as_str()).map(str::to_string),
+            out.get("symbol")
+                .and_then(|v| v.as_str())
+                .map(str::to_string),
         ),
         "quant_factors_discover" | "quant_pbo_evaluate" | "quant_dsr_calculate" => (
             "quant",
-            if tool == "quant_factors_discover" { "studio" } else { "risk_audit" },
+            if tool == "quant_factors_discover" {
+                "studio"
+            } else {
+                "risk_audit"
+            },
             format!("Quant · {tool}"),
-            out.get("symbol").and_then(|v| v.as_str()).map(str::to_string),
+            out.get("symbol")
+                .and_then(|v| v.as_str())
+                .map(str::to_string),
         ),
         "quant_review_analyze" | "quant_order_propose" => (
             "quant",
-            if tool == "quant_review_analyze" { "risk_audit" } else { "execution" },
+            if tool == "quant_review_analyze" {
+                "risk_audit"
+            } else {
+                "execution"
+            },
             format!("Quant · {tool}"),
-            out.get("strategy_id").and_then(|v| v.as_str()).map(str::to_string),
+            out.get("strategy_id")
+                .and_then(|v| v.as_str())
+                .map(str::to_string),
         ),
         "research_propose_claim" | "research_verify_claim" => (
             "research",
@@ -315,8 +331,17 @@ fn extract_deliverable_from_tool_payload(payload: &serde_json::Value) -> Option<
         ),
         "research_save_recipe" | "research_save_synthesis_proposal" => (
             "research",
-            if tool == "research_save_recipe" { "methods" } else { "synthesis" },
-            if tool == "research_save_recipe" { "Method Recipe" } else { "Synthesis Proposal" }.into(),
+            if tool == "research_save_recipe" {
+                "methods"
+            } else {
+                "synthesis"
+            },
+            if tool == "research_save_recipe" {
+                "Method Recipe"
+            } else {
+                "Synthesis Proposal"
+            }
+            .into(),
             out.get("id").and_then(|v| v.as_str()).map(str::to_string),
         ),
         "publish_artifact" => (
@@ -325,10 +350,19 @@ fn extract_deliverable_from_tool_payload(payload: &serde_json::Value) -> Option<
                 .filter(|s| !s.trim().is_empty())
                 .unwrap_or("copilot"),
             "stage",
-            out.get("title").and_then(|v| v.as_str()).unwrap_or("Artifact").into(),
-            out.get("artifact_id").and_then(|v| v.as_str()).map(str::to_string),
+            out.get("title")
+                .and_then(|v| v.as_str())
+                .unwrap_or("Artifact")
+                .into(),
+            out.get("artifact_id")
+                .and_then(|v| v.as_str())
+                .map(str::to_string),
         ),
-        "save_draft" | "queue_outbox" | "save_note" | "automation_schedule_job" | "schedule_task" => (
+        "save_draft"
+        | "queue_outbox"
+        | "save_note"
+        | "automation_schedule_job"
+        | "schedule_task" => (
             "copilot",
             match tool {
                 "save_draft" => "drafts",
@@ -347,7 +381,11 @@ fn extract_deliverable_from_tool_payload(payload: &serde_json::Value) -> Option<
         ),
         "write_file" | "edit_file" | "patch_preview" => (
             "coding",
-            if tool == "patch_preview" { "diff" } else { "workspace" },
+            if tool == "patch_preview" {
+                "diff"
+            } else {
+                "workspace"
+            },
             out.get("path")
                 .and_then(|v| v.as_str())
                 .unwrap_or("Code Edit")
@@ -456,7 +494,10 @@ fn project_run_message_metadata(
         obj.insert("artifacts".into(), serde_json::Value::Array(artifacts));
     }
     if !deliverables.is_empty() {
-        obj.insert("deliverables".into(), serde_json::Value::Array(deliverables));
+        obj.insert(
+            "deliverables".into(),
+            serde_json::Value::Array(deliverables),
+        );
     }
     if has_proofs {
         obj.insert("proofs".into(), proof_receipts.clone());

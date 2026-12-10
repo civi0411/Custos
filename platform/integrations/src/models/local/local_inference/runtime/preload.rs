@@ -103,7 +103,11 @@ pub(crate) async fn evict_other_slots_if_single_resident(
     }
 
     for slot in runtime.other_model_slots(keep_cache_key) {
-        if slot.active_requests.load(std::sync::atomic::Ordering::Acquire) > 0 {
+        if slot
+            .active_requests
+            .load(std::sync::atomic::Ordering::Acquire)
+            > 0
+        {
             continue;
         }
         let mut other = slot.state.lock().await;

@@ -39,9 +39,7 @@ impl LocalApiDispatcher {
             METHOD_ARTIFACTS_LIST_SCOPED
             | METHOD_ARTIFACTS_SAVE_VERSION
             | METHOD_ARTIFACTS_KV_GET
-            | METHOD_ARTIFACTS_KV_SET => {
-                self.handle_artifact_versions(req).await
-            }
+            | METHOD_ARTIFACTS_KV_SET => self.handle_artifact_versions(req).await,
 
             unknown => ApiResponse::error(
                 req.id,

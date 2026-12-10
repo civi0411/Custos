@@ -350,10 +350,13 @@ impl LocalApiDispatcher {
                         .and_then(|m| m.artifact_author_guidance())
                     {
                         let line = format!("[Sovereign Stage Authoring] {stage_guidance}");
-                        cmd.domain_context_overlay = Some(match cmd.domain_context_overlay.take() {
-                            Some(existing) if !existing.trim().is_empty() => format!("{existing}\n\n{line}"),
-                            _ => line,
-                        });
+                        cmd.domain_context_overlay =
+                            Some(match cmd.domain_context_overlay.take() {
+                                Some(existing) if !existing.trim().is_empty() => {
+                                    format!("{existing}\n\n{line}")
+                                }
+                                _ => line,
+                            });
                     }
                 }
                 if let Some(skill_overlay) =

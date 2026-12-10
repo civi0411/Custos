@@ -262,14 +262,19 @@ impl DaemonGovernedToolExecutor {
                     .map(str::trim)
                     .filter(|s| !s.is_empty())
                     .ok_or_else(|| {
-                        DomainError::Validation("present_workbench_view requires 'workbench_id'".into())
+                        DomainError::Validation(
+                            "present_workbench_view requires 'workbench_id'".into(),
+                        )
                     })?;
                 let workbench_id = match raw_wb {
                     "assistant" => "copilot".to_string(),
                     "engineering" => "coding".to_string(),
                     other => other.to_string(),
                 };
-                if !matches!(workbench_id.as_str(), "quant" | "research" | "coding" | "copilot") {
+                if !matches!(
+                    workbench_id.as_str(),
+                    "quant" | "research" | "coding" | "copilot"
+                ) {
                     return Err(DomainError::Validation(format!(
                         "Unsupported workbench_id '{workbench_id}'"
                     )));
@@ -277,27 +282,40 @@ impl DaemonGovernedToolExecutor {
                 let tab = str_arg(params, "tab")
                     .map(str::trim)
                     .filter(|s| !s.is_empty())
-                    .ok_or_else(|| DomainError::Validation("present_workbench_view requires 'tab'".into()))?
+                    .ok_or_else(|| {
+                        DomainError::Validation("present_workbench_view requires 'tab'".into())
+                    })?
                     .to_string();
-                let resource_id = str_arg(params, "resource_id").map(str::trim).filter(|s| !s.is_empty()).map(str::to_string);
-                let url = str_arg(params, "url").map(str::trim).filter(|s| !s.is_empty()).map(str::to_string);
-                let title = str_arg(params, "title").map(str::trim).filter(|s| !s.is_empty()).map(str::to_string);
+                let resource_id = str_arg(params, "resource_id")
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                    .map(str::to_string);
+                let url = str_arg(params, "url")
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                    .map(str::to_string);
+                let title = str_arg(params, "title")
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                    .map(str::to_string);
                 let placement = match str_arg(params, "placement").map(str::trim) {
                     Some("replace") => "replace".to_string(),
                     _ => "split_right".to_string(),
                 };
                 let actor = (!ctx.actor.trim().is_empty()).then(|| ctx.actor.clone());
                 if let Some(ref bus) = self.event_bus {
-                    let _ = bus.send(crate::api::contexts::DaemonBroadcastEvent::PresentWorkbenchSurface {
-                        workbench_id: workbench_id.clone(),
-                        tab: tab.clone(),
-                        resource_id: resource_id.clone(),
-                        url: url.clone(),
-                        title: title.clone(),
-                        placement: placement.clone(),
-                        session_id: ctx.scope.clone(),
-                        actor,
-                    });
+                    let _ = bus.send(
+                        crate::api::contexts::DaemonBroadcastEvent::PresentWorkbenchSurface {
+                            workbench_id: workbench_id.clone(),
+                            tab: tab.clone(),
+                            resource_id: resource_id.clone(),
+                            url: url.clone(),
+                            title: title.clone(),
+                            placement: placement.clone(),
+                            session_id: ctx.scope.clone(),
+                            actor,
+                        },
+                    );
                 }
                 Ok(serde_json::json!({
                     "presented": true,

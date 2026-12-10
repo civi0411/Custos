@@ -53,9 +53,7 @@ fn resolve_enabled_domain(
         return (None, None);
     };
     let active = registry.list();
-    let owned = active
-        .iter()
-        .any(|m| m.artifact_domains().contains(&raw));
+    let owned = active.iter().any(|m| m.artifact_domains().contains(&raw));
     if owned {
         (Some(raw.to_string()), None)
     } else {
@@ -126,8 +124,9 @@ impl DaemonGovernedToolExecutor {
 
         let structured_json = match params.get("structured").filter(|v| !v.is_null()) {
             Some(val) => {
-                let s = serde_json::to_string(val)
-                    .map_err(|e| DomainError::Validation(format!("Invalid structured JSON: {e}")))?;
+                let s = serde_json::to_string(val).map_err(|e| {
+                    DomainError::Validation(format!("Invalid structured JSON: {e}"))
+                })?;
                 if s.len() > MAX_ARTIFACT_STRUCTURED_BYTES {
                     return Err(DomainError::Validation(format!(
                         "Artifact structured payload exceeds {} bytes",
@@ -165,11 +164,7 @@ impl DaemonGovernedToolExecutor {
         } else {
             raw_id.to_string()
         };
-        let final_id = if slug.is_empty() {
-            new_id("art")
-        } else {
-            slug
-        };
+        let final_id = if slug.is_empty() { new_id("art") } else { slug };
         let artifact_path = format!("artifacts/{final_id}.{kind}");
         let mime = mime_for_kind(&kind);
 
@@ -227,12 +222,8 @@ impl DaemonGovernedToolExecutor {
             .map(str::trim)
             .filter(|s| !s.is_empty())
             .map(str::to_string);
-        let workbench_id = canonical_workbench_id(
-            raw_wb
-                .or(pack_from_task)
-                .as_deref()
-                .unwrap_or("assistant"),
-        );
+        let workbench_id =
+            canonical_workbench_id(raw_wb.or(pack_from_task).as_deref().unwrap_or("assistant"));
 
         // 3. Increment version and pin CAS hash via `artifact_lineage` + `artifact_versions`
         let shared = store.shared_capabilities();
@@ -304,16 +295,18 @@ impl DaemonGovernedToolExecutor {
                 .unwrap_or(&final_id);
             let parent_urr =
                 UniversalResourceRef::new(&workbench_id, "artifact", parent_id, p_hash).to_uri();
-            let _ = store.sovereign_spine().record_lineage_edge(&ArtifactLineageEdgeRow {
-                id: digest(format!("{child_urr}->{parent_urr}:revision").as_bytes()),
-                child_urr,
-                parent_urr,
-                run_id: Some(ctx.run_id.clone()),
-                workbench_id: Some(workbench_id.clone()),
-                workspace_id,
-                edge_kind: "revision".into(),
-                created_at: now_ts,
-            });
+            let _ = store
+                .sovereign_spine()
+                .record_lineage_edge(&ArtifactLineageEdgeRow {
+                    id: digest(format!("{child_urr}->{parent_urr}:revision").as_bytes()),
+                    child_urr,
+                    parent_urr,
+                    run_id: Some(ctx.run_id.clone()),
+                    workbench_id: Some(workbench_id.clone()),
+                    workspace_id,
+                    edge_kind: "revision".into(),
+                    created_at: now_ts,
+                });
         }
 
         // 4. Return slim metadata + digest to model (content lives in CAS; SurfaceProjector reads tool_args)

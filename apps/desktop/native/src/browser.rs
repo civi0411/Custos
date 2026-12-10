@@ -34,13 +34,10 @@ fn evict_lru_if_needed(
 ) {
     let lru = WEBVIEW_LRU.get_or_init(|| std::sync::Mutex::new(VecDeque::new()));
     while tabs.len() >= MAX_CHILD_WEBVIEWS {
-        let victim = lru
-            .lock()
-            .ok()
-            .and_then(|mut g| {
-                let pos = g.iter().position(|id| id != incoming_id)?;
-                g.remove(pos)
-            });
+        let victim = lru.lock().ok().and_then(|mut g| {
+            let pos = g.iter().position(|id| id != incoming_id)?;
+            g.remove(pos)
+        });
         let Some(victim_id) = victim else {
             break;
         };
@@ -200,7 +197,7 @@ async fn execute(
     }
     let allow_localhost = req.allow_localhost.unwrap_or(false);
     if req.action == "create" && app.get_webview(&label).is_none() {
-        evict_lru_if_needed(&app, &mut tabs, &req.id);
+        evict_lru_if_needed(app, &mut tabs, &req.id);
         let url = parse_url(req.url.as_deref().unwrap_or("about:blank"), allow_localhost)?;
         let navigation_app = app.clone();
         let navigation_id = req.id.clone();

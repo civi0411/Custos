@@ -1,9 +1,7 @@
 //! Research Domain Pack tool declarations and governed tool execution (`<= 600` LOC guard).
 
 use crate::{verifiers, LiteratureLookupPort, ResearchRepository};
-use custos_contracts::{
-    DomainError, Recipe, RecipeEnvironmentSpec, RecipeInput,
-};
+use custos_contracts::{DomainError, Recipe, RecipeEnvironmentSpec, RecipeInput};
 
 pub(crate) fn tool_declarations() -> Vec<serde_json::Value> {
     vec![
@@ -190,9 +188,16 @@ pub(crate) async fn execute_tool(
                 authors: params
                     .get("authors")
                     .and_then(|v| v.as_array())
-                    .map(|arr| arr.iter().filter_map(|x| x.as_str().map(String::from)).collect())
+                    .map(|arr| {
+                        arr.iter()
+                            .filter_map(|x| x.as_str().map(String::from))
+                            .collect()
+                    })
                     .unwrap_or_default(),
-                year: params.get("year").and_then(|v| v.as_u64()).map(|y| y as u32),
+                year: params
+                    .get("year")
+                    .and_then(|v| v.as_u64())
+                    .map(|y| y as u32),
                 content_hash: custos_contracts::digest(hash_input.as_bytes()),
                 local_path: None,
                 verified: false,
@@ -324,7 +329,10 @@ pub(crate) async fn execute_tool(
                 .and_then(|v| v.as_str())
                 .map(String::from);
             if let Some(reqs) = params.get("requirements").and_then(|v| v.as_array()) {
-                env.requirements = reqs.iter().filter_map(|v| v.as_str().map(String::from)).collect();
+                env.requirements = reqs
+                    .iter()
+                    .filter_map(|v| v.as_str().map(String::from))
+                    .collect();
             }
             let mut recipe = Recipe::new(name, command, env);
             if let Some(desc) = params.get("description").and_then(|v| v.as_str()) {
@@ -339,7 +347,10 @@ pub(crate) async fn execute_tool(
                         recipe = recipe.with_input(RecipeInput {
                             name: n.to_string(),
                             source_uri: uri.to_string(),
-                            required: inp.get("required").and_then(|v| v.as_bool()).unwrap_or(true),
+                            required: inp
+                                .get("required")
+                                .and_then(|v| v.as_bool())
+                                .unwrap_or(true),
                         });
                     }
                 }
@@ -368,12 +379,20 @@ pub(crate) async fn execute_tool(
             let claim_ids: Vec<String> = params
                 .get("claim_ids")
                 .and_then(|v| v.as_array())
-                .map(|arr| arr.iter().filter_map(|v| v.as_str().map(String::from)).collect())
+                .map(|arr| {
+                    arr.iter()
+                        .filter_map(|v| v.as_str().map(String::from))
+                        .collect()
+                })
                 .unwrap_or_default();
             let recipe_ids: Vec<String> = params
                 .get("recipe_ids")
                 .and_then(|v| v.as_array())
-                .map(|arr| arr.iter().filter_map(|v| v.as_str().map(String::from)).collect())
+                .map(|arr| {
+                    arr.iter()
+                        .filter_map(|v| v.as_str().map(String::from))
+                        .collect()
+                })
                 .unwrap_or_default();
 
             let all_claims = repo.list_claims()?;
@@ -408,7 +427,11 @@ pub(crate) async fn execute_tool(
             let artifact_paths: Vec<String> = params
                 .get("artifact_paths")
                 .and_then(|v| v.as_array())
-                .map(|arr| arr.iter().filter_map(|v| v.as_str().map(String::from)).collect())
+                .map(|arr| {
+                    arr.iter()
+                        .filter_map(|v| v.as_str().map(String::from))
+                        .collect()
+                })
                 .unwrap_or_default();
 
             let proposal = crate::ResearchSynthesisProposal::new(
@@ -417,8 +440,14 @@ pub(crate) async fn execute_tool(
                 claims,
                 recipes,
                 artifact_paths,
-                params.get("workspace_id").and_then(|v| v.as_str()).map(String::from),
-                params.get("target_branch").and_then(|v| v.as_str()).map(String::from),
+                params
+                    .get("workspace_id")
+                    .and_then(|v| v.as_str())
+                    .map(String::from),
+                params
+                    .get("target_branch")
+                    .and_then(|v| v.as_str())
+                    .map(String::from),
             )?;
             repo.save_synthesis_proposal(&proposal)?;
             Ok(serde_json::json!({ "saved": true, "proposal": proposal }))

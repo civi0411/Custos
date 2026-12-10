@@ -23,9 +23,9 @@ async fn test_save_draft_in_place_and_notebook_upsert_with_domain_sse() {
         .unwrap();
 
     let (bus, mut rx) = tokio::sync::broadcast::channel(32);
-    let sandbox = Arc::new(custos_integrations::sandbox::SovereignDeveloperAdapter::new(
-        dir.path().to_path_buf(),
-    ));
+    let sandbox = Arc::new(
+        custos_integrations::sandbox::SovereignDeveloperAdapter::new(dir.path().to_path_buf()),
+    );
     let exec = DaemonGovernedToolExecutor::new(sandbox, kernel, store.outbox().clone())
         .with_sqlite_store(store.clone())
         .with_event_bus(bus);
@@ -148,12 +148,12 @@ async fn test_save_draft_in_place_and_notebook_upsert_with_domain_sse() {
 #[tokio::test]
 async fn test_four_pack_co_creation_ports_and_tools() {
     use crate::api::LocalApiDispatcher;
+    use custos_contracts::{DomainPack, WorkspaceKind};
     use custos_engine::bridge::BridgeService;
     use custos_engine::session::SessionManager;
     use custos_engine::workspace::{CreateWorkspaceRequest, WorkspaceCoordinator};
     use custos_engine::TaskService;
     use custos_integrations::workspace::LocalWorkspaceProvider;
-    use custos_contracts::{DomainPack, WorkspaceKind};
 
     let dir = tempfile::tempdir().unwrap();
     let db_path = dir.path().join("custos_four_packs.db");
@@ -198,7 +198,8 @@ async fn test_four_pack_co_creation_ports_and_tools() {
             symbol: &str,
             timeframe: &str,
             _limit: usize,
-        ) -> Result<custos_workbench_quant::PublicMarketFeedBatch, custos_contracts::DomainError> {
+        ) -> Result<custos_workbench_quant::PublicMarketFeedBatch, custos_contracts::DomainError>
+        {
             Ok(custos_workbench_quant::PublicMarketFeedBatch {
                 symbol: symbol.to_string(),
                 timeframe: timeframe.to_string(),
@@ -225,15 +226,11 @@ async fn test_four_pack_co_creation_ports_and_tools() {
         }
     }
 
-    let dispatcher = LocalApiDispatcher::new(
-        task_service,
-        session_manager,
-        bridge_service,
-    )
-    .with_pack_registry(pack_registry.clone())
-    .with_workspace(coord)
-    .with_public_market_feed(Arc::new(StubFeedPort))
-    .with_sqlite_store(store);
+    let dispatcher = LocalApiDispatcher::new(task_service, session_manager, bridge_service)
+        .with_pack_registry(pack_registry.clone())
+        .with_workspace(coord)
+        .with_public_market_feed(Arc::new(StubFeedPort))
+        .with_sqlite_store(store);
 
     for comp in ["coding", "research", "quant"] {
         let resp = dispatcher
@@ -365,9 +362,9 @@ async fn test_present_workbench_view_actor_mutation_and_access_gates() {
         .unwrap();
 
     let (bus, mut rx) = tokio::sync::broadcast::channel(32);
-    let sandbox = Arc::new(custos_integrations::sandbox::SovereignDeveloperAdapter::new(
-        dir.path().to_path_buf(),
-    ));
+    let sandbox = Arc::new(
+        custos_integrations::sandbox::SovereignDeveloperAdapter::new(dir.path().to_path_buf()),
+    );
     let exec = DaemonGovernedToolExecutor::new(sandbox, kernel, store.outbox().clone())
         .with_sqlite_store(store.clone())
         .with_event_bus(bus);
@@ -413,10 +410,26 @@ async fn test_present_workbench_view_actor_mutation_and_access_gates() {
 
     let quant_tpl = templates.iter().find(|t| t.id == "risk-sentinel").unwrap();
     let quant_profile = quant_tpl.into_profile(None, None);
-    assert!(super::boss_delegation::enforce_persona_workbench_access(&quant_profile, "quant_strategy_sweep").is_ok());
-    assert!(super::boss_delegation::enforce_persona_workbench_access(&quant_profile, "notebook_upsert_cell").is_err());
-    assert!(super::boss_delegation::enforce_persona_workbench_access(&quant_profile, "coding_rank_symbols").is_err());
-    assert!(super::boss_delegation::enforce_persona_workbench_access(&quant_profile, "list_drafts").is_err());
+    assert!(super::boss_delegation::enforce_persona_workbench_access(
+        &quant_profile,
+        "quant_strategy_sweep"
+    )
+    .is_ok());
+    assert!(super::boss_delegation::enforce_persona_workbench_access(
+        &quant_profile,
+        "notebook_upsert_cell"
+    )
+    .is_err());
+    assert!(super::boss_delegation::enforce_persona_workbench_access(
+        &quant_profile,
+        "coding_rank_symbols"
+    )
+    .is_err());
+    assert!(super::boss_delegation::enforce_persona_workbench_access(
+        &quant_profile,
+        "list_drafts"
+    )
+    .is_err());
 }
 
 #[tokio::test]
@@ -449,7 +462,11 @@ async fn strict_approval_policy_requires_grant_before_execution() {
     };
 
     let denied = exec
-        .authorize(&ctx, "read_file", &serde_json::json!({ "path": "Cargo.toml" }))
+        .authorize(
+            &ctx,
+            "read_file",
+            &serde_json::json!({ "path": "Cargo.toml" }),
+        )
         .await;
     assert!(
         matches!(denied, Err(DomainError::Conflict(ref msg)) if msg.contains("strict")),
@@ -462,7 +479,11 @@ async fn strict_approval_policy_requires_grant_before_execution() {
         .unwrap();
 
     assert!(exec
-        .authorize(&ctx, "read_file", &serde_json::json!({ "path": "Cargo.toml" }))
+        .authorize(
+            &ctx,
+            "read_file",
+            &serde_json::json!({ "path": "Cargo.toml" })
+        )
         .await
         .is_ok());
 }

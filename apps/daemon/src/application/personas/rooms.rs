@@ -485,12 +485,12 @@ impl LocalApiDispatcher {
                 match store.personas().delete_room_sync(room_id) {
                     Ok(deleted) => {
                         if deleted {
-                            let _ = store
-                                .sovereign_spine()
-                                .delete_artifacts_by_scope(None, None, Some(room_id));
-                            let _ = store
-                                .sovereign_spine()
-                                .delete_blackboard_for_room(room_id);
+                            let _ = store.sovereign_spine().delete_artifacts_by_scope(
+                                None,
+                                None,
+                                Some(room_id),
+                            );
+                            let _ = store.sovereign_spine().delete_blackboard_for_room(room_id);
                         }
                         self.drop_room_session_if_present(old_sid, None).await;
                         ApiResponse::success(req.id, serde_json::json!({ "deleted": deleted }))
