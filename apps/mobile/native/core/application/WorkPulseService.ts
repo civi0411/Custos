@@ -1,8 +1,102 @@
 import { normalizeWorkbenchId, type MobileWorkbenchId } from '../domain/CustosThemeTokens';
-import type { MobileTask, MobileWorkspace } from '../domain/MobileModels';
+import type {
+  MobileTask,
+  MobileWorkspace,
+  MobileWorkspaceGroup,
+} from '../domain/MobileModels';
 import type { DaemonTransportPort } from '../domain/TransportPorts';
 
 const PINNED_KEY = 'custos.mobile.pinned_workspaces.v2';
+
+function mapRawWorkspace(w: Record<string, unknown>, pinned: Set<string>): MobileWorkspace {
+  const fullPath = String(w.path ?? '');
+  const kindObj =
+    w.kind && typeof w.kind === 'object' ? (w.kind as Record<string, unknown>) : null;
+  const metaObj =
+    w.metadata && typeof w.metadata === 'object'
+      ? (w.metadata as Record<string, unknown>)
+      : null;
+  const repoPath = kindObj?.repo_path ? String(kindObj.repo_path) : fullPath;
+  const segs = fullPath.split('/').filter(Boolean);
+  const repoSegs = repoPath.split('/').filter(Boolean);
+  const fallbackName = segs[segs.length - 1] || String(w.id ?? 'Workspace');
+  const fallbackRepoName = repoSegs[repoSegs.length - 1] || fallbackName;
+  const id = String(w.id ?? '');
+  const rawKindType = String(kindObj?.type ?? '').toLowerCase();
+  const kindType: MobileWorkspace['kindType'] =
+    rawKindType === 'folder'
+      ? 'folder'
+      : rawKindType === 'remote_ssh'
+        ? 'remote_ssh'
+        : 'git';
+  const branch = String(kindObj?.branch ?? w.branch ?? w.git_branch ?? 'main');
+  const githubRepo =
+    typeof metaObj?.github_repo === 'string' && metaObj.github_repo.trim()
+      ? metaObj.github_repo.trim()
+      : typeof w.github_repo === 'string' && w.github_repo.trim()
+        ? w.github_repo.trim()
+        : undefined;
+  const isPrimary =
+    typeof w.is_primary === 'boolean'
+      ? w.is_primary
+      : !repoPath || fullPath.replace(/\/+$/, '') === repoPath.replace(/\/+$/, '');
+  const dirtyManifest =
+    w.dirty_manifest && typeof w.dirty_manifest === 'object'
+      ? (w.dirty_manifest as Record<string, unknown>)
+      : metaObj?.dirty_manifest && typeof metaObj.dirty_manifest === 'object'
+        ? (metaObj.dirty_manifest as Record<string, unknown>)
+        : null;
+  const dirtyFileCount = dirtyManifest
+    ? (Array.isArray(dirtyManifest.modified_files) ? dirtyManifest.modified_files.length : 0) +
+      (Array.isArray(dirtyManifest.untracked_files) ? dirtyManifest.untracked_files.length : 0) +
+      (Array.isArray(dirtyManifest.deleted_files) ? dirtyManifest.deleted_files.length : 0)
+    : undefined;
+
+  return {
+    id,
+    name: String(w.name ?? fallbackName),
+    projectName: String(w.project_name ?? w.repo_name ?? fallbackRepoName),
+    branch,
+    path: fullPath,
+    repoPath,
+    githubRepo,
+    kindType,
+    status: typeof w.status === 'string' ? w.status : 'active',
+    isPrimary,
+    isPinned: pinned.has(id),
+    dirtyFileCount,
+  };
+}
+
+export function groupWorkspacesByRepo(workspaces: MobileWorkspace[]): MobileWorkspaceGroup[] {
+  const map = new Map<string, MobileWorkspaceGroup>();
+  for (const ws of workspaces) {
+    const normRepoPath = ws.repoPath?.trim().replace(/\/+$/, '');
+    const repoKey = (normRepoPath || ws.githubRepo || ws.projectName || ws.name)
+      .trim()
+      .toLowerCase();
+    const existing = map.get(repoKey);
+    if (existing) {
+      existing.workspaces.push(ws);
+      if (!existing.githubRepo && ws.githubRepo) existing.githubRepo = ws.githubRepo;
+    } else {
+      map.set(repoKey, {
+        repoKey,
+        repoLabel: ws.projectName || ws.name,
+        githubRepo: ws.githubRepo,
+        workspaces: [ws],
+      });
+    }
+  }
+  return Array.from(map.values()).map((g) => ({
+    ...g,
+    workspaces: [...g.workspaces].sort((a, b) => {
+      if (Boolean(a.isPinned) !== Boolean(b.isPinned)) return a.isPinned ? -1 : 1;
+      if (a.isPrimary !== b.isPrimary) return a.isPrimary ? -1 : 1;
+      return a.name.localeCompare(b.name);
+    }),
+  }));
+}
 
 export class WorkPulseService {
   constructor(private readonly transport: DaemonTransportPort) {}
@@ -43,28 +137,46 @@ export class WorkPulseService {
         const s = typeof w.status === 'string' ? w.status.toLowerCase() : 'active';
         if (s === 'archived' || s === 'failed') return false;
         const normPath = String(w.path ?? '').trim().replace(/\/+$/, '');
-        const key = normPath || `${String(w.name ?? '')}:${String(w.branch ?? w.git_branch ?? 'main')}`;
+        const key =
+          normPath || `${String(w.name ?? '')}:${String(w.branch ?? w.git_branch ?? 'main')}`;
         if (seen.has(key)) return false;
         seen.add(key);
         return true;
       })
-      .map((w) => {
-        const fullPath = String(w.path ?? '');
-        const segs = fullPath.split('/').filter(Boolean);
-        const fallbackName = segs[segs.length - 1] || String(w.id ?? 'Workspace');
-        const id = String(w.id ?? '');
-        return {
-          id,
-          name: String(w.name ?? fallbackName),
-          projectName: String(w.project_name ?? w.repo_name ?? fallbackName),
-          branch: String(w.branch ?? w.git_branch ?? 'main'),
-          path: fullPath,
-          status: typeof w.status === 'string' ? w.status : 'active',
-          isPrimary: Boolean(w.is_primary ?? true),
-          isPinned: pinned.has(id),
-        };
-      })
+      .map((w) => mapRawWorkspace(w, pinned))
       .sort((a, b) => (a.isPinned === b.isPinned ? 0 : a.isPinned ? -1 : 1));
+  }
+
+  async createWorktree(input: {
+    parentWorkspace: MobileWorkspace;
+    branch: string;
+    name?: string;
+    githubRepo?: string;
+  }): Promise<MobileWorkspace> {
+    const cleanBranch = input.branch.trim();
+    const repoPath = (input.parentWorkspace.repoPath || input.parentWorkspace.path).replace(
+      /\/+$/,
+      '',
+    );
+    const slug = cleanBranch.replace(/[^a-zA-Z0-9._-]+/g, '-').replace(/^-+|-+$/g, '') || 'work';
+    const targetName = input.name?.trim() || `${input.parentWorkspace.projectName}-${slug}`;
+    const targetPath = `${repoPath}/.custos-worktrees/${slug}`;
+    const res = await this.transport.call<Record<string, unknown>>('v1.workspaces.create', {
+      name: targetName,
+      path: targetPath,
+      kind: {
+        type: 'git',
+        repo_path: repoPath,
+        branch: cleanBranch,
+      },
+      lineage: {
+        parent_workspace_id: input.parentWorkspace.id,
+      },
+      ...(input.githubRepo || input.parentWorkspace.githubRepo
+        ? { metadata: { github_repo: input.githubRepo || input.parentWorkspace.githubRepo } }
+        : {}),
+    });
+    return mapRawWorkspace(res, this.readPinnedIds());
   }
 
   async listTasks(): Promise<MobileTask[]> {
@@ -83,8 +195,9 @@ export class WorkPulseService {
         }
         const title = String(t.title ?? '');
         return (
-          !/^\[(Boss\b|Room:|Morning\b|Alpha\b|Deep\b|PR\b|Source QA\b|Personal QA\b)/i.test(title) &&
-          !/^Delegated to\s+/i.test(title)
+          !/^\[(Boss\b|Room:|Morning\b|Alpha\b|Deep\b|PR\b|Source QA\b|Personal QA\b)/i.test(
+            title,
+          ) && !/^Delegated to\s+/i.test(title)
         );
       })
       .map((t) => {

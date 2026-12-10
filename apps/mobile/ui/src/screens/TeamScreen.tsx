@@ -21,20 +21,22 @@ import { BlackboardSheetModal, BotInspectorDrawer } from './BotInspectorDrawer';
 import {
   BackIcon,
   ChevronRightIcon,
+  CloseIcon,
   StopIcon,
 } from '../components/MobileIcons';
 
-type SelectedTarget =
+export type TeamSelectedTarget =
   | { kind: 'persona'; persona: MobilePersona }
   | { kind: 'room'; room: MobileGroupRoom };
 
-export const TeamScreen: React.FC<{ isActive?: boolean }> = ({ isActive = true }) => {
-  const { core, palette, liveTick, showToast } = useMobileCore();
-  const [personas, setPersonas] = useState<MobilePersona[]>([]);
-  const [rooms, setRooms] = useState<MobileGroupRoom[]>([]);
-  const [query, setQuery] = useState('');
-  const [selected, setSelected] = useState<SelectedTarget | null>(null);
-
+/** Full-Screen Bot Home Chat or Group Room Stage (mounted above root TopBar & TabBar). */
+export const TeamChatStage: React.FC<{
+  target: TeamSelectedTarget;
+  onUpdateTarget: (next: TeamSelectedTarget) => void;
+  onExit: () => void;
+}> = ({ target, onUpdateTarget, onExit }) => {
+  const { core, liveTick, showToast } = useMobileCore();
+  const [specialists, setSpecialists] = useState<MobilePersona[]>([]);
   const [threads, setThreads] = useState<PersonaThread[]>([]);
   const [activeThread, setActiveThread] = useState<PersonaThread | null>(null);
   const [messages, setMessages] = useState<ThreadMessage[]>([]);
@@ -42,37 +44,21 @@ export const TeamScreen: React.FC<{ isActive?: boolean }> = ({ isActive = true }
   const [memories, setMemories] = useState<MemoryFactItem[]>([]);
   const [artifacts, setArtifacts] = useState<BlackboardArtifactSummary[]>([]);
   const [awaitingReply, setAwaitingReply] = useState(false);
-
-  // Full-Height Bot Panel Drawer (`Items · Threads · Memory · Board`)
   const [botPanelOpen, setBotPanelOpen] = useState(false);
   const [roomBoardOpen, setRoomBoardOpen] = useState(false);
-  const [newRoomOpen, setNewRoomOpen] = useState(false);
-  const [newRoomName, setNewRoomName] = useState('');
-  const [pickedMembers, setPickedMembers] = useState<string[]>([]);
   const chatScrollRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     if (chatScrollRef.current) {
       chatScrollRef.current.scrollTop = chatScrollRef.current.scrollHeight;
     }
-  }, [messages.length, selected]);
-
-  const loadDirectory = useCallback(async () => {
-    const [p, r] = await Promise.all([
-      core.team.listPersonas().catch(() => []),
-      core.team.listRooms().catch(() => []),
-    ]);
-    setPersonas(p);
-    setRooms(r);
-  }, [core.team]);
-
-  useEffect(() => {
-    if (!isActive || (typeof document !== 'undefined' && document.hidden)) return;
-    void loadDirectory();
-  }, [isActive, loadDirectory, liveTick]);
+  }, [messages.length, target]);
 
   const loadSelected = useCallback(
-    async (target: SelectedTarget, preferredThreadId?: string) => {
+    async (preferredThreadId?: string) => {
+      const botList = await core.team.listPersonas().catch(() => []);
+      setSpecialists(botList.filter((p) => p.roleTier !== 'boss' && p.id !== 'boss'));
+
       if (target.kind === 'persona') {
         const [tList, itemList, memList, boardList] = await Promise.all([
           core.team.listThreads(target.persona.id).catch(() => []),
@@ -103,283 +89,307 @@ export const TeamScreen: React.FC<{ isActive?: boolean }> = ({ isActive = true }
         if (msgs[msgs.length - 1]?.role === 'assistant') setAwaitingReply(false);
       }
     },
-    [core.team],
+    [core.team, target],
   );
 
   useEffect(() => {
-    if (!isActive || !selected || (typeof document !== 'undefined' && document.hidden)) return;
-    void loadSelected(selected, activeThread?.id);
-  }, [isActive, selected, liveTick, loadSelected, activeThread?.id]);
+    if (typeof document !== 'undefined' && document.hidden) return;
+    void loadSelected(activeThread?.id);
+  }, [activeThread?.id, liveTick, loadSelected]);
 
-  const boss = personas.find((p) => p.roleTier === 'boss' || p.id === 'boss');
-  const specialists = personas.filter((p) => p.id !== boss?.id);
+  const isPersona = target.kind === 'persona';
+  const title = isPersona ? target.persona.name : target.room.name;
+  const needsYouItems = items.filter((i) => i.bucket === 'needs_you');
 
-  // Full-Screen Bot Home Chat or Group Room
-  if (selected) {
-    const isPersona = selected.kind === 'persona';
-    const title = isPersona ? selected.persona.name : selected.room.name;
-    const needsYouItems = items.filter((i) => i.bucket === 'needs_you');
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', height: '100%' }}>
+      {/* Native Borderless Stage Header */}
+      <header className="mob-topbar">
+        <button
+          type="button"
+          aria-label="Back to team"
+          onClick={onExit}
+          className="mob-icon-btn"
+        >
+          <BackIcon size={20} />
+        </button>
 
-    return (
-      <div style={{ display: 'flex', flexDirection: 'column', height: '100%' }}>
-        {/* Header */}
-        <div style={{ display: 'flex', alignItems: 'center', gap: 9, padding: '10px 12px', borderBottom: '1px solid var(--border-subtle)', background: 'var(--surface-0)' }}>
-          <button
-            type="button"
-            aria-label="Back to team"
-            onClick={() => {
-              setSelected(null);
-              setActiveThread(null);
-              setBotPanelOpen(false);
-            }}
-            className="mob-btn"
-            style={{ minHeight: 34, width: 34, padding: 0 }}
-          >
-            <BackIcon size={17} />
-          </button>
-
+        <div style={{ minWidth: 0, flex: 1, display: 'flex', alignItems: 'center', gap: 9 }}>
           {isPersona ? (
             <MobileBotAvatar
-              botId={selected.persona.id}
-              isBoss={selected.persona.roleTier === 'boss'}
-              remoteAvatar={selected.persona.avatar}
-              size={32}
+              botId={target.persona.id}
+              isBoss={target.persona.roleTier === 'boss'}
+              remoteAvatar={target.persona.avatar}
+              size={30}
             />
           ) : (
-            <MobileBotFaceStack memberIds={selected.room.memberIds} size={24} />
+            <MobileBotFaceStack memberIds={target.room.memberIds} size={22} />
           )}
-
           <div style={{ minWidth: 0, flex: 1 }}>
-            <div style={{ fontSize: 14.5, fontWeight: 700, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+            <div style={{ fontSize: 15, fontWeight: 700, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
               {title}
             </div>
-            <div style={{ fontSize: 11, color: 'var(--fg-muted)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+            <div style={{ fontSize: 11.5, color: 'var(--fg-muted)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
               {isPersona
-                ? activeThread?.title || selected.persona.roleTitle
-                : `${selected.room.memberIds.length} members`}
+                ? activeThread?.title || target.persona.roleTitle
+                : `${target.room.memberIds.length} members`}
             </div>
           </div>
-
-          {isPersona ? (
-            <button
-              type="button"
-              onClick={() => setBotPanelOpen(true)}
-              className="mob-pill"
-              style={{
-                minHeight: 36,
-                borderColor: needsYouItems.length > 0 ? 'var(--task-blocked)' : 'var(--border-default)',
-                color: needsYouItems.length > 0 ? 'var(--task-blocked)' : 'var(--fg-editor)',
-                fontWeight: 650,
-              }}
-            >
-              <span>Items</span>
-              {needsYouItems.length > 0 && <span>· {needsYouItems.length}</span>}
-            </button>
-          ) : (
-            <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-              <button
-                type="button"
-                onClick={() => setRoomBoardOpen(true)}
-                className="mob-pill"
-                style={{ minHeight: 36, fontWeight: 600, color: 'var(--fg-editor)' }}
-              >
-                <span>Board</span>
-                {artifacts.length > 0 && <span>· {artifacts.length}</span>}
-              </button>
-              <button
-                type="button"
-                aria-label="Stop room"
-                onClick={async () => {
-                  try {
-                    await core.team.stopRoom(selected.room.id);
-                    setAwaitingReply(false);
-                    showToast('Stopped room activity');
-                  } catch (err) {
-                    showToast(err instanceof Error ? err.message : String(err));
-                  }
-                }}
-                className="mob-btn mob-btn-danger"
-                style={{ minHeight: 36, width: 36, padding: 0 }}
-              >
-                <StopIcon size={13} />
-              </button>
-            </div>
-          )}
         </div>
 
-        {/* Thread Switcher Pills */}
-        {isPersona && threads.length > 1 && (
-          <div className="mob-scroll-x" style={{ padding: '7px 12px', borderBottom: '1px solid var(--border-subtle)' }}>
-            {threads.map((t) => {
-              const active = activeThread?.id === t.id;
-              return (
-                <button
-                  key={t.id}
-                  type="button"
-                  onClick={async () => {
-                    setActiveThread(t);
-                    const msgs = await core.team.loadThreadMessages(t.activeSessionId).catch(() => []);
-                    setMessages(msgs);
-                  }}
-                  className="mob-pill"
-                  style={{
-                    borderColor: active ? 'var(--accent)' : undefined,
-                    color: active ? 'var(--accent)' : undefined,
-                  }}
-                >
-                  {t.title}
-                </button>
-              );
-            })}
+        {isPersona ? (
+          <button
+            type="button"
+            onClick={() => setBotPanelOpen(true)}
+            className="mob-pill"
+            style={{
+              minHeight: 32,
+              borderColor: needsYouItems.length > 0 ? 'var(--task-blocked)' : 'var(--border-default)',
+              color: needsYouItems.length > 0 ? 'var(--task-blocked)' : 'var(--fg-editor)',
+              fontWeight: 650,
+            }}
+          >
+            <span>Items</span>
+            {needsYouItems.length > 0 && <span>· {needsYouItems.length}</span>}
+          </button>
+        ) : (
+          <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
+            <button
+              type="button"
+              onClick={() => setRoomBoardOpen(true)}
+              className="mob-pill"
+              style={{ minHeight: 32, fontWeight: 600, color: 'var(--fg-editor)' }}
+            >
+              <span>Board</span>
+              {artifacts.length > 0 && <span>· {artifacts.length}</span>}
+            </button>
+            <button
+              type="button"
+              aria-label="Stop room"
+              onClick={async () => {
+                try {
+                  await core.team.stopRoom(target.room.id);
+                  setAwaitingReply(false);
+                  showToast('Stopped room activity');
+                } catch (err) {
+                  showToast(err instanceof Error ? err.message : String(err));
+                }
+              }}
+              className="mob-icon-btn"
+              style={{ color: 'var(--task-failed)' }}
+            >
+              <StopIcon size={15} />
+            </button>
           </div>
         )}
+      </header>
 
-        {/* Messages */}
-        <div
-          ref={chatScrollRef}
-          style={{ flex: 1, minHeight: 0, overflowY: 'auto', padding: '14px 14px 18px', display: 'flex', flexDirection: 'column', gap: 14 }}
-        >
-          {messages.length === 0 ? (
-            <div className="mob-card" style={{ margin: 'auto 0', padding: '24px 16px', textAlign: 'center', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 9 }}>
+      {/* Thread Switcher Pills */}
+      {isPersona && threads.length > 1 && (
+        <div className="mob-scroll-x" style={{ padding: '7px 12px', borderBottom: '1px solid var(--border-subtle)', background: 'var(--surface-0)' }}>
+          {threads.map((t) => {
+            const active = activeThread?.id === t.id;
+            return (
+              <button
+                key={t.id}
+                type="button"
+                onClick={async () => {
+                  setActiveThread(t);
+                  const msgs = await core.team.loadThreadMessages(t.activeSessionId).catch(() => []);
+                  setMessages(msgs);
+                }}
+                className="mob-pill"
+                style={{
+                  borderColor: active ? 'var(--accent)' : undefined,
+                  color: active ? 'var(--accent)' : undefined,
+                  background: active ? 'var(--accent-soft)' : undefined,
+                }}
+              >
+                {t.title}
+              </button>
+            );
+          })}
+        </div>
+      )}
+
+      {/* Messages */}
+      <div
+        ref={chatScrollRef}
+        style={{ flex: 1, minHeight: 0, overflowY: 'auto', padding: '14px 14px 18px', display: 'flex', flexDirection: 'column', gap: 14 }}
+      >
+        {messages.length === 0 ? (
+          <div className="mob-group" style={{ margin: 'auto 0' }}>
+            <div className="mob-row-static" style={{ padding: '26px 16px', flexDirection: 'column', alignItems: 'center', textAlign: 'center', gap: 10 }}>
               {isPersona ? (
                 <MobileBotAvatar
-                  botId={selected.persona.id}
-                  isBoss={selected.persona.roleTier === 'boss'}
-                  remoteAvatar={selected.persona.avatar}
+                  botId={target.persona.id}
+                  isBoss={target.persona.roleTier === 'boss'}
+                  remoteAvatar={target.persona.avatar}
                   size={54}
                 />
               ) : (
-                <MobileBotFaceStack memberIds={selected.room.memberIds} size={34} />
+                <MobileBotFaceStack memberIds={target.room.memberIds} size={34} />
               )}
-              <div style={{ fontSize: 15.5, fontWeight: 700 }}>Message {title}</div>
+              <div style={{ fontSize: 16, fontWeight: 700 }}>Message {title}</div>
             </div>
-          ) : (
-            messages.map((m) => (
-              <RichMessageBubble key={m.id} message={m} onCopied={() => showToast('Copied')} />
-            ))
-          )}
-          {awaitingReply && (
-            <div
-              role="status"
-              className="mob-card"
-              style={{
-                alignSelf: 'flex-start',
-                padding: '8px 13px',
-                borderRadius: 14,
-                fontSize: 12.5,
-                color: 'var(--fg-muted)',
-              }}
-            >
-              {title} is thinking…
-            </div>
-          )}
-        </div>
-
-        {/* Power Composer */}
-        <div style={{ padding: '4px 10px calc(10px + env(safe-area-inset-bottom, 0px))', background: 'var(--bg-canvas)' }}>
-          <PowerComposer
-            draftKey={isPersona ? `persona:${selected.persona.id}:${activeThread?.id || 'home'}` : `room:${selected.room.id}`}
-            placeholder={`Message ${title}…`}
-            mentionBots={specialists}
-            onSend={async (payload) => {
-              setMessages((prev) => [
-                ...prev,
-                { id: `local-${Date.now()}`, role: 'user', author: 'You', text: payload.text },
-              ]);
-              setAwaitingReply(true);
-              try {
-                if (isPersona) {
-                  await core.team.askPersona({
-                    personaId: selected.persona.id,
-                    prompt: payload.text,
-                    threadId: activeThread?.id,
-                    model: payload.model,
-                    reasoningEffort: payload.effort,
-                  });
-                } else {
-                  await core.team.postRoomMessage(selected.room.id, payload.text, {
-                    model: payload.model,
-                    reasoningEffort: payload.effort,
-                  });
-                }
-                await loadSelected(selected, activeThread?.id);
-              } finally {
-                setTimeout(() => setAwaitingReply(false), 6000);
-              }
-            }}
-          />
-        </div>
-
-        {!isPersona && roomBoardOpen && (
-          <BlackboardSheetModal
-            title={selected.room.name}
-            artifacts={artifacts}
-            onClose={() => setRoomBoardOpen(false)}
-          />
+          </div>
+        ) : (
+          messages.map((m) => (
+            <RichMessageBubble key={m.id} message={m} onCopied={() => showToast('Copied')} />
+          ))
         )}
-
-        {isPersona && botPanelOpen && (
-          <BotInspectorDrawer
-            persona={selected.persona}
-            items={items}
-            threads={threads}
-            activeThreadId={activeThread?.id}
-            memories={memories}
-            artifacts={artifacts}
-            onClose={() => setBotPanelOpen(false)}
-            onResolveItem={async (itemId, decision, label, selectedOptions) => {
-              try {
-                await core.triage.resolvePersonaItem(itemId, decision, selectedOptions);
-                showToast(`Resolved: ${label}`);
-                await loadSelected(selected, activeThread?.id);
-              } catch (err) {
-                showToast(err instanceof Error ? err.message : String(err));
-              }
-            }}
-            onBatchApprove={async (itemIds) => {
-              try {
-                await core.triage.batchResolvePersonaItems(itemIds, 'approve');
-                showToast(`Approved ${itemIds.length} items`);
-                await loadSelected(selected, activeThread?.id);
-              } catch (err) {
-                showToast(err instanceof Error ? err.message : String(err));
-              }
-            }}
-            onSelectThread={async (th) => {
-              setActiveThread(th);
-              setBotPanelOpen(false);
-              const msgs = await core.team.loadThreadMessages(th.activeSessionId).catch(() => []);
-              setMessages(msgs);
-            }}
-            onCreateThread={async (topic) => {
-              try {
-                await core.team.askPersona({
-                  personaId: selected.persona.id,
-                  threadId: 'new',
-                  threadTitle: topic,
-                  prompt: `Start new topic thread: ${topic}`,
-                });
-                setBotPanelOpen(false);
-                await loadSelected(selected);
-              } catch (err) {
-                showToast(err instanceof Error ? err.message : String(err));
-              }
-            }}
-            onToggleEnabled={async (next) => {
-              try {
-                await core.team.setPersonaEnabled(selected.persona.id, next);
-                await loadDirectory();
-                setSelected({ kind: 'persona', persona: { ...selected.persona, enabled: next } });
-                showToast(next ? 'Bot resumed' : 'Bot paused');
-              } catch (err) {
-                showToast(err instanceof Error ? err.message : String(err));
-              }
-            }}
-          />
+        {awaitingReply && (
+          <div
+            role="status"
+            className="mob-chip"
+            style={{ alignSelf: 'flex-start', padding: '7px 12px', fontSize: 12.5, gap: 7 }}
+          >
+            <span className="mob-dot-pulse" style={{ width: 7, height: 7, borderRadius: 999, background: 'var(--accent)' }} />
+            <span>{title} is working…</span>
+          </div>
         )}
       </div>
-    );
-  }
+
+      {/* Flush Safe-Area Power Composer (No bottom tabbar underneath!) */}
+      <div style={{ padding: '6px 10px calc(10px + env(safe-area-inset-bottom, 0px))', background: 'var(--bg-canvas)' }}>
+        <PowerComposer
+          draftKey={isPersona ? `persona:${target.persona.id}:${activeThread?.id || 'home'}` : `room:${target.room.id}`}
+          placeholder={`Message ${title}…`}
+          mentionBots={specialists}
+          onSend={async (payload) => {
+            setMessages((prev) => [
+              ...prev,
+              { id: `local-${Date.now()}`, role: 'user', author: 'You', text: payload.text },
+            ]);
+            setAwaitingReply(true);
+            try {
+              if (isPersona) {
+                await core.team.askPersona({
+                  personaId: target.persona.id,
+                  prompt: payload.text,
+                  threadId: activeThread?.id,
+                  model: payload.model,
+                  reasoningEffort: payload.effort,
+                });
+              } else {
+                await core.team.postRoomMessage(target.room.id, payload.text, {
+                  model: payload.model,
+                  reasoningEffort: payload.effort,
+                });
+              }
+              await loadSelected(activeThread?.id);
+            } catch (err) {
+              setAwaitingReply(false);
+              throw err;
+            }
+          }}
+        />
+      </div>
+
+      {!isPersona && roomBoardOpen && (
+        <BlackboardSheetModal
+          title={target.room.name}
+          artifacts={artifacts}
+          onClose={() => setRoomBoardOpen(false)}
+        />
+      )}
+
+      {isPersona && botPanelOpen && (
+        <BotInspectorDrawer
+          persona={target.persona}
+          items={items}
+          threads={threads}
+          activeThreadId={activeThread?.id}
+          memories={memories}
+          artifacts={artifacts}
+          onClose={() => setBotPanelOpen(false)}
+          onResolveItem={async (itemId, decision, label, selectedOptions) => {
+            try {
+              await core.triage.resolvePersonaItem(itemId, decision, selectedOptions);
+              showToast(`Resolved: ${label}`);
+              await loadSelected(activeThread?.id);
+            } catch (err) {
+              showToast(err instanceof Error ? err.message : String(err));
+            }
+          }}
+          onBatchApprove={async (itemIds) => {
+            try {
+              await core.triage.batchResolvePersonaItems(itemIds, 'approve');
+              showToast(`Approved ${itemIds.length} items`);
+              await loadSelected(activeThread?.id);
+            } catch (err) {
+              showToast(err instanceof Error ? err.message : String(err));
+            }
+          }}
+          onSelectThread={async (th) => {
+            setActiveThread(th);
+            setBotPanelOpen(false);
+            const msgs = await core.team.loadThreadMessages(th.activeSessionId).catch(() => []);
+            setMessages(msgs);
+          }}
+          onCreateThread={async (topic) => {
+            try {
+              await core.team.askPersona({
+                personaId: target.persona.id,
+                threadId: 'new',
+                threadTitle: topic,
+                prompt: `Start new topic thread: ${topic}`,
+              });
+              setBotPanelOpen(false);
+              await loadSelected();
+            } catch (err) {
+              showToast(err instanceof Error ? err.message : String(err));
+            }
+          }}
+          onToggleEnabled={async (next) => {
+            try {
+              await core.team.setPersonaEnabled(target.persona.id, next);
+              onUpdateTarget({ kind: 'persona', persona: { ...target.persona, enabled: next } });
+              showToast(next ? 'Bot resumed' : 'Bot paused');
+            } catch (err) {
+              showToast(err instanceof Error ? err.message : String(err));
+            }
+          }}
+        />
+      )}
+    </div>
+  );
+};
+
+export const TeamScreen: React.FC<{
+  isActive?: boolean;
+  onSelectPersona: (persona: MobilePersona) => void;
+  onSelectRoom: (room: MobileGroupRoom) => void;
+}> = ({ isActive = true, onSelectPersona, onSelectRoom }) => {
+  const { core, palette, liveTick, showToast } = useMobileCore();
+  const [loading, setLoading] = useState(true);
+  const [personas, setPersonas] = useState<MobilePersona[]>([]);
+  const [rooms, setRooms] = useState<MobileGroupRoom[]>([]);
+  const [query, setQuery] = useState('');
+  const [newRoomOpen, setNewRoomOpen] = useState(false);
+  const [newRoomName, setNewRoomName] = useState('');
+  const [pickedMembers, setPickedMembers] = useState<string[]>([]);
+
+  const loadDirectory = useCallback(async () => {
+    try {
+      const [p, r] = await Promise.all([
+        core.team.listPersonas().catch(() => []),
+        core.team.listRooms().catch(() => []),
+      ]);
+      setPersonas(p);
+      setRooms(r);
+    } finally {
+      setLoading(false);
+    }
+  }, [core.team]);
+
+  useEffect(() => {
+    if (!isActive || (typeof document !== 'undefined' && document.hidden)) return;
+    void loadDirectory();
+  }, [isActive, loadDirectory, liveTick]);
+
+  const boss = personas.find((p) => p.roleTier === 'boss' || p.id === 'boss');
+  const specialists = personas.filter((p) => p.id !== boss?.id);
 
   const q = query.trim().toLowerCase();
   const filteredBots = q
@@ -388,120 +398,105 @@ export const TeamScreen: React.FC<{ isActive?: boolean }> = ({ isActive = true }
   const filteredRooms = q ? rooms.filter((r) => r.name.toLowerCase().includes(q)) : rooms;
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', height: '100%' }}>
-      <div className="mob-content" style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-        <h1 style={{ margin: 0, fontSize: 20, fontWeight: 750, letterSpacing: -0.35 }}>Boss &amp; Team</h1>
-
-        {/* Pinned Boss Card */}
-        {boss && (!q || 'boss chief of staff'.includes(q)) && (
-          <button
-            type="button"
-            data-boss-card="true"
-            onClick={() => setSelected({ kind: 'persona', persona: boss })}
-            className="mob-card"
-            style={{
-              width: '100%',
-              textAlign: 'left',
-              cursor: 'pointer',
-              display: 'flex',
-              alignItems: 'center',
-              gap: 12,
-              borderColor: 'color-mix(in srgb, var(--wb-quant) 45%, var(--border-default))',
-              background: 'linear-gradient(135deg, var(--surface-1), var(--surface-2))',
-            }}
-          >
-            <MobileBotAvatar botId={boss.id} isBoss remoteAvatar={boss.avatar} size={48} />
-            <div style={{ minWidth: 0, flex: 1 }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                <span style={{ fontSize: 15.5, fontWeight: 700 }}>{boss.name}</span>
-                {(boss.needsYouCount ?? 0) > 0 && (
-                  <span className="mob-pill" style={{ fontSize: 10.5, color: 'var(--task-blocked)', borderColor: 'var(--task-blocked)' }}>
-                    {boss.needsYouCount} needs you
-                  </span>
-                )}
-              </div>
-              <div style={{ fontSize: 12, color: 'var(--fg-muted)', marginTop: 2 }}>
-                {boss.roleTitle}
-              </div>
-            </div>
-            <ChevronRightIcon size={18} color="var(--fg-muted)" />
-          </button>
-        )}
-
-        {/* Specialist Bots */}
-        <section style={{ display: 'flex', flexDirection: 'column', gap: 9 }}>
-          <div style={{ fontSize: 11.5, fontWeight: 650, color: 'var(--fg-muted)', textTransform: 'uppercase', letterSpacing: 0.6 }}>
-            Specialists
+    <div style={{ position: 'relative', display: 'flex', flexDirection: 'column', height: '100%' }}>
+      <div className="mob-content mob-content-float" style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+        {loading ? (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+            <div className="mob-skeleton" style={{ height: 74 }} />
+            <div className="mob-skeleton" style={{ height: 140 }} />
           </div>
-          {filteredBots.map((bot) => {
-            const wb = palette.workbenches[bot.workbench];
-            return (
-              <button
-                key={bot.id}
-                type="button"
-                onClick={() => setSelected({ kind: 'persona', persona: bot })}
-                className="mob-card"
-                style={{ width: '100%', textAlign: 'left', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 11, opacity: bot.enabled ? 1 : 0.55 }}
-              >
-                <MobileBotAvatar botId={bot.id} remoteAvatar={bot.avatar} size={40} />
-                <div style={{ minWidth: 0, flex: 1 }}>
-                  <div style={{ fontSize: 14, fontWeight: 650, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                    {bot.name}
-                  </div>
-                  <div style={{ fontSize: 12, color: 'var(--fg-muted)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', marginTop: 2 }}>
-                    {bot.roleTitle}
-                  </div>
-                </div>
-                <span
-                  style={{
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    gap: 4,
-                    fontSize: 11,
-                    fontWeight: 600,
-                    padding: '3px 8px',
-                    borderRadius: 999,
-                    background: wb.softBg,
-                    color: wb.accent,
-                  }}
+        ) : (
+          <>
+            {boss && (!q || 'boss chief of staff'.includes(q)) && (
+              <div className="mob-group" style={{ borderColor: 'color-mix(in srgb, var(--wb-quant) 40%, var(--border-subtle))' }}>
+                <button
+                  type="button"
+                  data-boss-card="true"
+                  onClick={() => onSelectPersona(boss)}
+                  className="mob-row"
+                  style={{ background: 'linear-gradient(135deg, var(--surface-1), var(--surface-2))' }}
                 >
-                  <WorkbenchOwlImage workbench={bot.workbench} size={14} />
-                  {wb.label}
-                </span>
-              </button>
-            );
-          })}
-        </section>
-
-        {/* Group Rooms */}
-        {filteredRooms.length > 0 && (
-          <section style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-            <div style={{ fontSize: 11.5, fontWeight: 650, color: 'var(--fg-muted)', textTransform: 'uppercase', letterSpacing: 0.6 }}>
-              Group Rooms
-            </div>
-            {filteredRooms.map((room) => (
-              <button
-                key={room.id}
-                type="button"
-                onClick={() => setSelected({ kind: 'room', room })}
-                className="mob-card"
-                style={{ width: '100%', textAlign: 'left', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 10 }}
-              >
-                <MobileBotFaceStack memberIds={room.memberIds} size={26} />
-                <div style={{ minWidth: 0, flex: 1 }}>
-                  <div style={{ fontSize: 14, fontWeight: 650 }}>{room.name}</div>
-                  <div style={{ fontSize: 11.5, color: 'var(--fg-muted)' }}>
-                    {room.memberIds.length} member{room.memberIds.length === 1 ? '' : 's'}
+                  <MobileBotAvatar botId={boss.id} isBoss remoteAvatar={boss.avatar} size={44} />
+                  <div style={{ minWidth: 0, flex: 1 }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                      <span style={{ fontSize: 15.5, fontWeight: 700 }}>{boss.name}</span>
+                      {(boss.needsYouCount ?? 0) > 0 && (
+                        <span className="mob-chip" style={{ color: 'var(--task-blocked)' }}>
+                          {boss.needsYouCount} needs you
+                        </span>
+                      )}
+                    </div>
+                    <div style={{ fontSize: 12, color: 'var(--fg-muted)', marginTop: 2 }}>
+                      {boss.roleTitle}
+                    </div>
                   </div>
+                  <ChevronRightIcon size={17} color="var(--fg-muted)" />
+                </button>
+              </div>
+            )}
+
+            {filteredBots.length > 0 && (
+              <section style={{ display: 'flex', flexDirection: 'column', gap: 7 }}>
+                <span className="mob-section-label" style={{ paddingLeft: 4 }}>Specialists</span>
+                <div className="mob-group">
+                  {filteredBots.map((bot) => {
+                    const wb = palette.workbenches[bot.workbench];
+                    return (
+                      <button
+                        key={bot.id}
+                        type="button"
+                        onClick={() => onSelectPersona(bot)}
+                        className="mob-row"
+                        style={{ opacity: bot.enabled ? 1 : 0.55 }}
+                      >
+                        <MobileBotAvatar botId={bot.id} remoteAvatar={bot.avatar} size={36} />
+                        <div style={{ minWidth: 0, flex: 1 }}>
+                          <div style={{ fontSize: 14, fontWeight: 650, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                            {bot.name}
+                          </div>
+                          <div style={{ fontSize: 12, color: 'var(--fg-muted)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', marginTop: 1 }}>
+                            {bot.roleTitle}
+                          </div>
+                        </div>
+                        <span className="mob-chip" style={{ background: wb.softBg, color: wb.accent }}>
+                          <WorkbenchOwlImage workbench={bot.workbench} size={13} />
+                          <span>{wb.label}</span>
+                        </span>
+                      </button>
+                    );
+                  })}
                 </div>
-                <ChevronRightIcon size={17} color="var(--fg-muted)" />
-              </button>
-            ))}
-          </section>
+              </section>
+            )}
+
+            {filteredRooms.length > 0 && (
+              <section style={{ display: 'flex', flexDirection: 'column', gap: 7 }}>
+                <span className="mob-section-label" style={{ paddingLeft: 4 }}>Group Rooms</span>
+                <div className="mob-group">
+                  {filteredRooms.map((room) => (
+                    <button
+                      key={room.id}
+                      type="button"
+                      onClick={() => onSelectRoom(room)}
+                      className="mob-row"
+                    >
+                      <MobileBotFaceStack memberIds={room.memberIds} size={26} />
+                      <div style={{ minWidth: 0, flex: 1 }}>
+                        <div style={{ fontSize: 14, fontWeight: 650 }}>{room.name}</div>
+                        <div style={{ fontSize: 11.5, color: 'var(--fg-muted)' }}>
+                          {room.memberIds.length} member{room.memberIds.length === 1 ? '' : 's'}
+                        </div>
+                      </div>
+                      <ChevronRightIcon size={16} color="var(--fg-muted)" />
+                    </button>
+                  ))}
+                </div>
+              </section>
+            )}
+          </>
         )}
       </div>
 
-      {/* Thumb-Zone Search + [+ Room] Bar */}
       <BottomSearchBar
         value={query}
         onChange={setQuery}
@@ -516,7 +511,13 @@ export const TeamScreen: React.FC<{ isActive?: boolean }> = ({ isActive = true }
       {newRoomOpen && (
         <div className="mob-sheet-backdrop" onClick={() => setNewRoomOpen(false)}>
           <div className="mob-sheet" onClick={(e) => e.stopPropagation()} style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-            <div style={{ fontSize: 16, fontWeight: 700 }}>New Group Room</div>
+            <div className="mob-grabber" />
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+              <span style={{ fontSize: 16.5, fontWeight: 700 }}>New Group Room</span>
+              <button type="button" aria-label="Close new room" onClick={() => setNewRoomOpen(false)} className="mob-icon-btn">
+                <CloseIcon size={18} />
+              </button>
+            </div>
             <input
               type="text"
               className="mob-input"
@@ -540,6 +541,7 @@ export const TeamScreen: React.FC<{ isActive?: boolean }> = ({ isActive = true }
                     style={{
                       borderColor: picked ? 'var(--accent)' : undefined,
                       color: picked ? 'var(--accent)' : undefined,
+                      background: picked ? 'var(--accent-soft)' : undefined,
                     }}
                   >
                     <MobileBotAvatar botId={p.id} remoteAvatar={p.avatar} size={18} rounded="full" />
@@ -563,7 +565,7 @@ export const TeamScreen: React.FC<{ isActive?: boolean }> = ({ isActive = true }
                 }
               }}
               className="mob-btn mob-btn-primary"
-              style={{ minHeight: 42 }}
+              style={{ minHeight: 44 }}
             >
               Create Room
             </button>

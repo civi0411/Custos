@@ -15,7 +15,7 @@ To prevent code bloat, architectural decay, and runtime instability, all softwar
 1. **Zero-I/O Domain Purity (INV-01):** The `platform/domain` crate contains only pure domain data structures, mathematical models, state machines, and error types. It is strictly forbidden to import `tokio`, perform filesystem I/O, make network calls, or generate random numbers inside domain types.
 2. **Single-Writer SQLite WAL (INV-02):** Persistence is mediated through a single write connection with Write-Ahead Logging (WAL) enabled, strict `busy_timeout(5000)`, and immediate transactions. All state mutations must be serializable and atomic.
 3. **Thin Daemon Transport Adapters (INV-03):** Transport layers (IPC sockets, HTTP servers, CLI parsers) must remain thin delegators. Business logic, state transitions, and authorization checks belong exclusively in `platform/core` and `platform/runtime`.
-4. **Zero-Mock Policy in Production Releases (INV-11):** Production release binaries must remain 100% free of mocks, stubs, or synthetic fallbacks. All mock structures and test harnesses must reside behind `#[cfg(any(test, feature = "test-support"))]`.
+4. **Real-Data (no simulated outputs) Policy in Production Releases (INV-11):** Production release binaries must remain 100% free of mocks, stubs, or synthetic fallbacks. All mock structures and test harnesses must reside behind `#[cfg(any(test, feature = "test-support"))]`.
 5. **Strict File Line Ceiling ($\le 600$ Lines):** Every source file (`.rs`, `.ts`, `.tsx`, `.css`) across the entire repository must strictly not exceed 600 physical lines. Monolithic files must be decomposed into cohesive submodules grouped by bounded context.
 
 ---

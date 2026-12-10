@@ -81,7 +81,7 @@ Enforces INV-04 and INV-12: process group containment (`setpgid(0)`), `ProcessDr
 
 | Method | Physical Handler Location | Architectural Function |
 |---|---|---|
-| `v1.environment.list` | `apps/daemon/src/application/environment.rs` | Lists all Sovereign Agent Execution Environments |
+| `v1.environment.list` | `apps/daemon/src/application/environment.rs` | Lists all Local-First Agent Execution Environments |
 | `v1.environment.get` | `apps/daemon/src/application/environment.rs` | Inspects specific AEE container status and leases |
 | `v1.environment.provision`| `apps/daemon/src/application/environment.rs` | Provisions isolated worktree or container sandbox |
 | `v1.environment.verify` | `apps/daemon/src/application/environment.rs` | Asserts environment integrity and boundary isolation |

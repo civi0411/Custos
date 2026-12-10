@@ -446,7 +446,7 @@ test('composer drafts stay with their session across navigation and shared rende
   const window = new EventTarget();
   let notifications = 0;
   window.addEventListener('custos:composer-updated', () => notifications++);
-  const api = helpers('components/chat/ConversationPane.tsx', ['conversationDrafts', 'readConversationDraft', 'writeConversationDraft', 'appendConversationDraft'], { window, Event });
+  const api = helpers('components/chat/conversationDrafts.ts', ['conversationDrafts', 'readConversationDraft', 'writeConversationDraft', 'appendConversationDraft'], { window, Event });
   api.writeConversationDraft('s1', 'Unsent question');
   api.writeConversationDraft('s2', 'Other conversation');
   api.appendConversationDraft('s1', 'Selected figure context');
@@ -463,7 +463,7 @@ test('composer drafts stay with their session across navigation and shared rende
 
 test('send acknowledgement clears only the accepted, unchanged Session draft', () => {
   const window = new EventTarget();
-  const api = helpers('components/chat/ConversationPane.tsx', ['conversationDrafts', 'readConversationDraft', 'writeConversationDraft', 'clearAcceptedConversationDraft'], { window, Event });
+  const api = helpers('components/chat/conversationDrafts.ts', ['conversationDrafts', 'readConversationDraft', 'writeConversationDraft', 'clearAcceptedConversationDraft'], { window, Event });
   api.writeConversationDraft('s1', 'Original');
   api.writeConversationDraft('s2', 'Other');
   assert.equal(api.clearAcceptedConversationDraft('s1', 'Original', false), false);
@@ -897,19 +897,27 @@ test('notebook export preserves exact source and stream newlines', () => {
   }
 });
 
-test('settings navigation preserves local runtime aliases through the modal slice', () => {
+test('settings navigation preserves local runtime aliases and routes account tabs cleanly', () => {
   const values = [];
   const { useModalsSlice } = helpers('context/app/modals.ts', ['useModalsSlice'], {
+    ACCOUNT_ROUTED_TABS: new Set(['github', 'quotas']),
+    SETUP_ROUTED_TABS: new Set(['cloud', 'local', 'runtime', 'diagnostics', 'tools']),
     useState: value => [typeof value === 'function' ? value() : value, next => values.push(next)],
     useCallback: fn => fn,
     useEffect: () => { },
   });
   const modals = useModalsSlice({ showToast: () => { } });
-  for (const tab of ['local', 'runtime', 'diagnostics', 'cloud', 'tools']) {
+  for (const tab of ['local', 'runtime', 'diagnostics', 'tools']) {
     values.length = 0;
     modals.openAiSetup(tab);
-    assert.deepEqual(values, [tab, false, true]);
+    assert.deepEqual(values, [tab, false, false, true]);
   }
+  values.length = 0;
+  modals.openAiSetup('cloud');
+  assert.deepEqual(values, ['ai-accounts', false, false, true]);
+  values.length = 0;
+  modals.openSettings('github');
+  assert.deepEqual(values, ['profile', false, false, true]);
 });
 
 test('worktree matching uses the physical checkout before the shared repository path', () => {
@@ -1361,28 +1369,30 @@ test('UI cohesion: 1-worktree repos collapse with localStorage persistence, flus
   assert.doesNotMatch(bots, /\bpy-0\.2\b/);
 });
 
-test('Claude-style Artifacts: sandboxed iframe without allow-same-origin, React/Mermaid/SVG runners, hljs Code + Version Diff, Save to Workspace, and resizable pane', () => {
-  const pane = fs.readFileSync(new URL('../../apps/desktop/ui/src/components/chat/artifacts/ArtifactPreviewPane.tsx', import.meta.url), 'utf8');
+test('Sovereign Stage Artifacts: sandboxed iframe without allow-same-origin, React/Mermaid/SVG runners, hljs Code + Version Diff, and chat wiring', () => {
+  const stagePanel = fs.readFileSync(new URL('../../apps/desktop/ui/src/components/stage/SovereignStagePanel.tsx', import.meta.url), 'utf8');
+  const stageBridge = fs.readFileSync(new URL('../../apps/desktop/ui/src/components/stage/stageBridge.ts', import.meta.url), 'utf8');
   const docs = fs.readFileSync(new URL('../../apps/desktop/ui/src/components/chat/artifacts/artifactSandboxDocs.ts', import.meta.url), 'utf8');
   const codeDiff = fs.readFileSync(new URL('../../apps/desktop/ui/src/components/chat/artifacts/ArtifactCodeAndDiffView.tsx', import.meta.url), 'utf8');
   const types = fs.readFileSync(new URL('../../apps/desktop/ui/src/components/chat/artifacts/artifactTypes.ts', import.meta.url), 'utf8');
   const botChat = fs.readFileSync(new URL('../../apps/desktop/ui/src/components/workbenches/bots/BotRoomChat.tsx', import.meta.url), 'utf8');
   const studioChat = fs.readFileSync(new URL('../../apps/desktop/ui/src/components/chat/ConversationPane.tsx', import.meta.url), 'utf8');
-  assert.match(pane, /sandbox="allow-scripts"/);
-  assert.doesNotMatch(pane, /allow-same-origin/);
+  assert.match(stagePanel, /sandbox="allow-scripts"/);
+  assert.doesNotMatch(stagePanel, /allow-same-origin/);
   assert.doesNotMatch(docs, /allow-same-origin/);
   assert.match(docs, /buildSandboxedReactDoc/);
   assert.match(docs, /buildSandboxedMermaidDoc/);
   assert.match(docs, /detectHostDarkTheme/);
   assert.match(codeDiff, /hljs\.highlight/);
   assert.match(codeDiff, /ArtifactDiffView/);
-  assert.match(pane, /custos-artifact-error/);
-  assert.match(pane, /writeWorkspaceFile/);
-  assert.match(pane, /useResizableWidth/);
+  assert.match(stageBridge, /custos-artifact-error/);
+  assert.match(stagePanel, /dispatchStageBridgeMessage/);
   assert.match(types, /publish_artifact/);
   assert.match(types, /buildArtifactCatalog/);
-  assert.match(botChat, /<ArtifactPreviewPane/);
-  assert.match(studioChat, /<ArtifactPreviewPane/);
+  assert.doesNotMatch(botChat, /<ArtifactPreviewPane/);
+  assert.doesNotMatch(studioChat, /<ArtifactPreviewPane/);
+  assert.match(botChat, /useOptionalStage/);
+  assert.match(studioChat, /useOptionalStage/);
 });
 
 test('Product audit invariants: real Storage Management settings, global Cmd+K palette, non-hijacking Artifacts, and no read-only View Diff', () => {
@@ -1484,7 +1494,7 @@ test('SADE 4-workbench tab isolation, preview slot replacement, and permanent pr
   const { canonicalTabType } = helpers('components/workbenches/workbenchResources.tsx', ['canonicalTabType']);
   const { WorkbenchRegistry, workbenchRegistry } = helpers('architecture/workbenchRegistry.ts', ['WorkbenchRegistry', 'workbenchRegistry'], {
     Activity: () => null, BookOpen: () => null, FileDiff: () => null, FileText: () => null,
-    FolderTree: () => null, ShieldAlert: () => null, ShieldCheck: () => null,
+    FolderTree: () => null, ShieldAlert: () => null, ShieldCheck: () => null, Sparkles: () => null, Users: () => null,
   });
   void WorkbenchRegistry;
 
@@ -1564,7 +1574,7 @@ test('SADE 4-workbench tab isolation, preview slot replacement, and permanent pr
 test('SADE 4-workbench pruned tab menus and polished surviving tab interactions', () => {
   const { WorkbenchRegistry, workbenchRegistry } = helpers('architecture/workbenchRegistry.ts', ['WorkbenchRegistry', 'workbenchRegistry'], {
     Activity: () => null, BookOpen: () => null, FileDiff: () => null, FileText: () => null,
-    FolderTree: () => null, ShieldAlert: () => null, ShieldCheck: () => null,
+    FolderTree: () => null, ShieldAlert: () => null, ShieldCheck: () => null, Sparkles: () => null, Users: () => null,
   });
   void WorkbenchRegistry;
   const copilot = workbenchRegistry.resolve('copilot');
@@ -1595,12 +1605,12 @@ test('SADE 4-workbench pruned tab menus and polished surviving tab interactions'
 test('Synchronized 4-zone Studio panels with strict single-owner anti-duplication invariants', () => {
   const { WorkbenchRegistry, workbenchRegistry } = helpers('architecture/workbenchRegistry.ts', ['WorkbenchRegistry', 'workbenchRegistry'], {
     Activity: () => null, BookOpen: () => null, FileDiff: () => null, FileText: () => null,
-    FolderTree: () => null, ShieldAlert: () => null, ShieldCheck: () => null,
+    FolderTree: () => null, ShieldAlert: () => null, ShieldCheck: () => null, Sparkles: () => null, Users: () => null,
   });
   void WorkbenchRegistry;
   assert.deepEqual(
     Array.from(workbenchRegistry.getInspectorTabs('engineering'), (t) => t.id),
-    ['changes', 'files', 'checks']
+    ['changes', 'stage', 'files', 'checks', 'bot_activity']
   );
 
   // Center-stage DownSidebar in Studio + Cmd/Ctrl+B & Cmd+Alt+B panel shortcuts
@@ -1665,7 +1675,7 @@ test('Audit regressions: WebPreviewViewer opaque sandbox, Coding evidence routin
   const { canonicalTabType } = helpers('components/workbenches/workbenchResources.tsx', ['canonicalTabType']);
   const { WorkbenchRegistry, workbenchRegistry } = helpers('architecture/workbenchRegistry.ts', ['WorkbenchRegistry', 'workbenchRegistry'], {
     Activity: () => null, BookOpen: () => null, FileDiff: () => null, FileText: () => null,
-    FolderTree: () => null, ShieldAlert: () => null, ShieldCheck: () => null,
+    FolderTree: () => null, ShieldAlert: () => null, ShieldCheck: () => null, Sparkles: () => null, Users: () => null,
   });
   void WorkbenchRegistry;
   const mockIcon = () => null;
@@ -1915,10 +1925,10 @@ test('Zero-polling event-driven UI, 100% lazy bundles, lean highlight.js, Storag
     'SkillsModal',
     'HelpModal',
     'GitHubAuthModal',
-    'WorkbenchLibraryModal',
   ]) {
     assert.match(layoutSrc, new RegExp(`const ${modalName} = React\\.lazy`), `${modalName} must be lazy-loaded`);
   }
+  assert.doesNotMatch(layoutSrc, /WorkbenchLibraryModal/, 'WorkbenchLibraryModal slide must remain removed');
 
   const dockSrc = readRepo('apps/desktop/ui/src/components/shell/RightSidebarDockPanels.tsx');
   for (const panelName of ['CodingDockPanel', 'ResearchDockPanel', 'OperationalDockPanels', 'BotScopeMemoryPanel']) {
@@ -2029,17 +2039,17 @@ test('SSE-driven zero-idle-poll XTerminalView, math-gated lazy KaTeX, WorkbenchT
   assert.equal(hasLatexMathSyntax('Bracket display \\[a^2 + b^2 = c^2\\]'), true);
   assert.equal(hasLatexMathSyntax('Paren inline \\(f(x) = x^2\\)'), true);
 
-  // 3. First-launch WorkbenchTopicOnboardingCard mounted in SetupOverviewPane
-  const setupOverviewSrc = readRepo('apps/desktop/ui/src/components/modals/setup/SetupOverviewPane.tsx');
-  assert.match(setupOverviewSrc, /WorkbenchTopicOnboardingCard/);
+  // 3. First-launch WorkbenchTopicOnboardingCard mounted in SetupHubModal (Workbenches tab)
+  const setupHubSrc = readRepo('apps/desktop/ui/src/components/modals/setup/SetupHubModal.tsx');
+  assert.match(setupHubSrc, /WorkbenchTopicOnboardingCard/);
   const onboardingSrc = readRepo('apps/desktop/ui/src/components/modals/setup/WorkbenchTopicOnboardingCard.tsx');
-  assert.match(onboardingSrc, /daemonClient\.enablePackage/);
+  assert.match(onboardingSrc, /activateWorkbench|daemonClient\.enablePackage/);
   assert.match(onboardingSrc, /daemonClient\.disablePackage/);
-  assert.match(onboardingSrc, /daemonClient\.installPackage/);
+  assert.match(onboardingSrc, /activateWorkbench|daemonClient\.installPackage/);
   assert.match(onboardingSrc, /Minimal \(Copilot Only\)/);
   assert.match(onboardingSrc, /Developer \(Copilot \+ Coding\)/);
   assert.match(onboardingSrc, /Full Suite \(All 4 Topics\)/);
-  assert.match(onboardingSrc, /Hibernated · 0 RAM & 0 Tool Tokens/);
+  assert.match(onboardingSrc, /state === 'disabled'[\s\S]*?>\s*Off\s*</);
 
   // 4. Zero daemonClient.request( or .request< calls anywhere under apps/desktop/ui/src/components/
   const componentsDir = fileURLToPath(new URL('../../apps/desktop/ui/src/components', import.meta.url));
@@ -2058,4 +2068,264 @@ test('SSE-driven zero-idle-poll XTerminalView, math-gated lazy KaTeX, WorkbenchT
   };
   scanComponents(componentsDir);
   assert.deepEqual(violations, []);
+});
+
+test('Zero-footprint workbench UI gates: math-gated MarkdownViewer, uninstall/purge controls, and Base-only inventory state', () => {
+  const readRepo = (rel) =>
+    fs.readFileSync(fileURLToPath(new URL(`../../${rel}`, import.meta.url)), 'utf8');
+  const mdViewerSrc = readRepo('apps/desktop/ui/src/components/viewer/MarkdownViewer.tsx');
+  assert.doesNotMatch(mdViewerSrc, /import\s+['"]katex\/dist\/katex\.min\.css['"]/);
+  assert.doesNotMatch(mdViewerSrc, /import\s+rehypeKatex\s+from\s+['"]rehype-katex['"]/);
+  assert.match(mdViewerSrc, /hasLatexMathSyntax/);
+  assert.match(mdViewerSrc, /React\.lazy\(\(\)\s*=>\s*import\(['"]@\/components\/chat\/MathMarkdownView['"]\)\)/);
+
+  const topBarSrc = readRepo('apps/desktop/ui/src/components/shell/AppTopBar.tsx');
+  assert.match(topBarSrc, /BUILTIN_CONTRIBUTIONS\.map/);
+  assert.doesNotMatch(topBarSrc, /aria-label="Workbench Library"/);
+
+  const registrySrc = readRepo('apps/desktop/ui/src/components/workbenches/registry.tsx');
+  assert.match(registrySrc, /Download \$\{displayName\}/);
+  assert.match(registrySrc, /Enable \$\{displayName\}/);
+  assert.doesNotMatch(registrySrc, /Open Workbench Library/);
+
+  const storageSecSrc = readRepo('apps/desktop/ui/src/components/modals/settings/StorageManagementSection.tsx');
+  assert.match(storageSecSrc, /WorkbenchStoragePanel/);
+  const wbStoragePanelSrc = readRepo('apps/desktop/ui/src/components/modals/settings/WorkbenchStoragePanel.tsx');
+  assert.match(wbStoragePanelSrc, /uninstallPackage/);
+  assert.match(wbStoragePanelSrc, /hibernateCluster/);
+  assert.match(wbStoragePanelSrc, /clearWorkbenchRebuildableIndexes/);
+  assert.match(wbStoragePanelSrc, /Purge DB/);
+
+  const daemonClientSrc = readRepo('apps/desktop/ui/src/api/daemon_client.ts');
+  assert.match(daemonClientSrc, /uninstallPackage\s*=.*packages\.uninstall/s);
+
+  // Installed vs not-installed interaction safety: zero silent auto-enable & zero silent boomerangs
+  const appCtxSrc = readRepo('apps/desktop/ui/src/context/AppContext.tsx');
+  assert.match(appCtxSrc, /ev\.type === 'domain_data_updated' && ev\.topic === 'packages'/);
+  assert.match(appCtxSrc, /window\.addEventListener\('focus', onFocus\)/);
+  const tabRouterSrc = readRepo('apps/desktop/ui/src/components/shell/useWorkspaceTabRouter.ts');
+  assert.match(tabRouterSrc, /onSwitchMode\(owner\)/);
+  const studioSrc = readRepo('apps/desktop/ui/src/app/studio/page.tsx');
+  assert.match(studioSrc, /targetMode === 'copilot' && !isWorkbenchActive\(owner\)/);
+  assert.doesNotMatch(studioSrc, /autoActivatedRef/);
+  assert.doesNotMatch(readRepo('apps/desktop/ui/src/components/workbenches/ResourceContent.tsx'), /autoActivatedWbRef/);
+  const paletteSrc = readRepo('apps/desktop/ui/src/components/shell/CommandPalette.tsx');
+  assert.match(paletteSrc, /Not Installed/);
+  const onboardingSrc = readRepo('apps/desktop/ui/src/components/modals/setup/WorkbenchTopicOnboardingCard.tsx');
+  assert.match(onboardingSrc, /Not installed/);
+});
+
+test('Orca Cockpits, Boss-Bots Symbiosis, QuantDinger Lab, Open-Science Cockpits, and 600 LOC ceiling (Waves 1-5)', () => {
+  const readRepo = (rel) =>
+    fs.readFileSync(fileURLToPath(new URL(`../../${rel}`, import.meta.url)), 'utf8');
+
+  // 1. Cockpit presets + Team ('bot_activity') inspector tab on all 4 workbenches
+  const { workbenchRegistry } = helpers('architecture/workbenchRegistry.ts', ['WorkbenchRegistry', 'workbenchRegistry'], {
+    Activity: () => null, BookOpen: () => null, FileDiff: () => null, FileText: () => null,
+    FolderTree: () => null, ShieldAlert: () => null, ShieldCheck: () => null, Sparkles: () => null, Users: () => null,
+  });
+  for (const wb of ['engineering', 'research', 'quant', 'copilot']) {
+    const manifest = workbenchRegistry.resolve(wb);
+    assert.ok(manifest && Array.isArray(manifest.cockpitPresets) && manifest.cockpitPresets.length >= 2, `${wb} missing cockpitPresets`);
+    assert.ok(workbenchRegistry.getInspectorTabs(wb).some((t) => t.id === 'bot_activity'), `${wb} missing bot_activity Team tab`);
+  }
+
+  // 2. Orca spatial helpers (preset layout + present_workbench_view surface router)
+  const mockIcon = () => null;
+  const { canonicalTabType, findScopedResourceTab, getTabType, urlFor } = helpers(
+    'components/workbenches/workbenchResources.tsx',
+    ['canonicalTabType', 'getTabType', 'urlFor', 'findScopedResourceTab'],
+    {
+      workbenchRegistry,
+      DEFAULT_RESOURCES: [{ id: 'conversation', title: 'Chat' }, { id: 'alpha', title: 'Alpha Lab' }, { id: 'tearsheet', title: 'Backtest' }],
+      MessageSquare: mockIcon,
+      Bot: mockIcon,
+    }
+  );
+  const { buildCockpitPresetLayout, resolvePresentSurfaceRoute } = helpers(
+    'components/workbenches/orcaSpatialHelpers.ts',
+    ['buildCockpitPresetLayout', 'resolvePresentSurfaceRoute'],
+    {
+      canvasReducer: reduce,
+      reconcileCanvas,
+      canonicalTabType,
+      getTabType,
+      DEFAULT_RESOURCES: [{ id: 'conversation', title: 'Chat' }, { id: 'alpha', title: 'Alpha Lab' }, { id: 'tearsheet', title: 'Backtest' }],
+      findScopedResourceTab,
+      urlFor,
+    }
+  );
+  const presetTabs = [
+    { id: 'c1', type: 'conversation', title: 'Chat', url: 'custos://chat/1' },
+    { id: 'a1', type: 'alpha', title: 'Alpha Lab', url: 'custos://quant/alpha' },
+    { id: 't1', type: 'tearsheet', title: 'Backtest', url: 'custos://quant/tearsheet' },
+  ];
+  const layout = buildCockpitPresetLayout({
+    preset: { id: 'alpha-tearsheet', label: 'Alpha + Backtest', description: 'Split', tabs: ['alpha', 'tearsheet'], layout: 'review' },
+    tabs: presetTabs,
+    baseCanvas: createCanvas(['c1', 'a1', 't1'], 'a1'),
+  });
+  assert.equal(layout.focusTabId, 'a1');
+  assert.equal(layout.nextTabs.length, 3);
+  const litSurface = resolvePresentSurfaceRoute({ workbench_id: 'research', tab: 'literature', resource_id: 'doi:10.1/abc' });
+  assert.equal(litSurface.owner, 'research');
+  assert.equal(litSurface.tabId, 'literature');
+  assert.match(litSurface.url, /source=doi%3A10\.1%2Fabc/);
+
+  // 3. QuantDinger parameter extraction + cohort attribution + candle overlays
+  const { parseParamAnnotations, updateParamInFormula } = helpers(
+    'components/workbenches/quant/quantParamParser.ts',
+    ['parseParamAnnotations', 'updateParamInFormula'],
+    {
+      PARAM_REGEX: /#\s*@param\s+([a-zA-Z0-9_]+)\s*=\s*(-?\d+(?:\.\d+)?)(?:\s+min\s*=\s*(-?\d+(?:\.\d+)?))?(?:\s+max\s*=\s*(-?\d+(?:\.\d+)?))?(?:\s+step\s*=\s*(\d+(?:\.\d+)?))?/g,
+    }
+  );
+  const expr = 'ts_rank(roc(20), 60) # @param lookback=20 min=5 max=60 step=5';
+  const params = parseParamAnnotations(expr);
+  assert.equal(params.length, 1);
+  assert.equal(params[0].name, 'lookback');
+  assert.equal(params[0].value, 20);
+  const updatedExpr = updateParamInFormula(expr, 'lookback', 35);
+  assert.match(updatedExpr, /roc\(35\)/);
+  assert.match(updatedExpr, /@param lookback=35/);
+  assert.match(readRepo('apps/desktop/ui/src/components/workbenches/quant/AlphaSweepPanel.tsx'), /runStrategySweep/);
+  assert.match(readRepo('apps/desktop/ui/src/components/workbenches/quant/TearsheetPane.tsx'), /Drawdown Brushing/);
+  assert.match(readRepo('apps/desktop/ui/src/components/workbenches/quant/RiskAuditPane.tsx'), /CohortAttributionCharts/);
+  assert.match(readRepo('apps/desktop/ui/src/components/workbenches/quant/ExecutionPane/CandlestickChart.tsx'), /computeQuantIndicators/);
+
+  // 4. Open-Science Research Cockpits: CSV parser, integrity reviewer, markdown fulltext + deterministic DOI/claim extractor, out-of-order notebook
+  const { parseDelimitedTable } = helpers('components/common/CsvTableChart.tsx', ['parseDelimitedTable'], {
+    ArrowUpDown: () => null, BarChart3: () => null, MessageSquarePlus: () => null,
+  });
+  const tbl = parseDelimitedTable('epoch,loss,acc\n1,"0.42",0.81\n2,"0.18",0.94\n');
+  assert.deepEqual(plain(tbl.headers), ['epoch', 'loss', 'acc']);
+  assert.equal(tbl.rows.length, 2);
+  assert.equal(tbl.rows[1][1], '0.18');
+
+  const { auditClaimsIntegrity } = helpers('components/workbenches/research/TraceabilityReviewerCard.tsx', ['auditClaimsIntegrity'], {
+    QUANT_PATTERN: /\b(\d+(?:\.\d+)?%?|p\s*[<≤=]\s*0?\.\d+|n\s*=\s*\d+|sharpe|accuracy|f1|auc|loss|latency|speedup)\b/i,
+    STRONG_CAUSAL_PATTERN: /\b(proves?|causes?|guarantees?|definitely|always|eliminates?)\b/i,
+    HEDGE_PATTERN: /\b(may|suggests?|correlat(?:es|ed)|associated|observed|under|within|relative to)\b/i,
+    useNavigate: () => () => {}, AlertTriangle: () => null, Bot: () => null, CheckCircle2: () => null,
+    MessageSquarePlus: () => null, ShieldAlert: () => null, ShieldCheck: () => null, buildBossRoomRoute: () => '/bots',
+  });
+  const auditRes = auditClaimsIntegrity([
+    { id: 'c1', statement: 'This proves 99.4% accuracy on test benchmark.', level: 'L0_UNGROUNDED', confidenceScore: 0.9, invariants: [], evidenceLinks: [], createdAt: 1 },
+  ]);
+  assert.equal(auditRes.passed, false);
+  assert.ok(auditRes.blockers >= 2 && auditRes.warnings >= 1);
+
+  const { parseMarkdownSections, extractDeterministicClaimCandidates } = helpers(
+    'components/workbenches/research/sourceImportHelpers.ts',
+    ['parseMarkdownSections', 'extractDeterministicClaimCandidates']
+  );
+  const secs = parseMarkdownSections('# Intro\nFirst para.\n## Results\nAccuracy reaches 94.2% (DOI 10.1038/s41586-024-00001-1).');
+  assert.equal(secs.length, 2);
+  assert.equal(secs[1].heading, 'Results');
+  const cands = extractDeterministicClaimCandidates(secs[1].body);
+  assert.equal(cands.length, 1);
+  assert.equal(cands[0].citedDois[0], '10.1038/s41586-024-00001-1');
+
+  const { isCellOutOfOrder } = helpers('components/workbenches/research/NotebookWorkbenchPane.tsx', ['isCellOutOfOrder'], {
+    useNavigate: () => () => {}, Play: () => null, Square: () => null, Plus: () => null, Trash2: () => null,
+    ChevronUp: () => null, ChevronDown: () => null, Save: () => null, RotateCcw: () => null, RefreshCw: () => null,
+    Upload: () => null, Download: () => null, Pencil: () => null, Sparkles: () => null, Bot: () => null,
+    BookmarkPlus: () => null, AlertTriangle: () => null, daemonClient: {}, buildBossRoomRoute: () => '/bots',
+    agentMutationStore: {}, useAgentMutationStore: () => ({ mutations: {}, candidates: [] }),
+    MarkdownViewer: () => null, RedlineDiffView: () => null, WorkflowStarters: () => null,
+    WorkbenchEmptyState: () => null, useAgentSurfaceSync: () => {},
+  });
+  assert.equal(isCellOutOfOrder([
+    { id: 'a', cell_type: 'code', execution_count: 5 },
+    { id: 'b', cell_type: 'code', execution_count: 2 },
+  ], 1), true);
+  assert.equal(isCellOutOfOrder([
+    { id: 'a', cell_type: 'code', execution_count: 1 },
+    { id: 'b', cell_type: 'code', execution_count: 2 },
+  ], 1), false);
+
+  // 5. File LOC ceiling enforcement (<= 600 LOC across Wave 1-5 files; <= 425 LOC on BlackboardAndWorktreeMatrix.tsx)
+  const matrixLoc = readRepo('apps/desktop/ui/src/components/workbenches/bots/BlackboardAndWorktreeMatrix.tsx').split('\n').length;
+  assert.ok(matrixLoc <= 425, `BlackboardAndWorktreeMatrix.tsx exceeds 425 LOC (${matrixLoc})`);
+  for (const rel of [
+    'apps/desktop/ui/src/api/daemon_client.ts',
+    'apps/desktop/ui/src/api/workbenches/quant_client.ts',
+    'apps/desktop/ui/src/app/dashboard/DashboardHeader.tsx',
+    'apps/desktop/ui/src/app/dashboard/page.tsx',
+    'apps/desktop/ui/src/components/workbenches/OrcaTabbedContainer.tsx',
+    'apps/desktop/ui/src/components/workbenches/assistant/DraftsPane.tsx',
+    'apps/desktop/ui/src/components/workbenches/assistant/OutboxPane.tsx',
+    'apps/desktop/ui/src/components/workbenches/shared/NotesWorkbenchPane.tsx',
+    'apps/desktop/ui/src/components/tasks/TaskDetailView.tsx',
+    'apps/desktop/ui/src/components/workbenches/bots/BotsRoomSidebar.tsx',
+    'apps/desktop/ui/src/components/workbenches/bots/BotMessageList.tsx',
+    'apps/desktop/ui/src/components/workbenches/research/LiteraturePane.tsx',
+    'apps/desktop/ui/src/components/workbenches/research/NotebookWorkbenchPane.tsx',
+    'apps/desktop/ui/src/components/workbenches/research/FindingsPane.tsx',
+    'apps/desktop/ui/src/components/workbenches/research/ArtifactInspector.tsx',
+    'apps/desktop/ui/src/components/workbenches/research/ResearchSynthesisPane/ResearchSynthesisView.tsx',
+    'apps/desktop/ui/src/components/workbenches/quant/AlphaStudioPane.tsx',
+  ]) {
+    const loc = readRepo(rel).split('\n').length;
+    assert.ok(loc <= 600, `${rel} exceeds 600 LOC (${loc})`);
+  }
+
+  // 6. UI/UX optimization regression guards (accessibility, portals, contrast tokens, split containers)
+  const pinPopover = readRepo('apps/desktop/ui/src/components/common/SpatialPinPopover.tsx');
+  assert.match(pinPopover, /Escape/);
+  assert.match(pinPopover, /addEventListener\('scroll', onScroll, true\)/);
+  const actionIcon = readRepo('apps/desktop/ui/src/components/common/ActionIcon.tsx');
+  assert.match(actionIcon, /xs:\s*'size-6/);
+  assert.match(actionIcon, /text-on-accent/);
+  const cockpitMenu = readRepo('apps/desktop/ui/src/components/workbenches/CockpitPresetMenu.tsx');
+  assert.match(cockpitMenu, /createPortal\(/);
+  assert.match(cockpitMenu, /Escape/);
+  const orderTicket = readRepo('apps/desktop/ui/src/components/workbenches/quant/ExecutionPane/OrderTicketForm.tsx');
+  assert.match(orderTicket, /useId/);
+  assert.match(orderTicket, /<NativeSelect/);
+  const badges = readRepo('apps/desktop/ui/src/components/workbenches/research/ResearchSynthesisPane/badges.tsx');
+  assert.match(badges, /bg-task-active\/15 text-task-active/);
+  assert.match(badges, /bg-task-blocked\/12 text-task-blocked/);
+  const notesPane = readRepo('apps/desktop/ui/src/components/workbenches/shared/NotesWorkbenchPane.tsx');
+  assert.match(notesPane, /className="wb-split/);
+  assert.match(notesPane, /className="wb-master/);
+
+  // Theme presets & Settings/Setup standardization guards
+  const appearanceLib = readRepo('apps/desktop/ui/src/lib/appearance.ts');
+  const themesCss = readRepo('apps/desktop/ui/src/styles/themes.css');
+  for (const preset of ['nordic-slate', 'sage-editorial', 'amber-ledger', 'tokyo-dusk', 'rose-carbon']) {
+    assert.ok(appearanceLib.includes(`'${preset}'`), `Missing preset ${preset} in appearance.ts`);
+    assert.ok(themesCss.includes(`data-theme-preset="${preset}"`), `Missing CSS tokens for preset ${preset}`);
+  }
+  assert.match(readRepo('apps/desktop/ui/index.html'), /dataset\.themePreset/);
+  for (const rel of [
+    'apps/desktop/ui/src/components/modals/ManagementHubShell.tsx',
+    'apps/desktop/ui/src/components/modals/settings/SettingsModal.tsx',
+    'apps/desktop/ui/src/components/modals/settings/SettingsAppearanceSection.tsx',
+    'apps/desktop/ui/src/components/modals/settings/SettingsGeneralPrivacyPanes.tsx',
+    'apps/desktop/ui/src/components/modals/setup/SetupHubModal.tsx',
+    'apps/desktop/ui/src/components/modals/account/AccountHubModal.tsx',
+    'apps/desktop/ui/src/styles/themes.css',
+  ]) {
+    const loc = readRepo(rel).split('\n').length;
+    assert.ok(loc <= 600, `${rel} exceeds 600 LOC (${loc})`);
+  }
+  const usagePopoverRoutes = readRepo('apps/desktop/ui/src/components/shell/UsagePopover.tsx');
+  assert.match(usagePopoverRoutes, /openSetup\('ai-accounts'\)/);
+  assert.match(usagePopoverRoutes, /openAccount\('quotas'\)/);
+  assert.doesNotMatch(usagePopoverRoutes, /openSetup\('models'\)/);
+  const accountHubSrc = readRepo('apps/desktop/ui/src/components/modals/account/AccountHubModal.tsx');
+  assert.doesNotMatch(accountHubSrc, /Local Workspace Profile/);
+  assert.match(accountHubSrc, /listGatewayKeys/);
+  assert.match(accountHubSrc, /listAuthorityGrants/);
+  const settingsSrc = readRepo('apps/desktop/ui/src/components/modals/settings/SettingsModal.tsx');
+  assert.doesNotMatch(settingsSrc, /Personal &amp; Environment/);
+  const storagePanelSrc = readRepo('apps/desktop/ui/src/components/modals/settings/WorkbenchStoragePanel.tsx');
+  assert.doesNotMatch(storagePanelSrc, /window\.confirm/);
+  assert.doesNotMatch(storagePanelSrc, /Rebuild Index/);
+
+  // 7. Backend Wave 1 markers (SweepService + present_workbench_view + domain_metrics proof)
+  assert.match(readRepo('apps/daemon/src/tool_executor/workbench_dispatch.rs'), /present_workbench_view/);
+  assert.match(readRepo('platform/contracts/src/evidence/delegation_proof.rs'), /domain_metrics/);
+  assert.match(readRepo('workbenches/quant/src/services/sweep.rs'), /pub struct SweepService/);
 });

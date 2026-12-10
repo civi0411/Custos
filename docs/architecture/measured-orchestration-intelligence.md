@@ -1,4 +1,4 @@
-# Measured Orchestration Intelligence & S1 vs. Pinned Baseline Optimization (F11)
+# Measured Task Routing & Orchestration & S1 vs. Pinned Baseline Optimization (F11)
 
 > SADE Master Specification — Phase 10 / F11 Architectural Blueprint 
 > Governs: `custos-contracts`, `custos-engine`, and Golden Acceptance Tests `G12` & `oi_topologies_slice.rs`.

@@ -6,8 +6,17 @@ import {
   type CustosPalette,
   type HostRecord,
   type MobileCoreContainer,
+  type MobileWorkbenchId,
+  type MobileWorkbenchPackageState,
   type ThemeMode,
 } from '@mobile-core/index';
+
+const DEFAULT_WORKBENCH_STATES: Record<MobileWorkbenchId, MobileWorkbenchPackageState> = {
+  copilot: 'builtin',
+  coding: 'not_installed',
+  research: 'not_installed',
+  quant: 'not_installed',
+};
 
 interface MobileAppContextValue {
   core: MobileCoreContainer;
@@ -21,6 +30,8 @@ interface MobileAppContextValue {
   liveTick: number;
   toast: string | null;
   showToast: (msg: string) => void;
+  workbenchStates: Record<MobileWorkbenchId, MobileWorkbenchPackageState>;
+  isWorkbenchEnabled: (wb: MobileWorkbenchId) => boolean;
   refreshHosts: () => Promise<void>;
   connectLocal: (endpoint?: string) => Promise<void>;
   pairWithUri: (uri: string, deviceName?: string) => Promise<void>;
@@ -127,6 +138,14 @@ export const MobileCoreProvider: React.FC<{
   const [booting, setBooting] = useState(true);
   const [liveTick, setLiveTick] = useState(0);
   const [toast, setToast] = useState<string | null>(null);
+  const [workbenchStates, setWorkbenchStates] =
+    useState<Record<MobileWorkbenchId, MobileWorkbenchPackageState>>(DEFAULT_WORKBENCH_STATES);
+
+  const isWorkbenchEnabled = useCallback(
+    (wb: MobileWorkbenchId) =>
+      wb === 'copilot' || workbenchStates[wb] === 'builtin' || workbenchStates[wb] === 'active',
+    [workbenchStates],
+  );
 
   const showToast = useCallback((msg: string) => {
     setToast(msg);
@@ -221,6 +240,32 @@ export const MobileCoreProvider: React.FC<{
           }
         }
 
+        const tryAutoConnectLocal = async () => {
+          if (
+            typeof window === 'undefined' ||
+            (window.location.hostname !== 'localhost' && window.location.hostname !== '127.0.0.1')
+          ) {
+            return false;
+          }
+          const port = window.location.port;
+          if (port && port !== '1421' && port !== '5173') {
+            try {
+              await core.pairing.connectLocalComputer(window.location.origin);
+              await refreshHosts();
+              return true;
+            } catch {
+              // Fall back to default daemon port 3000
+            }
+          }
+          try {
+            await core.pairing.connectLocalComputer('http://127.0.0.1:3000');
+            await refreshHosts();
+            return true;
+          } catch {
+            return false;
+          }
+        };
+
         if (!active) return;
         const existing = await core.pairing.getActiveHost();
         if (existing) {
@@ -229,32 +274,11 @@ export const MobileCoreProvider: React.FC<{
           try {
             await core.pairing.reconnectActiveHost();
           } catch {
-            // Keep host selected so user can retry or switch
+            // If a previously saved local/ephemeral LAN endpoint is dead, auto-recover to live local daemon.
+            await tryAutoConnectLocal();
           }
-        } else if (
-          typeof window !== 'undefined' &&
-          (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1')
-        ) {
-          // Seamless 1-step boot when previewing Custos Mobile on the same machine as Desktop.
-          const port = window.location.port;
-          let connectedLocal = false;
-          if (port && port !== '1421' && port !== '5173') {
-            try {
-              await core.pairing.connectLocalComputer(window.location.origin);
-              await refreshHosts();
-              connectedLocal = true;
-            } catch {
-              // Fall back to default daemon port 3000
-            }
-          }
-          if (!connectedLocal) {
-            try {
-              await core.pairing.connectLocalComputer('http://127.0.0.1:3000');
-              await refreshHosts();
-            } catch {
-              // Daemon offline — user sees the clean Pairing screen
-            }
-          }
+        } else {
+          await tryAutoConnectLocal();
         }
       } finally {
         if (active) setBooting(false);
@@ -342,6 +366,23 @@ export const MobileCoreProvider: React.FC<{
     }
   }, [core.pairing, showToast]);
 
+  useEffect(() => {
+    if (!activeHost) {
+      setWorkbenchStates(DEFAULT_WORKBENCH_STATES);
+      return;
+    }
+    let cancelled = false;
+    void core.setupSettings
+      .getWorkbenchStates()
+      .then((next) => {
+        if (!cancelled) setWorkbenchStates(next);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [activeHost, core.setupSettings, liveTick]);
+
   const bumpLiveTick = useCallback(() => setLiveTick((n) => n + 1), []);
   const palette = useMemo(() => getCustosPalette(theme), [theme]);
 
@@ -358,6 +399,8 @@ export const MobileCoreProvider: React.FC<{
       liveTick,
       toast,
       showToast,
+      workbenchStates,
+      isWorkbenchEnabled,
       refreshHosts,
       connectLocal,
       pairWithUri,
@@ -379,6 +422,8 @@ export const MobileCoreProvider: React.FC<{
       liveTick,
       toast,
       showToast,
+      workbenchStates,
+      isWorkbenchEnabled,
       refreshHosts,
       connectLocal,
       pairWithUri,

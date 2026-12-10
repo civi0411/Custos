@@ -1,4 +1,4 @@
-# SADE Agent Lake Ecosystem: The Multi-Agent Living Commons
+# Multi-Agent Collaboration & Shared Event Bus Architecture
 
 > **Status:** Authoritative Product & Ecosystem Design Specification.
 > **Metaphor & Product Vision:** **The Living Agent Lake** — An open, intelligent, governed habitat where diverse, heterogeneous agents (native harnesses, internal LLM workers, specialized domain scouts, and independent verifiers) are released together, discover shared resources, cooperate through typed handoffs, and foster each other's evolutionary development.

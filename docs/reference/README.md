@@ -1,29 +1,27 @@
 # Custos Reference Documentation
 
-> **Source of Truth:** [`../../Custos.md`](../../Custos.md) · **Docs Hub:** [`../README.md`](../README.md) · **Architecture:** [`../architecture/README.md`](../architecture/README.md) · **Developer Hub:** [`../development/README.md`](../development/README.md)
+> **Master Specification:** [`../../Custos.md`](../../Custos.md) · **Docs Hub:** [`../README.md`](../README.md) · **Architecture:** [`../architecture/README.md`](../architecture/README.md) · **Developer Hub:** [`../development/README.md`](../development/README.md)
 
-The `docs/reference/` directory serves as the definitive technical dictionary and lookup center for the Custos platform. Unlike architectural blueprints (`docs/architecture/`) or development guides (`docs/development/`), reference documents contain concise, information-dense, normative specifications designed for rapid developer lookup.
+The `docs/reference/` directory is the concise technical lookup center for Custos: tables, schemas, naming rules, invariants, and plain-language definitions.
 
 ---
 
-## Reference Suite Index
+## Reference Index
 
 | Reference Document | Scope & Focus | Primary Audience |
-|---|---|---|
-| **[System Invariants](system-invariants.md)** | The 14 canonical system invariants (INV-01 to INV-14), 5 Golden Rules, and the automated compile/runtime enforcement matrix. | All contributors, security auditors, core engine developers |
-| **[Naming Conventions](naming-conventions.md)** | Standardized casing, prefixes, and identifier rules across crates, modules, entities, CQRS commands/events, REST/IPC endpoints, database tables, and metrics. | Rust developers, API designers, pack authors |
-| **[Schema & Type Mapping](schema-and-type-mapping.md)** | Wire contracts, JSON Schema to Rust struct mappings, protocol error taxonomy, and SQLite relational persistence table schemas. | Protocol implementers, bridge developers, frontend/IDE integrators |
-| **[Canonical Glossary](glossary.md)** | Standardized definitions of core architectural domain concepts (ActionIntent, IBCT, Completion Gate, Taint Tracking, ContinuationPacket, etc.). | System architects, documentation writers, new team members |
-| **[Remote Compute Specification](remote-compute.md)** | Adapter contracts, mock mode vs live mode fail-closed verification, and host lifecycle for Colab, Kaggle, and SSH/GPU pods. | Systems engineers, compute infrastructure developers |
-| **[Tool Output Bounds](tool-output-cap.md)** | Bounded streaming memory limits via `LimitedWriter`, truncation semantics, and UTF-8 safety under heavy tool output. | Runtime developers, agent loop engineers |
+| :--- | :--- | :--- |
+| **[System Invariants](system-invariants.md)** | The 14 core system invariants (`INV-01` to `INV-14`), 5 engineering rules, and automated compile/runtime checks. | All contributors, security reviewers, engine developers |
+| **[Naming Conventions](naming-conventions.md)** | Standardized casing, prefixes, and identifier rules across crates, modules, RPC endpoints, database tables, and metrics. | Rust developers, API designers, workbench authors |
+| **[Schema & Type Mapping](schema-and-type-mapping.md)** | Wire contracts, JSON Schema to Rust struct mappings, error taxonomy, and SQLite table schemas. | Protocol implementers, frontend & SDK developers |
+| **[Canonical Glossary](glossary.md)** | Plain-language definitions of Custos concepts (`Boss`, `Specialist Bot`, `Workbench`, `ActionIntent`, `ExecutionPermit`, `CompletionGate`, etc.) plus legacy alias mappings. | All contributors, documentation writers, new developers |
+| **[Remote Compute Specification](remote-compute.md)** | Adapter contracts, mock vs. live verification, and host lifecycle for Colab, Kaggle, and SSH/GPU pods. | Compute infrastructure developers |
+| **[Tool Output Bounds](tool-output-cap.md)** | Streaming memory limits via `LimitedWriter`, truncation semantics, and UTF-8 safety under heavy tool output. | Runtime & agent-loop engineers |
 
 ---
 
-## Reference Document Guidelines
+## Reference Document Rules
 
-To maintain documentation stability and prevent bloat, all documents in this directory adhere to the following principles:
-
-1. **Lookup-Oriented:** Content is structured primarily into tables, matrices, and clear alphabetical definitions.
-2. **No Narrative Sprawl:** Historical explanations, speculative designs, and background reasoning belong in `docs/architecture/`, not in `docs/reference/`.
-3. **Strict SSOT Alignment:** In the event of any semantic ambiguity, `Custos.md` takes precedence.
-4. **Stable Versioning:** Reference documents do not include ephemeral timestamps or temporary tags in their prose or file names.
+1. **Lookup-Oriented:** Prefer tables, matrices, and short alphabetical definitions over long essays.
+2. **Clear Standard Terminology:** Define internal type names alongside plain-English explanations; avoid unexplained acronyms.
+3. **Aligned with `Custos.md`:** If any ambiguity exists, [`Custos.md`](../../Custos.md) is the authoritative specification.
+4. **Evergreen:** Avoid ephemeral dates or temporary phase tags in prose or filenames.

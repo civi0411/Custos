@@ -3,106 +3,295 @@
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="../assets/banner-dark.png">
   <source media="(prefers-color-scheme: light)" srcset="../assets/banner.png">
-  <img alt="Custos — Supervised Agent Development Environment (SADE)" src="../assets/banner.png" width="100%">
+  <img alt="Custos — ローカルファーストで落ち着いた作業と AI チームのスタジオ" src="../assets/banner.png" width="760">
 </picture>
 
 <br />
 
-[![Rust](https://img.shields.io/badge/Core-Rust%202021-orange?style=flat-square&logo=rust)](../../Cargo.toml)
-[![Desktop](https://img.shields.io/badge/Studio-Tauri%20v2%20%2B%20React%2019-3b82f6?style=flat-square&logo=react)](../../apps/desktop/ui/package.json)
-[![Storage](https://img.shields.io/badge/State-SQLite%20WAL%20%2B%20CAS-10b981?style=flat-square&logo=sqlite)](../../platform/storage)
-[![Architecture](https://img.shields.io/badge/SADE-Ring%200%E2%80%932%20Boundary%20Gated-8b5cf6?style=flat-square)](../architecture/README.md)
+[![GitHub Stars](https://img.shields.io/github/stars/civi0411/Custos?style=flat&label=%E2%98%85%20Stars&color=d97706)](https://github.com/civi0411/Custos)
+[![Platforms](https://img.shields.io/badge/macOS%20%7C%20Windows%20%7C%20Linux%20%7C%20Mobile-3b82f6?style=flat)](#はじめる)
+[![License: AGPL-3.0](https://img.shields.io/badge/License-AGPL--3.0-10b981?style=flat)](../../LICENSE)
 
-[EN](../../README.md) · [VI](README.vi.md) · [DE](README.de.md) · [ZH](README.zh.md) · **[JA](README.ja.md)** · [KO](README.ko.md) · [ES](README.es.md)
+<sub><a href="../../README.md">English</a> · <a href="README.vi.md">Tiếng Việt</a> · <a href="README.de.md">Deutsch</a> · <a href="README.zh.md">中文</a> · <strong>日本語</strong> · <a href="README.ko.md">한국어</a> · <a href="README.es.md">Español</a></sub>
 
-</div>
+<h3>あなたの仕事があなた自身のものとして残り、AI が確かな成果で信頼に応えるローカルスタジオ。</h3>
 
----
+<p>
+  執筆・開発・リサーチ・クオンツ検証まで、ひとつのデスクトップアプリとモバイルアプリでシームレスに。<br />
+  普段使っている AI モデルをそのまま繋ぎ、秩序あるチームへ委任し、大切な判断は常にあなた自身が承認できます。
+</p>
 
-> **監督付きエージェント開発環境 (SADE) — ローカルファースト・客観的実証・人間主導。**
+<p>
+  <a href="#哲学"><strong>思想</strong></a> &nbsp;·&nbsp;
+  <a href="#workbenches"><strong>4つの Workbench</strong></a> &nbsp;·&nbsp;
+  <a href="#チーム"><strong>Boss と Bots</strong></a> &nbsp;·&nbsp;
+  <a href="#機能ツアー"><strong>機能ツアー</strong></a> &nbsp;·&nbsp;
+  <a href="#対応ai"><strong>AI モデル</strong></a> &nbsp;·&nbsp;
+  <a href="#はじめる"><strong>はじめる</strong></a>
+</p>
 
-**Custos** は、個人業務・ソフトウェア開発・科学研究・クオンツ分析のためのローカルファーストなデスクトップスタジオ兼 Rust デーモンランタイムです。一時的なチャットラッパーではなく、単一ライター SQLite WAL 永続化、二段階権限調停、隔離 Git worktree、および客観的エビデンス検証によって、すべてのタスク完了を厳密に統制します。
-
----
-
-## 3 つの不変の柱
-
-| 柱 | 原則 | アーキテクチャ保証 |
-| :--- | :--- | :--- |
-| **P1 — タスク第一級設計** | タスクはセッション・タブ・クラッシュを超えて存続する | 単一ライター SQLite WAL 永続化、決定的クラッシュ復旧、冪等な Command Ledger。 |
-| **P2 — 提案 ≠ 決定 ≠ 実行** | AI が提案し、カーネルが許可し、ゲートウェイが実行する | モデルは `ActionIntent` を生成し、カーネルが使い捨て `ExecutionPermit` を発行、OS サンドボックス / Outbox が実行。 |
-| **P3 — エビデンスに基づく完了** | 客観的実証なしに完了としない | テストログ、差分、引用監査、バックテスト検証などの証跡が揃った場合のみ完了ゲートを通過。 |
-
----
-
-## 空間プロダクトモデル：3 ルーム × 4 オンデマンド・ワークベンチ
-
-- **Work (`/studio`)** — 4 つのモジュラー・ワークベンチを標準順でホストする作業キャンバス（`Copilot` 標準内蔵、`Coding`・`Research`・`Quant` オンデマンド導入）。
-- **Team (`/bots`)** — **導入済みワークベンチ**に厳密に限定された 2 層自律チーム（`Boss` + オンデマンド `Bots` + オプション `Rooms`）。
-- **Supervision (`/dashboard`)** — 全ワークベンチ横断の読み取り専用実行台帳、タイムライン、エビデンス束、監査レシート。
-
-<div align="center">
-
-<img alt="Custos 4 ワークベンチ: Copilot, Coding, Research, Quant" src="../assets/demo-studio.gif" width="100%">
+<img src="../assets/readme-features/hero-overview.webp" alt="Custos Studio — 静かな作業スペース、Boss と Bots の連携、モバイルからのワンタップ承認" width="940" />
 
 </div>
 
 ---
 
-## 2 層自律チーム (`Boss` + `Bots`)
+<a id="哲学"></a>
 
-<div align="center">
+## Custos が生まれた理由
 
-<img alt="Custos チームアーキテクチャ: 人間オペレータ・Boss・Bots・Rooms" src="../assets/demo-team.gif" width="100%">
+現在の多くの AI ツールは、タブを閉じた瞬間に文脈が消えてしまう一時的なチャット画面か、許可なくコードを書き換えたり下書きを送信したりしながら裏でバッテリーを消費する自律エージェントかという、極端な二択を強いています。
 
-</div>
+**Custos**（ラテン語で「守護者」）は、もっと穏やかな前提から設計されています。**AI はあなたのパソコンの中で働き、境界を守り、承認を求める前に確かな証拠を示すべきだ**という考え方です。
 
-- **シングルトン `Boss`** — 起動時に自動シード。導入済みワークベンチ横断の計画を立て、各 Bot へ委譲し、承認要求を人間へ集約します。
-- **オンデマンド `Bots`** — 導入済みワークベンチのテンプレートからのみ作成可能。各 Bot は 1 つのワークベンチと独立メモリ（`persona:<bot_id>`）に紐づきます。
-- **オプション `Rooms`** — 複数 Bot の協調スレッド。明示的な `@mention` ハンドオフを **`最大 3 ホップ`** に制限し暴走を防ぎます。
-
----
-
-## システムアーキテクチャ
-
-```mermaid
-flowchart TD
-    UI["Desktop Studio (Tauri v2 · React 19 · Tailwind v4)<br/>Work (/studio) · Team (/bots) · Supervision (/dashboard)"] --> API["Local HTTP · SSE · JSON-RPC · MCP"]
-    API --> Daemon["custos-daemon (Sole Composition Root)"]
-    Daemon --> Eng["platform/engine (Ring 2)<br/>Task Kernel · Authority Gate · Evidence Gate · OI"]
-    Daemon --> Int["platform/integrations (Ring 1)<br/>LLM/ACP · OS Sandboxes · PTY · Git Worktrees"]
-    Daemon --> Sto["platform/storage (Ring 1)<br/>Single-Writer SQLite WAL · CAS · Scoped Memory"]
-    Daemon --> WB["workbenches/*<br/>Copilot · Coding · Research · Quant"]
-    Eng --> C["platform/contracts (Ring 0 · Zero I/O · ActionIntent · ExecutionPermit · Evidence)"]
-    Int --> C
-    Sto --> C
-    WB --> C
-```
+- **記憶はあなたのドライブに留まります。** メモ、ドキュメント、コード、引用元、作業履歴はすべてローカルに残り、ブラウザタブと一緒に消えることはありません。
+- **実行ではなく下書きから。** エージェントはテストを通過した差分や原典ページ付きの調査レポート、送信前の返信案などを準備し、あなたが許可するまで静かに受信箱で待機します。
+- **静けさを保つ空間分離。** 作業に集中する場、チームで調整する場、承認を確認する場を分けているため、エージェントのやり取りが本来の作業を覆い隠しません。
+- **必要なときだけ目覚める軽やかさ。** 専門ツールは使わない間は静かに休止し、開いた瞬間に立ち上がり、閉じればすぐリソースを解放します。
 
 ---
 
-## クイックスタート & 品質ゲート
+<a id="workbenches"></a>
+
+## 目的別の 4 つの Workbench
+
+Custos はその時の思考に合わせて空間を切り替えます。4 つの Workbench は上部バーに並び、**Copilot** は最初から利用可能、**Coding**・**Research**・**Quant** はローカルにあれば自動認識し、未導入でもワンクリックで取得してすぐ開けます。
+
+<table>
+<tr>
+<td width="25%" align="center" valign="top">
+  <img src="../../apps/desktop/ui/public/assets/owl-copilot.png" alt="Copilot" width="52" /><br />
+  <strong>Copilot</strong><br />
+  <sub>日常のアシスタント</sub>
+  <p align="left"><sub>日々の優先事項を整理し、ローカルの Markdown メモを育て、朝のブリーフィングや送信前の Outbox 下書き確認を静かにこなします。</sub></p>
+</td>
+<td width="25%" align="center" valign="top">
+  <img src="../../apps/desktop/ui/public/assets/owl-coding.png" alt="Coding" width="52" /><br />
+  <strong>Coding</strong><br />
+  <sub>ソフトウェア開発</sub>
+  <p align="left"><sub>メインブランチに触れない隔離ブランチで変更を試し、複数の解法を並列で比較して、実際のテスト結果と並べて差分を確認できます。</sub></p>
+</td>
+<td width="25%" align="center" valign="top">
+  <img src="../../apps/desktop/ui/public/assets/owl-research.png" alt="Research" width="52" /><br />
+  <strong>Research</strong><br />
+  <sub>根拠に基づく調査</sub>
+  <p align="left"><sub>出典の捏造なしに PDF を精読・統合。すべての主張から元の PDF ページと該当箇所へ直接ジャンプでき、ローカル Python ノートとも連携します。</sub></p>
+</td>
+<td width="25%" align="center" valign="top">
+  <img src="../../apps/desktop/ui/public/assets/owl-quant.png" alt="Quant" width="52" /><br />
+  <strong>Quant</strong><br />
+  <sub>規律ある戦略検証</sub>
+  <p align="left"><sub>未来情報の混入（先読み）を防いだ時点厳守のバックテスト、過学習リスクの診断、ワンクリックの緊急一時停止スイッチを備えています。</sub></p>
+</td>
+</tr>
+</table>
+
+---
+
+<a id="チーム"></a>
+
+## ひとりの統括役、無限の専門家たち
+
+いくつものチャット欄を行き来して自分でつなぎ合わせる代わりに、Custos は明確なチーム体制を提供します。
+
+- **Snowy Owl Boss（固定の統括役）** — 常に待機する唯一の窓口。自然な言葉で目標を伝えるだけで、手順を分解し、適切なスペシャリストへ割り振り、成果物ボードを整理して重要な判断をあなたへ届けます。
+- **カスタム Specialist Bots（必要に応じて作成）** — 固定メンバーに縛られません。役割、担当 Workbench、使用モデル、操作権限の範囲、16 種類のマスコットを選んで何体でも作成できます。
+- **秩序あるグループ協調** — ボット同士が連携するときは発言ターン数に上限を設け、堂々巡りの無駄話をせず確実に結論へ導きます。
+- **デスクを離れても状況を把握** — **Custos Mobile** を QR コードで 5 秒ペアリングすれば、PC 上のリポジトリ状態、実行ログ、差分、ターミナルを手元で確認し、ワンタップで承認できます。
+
+<table>
+<tr>
+<td colspan="6" valign="middle">
+  <img src="../../apps/desktop/ui/public/custos-mascots/snowy-owl.webp" alt="Snowy Owl Boss" width="64" align="left" hspace="14" />
+  <strong>Snowy Owl Boss</strong> &nbsp;<code>統括責任者</code><br />
+  <sub>落ち着いた唯一の窓口 · 大きな目標を明確な計画へと整理し、あなたが作った Specialist Bots を連携させ、共有ボードへ成果をまとめ、最終承認を必ず待ちます。</sub>
+</td>
+</tr>
+<tr>
+<td width="16%" align="center" valign="top">
+  <img src="../../apps/desktop/ui/public/custos-mascots/red-panda.webp" alt="Red Panda" width="54" /><br />
+  <strong>Red Panda</strong><br />
+  <sub>Copilot 例</sub><br />
+  <sub>要約と送信下書き</sub>
+</td>
+<td width="16%" align="center" valign="top">
+  <img src="../../apps/desktop/ui/public/custos-mascots/barn-owl.webp" alt="Barn Owl" width="54" /><br />
+  <strong>Barn Owl</strong><br />
+  <sub>Coding 例</sub><br />
+  <sub>レビューとテスト</sub>
+</td>
+<td width="16%" align="center" valign="top">
+  <img src="../../apps/desktop/ui/public/custos-mascots/red-fox.webp" alt="Red Fox" width="54" /><br />
+  <strong>Red Fox</strong><br />
+  <sub>Coding 例</sub><br />
+  <sub>バグ調査と切り分け</sub>
+</td>
+<td width="16%" align="center" valign="top">
+  <img src="../../apps/desktop/ui/public/custos-mascots/star-shiba.webp" alt="Star Shiba" width="54" /><br />
+  <strong>Star Shiba</strong><br />
+  <sub>Research 例</sub><br />
+  <sub>文献と出典探索</sub>
+</td>
+<td width="16%" align="center" valign="top">
+  <img src="../../apps/desktop/ui/public/custos-mascots/amethyst-owl.webp" alt="Amethyst Owl" width="54" /><br />
+  <strong>Amethyst Owl</strong><br />
+  <sub>Research 例</sub><br />
+  <sub>複数文献の統合</sub>
+</td>
+<td width="16%" align="center" valign="top">
+  <img src="../../apps/desktop/ui/public/custos-mascots/pine-bear.webp" alt="Pine Bear" width="54" /><br />
+  <strong>Pine Bear</strong><br />
+  <sub>Quant 例</sub><br />
+  <sub>リスクと安全監視</sub>
+</td>
+</tr>
+</table>
+
+<sub><em>上記は 6 つの出発例です。プロジェクトや権限に合わせて、独自の Specialist Bots を自由に増やせます。</em></sub>
+
+---
+
+<a id="機能ツアー"></a>
+
+## 機能ツアー
+
+<table>
+<tr>
+<td width="50%" valign="top">
+  <img src="../assets/readme-features/boss-and-bots.webp" alt="Snowy Owl Boss が専門ボットへタスクを配分" width="100%" /><br /><br />
+  <strong>チーム全体への明快な委任</strong><br />
+  <sub>Boss に一度目標を伝えるだけで作業が各専門家へ分担され、完成した成果物が共有ボードに並びます。</sub>
+</td>
+<td width="50%" valign="top">
+  <img src="../assets/readme-features/work-room.webp" alt="チャットに邪魔されない落ち着いた編集画面" width="100%" /><br /><br />
+  <strong>チャットの雑音がない集中キャンバス</strong><br />
+  <sub>読む・書く・修正案を比較する作業を、集中力を妨げない広い画面で落ち着いて進められます。</sub>
+</td>
+</tr>
+<tr>
+<td width="50%" valign="top">
+  <img src="../assets/readme-features/approvals-proof.webp" alt="わかりやすい許可カードと検証結果" width="100%" /><br /><br />
+  <strong>平易な言葉での承認と証拠</strong><br />
+  <sub>重要な操作の前には影響するファイルとテスト結果をまとめたカードで一時停止し、確認後に実行します。</sub>
+</td>
+<td width="50%" valign="top">
+  <img src="../assets/readme-features/mobile-companion.webp" alt="Custos Mobile QR 連携とワンタップ承認" width="100%" /><br /><br />
+  <strong>Custos Mobile コンパニオン</strong><br />
+  <sub>ホスト環境や GitHub ブランチ・PR の状況を手元で確認し、どこからでもワンタップで承認できます。</sub>
+</td>
+</tr>
+<tr>
+<td width="50%" valign="top">
+  <img src="../assets/readme-features/coding-race.webp" alt="隔離ブランチで複数の解法を比較" width="100%" /><br /><br />
+  <strong>複数の解決策を並べて比較</strong><br />
+  <sub>Claude・Codex・Gemini をリポジトリの安全なコピー上で同時に走らせ、最も簡潔でテストが通る案を選べます。</sub>
+</td>
+<td width="50%" valign="top">
+  <img src="../assets/readme-features/coding-diff.webp" alt="テスト出力と並んだ差分ビュー" width="100%" /><br /><br />
+  <strong>テストで裏付けられたビジュアル差分</strong><br />
+  <sub>メインブランチへ取り込む前に、すべての変更行とローカルテストの合格ログを並べて確認できます。</sub>
+</td>
+</tr>
+<tr>
+<td width="50%" valign="top">
+  <img src="../assets/readme-features/research-citations.webp" alt="要約の引用から PDF の該当ページへジャンプ" width="100%" /><br /><br />
+  <strong>元ページへ直結する引用</strong><br />
+  <sub>調査メモの任意の記述をクリックすると、元の PDF ファイル内のハイライト箇所へ即座に移動します。</sub>
+</td>
+<td width="50%" valign="top">
+  <img src="../assets/readme-features/quant-backtest.webp" alt="先読みリークのないクオンツ検証" width="100%" /><br /><br />
+  <strong>誠実なシミュレーションと即時停止</strong><br />
+  <sub>未来データの混入を防いだ検証と過学習リスク診断を行い、いつでもワンクリックで停止できます。</sub>
+</td>
+</tr>
+</table>
+
+---
+
+<a id="対応ai"></a>
+
+## 信頼できる AI をそのまま接続
+
+特定サービスへの囲い込みも追加の仲介課金もありません。手元のアカウントやローカルのオフラインモデルを自由に使えます。
+
+<p>
+  <a href="https://docs.anthropic.com/"><kbd><img src="../../apps/desktop/ui/public/assets/provider-logo/anthropic.jpg" alt="Claude" width="16" valign="middle" /> Claude</kbd></a> &nbsp;
+  <a href="https://platform.openai.com/"><kbd><img src="../../apps/desktop/ui/public/assets/provider-logo/openai.jpg" alt="OpenAI / Codex" width="16" valign="middle" /> OpenAI / Codex</kbd></a> &nbsp;
+  <a href="https://ai.google.dev/"><kbd><img src="../../apps/desktop/ui/public/assets/provider-logo/gemini.jpg" alt="Gemini" width="16" valign="middle" /> Gemini</kbd></a> &nbsp;
+  <a href="https://www.deepseek.com/"><kbd><img src="../../apps/desktop/ui/public/assets/provider-logo/deepseek.jpg" alt="DeepSeek" width="16" valign="middle" /> DeepSeek</kbd></a> &nbsp;
+  <a href="https://github.com/features/copilot"><kbd><img src="../../apps/desktop/ui/public/assets/provider-logo/github-copilot.jpg" alt="GitHub Copilot" width="16" valign="middle" /> GitHub Copilot</kbd></a> &nbsp;
+  <a href="https://ollama.com/"><kbd>Ollama (100% オフライン)</kbd></a> &nbsp;
+  <kbd>+ MCP ツール &amp; エージェント</kbd>
+</p>
+
+---
+
+<a id="はじめる"></a>
+
+## はじめる
+
+ソースコードからローカルで起動できます（**Rust** と **Node.js 20+** が必要です）：
 
 ```bash
-# 1. ローカルファースト・デーモン起動（既定 http://127.0.0.1:3000）
+# 1. ローカルの Custos エンジンを起動
 cargo run -p custos-daemon
 
-# 2. デスクトップスタジオ UI 起動（既定 http://localhost:1420）
+# 2. Desktop Studio を起動
 npm --prefix apps/desktop/ui install
 npm --prefix apps/desktop/ui run dev
 
-# 3. 境界ゲート・UI ビルド・86 項目 Canvas スモークテスト実行
-cargo xtask check-boundaries
-npm --prefix apps/desktop/ui run build
-node tests/desktop/canvas-smoke.mjs
+# 3. （任意）Mobile Companion を起動
+npm --prefix apps/mobile/ui install
+npm --prefix apps/mobile/ui run dev
 ```
 
 ---
 
-## ドキュメントハブ
+## ドキュメント
 
-- **[ドキュメント概要](../README.md)** — アーキテクチャ・開発・リファレンスの総合目次。
-- **[アーキテクチャ仕様](../architecture/README.md)** — カーネル、Authority Gate、OI、Boss & Bots、Chat Intelligence UI、デスクトップ仕様。
-- **[開発者ハブ](../development/README.md)** — モノレポ構成、エンジニアリング基準、検証ベースライン。
-- **[技術リファレンス](../reference/README.md)** — システム不変条件（`INV-01..INV-14`）、命名規則、用語集。
-- **[マスター仕様書 (SSOT)](../../Custos.md)** — Custos SADE の正式仕様書。
+ガイド・安全性設計・技術リファレンスは **[docs/](../README.md)** をご覧ください：
+
+- **[製品と画面構成の概要](../architecture/ecosystem-overview-and-surfaces.md)**
+- **[アーキテクチャと承認モデル](../architecture/README.md)**
+- **[効率と休止メカニズム](../architecture/runtime-efficiency-and-hibernation.md)**
+- **[CLI・SDK・MCP ガイド](../development/cli-sdk-and-mcp-guide.md)**
+- **[技術仕様書（SSOT）](../../Custos.md)**
+
+<details>
+<summary><strong>コントリビューター向け：リポジトリ構成とチェックコマンド</strong></summary>
+
+<br />
+
+```text
+Custos/
+├── platform/        # コア層: contracts, storage, integrations, engine
+├── workbenches/     # 専門モジュール: assistant (Copilot), coding, research, quant
+├── sdk/             # JSON-RPC プロトコル & Rust クライアント
+├── apps/
+│   ├── daemon/      # ローカルランタイムサーバー
+│   ├── desktop/     # Tauri v2 ホスト & React UI
+│   ├── mobile/      # モバイルコンパニオン UI
+│   ├── website/     # 製品紹介・ドキュメントサイト
+│   ├── cli/         # CLI ツール
+│   └── cloud/       # 任意の同期サービス
+├── tests/           # 契約・E2E・UI スモークテスト
+├── xtask/           # レイヤー境界・品質チェック
+└── docs/            # ガイド・設計仕様・各国語 README
+```
+
+```bash
+cargo xtask check-boundaries
+cargo test -p custos-daemon
+npm --prefix apps/desktop/ui run build
+node --test tests/desktop/canvas-smoke.mjs
+node --test tests/mobile/mobile-smoke.mjs
+npm --prefix apps/website run build
+```
+
+</details>
+
+---
+
+## ライセンス
+
+Custos は **[GNU AGPL-3.0 ライセンス](../../LICENSE)** のもとで公開されているフリー・オープンソースソフトウェアです。

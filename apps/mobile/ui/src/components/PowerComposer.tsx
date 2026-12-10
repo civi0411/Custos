@@ -65,14 +65,12 @@ export const PowerComposer: React.FC<{
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
   const frameRef = useRef<HTMLDivElement | null>(null);
 
-  // Reload durable draft when switching sessions/threads
   useEffect(() => {
     const saved = core.drafts.read(draftKey);
     setText(saved.text);
     setPlanFirst(saved.planFirst);
   }, [core.drafts, draftKey]);
 
-  // Append external file/diff quote when triggered from Files or Diff Reviewer
   useEffect(() => {
     if (!externalInsertText) return;
     setText((prev) => {
@@ -85,9 +83,7 @@ export const PowerComposer: React.FC<{
   }, [core.drafts, draftKey, externalInsertText, onConsumedExternalInsert, planFirst]);
 
   useEffect(() => {
-    void core.sessions.listModelCatalog().then((list) => {
-      setModels(list);
-    });
+    void core.sessions.listModelCatalog().then(setModels);
   }, [core.sessions]);
 
   const clearDraft = () => {
@@ -145,11 +141,13 @@ export const PowerComposer: React.FC<{
 
   const matchingBots =
     mentionQuery !== null
-      ? mentionBots.filter(
-          (b) =>
-            b.id.toLowerCase().includes(mentionQuery) ||
-            b.name.toLowerCase().includes(mentionQuery),
-        ).slice(0, 4)
+      ? mentionBots
+          .filter(
+            (b) =>
+              b.id.toLowerCase().includes(mentionQuery) ||
+              b.name.toLowerCase().includes(mentionQuery),
+          )
+          .slice(0, 4)
       : [];
   const matchingFiles =
     mentionQuery !== null
@@ -158,53 +156,39 @@ export const PowerComposer: React.FC<{
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 6, flexShrink: 0 }}>
-      {/* Floating @Mention Autocomplete Card */}
+      {/* Floating @Mention Autocomplete */}
       {mentionQuery !== null && (matchingBots.length > 0 || matchingFiles.length > 0) && (
-        <div
-          className="mob-card"
-          style={{ padding: 6, display: 'flex', flexDirection: 'column', gap: 2, maxHeight: 190, overflowY: 'auto' }}
-        >
+        <div className="mob-group" style={{ maxHeight: 196, overflowY: 'auto' }}>
           {matchingBots.map((b) => (
             <button
               key={b.id}
               type="button"
+              onMouseDown={(e) => e.preventDefault()}
               onClick={() => insertMention(b.id)}
-              style={{
-                border: 0,
-                background: 'transparent',
-                padding: '6px 8px',
-                borderRadius: 8,
-                display: 'flex',
-                alignItems: 'center',
-                gap: 8,
-                cursor: 'pointer',
-                textAlign: 'left',
-              }}
+              className="mob-row"
+              style={{ minHeight: 42, padding: '7px 11px' }}
             >
               <MobileBotAvatar botId={b.id} remoteAvatar={b.avatar} size={22} />
               <span style={{ fontSize: 13, fontWeight: 600 }}>{b.name}</span>
-              <span className="mob-mono" style={{ fontSize: 11, color: 'var(--fg-muted)' }}>@{b.id}</span>
+              <span className="mob-mono" style={{ fontSize: 11, color: 'var(--fg-muted)' }}>
+                @{b.id}
+              </span>
             </button>
           ))}
           {matchingFiles.map((f) => (
             <button
               key={f.path}
               type="button"
+              onMouseDown={(e) => e.preventDefault()}
               onClick={() => insertMention(f.path)}
-              style={{
-                border: 0,
-                background: 'transparent',
-                padding: '6px 8px',
-                borderRadius: 8,
-                display: 'flex',
-                alignItems: 'center',
-                gap: 8,
-                cursor: 'pointer',
-                textAlign: 'left',
-              }}
+              className="mob-row"
+              style={{ minHeight: 42, padding: '7px 11px' }}
             >
               <FileIcon size={15} color="var(--accent)" />
-              <span className="mob-mono" style={{ fontSize: 12, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+              <span
+                className="mob-mono"
+                style={{ fontSize: 12, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}
+              >
                 {f.path}
               </span>
             </button>
@@ -212,290 +196,291 @@ export const PowerComposer: React.FC<{
         </div>
       )}
 
-      {/* Collapsing Pill-to-Box Composer */}
+      {/* Single-Textarea Auto-Grow Composer (Never drops mobile keyboard on focus) */}
       <div
         ref={frameRef}
         style={{
           background: 'var(--surface-1)',
           border: `1px solid ${focused ? 'var(--accent)' : 'var(--border-default)'}`,
           boxShadow: focused ? '0 0 0 3px var(--accent-soft)' : undefined,
-          borderRadius: expanded ? 16 : 999,
-          padding: expanded ? '10px 11px' : '5px 7px',
-          transition: 'border-radius 160ms ease, padding 160ms ease, box-shadow 160ms ease, border-color 160ms ease',
+          borderRadius: expanded ? 18 : 24,
+          padding: expanded ? '10px 11px 8px' : '6px 8px',
+          display: 'flex',
+          flexDirection: expanded ? 'column' : 'row',
+          alignItems: expanded ? 'stretch' : 'center',
+          gap: 8,
+          transition: 'border-radius 150ms ease, box-shadow 150ms ease, border-color 150ms ease',
         }}
       >
+        {!expanded && (
+          <button
+            type="button"
+            aria-label="Add context or options"
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={() => setAddSheetOpen(true)}
+            className="mob-btn"
+            style={{ minHeight: 38, width: 38, borderRadius: 999, padding: 0, flexShrink: 0 }}
+          >
+            <PlusIcon size={16} />
+          </button>
+        )}
+
+        <textarea
+          ref={textareaRef}
+          rows={expanded ? Math.min(7, Math.max(2, text.split('\n').length)) : 1}
+          value={text}
+          onFocus={() => setFocused(true)}
+          onBlur={(e) => {
+            if (frameRef.current?.contains(e.relatedTarget as Node)) return;
+            if (!text.trim() && !planFirst) setFocused(false);
+          }}
+          onChange={(e) => handleTextChange(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.nativeEvent.isComposing) return;
+            const finePointer =
+              typeof window !== 'undefined' &&
+              Boolean(window.matchMedia?.('(pointer: fine)').matches);
+            if (
+              e.key === 'Enter' &&
+              (e.metaKey || e.ctrlKey || (!e.shiftKey && finePointer))
+            ) {
+              e.preventDefault();
+              void submit(isRunning);
+            }
+          }}
+          placeholder={placeholder}
+          style={{
+            flex: 1,
+            width: '100%',
+            resize: 'none',
+            border: 0,
+            background: 'transparent',
+            outline: 'none',
+            fontSize: 16,
+            lineHeight: 1.42,
+            color: 'var(--fg-editor)',
+            maxHeight: 164,
+            padding: expanded ? '0 2px' : '6px 2px',
+          }}
+        />
+
         {!expanded ? (
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+          isRunning && canStop && onStop ? (
             <button
               type="button"
-              aria-label="Add context or options"
-              onMouseDown={(e) => e.preventDefault()}
-              onClick={() => setAddSheetOpen(true)}
-              className="mob-btn"
-              style={{ minHeight: 38, width: 38, borderRadius: 999, padding: 0 }}
+              aria-label="Stop active run"
+              onClick={onStop}
+              className="mob-btn mob-btn-danger"
+              style={{ minHeight: 38, width: 38, borderRadius: 999, padding: 0, flexShrink: 0 }}
             >
-              <PlusIcon size={16} />
+              <StopIcon size={14} />
             </button>
-            <input
-              type="text"
-              value={text}
-              onFocus={() => {
+          ) : (
+            <button
+              type="button"
+              aria-label="Expand composer"
+              onClick={() => {
                 setFocused(true);
-                setTimeout(() => textareaRef.current?.focus(), 20);
+                textareaRef.current?.focus();
               }}
-              onChange={(e) => handleTextChange(e.target.value)}
-              placeholder={placeholder}
-              style={{
-                flex: 1,
-                border: 0,
-                background: 'transparent',
-                outline: 'none',
-                fontSize: 16,
-                color: 'var(--fg-editor)',
-              }}
-            />
-            {isRunning && canStop && onStop ? (
-              <button
-                type="button"
-                aria-label="Stop active run"
-                onClick={onStop}
-                className="mob-btn mob-btn-danger"
-                style={{ minHeight: 38, width: 38, borderRadius: 999, padding: 0 }}
-              >
-                <StopIcon size={14} />
-              </button>
-            ) : (
-              <button
-                type="button"
-                aria-label="Expand composer"
-                onClick={() => setFocused(true)}
-                className="mob-btn mob-btn-primary"
-                style={{ minHeight: 38, width: 38, borderRadius: 999, padding: 0, opacity: 0.55 }}
-              >
-                <SendIcon size={15} />
-              </button>
-            )}
-          </div>
+              className="mob-btn mob-btn-primary"
+              style={{ minHeight: 38, width: 38, borderRadius: 999, padding: 0, opacity: 0.6, flexShrink: 0 }}
+            >
+              <SendIcon size={15} />
+            </button>
+          )
         ) : (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-            <textarea
-              ref={textareaRef}
-              rows={Math.min(7, Math.max(2, text.split('\n').length))}
-              value={text}
-              onFocus={() => setFocused(true)}
-              onBlur={(e) => {
-                if (frameRef.current?.contains(e.relatedTarget as Node)) return;
-                if (!text.trim() && !planFirst) setFocused(false);
-              }}
-              onChange={(e) => handleTextChange(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.nativeEvent.isComposing) return;
-                const finePointer =
-                  typeof window !== 'undefined' &&
-                  Boolean(window.matchMedia?.('(pointer: fine)').matches);
-                if (
-                  e.key === 'Enter' &&
-                  (e.metaKey || e.ctrlKey || (!e.shiftKey && finePointer))
-                ) {
-                  e.preventDefault();
-                  void submit(isRunning);
-                }
-              }}
-              placeholder={placeholder}
-              style={{
-                width: '100%',
-                resize: 'none',
-                border: 0,
-                background: 'transparent',
-                outline: 'none',
-                fontSize: 16,
-                lineHeight: 1.42,
-                color: 'var(--fg-editor)',
-                maxHeight: 164,
-              }}
-            />
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6 }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 6, minWidth: 0, overflowX: 'auto' }}>
+              <button
+                type="button"
+                aria-label="Add context"
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() => setAddSheetOpen(true)}
+                className="mob-btn"
+                style={{ minHeight: 38, width: 38, borderRadius: 999, padding: 0, flexShrink: 0 }}
+              >
+                <PlusIcon size={16} />
+              </button>
 
-            {/* Bottom Control Row */}
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6 }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 6, minWidth: 0, overflowX: 'auto' }}>
-                <button
-                  type="button"
-                  aria-label="Add context"
-                  onMouseDown={(e) => e.preventDefault()}
-                  onClick={() => setAddSheetOpen(true)}
-                  className="mob-btn"
-                  style={{ minHeight: 38, width: 38, borderRadius: 999, padding: 0, flexShrink: 0 }}
-                >
-                  <PlusIcon size={16} />
-                </button>
-
-                <button
-                  type="button"
-                  aria-label="Model and chat options"
-                  onMouseDown={(e) => e.preventDefault()}
-                  onClick={() => setOptionsOpen(true)}
-                  className="mob-pill"
-                  style={{ minHeight: 36, padding: '0 11px', background: 'var(--surface-2)' }}
-                >
-                  <span style={{ maxWidth: 118, overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                    {activeModelLabel}
+              <button
+                type="button"
+                aria-label="Model and chat options"
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() => setOptionsOpen(true)}
+                className="mob-pill"
+                style={{ minHeight: 36, padding: '0 11px', background: 'var(--surface-2)' }}
+              >
+                <span style={{ maxWidth: 120, overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                  {activeModelLabel}
+                </span>
+                {effort !== 'medium' && (
+                  <span style={{ fontSize: 10.5, color: 'var(--fg-muted)', textTransform: 'capitalize' }}>
+                    · {effort}
                   </span>
-                  {effort !== 'medium' && (
-                    <span style={{ fontSize: 10.5, color: 'var(--fg-muted)', textTransform: 'capitalize' }}>
-                      · {effort}
-                    </span>
-                  )}
-                  <ChevronDownIcon size={13} />
+                )}
+                <ChevronDownIcon size={13} />
+              </button>
+
+              {planFirst && (
+                <button
+                  type="button"
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={() => setPlanFirst(false)}
+                  className="mob-pill"
+                  style={{
+                    minHeight: 36,
+                    borderColor: 'var(--accent)',
+                    color: 'var(--accent)',
+                    background: 'var(--accent-soft)',
+                  }}
+                >
+                  <span>Plan</span>
+                  <CloseIcon size={12} />
                 </button>
+              )}
+            </div>
 
-                {planFirst && (
-                  <button
-                    type="button"
-                    onClick={() => setPlanFirst(false)}
-                    className="mob-pill"
-                    style={{
-                      minHeight: 36,
-                      borderColor: 'var(--accent)',
-                      color: 'var(--accent)',
-                      background: 'var(--accent-soft)',
-                    }}
-                  >
-                    <span>Plan</span>
-                    <CloseIcon size={12} />
-                  </button>
-                )}
-
-                {text.trim().length > 0 && (
-                  <button
-                    type="button"
-                    aria-label="Clear draft"
-                    onMouseDown={(e) => e.preventDefault()}
-                    onClick={clearDraft}
-                    className="mob-pill"
-                    style={{ minHeight: 36, padding: '0 10px', color: 'var(--fg-muted)' }}
-                  >
-                    <span>Clear</span>
-                  </button>
-                )}
-              </div>
-
-              <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexShrink: 0 }}>
-                {isRunning && canStop && onStop && !text.trim() && (
-                  <button
-                    type="button"
-                    aria-label="Stop active run"
-                    onClick={onStop}
-                    className="mob-btn mob-btn-danger"
-                    style={{ minHeight: 38, width: 38, borderRadius: 999, padding: 0 }}
-                  >
-                    <StopIcon size={14} />
-                  </button>
-                )}
-                {isRunning && text.trim() ? (
-                  <button
-                    type="button"
-                    disabled={sending}
-                    onClick={() => void submit(true)}
-                    className="mob-btn mob-btn-primary"
-                    style={{ minHeight: 38, borderRadius: 999, padding: '0 13px', fontSize: 12.5 }}
-                  >
-                    ↳ Steer
-                  </button>
-                ) : (
-                  <button
-                    type="button"
-                    aria-label="Send message"
-                    disabled={sending || !text.trim()}
-                    onClick={() => void submit(false)}
-                    className="mob-btn mob-btn-primary"
-                    style={{ minHeight: 38, width: 38, borderRadius: 999, padding: 0 }}
-                  >
-                    <SendIcon size={16} />
-                  </button>
-                )}
-              </div>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexShrink: 0 }}>
+              {isRunning && canStop && onStop && !text.trim() && (
+                <button
+                  type="button"
+                  aria-label="Stop active run"
+                  onClick={onStop}
+                  className="mob-btn mob-btn-danger"
+                  style={{ minHeight: 38, width: 38, borderRadius: 999, padding: 0 }}
+                >
+                  <StopIcon size={14} />
+                </button>
+              )}
+              {isRunning && text.trim() ? (
+                <button
+                  type="button"
+                  disabled={sending}
+                  onClick={() => void submit(true)}
+                  className="mob-btn mob-btn-primary"
+                  style={{ minHeight: 38, borderRadius: 999, padding: '0 13px', fontSize: 12.5 }}
+                >
+                  Steer
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  aria-label="Send message"
+                  disabled={sending || !text.trim()}
+                  onClick={() => void submit(false)}
+                  className="mob-btn mob-btn-primary"
+                  style={{ minHeight: 38, width: 38, borderRadius: 999, padding: 0 }}
+                >
+                  <SendIcon size={16} />
+                </button>
+              )}
             </div>
           </div>
         )}
       </div>
 
-      {/* [+] Add Context & Mode Sheet */}
+      {/* Add Context & Mode Sheet */}
       {addSheetOpen && (
         <div className="mob-sheet-backdrop" onClick={() => setAddSheetOpen(false)}>
-          <div className="mob-sheet" onClick={(e) => e.stopPropagation()} style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-            <div style={{ fontSize: 15, fontWeight: 650 }}>Add to Message</div>
-            <button
-              type="button"
-              onClick={() => {
-                setAddSheetOpen(false);
-                setFocused(true);
-                handleTextChange(`${text}${text.endsWith(' ') || !text ? '' : ' '}@`);
-                setTimeout(() => textareaRef.current?.focus(), 30);
-              }}
-              className="mob-btn"
-              style={{ justifyContent: 'flex-start', minHeight: 42 }}
-            >
-              <span>@ Mention Workspace File or Bot</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                const next = !planFirst;
-                setPlanFirst(next);
-                core.drafts.saveDebounced(draftKey, { text, planFirst: next, mentions: [] });
-                setAddSheetOpen(false);
-              }}
-              className="mob-btn"
-              style={{ justifyContent: 'space-between', minHeight: 42 }}
-            >
-              <span>Plan First Before Edits</span>
-              {planFirst && <CheckIcon size={16} color="var(--accent)" />}
-            </button>
-            {text.trim().length > 0 && (
+          <div
+            className="mob-sheet"
+            onClick={(e) => e.stopPropagation()}
+            style={{ display: 'flex', flexDirection: 'column', gap: 12 }}
+          >
+            <div className="mob-grabber" />
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+              <span style={{ fontSize: 16, fontWeight: 700 }}>Add to Message</span>
+              <button
+                type="button"
+                aria-label="Close add context"
+                onClick={() => setAddSheetOpen(false)}
+                className="mob-btn"
+                style={{ minHeight: 36, width: 36, padding: 0 }}
+              >
+                <CloseIcon size={15} />
+              </button>
+            </div>
+            <div className="mob-group">
               <button
                 type="button"
                 onClick={() => {
-                  clearDraft();
+                  setAddSheetOpen(false);
+                  setFocused(true);
+                  handleTextChange(`${text}${text.endsWith(' ') || !text ? '' : ' '}@`);
+                  textareaRef.current?.focus();
+                }}
+                className="mob-row"
+              >
+                <span style={{ fontSize: 14, fontWeight: 550 }}>@ Mention Workspace File or Bot</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const next = !planFirst;
+                  setPlanFirst(next);
+                  core.drafts.saveDebounced(draftKey, { text, planFirst: next, mentions: [] });
                   setAddSheetOpen(false);
                 }}
-                className="mob-btn mob-btn-danger"
-                style={{ justifyContent: 'flex-start', minHeight: 42 }}
+                className="mob-row"
+                style={{ justifyContent: 'space-between' }}
               >
-                <span>Clear Draft</span>
+                <span style={{ fontSize: 14, fontWeight: 550 }}>Plan First Before Edits</span>
+                {planFirst && <CheckIcon size={16} color="var(--accent)" />}
               </button>
-            )}
+              {text.trim().length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    clearDraft();
+                    setAddSheetOpen(false);
+                  }}
+                  className="mob-row"
+                  style={{ color: 'var(--task-failed)' }}
+                >
+                  <span style={{ fontSize: 14, fontWeight: 600 }}>Clear Draft</span>
+                </button>
+              )}
+            </div>
           </div>
         </div>
       )}
 
-      {/* Chat Options Sheet (Model, Reasoning Effort, Autonomy) */}
+      {/* Chat Options Sheet */}
       {optionsOpen && (
         <div className="mob-sheet-backdrop" onClick={() => setOptionsOpen(false)}>
-          <div className="mob-sheet" onClick={(e) => e.stopPropagation()} style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+          <div
+            className="mob-sheet"
+            onClick={(e) => e.stopPropagation()}
+            style={{ display: 'flex', flexDirection: 'column', gap: 14 }}
+          >
+            <div className="mob-grabber" />
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
               <span style={{ fontSize: 16, fontWeight: 700 }}>Chat Options</span>
-              <button type="button" onClick={() => setOptionsOpen(false)} className="mob-btn" style={{ minHeight: 36, width: 36, padding: 0 }}>
+              <button
+                type="button"
+                aria-label="Close chat options"
+                onClick={() => setOptionsOpen(false)}
+                className="mob-btn"
+                style={{ minHeight: 36, width: 36, padding: 0 }}
+              >
                 <CloseIcon size={15} />
               </button>
             </div>
 
-            {/* Reasoning Effort */}
             <div>
-              <div style={{ fontSize: 11.5, fontWeight: 650, color: 'var(--fg-muted)', marginBottom: 6, textTransform: 'uppercase' }}>
+              <div className="mob-section-label" style={{ marginBottom: 6 }}>
                 Reasoning Effort
               </div>
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 6 }}>
+              <div className="mob-segmented" style={{ gridTemplateColumns: 'repeat(3, 1fr)' }}>
                 {(['low', 'medium', 'high'] as const).map((lvl) => (
                   <button
                     key={lvl}
                     type="button"
+                    className="mob-seg-btn"
+                    data-active={effort === lvl}
+                    style={{ textTransform: 'capitalize' }}
                     onClick={() => setEffort(lvl)}
-                    className="mob-btn"
-                    style={{
-                      textTransform: 'capitalize',
-                      borderColor: effort === lvl ? 'var(--accent)' : undefined,
-                      color: effort === lvl ? 'var(--accent)' : undefined,
-                    }}
                   >
                     {lvl}
                   </button>
@@ -503,25 +488,21 @@ export const PowerComposer: React.FC<{
               </div>
             </div>
 
-            {/* Model Catalog with Auto (Host Default) at top */}
             <div>
-              <div style={{ fontSize: 11.5, fontWeight: 650, color: 'var(--fg-muted)', marginBottom: 6, textTransform: 'uppercase' }}>
+              <div className="mob-section-label" style={{ marginBottom: 6 }}>
                 Model
               </div>
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 5, maxHeight: 240, overflowY: 'auto' }}>
+              <div className="mob-group" style={{ maxHeight: 240, overflowY: 'auto' }}>
                 <button
                   type="button"
                   onClick={() => {
                     setSelectedModel('');
                     setOptionsOpen(false);
                   }}
-                  className="mob-btn"
-                  style={{
-                    justifyContent: 'space-between',
-                    borderColor: selectedModel === '' ? 'var(--accent)' : undefined,
-                  }}
+                  className="mob-row"
+                  style={{ justifyContent: 'space-between', minHeight: 44 }}
                 >
-                  <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                  <span style={{ fontSize: 13.5, fontWeight: selectedModel === '' ? 650 : 500 }}>
                     Auto (Host Default)
                   </span>
                   {selectedModel === '' && <CheckIcon size={15} color="var(--accent)" />}
@@ -534,13 +515,18 @@ export const PowerComposer: React.FC<{
                       setSelectedModel(m.id);
                       setOptionsOpen(false);
                     }}
-                    className="mob-btn"
-                    style={{
-                      justifyContent: 'space-between',
-                      borderColor: selectedModel === m.id ? 'var(--accent)' : undefined,
-                    }}
+                    className="mob-row"
+                    style={{ justifyContent: 'space-between', minHeight: 44 }}
                   >
-                    <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                    <span
+                      style={{
+                        fontSize: 13.5,
+                        fontWeight: selectedModel === m.id ? 650 : 500,
+                        overflow: 'hidden',
+                        textOverflow: 'ellipsis',
+                        whiteSpace: 'nowrap',
+                      }}
+                    >
                       {m.label}
                     </span>
                     {selectedModel === m.id && <CheckIcon size={15} color="var(--accent)" />}

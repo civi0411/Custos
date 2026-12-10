@@ -26,6 +26,7 @@ export const PairingSheet: React.FC<{
   const [deviceName, setDeviceName] = useState('My Phone');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [confirmRemoveId, setConfirmRemoveId] = useState<string | null>(null);
 
   if (!open) return null;
 
@@ -111,12 +112,12 @@ export const PairingSheet: React.FC<{
             style={{ width: 34, height: 34, objectFit: 'contain' }}
           />
           <div>
-            <div style={{ fontSize: 16, fontWeight: 650 }}>
+            <div style={{ fontSize: 16.5, fontWeight: 700 }}>
               {fullScreen ? 'Connect Your Computer' : 'Computers'}
             </div>
             {fullScreen && (
               <div style={{ fontSize: 12, color: 'var(--fg-muted)' }}>
-                Pair with your Desktop to continue on mobile
+                Pair with your Desktop to control workspaces on mobile
               </div>
             )}
           </div>
@@ -126,21 +127,18 @@ export const PairingSheet: React.FC<{
             type="button"
             aria-label="Close pairing sheet"
             onClick={onClose}
-            className="mob-btn"
-            style={{ minHeight: 34, width: 34, padding: 0 }}
+            className="mob-icon-btn"
           >
-            <CloseIcon size={16} />
+            <CloseIcon size={18} />
           </button>
         )}
       </div>
 
       {/* Paired Computers */}
       {hosts.length > 0 && (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-            <span style={{ fontSize: 11.5, fontWeight: 600, color: 'var(--fg-muted)', textTransform: 'uppercase', letterSpacing: 0.6 }}>
-              Saved Computers
-            </span>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 7 }}>
+          <div className="mob-section-head">
+            <span className="mob-section-label">Saved Computers</span>
             {activeHost && (
               <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 11.5, fontWeight: 600, color: statusColor }}>
                 <span style={{ width: 7, height: 7, borderRadius: 999, background: statusColor }} />
@@ -148,79 +146,80 @@ export const PairingSheet: React.FC<{
               </span>
             )}
           </div>
-          {hosts.map((h) => {
-            const isActive = activeHost?.id === h.id;
-            return (
-              <div
-                key={h.id}
-                className="mob-card"
-                style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'space-between',
-                  gap: 10,
-                  borderColor: isActive ? 'var(--accent)' : 'var(--border-subtle)',
-                }}
-              >
-                <button
-                  type="button"
-                  onClick={() => void switchHost(h.id)}
-                  style={{
-                    flex: 1,
-                    textAlign: 'left',
-                    border: 0,
-                    background: 'transparent',
-                    cursor: 'pointer',
-                    padding: 0,
-                  }}
+          <div className="mob-group">
+            {hosts.map((h) => {
+              const isActive = activeHost?.id === h.id;
+              const armed = confirmRemoveId === h.id;
+              return (
+                <div
+                  key={h.id}
+                  className="mob-row-static"
+                  style={{ justifyContent: 'space-between', background: isActive ? 'var(--accent-soft)' : undefined }}
                 >
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 13.5, fontWeight: 600 }}>
-                    <span
-                      style={{
-                        width: 7,
-                        height: 7,
-                        borderRadius: 999,
-                        background: isActive ? statusColor : 'var(--fg-muted)',
-                      }}
-                    />
-                    <span>{h.name}</span>
-                  </div>
-                  {!h.isLocal && (
-                    <div className="mob-mono" style={{ fontSize: 11, color: 'var(--fg-muted)', marginTop: 2 }}>
-                      {h.endpoint.replace(/^https?:\/\//, '')}
-                    </div>
-                  )}
-                </button>
-                <div style={{ display: 'flex', gap: 6 }}>
-                  {isActive && (
-                    <button
-                      type="button"
-                      aria-label="Test or reconnect computer"
-                      onClick={() => void reconnect()}
-                      className="mob-btn"
-                      style={{ minHeight: 36, padding: '0 10px', fontSize: 11.5 }}
-                    >
-                      <RefreshIcon size={13} />
-                      <span>{connectionState === 'connected' ? 'Test' : 'Reconnect'}</span>
-                    </button>
-                  )}
                   <button
                     type="button"
-                    aria-label={`Remove ${h.name}`}
-                    onClick={() => void forgetHost(h.id)}
-                    className="mob-btn mob-btn-danger"
-                    style={{ minHeight: 36, width: 36, padding: 0 }}
+                    onClick={() => {
+                      setConfirmRemoveId(null);
+                      void switchHost(h.id);
+                    }}
+                    style={{ flex: 1, minWidth: 0, textAlign: 'left', border: 0, background: 'transparent', cursor: 'pointer', padding: 0 }}
                   >
-                    <TrashIcon size={14} />
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 7, fontSize: 14, fontWeight: 650 }}>
+                      <span
+                        style={{
+                          width: 7,
+                          height: 7,
+                          borderRadius: 999,
+                          background: isActive ? statusColor : 'var(--fg-muted)',
+                          flexShrink: 0,
+                        }}
+                      />
+                      <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{h.name}</span>
+                    </div>
+                    {!h.isLocal && (
+                      <div className="mob-mono" style={{ fontSize: 11, color: 'var(--fg-muted)', marginTop: 2 }}>
+                        {h.endpoint.replace(/^https?:\/\//, '')}
+                      </div>
+                    )}
                   </button>
+                  <div style={{ display: 'flex', gap: 6, flexShrink: 0 }}>
+                    {isActive && (
+                      <button
+                        type="button"
+                        aria-label="Test or reconnect computer"
+                        onClick={() => void reconnect()}
+                        className="mob-btn"
+                        style={{ minHeight: 38, padding: '0 10px', fontSize: 12 }}
+                      >
+                        <RefreshIcon size={13} />
+                        <span>{connectionState === 'connected' ? 'Test' : 'Retry'}</span>
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      aria-label={`Remove ${h.name}`}
+                      onClick={() => {
+                        if (!armed) {
+                          setConfirmRemoveId(h.id);
+                          return;
+                        }
+                        setConfirmRemoveId(null);
+                        void forgetHost(h.id);
+                      }}
+                      className="mob-btn mob-btn-danger"
+                      style={{ minHeight: 38, padding: armed ? '0 10px' : 0, width: armed ? undefined : 38, fontSize: 12 }}
+                    >
+                      {armed ? 'Confirm?' : <TrashIcon size={14} />}
+                    </button>
+                  </div>
                 </div>
-              </div>
-            );
-          })}
+              );
+            })}
+          </div>
         </div>
       )}
 
-      {/* 1-tap local connect when running on same computer and not already connected locally */}
+      {/* 1-tap local connect */}
       {isLocalBrowser && !activeHost?.isLocal && (
         <button
           type="button"
@@ -235,35 +234,17 @@ export const PairingSheet: React.FC<{
       )}
 
       {/* Pair new desktop */}
-      <form onSubmit={handlePair} className="mob-card" style={{ display: 'flex', flexDirection: 'column', gap: 11 }}>
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-          <div style={{ fontSize: 13.5, fontWeight: 650, display: 'flex', alignItems: 'center', gap: 6 }}>
+      <form onSubmit={handlePair} className="mob-group" style={{ padding: 13, display: 'flex', flexDirection: 'column', gap: 11 }}>
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+          <div style={{ fontSize: 14, fontWeight: 650, display: 'flex', alignItems: 'center', gap: 6 }}>
             <LinkIcon size={15} />
             <span>Pair a Desktop</span>
           </div>
-          <div style={{ display: 'flex', gap: 4 }}>
-            <button
-              type="button"
-              onClick={() => setMode('link')}
-              className="mob-pill"
-              style={{
-                minHeight: 34,
-                borderColor: mode === 'link' ? 'var(--accent)' : undefined,
-                color: mode === 'link' ? 'var(--accent)' : undefined,
-              }}
-            >
-              Pairing Link
+          <div className="mob-segmented" style={{ gridTemplateColumns: '1fr 1fr', width: 168 }}>
+            <button type="button" className="mob-seg-btn" style={{ minHeight: 30, fontSize: 11.5 }} data-active={mode === 'link'} onClick={() => setMode('link')}>
+              Link
             </button>
-            <button
-              type="button"
-              onClick={() => setMode('manual')}
-              className="mob-pill"
-              style={{
-                minHeight: 34,
-                borderColor: mode === 'manual' ? 'var(--accent)' : undefined,
-                color: mode === 'manual' ? 'var(--accent)' : undefined,
-              }}
-            >
+            <button type="button" className="mob-seg-btn" style={{ minHeight: 30, fontSize: 11.5 }} data-active={mode === 'manual'} onClick={() => setMode('manual')}>
               Code
             </button>
           </div>
@@ -281,13 +262,13 @@ export const PairingSheet: React.FC<{
               placeholder="Paste pairing link…"
               value={pairUri}
               onChange={(e) => setPairUri(e.target.value)}
-              style={{ fontSize: 16, flex: 1 }}
+              style={{ flex: 1 }}
             />
             <button
               type="button"
               onClick={() => void handlePasteLink()}
               className="mob-btn"
-              style={{ minHeight: 42, padding: '0 12px', flexShrink: 0 }}
+              style={{ minHeight: 44, padding: '0 13px', flexShrink: 0 }}
             >
               Paste
             </button>
@@ -300,7 +281,6 @@ export const PairingSheet: React.FC<{
               placeholder="Computer address (e.g. 192.168.1.10:3001)"
               value={endpoint}
               onChange={(e) => setEndpoint(e.target.value)}
-              style={{ fontSize: 16 }}
             />
             <input
               type="text"
@@ -308,7 +288,6 @@ export const PairingSheet: React.FC<{
               placeholder="Pairing code"
               value={ticket}
               onChange={(e) => setTicket(e.target.value)}
-              style={{ fontSize: 16 }}
             />
           </div>
         )}
@@ -319,18 +298,19 @@ export const PairingSheet: React.FC<{
           placeholder="Device name (e.g. iPhone)"
           value={deviceName}
           onChange={(e) => setDeviceName(e.target.value)}
-          style={{ fontSize: 16 }}
         />
 
         {error && (
-          <div style={{ fontSize: 12, color: 'var(--task-failed)', lineHeight: 1.4 }}>{error}</div>
+          <div role="alert" style={{ fontSize: 12.5, color: 'var(--task-failed)', lineHeight: 1.4 }}>
+            {error}
+          </div>
         )}
 
         <button
           type="submit"
           disabled={busy || (mode === 'link' ? !pairUri.trim() : !endpoint.trim() || !ticket.trim())}
           className="mob-btn mob-btn-primary"
-          style={{ width: '100%', minHeight: 42 }}
+          style={{ width: '100%', minHeight: 44 }}
         >
           {busy ? 'Pairing…' : 'Pair Computer'}
         </button>
@@ -355,6 +335,7 @@ export const PairingSheet: React.FC<{
       onClick={onClose}
     >
       <div className="mob-sheet" onClick={(e) => e.stopPropagation()}>
+        <div className="mob-grabber" />
         {body}
       </div>
     </div>

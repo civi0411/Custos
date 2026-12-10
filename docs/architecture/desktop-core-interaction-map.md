@@ -63,3 +63,12 @@ Every mutation flows through: `UI Action` → `DaemonClient (v1.<domain>.<method
 | Ring 3 Workbenches | `workbenches/{assistant,coding,research,quant}/` | Isolated vertical domain packs |
 | Composition Root | `apps/daemon/` | Sole runtime wiring & Local API dispatcher |
 | Desktop Shell | `apps/desktop/{native,ui}/` | Tauri v2 host + React 19 UI (`<= 600` LOC per file) |
+
+---
+
+## 5. Cross-Room Continuity, Orca Spatial Split & Boss/Bots Symbiosis
+
+- **Work (`/studio`) Spatial Co-Creation**: Calling Agent assistance from an artifact pane opens/focuses Conversation (or a tiled `@bot` thread) in `'split'` (`60/40`) so human visual context is never occluded; tabbar `CockpitPresetMenu` arranges 2–3 pane workflows per workbench in one click. Agents can also proactively dock domain panels via `present_workbench_view` (`PresentWorkbenchSurface` SSE).
+- **Right Dock Parity**: All 4 Workbenches expose a `Team` inspector tab alongside their domain tabs so pending Bot `needs_you` triage, `ask_questions`, permits, and Shared Blackboard artifacts stay actionable without leaving `/studio`.
+- **Deterministic Step-In (`StudioHandoffRouter`)**: Navigating from `/bots` deliverables, Blackboard cards, or `/dashboard` supervision rows uses `/studio?lens=<wb>&ws=<id>&tab=<tab>&url=<uri>&cockpit=<preset>&bot=<id>` to activate the exact workbench, workspace, pane, and companion bot atomically.
+- **Conversation <-> Team Fluidity**: Typing `@bot` in `/studio` (even after quoted `SpatialPin` excerpts) dispatches an attributed background turn with an inline persistent tracking card (`Tile @bot Here`), while `Hand Off to @Bot/@Boss` promotes active workbench context straight to autonomous execution.

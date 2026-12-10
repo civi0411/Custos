@@ -29,6 +29,7 @@ export const WorkspaceSessionStage: React.FC<{
   workspace: MobileWorkspace | null;
   initialSession?: MobileSessionSummary | null;
   initialWorkbench?: MobileWorkbenchId;
+  initialSeedPrompt?: string | null;
   allWorkspaces: MobileWorkspace[];
   onSwitchWorkspace: (ws: MobileWorkspace) => void;
   onExit: () => void;
@@ -36,6 +37,7 @@ export const WorkspaceSessionStage: React.FC<{
   workspace,
   initialSession,
   initialWorkbench = 'coding',
+  initialSeedPrompt,
   allWorkspaces,
   onSwitchWorkspace,
   onExit,
@@ -53,10 +55,22 @@ export const WorkspaceSessionStage: React.FC<{
   const [filesIndex, setFilesIndex] = useState<MobileFileEntry[]>([]);
 
   const [scOpen, setScOpen] = useState(false);
+  const [scInitialTab, setScInitialTab] = useState<'changes' | 'commits' | 'github'>('changes');
   const [filesOpen, setFilesOpen] = useState(false);
-  const [insertQuote, setInsertQuote] = useState<string | null>(null);
+  const [insertQuote, setInsertQuote] = useState<string | null>(initialSeedPrompt ?? null);
   const [atTail, setAtTail] = useState(true);
   const scrollRef = useRef<HTMLDivElement | null>(null);
+  const headerTouchRef = useRef<{ x: number; y: number } | null>(null);
+
+  useEffect(() => {
+    if (initialSeedPrompt) setInsertQuote(initialSeedPrompt);
+  }, [initialSeedPrompt]);
+
+  const openSourceControl = (initialTab: 'changes' | 'commits' | 'github' = 'changes') => {
+    setSidebarOpen(false);
+    setScInitialTab(initialTab);
+    setScOpen(true);
+  };
 
   // Bootstrap initial tab for this workspace/session
   useEffect(() => {
@@ -253,14 +267,12 @@ export const WorkspaceSessionStage: React.FC<{
         onSpawnChat={(wb) => void spawnNewChatTab(wb)}
         onSwitchWorkbench={(wb) => void switchWorkbenchInStage(wb)}
         onSpawnTerminal={() => void spawnNewTerminalTab()}
-        onOpenSourceControl={() => {
-          setSidebarOpen(false);
-          setScOpen(true);
-        }}
+        onOpenSourceControl={() => openSourceControl('changes')}
         onOpenFiles={() => {
           setSidebarOpen(false);
           setFilesOpen(true);
         }}
+        onOpenGitHub={() => openSourceControl('github')}
         onSwitchWorkspace={(ws) => {
           setSidebarOpen(false);
           onSwitchWorkspace(ws);
@@ -277,46 +289,44 @@ export const WorkspaceSessionStage: React.FC<{
           />
         )}
 
-        {/* 52pt Session Header with [N] Tab Counter */}
-        <header className="mob-topbar">
-          <button
-            type="button"
-            aria-label="Leave workspace"
-            onClick={onExit}
-            className="mob-btn"
-            style={{ minHeight: 34, width: 34, padding: 0 }}
-          >
-            <BackIcon size={17} />
+        {/* 52pt Swipeable Session Header with [N] Tab Counter */}
+        <header
+          className="mob-topbar"
+          onTouchStart={(e) => {
+            const touch = e.touches[0];
+            if (touch) headerTouchRef.current = { x: touch.clientX, y: touch.clientY };
+          }}
+          onTouchEnd={(e) => {
+            const start = headerTouchRef.current;
+            headerTouchRef.current = null;
+            const touch = e.changedTouches[0];
+            if (!start || !touch) return;
+            const dx = touch.clientX - start.x;
+            if (Math.abs(dx) > 48 && Math.abs(dx) > Math.abs(touch.clientY - start.y) * 1.4) {
+              setSidebarOpen(dx < 0);
+            }
+          }}
+        >
+          <button type="button" aria-label="Leave workspace" onClick={onExit} className="mob-icon-btn">
+            <BackIcon size={20} />
           </button>
 
-          <div style={{ minWidth: 0, flex: 1, display: 'flex', alignItems: 'center', gap: 8 }}>
-            {activeTab?.kind === 'terminal' ? (
-              <TerminalIcon size={20} color="var(--accent)" />
-            ) : (
-              <WorkbenchOwlImage workbench={currentWb} size={26} />
-            )}
+          <div style={{ minWidth: 0, flex: 1, display: 'flex', alignItems: 'center', gap: 7 }}>
+            {activeTab?.kind === 'terminal' ? <TerminalIcon size={18} color="var(--accent)" /> : <WorkbenchOwlImage workbench={currentWb} size={24} />}
             <div style={{ minWidth: 0, flex: 1 }}>
-              <div style={{ fontSize: 14, fontWeight: 650, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+              <div style={{ fontSize: 13.5, fontWeight: 650, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                 {activeTab?.title || 'Session'}
               </div>
-              <div style={{ fontSize: 11, color: 'var(--fg-muted)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+              <div style={{ fontSize: 10.5, color: 'var(--fg-muted)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                 {workspace ? `${workspace.name} · ${workspace.branch}` : `${wbTheme.label} Workbench`}
               </div>
             </div>
           </div>
 
           {workspace && diffCounts && diffCounts.dirty > 0 && (
-            <button
-              type="button"
-              aria-label="Open Source Control"
-              onClick={() => setScOpen(true)}
-              className="mob-pill"
-              style={{ height: 30, padding: '0 8px' }}
-            >
-              <GitBranchIcon size={13} color="var(--accent)" />
-              <span className="mob-mono" style={{ fontSize: 11, color: 'var(--task-done)' }}>
-                {diffCounts.dirty}
-              </span>
+            <button type="button" aria-label="Open Source Control" onClick={() => openSourceControl('changes')} className="mob-pill" style={{ minHeight: 30, padding: '0 8px' }}>
+              <GitBranchIcon size={12} color="var(--accent)" />
+              <span className="mob-mono" style={{ fontSize: 11, color: 'var(--task-done)' }}>{diffCounts.dirty}</span>
             </button>
           )}
 
@@ -326,32 +336,14 @@ export const WorkspaceSessionStage: React.FC<{
             aria-label={`Workspace tabs (${tabs.length})`}
             onClick={() => setSidebarOpen((v) => !v)}
             style={{
-              position: 'relative',
-              minWidth: 34,
-              height: 34,
-              padding: '0 7px',
-              borderRadius: 9,
-              border: '1.8px solid var(--fg-subtle)',
-              background: 'transparent',
-              color: 'var(--fg-editor)',
-              fontSize: 12.5,
-              fontWeight: 700,
-              cursor: 'pointer',
+              position: 'relative', minWidth: 34, height: 34, padding: '0 7px', borderRadius: 9,
+              border: '1.8px solid var(--fg-subtle)', background: 'transparent', color: 'var(--fg-editor)',
+              fontSize: 12.5, fontWeight: 700, cursor: 'pointer',
             }}
           >
             {tabs.length}
             {permissions.length > 0 && (
-              <span
-                style={{
-                  position: 'absolute',
-                  top: -5,
-                  right: -5,
-                  width: 9,
-                  height: 9,
-                  borderRadius: 999,
-                  background: 'var(--task-blocked)',
-                }}
-              />
+              <span style={{ position: 'absolute', top: -5, right: -5, width: 9, height: 9, borderRadius: 999, background: 'var(--task-blocked)' }} />
             )}
           </button>
         </header>
@@ -400,7 +392,7 @@ export const WorkspaceSessionStage: React.FC<{
                       {workspace ? `Ready in ${workspace.name}` : `Ready in ${wbTheme.label}`}
                     </div>
                     <div style={{ fontSize: 12.5, color: 'var(--fg-muted)', maxWidth: 260 }}>
-                      Ask a question, review diffs, or open a terminal.
+                      Ask a question, review diffs, check PRs, or open a terminal.
                     </div>
                   </div>
                 ) : (
@@ -416,7 +408,6 @@ export const WorkspaceSessionStage: React.FC<{
                 )}
               </div>
 
-              {/* Floating Scroll-to-Tail FAB anchored strictly inside the scroll viewport so it never overlaps Composer/Permissions */}
               {!atTail && (
                 <button
                   type="button"
@@ -430,8 +421,8 @@ export const WorkspaceSessionStage: React.FC<{
                     position: 'absolute',
                     right: 14,
                     bottom: 12,
-                    width: 38,
-                    minHeight: 38,
+                    width: 42,
+                    minHeight: 42,
                     borderRadius: 999,
                     padding: 0,
                     boxShadow: '0 6px 18px rgba(0,0,0,0.35)',
@@ -474,7 +465,7 @@ export const WorkspaceSessionStage: React.FC<{
                       await refreshActive();
                     }}
                     className="mob-btn mob-btn-primary"
-                    style={{ minHeight: 34 }}
+                    style={{ minHeight: 40 }}
                   >
                     <CheckIcon size={14} /> Allow
                   </button>
@@ -486,7 +477,7 @@ export const WorkspaceSessionStage: React.FC<{
                       await refreshActive();
                     }}
                     className="mob-btn mob-btn-danger"
-                    style={{ minHeight: 34 }}
+                    style={{ minHeight: 40 }}
                   >
                     Deny
                   </button>
@@ -552,6 +543,7 @@ export const WorkspaceSessionStage: React.FC<{
         <MobileSourceControlDrawer
           workspaceId={workspace.id}
           workspaceName={workspace.name}
+          initialTab={scInitialTab}
           onClose={() => setScOpen(false)}
           onAskAgentAboutDiff={(snippet) => setInsertQuote(snippet)}
         />

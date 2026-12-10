@@ -1,4 +1,4 @@
-# SADE foundations and supervised work contracts
+# Supervised agent foundations and work contracts
 
 **Status** — Target product architecture. Source observations use branch `vi`, HEAD `f3cfaa3d`. The master specification defines the product, the canonical plan records implementation gaps, and source/tests determine exercised behavior. SADE means **Supervised Agent Development Environment**.
 

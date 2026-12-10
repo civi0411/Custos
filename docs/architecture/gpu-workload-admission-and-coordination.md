@@ -39,7 +39,7 @@ Following the inviolable **Ring 0 Zero-I/O Invariant**, all domain representatio
  
 
  Ring 1 & 2: Platform Engine & Integrations 
- - WorkloadAdmissionCoordinator: In-memory slot & queue arbitration 
+ - WorkloadAdmissionCoordinator: In-memory slot & queue arbitration (populated at daemon boot via `with_custom_devices` from `HostResourceProbe`)
  - PythonKernelCoordinator: Integrated device binding & probe 
 
 ```

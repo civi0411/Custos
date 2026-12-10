@@ -201,4 +201,17 @@ export class SourceControlService {
       path,
     });
   }
+
+  async compareCandidates(workspaceId: string): Promise<Record<string, unknown>> {
+    return this.transport.call<Record<string, unknown>>('v1.workspaces.candidates.compare', {
+      workspace_id: workspaceId,
+    });
+  }
+
+  async integrateCandidate(workspaceId: string, candidateId: string): Promise<Record<string, unknown>> {
+    return this.transport.call<Record<string, unknown>>('v1.workspaces.integrate', {
+      workspace_id: workspaceId,
+      candidate_id: candidateId,
+    });
+  }
 }

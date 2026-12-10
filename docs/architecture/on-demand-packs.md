@@ -80,13 +80,13 @@ A simple recipe needs no dedicated worker. New native code absent from the host 
 
 ## 5. Data ownership and removal
 
-- Platform storage owns canonical writes, transactions, effects, task identities and migration execution.
-- Workbench owns schema meaning and migration definitions; downloaded workers do not open raw SQLite or submit arbitrary SQL.
+- Platform storage owns canonical writes, transactions, effects, task identities and migration execution. Only `assistant` (`DistributionPreset::Base`) is seeded as `builtin` on clean profiles; `coding`, `research`, and `quant` start unseeded (`not_installed`) with zero allocated tables, repositories, or child runtimes.
+- Specialist workbenches (`quant`, `research`, `coding`) isolate their domain schemas into dedicated host-managed SQLite files (`workbenches/wb_<id>.sqlite` beside `custos.db`) opened lazily on workbench activation and closed immediately when disabled or uninstalled. Downloaded sidecar workers (`custos-worker`) never open raw SQLite or submit arbitrary SQL.
 - Artifacts/datasets/checkpoints live in managed artifact storage or user-selected locations; resource registry stores references, not another blob store.
 - Derived indexes can be rebuilt; secrets use secure references and do not enter package manifests or logs.
-- Uninstall removes managed executable assets only after dependency/lease checks. It does not erase user research, notebooks, model checkpoints or canonical history.
-- Purge is a separate operation with scope and preview. Previously applied migration history may remain after uninstall; table absence is not a universal invariant.
-- A generic Base viewer preserves access to metadata/raw exports. Specialized renderer availability after uninstall is an explicit compatibility feature, not an automatic promise.
+- Uninstall (`packages.uninstall`) disables active runtime resources, unregisters the module and pack from in-memory registries, terminates idle sidecar workers or Python kernels, removes managed package directories (`~/.custos/packages/<id>`), and deletes the inventory row while preserving `wb_<id>.sqlite` by default unless `purge_data: true` is explicitly requested.
+- Purge (`purge_data: true`) removes the isolated `wb_<id>.sqlite` (and `-wal`/`-shm` sidecars) to reclaim 100% of specialist database storage without locking or `VACUUM`-ing `custos.db`.
+- A generic Base viewer preserves access to metadata/raw exports without eagerly loading specialist heavy assets such as KaTeX fonts unless LaTeX syntax is actually rendered. Specialized renderer availability after uninstall is an explicit compatibility feature, not an automatic promise.
 
 ## 6. Distribution acceptance
 

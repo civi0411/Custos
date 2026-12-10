@@ -6,9 +6,11 @@ import {
   CUSTOS_MASCOT_IDS,
   CustosDirectRpcTransport,
   DurableDraftStore,
+  groupWorkspacesByRepo,
   mapRawPersonaItem,
   MobileCoreContainer,
   PairingService,
+  parseGitHubTarget,
   resolveMobileBotAvatar,
   UniversalVaultAdapter,
   type ConnectionState,
@@ -91,6 +93,9 @@ describe('Custos Mobile 2.0 OOP Core', () => {
     expect(CommandIdPolicy.requiresCommandId('v1.tasks.complete')).toBe(true);
     expect(CommandIdPolicy.requiresCommandId('v1.tasks.advance')).toBe(true);
     expect(CommandIdPolicy.requiresCommandId('v1.workspace.git.commit')).toBe(true);
+    expect(CommandIdPolicy.requiresCommandId('v1.github.repos.clone')).toBe(true);
+    expect(CommandIdPolicy.requiresCommandId('v1.github.prs.create')).toBe(true);
+    expect(CommandIdPolicy.requiresCommandId('v1.github.runs.list')).toBe(false);
     expect(CommandIdPolicy.requiresCommandId('v1.personas.items.resolve')).toBe(true);
   });
 
@@ -409,5 +414,142 @@ describe('Custos Mobile 2.0 OOP Core', () => {
     transport.calls = [];
     await core.ops.loadOpsAndDomains();
     expect(transport.calls.some((c) => c.method === 'v1.quant.positions.list')).toBe(false);
+  });
+
+  it('parses GitHub URLs/slugs, groups worktrees by repo, and invokes clone/PR/CI RPCs', async () => {
+    expect(parseGitHubTarget('https://github.com/acme/custos/pull/42')).toEqual({
+      owner: 'acme',
+      repo: 'custos',
+      slug: 'acme/custos',
+      kind: 'pr',
+      number: 42,
+    });
+    expect(parseGitHubTarget('acme/custos#19')).toEqual({
+      owner: 'acme',
+      repo: 'custos',
+      slug: 'acme/custos',
+      kind: 'issue',
+      number: 19,
+    });
+    expect(parseGitHubTarget('not a repo')).toBeNull();
+
+    const groups = groupWorkspacesByRepo([
+      {
+        id: 'ws_2',
+        name: 'custos-feat',
+        projectName: 'custos',
+        branch: 'feat/mobile',
+        path: '/repo/.wt/feat',
+        repoPath: '/repo',
+        status: 'active',
+        isPrimary: false,
+      },
+      {
+        id: 'ws_1',
+        name: 'custos',
+        projectName: 'custos',
+        branch: 'main',
+        path: '/repo',
+        repoPath: '/repo',
+        githubRepo: 'acme/custos',
+        status: 'active',
+        isPrimary: true,
+      },
+    ]);
+    expect(groups.length).toBe(1);
+    expect(groups[0].workspaces.map((w) => w.id)).toEqual(['ws_1', 'ws_2']);
+
+    const transport = new FakeTransport();
+    transport.on('v1.github.repos.clone', () => ({
+      ok: true,
+      repo: 'acme/custos',
+      path: '/Users/mac/Projects/custos',
+      workspace: { id: 'ws_new', name: 'custos', path: '/Users/mac/Projects/custos', branch: 'main' },
+    }));
+    transport.on('v1.github.runs.list', () => ({
+      repo: 'acme/custos',
+      runs: [{ databaseId: 9, displayTitle: 'CI', workflowName: 'CI', status: 'completed', conclusion: 'success', url: 'https://github.com/acme/custos/actions/runs/9' }],
+    }));
+    const core = new MobileCoreContainer(new UniversalVaultAdapter(), transport);
+
+    const cloned = await core.setupSettings.cloneGitHubRepo('acme/custos');
+    expect(cloned.ok).toBe(true);
+    expect(cloned.workspace?.id).toBe('ws_new');
+    expect(typeof transport.calls[0].params.command_id).toBe('string');
+
+    const ci = await core.setupSettings.listWorkspaceRuns('ws_new');
+    expect(ci.runs.length).toBe(1);
+    expect(transport.calls[1].params.command_id).toBeUndefined();
+  });
+
+  it('derives Mobile workbench package states from v1.packages.list_inventory', async () => {
+    const transport = new FakeTransport();
+    transport.on('v1.packages.list_inventory', () => ({
+      items: [
+        { component_id: 'assistant', state: 'builtin', enabled_in_profile: '1', is_enabled: true },
+        { component_id: 'coding', state: 'installed', enabled_in_profile: '1', is_enabled: true },
+        { component_id: 'research', state: 'installed', enabled_in_profile: '0', is_enabled: false },
+        { component_id: 'quant', state: 'discovered', enabled_in_profile: '0', is_enabled: false },
+      ],
+    }));
+    const core = new MobileCoreContainer(new UniversalVaultAdapter(), transport);
+    const states = await core.setupSettings.getWorkbenchStates();
+    expect(states).toEqual({
+      copilot: 'builtin',
+      coding: 'active',
+      research: 'disabled',
+      quant: 'disabled',
+    });
+    expect(transport.calls[0].method).toBe('v1.packages.list_inventory');
+    expect(transport.calls[0].params.command_id).toBeUndefined();
+
+    transport.on('v1.packages.list_inventory', () => ({
+      items: [
+        { component_id: 'assistant', state: 'builtin', enabled_in_profile: null },
+        { component_id: 'coding', state: 'builtin', enabled_in_profile: '0' },
+        { component_id: 'research', state: 'failed', enabled_in_profile: '0' },
+        { component_id: 'research', state: 'builtin', enabled_in_profile: '0' },
+        { component_id: 'quant', state: 'builtin', enabled_in_profile: null },
+      ],
+    }));
+    const legacy = await core.setupSettings.getWorkbenchStates();
+    expect(legacy).toEqual({
+      copilot: 'builtin',
+      coding: 'disabled',
+      research: 'disabled',
+      quant: 'active',
+    });
+
+    transport.on('v1.packages.list_inventory', () => ({
+      items: [{ component_id: 'assistant', state: 'builtin', enabled_in_profile: '1', is_enabled: true }],
+    }));
+    const minimal = await core.setupSettings.getWorkbenchStates();
+    expect(minimal).toEqual({
+      copilot: 'builtin',
+      coding: 'not_installed',
+      research: 'not_installed',
+      quant: 'not_installed',
+    });
+
+    // Reject HTML 200 SPA fallback when probing /api/health
+    const origFetch = globalThis.fetch;
+    try {
+      globalThis.fetch = (async () =>
+        new Response('<!doctype html><html></html>', {
+          status: 200,
+          headers: { 'content-type': 'text/html' },
+        })) as typeof fetch;
+      await expect(core.pairing.connectLocalComputer('http://127.0.0.1:4173')).rejects.toThrow();
+
+      globalThis.fetch = (async () =>
+        new Response(JSON.stringify({ status: 'ok' }), {
+          status: 200,
+          headers: { 'content-type': 'application/json' },
+        })) as typeof fetch;
+      const connected = await core.pairing.connectLocalComputer('http://127.0.0.1:3000');
+      expect(connected.endpoint).toBe('http://127.0.0.1:3000');
+    } finally {
+      globalThis.fetch = origFetch;
+    }
   });
 });
