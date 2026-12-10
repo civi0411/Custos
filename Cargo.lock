@@ -1588,8 +1588,15 @@ name = "custos-tests-contract"
 version = "0.1.0"
 dependencies = [
  "custos-contracts",
+ "custos-engine",
  "custos-integrations",
+ "custos-storage",
+ "custos-workbench-assistant",
+ "custos-workbench-coding",
+ "custos-workbench-quant",
+ "custos-workbench-research",
  "serde_json",
+ "tempfile",
  "tokio",
 ]
 

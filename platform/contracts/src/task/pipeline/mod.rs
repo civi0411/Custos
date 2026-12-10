@@ -7,11 +7,25 @@
 //! - `Agent` (Assistant Workbench)
 //! - `Market` (Quant Workbench)
 
+pub mod columnar;
+pub mod contracts;
+pub mod data_pod;
 pub mod structure;
+pub mod vector_index;
+pub use columnar::{ColumnData, ColumnarFrame, ColumnarScanSummary, NamedColumn};
+pub use contracts::{
+    BiTemporalWindow, DatasetFormat, DatasetHandle, FixedDecimal, StorageArchetype,
+    WorkbenchDataPort, WorkbenchStorageManifest, FIXED_DECIMAL_SCALE,
+};
+pub use data_pod::{
+    HandoffCapsule, PodFootprint, ScopeDeletedEvent, ScopeEnvelope, VisibilityScope,
+    WorkbenchDataPod, MAX_CAPSULE_SUMMARY_CHARS,
+};
 pub use structure::{
     DetectedStructure, InferredColumn, InferredDataType, TabularContractInvariant,
     TabularStructureDetector,
 };
+pub use vector_index::{DenseVectorIndex, VectorSearchHit};
 
 use crate::error::DomainError;
 use serde::{Deserialize, Serialize};
