@@ -10,6 +10,7 @@ pub mod fixtures;
 pub mod jobs;
 pub mod lookup;
 pub mod pack;
+mod pack_tools;
 pub mod profile;
 pub mod repository;
 pub mod roles;
@@ -78,5 +79,40 @@ impl WorkbenchModule for ResearchModule {
 
     fn migrations(&self) -> &'static [&'static str] {
         &[include_str!("../migrations/research_schema.sql")]
+    }
+
+    fn artifact_domains(&self) -> &'static [&'static str] {
+        &[
+            "research.evidence",
+            "research.method",
+            "research.table",
+            "research.figure",
+        ]
+    }
+
+    fn artifact_author_guidance(&self) -> Option<&'static str> {
+        Some(
+            "In Research, publish cited claim evidence as 'research.evidence', method explainers as 'research.method' (react/mermaid), tabular slices as 'research.table' (csv), and figures as 'research.figure' (svg).",
+        )
+    }
+
+    fn storage_manifest(&self) -> custos_contracts::pipeline::WorkbenchStorageManifest {
+        use custos_contracts::pipeline::{
+            DataModality, StorageArchetype, WorkbenchStorageManifest,
+        };
+        WorkbenchStorageManifest {
+            workbench_id: "research".to_string(),
+            modality: DataModality::Science,
+            archetypes: vec![
+                StorageArchetype::RelationalSqlite,
+                StorageArchetype::ColumnarDataset,
+                StorageArchetype::DerivedRebuildableIndex,
+                StorageArchetype::ImmutableCasProof,
+            ],
+            isolated_sqlite_file: Some("wb_research.sqlite".to_string()),
+            indexes_rebuildable: true,
+            default_quota_bytes: 2 * 1024 * 1024 * 1024,
+            preserve_data_on_uninstall: true,
+        }
     }
 }

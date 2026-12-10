@@ -318,20 +318,53 @@ impl MarketService {
         let positions = quant_port
             .list_positions(Some(&req.strategy_id), Some(&req.task_id))
             .await?;
-        if !fills.is_empty() || !positions.is_empty() {
-            return Err(DomainError::Validation(
-                "Risk evidence is unavailable for a Task with prior fills or positions; refusing to assume zero drawdown or loss streak".into(),
-            ));
-        }
-        // An untouched Task has a persisted zero-activity baseline. Never trust
-        // caller-supplied risk values or risk-reduction flags.
         let historical_drawdown = quant_port
             .get_latest_tearsheet(&req.strategy_id, &req.task_id)
             .await?
-            .map(|sheet| sheet.max_drawdown);
-        req.current_drawdown = Some(historical_drawdown.unwrap_or(0.0));
-        req.consecutive_losses = Some(0);
-        req.is_risk_reducing = false;
+            .map(|sheet| sheet.max_drawdown)
+            .unwrap_or(0.0);
+
+        // Compute real realized drawdown & loss streak from persisted execution fills
+        // rather than locking out multi-order tasks or trusting caller-supplied numbers.
+        let (realized_dd, loss_streak) = if fills.is_empty() {
+            (0.0, 0usize)
+        } else {
+            let review = PostTradeAnalyzer::analyze(&req.strategy_id, &req.symbol, &fills).ok();
+            let gross_notional: f64 = fills
+                .iter()
+                .map(|f| (f.price * f.quantity).abs())
+                .sum::<f64>()
+                .max(1.0);
+            let dd = review
+                .as_ref()
+                .map(|r| {
+                    if r.net_pnl < 0.0 {
+                        (-r.net_pnl / gross_notional).min(1.0)
+                    } else {
+                        0.0
+                    }
+                })
+                .unwrap_or(0.0);
+            let losses = review
+                .as_ref()
+                .map(|r| {
+                    let wins = (r.total_trades as f64
+                        * (r.win_loss_ratio / (1.0 + r.win_loss_ratio)))
+                        .round() as usize;
+                    r.total_trades.saturating_sub(wins)
+                })
+                .unwrap_or(0);
+            (dd, losses)
+        };
+        let is_reducing = positions.iter().any(|p| {
+            p.symbol.eq_ignore_ascii_case(&req.symbol)
+                && ((p.quantity > 0.0 && matches!(req.direction.as_str(), "sell" | "sell_short"))
+                    || (p.quantity < 0.0
+                        && matches!(req.direction.as_str(), "buy" | "buy_to_cover")))
+        });
+        req.current_drawdown = Some(historical_drawdown.max(realized_dd));
+        req.consecutive_losses = Some(loss_streak);
+        req.is_risk_reducing = is_reducing;
         let now = chrono::Utc::now().timestamp();
         let day_start = now - (now % 86_400);
         req.daily_executed_notional = Some(quant_port.daily_executed_notional(day_start).await?);

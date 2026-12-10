@@ -38,11 +38,27 @@ pub fn get_descriptor() -> ResearchPackDescriptor {
     }
 }
 
-pub struct ResearchPack;
+pub struct ResearchPack {
+    repo: Option<Arc<crate::ResearchRepository>>,
+    lookup: Option<Arc<dyn crate::LiteratureLookupPort>>,
+}
 
 impl ResearchPack {
     pub fn new() -> Self {
-        Self
+        Self {
+            repo: None,
+            lookup: None,
+        }
+    }
+
+    pub fn with_ports(
+        repo: Arc<crate::ResearchRepository>,
+        lookup: Arc<dyn crate::LiteratureLookupPort>,
+    ) -> Self {
+        Self {
+            repo: Some(repo),
+            lookup: Some(lookup),
+        }
     }
 }
 
@@ -102,35 +118,49 @@ impl DomainPack for ResearchPack {
     }
 
     fn tool_declarations(&self) -> Vec<serde_json::Value> {
-        vec![serde_json::json!({
-            "type": "function",
-            "function": {
-                "name": "search_literature",
-                "description": "Search scientific papers, ArXiv, and research document corpuses",
-                "parameters": {
-                    "type": "object",
-                    "properties": {
-                        "query": { "type": "string", "description": "Research search query" },
-                        "limit": { "type": "integer", "description": "Max number of citations to return" }
-                    },
-                    "required": ["query"]
-                }
-            }
-        })]
+        crate::pack_tools::tool_declarations()
     }
 
     async fn execute_tool(
         &self,
         tool_name: &str,
-        _params: &serde_json::Value,
+        params: &serde_json::Value,
     ) -> Result<serde_json::Value, DomainError> {
-        match tool_name {
-            "search_literature" => Err(DomainError::Validation(
-                "search_literature requires a connected literature corpus/connector; stub execution is prohibited (Zero-Mock INV-11)".into(),
-            )),
-            _ => Err(DomainError::Validation(format!(
-                "Unsupported research tool: '{tool_name}'"
-            ))),
+        crate::pack_tools::execute_tool(
+            self.repo.as_deref(),
+            self.lookup.as_deref(),
+            tool_name,
+            params,
+        )
+        .await
+    }
+
+    async fn compile_domain_context(
+        &self,
+        _workspace_id: Option<&str>,
+        _task_id: &str,
+    ) -> Option<String> {
+        let repo = self.repo.as_deref()?;
+        let sources = repo.list_sources().unwrap_or_default();
+        let claims = repo.list_claims().unwrap_or_default();
+        let (mut l0, mut l1, mut l2, mut l3) = (0usize, 0usize, 0usize, 0usize);
+        for c in &claims {
+            match c.level {
+                crate::ClaimGroundingLevel::L0Ungrounded => l0 += 1,
+                crate::ClaimGroundingLevel::L1Cited => l1 += 1,
+                crate::ClaimGroundingLevel::L2Verified => l2 += 1,
+                crate::ClaimGroundingLevel::L3Sealed => l3 += 1,
+            }
         }
+        let summary = format!(
+            "[Research Domain Context] sources={} | claims={} (L0={}, L1={}, L2={}, L3={})",
+            sources.len(),
+            claims.len(),
+            l0,
+            l1,
+            l2,
+            l3
+        );
+        Some(summary.chars().take(512).collect())
     }
 }

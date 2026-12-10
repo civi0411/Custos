@@ -6,6 +6,7 @@
 
 pub mod domain;
 pub mod fixtures;
+pub mod ports;
 pub mod profile;
 pub mod repository;
 pub mod skills;
@@ -14,6 +15,7 @@ pub mod verifiers;
 
 pub use domain::{AssistantDraft, AssistantDraftPort, GovernedOutboxInvariant};
 pub use fixtures::*;
+pub use ports::{AssistantContextSummary, AssistantDomainPort};
 pub use profile::*;
 pub use repository::*;
 pub use skills::*;
@@ -54,6 +56,7 @@ pub fn get_descriptor() -> AssistantPackDescriptor {
 #[derive(Clone, Default)]
 pub struct AssistantPack {
     grant_store: Option<Arc<custos_engine::authority::GrantStore>>,
+    domain_port: Option<Arc<dyn AssistantDomainPort>>,
 }
 
 impl AssistantPack {
@@ -64,6 +67,17 @@ impl AssistantPack {
     pub fn with_grant_store(grant_store: Arc<custos_engine::authority::GrantStore>) -> Self {
         Self {
             grant_store: Some(grant_store),
+            domain_port: None,
+        }
+    }
+
+    pub fn with_ports(
+        grant_store: Option<Arc<custos_engine::authority::GrantStore>>,
+        domain_port: Arc<dyn AssistantDomainPort>,
+    ) -> Self {
+        Self {
+            grant_store,
+            domain_port: Some(domain_port),
         }
     }
 }
@@ -107,6 +121,35 @@ impl WorkbenchModule for AssistantModule {
 
     fn migrations(&self) -> &'static [&'static str] {
         &[include_str!("../migrations/assistant_schema.sql")]
+    }
+
+    fn artifact_domains(&self) -> &'static [&'static str] {
+        &["copilot.brief", "copilot.draft", "copilot.flow"]
+    }
+
+    fn artifact_author_guidance(&self) -> Option<&'static str> {
+        Some(
+            "In Copilot, publish interactive briefs as 'copilot.brief' (html/react), reviewable outreach drafts as 'copilot.draft' (markdown), and automation diagrams as 'copilot.flow' (mermaid).",
+        )
+    }
+
+    fn storage_manifest(&self) -> custos_contracts::pipeline::WorkbenchStorageManifest {
+        use custos_contracts::pipeline::{
+            DataModality, StorageArchetype, WorkbenchStorageManifest,
+        };
+        WorkbenchStorageManifest {
+            workbench_id: "assistant".to_string(),
+            modality: DataModality::Agent,
+            archetypes: vec![
+                StorageArchetype::RelationalSqlite,
+                StorageArchetype::DerivedRebuildableIndex,
+                StorageArchetype::ImmutableCasProof,
+            ],
+            isolated_sqlite_file: None,
+            indexes_rebuildable: true,
+            default_quota_bytes: 256 * 1024 * 1024,
+            preserve_data_on_uninstall: true,
+        }
     }
 }
 
@@ -266,35 +309,101 @@ impl DomainPack for AssistantPack {
     }
 
     fn tool_declarations(&self) -> Vec<serde_json::Value> {
-        vec![serde_json::json!({
-            "type": "function",
-            "function": {
-                "name": "schedule_task",
-                "description": "Propose or schedule an automated assistant task or reminder",
-                "parameters": {
-                    "type": "object",
-                    "properties": {
-                        "title": { "type": "string", "description": "Task or reminder title" },
-                        "due_at": { "type": "string", "description": "ISO timestamp for execution" }
-                    },
-                    "required": ["title"]
+        vec![
+            serde_json::json!({
+                "type": "function",
+                "function": {
+                    "name": "automation_list_jobs",
+                    "description": "List recurring headless automation jobs configured in the Assistant Automations pane.",
+                    "parameters": {
+                        "type": "object",
+                        "properties": {
+                            "status": { "type": "string", "description": "Optional status filter (active, paused, cancelled)" }
+                        }
+                    }
                 }
-            }
-        })]
+            }),
+            serde_json::json!({
+                "type": "function",
+                "function": {
+                    "name": "automation_schedule_job",
+                    "description": "Create or update a bounded recurring automation job backed by FleetAutomationRepository and WorkflowScheduler.",
+                    "parameters": {
+                        "type": "object",
+                        "properties": {
+                            "job_id": { "type": "string", "description": "Optional existing job_id to update or toggle status" },
+                            "name": { "type": "string", "description": "Short automation title" },
+                            "prompt": { "type": "string", "description": "Instruction payload executed on each trigger" },
+                            "interval_secs": { "type": "integer", "description": "Interval trigger in seconds (minimum 60)" },
+                            "cron": { "type": "string", "description": "Optional 5-field cron expression (alternative to interval_secs)" },
+                            "workspace_id": { "type": "string", "description": "Optional bound workspace_id" },
+                            "status": { "type": "string", "enum": ["active", "paused", "cancelled"] }
+                        },
+                        "required": ["name", "prompt"]
+                    }
+                }
+            }),
+            serde_json::json!({
+                "type": "function",
+                "function": {
+                    "name": "schedule_task",
+                    "description": "Backward-compatible alias for automation_schedule_job",
+                    "parameters": {
+                        "type": "object",
+                        "properties": {
+                            "title": { "type": "string" },
+                            "due_at": { "type": "string" }
+                        },
+                        "required": ["title"]
+                    }
+                }
+            }),
+        ]
     }
 
     async fn execute_tool(
         &self,
         tool_name: &str,
-        _params: &serde_json::Value,
+        params: &serde_json::Value,
     ) -> Result<serde_json::Value, DomainError> {
+        let port = self.domain_port.as_deref().ok_or_else(|| {
+            DomainError::Validation(format!(
+                "Assistant tool '{tool_name}' requires a connected AssistantDomainPort (Zero-Mock INV-11)"
+            ))
+        })?;
         match tool_name {
-            "schedule_task" => Err(DomainError::Validation(
-                "schedule_task requires a connected task scheduler service; stub execution is prohibited (Zero-Mock INV-11)".into(),
-            )),
+            "automation_list_jobs" => port.list_automation_jobs().await,
+            "automation_schedule_job" | "schedule_task" => {
+                port.schedule_automation_job(params).await
+            }
             _ => Err(DomainError::Validation(format!(
                 "Unsupported assistant tool: '{tool_name}'"
             ))),
         }
+    }
+
+    async fn compile_domain_context(
+        &self,
+        workspace_id: Option<&str>,
+        task_id: &str,
+    ) -> Option<String> {
+        let port = self.domain_port.as_deref()?;
+        let summary = port
+            .summarize_context(workspace_id, task_id)
+            .await
+            .unwrap_or_default();
+        let notes = if summary.recent_note_titles.is_empty() {
+            "none".to_string()
+        } else {
+            summary.recent_note_titles.join(", ")
+        };
+        let out = format!(
+            "[Assistant Domain Context] drafts={} | pending_outbox={} | automations={} | recent_notes=[{}]",
+            summary.drafts_count,
+            summary.pending_outbox_count,
+            summary.automations_count,
+            notes
+        );
+        Some(out.chars().take(512).collect())
     }
 }

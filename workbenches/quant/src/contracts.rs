@@ -4,8 +4,8 @@
 //! fills, positions, evidence snapshots, and market data bars for the Quant Workbench.
 
 use crate::domain::{
-    BacktestTearsheet, EvidenceQualitySummary, OhlcvBar, OrderTicket, QuantPositionRecord,
-    QuantStrategyRecord, TradeFillRecord,
+    BacktestTearsheet, EvidenceQualitySummary, FundamentalSnapshot, OhlcvBar, OrderTicket,
+    QuantPositionRecord, QuantStrategyRecord, TradeFillRecord, UniverseSnapshot,
 };
 use async_trait::async_trait;
 use custos_contracts::DomainError;
@@ -72,7 +72,11 @@ pub trait QuantPort: Send + Sync {
         strategy_id: &str,
     ) -> Result<Option<QuantStrategyRecord>, DomainError>;
 
-    async fn clear_backtest_fills(&self, _strategy_id: &str) -> Result<(), DomainError> {
+    async fn clear_backtest_fills(
+        &self,
+        _strategy_id: &str,
+        _task_id: &str,
+    ) -> Result<(), DomainError> {
         Ok(())
     }
 
@@ -125,4 +129,22 @@ pub trait QuantPort: Send + Sync {
         market: &str,
         summary: &EvidenceQualitySummary,
     ) -> Result<(), DomainError>;
+
+    async fn save_universe_snapshot(
+        &self,
+        _snapshot: &UniverseSnapshot,
+    ) -> Result<(), DomainError> {
+        Err(DomainError::Validation(
+            "PIT universe snapshots require QuantRepository persistence".into(),
+        ))
+    }
+
+    async fn save_fundamental_snapshot(
+        &self,
+        _snapshot: &FundamentalSnapshot,
+    ) -> Result<(), DomainError> {
+        Err(DomainError::Validation(
+            "PIT fundamental snapshots require QuantRepository persistence".into(),
+        ))
+    }
 }

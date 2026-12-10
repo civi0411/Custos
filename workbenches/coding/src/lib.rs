@@ -7,18 +7,22 @@
 pub mod application;
 pub mod fixtures;
 pub mod pipeline_invariant;
+pub mod ports;
 pub mod profile;
 pub mod recipe;
 pub mod skills;
 pub mod supervision;
+pub mod symbol_index;
 pub mod verifiers;
 
 pub use application::*;
 pub use fixtures::*;
 pub use pipeline_invariant::AstSyntaxInvariant;
+pub use ports::{CodingContextSummary, CodingInsightPort};
 pub use profile::*;
 pub use recipe::*;
 pub use skills::*;
+pub use symbol_index::{BlobSymbolEntry, CodeSymbolIndex, CodingSymbolPod};
 pub use verifiers::*;
 pub use EngineeringPack as CodingPack;
 
@@ -53,11 +57,19 @@ pub fn get_descriptor() -> EngineeringPackDescriptor {
     }
 }
 
-pub struct EngineeringPack;
+pub struct EngineeringPack {
+    insight_port: Option<Arc<dyn CodingInsightPort>>,
+}
 
 impl EngineeringPack {
     pub fn new() -> Self {
-        Self
+        Self { insight_port: None }
+    }
+
+    pub fn with_insight_port(insight_port: Arc<dyn CodingInsightPort>) -> Self {
+        Self {
+            insight_port: Some(insight_port),
+        }
     }
 }
 
@@ -91,6 +103,44 @@ impl WorkbenchModule for CodingModule {
 
     fn register_skills(&self, registry: &mut dyn custos_engine::contracts::skill::SkillSink) {
         skills::register_engineering_skills(registry);
+    }
+
+    fn migrations(&self) -> &'static [&'static str] {
+        &[include_str!("../migrations/001_initial_coding.sql")]
+    }
+
+    fn artifact_domains(&self) -> &'static [&'static str] {
+        &[
+            "coding.component",
+            "coding.patch",
+            "coding.contract",
+            "coding.diagram",
+        ]
+    }
+
+    fn artifact_author_guidance(&self) -> Option<&'static str> {
+        Some(
+            "In Coding, publish live UI prototypes as 'coding.component' (react/html), multi-hunk patches as 'coding.patch' (diff), API contracts as 'coding.contract' (markdown/code), and architecture diagrams as 'coding.diagram' (mermaid).",
+        )
+    }
+
+    fn storage_manifest(&self) -> custos_contracts::pipeline::WorkbenchStorageManifest {
+        use custos_contracts::pipeline::{
+            DataModality, StorageArchetype, WorkbenchStorageManifest,
+        };
+        WorkbenchStorageManifest {
+            workbench_id: "coding".to_string(),
+            modality: DataModality::Code,
+            archetypes: vec![
+                StorageArchetype::RelationalSqlite,
+                StorageArchetype::DerivedRebuildableIndex,
+                StorageArchetype::ImmutableCasProof,
+            ],
+            isolated_sqlite_file: Some("wb_coding.sqlite".to_string()),
+            indexes_rebuildable: true,
+            default_quota_bytes: 512 * 1024 * 1024,
+            preserve_data_on_uninstall: true,
+        }
     }
 }
 
@@ -305,21 +355,79 @@ impl DomainPack for EngineeringPack {
                     }
                 }
             }),
+            serde_json::json!({
+                "type": "function",
+                "function": {
+                    "name": "coding_rank_symbols",
+                    "description": "Rank repository files and exported symbols by import centrality and focus query using CodingSymbolPod (CSI1).",
+                    "parameters": {
+                        "type": "object",
+                        "properties": {
+                            "workspace_id": { "type": "string", "description": "Registered workspace_id (optional when bound to active task)" },
+                            "focus_query": { "type": "string", "description": "Symbol, module, or topic keywords to rank against" },
+                            "top_k": { "type": "integer", "description": "Maximum ranked files to return (default 12)" }
+                        },
+                        "required": ["focus_query"]
+                    }
+                }
+            }),
         ]
     }
 
     async fn execute_tool(
         &self,
         tool_name: &str,
-        _params: &serde_json::Value,
+        params: &serde_json::Value,
     ) -> Result<serde_json::Value, DomainError> {
         match tool_name {
             "edit_file" | "bash" => Err(DomainError::Validation(format!(
                 "Coding tool '{tool_name}' must execute through SovereignDeveloperAdapter sandbox; stub execution is prohibited (Zero-Mock INV-11)"
             ))),
+            "coding_rank_symbols" => {
+                let port = self.insight_port.as_deref().ok_or_else(|| {
+                    DomainError::Validation(
+                        "coding_rank_symbols requires a connected CodingInsightPort".into(),
+                    )
+                })?;
+                let workspace_id = params.get("workspace_id").and_then(|v| v.as_str());
+                let focus_query = params
+                    .get("focus_query")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("");
+                let top_k = params
+                    .get("top_k")
+                    .and_then(|v| v.as_u64())
+                    .unwrap_or(12)
+                    .clamp(1, 32) as usize;
+                port.rank_symbols(workspace_id, focus_query, top_k).await
+            }
             _ => Err(DomainError::Validation(format!(
                 "Unsupported coding tool: '{tool_name}'"
             ))),
         }
+    }
+
+    async fn compile_domain_context(
+        &self,
+        workspace_id: Option<&str>,
+        task_id: &str,
+    ) -> Option<String> {
+        let port = self.insight_port.as_deref()?;
+        let summary = port
+            .summarize_workspace(workspace_id, task_id)
+            .await
+            .unwrap_or_default();
+        let top = if summary.top_symbols.is_empty() {
+            "none".to_string()
+        } else {
+            summary.top_symbols.join(", ")
+        };
+        let out = format!(
+            "[Coding Domain Context] workspace={} | csi1_blobs={} | top_central_files=[{}]",
+            summary.workspace_name.as_deref().unwrap_or("unbound"),
+            summary.indexed_blobs,
+            top
+        );
+        Some(out.chars().take(512).collect())
     }
 }

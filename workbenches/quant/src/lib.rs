@@ -9,6 +9,7 @@ pub mod domain;
 pub mod execution;
 pub mod jobs;
 pub mod pack;
+mod pack_tools;
 pub mod ports;
 pub mod repository;
 pub mod roles;
@@ -25,7 +26,7 @@ pub use pack::{get_descriptor, QuantPack, QuantPackDescriptor};
 pub use ports::{is_crypto_market_symbol, PublicMarketFeedBatch, PublicMarketFeedPort};
 pub use repository::QuantRepository;
 pub use roles::*;
-pub use services::{BacktestService, MarketService, OrderExecutionService};
+pub use services::{BacktestService, MarketService, OrderExecutionService, SweepService};
 pub use skills::*;
 pub use verifiers::*;
 
@@ -54,5 +55,49 @@ impl WorkbenchModule for QuantModule {
 
     fn register_skills(&self, registry: &mut dyn SkillSink) {
         skills::register_quant_skills(registry);
+    }
+
+    fn migrations(&self) -> &'static [&'static str] {
+        &[
+            include_str!("../migrations/0042_quant_live_pipeline.sql"),
+            include_str!("../migrations/0043_quant_production_schema.sql"),
+            include_str!("../migrations/0044_quant_position_task_scope.sql"),
+            include_str!("../migrations/0045_quant_pit_universe_and_fenced_ledger.sql"),
+        ]
+    }
+
+    fn artifact_domains(&self) -> &'static [&'static str] {
+        &[
+            "quant.playground",
+            "quant.tearsheet",
+            "quant.risk_matrix",
+            "quant.spec",
+        ]
+    }
+
+    fn artifact_author_guidance(&self) -> Option<&'static str> {
+        Some(
+            "In Quant, publish interactive parameter sandboxes as 'quant.playground' (react), tearsheets as 'quant.tearsheet', risk tables as 'quant.risk_matrix' (csv/markdown), and strategy specs as 'quant.spec'. Keep heavy series in Quant datasets and pass source_urr + concise digest.",
+        )
+    }
+
+    fn storage_manifest(&self) -> custos_contracts::pipeline::WorkbenchStorageManifest {
+        use custos_contracts::pipeline::{
+            DataModality, StorageArchetype, WorkbenchStorageManifest,
+        };
+        WorkbenchStorageManifest {
+            workbench_id: "quant".to_string(),
+            modality: DataModality::Market,
+            archetypes: vec![
+                StorageArchetype::RelationalSqlite,
+                StorageArchetype::ColumnarDataset,
+                StorageArchetype::DerivedRebuildableIndex,
+                StorageArchetype::ImmutableCasProof,
+            ],
+            isolated_sqlite_file: Some("wb_quant.sqlite".to_string()),
+            indexes_rebuildable: true,
+            default_quota_bytes: 4 * 1024 * 1024 * 1024,
+            preserve_data_on_uninstall: true,
+        }
     }
 }

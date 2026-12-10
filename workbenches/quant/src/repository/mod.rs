@@ -1,3 +1,4 @@
+mod pit_ledger;
 mod portfolio;
 
 use crate::contracts::QuantPort;
@@ -63,6 +64,14 @@ impl QuantRepository {
                 DomainError::Validation(format!("Failed to scope quant positions to Tasks: {e}"))
             })?;
         }
+        conn.execute_batch(include_str!(
+            "../../migrations/0045_quant_pit_universe_and_fenced_ledger.sql"
+        ))
+        .map_err(|e| {
+            DomainError::Validation(format!(
+                "Failed to initialize quant PIT universe and fenced ledger schema: {e}"
+            ))
+        })?;
         Ok(())
     }
 
@@ -413,8 +422,12 @@ impl QuantPort for QuantRepository {
         self.get_strategy_sync(strategy_id)
     }
 
-    async fn clear_backtest_fills(&self, strategy_id: &str) -> Result<(), DomainError> {
-        self.clear_backtest_fills_sync(strategy_id)
+    async fn clear_backtest_fills(
+        &self,
+        strategy_id: &str,
+        task_id: &str,
+    ) -> Result<(), DomainError> {
+        self.clear_backtest_fills_sync(strategy_id, task_id)
     }
 
     async fn save_fill(
@@ -481,6 +494,20 @@ impl QuantPort for QuantRepository {
         summary: &EvidenceQualitySummary,
     ) -> Result<(), DomainError> {
         self.save_evidence_snapshot_sync(id, task_id, symbol, market, summary)
+    }
+
+    async fn save_universe_snapshot(
+        &self,
+        snapshot: &crate::domain::UniverseSnapshot,
+    ) -> Result<(), DomainError> {
+        QuantRepository::save_universe_snapshot(self, snapshot)
+    }
+
+    async fn save_fundamental_snapshot(
+        &self,
+        snapshot: &crate::domain::FundamentalSnapshot,
+    ) -> Result<(), DomainError> {
+        QuantRepository::save_fundamental_snapshot(self, snapshot)
     }
 }
 

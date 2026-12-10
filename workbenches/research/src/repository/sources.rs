@@ -14,8 +14,8 @@ impl ResearchRepository {
 
         conn.execute(
             "INSERT INTO research_sources (
-                id, source_type, title, doi, authors_json, year, content_hash, local_path, verified, abstract_text, created_at
-            ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)
+                id, source_type, title, doi, authors_json, year, content_hash, local_path, verified, abstract_text, full_text, created_at
+            ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)
             ON CONFLICT(id) DO UPDATE SET
                 title = excluded.title,
                 doi = excluded.doi,
@@ -24,7 +24,8 @@ impl ResearchRepository {
                 content_hash = excluded.content_hash,
                 local_path = excluded.local_path,
                 verified = excluded.verified,
-                abstract_text = excluded.abstract_text",
+                abstract_text = excluded.abstract_text,
+                full_text = COALESCE(excluded.full_text, research_sources.full_text)",
             params![
                 src.id,
                 src.source_type,
@@ -36,9 +37,33 @@ impl ResearchRepository {
                 src.local_path,
                 if src.verified { 1 } else { 0 },
                 src.abstract_text,
+                src.full_text,
                 src.created_at,
             ],
         ).map_err(|e| DomainError::Validation(e.to_string()))?;
+
+        let fts_key = format!("src:{}", src.id);
+        let full_excerpt: String = src
+            .full_text
+            .as_deref()
+            .unwrap_or("")
+            .chars()
+            .take(8_000)
+            .collect();
+        let fts_text = format!(
+            "{} {} {}",
+            src.title,
+            src.abstract_text.as_deref().unwrap_or(""),
+            full_excerpt
+        );
+        let _ = conn.execute(
+            "DELETE FROM research_passages_fts WHERE anchor_id = ?1",
+            params![fts_key],
+        );
+        let _ = conn.execute(
+            "INSERT INTO research_passages_fts (anchor_id, source_id, text) VALUES (?1, ?2, ?3)",
+            params![fts_key, src.id, fts_text],
+        );
 
         Ok(())
     }
@@ -68,7 +93,7 @@ impl ResearchRepository {
         let conn = self.db.lock()?;
         let mut stmt = conn
             .prepare(
-                "SELECT id, source_type, title, doi, authors_json, year, content_hash, local_path, verified, abstract_text, created_at
+                "SELECT id, source_type, title, doi, authors_json, year, content_hash, local_path, verified, abstract_text, full_text, created_at
                  FROM research_sources ORDER BY created_at DESC",
             )
             .map_err(|e| DomainError::Validation(e.to_string()))?;
@@ -90,7 +115,8 @@ impl ResearchRepository {
                     local_path: row.get(7)?,
                     verified: verified_int == 1,
                     abstract_text: row.get(9)?,
-                    created_at: row.get(10)?,
+                    full_text: row.get(10)?,
+                    created_at: row.get(11)?,
                 })
             })
             .map_err(|e| DomainError::Validation(e.to_string()))?;
@@ -124,6 +150,16 @@ impl ResearchRepository {
                 anchor.passage_hash,
             ],
         ).map_err(|e| DomainError::Validation(e.to_string()))?;
+
+        let fts_key = format!("anc:{}", anchor.id);
+        let _ = conn.execute(
+            "DELETE FROM research_passages_fts WHERE anchor_id = ?1",
+            params![fts_key],
+        );
+        let _ = conn.execute(
+            "INSERT INTO research_passages_fts (anchor_id, source_id, text) VALUES (?1, ?2, ?3)",
+            params![fts_key, anchor.source_id, anchor.exact_text],
+        );
 
         Ok(())
     }
@@ -163,5 +199,115 @@ impl ResearchRepository {
             res.push(r.map_err(|e| DomainError::Validation(e.to_string()))?);
         }
         Ok(res)
+    }
+
+    pub fn get_source_hash(&self, source_id: &str) -> Result<Option<String>, DomainError> {
+        let conn = self.db.lock()?;
+        let mut stmt = conn
+            .prepare("SELECT content_hash FROM research_sources WHERE id = ?1")
+            .map_err(|e| DomainError::Validation(e.to_string()))?;
+        let mut rows = stmt
+            .query_map(params![source_id], |row| row.get::<_, String>(0))
+            .map_err(|e| DomainError::Validation(e.to_string()))?;
+        match rows.next() {
+            Some(r) => Ok(Some(r.map_err(|e| DomainError::Validation(e.to_string()))?)),
+            None => Ok(None),
+        }
+    }
+
+    pub fn get_anchor_hash(&self, anchor_id: &str) -> Result<Option<String>, DomainError> {
+        let conn = self.db.lock()?;
+        let mut stmt = conn
+            .prepare("SELECT passage_hash FROM research_passage_anchors WHERE id = ?1")
+            .map_err(|e| DomainError::Validation(e.to_string()))?;
+        let mut rows = stmt
+            .query_map(params![anchor_id], |row| row.get::<_, String>(0))
+            .map_err(|e| DomainError::Validation(e.to_string()))?;
+        match rows.next() {
+            Some(r) => Ok(Some(r.map_err(|e| DomainError::Validation(e.to_string()))?)),
+            None => Ok(None),
+        }
+    }
+
+    /// Downgrades verified/sealed claims linked to any anchor of `source_id` back to `l1_cited`.
+    pub fn downgrade_claims_for_source(&self, source_id: &str) -> Result<usize, DomainError> {
+        let conn = self.db.lock()?;
+        let changed = conn
+            .execute(
+                "UPDATE research_claims
+                 SET level = 'l1_cited', sealed_proof_uri = NULL
+                 WHERE level IN ('l2_verified', 'l3_sealed')
+                   AND id IN (
+                       SELECT l.claim_id
+                       FROM research_claim_evidence_links l
+                       JOIN research_passage_anchors a ON a.id = l.passage_anchor_id
+                       WHERE a.source_id = ?1
+                   )",
+                params![source_id],
+            )
+            .map_err(|e| DomainError::Validation(e.to_string()))?;
+        Ok(changed)
+    }
+
+    /// Downgrades verified/sealed claims linked to `anchor_id` back to `l1_cited`.
+    pub fn downgrade_claims_for_anchor(&self, anchor_id: &str) -> Result<usize, DomainError> {
+        let conn = self.db.lock()?;
+        let changed = conn
+            .execute(
+                "UPDATE research_claims
+                 SET level = 'l1_cited', sealed_proof_uri = NULL
+                 WHERE level IN ('l2_verified', 'l3_sealed')
+                   AND id IN (
+                       SELECT claim_id FROM research_claim_evidence_links WHERE passage_anchor_id = ?1
+                   )",
+                params![anchor_id],
+            )
+            .map_err(|e| DomainError::Validation(e.to_string()))?;
+        Ok(changed)
+    }
+
+    /// Full-text BM25 search over indexed research sources and passages (`research_passages_fts`).
+    /// Returns `(doc_id, source_id, bm25_rank, snippet)`.
+    pub fn search_passages_fts(
+        &self,
+        query: &str,
+        limit: usize,
+    ) -> Result<Vec<(String, String, f64, String)>, DomainError> {
+        let tokens: Vec<String> = query
+            .split(|c: char| !c.is_alphanumeric() && c != '_')
+            .map(str::trim)
+            .filter(|s| s.len() >= 2)
+            .take(12)
+            .map(|t| format!("\"{}\"", t.replace('"', "")))
+            .collect();
+        if tokens.is_empty() || limit == 0 {
+            return Ok(Vec::new());
+        }
+        let fts_query = tokens.join(" OR ");
+        let conn = self.db.lock()?;
+        let mut stmt = conn
+            .prepare(
+                "SELECT anchor_id, source_id, bm25(research_passages_fts) AS score, substr(text, 1, 240)
+                 FROM research_passages_fts
+                 WHERE research_passages_fts MATCH ?1
+                 ORDER BY score ASC
+                 LIMIT ?2",
+            )
+            .map_err(|e| DomainError::Validation(e.to_string()))?;
+        let rows = stmt
+            .query_map(params![fts_query, limit as i64], |row| {
+                Ok((
+                    row.get::<_, String>(0)?,
+                    row.get::<_, String>(1)?,
+                    row.get::<_, f64>(2)?,
+                    row.get::<_, String>(3)?,
+                ))
+            })
+            .map_err(|e| DomainError::Validation(e.to_string()))?;
+        let mut out = Vec::new();
+        for r in rows {
+            out.push(r.map_err(|e| DomainError::Validation(e.to_string()))?);
+        }
+        Ok(out)
     }
 }

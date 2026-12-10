@@ -19,6 +19,8 @@ pub struct SourceRecord {
     pub local_path: Option<String>,
     pub verified: bool,
     pub abstract_text: Option<String>,
+    #[serde(default)]
+    pub full_text: Option<String>,
     pub created_at: i64,
 }
 
@@ -160,6 +162,8 @@ pub struct SourceProposal {
     pub authors: Vec<String>,
     pub year: Option<u32>,
     pub abstract_text: Option<String>,
+    #[serde(default)]
+    pub full_text: Option<String>,
     pub created_at: i64,
 }
 
@@ -187,6 +191,7 @@ impl SourceProposal {
             authors: Vec::new(),
             year: None,
             abstract_text: None,
+            full_text: None,
             created_at,
         })
     }

@@ -9,8 +9,10 @@ pub mod backtest;
 pub mod dto;
 pub mod market;
 pub mod orders;
+pub mod sweep;
 
 pub use backtest::BacktestService;
 pub use dto::*;
 pub use market::MarketService;
 pub use orders::OrderExecutionService;
+pub use sweep::{CostStressPoint, StrategySweepResult, SweepCandidateResult, SweepService};
