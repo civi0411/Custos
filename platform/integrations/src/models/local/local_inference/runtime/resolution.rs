@@ -3,7 +3,7 @@ use std::path::{Path, PathBuf};
 
 use super::config_resolver;
 use super::mlx::{self, MLX_BACKEND_ID};
-use super::runtime::{current_runtime, InferenceRuntime, LLAMACPP_BACKEND_ID};
+use super::runtime::{current_runtime, LLAMACPP_BACKEND_ID};
 
 #[derive(Clone)]
 pub struct ResolvedModelPaths {
@@ -88,14 +88,6 @@ async fn resolve_draft_model_path(model_id: &str) -> Result<Option<PathBuf>> {
     Ok(None)
 }
 
-pub fn local_context_limit(model_id: &str) -> Option<usize> {
-    config_resolver::model_settings(model_id)
-        .ok()
-        .and_then(|settings| settings.context_size)
-        .map(|limit| limit as usize)
-        .filter(|limit| *limit > 0)
-}
-
 fn configured_draft_model(
     model_id: &str,
     settings: &crate::model::ModelSettings,
@@ -167,11 +159,4 @@ pub(crate) async fn resolve_model_path(model_id: &str) -> Result<Option<Resolved
     }
 
     Ok(None)
-}
-
-pub fn available_inference_memory_bytes(runtime: &InferenceRuntime) -> u64 {
-    runtime
-        .default_backend()
-        .map(|b| b.available_memory_bytes())
-        .unwrap_or(0)
 }

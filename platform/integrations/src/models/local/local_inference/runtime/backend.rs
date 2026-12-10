@@ -48,5 +48,6 @@ pub(crate) trait LocalInferenceBackend: Send + Sync {
         request: LocalGenerationRequest<'_>,
     ) -> Result<(), ProviderError>;
 
+    #[cfg_attr(not(feature = "local-inference-native"), allow(dead_code))]
     fn available_memory_bytes(&self) -> u64;
 }

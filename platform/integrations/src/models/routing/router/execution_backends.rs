@@ -169,17 +169,12 @@ impl RouterModelProvider {
                 "Select an installed Ollama model in Settings > Providers".into(),
             ));
         }
-        let mut options = serde_json::Map::new();
-        if let Some(value) = req.temperature {
-            options.insert("temperature".into(), serde_json::json!(value));
-        }
-        if let Some(value) = req.max_tokens {
-            options.insert("num_predict".into(), serde_json::json!(value));
-        }
         info!(task_id = %req.task_id, request_id = %req.request_id, model, "Dispatching Ollama chat");
-        let response = self.http_client.post(format!("{root}/api/chat")).json(&serde_json::json!({
-            "model": model, "messages": [{"role": "user", "content": req.prompt}], "stream": false, "options": options
-        }));
+        let payload = super::classification::build_ollama_chat_payload(model, req, false);
+        let response = self
+            .http_client
+            .post(format!("{root}/api/chat"))
+            .json(&payload);
         let response = self.checked_response(response.send().await, req).await?;
         let status = response.status();
         let body = response
@@ -191,12 +186,51 @@ impl RouterModelProvider {
         }
         let value: serde_json::Value = serde_json::from_str(&body)
             .map_err(|e| DomainError::Validation(format!("Invalid Ollama chat response: {e}")))?;
-        let content = value
+        let raw_content = value
             .pointer("/message/content")
             .and_then(|v| v.as_str())
-            .ok_or_else(|| {
-                DomainError::Validation("Ollama response has no message content".into())
-            })?;
+            .map(str::to_string);
+        let tool_calls: Vec<crate::events::ToolCall> = value
+            .pointer("/message/tool_calls")
+            .and_then(|v| v.as_array())
+            .map(|arr| {
+                arr.iter()
+                    .enumerate()
+                    .filter_map(|(idx, tc)| {
+                        let name = tc
+                            .pointer("/function/name")
+                            .and_then(|v| v.as_str())
+                            .map(str::trim)
+                            .filter(|s| !s.is_empty())?;
+                        let call_id = tc
+                            .get("id")
+                            .and_then(|v| v.as_str())
+                            .map(str::to_string)
+                            .unwrap_or_else(|| format!("ollama_{}_{idx}", req.request_id));
+                        let args_val = tc
+                            .pointer("/function/arguments")
+                            .cloned()
+                            .unwrap_or_else(|| serde_json::json!({}));
+                        let arguments = match args_val {
+                            serde_json::Value::String(s) => serde_json::from_str(&s)
+                                .unwrap_or_else(|_| serde_json::json!({ "raw": s })),
+                            other => other,
+                        };
+                        Some(crate::events::ToolCall {
+                            call_id,
+                            name: name.to_string(),
+                            arguments,
+                        })
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
+        if raw_content.is_none() && tool_calls.is_empty() {
+            return Err(DomainError::Validation(
+                "Ollama response has no message content".into(),
+            ));
+        }
+        let content = raw_content.unwrap_or_default();
         if value.get("done").and_then(|v| v.as_bool()) != Some(true) {
             return Err(DomainError::Validation(
                 "Ollama response did not complete".into(),
@@ -212,7 +246,7 @@ impl RouterModelProvider {
                     .and_then(|v| v.as_u64())
                     .unwrap_or(0),
             );
-        Ok(ModelResponse::text(
+        let mut resp = ModelResponse::text(
             content,
             format!("ollama/{model}"),
             usize::try_from(tokens).unwrap_or(usize::MAX),
@@ -227,7 +261,9 @@ impl RouterModelProvider {
                 .and_then(|v| v.as_u64())
                 .and_then(|v| usize::try_from(v).ok()),
             None,
-        ))
+        );
+        resp.tool_calls = tool_calls;
+        Ok(resp)
     }
 
     pub(crate) async fn execute_chatgpt_codex(

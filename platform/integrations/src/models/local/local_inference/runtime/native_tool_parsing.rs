@@ -220,8 +220,14 @@ fn tool_call_content(tool_call: &Value) -> MessageContent {
 }
 
 fn parse_xml_tool_calls(content: &str) -> (Option<String>, Vec<MessageContent>) {
-    let function_re = regex::Regex::new(r"<function=([^>]+)>([\s\S]*?)</function>").unwrap();
-    let param_re = regex::Regex::new(r"<parameter=([^>]+)>([\s\S]*?)</parameter>").unwrap();
+    static FUNCTION_RE: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
+        regex::Regex::new(r"<function=([^>]+)>([\s\S]*?)</function>").expect("valid regex")
+    });
+    static PARAM_RE: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
+        regex::Regex::new(r"<parameter=([^>]+)>([\s\S]*?)</parameter>").expect("valid regex")
+    });
+    let function_re = &*FUNCTION_RE;
+    let param_re = &*PARAM_RE;
 
     let prefix = content
         .find("<function=")

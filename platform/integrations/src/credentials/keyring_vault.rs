@@ -155,6 +155,12 @@ impl FileCredentialVault {
         if let Ok(path) = std::env::var("CUSTOS_VAULT_DIR") {
             return PathBuf::from(path);
         }
+        if let Ok(custos_home) = std::env::var("CUSTOS_HOME") {
+            let trimmed = custos_home.trim();
+            if !trimmed.is_empty() {
+                return PathBuf::from(trimmed).join("vault");
+            }
+        }
         let home = std::env::var("HOME")
             .or_else(|_| std::env::var("USERPROFILE"))
             .unwrap_or_else(|_| ".".into());

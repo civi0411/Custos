@@ -207,6 +207,15 @@ impl PackageTransferPort for LocalPackageTransferAdapter {
         let dest_file = dest_dir.join("package.bundle");
         fs::rename(&staged.staging_path, &dest_file).await?;
 
+        // Extract gzipped tar archives safely into `dest_dir` after validating all entry paths,
+        // then remove the archive so installed packages do not consume 2x disk space.
+        if let Ok(header) = fs::read(&dest_file).await {
+            if header.len() >= 2 && header[0] == 0x1f && header[1] == 0x8b {
+                Self::extract_verified_tar_gz(&dest_file, &dest_dir).await?;
+                let _ = fs::remove_file(&dest_file).await;
+            }
+        }
+
         Ok(InstalledPath(dest_dir))
     }
 
@@ -217,6 +226,77 @@ impl PackageTransferPort for LocalPackageTransferAdapter {
         let target = self.packages_dir.join(component_id).join(version);
         if target.exists() {
             fs::remove_dir_all(&target).await?;
+        }
+        Ok(())
+    }
+}
+
+impl LocalPackageTransferAdapter {
+    /// Removes all installed versions of `component_id` under `~/.custos/packages/<component_id>`.
+    pub async fn remove_component(&self, component_id: &str) -> Result<u64, PackageError> {
+        Self::sanitize_name(component_id)?;
+        let target = self.packages_dir.join(component_id);
+        if !target.exists() {
+            return Ok(0);
+        }
+        let bytes = Self::dir_size_sync(&target);
+        fs::remove_dir_all(&target).await?;
+        Ok(bytes)
+    }
+
+    fn dir_size_sync(dir: &Path) -> u64 {
+        let mut total = 0u64;
+        if let Ok(entries) = std::fs::read_dir(dir) {
+            for entry in entries.flatten() {
+                let p = entry.path();
+                if p.is_file() {
+                    if let Ok(m) = p.metadata() {
+                        total += m.len();
+                    }
+                } else if p.is_dir() {
+                    total += Self::dir_size_sync(&p);
+                }
+            }
+        }
+        total
+    }
+
+    async fn extract_verified_tar_gz(archive: &Path, dest_dir: &Path) -> Result<(), PackageError> {
+        let list_out = tokio::process::Command::new("tar")
+            .arg("-tzf")
+            .arg(archive)
+            .output()
+            .await
+            .map_err(|e| PackageError::Validation(format!("Failed inspecting archive: {e}")))?;
+        if !list_out.status.success() {
+            return Err(PackageError::Validation(
+                "Invalid tar.gz package bundle".into(),
+            ));
+        }
+        let listing = String::from_utf8_lossy(&list_out.stdout);
+        for line in listing.lines() {
+            let trimmed = line.trim_start_matches("./");
+            if trimmed.starts_with('/')
+                || trimmed.starts_with('\\')
+                || trimmed.split('/').any(|seg| seg == "..")
+                || trimmed.split('\\').any(|seg| seg == "..")
+            {
+                return Err(PackageError::PathTraversal(line.to_string()));
+            }
+        }
+        let extract_out = tokio::process::Command::new("tar")
+            .arg("-xzf")
+            .arg(archive)
+            .arg("-C")
+            .arg(dest_dir)
+            .output()
+            .await
+            .map_err(|e| PackageError::Validation(format!("Failed extracting archive: {e}")))?;
+        if !extract_out.status.success() {
+            return Err(PackageError::Validation(format!(
+                "Archive extraction failed: {}",
+                String::from_utf8_lossy(&extract_out.stderr)
+            )));
         }
         Ok(())
     }

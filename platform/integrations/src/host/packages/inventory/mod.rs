@@ -70,31 +70,25 @@ pub fn scan_local_packages(packages_dir: &Path) -> Result<Vec<DiscoveredPackage>
                 continue;
             }
 
-            let bundle_path = v_path.join("package.bundle");
-            let worker_path = v_path.join("custos-worker");
-            let manifest_path = v_path.join("manifest.json");
+            let candidates = [
+                v_path.join("bin").join("custos-worker"),
+                v_path.join("custos-worker"),
+                v_path.join("manifest").join("manifest.json"),
+                v_path.join("manifest.json"),
+                v_path.join("package.bundle"),
+            ];
 
-            let digest_opt = if bundle_path.exists() {
-                std::fs::read(&bundle_path).ok().map(|bytes| {
-                    let mut hasher = Sha256::new();
-                    hasher.update(&bytes);
-                    format!("sha256:{:x}", hasher.finalize())
-                })
-            } else if worker_path.exists() {
-                std::fs::read(&worker_path).ok().map(|bytes| {
-                    let mut hasher = Sha256::new();
-                    hasher.update(&bytes);
-                    format!("sha256:{:x}", hasher.finalize())
-                })
-            } else if manifest_path.exists() {
-                std::fs::read(&manifest_path).ok().map(|bytes| {
-                    let mut hasher = Sha256::new();
-                    hasher.update(&bytes);
-                    format!("sha256:{:x}", hasher.finalize())
-                })
-            } else {
-                None
-            };
+            let digest_opt = candidates.iter().find_map(|cand| {
+                if cand.is_file() {
+                    std::fs::read(cand).ok().map(|bytes| {
+                        let mut hasher = Sha256::new();
+                        hasher.update(&bytes);
+                        format!("sha256:{:x}", hasher.finalize())
+                    })
+                } else {
+                    None
+                }
+            });
 
             if let Some(digest) = digest_opt {
                 discovered.push(DiscoveredPackage {

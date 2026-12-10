@@ -44,28 +44,15 @@ impl ModelProvider for NativeLocalModelAdapter {
     }
 
     async fn generate(&self, req: &ProviderRequest) -> Result<ModelResponse, DomainError> {
-        let clean_model = req
-            .model
-            .strip_prefix("native:")
-            .unwrap_or(&req.model)
-            .to_string();
-
-        let mut config = ModelConfig::new(&clean_model);
-        if let Some(t) = req.temperature {
-            config = config.with_temperature(Some(t as f32));
-        }
-        if let Some(m) = req.max_tokens {
-            config = config.with_max_tokens(Some(m as i32));
-        }
-
-        let user_msg = Message::user().with_text(&req.prompt);
+        let (config, sys_prompt, messages, rmcp_tools) = prepare_local_request(req);
         let mut stream = self
             .inner
-            .stream(&config, "", &[user_msg], &[])
+            .stream(&config, &sys_prompt, &messages, &rmcp_tools)
             .await
             .map_err(|e| DomainError::Validation(format!("Native local inference failed: {e}")))?;
 
         let mut content = String::new();
+        let mut tool_calls = Vec::new();
         let mut input_tokens = 0usize;
         let mut output_tokens = 0usize;
 
@@ -74,8 +61,22 @@ impl ModelProvider for NativeLocalModelAdapter {
                 Ok((maybe_msg, maybe_usage)) => {
                     if let Some(msg) = maybe_msg {
                         for block in msg.content {
-                            if let MessageContentBlock::Text(t) = block {
-                                content.push_str(&t.text);
+                            match block {
+                                MessageContentBlock::Text(t) => content.push_str(&t.text),
+                                MessageContentBlock::ToolRequest(tr) => {
+                                    if let Ok(call) = tr.tool_call {
+                                        let args = call
+                                            .arguments
+                                            .map(serde_json::Value::Object)
+                                            .unwrap_or_else(|| serde_json::json!({}));
+                                        tool_calls.push(crate::events::ToolCall {
+                                            call_id: tr.id,
+                                            name: call.name.to_string(),
+                                            arguments: args,
+                                        });
+                                    }
+                                }
+                                _ => {}
                             }
                         }
                     }
@@ -100,7 +101,7 @@ impl ModelProvider for NativeLocalModelAdapter {
             output_tokens: Some(output_tokens),
             total_tokens: Some(total_tokens),
             model_id: req.model.clone(),
-            tool_calls: Vec::new(),
+            tool_calls,
         })
     }
 
@@ -108,50 +109,10 @@ impl ModelProvider for NativeLocalModelAdapter {
         &self,
         req: &ProviderRequest,
     ) -> Result<mpsc::Receiver<ProviderEvent>, DomainError> {
-        let clean_model = req
-            .model
-            .strip_prefix("native:")
-            .unwrap_or(&req.model)
-            .to_string();
-
-        let mut config = ModelConfig::new(&clean_model);
-        if let Some(t) = req.temperature {
-            config = config.with_temperature(Some(t as f32));
-        }
-        if let Some(m) = req.max_tokens {
-            config = config.with_max_tokens(Some(m as i32));
-        }
-
-        let user_msg = Message::user().with_text(&req.prompt);
-        let rmcp_tools: Vec<rmcp::model::Tool> = req
-            .tools
-            .as_deref()
-            .unwrap_or(&[])
-            .iter()
-            .filter_map(|t| {
-                let func = t.get("function").unwrap_or(t);
-                let name = func.get("name")?.as_str()?.to_string();
-                let desc = func
-                    .get("description")
-                    .and_then(|v| v.as_str())
-                    .unwrap_or("")
-                    .to_string();
-                let schema_map = func
-                    .get("parameters")
-                    .and_then(|v| v.as_object())
-                    .cloned()
-                    .unwrap_or_default();
-                Some(rmcp::model::Tool::new(
-                    std::borrow::Cow::Owned(name),
-                    std::borrow::Cow::Owned(desc),
-                    std::sync::Arc::new(schema_map),
-                ))
-            })
-            .collect();
-        let sys_prompt = req.system.as_deref().unwrap_or("");
+        let (config, sys_prompt, messages, rmcp_tools) = prepare_local_request(req);
         let mut inner_stream = self
             .inner
-            .stream(&config, sys_prompt, &[user_msg], &rmcp_tools)
+            .stream(&config, &sys_prompt, &messages, &rmcp_tools)
             .await
             .map_err(|e| DomainError::Validation(format!("Native local inference failed: {e}")))?;
 
@@ -475,5 +436,142 @@ impl ModelProvider for NativeLocalModelAdapter {
         });
 
         Ok(rx)
+    }
+}
+
+fn prepare_local_request(
+    req: &ProviderRequest,
+) -> (ModelConfig, String, Vec<Message>, Vec<rmcp::model::Tool>) {
+    let clean_model = req
+        .model
+        .strip_prefix("native:")
+        .unwrap_or(&req.model)
+        .to_string();
+    let mut config = ModelConfig::new(&clean_model);
+    if let Some(t) = req.temperature {
+        config = config.with_temperature(Some(t as f32));
+    }
+    if let Some(m) = req.max_tokens {
+        config = config.with_max_tokens(Some(m as i32));
+    }
+
+    let mut sys_prompt = req.system.as_deref().unwrap_or("").to_string();
+    let messages = if let Some(raw_msgs) = req.messages.as_ref().filter(|m| !m.is_empty()) {
+        convert_openai_messages_to_local(raw_msgs, &mut sys_prompt)
+    } else {
+        vec![Message::user().with_text(&req.prompt)]
+    };
+
+    let rmcp_tools: Vec<rmcp::model::Tool> = req
+        .tools
+        .as_deref()
+        .unwrap_or(&[])
+        .iter()
+        .filter_map(|t| {
+            let func = t.get("function").unwrap_or(t);
+            let name = func.get("name")?.as_str()?.to_string();
+            let desc = func
+                .get("description")
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .to_string();
+            let schema_map = func
+                .get("parameters")
+                .and_then(|v| v.as_object())
+                .cloned()
+                .unwrap_or_default();
+            Some(rmcp::model::Tool::new(
+                std::borrow::Cow::Owned(name),
+                std::borrow::Cow::Owned(desc),
+                Arc::new(schema_map),
+            ))
+        })
+        .collect();
+
+    (config, sys_prompt, messages, rmcp_tools)
+}
+
+fn convert_openai_messages_to_local(
+    raw_msgs: &[serde_json::Value],
+    sys_prompt: &mut String,
+) -> Vec<Message> {
+    let mut out = Vec::with_capacity(raw_msgs.len());
+    for entry in raw_msgs {
+        let role = entry.get("role").and_then(|v| v.as_str()).unwrap_or("user");
+        let text = extract_json_text(entry.get("content"));
+        match role {
+            "system" => {
+                if sys_prompt.trim().is_empty() && !text.trim().is_empty() {
+                    *sys_prompt = text;
+                }
+            }
+            "assistant" => {
+                let mut msg = Message::assistant();
+                if !text.is_empty() {
+                    msg = msg.with_text(text);
+                }
+                if let Some(calls) = entry.get("tool_calls").and_then(|v| v.as_array()) {
+                    for (idx, tc) in calls.iter().enumerate() {
+                        let name = tc
+                            .pointer("/function/name")
+                            .and_then(|v| v.as_str())
+                            .unwrap_or_default();
+                        if name.is_empty() {
+                            continue;
+                        }
+                        let call_id = tc
+                            .get("id")
+                            .and_then(|v| v.as_str())
+                            .map(str::to_string)
+                            .unwrap_or_else(|| format!("call_{idx}"));
+                        let raw_args = tc.pointer("/function/arguments").cloned();
+                        let args_obj = match raw_args {
+                            Some(serde_json::Value::Object(map)) => Some(map),
+                            Some(serde_json::Value::String(s)) => serde_json::from_str(&s).ok(),
+                            _ => None,
+                        };
+                        let mut call = rmcp::model::CallToolRequestParams::new(name.to_string());
+                        if let Some(map) = args_obj {
+                            call = call.with_arguments(map);
+                        }
+                        msg = msg.with_tool_request(call_id, Ok(call));
+                    }
+                }
+                out.push(msg);
+            }
+            "tool" => {
+                let call_id = entry
+                    .get("tool_call_id")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("tool_call")
+                    .to_string();
+                let res =
+                    rmcp::model::CallToolResult::success(vec![rmcp::model::ContentBlock::text(
+                        text,
+                    )]);
+                out.push(Message::user().with_tool_response(call_id, Ok(res)));
+            }
+            _ => {
+                out.push(Message::user().with_text(text));
+            }
+        }
+    }
+    out
+}
+
+fn extract_json_text(val: Option<&serde_json::Value>) -> String {
+    match val {
+        Some(serde_json::Value::String(s)) => s.clone(),
+        Some(serde_json::Value::Array(parts)) => parts
+            .iter()
+            .filter_map(|p| {
+                p.as_str()
+                    .map(str::to_string)
+                    .or_else(|| p.get("text").and_then(|t| t.as_str()).map(str::to_string))
+            })
+            .collect::<Vec<_>>()
+            .join("\n"),
+        Some(other) if !other.is_null() => other.to_string(),
+        _ => String::new(),
     }
 }

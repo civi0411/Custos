@@ -5,7 +5,8 @@ use crate::local_inference::model::ModelSettings;
 
 pub type StringParamResolver = fn(&'static str) -> Result<Option<String>>;
 pub type BoolParamResolver = fn(&'static str) -> Result<Option<bool>>;
-pub type ModelSettingsResolver = fn(&str) -> Result<Option<ModelSettings>>;
+pub type ModelSettingsResolverResult = Result<Option<ModelSettings>>;
+pub type ModelSettingsResolver = fn(&str) -> ModelSettingsResolverResult;
 pub type ModelSettingsWriter = fn(&str, &ModelSettings) -> Result<()>;
 
 static STRING_PARAM_RESOLVER: OnceLock<StringParamResolver> = OnceLock::new();

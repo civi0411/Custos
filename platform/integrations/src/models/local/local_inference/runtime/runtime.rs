@@ -1,6 +1,6 @@
 use crate::errors::ProviderError;
 use anyhow::Result;
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::sync::{Arc, Mutex as StdMutex};
 use tokio::sync::{Mutex, Notify};
 
@@ -95,17 +95,6 @@ pub struct InferenceRuntime {
         StdMutex<Option<Arc<dyn custos_contracts::contracts::compute::WorkloadAdmissionPort>>>,
 }
 
-pub fn builtin_chat_template_names() -> Vec<String> {
-    #[cfg(feature = "local-inference-native")]
-    {
-        llamacpp::builtin_chat_template_names()
-    }
-    #[cfg(not(feature = "local-inference-native"))]
-    {
-        Vec::new()
-    }
-}
-
 static RUNTIME: StdMutex<Option<Arc<InferenceRuntime>>> = StdMutex::new(None);
 
 pub(crate) fn current_runtime() -> Option<Arc<InferenceRuntime>> {
@@ -113,6 +102,14 @@ pub(crate) fn current_runtime() -> Option<Arc<InferenceRuntime>> {
         Ok(guard) => guard.clone(),
         Err(poisoned) => poisoned.into_inner().clone(),
     }
+}
+
+/// Unloads all loaded local models and stops any active llama-server sidecar.
+pub async fn shutdown_local_inference() {
+    if let Some(runtime) = current_runtime() {
+        runtime.evict_idle_models(std::time::Duration::ZERO).await;
+    }
+    let _ = sidecar::stop_sidecar().await;
 }
 
 pub fn set_admission_coordinator(
@@ -194,10 +191,6 @@ impl InferenceRuntime {
                 "Local inference backend 'llamacpp' unavailable".to_string(),
             ))
         }
-    }
-
-    pub(crate) fn default_backend(&self) -> Result<Arc<dyn LocalInferenceBackend>, ProviderError> {
-        self.ensure_llamacpp_backend()
     }
 
     pub(crate) fn backend_for_model(
@@ -313,39 +306,11 @@ impl InferenceRuntime {
                 }
             }
         }
+        if sidecar::evict_idle_sidecar(max_idle).await {
+            evicted += 1;
+        }
         evicted
     }
-}
-
-pub async fn is_model_loaded(model_name: &str) -> Result<bool, ProviderError> {
-    Ok(loaded_model_ids().await?.contains(model_name))
-}
-
-pub async fn loaded_model_ids() -> Result<HashSet<String>, ProviderError> {
-    let Some(runtime) = current_runtime() else {
-        return Ok(HashSet::new());
-    };
-    let slots = {
-        let map = match runtime.models.lock() {
-            Ok(g) => g,
-            Err(p) => p.into_inner(),
-        };
-        map.iter()
-            .map(|(key, slot)| (key.model_id.clone(), slot.clone()))
-            .collect::<Vec<_>>()
-    };
-
-    let mut loaded = HashSet::new();
-    for (model_id, slot) in slots {
-        if let Ok(state) = slot.state.try_lock() {
-            if matches!(*state, ModelSlotState::Loaded { .. }) {
-                loaded.insert(model_id);
-            }
-        } else {
-            loaded.insert(model_id);
-        }
-    }
-    Ok(loaded)
 }
 
 pub async fn evict_model(model_name: &str) -> Result<bool, ProviderError> {

@@ -36,7 +36,7 @@ impl SovereignDeveloperAdapter {
     }
 
     /// Validates that a requested file path does not escape the workspace root.
-    async fn canonicalize_safe_path(&self, rel_or_abs: &str) -> Result<PathBuf, DomainError> {
+    pub async fn canonicalize_safe_path(&self, rel_or_abs: &str) -> Result<PathBuf, DomainError> {
         let root = tokio::fs::canonicalize(&self.workspace_root)
             .await
             .map_err(|error| {

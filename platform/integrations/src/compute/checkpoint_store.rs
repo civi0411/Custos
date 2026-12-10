@@ -45,6 +45,33 @@ impl CasCheckpointStoreAdapter {
             name.trim_start_matches('/')
         )
     }
+
+    fn validate_safe_rel(segment: &str) -> Result<PathBuf, DomainError> {
+        let trimmed = segment.trim().trim_matches('/');
+        if trimmed.is_empty() {
+            return Err(DomainError::Validation(
+                "Checkpoint path segment cannot be empty".into(),
+            ));
+        }
+        let mut clean = PathBuf::new();
+        for comp in std::path::Path::new(trimmed).components() {
+            match comp {
+                std::path::Component::Normal(os) => clean.push(os),
+                _ => {
+                    return Err(DomainError::Validation(format!(
+                        "Checkpoint path traversal rejected in '{segment}'"
+                    )))
+                }
+            }
+        }
+        Ok(clean)
+    }
+
+    fn resolve_disk_target(&self, prefix: &str, name: &str) -> Result<PathBuf, DomainError> {
+        let p = Self::validate_safe_rel(prefix)?;
+        let n = Self::validate_safe_rel(name)?;
+        Ok(self.root_dir.join(p).join(n))
+    }
 }
 
 #[async_trait]
@@ -76,6 +103,7 @@ impl CheckpointStorePort for CasCheckpointStoreAdapter {
             )));
         }
 
+        let disk_target = self.resolve_disk_target(prefix, name)?;
         let key = Self::blob_key(prefix, name);
         let metadata = BlobMetadata {
             size_bytes: data.len() as u64,
@@ -83,28 +111,37 @@ impl CheckpointStorePort for CasCheckpointStoreAdapter {
             created_at_epoch_ms: chrono::Utc::now().timestamp_millis() as u64,
         };
 
-        // 2. Persist to in-memory map
-        let mut blobs = self.blobs.lock().await;
-        blobs.insert(key, (data.to_vec(), metadata));
-
-        // 3. Write to local staging filesystem if root_dir exists
-        let disk_target = self.root_dir.join(prefix).join(name);
+        // 2. Write to local staging filesystem first; keep only bounded small blobs in RAM cache.
         if let Some(parent) = disk_target.parent() {
             let _ = tokio::fs::create_dir_all(parent).await;
         }
-        let _ = tokio::fs::write(&disk_target, data).await;
+        let wrote_disk = tokio::fs::write(&disk_target, data).await.is_ok();
+
+        let mut blobs = self.blobs.lock().await;
+        if !wrote_disk || data.len() <= 64 * 1024 {
+            if blobs.len() >= 128 && !blobs.contains_key(&key) {
+                blobs.retain(|_, (buf, _)| buf.is_empty());
+            }
+            blobs.insert(key, (data.to_vec(), metadata));
+        } else {
+            // Store zero-byte placeholder so metadata/digest stays verified in RAM at 0 weight-memory cost!
+            blobs.insert(key, (Vec::new(), metadata));
+        }
 
         Ok(())
     }
 
     async fn get_blob(&self, prefix: &str, name: &str) -> Result<Option<Vec<u8>>, DomainError> {
+        let disk_target = self.resolve_disk_target(prefix, name)?;
         let key = Self::blob_key(prefix, name);
         let blobs = self.blobs.lock().await;
-        if let Some((data, _)) = blobs.get(&key) {
-            return Ok(Some(data.clone()));
+        if let Some((data, meta)) = blobs.get(&key) {
+            if !data.is_empty() || meta.size_bytes == 0 {
+                return Ok(Some(data.clone()));
+            }
         }
+        drop(blobs);
 
-        let disk_target = self.root_dir.join(prefix).join(name);
         if disk_target.exists() {
             if let Ok(bytes) = tokio::fs::read(&disk_target).await {
                 return Ok(Some(bytes));
@@ -118,13 +155,14 @@ impl CheckpointStorePort for CasCheckpointStoreAdapter {
         prefix: &str,
         name: &str,
     ) -> Result<Option<BlobMetadata>, DomainError> {
+        let disk_target = self.resolve_disk_target(prefix, name)?;
         let key = Self::blob_key(prefix, name);
         let blobs = self.blobs.lock().await;
         if let Some((_, meta)) = blobs.get(&key) {
             return Ok(Some(meta.clone()));
         }
+        drop(blobs);
 
-        let disk_target = self.root_dir.join(prefix).join(name);
         if disk_target.exists() {
             if let Ok(meta) = tokio::fs::metadata(&disk_target).await {
                 return Ok(Some(BlobMetadata {
@@ -148,9 +186,10 @@ impl CheckpointStorePort for CasCheckpointStoreAdapter {
         // 2. Verify all inventoried files are present and match digests
         let blobs = self.blobs.lock().await;
         for file in &manifest.files {
+            let disk_target = self.resolve_disk_target(prefix, &file.path)?;
             let key = Self::blob_key(prefix, &file.path);
-            if let Some((data, meta)) = blobs.get(&key) {
-                if data.len() as u64 != file.size_bytes
+            if let Some((_, meta)) = blobs.get(&key) {
+                if meta.size_bytes != file.size_bytes
                     || meta.digest != file.digest.to_ascii_lowercase()
                 {
                     return Err(DomainError::Validation(format!(
@@ -158,14 +197,11 @@ impl CheckpointStorePort for CasCheckpointStoreAdapter {
                         file.path
                     )));
                 }
-            } else {
-                let disk_target = self.root_dir.join(prefix).join(&file.path);
-                if !disk_target.exists() {
-                    return Err(DomainError::Validation(format!(
-                        "Inventoried file '{}' missing from store prefix '{}'",
-                        file.path, prefix
-                    )));
-                }
+            } else if !disk_target.exists() {
+                return Err(DomainError::Validation(format!(
+                    "Inventoried file '{}' missing from store prefix '{}'",
+                    file.path, prefix
+                )));
             }
         }
         drop(blobs);
@@ -261,14 +297,46 @@ impl CheckpointStorePort for CasCheckpointStoreAdapter {
     }
 
     async fn delete_attempt_prefix(&self, prefix: &str) -> Result<(), DomainError> {
+        let rel = Self::validate_safe_rel(prefix)?;
         let mut blobs = self.blobs.lock().await;
         let pfx = prefix.trim_end_matches('/');
         blobs.retain(|k, _| !k.starts_with(pfx));
 
-        let disk_dir = self.root_dir.join(pfx);
+        let disk_dir = self.root_dir.join(rel);
         if disk_dir.exists() {
             let _ = tokio::fs::remove_dir_all(&disk_dir).await;
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn rejects_checkpoint_path_traversal_and_drops_large_blobs_from_ram() {
+        let tmp = tempfile::tempdir().unwrap();
+        let store = CasCheckpointStoreAdapter::new(tmp.path());
+        assert!(store
+            .put_blob("../escape", "weights.bin", b"bad", "")
+            .await
+            .is_err());
+        assert!(store
+            .put_blob("experiments/e1", "../../etc/passwd", b"bad", "")
+            .await
+            .is_err());
+
+        let big = vec![7u8; 80 * 1024];
+        store
+            .put_blob("experiments/e1", "adapter.safetensors", &big, "")
+            .await
+            .unwrap();
+        let fetched = store
+            .get_blob("experiments/e1", "adapter.safetensors")
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(fetched.len(), big.len());
     }
 }

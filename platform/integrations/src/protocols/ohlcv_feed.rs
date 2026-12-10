@@ -418,6 +418,14 @@ impl HttpOhlcvFeedClient {
         };
 
         let (mut candles, source_name) = fetched.map_err(DomainError::Validation)?;
+        // Enforce ClosedBarInvariant: discard any trailing still-forming live candle.
+        let tf_secs: i64 = match normalized_tf.as_str() {
+            "1h" => 3_600,
+            "4h" => 14_400,
+            _ => 86_400,
+        };
+        let now_secs = chrono::Utc::now().timestamp();
+        candles.retain(|b| b.timestamp.saturating_add(tf_secs) <= now_secs);
         candles.sort_by_key(|b| b.timestamp);
         candles.dedup_by_key(|b| b.timestamp);
         if candles.len() > bounded_limit {
