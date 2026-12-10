@@ -141,9 +141,9 @@ Implemented in `platform/integrations/src/harnesses/stream/process.rs`:
  ```
 - This guarantees that background compiler runs, dev servers, or agent loops started by child processes are cleanly and immediately terminated.
 
-### 4.3 Canonical Naming & Zero-Mock Policy
+### 4.3 Canonical Naming & Real-Data (no simulated outputs) Policy
 - **Typed Interface:** Legacy untyped "harness" terminology is superseded by the `AgentDriver` trait in `platform/contracts/src/execution/` and `CliAgentAdapter` in `platform/integrations/src/harnesses/adapter.rs`.
-- **Zero-Mock Policy:** Production code contains zero mock implementations. All test harnesses, double adapters, and state stubs are strictly isolated behind:
+- **Real-Data (no simulated outputs) Policy:** Production code contains zero mock implementations. All test harnesses, double adapters, and state stubs are strictly isolated behind:
  ```rust
  #[cfg(any(test, feature = "test-support"))]
  ```

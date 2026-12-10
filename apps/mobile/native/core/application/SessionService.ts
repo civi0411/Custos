@@ -210,17 +210,45 @@ export class SessionService {
   }
 
   async listModelCatalog(): Promise<MobileModelOption[]> {
-    const [catRes, provRes] = await Promise.allSettled([
+    const [catRes, provRes, localRes, instRes] = await Promise.allSettled([
       this.transport.call<{ models?: Array<Record<string, unknown>> }>('v1.models.catalog', {}),
       this.transport.call<
         Array<Record<string, unknown>> | { providers?: Array<Record<string, unknown>> }
       >('v1.providers.list', {}),
+      this.transport.call<{ models?: Array<Record<string, unknown>> }>('v1.local_models.list', {}),
+      this.transport.call<{ instances?: Array<Record<string, unknown>> }>('v1.local_models.instances', {}),
     ]);
+    const localOptions: MobileModelOption[] = [];
+    const seenLocalPaths = new Set<string>();
+    if (instRes.status === 'fulfilled' && Array.isArray(instRes.value?.instances)) {
+      for (const inst of instRes.value.instances) {
+        const path = String(inst.model_path ?? '');
+        if (!path || seenLocalPaths.has(path)) continue;
+        seenLocalPaths.add(path);
+        localOptions.push({
+          id: `native:${path}`,
+          label: `${String(inst.model_name ?? path.split('/').pop() ?? path)} (In VRAM)`,
+          provider: 'local',
+        });
+      }
+    }
+    if (localRes.status === 'fulfilled' && Array.isArray(localRes.value?.models)) {
+      for (const m of localRes.value.models) {
+        const path = String(m.file_path ?? '');
+        if (!path || seenLocalPaths.has(path)) continue;
+        seenLocalPaths.add(path);
+        localOptions.push({
+          id: `native:${path}`,
+          label: `${String(m.model_name ?? m.file_name ?? path)} (GGUF)`,
+          provider: 'local',
+        });
+      }
+    }
     const list =
       catRes.status === 'fulfilled' && Array.isArray(catRes.value?.models)
         ? catRes.value.models
         : [];
-    if (list.length === 0) return [];
+    if (list.length === 0) return localOptions.slice(0, 30);
 
     const rawProviders =
       provRes.status === 'fulfilled'
@@ -251,7 +279,7 @@ export class SessionService {
     }));
 
     if (configuredTypes.size > 0) {
-      return mapped
+      return [...localOptions, ...mapped
         .filter((m) => {
           const prov = m.provider.trim().toLowerCase();
           return configuredTypes.has(prov) || prov === 'local' || prov === 'harness';
@@ -260,11 +288,11 @@ export class SessionService {
           const aConf = configuredTypes.has(a.provider.trim().toLowerCase()) ? 0 : 1;
           const bConf = configuredTypes.has(b.provider.trim().toLowerCase()) ? 0 : 1;
           return aConf - bConf;
-        })
+        })]
         .slice(0, 30);
     }
 
-    return mapped.slice(0, 30);
+    return [...localOptions, ...mapped].slice(0, 30);
   }
 
   async seedHandoffContext(sessionId: string, contextText: string): Promise<void> {
@@ -394,5 +422,26 @@ export class SessionService {
 
   async cancelRun(runId: string): Promise<void> {
     await this.transport.call('v1.workflow.cancel_run', { run_id: runId });
+  }
+
+  async watchLiveRun(sessionId: string, runId: string, cursor = 0): Promise<Record<string, unknown>> {
+    return this.transport.call<Record<string, unknown>>('v1.workflow.live_run', {
+      session_id: sessionId,
+      run_id: runId,
+      cursor,
+    });
+  }
+
+  async rewindSession(
+    sessionId: string,
+    turnIds: string[],
+    opts: { dryRun?: boolean; force?: boolean } = {},
+  ): Promise<Record<string, unknown>> {
+    return this.transport.call<Record<string, unknown>>('v1.sessions.rewind', {
+      session_id: sessionId,
+      turn_ids: turnIds,
+      dry_run: Boolean(opts.dryRun),
+      force: Boolean(opts.force),
+    });
   }
 }

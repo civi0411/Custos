@@ -2,19 +2,20 @@ import React, { useCallback, useEffect, useState } from 'react';
 import type { OpsAndDomainSnapshot, TriageSnapshot } from '@mobile-core/index';
 import { useMobileCore } from '../providers/MobileCoreProvider';
 import { CheckIcon, CloseIcon, RefreshIcon, ShieldAlertIcon } from '../components/MobileIcons';
-import { MobileSetupSheet } from '../components/MobileSetupSheet';
-import { MobileSettingsSheet } from '../components/MobileSettingsSheet';
+import { HostLocalModelsCard } from '../components/HostLocalModelsCard';
 
-type OpsSubTab = 'guard' | 'automations' | 'usage';
+type OpsSubTab = 'guard' | 'automations';
 
+/**
+ * Pure Operational Triage, Safety Guard, Domain Pulses, MCP Servers & Automations.
+ * Account/GitHub setup, Usage quotas, and App Settings live exclusively in the top-bar Account Hub.
+ */
 export const OpsScreen: React.FC<{ isActive?: boolean }> = ({ isActive = true }) => {
   const { core, liveTick, showToast } = useMobileCore();
   const [subTab, setSubTab] = useState<OpsSubTab>('guard');
   const [triage, setTriage] = useState<TriageSnapshot | null>(null);
   const [ops, setOps] = useState<OpsAndDomainSnapshot | null>(null);
   const [haltArmed, setHaltArmed] = useState(false);
-  const [setupOpen, setSetupOpen] = useState(false);
-  const [settingsOpen, setSettingsOpen] = useState(false);
 
   const load = useCallback(async () => {
     const [tr, op] = await Promise.all([
@@ -33,75 +34,42 @@ export const OpsScreen: React.FC<{ isActive?: boolean }> = ({ isActive = true })
   const pending = triage?.pendingTotal ?? 0;
 
   return (
-    <div className="mob-content" style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
-        <h1 style={{ margin: 0, fontSize: 20, fontWeight: 750, letterSpacing: -0.35 }}>Ops</h1>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+    <div className="mob-content" style={{ display: 'flex', flexDirection: 'column', gap: 13 }}>
+      {/* Single-Row Operational Switcher + Refresh */}
+      <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+        <div className="mob-segmented" style={{ gridTemplateColumns: '1fr 1fr', flex: 1 }}>
           <button
             type="button"
-            aria-label="Refresh ops"
-            onClick={() => void load().then(() => showToast('Ops refreshed'))}
-            className="mob-btn"
-            style={{ minHeight: 36, width: 36, padding: 0, borderRadius: 10 }}
+            className="mob-seg-btn"
+            data-active={subTab === 'guard'}
+            onClick={() => setSubTab('guard')}
           >
-            <RefreshIcon size={15} />
+            {pending > 0 ? `Guard (${pending})` : 'Guard & Pulse'}
           </button>
           <button
             type="button"
-            onClick={() => setSetupOpen(true)}
-            className="mob-pill"
-            style={{ minHeight: 36, fontSize: 12, fontWeight: 600, color: 'var(--fg-editor)' }}
+            className="mob-seg-btn"
+            data-active={subTab === 'automations'}
+            onClick={() => setSubTab('automations')}
           >
-            Setup &amp; GitHub
-          </button>
-          <button
-            type="button"
-            onClick={() => setSettingsOpen(true)}
-            className="mob-pill"
-            style={{ minHeight: 36, fontSize: 12, fontWeight: 600, color: 'var(--fg-editor)' }}
-          >
-            Settings
+            MCP &amp; Jobs
           </button>
         </div>
+        <button
+          type="button"
+          aria-label="Refresh ops"
+          onClick={() => void load().then(() => showToast('Ops refreshed'))}
+          className="mob-icon-btn"
+        >
+          <RefreshIcon size={17} />
+        </button>
       </div>
 
-      {/* Segmented [Guard | Automations & MCP | Usage] */}
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 4, background: 'var(--surface-0)', border: '1px solid var(--border-subtle)', borderRadius: 12, padding: 4 }}>
-        {(
-          [
-            { id: 'guard', label: pending > 0 ? `Guard (${pending})` : 'Guard' },
-            { id: 'automations', label: 'MCP & Jobs' },
-            { id: 'usage', label: 'Usage' },
-          ] as const
-        ).map((tab) => {
-          const active = subTab === tab.id;
-          return (
-            <button
-              key={tab.id}
-              type="button"
-              onClick={() => setSubTab(tab.id)}
-              style={{
-                border: 0,
-                borderRadius: 9,
-                minHeight: 34,
-                fontSize: 12,
-                fontWeight: active ? 650 : 500,
-                background: active ? 'var(--surface-2)' : 'transparent',
-                color: active ? 'var(--fg-editor)' : 'var(--fg-muted)',
-                cursor: 'pointer',
-              }}
-            >
-              {tab.label}
-            </button>
-          );
-        })}
-      </div>
-
-      {/* 1. Security Guard & 4-Workbench Snapshots */}
+      {/* 1. Security Guard & Workbench Pulses */}
       {subTab === 'guard' && (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 13 }}>
           {triage && triage.permissions.map((perm) => (
-            <div key={perm.requestId} className="mob-card" style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+            <div key={perm.requestId} className="mob-card" style={{ borderColor: 'rgba(245,184,76,0.45)', display: 'flex', flexDirection: 'column', gap: 9 }}>
               <div style={{ fontSize: 14, fontWeight: 650 }}>Allow {perm.toolName}?</div>
               {perm.commandPreview && <pre className="mob-pre mob-mono">{perm.commandPreview}</pre>}
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
@@ -235,15 +203,9 @@ export const OpsScreen: React.FC<{ isActive?: boolean }> = ({ isActive = true })
                   ops.quantOrders.length > 0) && (
                   <div style={{ fontSize: 12, color: 'var(--fg-subtle)' }}>
                     {[
-                      ops.quantStrategies.length > 0
-                        ? `${ops.quantStrategies.length} strategies`
-                        : '',
-                      ops.quantPositions.length > 0
-                        ? `${ops.quantPositions.length} positions`
-                        : '',
-                      ops.quantOrders.length > 0
-                        ? `${ops.quantOrders.length} draft tickets`
-                        : '',
+                      ops.quantStrategies.length > 0 ? `${ops.quantStrategies.length} strategies` : '',
+                      ops.quantPositions.length > 0 ? `${ops.quantPositions.length} positions` : '',
+                      ops.quantOrders.length > 0 ? `${ops.quantOrders.length} draft tickets` : '',
                     ]
                       .filter(Boolean)
                       .join(' · ')}
@@ -276,213 +238,170 @@ export const OpsScreen: React.FC<{ isActive?: boolean }> = ({ isActive = true })
             </div>
           )}
 
-          {/* Workbench Pulse Cards (Quant, Research, Copilot) */}
+          {/* Host GPU & Local Model Instances */}
+          <HostLocalModelsCard isActive={isActive} />
+
+          {/* Workbench Domain Pulse Groups */}
           {ops && (ops.quantStrategies.length > 0 || ops.quantOrders.length > 0) && (
-            <div className="mob-card" style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-              <div style={{ fontSize: 12.5, fontWeight: 700, color: 'var(--wb-quant)' }}>
+            <section style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+              <span className="mob-section-label" style={{ color: 'var(--wb-quant)', paddingLeft: 4 }}>
                 Quant Strategies &amp; Draft Tickets
+              </span>
+              <div className="mob-group">
+                {ops.quantStrategies.slice(0, 3).map((s) => (
+                  <div key={s.id} className="mob-row-static" style={{ justifyContent: 'space-between', minHeight: 42 }}>
+                    <span style={{ fontSize: 13.5, fontWeight: 600 }}>{s.name}</span>
+                    <span className="mob-mono" style={{ color: 'var(--fg-muted)', fontSize: 11.5 }}>{s.status}</span>
+                  </div>
+                ))}
+                {ops.quantOrders.slice(0, 3).map((o) => (
+                  <div key={o.id} className="mob-row-static mob-mono" style={{ justifyContent: 'space-between', minHeight: 40, fontSize: 12, color: 'var(--fg-subtle)' }}>
+                    <span>{o.direction.toUpperCase()} {o.qty} {o.symbol}</span>
+                    <span>{o.status}</span>
+                  </div>
+                ))}
               </div>
-              {ops.quantStrategies.slice(0, 3).map((s) => (
-                <div key={s.id} style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12.5 }}>
-                  <span>{s.name}</span>
-                  <span className="mob-mono" style={{ color: 'var(--fg-muted)', fontSize: 11.5 }}>{s.status}</span>
-                </div>
-              ))}
-              {ops.quantOrders.slice(0, 3).map((o) => (
-                <div key={o.id} className="mob-mono" style={{ display: 'flex', justifyContent: 'space-between', fontSize: 11.5, color: 'var(--fg-subtle)' }}>
-                  <span>{o.direction.toUpperCase()} {o.qty} {o.symbol}</span>
-                  <span>{o.status}</span>
-                </div>
-              ))}
-            </div>
+            </section>
           )}
 
           {ops && (ops.researchClaims.length > 0 || ops.researchAttempts.length > 0) && (
-            <div className="mob-card" style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-              <div style={{ fontSize: 12.5, fontWeight: 700, color: 'var(--wb-research)' }}>
+            <section style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+              <span className="mob-section-label" style={{ color: 'var(--wb-research)', paddingLeft: 4 }}>
                 Research Claims &amp; Experiments
+              </span>
+              <div className="mob-group">
+                {ops.researchClaims.slice(0, 3).map((c) => (
+                  <div key={c.id} className="mob-row-static" style={{ fontSize: 13, color: 'var(--fg-subtle)' }}>
+                    {c.statement}
+                  </div>
+                ))}
+                {ops.researchAttempts.length > 0 && (
+                  <div className="mob-row-static mob-mono" style={{ fontSize: 11.5, color: 'var(--fg-muted)', minHeight: 38 }}>
+                    {ops.researchAttempts.length} compute experiment{ops.researchAttempts.length === 1 ? '' : 's'}
+                  </div>
+                )}
               </div>
-              {ops.researchClaims.slice(0, 3).map((c) => (
-                <div key={c.id} style={{ fontSize: 12.5, color: 'var(--fg-subtle)' }}>
-                  {c.statement}
-                </div>
-              ))}
-              {ops.researchAttempts.length > 0 && (
-                <div className="mob-mono" style={{ fontSize: 11.5, color: 'var(--fg-muted)' }}>
-                  {ops.researchAttempts.length} compute experiment{ops.researchAttempts.length === 1 ? '' : 's'}
-                </div>
-              )}
-            </div>
+            </section>
           )}
 
           {ops && ops.assistantDrafts.length > 0 && (
-            <div className="mob-card" style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-              <div style={{ fontSize: 12.5, fontWeight: 700, color: 'var(--wb-copilot)' }}>
+            <section style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+              <span className="mob-section-label" style={{ color: 'var(--wb-copilot)', paddingLeft: 4 }}>
                 Copilot Drafts ({ops.assistantDrafts.length})
+              </span>
+              <div className="mob-group">
+                {ops.assistantDrafts.slice(0, 3).map((d) => (
+                  <div key={d.id} className="mob-row-static" style={{ justifyContent: 'space-between', minHeight: 42 }}>
+                    <span style={{ fontSize: 13.5, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{d.title}</span>
+                    <span className="mob-mono" style={{ color: 'var(--fg-muted)', fontSize: 11, flexShrink: 0 }}>{d.kind}</span>
+                  </div>
+                ))}
               </div>
-              {ops.assistantDrafts.slice(0, 3).map((d) => (
-                <div key={d.id} style={{ display: 'flex', justifyContent: 'space-between', gap: 8, fontSize: 12.5 }}>
-                  <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{d.title}</span>
-                  <span className="mob-mono" style={{ color: 'var(--fg-muted)', fontSize: 11 }}>{d.kind}</span>
-                </div>
-              ))}
-            </div>
+            </section>
           )}
 
           {pending === 0 &&
             !(triage?.quantEnabled || ops?.quantEnabled) &&
             !(ops && (ops.researchClaims.length > 0 || ops.assistantDrafts.length > 0)) && (
-            <div className="mob-card" style={{ fontSize: 13, color: 'var(--fg-muted)', textAlign: 'center', padding: 20 }}>
-              All clear
-            </div>
-          )}
+              <div className="mob-group">
+                <div className="mob-row-static" style={{ justifyContent: 'center', fontSize: 13.5, color: 'var(--fg-muted)', padding: 24 }}>
+                  All clear — no pending approvals or alerts.
+                </div>
+              </div>
+            )}
         </div>
       )}
 
       {/* 2. MCP Servers & Scheduled Automations */}
       {subTab === 'automations' && (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-          <section style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-            <span style={{ fontSize: 11.5, fontWeight: 700, color: 'var(--fg-muted)', textTransform: 'uppercase', letterSpacing: 0.6 }}>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+          <section style={{ display: 'flex', flexDirection: 'column', gap: 7 }}>
+            <span className="mob-section-label" style={{ paddingLeft: 4 }}>
               {ops && ops.mcpServers.length > 0 ? `MCP Servers (${ops.mcpServers.length})` : 'MCP Servers'}
             </span>
-            {!ops || ops.mcpServers.length === 0 ? (
-              <div className="mob-card" style={{ fontSize: 13, color: 'var(--fg-muted)', textAlign: 'center', padding: 18 }}>
-                No MCP servers
-              </div>
-            ) : (
-              ops.mcpServers.map((srv) => (
-                <div key={srv.prefix} className="mob-card" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}>
-                  <div style={{ minWidth: 0 }}>
-                    <div style={{ fontSize: 14, fontWeight: 650 }}>{srv.name}</div>
-                    {srv.toolCount > 0 && (
-                      <div style={{ fontSize: 11.5, color: 'var(--fg-muted)' }}>
-                        {srv.toolCount} tool{srv.toolCount === 1 ? '' : 's'}
-                      </div>
-                    )}
-                  </div>
-                  <button
-                    type="button"
-                    onClick={async () => {
-                      await core.ops.toggleMcpServer(srv.prefix, !srv.enabled);
-                      showToast(srv.enabled ? `Disabled ${srv.name}` : `Enabled ${srv.name}`);
-                      await load();
-                    }}
-                    className={`mob-btn ${srv.enabled ? 'mob-btn-primary' : ''}`}
-                    style={{ minHeight: 32, fontSize: 12 }}
-                  >
-                    {srv.enabled ? 'Enabled' : 'Off'}
-                  </button>
+            <div className="mob-group">
+              {!ops || ops.mcpServers.length === 0 ? (
+                <div className="mob-row-static" style={{ justifyContent: 'center', fontSize: 13, color: 'var(--fg-muted)', padding: 20 }}>
+                  No MCP servers configured.
                 </div>
-              ))
-            )}
+              ) : (
+                ops.mcpServers.map((srv) => (
+                  <div key={srv.prefix} className="mob-row-static" style={{ justifyContent: 'space-between' }}>
+                    <div style={{ minWidth: 0 }}>
+                      <div style={{ fontSize: 14, fontWeight: 650 }}>{srv.name}</div>
+                      {srv.toolCount > 0 && (
+                        <div style={{ fontSize: 11.5, color: 'var(--fg-muted)' }}>
+                          {srv.toolCount} tool{srv.toolCount === 1 ? '' : 's'}
+                        </div>
+                      )}
+                    </div>
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        await core.ops.toggleMcpServer(srv.prefix, !srv.enabled);
+                        showToast(srv.enabled ? `Disabled ${srv.name}` : `Enabled ${srv.name}`);
+                        await load();
+                      }}
+                      className={`mob-btn ${srv.enabled ? 'mob-btn-primary' : ''}`}
+                      style={{ minHeight: 36, fontSize: 12 }}
+                    >
+                      {srv.enabled ? 'Enabled' : 'Off'}
+                    </button>
+                  </div>
+                ))
+              )}
+            </div>
           </section>
 
-          <section style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-            <span style={{ fontSize: 11.5, fontWeight: 700, color: 'var(--fg-muted)', textTransform: 'uppercase', letterSpacing: 0.6 }}>
+          <section style={{ display: 'flex', flexDirection: 'column', gap: 7 }}>
+            <span className="mob-section-label" style={{ paddingLeft: 4 }}>
               {ops && ops.automations.length > 0 ? `Automations (${ops.automations.length})` : 'Automations'}
             </span>
-            {!ops || ops.automations.length === 0 ? (
-              <div className="mob-card" style={{ fontSize: 13, color: 'var(--fg-muted)', textAlign: 'center', padding: 18 }}>
-                No automations
-              </div>
-            ) : (
-              ops.automations.map((job) => (
-                <div key={job.id} className="mob-card" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
-                  <div style={{ minWidth: 0, flex: 1 }}>
-                    <div style={{ fontSize: 13.5, fontWeight: 650 }}>{job.name}</div>
-                    <div className="mob-mono" style={{ fontSize: 11, color: 'var(--fg-muted)' }}>{job.schedule}</div>
-                  </div>
-                  <div style={{ display: 'flex', gap: 6 }}>
-                    <button
-                      type="button"
-                      onClick={async () => {
-                        await core.ops.runAutomationNow(job.id);
-                        showToast(`Triggered ${job.name}`);
-                        await load();
-                      }}
-                      className="mob-btn"
-                      style={{ minHeight: 30, fontSize: 11.5 }}
-                    >
-                      Run now
-                    </button>
-                    <button
-                      type="button"
-                      onClick={async () => {
-                        await core.ops.toggleAutomation(job.id, !job.enabled);
-                        showToast(job.enabled ? 'Paused' : 'Enabled');
-                        await load();
-                      }}
-                      className={`mob-btn ${job.enabled ? 'mob-btn-primary' : ''}`}
-                      style={{ minHeight: 30, fontSize: 11.5 }}
-                    >
-                      {job.enabled ? 'On' : 'Off'}
-                    </button>
-                  </div>
+            <div className="mob-group">
+              {!ops || ops.automations.length === 0 ? (
+                <div className="mob-row-static" style={{ justifyContent: 'center', fontSize: 13, color: 'var(--fg-muted)', padding: 20 }}>
+                  No scheduled automations.
                 </div>
-              ))
-            )}
+              ) : (
+                ops.automations.map((job) => (
+                  <div key={job.id} className="mob-row-static" style={{ justifyContent: 'space-between', gap: 8 }}>
+                    <div style={{ minWidth: 0, flex: 1 }}>
+                      <div style={{ fontSize: 14, fontWeight: 650 }}>{job.name}</div>
+                      <div className="mob-mono" style={{ fontSize: 11, color: 'var(--fg-muted)' }}>{job.schedule}</div>
+                    </div>
+                    <div style={{ display: 'flex', gap: 6, flexShrink: 0 }}>
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          await core.ops.runAutomationNow(job.id);
+                          showToast(`Triggered ${job.name}`);
+                          await load();
+                        }}
+                        className="mob-btn"
+                        style={{ minHeight: 36, fontSize: 12 }}
+                      >
+                        Run
+                      </button>
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          await core.ops.toggleAutomation(job.id, !job.enabled);
+                          showToast(job.enabled ? 'Paused' : 'Enabled');
+                          await load();
+                        }}
+                        className={`mob-btn ${job.enabled ? 'mob-btn-primary' : ''}`}
+                        style={{ minHeight: 36, fontSize: 12 }}
+                      >
+                        {job.enabled ? 'On' : 'Off'}
+                      </button>
+                    </div>
+                  </div>
+                ))
+              )}
+            </div>
           </section>
         </div>
       )}
-
-      {/* 3. Provider Usage & Quota Windows */}
-      {subTab === 'usage' && (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-          {(!ops || ops.providerUsage.length === 0) && (
-            <div className="mob-card" style={{ fontSize: 13, color: 'var(--fg-muted)', textAlign: 'center', padding: 20 }}>
-              No usage yet
-            </div>
-          )}
-          {(ops?.providerUsage ?? []).map((u, idx) => {
-            const pct = typeof u.quotaPercent === 'number' ? Math.min(100, Math.max(0, u.quotaPercent)) : null;
-            const barColor =
-              pct === null
-                ? 'var(--accent)'
-                : pct >= 80
-                  ? 'var(--task-failed)'
-                  : pct >= 60
-                    ? 'var(--task-blocked)'
-                    : 'var(--task-done)';
-            return (
-              <div key={`${u.provider}-${idx}`} className="mob-card" style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                  <span style={{ fontSize: 13.5, fontWeight: 650 }}>{u.provider}</span>
-                  {pct !== null ? (
-                    <span className="mob-mono" style={{ fontSize: 12, fontWeight: 700, color: barColor }}>
-                      {Math.round(pct)}% used
-                    </span>
-                  ) : (
-                    <span className="mob-mono" style={{ fontSize: 12, color: 'var(--fg-muted)' }}>
-                      ${u.costUsd.toFixed(2)}
-                    </span>
-                  )}
-                </div>
-                {pct !== null ? (
-                  <div style={{ height: 7, borderRadius: 999, background: 'var(--surface-2)', overflow: 'hidden' }}>
-                    <div style={{ width: `${pct}%`, height: '100%', background: barColor }} />
-                  </div>
-                ) : (
-                  <div className="mob-mono" style={{ fontSize: 11.5, color: 'var(--fg-muted)' }}>
-                    In: {u.tokensIn.toLocaleString()} · Out: {u.tokensOut.toLocaleString()} tokens
-                  </div>
-                )}
-              </div>
-            );
-          })}
-        </div>
-      )}
-
-      <MobileSetupSheet
-        open={setupOpen}
-        onClose={() => setSetupOpen(false)}
-        onOpenSettings={() => setSettingsOpen(true)}
-      />
-      <MobileSettingsSheet
-        open={settingsOpen}
-        onClose={() => setSettingsOpen(false)}
-        onOpenSetup={() => setSetupOpen(true)}
-      />
     </div>
   );
 };

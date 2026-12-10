@@ -1,4 +1,4 @@
-# Workbench Lenses Specification
+# Workbench Views Specification
 
 > **Scope**: `platform/domain/src/session/session.rs`, `platform/components/src/`, `workbenches/` 
 > **Classification**: Architecture Reference 

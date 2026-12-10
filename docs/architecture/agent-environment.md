@@ -1,6 +1,6 @@
-# Sovereign Agent Execution Environment (AEE) Architecture
+# Local-First Agent Execution Environment Architecture
 
-> Single Source of Truth (SSOT) defining the unified Agent Execution Environment lifecycle, honest assurance model, and invariant evaluation gates for Custos SADE.
+> Single Master Specification defining the unified Agent Execution Environment lifecycle, honest assurance model, and invariant evaluation gates for Custos SADE.
 
 ---
 

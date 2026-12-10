@@ -1,6 +1,6 @@
 # Domain Ownership & Boundary Ledger
 
-> Single Source of Truth (SSOT) defining domain type ownership, architectural boundaries, and SADE Multi-Workbench isolation for Custos.
+> Single Master Specification defining domain type ownership, architectural boundaries, and SADE Multi-Workbench isolation for Custos.
 
 ---
 
@@ -34,7 +34,7 @@
 | `sdk/protocol/src/` (`custos-protocol`) | Daemon, Core, Adapters, Research Workbench, SDK, Tests | **Surface (Neutral Wire Protocol)** | Compiled protocol crate owning `local_api` schemas/envelopes/traits, `wire_types`, `worker`, `harness`, `a2a`, `profile`, and `research` wire DTOs so `custos-sdk` stays free of kernel/workbench dependencies. |
 | `platform/contracts/src/execution/` & `RecipeEnvironmentSpec` | Runtime, Daemon, Research | **Ring 1 (AEE / Recipe)** | Disambiguated AEE `EnvironmentSpec` from task recipe `RecipeEnvironmentSpec` so neither shadows the other at `custos_contracts` root. |
 | `workbenches/assistant/src/domain/draft.rs` | Assistant Workbench, Daemon | **Ring 3 (Assistant)** | Relocated `AssistantDraft` and `AssistantDraftPort` out of `platform/contracts` into `custos-workbench-assistant`. |
-| `workbenches/quant/src/services/` | Quant Workbench, Daemon | **Ring 3 (Quant)** | Owns `dto.rs`, `BacktestService`, `MarketService`, and `OrderExecutionService`; enforces Zero-Mock orderbooks requiring ingested OHLCV bars. |
+| `workbenches/quant/src/services/` | Quant Workbench, Daemon | **Ring 3 (Quant)** | Owns `dto.rs`, `BacktestService`, `MarketService`, and `OrderExecutionService`; enforces Real-Data (no simulated outputs) orderbooks requiring ingested OHLCV bars. |
 | `workbenches/research/src/domain/` & `services/synthesis.rs` | Research Workbench, Daemon | **Ring 3 (Research)** | Owns claim grounding (`ResearchClaim`), synthesis (`SynthesisService`), and claim-to-coding handoff preparation. |
 
 ---
@@ -43,4 +43,4 @@
 
 - **Desktop API Layer (`ui/desktop/src/api/`)**: `daemon_client.ts` handles core daemon transport, `shared_capabilities_client.ts` (`SharedCapabilitiesClient`) serves Ring 2 (`notebook`, `reviews`, `compute`, `artifacts`, `notes`), and `research_client.ts` / `live_run.ts` isolate Ring 3 research & streaming run state.
 - **Workbench Contribution Registry (`ui/desktop/src/components/workbenches/registry.tsx`)**: Composes single-source `./{coding,research,assistant,quant}/contribution` descriptors without duplicate mode tables.
-- **Headless Rust CLI (`apps/cli/`) & Web CLI Shell (`ui/cli/`)**: `apps/cli/` compiles as a pure-Rust headless CLI (`custos`) driving `custos_sdk::LocalApiClient` + `ProfileResolver` without Tauri, while `ui/cli/` connects via HTTP loopback `http://127.0.0.1:<port>/api/request` or Tauri wrapper (Zero-Mock) with `bin/lib/*` modularized under 450 lines per module.
+- **Headless Rust CLI (`apps/cli/`) & Web CLI Shell (`ui/cli/`)**: `apps/cli/` compiles as a pure-Rust headless CLI (`custos`) driving `custos_sdk::LocalApiClient` + `ProfileResolver` without Tauri, while `ui/cli/` connects via HTTP loopback `http://127.0.0.1:<port>/api/request` or Tauri wrapper (Real-Data (no simulated outputs)) with `bin/lib/*` modularized under 450 lines per module.

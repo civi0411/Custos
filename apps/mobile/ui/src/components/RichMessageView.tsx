@@ -10,7 +10,7 @@ interface Segment {
 
 function splitMarkdownFences(raw: string): Segment[] {
   const out: Segment[] = [];
-  const regex = /```([a-zA-Z0-9_-]*)\n([\s\S]*?)```/g;
+  const regex = /```([a-zA-Z0-9_+-]*)\n([\s\S]*?)```/g;
   let last = 0;
   let m: RegExpExecArray | null;
   while ((m = regex.exec(raw)) !== null) {
@@ -42,7 +42,9 @@ const CodeFenceCard: React.FC<{ lang: string; code: string; onCopied?: () => voi
   return (
     <div className="mob-code-card">
       <div className="mob-code-header">
-        <span className="mob-mono" style={{ fontWeight: 600 }}>{lang}</span>
+        <span className="mob-mono" style={{ fontWeight: 600 }}>
+          {lang}
+        </span>
         <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
           <button
             type="button"
@@ -51,9 +53,10 @@ const CodeFenceCard: React.FC<{ lang: string; code: string; onCopied?: () => voi
               border: 0,
               background: wrap ? 'var(--accent-soft)' : 'transparent',
               color: wrap ? 'var(--accent)' : 'var(--fg-muted)',
-              fontSize: 11,
-              padding: '2px 6px',
-              borderRadius: 5,
+              fontSize: 11.5,
+              minHeight: 30,
+              padding: '0 8px',
+              borderRadius: 6,
               cursor: 'pointer',
             }}
           >
@@ -70,7 +73,9 @@ const CodeFenceCard: React.FC<{ lang: string; code: string; onCopied?: () => voi
               display: 'inline-flex',
               alignItems: 'center',
               gap: 4,
-              fontSize: 11,
+              fontSize: 11.5,
+              minHeight: 30,
+              padding: '0 6px',
               cursor: 'pointer',
             }}
           >
@@ -84,7 +89,7 @@ const CodeFenceCard: React.FC<{ lang: string; code: string; onCopied?: () => voi
         style={{
           display: 'flex',
           padding: '8px 10px',
-          fontSize: 11.5,
+          fontSize: 12,
           lineHeight: 1.55,
           overflowX: wrap ? 'hidden' : 'auto',
         }}
@@ -129,55 +134,44 @@ export const RunStepsDisclosure: React.FC<{ runs: SessionRunStep[] }> = ({ runs 
   const label = `Working · ${activeRuns.length} active`;
 
   return (
-    <div
-      className="mob-card"
-      style={{ padding: '8px 11px', borderRadius: 11, background: 'var(--surface-0)' }}
-    >
+    <div className="mob-group" style={{ background: 'var(--surface-0)' }}>
       <button
         type="button"
         onClick={() => setOpen((v) => !v)}
+        className="mob-row"
         style={{
-          width: '100%',
-          border: 0,
-          background: 'transparent',
-          padding: 0,
-          display: 'flex',
-          alignItems: 'center',
+          minHeight: 40,
+          padding: '8px 12px',
           justifyContent: 'space-between',
-          fontSize: 12,
+          fontSize: 12.5,
           color: 'var(--accent)',
           fontWeight: 600,
-          cursor: 'pointer',
         }}
       >
-        <span>{label}</span>
+        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 7 }}>
+          <span
+            className="mob-dot-pulse"
+            style={{ width: 7, height: 7, borderRadius: 999, background: 'var(--accent)' }}
+          />
+          {label}
+        </span>
         {open ? <ChevronDownIcon size={14} /> : <ChevronRightIcon size={14} />}
       </button>
-      {open && (
-        <div style={{ marginTop: 8, display: 'flex', flexDirection: 'column', gap: 5 }}>
-          {activeRuns.slice(0, 6).map((r) => (
-            <div
-              key={r.runId}
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'space-between',
-                fontSize: 11.5,
-                color: 'var(--fg-subtle)',
-                paddingTop: 4,
-                borderTop: '1px solid var(--border-subtle)',
-              }}
-            >
-              <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                {r.taskTitle || r.model || 'Working…'}
-              </span>
-              <span style={{ fontSize: 10.5, color: 'var(--accent)', fontWeight: 600 }}>
-                Running
-              </span>
-            </div>
-          ))}
-        </div>
-      )}
+      {open &&
+        activeRuns.slice(0, 6).map((r) => (
+          <div
+            key={r.runId}
+            className="mob-row-static"
+            style={{ minHeight: 36, padding: '7px 12px', justifyContent: 'space-between', fontSize: 12 }}
+          >
+            <span style={{ color: 'var(--fg-subtle)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+              {r.taskTitle || r.model || 'Working…'}
+            </span>
+            <span style={{ fontSize: 11, color: 'var(--accent)', fontWeight: 600, flexShrink: 0 }}>
+              Running
+            </span>
+          </div>
+        ))}
     </div>
   );
 };
@@ -193,7 +187,7 @@ function humanizeSystemText(raw: string): string {
 
 function renderInlineMarkdown(line: string, keyPrefix: string): React.ReactNode[] {
   const tokens: React.ReactNode[] = [];
-  const pattern = /(`[^`]+`|\*\*[^*]+\*\*)/g;
+  const pattern = /(`[^`]+`|\*\*[^*]+\*\*|\*[^*\n]+\*|\[([^\]]+)\]\((https?:\/\/[^\s)]+)\))/g;
   let last = 0;
   let match: RegExpExecArray | null;
   let idx = 0;
@@ -216,11 +210,25 @@ function renderInlineMarkdown(line: string, keyPrefix: string): React.ReactNode[
           {tok.slice(1, -1)}
         </code>,
       );
-    } else {
+    } else if (tok.startsWith('**')) {
       tokens.push(
         <strong key={`${keyPrefix}-b-${idx++}`} style={{ fontWeight: 650 }}>
           {tok.slice(2, -2)}
         </strong>,
+      );
+    } else if (tok.startsWith('*')) {
+      tokens.push(<em key={`${keyPrefix}-i-${idx++}`}>{tok.slice(1, -1)}</em>);
+    } else if (match[2] && match[3]) {
+      tokens.push(
+        <a
+          key={`${keyPrefix}-a-${idx++}`}
+          href={match[3]}
+          target="_blank"
+          rel="noreferrer"
+          style={{ color: 'var(--accent)', textDecoration: 'underline', textUnderlineOffset: 2 }}
+        >
+          {match[2]}
+        </a>,
       );
     }
     last = match.index + tok.length;
@@ -229,25 +237,139 @@ function renderInlineMarkdown(line: string, keyPrefix: string): React.ReactNode[
   return tokens;
 }
 
+function parseTableRow(line: string): string[] {
+  return line
+    .trim()
+    .replace(/^\|/, '')
+    .replace(/\|$/, '')
+    .split('|')
+    .map((c) => c.trim());
+}
+
 const ProseSegment: React.FC<{ text: string }> = ({ text }) => {
   const lines = text.trim().split('\n');
-  return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
-      {lines.map((line, i) => {
-        const trimmed = line.trim();
-        if (!trimmed) return <div key={i} style={{ height: 4 }} />;
-        if (/^[-•*]\s+/.test(trimmed)) {
-          return (
-            <div key={i} style={{ display: 'flex', gap: 7, paddingLeft: 2 }}>
-              <span style={{ color: 'var(--fg-muted)' }}>•</span>
-              <span style={{ flex: 1 }}>{renderInlineMarkdown(trimmed.replace(/^[-•*]\s+/, ''), `l${i}`)}</span>
-            </div>
-          );
-        }
-        return <div key={i}>{renderInlineMarkdown(line, `p${i}`)}</div>;
-      })}
-    </div>
-  );
+  const blocks: React.ReactNode[] = [];
+
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i];
+    const trimmed = line.trim();
+    if (!trimmed) {
+      blocks.push(<div key={`sp-${i}`} style={{ height: 4 }} />);
+      continue;
+    }
+
+    // Markdown Table block
+    if (
+      trimmed.startsWith('|') &&
+      i + 1 < lines.length &&
+      /^\|?[\s:-]+\|[\s|:-]*$/.test(lines[i + 1].trim())
+    ) {
+      const headers = parseTableRow(trimmed);
+      i += 2;
+      const bodyRows: string[][] = [];
+      while (i < lines.length && lines[i].trim().startsWith('|')) {
+        bodyRows.push(parseTableRow(lines[i]));
+        i++;
+      }
+      i--;
+      blocks.push(
+        <div key={`tbl-${i}`} className="mob-md-table-wrap">
+          <table className="mob-md-table">
+            <thead>
+              <tr>
+                {headers.map((h, hi) => (
+                  <th key={hi}>{renderInlineMarkdown(h, `th-${i}-${hi}`)}</th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {bodyRows.map((row, ri) => (
+                <tr key={ri}>
+                  {row.map((cell, ci) => (
+                    <td key={ci}>{renderInlineMarkdown(cell, `td-${i}-${ri}-${ci}`)}</td>
+                  ))}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>,
+      );
+      continue;
+    }
+
+    // Headings
+    const headingMatch = trimmed.match(/^(#{1,3})\s+(.*)$/);
+    if (headingMatch) {
+      const level = headingMatch[1].length;
+      blocks.push(
+        <div
+          key={`h-${i}`}
+          style={{
+            fontSize: level === 1 ? 16.5 : level === 2 ? 15 : 14,
+            fontWeight: 700,
+            marginTop: 6,
+            color: 'var(--fg-editor)',
+          }}
+        >
+          {renderInlineMarkdown(headingMatch[2], `h-${i}`)}
+        </div>,
+      );
+      continue;
+    }
+
+    // Horizontal rule
+    if (/^---+$/.test(trimmed)) {
+      blocks.push(<hr key={`hr-${i}`} style={{ border: 0, borderTop: '1px solid var(--border-subtle)', margin: '6px 0' }} />);
+      continue;
+    }
+
+    // Blockquote
+    if (trimmed.startsWith('> ')) {
+      blocks.push(
+        <div
+          key={`bq-${i}`}
+          style={{
+            borderLeft: '2.5px solid var(--accent)',
+            paddingLeft: 10,
+            color: 'var(--fg-subtle)',
+            fontSize: 13.5,
+          }}
+        >
+          {renderInlineMarkdown(trimmed.slice(2), `bq-${i}`)}
+        </div>,
+      );
+      continue;
+    }
+
+    // Ordered list
+    const olMatch = trimmed.match(/^(\d+\.)\s+(.*)$/);
+    if (olMatch) {
+      blocks.push(
+        <div key={`ol-${i}`} style={{ display: 'flex', gap: 7, paddingLeft: 2 }}>
+          <span className="mob-mono" style={{ color: 'var(--fg-muted)', fontSize: 12.5, flexShrink: 0 }}>
+            {olMatch[1]}
+          </span>
+          <span style={{ flex: 1 }}>{renderInlineMarkdown(olMatch[2], `ol-${i}`)}</span>
+        </div>,
+      );
+      continue;
+    }
+
+    // Unordered list
+    if (/^[-•*]\s+/.test(trimmed)) {
+      blocks.push(
+        <div key={`ul-${i}`} style={{ display: 'flex', gap: 7, paddingLeft: 2 }}>
+          <span style={{ color: 'var(--fg-muted)', flexShrink: 0 }}>•</span>
+          <span style={{ flex: 1 }}>{renderInlineMarkdown(trimmed.replace(/^[-•*]\s+/, ''), `ul-${i}`)}</span>
+        </div>,
+      );
+      continue;
+    }
+
+    blocks.push(<div key={`p-${i}`}>{renderInlineMarkdown(line, `p-${i}`)}</div>);
+  }
+
+  return <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>{blocks}</div>;
 };
 
 export const RichMessageBubble: React.FC<{
@@ -265,14 +387,14 @@ export const RichMessageBubble: React.FC<{
       <div
         style={{
           alignSelf: 'flex-end',
-          maxWidth: '82%',
+          maxWidth: '84%',
           background: softBg,
           border: `1px solid color-mix(in srgb, ${accentColor} 30%, transparent)`,
           borderRadius: '18px 18px 5px 18px',
-          padding: '9px 13px',
-          fontSize: 14,
+          padding: '10px 13px',
+          fontSize: 14.5,
           lineHeight: 1.5,
-          wordBreak: 'break-word',
+          overflowWrap: 'anywhere',
         }}
       >
         <div style={{ whiteSpace: 'pre-wrap' }}>{cleanedText}</div>
@@ -288,7 +410,7 @@ export const RichMessageBubble: React.FC<{
         padding: '4px 2px',
         fontSize: 14.5,
         lineHeight: 1.62,
-        wordBreak: 'break-word',
+        overflowWrap: 'anywhere',
       }}
     >
       <div
@@ -297,7 +419,7 @@ export const RichMessageBubble: React.FC<{
           alignItems: 'center',
           justifyContent: 'space-between',
           marginBottom: 4,
-          fontSize: 11.5,
+          fontSize: 12,
           color: 'var(--fg-muted)',
         }}
       >
@@ -316,13 +438,14 @@ export const RichMessageBubble: React.FC<{
               color: 'var(--fg-muted)',
               display: 'inline-flex',
               alignItems: 'center',
-              gap: 4,
-              fontSize: 11,
-              padding: '2px 4px',
+              justifyContent: 'center',
+              minWidth: 32,
+              minHeight: 32,
+              padding: 0,
               cursor: 'pointer',
             }}
           >
-            <CopyIcon size={12} />
+            <CopyIcon size={13} />
           </button>
         )}
       </div>

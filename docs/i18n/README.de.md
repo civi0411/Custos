@@ -3,106 +3,295 @@
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="../assets/banner-dark.png">
   <source media="(prefers-color-scheme: light)" srcset="../assets/banner.png">
-  <img alt="Custos — Supervised Agent Development Environment" src="../assets/banner.png" width="100%">
+  <img alt="Custos — Ein ruhiges lokales Studio für Ihre Arbeit und Ihr KI-Team" src="../assets/banner.png" width="760">
 </picture>
 
 <br />
 
-[![Rust](https://img.shields.io/badge/Core-Rust%202021-orange?style=flat-square&logo=rust)](../../Cargo.toml)
-[![Desktop](https://img.shields.io/badge/Studio-Tauri%20v2%20%2B%20React%2019-3b82f6?style=flat-square&logo=react)](../../apps/desktop/ui/package.json)
-[![Storage](https://img.shields.io/badge/State-SQLite%20WAL%20%2B%20CAS-10b981?style=flat-square&logo=sqlite)](../../platform/storage)
-[![Architecture](https://img.shields.io/badge/SADE-Ring%200%E2%80%932%20Boundary%20Gated-8b5cf6?style=flat-square)](../architecture/README.md)
+[![GitHub Stars](https://img.shields.io/github/stars/civi0411/Custos?style=flat&label=%E2%98%85%20Stars&color=d97706)](https://github.com/civi0411/Custos)
+[![Platforms](https://img.shields.io/badge/macOS%20%7C%20Windows%20%7C%20Linux%20%7C%20Mobile-3b82f6?style=flat)](#erste-schritte)
+[![License: AGPL-3.0](https://img.shields.io/badge/License-AGPL--3.0-10b981?style=flat)](../../LICENSE)
 
-[EN](../../README.md) · [VI](README.vi.md) · **[DE](README.de.md)** · [ZH](README.zh.md) · [JA](README.ja.md) · [KO](README.ko.md) · [ES](README.es.md)
+<sub><a href="../../README.md">English</a> · <a href="README.vi.md">Tiếng Việt</a> · <strong>Deutsch</strong> · <a href="README.zh.md">中文</a> · <a href="README.ja.md">日本語</a> · <a href="README.ko.md">한국어</a> · <a href="README.es.md">Español</a></sub>
 
-</div>
+<h3>Ein ruhiges, lokales Studio, in dem Ihre Arbeit Ihnen gehört — und KI Ihr Vertrauen durch echte Ergebnisse verdient.</h3>
 
----
+<p>
+  Arbeiten Sie nahtlos an Texten, Software, Forschung und quantitativen Analysen — vereint auf Desktop und Smartphone.<br />
+  Verbinden Sie Ihre eigenen KI-Modelle, delegieren Sie an ein geordnetes Team und behalten Sie bei jedem wichtigen Schritt das letzte Wort.
+</p>
 
-> **Supervised Agent Development Environment (SADE) — Local-First, Evidenzbasiert, Vom Menschen gesteuert.**
+<p>
+  <a href="#philosophie"><strong>Philosophie</strong></a> &nbsp;·&nbsp;
+  <a href="#workbenches"><strong>4 Workbenches</strong></a> &nbsp;·&nbsp;
+  <a href="#team"><strong>Boss &amp; Bots</strong></a> &nbsp;·&nbsp;
+  <a href="#rundgang"><strong>Funktionsrundgang</strong></a> &nbsp;·&nbsp;
+  <a href="#ki-modelle"><strong>KI-Modelle</strong></a> &nbsp;·&nbsp;
+  <a href="#erste-schritte"><strong>Erste Schritte</strong></a>
+</p>
 
-**Custos** ist ein Local-First-Desktop-Studio und Rust-Daemon-Runtime für überwachte KI-Arbeit in den Bereichen persönliche Organisation, Softwareentwicklung, wissenschaftliche Forschung und quantitative Analyse. Statt eines flüchtigen Chat-Wrappers erzwingt Custos persistente Single-Writer-SQLite-WAL-Zustände, zweiphasige Fähigkeitsvermittlung, isolierte Git-Worktrees und objektive empirische Nachweise vor jedem Aufgabenabschluss.
-
----
-
-## Drei Unverhandelbare Säulen
-
-| Säule | Prinzip | Architektonische Garantie |
-| :--- | :--- | :--- |
-| **P1 — Task First-Class** | Aufgaben überdauern Sitzungen, Tabs und Abstürze | Single-Writer-SQLite-WAL-Persistenz, deterministische Absturzwiederherstellung und idempotentes Command Ledger. |
-| **P2 — Vorschlag ≠ Entscheidung ≠ Wirkung** | KI schlägt vor; Kernel genehmigt; Gateway führt aus | Modelle erzeugen `ActionIntent`; Kernel signiert einmalige `ExecutionPermit`; OS-Sandbox / Outbox führt aus. |
-| **P3 — Evidenzbasierter Abschluss** | Kein Abschluss ohne empirischen Nachweis | Akzeptanzkriterien gelten erst mit verifizierten Artefakten (Test-Traces, Diffs, Zitationsprüfungen, Backtests). |
-
----
-
-## Räumliches Produktmodell: 3 Räume × 4 On-Demand-Workbenches
-
-- **Work (`/studio`)** — Direkter Arbeitsbereich für vier modulare Workbenches (`Copilot` integriert; `Coding`, `Research`, `Quant` bei Bedarf installierbar).
-- **Team (`/bots`)** — Zweistufige autonome Koordination (`Boss` + On-Demand-`Bots` + optionale `Rooms`) strikt begrenzt auf **installierte Workbenches**.
-- **Supervision (`/dashboard`)** — Schreibgeschütztes Betriebsprotokoll, Laufzeitleisten, Evidenzpakete und Audit-Belege.
-
-<div align="center">
-
-<img alt="Custos 4 On-Demand-Workbenches: Copilot, Coding, Research, Quant" src="../assets/demo-studio.gif" width="100%">
+<img src="../assets/readme-features/hero-overview.webp" alt="Custos Studio — ruhiger Arbeitsbereich, koordiniertes Boss-&amp;-Bots-Team und mobile 1-Tipp-Freigabe" width="940" />
 
 </div>
 
 ---
 
-## Zweistufiges Autonomes Team (`Boss` + `Bots`)
+<a id="philosophie"></a>
 
-<div align="center">
+## Warum es Custos gibt
 
-<img alt="Custos Team-Architektur: Mensch, Boss, On-Demand-Bots, Rooms" src="../assets/demo-team.gif" width="100%">
+Die meisten KI-Werkzeuge zwingen Sie zu einem unangenehmen Kompromiss: flüchtige Chat-Fenster, die Ihren Kontext mit dem Schließen des Tabs vergessen, oder übereifrige autonome Agenten, die Dateien überschreiben, halbfertige Nachrichten senden und im Hintergrund Ihren Akku leeren, ohne je nachzufragen.
 
-</div>
+**Custos** — lateinisch für *Wächter* — folgt einem ruhigeren Grundsatz: **KI soll bei Ihnen zu Hause arbeiten, Ihre Grenzen achten und Ergebnisse belegen, bevor Sie unterschreiben.**
 
-- **Singleton `Boss`** — Beim Start automatisch initialisiert. Plant workbench-übergreifende Ziele, delegiert abgegrenzte Teilaufgaben an aktive Bots und bündelt Freigaben für den Menschen.
-- **On-Demand-`Bots`** — Nur aus Vorlagen installierter Workbenches erstellt. Jeder Bot ist an genau eine Workbench mit isoliertem Speicher (`persona:<bot_id>`) gebunden.
-- **Optionale `Rooms`** — Gruppen-Threads für mehrere Bots mit expliziten `@mention`-Übergaben, hart begrenzt auf **`max 3 hops`**.
-
----
-
-## Systemarchitektur
-
-```mermaid
-flowchart TD
-    UI["Desktop Studio (Tauri v2 · React 19 · Tailwind v4)<br/>Work (/studio) · Team (/bots) · Supervision (/dashboard)"] --> API["Local HTTP · SSE · JSON-RPC · MCP"]
-    API --> Daemon["custos-daemon (Sole Composition Root)"]
-    Daemon --> Eng["platform/engine (Ring 2)<br/>Task Kernel · Authority Gate · Evidence Gate · OI"]
-    Daemon --> Int["platform/integrations (Ring 1)<br/>LLM/ACP · OS Sandboxes · PTY · Git Worktrees"]
-    Daemon --> Sto["platform/storage (Ring 1)<br/>Single-Writer SQLite WAL · CAS · Scoped Memory"]
-    Daemon --> WB["workbenches/*<br/>Copilot · Coding · Research · Quant"]
-    Eng --> C["platform/contracts (Ring 0 · Zero I/O · ActionIntent · ExecutionPermit · Evidence)"]
-    Int --> C
-    Sto --> C
-    WB --> C
-```
+- **Ihr Gedächtnis bleibt auf Ihrer Festplatte.** Notizen, Dokumente, Code, Zitate und Aufgabenverläufe bleiben lokal auf Ihrem eigenen Rechner — niemals eingesperrt in vergänglichen Browser-Chats.
+- **Entwürfe vor Entscheidungen.** Agenten bereiten echte Ergebnisse vor — saubere Code-Diffs, geprüfte Patches, belegte Forschungsberichte oder vorgemerkte Antworten — und warten ruhig in Ihrem Posteingang auf Ihre Freigabe.
+- **Ruhe durch klare Trennung.** Eigenes Arbeiten, Team-Koordination und Freigabeprüfung besitzen getrennte Bereiche, damit geschäftige Agenten-Threads niemals Ihre eigentliche Arbeit verdecken.
+- **Sparsam auf Ihrem Gerät.** Spezialisierte Werkzeuge ruhen lautlos, wenn Sie sie nicht nutzen, erwachen beim Öffnen sofort und geben beim Schließen alle Ressourcen wieder frei.
 
 ---
 
-## Schnellstart & Qualitäts-Gates
+<a id="workbenches"></a>
+
+## Vier fokussierte Workbenches
+
+Custos passt sich der Art von Arbeit an, die gerade vor Ihnen liegt. Alle vier Workbenches liegen einen Klick entfernt in der oberen Leiste — **Copilot** ist sofort bereit, während **Coding**, **Research** und **Quant** automatisch erkannt werden, sobald sie lokal vorliegen, oder beim Öffnen per 1-Klick direkt geladen und gestartet werden.
+
+<table>
+<tr>
+<td width="25%" align="center" valign="top">
+  <img src="../../apps/desktop/ui/public/assets/owl-copilot.png" alt="Copilot" width="52" /><br />
+  <strong>Copilot</strong><br />
+  <sub>Alltags-Assistent</sub>
+  <p align="left"><sub>Tägliche Prioritäten ordnen, lokale Markdown-Notizen pflegen, ruhige Morgenroutinen nutzen und Antworten sicher im Postausgang vor dem Senden prüfen.</sub></p>
+</td>
+<td width="25%" align="center" valign="top">
+  <img src="../../apps/desktop/ui/public/assets/owl-coding.png" alt="Coding" width="52" /><br />
+  <strong>Coding</strong><br />
+  <sub>Software-Handwerk</sub>
+  <p align="left"><sub>Modelle in isolierten Zweigen arbeiten lassen ohne den Hauptzweig zu berühren, mehrere Lösungswege parallel vergleichen und Diffs neben echten Testergebnissen prüfen.</sub></p>
+</td>
+<td width="25%" align="center" valign="top">
+  <img src="../../apps/desktop/ui/public/assets/owl-research.png" alt="Research" width="52" /><br />
+  <strong>Research</strong><br />
+  <sub>Evidenz &amp; Synthese</sub>
+  <p align="left"><sub>Umfangreiche PDFs ohne erfundene Quellen verdichten — jede Aussage verlinkt direkt zur markierten Seite im Original-PDF, ergänzt durch lokale Python-Notebooks.</sub></p>
+</td>
+<td width="25%" align="center" valign="top">
+  <img src="../../apps/desktop/ui/public/assets/owl-quant.png" alt="Quant" width="52" /><br />
+  <strong>Quant</strong><br />
+  <sub>Disziplinierte Strategieprüfung</sub>
+  <p align="left"><sub>Alpha-Signale entdecken, Historie zeitpunkttreu ohne Lookahead-Verzerrung simulieren, Overfitting-Wahrscheinlichkeit prüfen und Risiken per Klick pausieren.</sub></p>
+</td>
+</tr>
+</table>
+
+---
+
+<a id="team"></a>
+
+## Ein Stabschef, beliebig viele Spezialisten
+
+Statt zehn getrennte Chatbots manuell zu koordinieren, bietet Ihnen Custos eine klare, verlässliche Struktur:
+
+- **Snowy Owl Boss (Fester Koordinator)** — Ihr zentraler Ansprechpartner. Schildern Sie ein Ziel in Alltagssprache; Boss zerlegt es in konkrete Schritte, weist passende Spezialisten zu, pflegt ein gemeinsames Ergebnis-Board und legt sensible Entscheidungen Ihnen vor.
+- **Eigene Specialist Bots (Für Ihren Workflow gebaut)** — Kein starres Limit: Erstellen Sie jederzeit beliebig viele Spezial-Bots mit eigener Rolle, Workbench, bevorzugtem KI-Modell, klaren Grenzen und einem von 16 illustrierten Maskottchen.
+- **Geordnete Gruppenarbeit** — Wenn Bots gemeinsam an einem Thema arbeiten, sorgen feste Zugbegrenzungen dafür, dass Diskussionen präzise bleiben und nicht endlos im Kreis laufen.
+- **Auch unterwegs verbunden** — Koppeln Sie **Custos Mobile** in fünf Sekunden per QR-Code, um aktive Repositories auf dem Rechner zu prüfen, Live-Fortschritte zu verfolgen, Diffs oder Terminals anzusehen und wartende Schritte mit einem Tipp freizugeben.
+
+<table>
+<tr>
+<td colspan="6" valign="middle">
+  <img src="../../apps/desktop/ui/public/custos-mascots/snowy-owl.webp" alt="Snowy Owl Boss" width="64" align="left" hspace="14" />
+  <strong>Snowy Owl Boss</strong> &nbsp;<code>CHEFKOORDINATOR</code><br />
+  <sub>Ein ruhiger Ansprechpartner · Übersetzt große Ziele in klare Pläne, koordiniert Ihre eigenen Specialist Bots, hält fertige Ergebnisse auf dem Board fest und übergeht niemals Ihre Freigabe.</sub>
+</td>
+</tr>
+<tr>
+<td width="16%" align="center" valign="top">
+  <img src="../../apps/desktop/ui/public/custos-mascots/red-panda.webp" alt="Red Panda" width="54" /><br />
+  <strong>Red Panda</strong><br />
+  <sub>Copilot-Beispiel</sub><br />
+  <sub>Briefings &amp; Postausgang</sub>
+</td>
+<td width="16%" align="center" valign="top">
+  <img src="../../apps/desktop/ui/public/custos-mascots/barn-owl.webp" alt="Barn Owl" width="54" /><br />
+  <strong>Barn Owl</strong><br />
+  <sub>Coding-Beispiel</sub><br />
+  <sub>Code-Review &amp; Tests</sub>
+</td>
+<td width="16%" align="center" valign="top">
+  <img src="../../apps/desktop/ui/public/custos-mascots/red-fox.webp" alt="Red Fox" width="54" /><br />
+  <strong>Red Fox</strong><br />
+  <sub>Coding-Beispiel</sub><br />
+  <sub>Fehlersuche &amp; Triage</sub>
+</td>
+<td width="16%" align="center" valign="top">
+  <img src="../../apps/desktop/ui/public/custos-mascots/star-shiba.webp" alt="Star Shiba" width="54" /><br />
+  <strong>Star Shiba</strong><br />
+  <sub>Research-Beispiel</sub><br />
+  <sub>Quellensuche</sub>
+</td>
+<td width="16%" align="center" valign="top">
+  <img src="../../apps/desktop/ui/public/custos-mascots/amethyst-owl.webp" alt="Amethyst Owl" width="54" /><br />
+  <strong>Amethyst Owl</strong><br />
+  <sub>Research-Beispiel</sub><br />
+  <sub>Studien-Synthese</sub>
+</td>
+<td width="16%" align="center" valign="top">
+  <img src="../../apps/desktop/ui/public/custos-mascots/pine-bear.webp" alt="Pine Bear" width="54" /><br />
+  <strong>Pine Bear</strong><br />
+  <sub>Quant-Beispiel</sub><br />
+  <sub>Risiko &amp; Schutzschranken</sub>
+</td>
+</tr>
+</table>
+
+<sub><em>Oben sehen Sie sechs Startbeispiele — gestalten Sie beliebig viele eigene Specialist Bots passend zu Ihren Projekten, Modellen und Berechtigungen.</em></sub>
+
+---
+
+<a id="rundgang"></a>
+
+## Funktionsrundgang
+
+<table>
+<tr>
+<td width="50%" valign="top">
+  <img src="../assets/readme-features/boss-and-bots.webp" alt="Snowy Owl Boss verteilt Teilaufgaben an Specialist Bots" width="100%" /><br /><br />
+  <strong>Koordinierte Team-Delegation</strong><br />
+  <sub>Einmal mit Boss abstimmen — verfolgen Sie, wie Aufgaben sauber auf Spezialisten verteilt und auf dem gemeinsamen Board gesammelt werden.</sub>
+</td>
+<td width="50%" valign="top">
+  <img src="../assets/readme-features/work-room.webp" alt="Custos Arbeitsraum mit ruhigem Editor und direktem Entwurfsvergleich" width="100%" /><br /><br />
+  <strong>Konzentriertes Arbeiten ohne Chat-Unruhe</strong><br />
+  <sub>Lesen, schreiben und prüfen Sie Änderungen nebeneinander auf einer ruhigen Fläche für tiefe Konzentration.</sub>
+</td>
+</tr>
+<tr>
+<td width="50%" valign="top">
+  <img src="../assets/readme-features/approvals-proof.webp" alt="Custos Aufsicht mit verständlichen Freigabekarten" width="100%" /><br /><br />
+  <strong>Verständliche Freigaben mit Nachweisen</strong><br />
+  <sub>Jeder sensible Schritt hält mit einer klaren Übersicht betroffener Dateien und Testergebnisse an, bevor etwas ausgeführt wird.</sub>
+</td>
+<td width="50%" valign="top">
+  <img src="../assets/readme-features/mobile-companion.webp" alt="Custos Mobile QR-Kopplung und 1-Tipp-Freigabe" width="100%" /><br /><br />
+  <strong>Custos Mobile Begleiter</strong><br />
+  <sub>Spiegeln Sie Ihren Rechner, verfolgen Sie GitHub-Branches sowie Pull Requests und erteilen Sie Freigaben per Fingertipp.</sub>
+</td>
+</tr>
+<tr>
+<td width="50%" valign="top">
+  <img src="../assets/readme-features/coding-race.webp" alt="KI-Agenten vergleichen Lösungen in isolierten Git-Worktrees" width="100%" /><br /><br />
+  <strong>Mehrere Lösungen direkt vergleichen</strong><br />
+  <sub>Lassen Sie Claude, Codex und Gemini parallel auf isolierten Kopien arbeiten und übernehmen Sie nur den saubersten geprüften Patch.</sub>
+</td>
+<td width="50%" valign="top">
+  <img src="../assets/readme-features/coding-diff.webp" alt="Übersichtlicher Diff neben bestandenen Tests" width="100%" /><br /><br />
+  <strong>Visuelle Diffs mit echten Tests</strong><br />
+  <sub>Prüfen Sie jede geänderte Zeile direkt neben laufenden Testprotokollen, bevor etwas Ihren Hauptzweig erreicht.</sub>
+</td>
+</tr>
+<tr>
+<td width="50%" valign="top">
+  <img src="../assets/readme-features/research-citations.webp" alt="Forschungszitat springt direkt zur PDF-Originalseite" width="100%" /><br /><br />
+  <strong>Zitate direkt in der Originalquelle verankert</strong><br />
+  <sub>Klicken Sie auf eine beliebige Aussage in Ihrer Auswertung, um direkt zur markierten Textstelle im Quell-PDF zu springen.</sub>
+</td>
+<td width="50%" valign="top">
+  <img src="../assets/readme-features/quant-backtest.webp" alt="Zeitpunkttreuer Quant-Backtest" width="100%" /><br /><br />
+  <strong>Ehrliche Simulation &amp; Sofort-Pause</strong><br />
+  <sub>Testen Sie Strategien streng zeitpunkttreu ohne Zukunftsdaten, prüfen Sie das Overfitting-Risiko und stoppen Sie die Ausführung per Klick.</sub>
+</td>
+</tr>
+</table>
+
+---
+
+<a id="ki-modelle"></a>
+
+## Bringen Sie die KI mit, der Sie vertrauen
+
+Kein Vendor-Lock-in und kein zusätzliches Abo — verbinden Sie Ihre bestehenden Konten oder arbeiten Sie komplett offline auf Ihrer Hardware:
+
+<p>
+  <a href="https://docs.anthropic.com/"><kbd><img src="../../apps/desktop/ui/public/assets/provider-logo/anthropic.jpg" alt="Claude" width="16" valign="middle" /> Claude</kbd></a> &nbsp;
+  <a href="https://platform.openai.com/"><kbd><img src="../../apps/desktop/ui/public/assets/provider-logo/openai.jpg" alt="OpenAI / Codex" width="16" valign="middle" /> OpenAI / Codex</kbd></a> &nbsp;
+  <a href="https://ai.google.dev/"><kbd><img src="../../apps/desktop/ui/public/assets/provider-logo/gemini.jpg" alt="Gemini" width="16" valign="middle" /> Gemini</kbd></a> &nbsp;
+  <a href="https://www.deepseek.com/"><kbd><img src="../../apps/desktop/ui/public/assets/provider-logo/deepseek.jpg" alt="DeepSeek" width="16" valign="middle" /> DeepSeek</kbd></a> &nbsp;
+  <a href="https://github.com/features/copilot"><kbd><img src="../../apps/desktop/ui/public/assets/provider-logo/github-copilot.jpg" alt="GitHub Copilot" width="16" valign="middle" /> GitHub Copilot</kbd></a> &nbsp;
+  <a href="https://ollama.com/"><kbd>Ollama (100 % Offline)</kbd></a> &nbsp;
+  <kbd>+ MCP-Tools &amp; Agenten</kbd>
+</p>
+
+---
+
+<a id="erste-schritte"></a>
+
+## Erste Schritte
+
+Starten Sie Custos lokal aus dem Quellcode (benötigt **Rust** und **Node.js 20+**):
 
 ```bash
-# 1. Local-First-Daemon starten (Standard: http://127.0.0.1:3000)
+# 1. Lokale Custos-Engine starten
 cargo run -p custos-daemon
 
-# 2. Desktop-Studio-UI starten (Standard: http://localhost:1420)
+# 2. Desktop Studio öffnen
 npm --prefix apps/desktop/ui install
 npm --prefix apps/desktop/ui run dev
 
-# 3. Architekturgrenzen, UI-Build & 86-Check Canvas-Smoke-Suite prüfen
-cargo xtask check-boundaries
-npm --prefix apps/desktop/ui run build
-node tests/desktop/canvas-smoke.mjs
+# 3. (Optional) Mobile Companion öffnen
+npm --prefix apps/mobile/ui install
+npm --prefix apps/mobile/ui run dev
 ```
 
 ---
 
-## Dokumentationszentrum
+## Dokumentation &amp; Beiträge
 
-- **[Dokumentationsübersicht](../README.md)** — Hauptindex für Architektur, Entwicklung und Referenz.
-- **[Architekturspezifikationen](../architecture/README.md)** — Kernel, Authority Gate, OI, Boss & Bots, Chat Intelligence UI und Desktop Interaction Map.
-- **[Entwicklerhandbuch](../development/README.md)** — Monorepo-Struktur, Engineering-Standards und Test-Baselines.
-- **[Technische Referenz](../reference/README.md)** — Systeminvarianten (`INV-01..INV-14`), Namenskonventionen und Glossar.
-- **[Gesamtspezifikation (SSOT)](../../Custos.md)** — Formale Master-Spezifikation von Custos SADE.
+Handbücher, Sicherheitsmodell und Architekturdokumente finden Sie unter **[docs/](../README.md)**:
+
+- **[Produkt &amp; Oberflächen](../architecture/ecosystem-overview-and-surfaces.md)**
+- **[Architektur &amp; Sicherheitsmodell](../architecture/README.md)**
+- **[Effizienz &amp; Ruhemodus](../architecture/runtime-efficiency-and-hibernation.md)**
+- **[CLI-, SDK- &amp; MCP-Leitfaden](../development/cli-sdk-and-mcp-guide.md)**
+- **[Technische Gesamtspezifikation](../../Custos.md)**
+
+<details>
+<summary><strong>Für Mitwirkende: Architekturdiagramm, Repository-Struktur &amp; Prüfungen</strong></summary>
+
+<br />
+
+```text
+Custos/
+├── platform/        # Kernschichten: contracts, storage, integrations, engine
+├── workbenches/     # Fachmodule: assistant (Copilot), coding, research, quant
+├── sdk/             # JSON-RPC-Protokoll & Rust-Client
+├── apps/
+│   ├── daemon/      # Lokaler Laufzeit-Server
+│   ├── desktop/     # Tauri v2 Host & React UI
+│   ├── mobile/      # Mobile Companion UI
+│   ├── website/     # Produkt-Website & Dokumentationsportal
+│   ├── cli/         # Kommandozeile
+│   └── cloud/       # Optionale Sync-Dienste
+├── tests/           # Contract-, E2E- und UI-Smoke-Tests
+├── xtask/           # Schichtgrenzen- und Qualitätsprüfungen
+└── docs/            # Handbücher, Architektur-Specs & Übersetzungen
+```
+
+```bash
+cargo xtask check-boundaries
+cargo test -p custos-daemon
+npm --prefix apps/desktop/ui run build
+node --test tests/desktop/canvas-smoke.mjs
+node --test tests/mobile/mobile-smoke.mjs
+npm --prefix apps/website run build
+```
+
+</details>
+
+---
+
+## Lizenz
+
+Custos ist freie Open-Source-Software unter der **[GNU AGPL-3.0-Lizenz](../../LICENSE)**.

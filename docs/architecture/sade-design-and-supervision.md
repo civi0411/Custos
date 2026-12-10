@@ -1,4 +1,4 @@
-# Custos SADE: Identity, Supervision Mechanics, and Architectural Invariants
+# Custos Supervision Architecture: Identity, Supervision Mechanics, and Architectural Invariants
 
 > **Status:** Authoritative Architectural & Systems Supervision Specification  
 > **Topic:** Supervised Agent Development Environment (SADE) identity, human-in-the-loop governance, and outcome economics  

@@ -115,6 +115,7 @@ const MUTATION_SUFFIXES = [
   '.fetch',
   '.pull',
   '.push',
+  '.clone',
   '.complete',
   '.advance',
   '.cancel',

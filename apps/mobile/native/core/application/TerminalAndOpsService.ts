@@ -334,4 +334,34 @@ export class TerminalAndOpsService {
   getSystemMetrics(): Promise<Record<string, unknown>> {
     return this.transport.call<Record<string, unknown>>('v1.system.metrics', {});
   }
+
+  async loadLocalModelsState(): Promise<{
+    hardware: {
+      chip_name: string;
+      total_ram_bytes: number;
+      free_ram_bytes: number;
+      metal_vram_limit_bytes: number;
+    } | null;
+    instances: Array<{ instance_id: string; model_name: string; model_path: string; context_limit: number }>;
+    models: Array<{ file_path: string; model_name: string; quantization: string; file_size_bytes: number }>;
+  }> {
+    const [hw, inst, list] = await Promise.allSettled([
+      this.transport.call<Record<string, unknown>>('v1.local_models.hardware', {}),
+      this.transport.call<{ instances?: Array<Record<string, unknown>> }>('v1.local_models.instances', {}),
+      this.transport.call<{ models?: Array<Record<string, unknown>> }>('v1.local_models.list', {}),
+    ]);
+    return {
+      hardware: hw.status === 'fulfilled' ? (hw.value as any) : null,
+      instances: inst.status === 'fulfilled' && Array.isArray(inst.value?.instances) ? (inst.value.instances as any) : [],
+      models: list.status === 'fulfilled' && Array.isArray(list.value?.models) ? (list.value.models as any) : [],
+    };
+  }
+
+  async loadLocalModel(modelPath: string): Promise<void> {
+    await this.transport.call('v1.local_models.ensure', { model_path: modelPath });
+  }
+
+  async unloadLocalModel(modelPath: string): Promise<void> {
+    await this.transport.call('v1.local_models.unload', { model_path: modelPath });
+  }
 }

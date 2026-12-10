@@ -1,4 +1,4 @@
-# Cognitive Fabric & Orchestration Intelligence (OI) Architecture
+# Task Routing & Execution Orchestration Architecture
 
 > **Classification:** Orchestration & Cognitive Architecture Specification  
 > **Source of Truth:** Authoritatively governed by [Custos Master Specification](../../Custos.md).  

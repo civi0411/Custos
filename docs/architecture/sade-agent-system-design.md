@@ -1,4 +1,4 @@
-# SADE agent system and modular workbench interaction contract
+# Supervised agent system and modular workbench interaction contract
 
 **Status:** target architecture with an audited current-state map. A named module, pane, or upstream feature is not proof of an end-to-end capability. The product intent is defined in [Custos.md](../../Custos.md); the physical code map is [codebase-architecture.md](../development/codebase-architecture.md).
 

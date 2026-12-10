@@ -2,7 +2,7 @@
 
 > **Mã định danh:** CUSTOS-SADE-MASTER-VI-2026  
 > **Phiên bản đồng bộ:** 14-11-2026 (Hoàn tất 5 Giai đoạn Tái cấu trúc SuperAgent & Orchestration Intelligence).  
-> **Tài liệu gốc tham chiếu (SSOT):** [`../../Custos.md`](../../Custos.md)  
+> **Tài liệu gốc tham chiếu :** [`../../Custos.md`](../../Custos.md)  
 > **Chỉ mục tài liệu kỹ thuật chi tiết:** [`../architecture/README.md`](../architecture/README.md)  
 > **Danh mục mã nguồn vật lý:** [`../development/codebase-architecture.md`](../development/codebase-architecture.md)
 
@@ -38,7 +38,7 @@ Các framework tác tử AI thông thường (multi-agent frameworks, wrappers, 
 ---
 
 ### Chủ Đề 1: Bản Sắc Sản Phẩm SADE, Hệ Sinh Thái Ao Hồ Tác Tử & Đa Thấu Kính
-- **Tầm quan trọng sâu sắc:** Chuyển đổi mô hình từ "chatbot hội thoại" sang "môi trường phát triển tác tử có giám sát" (SADE). Thiết lập hệ sinh thái **Living Commons (Ao Hồ Tác Tử)** nơi các agent tự trị cùng chung sống, chia sẻ tài nguyên được định danh thống nhất qua URR (Unified Resource Reference) và bus sự kiện dùng chung.
+- **Tầm quan trọng sâu sắc:** Chuyển đổi mô hình từ "chatbot hội thoại" sang "môi trường phát triển tác tử có giám sát" (SADE). Thiết lập hệ sinh thái **Shared Event Bus (Ao Hồ Tác Tử)** nơi các agent tự trị cùng chung sống, chia sẻ tài nguyên được định danh thống nhất qua URR (Unified Resource Reference) và bus sự kiện dùng chung.
 - **Cơ chế kiến trúc & Bất biến:**
   - Phân biệt rõ 5 khái niệm tác tử: Model Endpoint, Custos Worker, Native Harness, Worker Role, và Remote Agent.
   - Tách bạch tuyệt đối giữa việc chuyển đổi lăng kính giao diện (Workbench Lens Switch) và quyền thực thi. Việc người dùng mở tab, mở pane hay chuyển lens **tuyệt đối không bao giờ** được coi là giấy phép thực thi ngoại vi.
@@ -130,7 +130,7 @@ Các framework tác tử AI thông thường (multi-agent frameworks, wrappers, 
   - **Assistant Workbench (`workbenches/assistant`):** Quản lý bản thảo phản hồi, outbox email/tin nhắn, lịch hẹn, danh bạ. Không gửi tin nhắn khi chưa có sự phê duyệt rõ ràng từ người dùng.
   - **Coding Workbench (`workbenches/coding`):** Hoạt động trong Git worktree riêng biệt. Phân tích AST, thực thi công thức lập trình (Engineering Recipes), chạy kiểm thử nội bộ.
   - **Research Workbench (`workbenches/research`):** Quản lý tuyên bố khoa học (Claims), trích dẫn tài liệu, quy trình thẩm định ALCE/MiniCheck 4 bước. Tích hợp cơ chế saga bù trừ trong `create_task_batch` (`reviews/handoff.rs`), bảo đảm nếu một task trong chuỗi thất bại thì toàn bộ các task trước đó được rollback sạch sẽ (INV-13).
-  - **Quant Workbench (`workbenches/quant`):** Quản lý alpha discovery, backtest, sổ lệnh thị trường. Áp dụng chính sách Zero-Mock 100% cho dữ liệu tài chính thực. Tích hợp bộ thẩm định toán tài chính chuẩn: `DeflatedSharpeVerifier` và `LookaheadBiasChecker`. Toàn bộ tầng giao vận `apps/daemon/src/application/quant/` là thin transport adapters không chứa toán nghiệp vụ.
+  - **Quant Workbench (`workbenches/quant`):** Quản lý alpha discovery, backtest, sổ lệnh thị trường. Áp dụng chính sách Real-Data (no simulated outputs) 100% cho dữ liệu tài chính thực. Tích hợp bộ thẩm định toán tài chính chuẩn: `DeflatedSharpeVerifier` và `LookaheadBiasChecker`. Toàn bộ tầng giao vận `apps/daemon/src/application/quant/` là thin transport adapters không chứa toán nghiệp vụ.
 - **Tài liệu quy chuẩn:** [`architecture/domain-packs-and-workflows.md`](../architecture/domain-packs-and-workflows.md), [`architecture/research-workbench-blueprint.md`](../architecture/research-workbench-blueprint.md), [`architecture/quant-workbench.md`](../architecture/quant-workbench.md), [`architecture/quant-domain-models.md`](../architecture/quant-domain-models.md), [`architecture/quant-pack.md`](../architecture/quant-pack.md), [`architecture/on-demand-packs.md`](../architecture/on-demand-packs.md).
 
 ---
@@ -173,7 +173,7 @@ graph TD
 | **INV-08** | **No Implicit Delegation** | A2A & Sub-tasks | Ủy quyền tác tử con bắt buộc phải suy giảm quyền hạn (`Delegation Diminishment`), không được kế thừa toàn quyền cha. |
 | **INV-09** | **Audited Transports** | Model Hub | Mọi lượt gọi mô hình phải ghi nhận cơ chế transport chính xác (`LocalInference`, `DirectVendor`, `Proxy`) kèm theo chi phí. |
 | **INV-10** | **Single Model First-Class** | Orchestration | Hệ thống phải hoạt động trọn vẹn với 1 mô hình baseline duy nhất. Đồ thị đa tác tử chỉ kích hoạt khi có lợi ích đo lường. |
-| **INV-11** | **Zero-Mock in Production** | Quality & Release | Cấm triệt để mock/fake trong mã nguồn sản phẩm; toàn bộ test doubles phải cô lập dưới `#[cfg(any(test, feature = "test-support"))]`. |
+| **INV-11** | **Real-Data (no simulated outputs) in Production** | Quality & Release | Cấm triệt để mock/fake trong mã nguồn sản phẩm; toàn bộ test doubles phải cô lập dưới `#[cfg(any(test, feature = "test-support"))]`. |
 | **INV-12** | **Zombie Elimination** | Subprocess Lifecycle | External subprocess bắt buộc tạo `process_group(0)` và hủy sạch bằng `SIGKILL` tới `-pid` khi struct bị drop. |
 | **INV-13** | **Task Batch Rollback** | Workflow & Handoff | Tạo chuỗi tác vụ theo batch bắt buộc có giao dịch bù trừ (compensating transaction) để rollback sạch nếu có lỗi. |
 | **INV-14** | **Partition Isolation** | Storage & Scalability | Phân vùng SQLite ATTACH bắt buộc có regex validation chống SQL injection và detach sạch sẽ khi đóng. |

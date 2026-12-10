@@ -136,7 +136,12 @@ export class PairingService {
   async connectLocalComputer(endpoint = 'http://127.0.0.1:3000'): Promise<HostRecord> {
     const clean = endpoint.trim().replace(/\/+$/, '');
     const res = await fetch(`${clean}/api/health`);
-    if (!res.ok) {
+    const ct = res.headers?.get?.('content-type') || '';
+    if (!res.ok || !ct.toLowerCase().includes('application/json')) {
+      throw new Error("Couldn't connect to Custos on this computer.");
+    }
+    const body = (await res.json().catch(() => null)) as { status?: string } | null;
+    if (!body || body.status !== 'ok') {
       throw new Error("Couldn't connect to Custos on this computer.");
     }
     const host: HostRecord = {

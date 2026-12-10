@@ -20,12 +20,12 @@ export const BlackboardArtifactList: React.FC<{
     );
   }
   return (
-    <>
+    <div className="mob-group">
       {artifacts.map((art) => (
-        <div key={art.id} className="mob-card" style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+        <div key={art.id} className="mob-row-static" style={{ flexDirection: 'column', alignItems: 'stretch', gap: 5 }}>
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6 }}>
             <span style={{ fontSize: 13.5, fontWeight: 650 }}>{art.title}</span>
-            <span className="mob-pill" style={{ fontSize: 10.5, padding: '2px 8px', minHeight: 24, color: 'var(--accent)' }}>
+            <span className="mob-chip" style={{ color: 'var(--accent)', borderColor: 'var(--accent)' }}>
               {art.kind}
             </span>
           </div>
@@ -41,7 +41,7 @@ export const BlackboardArtifactList: React.FC<{
           )}
         </div>
       ))}
-    </>
+    </div>
   );
 };
 
@@ -56,13 +56,14 @@ export const BlackboardSheetModal: React.FC<{
       style={{ maxHeight: '84dvh', display: 'flex', flexDirection: 'column', gap: 12 }}
       onClick={(e) => e.stopPropagation()}
     >
+      <div className="mob-grabber" />
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
         <div>
           <div style={{ fontSize: 16, fontWeight: 700 }}>Shared Blackboard</div>
           <div style={{ fontSize: 12, color: 'var(--fg-muted)' }}>{title}</div>
         </div>
-        <button type="button" aria-label="Close blackboard" onClick={onClose} className="mob-btn" style={{ minHeight: 36, width: 36, padding: 0 }}>
-          <CloseIcon size={15} />
+        <button type="button" aria-label="Close blackboard" onClick={onClose} className="mob-icon-btn">
+          <CloseIcon size={18} />
         </button>
       </div>
       <div style={{ flex: 1, minHeight: 0, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 10 }}>
@@ -126,13 +127,14 @@ export const BotInspectorDrawer: React.FC<{
         style={{ height: '88dvh', maxHeight: '88dvh', display: 'flex', flexDirection: 'column', gap: 12 }}
         onClick={(e) => e.stopPropagation()}
       >
+        <div className="mob-grabber" />
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 9 }}>
             <MobileBotAvatar
               botId={persona.id}
               isBoss={persona.roleTier === 'boss'}
               remoteAvatar={persona.avatar}
-              size={32}
+              size={34}
             />
             <div>
               <div style={{ fontSize: 15.5, fontWeight: 700 }}>{persona.name}</div>
@@ -143,18 +145,17 @@ export const BotInspectorDrawer: React.FC<{
             type="button"
             aria-label="Close bot panel"
             onClick={onClose}
-            className="mob-btn"
-            style={{ minHeight: 36, width: 36, padding: 0 }}
+            className="mob-icon-btn"
           >
-            <CloseIcon size={15} />
+            <CloseIcon size={18} />
           </button>
         </div>
 
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 5 }}>
+        <div className="mob-segmented">
           {(
             [
               { id: 'items', label: items.length > 0 ? `Items (${items.length})` : 'Items' },
-              { id: 'threads', label: threads.length > 0 ? `Threads (${threads.length})` : 'Threads' },
+              { id: 'threads', label: threads.length > 0 ? `Topics (${threads.length})` : 'Topics' },
               { id: 'memory', label: memories.length > 0 ? `Memory (${memories.length})` : 'Memory' },
               { id: 'board', label: artifacts.length > 0 ? `Board (${artifacts.length})` : 'Board' },
             ] as const
@@ -162,14 +163,10 @@ export const BotInspectorDrawer: React.FC<{
             <button
               key={t.id}
               type="button"
+              data-active={tab === t.id}
               onClick={() => setTab(t.id)}
-              className="mob-btn"
-              style={{
-                padding: '0 6px',
-                fontSize: 11.5,
-                borderColor: tab === t.id ? 'var(--accent)' : undefined,
-                color: tab === t.id ? 'var(--accent)' : undefined,
-              }}
+              className="mob-seg-btn"
+              style={{ fontSize: 11.5 }}
             >
               {t.label}
             </button>
@@ -198,63 +195,65 @@ export const BotInspectorDrawer: React.FC<{
               ].map(
                 (sec) =>
                   sec.rows.length > 0 && (
-                    <div key={sec.label} style={{ display: 'flex', flexDirection: 'column', gap: 7 }}>
-                      <span style={{ fontSize: 11, fontWeight: 700, color: sec.color, textTransform: 'uppercase' }}>
+                    <div key={sec.label} style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                      <span className="mob-section-label" style={{ color: sec.color }}>
                         {sec.label} ({sec.rows.length})
                       </span>
-                      {sec.rows.map((it) => (
-                        <div key={it.id} className="mob-card" style={{ display: 'flex', flexDirection: 'column', gap: 7 }}>
-                          <div style={{ fontSize: 13.5, fontWeight: 650 }}>{it.title}</div>
-                          {(it.questionPrompt || it.body) && (
-                            <div style={{ fontSize: 12, color: 'var(--fg-subtle)', lineHeight: 1.45 }}>
-                              {it.questionPrompt || it.body}
-                            </div>
-                          )}
-                          {it.bucket === 'needs_you' && (
-                            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
-                              {(it.options.length > 0
-                                ? it.options
-                                : [
-                                    { id: 'approve', label: 'Approve' },
-                                    { id: 'dismiss', label: 'Dismiss' },
-                                  ]
-                              ).map((opt) => (
-                                <button
-                                  key={opt.id}
-                                  type="button"
-                                  onClick={() => {
-                                    const idLower = opt.id.trim().toLowerCase();
-                                    const decision = [
-                                      'approve',
-                                      'skip',
-                                      'dismiss',
-                                      'accept',
-                                      'reject',
-                                      'start',
-                                    ].includes(idLower)
-                                      ? idLower
-                                      : 'answer';
-                                    void onResolveItem(
-                                      it.id,
-                                      decision,
-                                      opt.label,
-                                      decision === 'answer'
-                                        ? [opt.id]
-                                        : it.options.length > 0
+                      <div className="mob-group">
+                        {sec.rows.map((it) => (
+                          <div key={it.id} className="mob-row-static" style={{ flexDirection: 'column', alignItems: 'stretch', gap: 7 }}>
+                            <div style={{ fontSize: 13.5, fontWeight: 650 }}>{it.title}</div>
+                            {(it.questionPrompt || it.body) && (
+                              <div style={{ fontSize: 12, color: 'var(--fg-subtle)', lineHeight: 1.45 }}>
+                                {it.questionPrompt || it.body}
+                              </div>
+                            )}
+                            {it.bucket === 'needs_you' && (
+                              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+                                {(it.options.length > 0
+                                  ? it.options
+                                  : [
+                                      { id: 'approve', label: 'Approve' },
+                                      { id: 'dismiss', label: 'Dismiss' },
+                                    ]
+                                ).map((opt) => (
+                                  <button
+                                    key={opt.id}
+                                    type="button"
+                                    onClick={() => {
+                                      const idLower = opt.id.trim().toLowerCase();
+                                      const decision = [
+                                        'approve',
+                                        'skip',
+                                        'dismiss',
+                                        'accept',
+                                        'reject',
+                                        'start',
+                                      ].includes(idLower)
+                                        ? idLower
+                                        : 'answer';
+                                      void onResolveItem(
+                                        it.id,
+                                        decision,
+                                        opt.label,
+                                        decision === 'answer'
                                           ? [opt.id]
-                                          : undefined,
-                                    );
-                                  }}
-                                  className="mob-btn"
-                                  style={{ minHeight: 36, fontSize: 12 }}
-                                >
-                                  {opt.label}
-                                </button>
-                              ))}
-                            </div>
-                          )}
-                        </div>
-                      ))}
+                                          : it.options.length > 0
+                                            ? [opt.id]
+                                            : undefined,
+                                      );
+                                    }}
+                                    className="mob-btn"
+                                    style={{ minHeight: 36, fontSize: 12 }}
+                                  >
+                                    {opt.label}
+                                  </button>
+                                ))}
+                              </div>
+                            )}
+                          </div>
+                        ))}
+                      </div>
                     </div>
                   ),
               )}
@@ -281,59 +280,59 @@ export const BotInspectorDrawer: React.FC<{
                   <PlusIcon size={15} /> Create
                 </button>
               </form>
-              {threads.map((th) => (
-                <button
-                  key={th.id}
-                  type="button"
-                  onClick={() => void onSelectThread(th)}
-                  className="mob-card"
-                  style={{
-                    textAlign: 'left',
-                    cursor: 'pointer',
-                    display: 'flex',
-                    justifyContent: 'space-between',
-                    alignItems: 'center',
-                  }}
-                >
-                  <div>
-                    <div style={{ fontSize: 13.5, fontWeight: 650 }}>{th.title}</div>
-                    {th.isHome && (
-                      <div style={{ fontSize: 11.5, color: 'var(--fg-muted)' }}>Home</div>
-                    )}
-                  </div>
-                  {activeThreadId === th.id && <CheckIcon size={15} color="var(--accent)" />}
-                </button>
-              ))}
+              <div className="mob-group">
+                {threads.map((th) => (
+                  <button
+                    key={th.id}
+                    type="button"
+                    onClick={() => void onSelectThread(th)}
+                    className="mob-row"
+                    style={{ justifyContent: 'space-between' }}
+                  >
+                    <div>
+                      <div style={{ fontSize: 13.5, fontWeight: 650 }}>{th.title}</div>
+                      {th.isHome && (
+                        <div style={{ fontSize: 11.5, color: 'var(--fg-muted)' }}>Home</div>
+                      )}
+                    </div>
+                    {activeThreadId === th.id && <CheckIcon size={15} color="var(--accent)" />}
+                  </button>
+                ))}
+              </div>
             </>
           )}
 
           {tab === 'memory' && (
             <>
-              <div className="mob-card" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-                <div>
-                  <div style={{ fontSize: 13.5, fontWeight: 650 }}>Bot Status</div>
-                  <div style={{ fontSize: 11.5, color: 'var(--fg-muted)' }}>
-                    {persona.enabled ? 'Active & listening' : 'Paused'}
+              <div className="mob-group">
+                <div className="mob-row-static" style={{ justifyContent: 'space-between' }}>
+                  <div>
+                    <div style={{ fontSize: 13.5, fontWeight: 650 }}>Bot Status</div>
+                    <div style={{ fontSize: 11.5, color: 'var(--fg-muted)' }}>
+                      {persona.enabled ? 'Active & listening' : 'Paused'}
+                    </div>
                   </div>
+                  <button
+                    type="button"
+                    onClick={() => void onToggleEnabled(!persona.enabled)}
+                    className="mob-btn"
+                  >
+                    {persona.enabled ? 'Pause' : 'Resume'}
+                  </button>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => void onToggleEnabled(!persona.enabled)}
-                  className="mob-btn"
-                >
-                  {persona.enabled ? 'Pause' : 'Resume'}
-                </button>
               </div>
               {memories.length === 0 ? (
                 <div className="mob-card" style={{ textAlign: 'center', padding: 20, color: 'var(--fg-muted)', fontSize: 13 }}>
                   No memories yet.
                 </div>
               ) : (
-                memories.map((m) => (
-                  <div key={m.id} className="mob-card" style={{ fontSize: 13 }}>
-                    {m.content}
-                  </div>
-                ))
+                <div className="mob-group">
+                  {memories.map((m) => (
+                    <div key={m.id} className="mob-row-static" style={{ fontSize: 13, lineHeight: 1.45 }}>
+                      {m.content}
+                    </div>
+                  ))}
+                </div>
               )}
             </>
           )}

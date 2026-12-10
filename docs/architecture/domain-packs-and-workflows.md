@@ -48,7 +48,7 @@ Specialized for scientific research, academic paper exploration, and machine lea
 
 Specialized for financial modeling, factor discovery, and algorithmic trading:
 - **Task Kinds:** `alpha_discovery`, `backtest_execution`, `risk_audit`, `order_planning`.
-- **Zero-Mock Financial Data:** Real market data (OHLCV bars) ingested from genuine feeds; synthetic or spoofed order books are strictly prohibited.
+- **Real-Data (no simulated outputs) Financial Data:** Real market data (OHLCV bars) ingested from genuine feeds; synthetic or spoofed order books are strictly prohibited.
 - **Statistical Bias Verifiers:**
   - `DeflatedSharpeVerifier`: Corrects for family-wise multiple testing bias and non-normal asset return distributions (Bailey & López de Prado).
   - `LookaheadBiasChecker`: Validates that trading signals at step $T$ depend exclusively on historical data available at $\le T$.
@@ -93,7 +93,18 @@ sequenceDiagram
 
 ---
 
-## 7. Automated Verification Commands
+## 7. Bi-Directional Execution Spine, Ports, Co-Creation & Symbiosis Tools
+
+1. **Real `WorkbenchJob` Dispatch (`PackJobExecutionService`)**: `v1.packs.jobs.run` delegates to `apps/daemon/src/application/packs/job_runner.rs`. After creating the provenance-tracked `Task` (`source = "packs_job"`) and validating `job.required_inputs`, when `WorkflowPort` is attached (`auto_start != false`), it resolves the primary `WorkerRole` system prompt plus bounded `pack.compile_domain_context(workspace_id, task_id)` (`<= 512` chars) and invokes `workflow.start_run_background(...)`. Test dispatchers without a bound `WorkflowPort` preserve the deterministic `"status": "created"` contract.
+2. **Centralized Actor-Tagged `DomainDataUpdated` & `PresentWorkbenchSurface` (`WorkbenchToolDispatcher`)**: `apps/daemon/src/tool_executor/workbench_dispatch.rs` dispatches pack/workbench tools, emits `DaemonBroadcastEvent::DomainDataUpdated { workbench_id, topic, workspace_id, task_id, actor }` for every mutating tool call, and handles `present_workbench_view` (`PresentWorkbenchSurface`) for agent-proactive split/primary workbench presentation.
+3. **Balanced Specialist Bot Roster, Access Gates & Polymorphic Proofs**: `platform/contracts/src/task/oi/superbot_template.rs` provides balanced specialist coverage across all 4 workbenches (including `@risk-sentinel`, `@execution-desk`, `@experiment-runner`, `@integrity-reviewer`). `work_items::enforce_persona_workbench_access` strictly guards domain tools (`notebook_*`, `publish_artifact`, `research_*`, `quant_*`, `run_backtest`, `save_note/draft/outbox/automation`, `coding_*`), while `proof_collector.rs` and `observer_outcome.rs` project domain-polymorphic execution receipts and clickable `deliverables` for non-coding runs.
+4. **Zero-I/O Domain Ports & Co-Creation Tool Parity**:
+   - **Assistant (`workbenches/assistant`)**: `AssistantDomainPort` (`ports.rs`), bounded `compile_domain_context`, `automation_list_jobs`, `automation_schedule_job` (`workbench_tools.rs`), and in-place `save_draft(draft_id)`.
+   - **Coding (`workbenches/coding`)**: `CodingInsightPort` (`ports.rs`) wired to `CodingSymbolPod` (`CSI1`), bounded `compile_domain_context`, and `coding_rank_symbols`.
+   - **Research (`workbenches/research`)**: Split `pack_tools.rs`, full-text section storage/anchoring, `research_save_recipe`, `research_save_synthesis_proposal` (`Coding | Quant | @Boss` multi-target handoff), `notebook_list_cells`, and `notebook_upsert_cell`.
+   - **Quant (`workbenches/quant`)**: Split `pack_tools.rs`, `PublicMarketFeedPort` wired into `QuantPack::with_ports` (`quant_market_fetch_public` with `QTS2` shard sync), `quant_pit_universe_save`, `quant_pit_fundamentals_save`, and `quant_strategy_sweep` (walk-forward & parameter-grid sweep + transaction-cost stress feeding `calculate_pbo_cscv` & `calculate_dsr`).
+
+## 8. Automated Verification Commands
 
 ```bash
 # 1. Run workspace boundary validation

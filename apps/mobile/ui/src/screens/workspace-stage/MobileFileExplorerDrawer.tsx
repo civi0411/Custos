@@ -5,6 +5,7 @@ import { BottomSearchBar } from '../../components/BottomSearchBar';
 import {
   BackIcon,
   CheckIcon,
+  ChevronRightIcon,
   CloseIcon,
   CopyIcon,
   FileIcon,
@@ -154,9 +155,10 @@ export const MobileFileExplorerDrawer: React.FC<{
     <div className="mob-sheet-backdrop" onClick={onClose}>
       <div
         className="mob-sheet"
-        style={{ height: '90dvh', maxHeight: '90dvh', display: 'flex', flexDirection: 'column', gap: 10, paddingBottom: 0 }}
+        style={{ position: 'relative', height: '90dvh', maxHeight: '90dvh', display: 'flex', flexDirection: 'column', gap: 10, paddingBottom: 0 }}
         onClick={(e) => e.stopPropagation()}
       >
+        <div className="mob-grabber" />
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
           {preview ? (
             <button
@@ -165,14 +167,13 @@ export const MobileFileExplorerDrawer: React.FC<{
                 setPreview(null);
                 setEditing(false);
               }}
-              className="mob-btn"
-              style={{ minHeight: 36, width: 36, padding: 0 }}
+              className="mob-icon-btn"
             >
-              <BackIcon size={16} />
+              <BackIcon size={20} />
             </button>
           ) : null}
           <div style={{ minWidth: 0, flex: 1 }}>
-            <div style={{ fontSize: 15.5, fontWeight: 700, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+            <div style={{ fontSize: 16, fontWeight: 700, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
               {preview ? preview.path.split('/').pop() : 'Files'}
             </div>
           </div>
@@ -184,13 +185,13 @@ export const MobileFileExplorerDrawer: React.FC<{
                 onClose();
               }}
               className="mob-btn mob-btn-primary"
-              style={{ minHeight: 36, fontSize: 12 }}
+              style={{ minHeight: 34, fontSize: 12, padding: '0 11px' }}
             >
               Send to Chat
             </button>
           )}
-          <button type="button" aria-label="Close files" onClick={onClose} className="mob-btn" style={{ minHeight: 36, width: 36, padding: 0 }}>
-            <CloseIcon size={16} />
+          <button type="button" aria-label="Close files" onClick={onClose} className="mob-icon-btn">
+            <CloseIcon size={18} />
           </button>
         </div>
 
@@ -267,7 +268,7 @@ export const MobileFileExplorerDrawer: React.FC<{
                 style={{
                   flex: 1,
                   minHeight: 0,
-                  marginBottom: 14,
+                  marginBottom: 'calc(14px + env(safe-area-inset-bottom, 0px))',
                   fontSize: 16,
                   lineHeight: 1.5,
                   resize: 'none',
@@ -288,7 +289,7 @@ export const MobileFileExplorerDrawer: React.FC<{
                   fontSize: 11.5,
                   lineHeight: 1.55,
                   display: 'flex',
-                  marginBottom: 14,
+                  marginBottom: 'calc(14px + env(safe-area-inset-bottom, 0px))',
                 }}
               >
                 {!wrap && (
@@ -322,20 +323,10 @@ export const MobileFileExplorerDrawer: React.FC<{
               <div className="mob-scroll-x" style={{ flex: 1, minWidth: 0 }}>
                 {segments.length > 0 ? (
                   <>
-                    <button
-                      type="button"
-                      onClick={() => void loadDir(parentDir)}
-                      className="mob-pill mob-mono"
-                      style={{ minHeight: 34, fontSize: 11.5 }}
-                    >
+                    <button type="button" onClick={() => void loadDir(parentDir)} className="mob-pill mob-mono" style={{ minHeight: 34, fontSize: 11.5 }}>
                       ..
                     </button>
-                    <button
-                      type="button"
-                      onClick={() => void loadDir('')}
-                      className="mob-pill mob-mono"
-                      style={{ minHeight: 34, fontSize: 11.5 }}
-                    >
+                    <button type="button" onClick={() => void loadDir('')} className="mob-pill mob-mono" style={{ minHeight: 34, fontSize: 11.5 }}>
                       /
                     </button>
                     {segments.map((seg, i) => {
@@ -401,74 +392,76 @@ export const MobileFileExplorerDrawer: React.FC<{
               </form>
             )}
 
-            <div style={{ flex: 1, minHeight: 0, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 7 }}>
+            <div style={{ flex: 1, minHeight: 0, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 8, paddingBottom: 'calc(84px + env(safe-area-inset-bottom, 0px))' }}>
               {query.trim().length >= 2 && searchMatches && searchMatches.length > 0 ? (
                 <>
-                  <div style={{ fontSize: 11, fontWeight: 650, color: 'var(--fg-muted)', textTransform: 'uppercase' }}>
+                  <div className="mob-section-label">
                     Repo Search Matches ({searchMatches.length})
                   </div>
-                  {searchMatches.map((m, idx) => (
-                    <button
-                      key={`${m.path}:${m.line}:${idx}`}
-                      type="button"
-                      onClick={() => void openFile(m.path)}
-                      className="mob-card"
-                      style={{ width: '100%', textAlign: 'left', cursor: 'pointer', display: 'flex', flexDirection: 'column', gap: 4, padding: '9px 11px' }}
-                    >
-                      <div className="mob-mono" style={{ fontSize: 12, fontWeight: 650, color: 'var(--accent)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                        {m.path}:{m.line}
-                      </div>
-                      {m.text && (
-                        <div className="mob-mono" style={{ fontSize: 11, color: 'var(--fg-subtle)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                          {m.text.trim()}
+                  <div className="mob-group">
+                    {searchMatches.map((m, idx) => (
+                      <button
+                        key={`${m.path}:${m.line}:${idx}`}
+                        type="button"
+                        onClick={() => void openFile(m.path)}
+                        className="mob-row"
+                        style={{ flexDirection: 'column', alignItems: 'flex-start', gap: 3 }}
+                      >
+                        <div className="mob-mono" style={{ fontSize: 12, fontWeight: 650, color: 'var(--accent)', width: '100%', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                          {m.path}:{m.line}
                         </div>
-                      )}
-                    </button>
-                  ))}
+                        {m.text && (
+                          <div className="mob-mono" style={{ fontSize: 11, color: 'var(--fg-subtle)', width: '100%', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                            {m.text.trim()}
+                          </div>
+                        )}
+                      </button>
+                    ))}
+                  </div>
                 </>
               ) : (
                 <>
                   {searching && (
                     <div style={{ fontSize: 11.5, color: 'var(--fg-muted)' }}>Searching repository…</div>
                   )}
-                  {filtered.map((entry) => {
-                    const sizeStr = !entry.isDir ? formatFileSize(entry.size) : '';
-                    return (
-                      <button
-                        key={entry.path}
-                        type="button"
-                        onClick={async () => {
-                          if (entry.isDir) {
-                            await loadDir(entry.path);
-                          } else {
-                            await openFile(entry.path);
-                          }
-                        }}
-                        className="mob-card"
-                        style={{ width: '100%', textAlign: 'left', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 9, padding: '10px 12px' }}
-                      >
-                        {entry.isDir ? (
-                          <FolderIcon size={16} color="var(--accent)" />
-                        ) : (
-                          <FileIcon size={16} color="var(--fg-muted)" />
-                        )}
-                        <span className="mob-mono" style={{ fontSize: 12.5, flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                          {entry.name}
-                          {entry.isDir ? '/' : ''}
-                        </span>
-                        {sizeStr && (
-                          <span className="mob-mono" style={{ fontSize: 11, color: 'var(--fg-muted)', flexShrink: 0 }}>
-                            {sizeStr}
+                  <div className="mob-group">
+                    {filtered.map((entry) => {
+                      const sizeStr = !entry.isDir ? formatFileSize(entry.size) : '';
+                      return (
+                        <button
+                          key={entry.path}
+                          type="button"
+                          onClick={async () => {
+                            if (entry.isDir) await loadDir(entry.path);
+                            else await openFile(entry.path);
+                          }}
+                          className="mob-row"
+                        >
+                          {entry.isDir ? (
+                            <FolderIcon size={16} color="var(--accent)" />
+                          ) : (
+                            <FileIcon size={16} color="var(--fg-muted)" />
+                          )}
+                          <span className="mob-mono" style={{ fontSize: 12.5, flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                            {entry.name}
+                            {entry.isDir ? '/' : ''}
                           </span>
-                        )}
-                      </button>
-                    );
-                  })}
+                          {sizeStr ? (
+                            <span className="mob-mono" style={{ fontSize: 11, color: 'var(--fg-muted)', flexShrink: 0 }}>
+                              {sizeStr}
+                            </span>
+                          ) : entry.isDir ? (
+                            <ChevronRightIcon size={14} color="var(--fg-muted)" />
+                          ) : null}
+                        </button>
+                      );
+                    })}
+                  </div>
                 </>
               )}
             </div>
 
-            <BottomSearchBar value={query} onChange={setQuery} placeholder="Search repo files & code…" />
+            <BottomSearchBar value={query} onChange={setQuery} placeholder="Search repo files & code…" safeBottom />
           </>
         )}
       </div>

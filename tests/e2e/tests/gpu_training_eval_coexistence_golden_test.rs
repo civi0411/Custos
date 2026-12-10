@@ -282,6 +282,9 @@ async fn test_scenario_5_inference_coexistence_blocked_when_training_active() {
         mmap: true,
         mlock: false,
         idle_timeout_seconds: None,
+        kv_cache_quant: None,
+        speculative_mode: None,
+        vision_enabled: None,
         updated_at: 0,
     };
 

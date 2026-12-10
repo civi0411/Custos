@@ -188,6 +188,35 @@ export interface MobileWorkspace {
   status: string;
   isPrimary: boolean;
   isPinned?: boolean;
+  repoPath?: string;
+  githubRepo?: string;
+  kindType?: 'git' | 'folder' | 'remote_ssh';
+  dirtyFileCount?: number;
+}
+
+export interface HostWorkspaceLiveStats {
+  workspaceId: string;
+  liveTerminalCount: number;
+  activeSessionCount: number;
+  needsYouSessionCount: number;
+  dirtyCount?: number;
+  additions?: number;
+  deletions?: number;
+}
+
+export interface MobileWorkspaceGroup {
+  repoKey: string;
+  repoLabel: string;
+  githubRepo?: string;
+  workspaces: MobileWorkspace[];
+}
+
+export interface ParsedGitHubTarget {
+  owner: string;
+  repo: string;
+  slug: string;
+  kind: 'repo' | 'pr' | 'issue';
+  number?: number;
 }
 
 export interface MobileDiffFile {
