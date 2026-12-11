@@ -212,7 +212,7 @@ export const oauthProvidersList: OAuthProviderCard[] = [
   {
     id: 'antigravity',
     name: 'Google Account (Unified)',
-    sub: '1 Login unlocks Antigravity (Claude 5.5, Gemini 3.8), Gemini-CLI & Gemini API · Multi-Account Pooling',
+    sub: '1 Login unlocks Google OAuth (Gemini, Vertex & Workspace) + Gemini-CLI · Multi-Account Pooling',
     tag: 'Unified Umbrella',
     tagColor: 'text-task-active bg-task-active/10 border-task-active/25',
   },
