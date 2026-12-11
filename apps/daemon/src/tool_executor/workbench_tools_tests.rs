@@ -188,6 +188,8 @@ async fn test_four_pack_co_creation_ports_and_tools() {
         session_manager.clone(),
         task_service.clone(),
     ));
+    let _reg_guard = crate::api::MODULE_REGISTRY_TEST_LOCK.lock().await;
+    crate::api::LocalApiDispatcher::ensure_default_modules_registered();
     let pack_registry = Arc::new(custos_engine::create_default_pack_registry());
 
     struct StubFeedPort;

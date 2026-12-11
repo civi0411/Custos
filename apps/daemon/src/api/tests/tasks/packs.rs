@@ -6,6 +6,8 @@ use std::sync::Arc;
 
 #[tokio::test]
 async fn test_packs_api_lifecycle() {
+    let _reg_guard = crate::api::MODULE_REGISTRY_TEST_LOCK.lock().await;
+    LocalApiDispatcher::ensure_default_modules_registered();
     let dir = tempfile::tempdir().unwrap();
     let db_path = dir.path().join("custos_packs_test.db");
     let store = Arc::new(custos_storage::SqliteTaskStore::new(&db_path.to_string_lossy()).unwrap());
