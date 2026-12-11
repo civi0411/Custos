@@ -18,7 +18,7 @@ import {
   normalizeWorkspaceFile,
   normalizeHarness,
 } from '../normalizers';
-import type { DaemonTransport } from './quant_client';
+import type { DaemonTransport } from '../transport';
 
 const normalizeWorkspaceDiffEntry = (value: unknown): WorkspaceDiffEntry => {
   const entry = fromDaemon<WorkspaceDiffEntry>(value);

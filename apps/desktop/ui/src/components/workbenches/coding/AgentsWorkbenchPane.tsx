@@ -25,7 +25,7 @@ export interface AgentsWorkbenchPaneProps {
   onOpenTab?: (id: OrcaTabId, url?: string, title?: string, pane?: 'primary' | 'split', workspaceId?: string) => void;
 }
 
-const terminalRunStatuses = new Set(['completed', 'failed', 'cancelled', 'interrupted']);
+const terminalRunStatuses = new Set(['completed', 'failed', 'cancelled', 'interrupted', 'suspended']);
 
 export function AgentsWorkbenchPane({ sessionId, runId, tabId = 'agents', initialHarnessId, initialWorkspaceId, activeWorkspaceId, isActive = true, onRunStarted, onOpenTab }: AgentsWorkbenchPaneProps) {
   const { workspaces, startNativeConversation } = useAppContext();

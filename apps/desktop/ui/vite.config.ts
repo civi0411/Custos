@@ -21,18 +21,15 @@ export default defineConfig(() => ({
       output: {
         codeSplitting: {
           groups: [
-            { name: 'wb-quant', test: /\/src\/components\/(?:workbenches\/quant|shell\/sidebar\/QuantStrategyExplorer)\//, maxSize: 250_000 },
-            { name: 'wb-research', test: /\/src\/components\/(?:workbenches\/research|shell\/(?:sidebar\/ResearchStudyExplorer|right-sidebar\/ResearchDockPanel))\//, maxSize: 250_000 },
-            { name: 'wb-coding', test: /\/src\/components\/(?:workbenches\/coding|shell\/(?:sidebar\/EngineeringWorkspaceTree|right-sidebar\/CodingDockPanel))\//, maxSize: 250_000 },
-            { name: 'wb-bots', test: /\/src\/components\/workbenches\/bots\/(?:BotsWorkbenchPane|BotRoomChat|BotsRoomSidebar)/, maxSize: 250_000 },
-            { name: 'settings', test: /\/src\/(?:features\/ai-setup|components\/modals)\//, maxSize: 250_000 },
-            { name: 'shell', test: /\/src\/components\/shell\//, maxSize: 300_000 },
-            { name: 'syntax', test: /node_modules\/highlight\.js\//, maxSize: 300_000 },
-            // Keep the renderer's parser plugins with the app entry. Splitting
-            // remark-math/rehype-katex away from micromark creates a broken
-            // cross-chunk tokenizer in the macOS WebKit production runtime.
-            { name: 'katex', test: /node_modules\/katex\//, maxSize: 300_000 },
-            { name: 'react', test: /node_modules\/(?:react|react-dom|scheduler)\//, maxSize: 300_000 },
+            { name: 'react', test: /node_modules\/(?:react|react-dom|scheduler)\//, priority: 40, maxSize: 300_000 },
+            { name: 'katex', test: /node_modules\/katex\//, priority: 30, maxSize: 300_000 },
+            { name: 'syntax', test: /node_modules\/highlight\.js\//, priority: 30, maxSize: 300_000 },
+            { name: 'shell', test: /\/src\/components\/shell\//, priority: 20, maxSize: 300_000 },
+            { name: 'settings', test: /\/src\/(?:features\/ai-setup|components\/modals)\//, priority: 20, maxSize: 250_000 },
+            { name: 'wb-quant', test: /\/src\/components\/(?:workbenches\/quant\/(?!contribution\.ts)|shell\/sidebar\/QuantStrategyExplorer)/, priority: 10, maxSize: 250_000 },
+            { name: 'wb-research', test: /\/src\/components\/(?:workbenches\/research\/(?!contribution\.ts)|shell\/(?:sidebar\/ResearchStudyExplorer|right-sidebar\/ResearchDockPanel))/, priority: 10, maxSize: 250_000 },
+            { name: 'wb-coding', test: /\/src\/components\/(?:workbenches\/coding\/(?!contribution\.ts)|shell\/(?:sidebar\/EngineeringWorkspaceTree|right-sidebar\/CodingDockPanel))/, priority: 10, maxSize: 250_000 },
+            { name: 'wb-bots', test: /\/src\/components\/workbenches\/bots\/(?:BotsWorkbenchPane|BotRoomChat|BotsRoomSidebar)/, priority: 10, maxSize: 250_000 },
           ],
         },
       },

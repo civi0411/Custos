@@ -167,6 +167,7 @@ export const RootLayout: React.FC = () => {
     showToast,
     activeWorkbench,
     setActiveWorkbench,
+    installedWorkbenches,
     setIsSidebarCollapsed,
     openSettings,
     handleCreateNewSession,
@@ -177,8 +178,8 @@ export const RootLayout: React.FC = () => {
   const [isPaletteOpen, setIsPaletteOpen] = useState(false);
 
   useEffect(() => {
-    void registerStagePods();
-  }, []);
+    void registerStagePods(installedWorkbenches);
+  }, [installedWorkbenches]);
 
   const managementOpen = isSettingsOpen || isSetupOpen || isAccountOpen;
   const isStudioRoute = location.pathname === '/' || location.pathname.startsWith('/studio');

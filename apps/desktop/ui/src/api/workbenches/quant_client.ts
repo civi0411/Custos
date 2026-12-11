@@ -1,3 +1,4 @@
+import type { DaemonTransport } from '../transport';
 import type {
   QuantIndicatorsResult,
   RunStrategySweepParams,
@@ -5,10 +6,7 @@ import type {
 } from './quant_types';
 
 export type * from './quant_types';
-
-export interface DaemonTransport {
-  request<T>(method: string, params?: Record<string, any>): Promise<T>;
-}
+export type { DaemonTransport };
 
 export class QuantClient {
   constructor(private transport: DaemonTransport) {}

@@ -21,7 +21,7 @@ import type {
   PreflightReport,
 } from '@/types/research';
 import { annotationFromWire, fromDaemon } from './normalizers';
-import type { DaemonTransport } from './workbenches/quant_client';
+import type { DaemonTransport } from './transport';
 
 /**
  * Shared cross-workbench capabilities client (Ring 2):

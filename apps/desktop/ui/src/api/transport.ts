@@ -1,3 +1,7 @@
+export interface DaemonTransport {
+  request<T>(method: string, params?: Record<string, any>): Promise<T>;
+}
+
 /**
  * Declarative Local API method classification aligned 1-for-1 with Rust `MethodSpec`
  * (`sdk/protocol/src/local_api/method_specs.rs` and `apps/daemon/src/api/commands.rs`).
@@ -7,6 +11,9 @@ export const READ_EXACT_METHODS: readonly string[] = [
   'v1.health',
   'v1.governance.snapshot',
   'v1.blackboard.artifacts.list',
+  'v1.artifacts.list_scoped',
+  'v1.research.index.search_hybrid',
+  'v1.local_models.hub.files',
   'v1.system.storage.quota.get',
   'packages.list_inventory',
   'v1.packages.list_inventory',
