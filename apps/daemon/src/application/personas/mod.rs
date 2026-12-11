@@ -18,6 +18,7 @@ mod collab_tests;
 mod tests;
 
 pub(crate) use look_around::PersonaLookAroundService;
+pub(crate) use model_routing::HarnessExecutorRegistry;
 pub(crate) use observer::DaemonRunCompletionHook;
 pub(crate) use tidy_up::NightlyTidyUpService;
 
@@ -31,41 +32,13 @@ use custos_contracts::oi::{
     AgentPersonaProfile, CallerIdentity, PersonaItem, PersonaItemBucket, PersonaItemKind,
 };
 use custos_contracts::{
-    new_id, DecisionRecord, ExecutorDescriptor, ExecutorRegistryPort, MemoryPort, MemoryScope,
-    PersonaRegistryPort, PersonaRoomPort, PersonaTriagePort, RecallQuery, SessionMode,
-    StartRunCommand,
+    new_id, DecisionRecord, MemoryPort, MemoryScope, PersonaRegistryPort, PersonaRoomPort,
+    PersonaTriagePort, RecallQuery, SessionMode, StartRunCommand,
 };
 use custos_engine::orchestration::oi::{
     DecisionSnapshotExtractor, OiEngine, PersonaDispatcher, PlanCompiler,
 };
 use custos_protocol::relay::PushCategory;
-
-pub(crate) struct HarnessExecutorRegistry<'a> {
-    pub(crate) harnesses: &'a custos_integrations::harness::HarnessRegistry,
-}
-
-impl ExecutorRegistryPort for HarnessExecutorRegistry<'_> {
-    fn list_available_executors(&self) -> Vec<ExecutorDescriptor> {
-        let mut ids: Vec<String> = self
-            .harnesses
-            .runtimes()
-            .keys()
-            .filter(|k| k.as_str() != "governed-agent-runtime")
-            .cloned()
-            .collect();
-        ids.sort();
-        if ids.is_empty() {
-            ids.push("custos-agent".to_string());
-        }
-        ids.into_iter()
-            .map(|harness_id| ExecutorDescriptor {
-                harness_id,
-                supports_worktree: true,
-                supports_read_only: true,
-            })
-            .collect()
-    }
-}
 
 impl LocalApiDispatcher {
     pub(crate) async fn handle_personas(&self, req: ApiRequest) -> ApiResponse {
@@ -170,18 +143,38 @@ impl LocalApiDispatcher {
                 }
             }
             METHOD_PERSONAS_TEMPLATES_LIST => {
-                let templates = custos_contracts::oi::builtin_superbot_templates();
+                let templates =
+                    crate::application::packs::workbench_catalog::filter_enabled_superbot_templates(
+                        store,
+                    );
                 ApiResponse::success(req.id, serde_json::json!({ "templates": templates }))
             }
             METHOD_PERSONAS_TEMPLATES_GET => {
                 let Some(id) = req.params.get("template_id").and_then(|v| v.as_str()) else {
                     return ApiResponse::error(req.id, "Missing 'template_id'");
                 };
+                let enabled =
+                    crate::application::packs::workbench_catalog::enabled_template_workbenches(
+                        store,
+                    );
                 match custos_contracts::oi::builtin_superbot_templates()
                     .into_iter()
                     .find(|t| t.id == id)
                 {
-                    Some(t) => ApiResponse::success(req.id, serde_json::json!({ "template": t })),
+                    Some(t)
+                        if crate::application::packs::workbench_catalog::template_is_enabled(
+                            &t, &enabled,
+                        ) =>
+                    {
+                        ApiResponse::success(req.id, serde_json::json!({ "template": t }))
+                    }
+                    Some(t) => ApiResponse::error(
+                        req.id,
+                        format!(
+                            "pack_disabled: Template '{id}' belongs to disabled workbench '{}'",
+                            t.workbench.as_str()
+                        ),
+                    ),
                     None => ApiResponse::error(req.id, format!("Template '{id}' not found")),
                 }
             }

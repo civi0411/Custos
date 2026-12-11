@@ -279,6 +279,18 @@ impl DaemonGovernedToolExecutor {
                         "Unsupported workbench_id '{workbench_id}'"
                     )));
                 }
+                let canonical_pack = match workbench_id.as_str() {
+                    "copilot" => "assistant",
+                    "coding" => "engineering",
+                    other => other,
+                };
+                if let Some(ref registry) = self.pack_registry {
+                    if !registry.has_pack(canonical_pack) {
+                        return Err(DomainError::Validation(format!(
+                            "pack_disabled: Workbench '{workbench_id}' is not enabled"
+                        )));
+                    }
+                }
                 let tab = str_arg(params, "tab")
                     .map(str::trim)
                     .filter(|s| !s.is_empty())
@@ -425,6 +437,18 @@ impl DaemonGovernedToolExecutor {
                     "copilot" => "assistant",
                     other => other,
                 };
+                if let Some(ref registry) = self.pack_registry {
+                    let pack_key = if canonical == "coding" {
+                        "engineering"
+                    } else {
+                        canonical
+                    };
+                    if !registry.has_pack(pack_key) {
+                        return Err(DomainError::Validation(format!(
+                            "pack_disabled: Workbench '{canonical}' is not enabled"
+                        )));
+                    }
+                }
                 let modality = match canonical {
                     "quant" => custos_contracts::pipeline::DataModality::Market,
                     "research" => custos_contracts::pipeline::DataModality::Science,
@@ -464,6 +488,18 @@ impl DaemonGovernedToolExecutor {
                     "copilot" => "assistant",
                     other => other,
                 };
+                if let Some(ref registry) = self.pack_registry {
+                    let pack_key = if canonical == "coding" {
+                        "engineering"
+                    } else {
+                        canonical
+                    };
+                    if !registry.has_pack(pack_key) {
+                        return Err(DomainError::Validation(format!(
+                            "pack_disabled: Workbench '{canonical}' is not enabled"
+                        )));
+                    }
+                }
                 let modality = match canonical {
                     "quant" => custos_contracts::pipeline::DataModality::Market,
                     "research" => custos_contracts::pipeline::DataModality::Science,

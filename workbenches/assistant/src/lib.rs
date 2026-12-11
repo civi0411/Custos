@@ -124,12 +124,12 @@ impl WorkbenchModule for AssistantModule {
     }
 
     fn artifact_domains(&self) -> &'static [&'static str] {
-        &["copilot.brief", "copilot.draft", "copilot.flow"]
+        &["assistant.draft", "assistant.brief", "assistant.schedule"]
     }
 
     fn artifact_author_guidance(&self) -> Option<&'static str> {
         Some(
-            "In Copilot, publish interactive briefs as 'copilot.brief' (html/react), reviewable outreach drafts as 'copilot.draft' (markdown), and automation diagrams as 'copilot.flow' (mermaid).",
+            "In Assistant, publish interactive briefs as 'assistant.brief' (html/react), reviewable outreach drafts as 'assistant.draft' (markdown), and automation/schedule diagrams as 'assistant.schedule' (mermaid/markdown).",
         )
     }
 

@@ -4,7 +4,7 @@ mod clusters;
 mod job_runner;
 mod package_management;
 pub(crate) mod package_reconcile;
-mod workbench_catalog;
+pub(crate) mod workbench_catalog;
 mod workbench_ports;
 pub(crate) mod workbench_storage;
 pub(crate) mod worker_supervisor;

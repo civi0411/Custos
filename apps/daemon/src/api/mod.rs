@@ -129,6 +129,10 @@ pub struct LocalApiDependencies {
     pub target_resolver: Option<Arc<dyn ExecutionTargetResolver>>,
 }
 
+#[cfg(test)]
+pub(crate) static MODULE_REGISTRY_TEST_LOCK: tokio::sync::Mutex<()> =
+    tokio::sync::Mutex::const_new(());
+
 impl LocalApiDispatcher {
     #[cfg(feature = "custos-workbench-assistant")]
     pub fn ensure_assistant_module_with_grants(grants: Arc<custos_engine::authority::GrantStore>) {

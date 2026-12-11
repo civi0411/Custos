@@ -206,6 +206,9 @@ impl LocalApiDispatcher {
                         custos_contracts::pipeline::DataModality::Code => "coding",
                         custos_contracts::pipeline::DataModality::Agent => "assistant",
                     };
+                    if let Err(denied) = self.require_pack_enabled(target_wb, &req.id) {
+                        return denied;
+                    }
                     let salt = req
                         .params
                         .get("salt")

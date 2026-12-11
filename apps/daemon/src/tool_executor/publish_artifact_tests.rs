@@ -59,6 +59,7 @@ mod tests {
 
     #[tokio::test]
     async fn publish_artifact_cas_roundtrip_validation_and_l4_degradation() {
+        let _reg_guard = crate::api::MODULE_REGISTRY_TEST_LOCK.lock().await;
         let dir = tempfile::tempdir().unwrap();
         let store = Arc::new(SqliteTaskStore::new_in_memory().unwrap());
         let cas = Arc::new(FsArtifactStore::new(dir.path().join("cas")));
@@ -255,5 +256,17 @@ mod tests {
             .list_pinned_content_hashes()
             .unwrap();
         assert!(!pinned_after.contains(&h1));
+    }
+
+    #[test]
+    fn normalize_artifact_domain_preserves_legacy_aliases_for_active_modules() {
+        let reg = ModuleRegistry::new();
+        reg.register(Arc::new(custos_workbench_assistant::AssistantModule::new()));
+        let (domain, warn) = crate::tool_executor::publish_artifact::resolve_enabled_domain(
+            Some("copilot.draft"),
+            &reg,
+        );
+        assert_eq!(domain.as_deref(), Some("assistant.draft"));
+        assert!(warn.is_none());
     }
 }

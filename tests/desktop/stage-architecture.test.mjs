@@ -291,3 +291,25 @@ test('P5: offline local-first stage-vendor runtime exists and React sandbox pref
   assert.match(stageCtxSrc, /bridgesRef = useRef<Map<symbol, StageScopeBridge>>/);
   assert.match(stageCtxSrc, /subscribeGlobalEvents/);
 });
+
+test('P6: Rust WorkbenchModule::artifact_domains matches UI stage.tsx domains 1:1', () => {
+  for (const pod of ['assistant', 'coding', 'research', 'quant']) {
+    const rustSrc = fs.readFileSync(path.join(ROOT, `workbenches/${pod}/src/lib.rs`), 'utf8');
+    const rustBlockMatch = rustSrc.match(/fn artifact_domains\(&self\)[^}]*&\[([\s\S]*?)\]/);
+    assert.ok(rustBlockMatch, `Missing artifact_domains() in workbenches/${pod}/src/lib.rs`);
+    const rustDomains = [...rustBlockMatch[1].matchAll(/"([a-z0-9_.]+)"/g)].map((m) => m[1]).sort();
+
+    const uiSrc = fs.readFileSync(path.join(UI_SRC, `components/workbenches/${pod}/stage.tsx`), 'utf8');
+    const uiDomainsBlock = uiSrc.match(/domains:\s*\[([\s\S]*?)\n\s*\],/);
+    assert.ok(uiDomainsBlock, `Missing domains array in workbenches/${pod}/stage.tsx`);
+    const uiDomains = [...uiDomainsBlock[1].matchAll(/domain:\s*['"]([a-z0-9_.]+)['"]/g)]
+      .map((m) => m[1])
+      .sort();
+
+    assert.deepEqual(
+      rustDomains,
+      uiDomains,
+      `artifact_domains mismatch between Rust and UI stage.tsx for pod '${pod}'`,
+    );
+  }
+});

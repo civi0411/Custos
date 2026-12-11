@@ -43,6 +43,11 @@ impl LocalApiDispatcher {
     ) -> Self {
         self.kernel.grants = kernel.authority().grants.clone();
         self.kernel.trusted_kernel = Some(kernel);
+        if self.kernel.sqlite_store.is_some()
+            && self.workbenches.pack_registry.has_pack("assistant")
+        {
+            self.wire_pack_ports_for("assistant");
+        }
         self
     }
 
@@ -113,6 +118,7 @@ impl LocalApiDispatcher {
 
     #[cfg(feature = "custos-workbench-quant")]
     pub fn quant_port(&self) -> Option<Arc<dyn custos_workbench_quant::QuantPort>> {
+        self.ensure_workbench_awake("quant");
         self.workbenches.quant.read().ok().and_then(|g| g.clone())
     }
 
@@ -139,6 +145,7 @@ impl LocalApiDispatcher {
 
     #[cfg(feature = "custos-workbench-research")]
     pub(crate) fn research_repo(&self) -> Option<Arc<ResearchRepository>> {
+        self.ensure_workbench_awake("research");
         self.workbenches
             .research
             .read()
@@ -169,6 +176,7 @@ impl LocalApiDispatcher {
 
     #[cfg(feature = "custos-workbench-assistant")]
     pub(crate) fn assistant_repo(&self) -> Option<Arc<AssistantRepository>> {
+        self.ensure_workbench_awake("assistant");
         self.workbenches
             .assistant
             .read()
@@ -325,70 +333,6 @@ impl LocalApiDispatcher {
                 kernel.evidence(),
             );
         }
-    }
-
-    pub(crate) async fn release_workbench_resources(&self, component_id: &str) {
-        self.workbenches.set_hibernated(component_id, true);
-        match component_id {
-            #[cfg(feature = "custos-workbench-quant")]
-            "quant" => {
-                if let Ok(mut guard) = self.workbenches.quant.write() {
-                    *guard = None;
-                }
-                if let Ok(mut repo_guard) = self.workbenches.quant_repo.write() {
-                    *repo_guard = None;
-                }
-                if let Ok(mut feed_guard) = self.workbenches.public_market_feed.write() {
-                    *feed_guard = None;
-                }
-                if let Ok(mut lvl_guard) = self.workbenches.price_level_index.write() {
-                    *lvl_guard = None;
-                }
-            }
-            #[cfg(feature = "custos-workbench-research")]
-            "research" => {
-                if let Ok(mut guard) = self.workbenches.research.write() {
-                    *guard = None;
-                }
-                if let Ok(mut lookup_guard) = self.workbenches.literature_lookup.write() {
-                    *lookup_guard = None;
-                }
-            }
-            #[cfg(feature = "custos-workbench-assistant")]
-            "assistant" | "copilot" => {
-                if let Ok(mut guard) = self.workbenches.assistant.write() {
-                    *guard = None;
-                }
-            }
-            _ => {}
-        }
-        let active_packs = self.workbenches.pack_registry.list_packs();
-        let still_needs_notebook = active_packs
-            .iter()
-            .any(|p| p.required_capabilities.iter().any(|c| c == "notebook"));
-        if !still_needs_notebook {
-            if let Some(kernel) = self.env.python_kernel.as_ref() {
-                kernel.shutdown_all().await;
-            }
-        }
-        let still_needs_terminal = active_packs
-            .iter()
-            .any(|p| p.required_capabilities.iter().any(|c| c == "terminal"));
-        if !still_needs_terminal {
-            let _ = self
-                .env
-                .terminal
-                .reap_exited_and_idle(std::time::Duration::ZERO);
-        }
-        self.workbenches
-            .worker_supervisor
-            .evict_component(component_id);
-        self.kernel
-            .supervision
-            .profiles()
-            .unregister_profile(component_id);
-        self.sync_supervision_profiles();
-        self.sync_pack_verifiers();
     }
 
     pub fn with_supervision(
@@ -567,8 +511,15 @@ impl LocalApiDispatcher {
         pack_registry: Arc<custos_engine::DomainPackRegistry>,
     ) -> Self {
         self.workbenches.pack_registry = pack_registry;
-        for id in ["assistant", "coding", "quant"] {
-            self.wire_pack_ports_for(id);
+        let active_ids: Vec<String> = self
+            .workbenches
+            .pack_registry
+            .list_packs()
+            .into_iter()
+            .map(|m| m.id)
+            .collect();
+        for id in active_ids {
+            self.wire_pack_ports_for(&id);
         }
         self
     }

@@ -79,8 +79,13 @@ impl LocalApiDispatcher {
                     "coding" => "engineering",
                     other => other,
                 };
+                // Drop pack Arcs from pack_registry first so open SQLite handles and supervision profiles release cleanly.
+                self.workbenches.pack_registry.unregister(canonical);
+                self.workbenches.pack_registry.unregister(workbench_id);
                 self.release_workbench_resources(canonical).await;
-                self.release_workbench_resources(workbench_id).await;
+                if canonical != workbench_id {
+                    self.release_workbench_resources(workbench_id).await;
+                }
                 if let Some(store) = self.kernel.sqlite_store.as_ref() {
                     store.db().checkpoint_workbench_sqlite(workbench_id);
                 }
@@ -126,6 +131,94 @@ impl LocalApiDispatcher {
             "coding" | "engineering" => self.workbenches.pack_registry.has_pack("engineering"),
             other => self.workbenches.pack_registry.has_pack(other),
         }
+    }
+
+    pub(crate) fn ensure_workbench_awake(&self, component_id: &str) {
+        if !self.workbenches.is_hibernated(component_id) {
+            return;
+        }
+        let is_enabled = self
+            .kernel
+            .sqlite_store
+            .as_ref()
+            .and_then(|s| s.packages().list_enabled_components().ok())
+            .is_some_and(|enabled| {
+                let target = super::package_reconcile::canonical_component_id(component_id);
+                enabled
+                    .iter()
+                    .any(|c| super::package_reconcile::canonical_component_id(c) == target)
+            });
+        if !is_enabled {
+            return;
+        }
+        if let Some(pack) = custos_engine::resolve_pack_by_id(component_id) {
+            self.workbenches.pack_registry.register(pack);
+        }
+        self.activate_workbench_resources(component_id);
+    }
+
+    pub(crate) async fn release_workbench_resources(&self, component_id: &str) {
+        self.workbenches.set_hibernated(component_id, true);
+        match component_id {
+            #[cfg(feature = "custos-workbench-quant")]
+            "quant" => {
+                if let Ok(mut guard) = self.workbenches.quant.write() {
+                    *guard = None;
+                }
+                if let Ok(mut repo_guard) = self.workbenches.quant_repo.write() {
+                    *repo_guard = None;
+                }
+                if let Ok(mut feed_guard) = self.workbenches.public_market_feed.write() {
+                    *feed_guard = None;
+                }
+                if let Ok(mut lvl_guard) = self.workbenches.price_level_index.write() {
+                    *lvl_guard = None;
+                }
+            }
+            #[cfg(feature = "custos-workbench-research")]
+            "research" => {
+                if let Ok(mut guard) = self.workbenches.research.write() {
+                    *guard = None;
+                }
+                if let Ok(mut lookup_guard) = self.workbenches.literature_lookup.write() {
+                    *lookup_guard = None;
+                }
+            }
+            #[cfg(feature = "custos-workbench-assistant")]
+            "assistant" | "copilot" => {
+                if let Ok(mut guard) = self.workbenches.assistant.write() {
+                    *guard = None;
+                }
+            }
+            _ => {}
+        }
+        let active_packs = self.workbenches.pack_registry.list_packs();
+        let still_needs_notebook = active_packs
+            .iter()
+            .any(|p| p.required_capabilities.iter().any(|c| c == "notebook"));
+        if !still_needs_notebook {
+            if let Some(kernel) = self.env.python_kernel.as_ref() {
+                kernel.shutdown_all().await;
+            }
+        }
+        let still_needs_terminal = active_packs
+            .iter()
+            .any(|p| p.required_capabilities.iter().any(|c| c == "terminal"));
+        if !still_needs_terminal {
+            let _ = self
+                .env
+                .terminal
+                .reap_exited_and_idle(std::time::Duration::ZERO);
+        }
+        self.workbenches
+            .worker_supervisor
+            .evict_component(component_id);
+        self.kernel
+            .supervision
+            .profiles()
+            .unregister_profile(component_id);
+        self.sync_supervision_profiles();
+        self.sync_pack_verifiers();
     }
 }
 
