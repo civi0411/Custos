@@ -231,7 +231,7 @@ export const RightSidebarDockPanels: React.FC<DockProps> = ({
         ((tabId === 'live_risk' && ev.workbench_id === 'quant') ||
           (tabId === 'changes' && ev.workbench_id === 'coding') ||
           (tabId === 'inbox' && ev.workbench_id === 'assistant') ||
-          ((tabId === 'sources' || tabId === 'notes' || tabId === 'drafts') &&
+          ((tabId === 'library' || tabId === 'claims' || tabId === 'vault') &&
             (ev.workbench_id === 'research' || ev.workbench_id === 'assistant')))
       ) {
         void refresh();

@@ -14,6 +14,20 @@ import { turnRecordToStageArtifact, wireToStageArtifact } from './stageMappers';
 
 export { turnRecordToStageArtifact };
 
+function mapStageDomainToBlackboardKind(domain?: string | null, artKind?: string | null): string {
+  const norm = (domain || '').trim().toLowerCase();
+  if (norm === 'coding.patch' || artKind === 'diff') return 'code_patch';
+  if (norm === 'coding.contract') return 'interface_contract';
+  if (norm.startsWith('coding.') || norm.startsWith('assistant.') || norm.startsWith('copilot.')) {
+    return 'plan_spec';
+  }
+  if (norm === 'quant.backtest_csv' || norm === 'quant.formula') return 'dataset_handle';
+  if (norm.startsWith('quant.')) return 'test_verdict';
+  if (norm.startsWith('research.')) return 'research_evidence';
+  if (norm && !norm.includes('.')) return norm;
+  return 'research_evidence';
+}
+
 export interface StageScopeBridge {
   workbenchId?: string;
   workspaceId?: string;
@@ -412,7 +426,7 @@ export const StageProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       pinToBlackboard: async (art) => {
         const bridge = getMergedBridge();
         await daemonClient.shared.publishBlackboardArtifact({
-          kind: art.domain || 'ResearchEvidence',
+          kind: mapStageDomainToBlackboardKind(art.domain, art.kind),
           title: art.title,
           summary: art.digest || `${art.title} (${art.kind} v${art.version})`,
           content: art.content,

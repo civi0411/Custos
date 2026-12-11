@@ -501,11 +501,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           }
           return;
         }
-        if (!e.shiftKey && !e.altKey && e.key.toLowerCase() === 'b') {
-          e.preventDefault();
-          modalsSlice.setIsSidebarCollapsed((prev) => !prev);
-          return;
-        }
         if (e.key === '=' || e.key === '+') {
           e.preventDefault();
           handleStepUiScale(10);

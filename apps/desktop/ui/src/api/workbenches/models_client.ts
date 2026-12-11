@@ -16,7 +16,7 @@ import type {
   GitHubAuthStatusResponse,
 } from '@/types/domain';
 import { fromDaemon } from '../normalizers';
-import type { DaemonTransport } from './quant_client';
+import type { DaemonTransport } from '../transport';
 
 export class ModelsClient {
   constructor(private transport: DaemonTransport) {}

@@ -1,6 +1,6 @@
 import type { AssistantDraft, OutboxActionItem } from '@/types/domain';
 import { fromDaemon, toDaemon } from '../normalizers';
-import type { DaemonTransport } from './quant_client';
+import type { DaemonTransport } from '../transport';
 
 export class AssistantClient {
   constructor(private transport: DaemonTransport) {}

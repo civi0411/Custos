@@ -22,7 +22,7 @@ import {
   annotationFromWire,
   annotationToWire,
 } from '../normalizers';
-import type { DaemonTransport } from './quant_client';
+import type { DaemonTransport } from '../transport';
 
 export interface ResearchSourceLookupResult {
   title: string;

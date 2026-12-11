@@ -127,7 +127,8 @@ export const SovereignStagePanel: React.FC<{
 
   useEffect(() => {
     const onMessage = (event: MessageEvent) => {
-      if (iframeRef.current?.contentWindow && event.source !== iframeRef.current.contentWindow) return;
+      const win = iframeRef.current?.contentWindow;
+      if (!win || event.source !== win) return;
       const parsed = parseStageBridgeMessage(event.data);
       if (!parsed) return;
       void dispatchStageBridgeMessage(parsed, {

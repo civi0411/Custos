@@ -102,7 +102,7 @@ export function useLiveRunStream({
         text,
       });
 
-      const isSettled = ['completed', 'failed', 'cancelled', 'interrupted'].includes(snapshot.status);
+      const isSettled = ['completed', 'failed', 'cancelled', 'interrupted', 'suspended'].includes(snapshot.status);
       if (commit || isSettled || wasInitial) {
         setProjectData(previous => ({
           ...previous,
@@ -150,7 +150,7 @@ export function useLiveRunStream({
 
     void daemonClient.watchRun(session, run, snapshot => {
       latest = snapshot;
-      if (['completed', 'failed', 'cancelled', 'interrupted'].includes(snapshot.status)) {
+      if (['completed', 'failed', 'cancelled', 'interrupted', 'suspended'].includes(snapshot.status)) {
         cancelPending();
         flush(true, true);
         if (snapshot.status === 'failed') void refreshCatalogAvailability();

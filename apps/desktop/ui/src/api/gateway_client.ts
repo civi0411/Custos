@@ -1,4 +1,4 @@
-import type { DaemonTransport } from './workbenches/quant_client';
+import type { DaemonTransport } from './transport';
 
 export interface GatewayApiKeySummary {
   id: string;

@@ -1,7 +1,7 @@
 import type { LiveRunSnapshot } from '../types/domain';
-import type { DaemonTransport } from './workbenches/quant_client';
+import type { DaemonTransport } from './transport';
 
-const TERMINAL_RUN_STATUSES = ['completed', 'failed', 'cancelled', 'interrupted'];
+const TERMINAL_RUN_STATUSES = ['completed', 'failed', 'cancelled', 'interrupted', 'suspended'];
 
 export async function streamLiveRun(
   transport: DaemonTransport,

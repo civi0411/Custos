@@ -16,7 +16,7 @@ import type {
   WorkerRole,
   RunPacksJobResult,
 } from '@/types/domain';
-import type { DaemonTransport } from './quant_client';
+import type { DaemonTransport } from '../transport';
 
 export interface MobilePairingLanStatus {
   enabled: boolean;
