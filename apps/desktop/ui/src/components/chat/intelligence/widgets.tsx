@@ -410,7 +410,7 @@ const UiSurfaceBody: React.FC<{ surface: UiSurfaceEnvelope; callbacks: Intellige
       );
 
     case 'artifact':
-      // Rendered via dedicated version-aware ArtifactChipCard + side-by-side ArtifactPreviewPane
+      // Rendered via dedicated version-aware ArtifactChipCard + SovereignStagePanel
       return null;
 
     default:

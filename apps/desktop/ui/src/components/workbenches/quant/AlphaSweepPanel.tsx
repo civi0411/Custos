@@ -73,7 +73,7 @@ export const AlphaSweepPanel: React.FC<AlphaSweepPanelProps> = ({
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2 min-w-0">
           <Sliders className="size-3.5 text-workbench-accent shrink-0" />
-          <span className="font-semibold text-fg-editor">QuantDinger Interactive Cockpit</span>
+          <span className="font-semibold text-fg-editor">Quant Interactive Cockpit</span>
           {quantMutation && (
             <span className="inline-flex items-center gap-1 rounded bg-task-active/15 px-1.5 py-0.5 font-mono text-[9.5px] text-task-active animate-pulse">
               Updated by {quantMutation.actor}
