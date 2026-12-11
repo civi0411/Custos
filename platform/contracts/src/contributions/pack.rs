@@ -225,6 +225,9 @@ impl VerificationContext {
 pub trait PackVerifier: Send + Sync {
     fn verifier_id(&self) -> &'static str;
     fn description(&self) -> &'static str;
+    fn supported_evidence_kinds(&self) -> &'static [crate::EvidenceKind] {
+        &[]
+    }
     async fn verify(&self, ctx: &VerificationContext) -> VerificationResult;
 }
 

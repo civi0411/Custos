@@ -206,8 +206,6 @@ impl DaemonCodingInsightAdapter {
         focus_query: &str,
         top_k: usize,
     ) -> Result<(Option<String>, usize, Vec<serde_json::Value>), DomainError> {
-        use sha2::{Digest, Sha256};
-
         let Some(ref coord) = self.workspace else {
             return Ok((None, 0, Vec::new()));
         };
@@ -241,32 +239,11 @@ impl DaemonCodingInsightAdapter {
             ds_store.pod_dir().to_path_buf(),
             512 * 1024 * 1024,
         );
-        let mut index = pod.load_or_create()?;
-        let tree = self.files.get_file_tree(&ws, None, Some(3)).await?;
-        let mut snapshot_files = Vec::new();
-        let mut fresh = 0usize;
-        for entry in tree.entries.iter().filter(|e| !e.is_dir).take(160) {
-            if ![".rs", ".ts", ".tsx", ".py", ".go", ".js"]
-                .iter()
-                .any(|ext| entry.path.ends_with(ext))
-            {
-                continue;
-            }
-            if let Ok(file) = self.files.read_file(&ws, &entry.path, Some(24_576)).await {
-                if !file.is_binary {
-                    let hash = format!("{:x}", Sha256::digest(file.content.as_bytes()));
-                    if index.index_blob_if_missing(&hash, &entry.path, &file.content) {
-                        fresh += 1;
-                    }
-                    snapshot_files.push((entry.path.clone(), hash));
-                }
-            }
-        }
-        if fresh > 0 {
-            let _ = pod.persist(&index);
-        }
-        let ranked = index
-            .rank_relevant_files(&snapshot_files, focus_query, top_k)
+        let outcome = pod
+            .index_and_rank_workspace(self.files.as_ref(), &ws, focus_query, top_k)
+            .await?;
+        let ranked = outcome
+            .ranked
             .into_iter()
             .map(|(path, score, symbols)| {
                 serde_json::json!({
@@ -276,7 +253,7 @@ impl DaemonCodingInsightAdapter {
                 })
             })
             .collect();
-        Ok((Some(ws.name), index.blob_count(), ranked))
+        Ok((Some(ws.name), outcome.total_indexed_blobs, ranked))
     }
 }
 
@@ -355,6 +332,15 @@ impl LocalApiDispatcher {
                     let feed = self.public_market_feed_port();
                     self.workbenches.pack_registry.register(Arc::new(
                         custos_workbench_quant::QuantPack::with_ports(repo, feed),
+                    ));
+                }
+            }
+            #[cfg(feature = "custos-workbench-research")]
+            "research" if self.workbenches.pack_registry.has_pack("research") => {
+                if let Some(repo) = self.research_repo() {
+                    let lookup = self.literature_lookup_port();
+                    self.workbenches.pack_registry.register(Arc::new(
+                        custos_workbench_research::ResearchPack::with_ports(repo, lookup),
                     ));
                 }
             }

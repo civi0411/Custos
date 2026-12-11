@@ -38,8 +38,28 @@ pub fn get_descriptor() -> ResearchPackDescriptor {
     }
 }
 
+pub trait ResearchPort: Send + Sync {
+    fn list_sources(&self) -> Result<Vec<crate::SourceRecord>, DomainError>;
+    fn list_claims(&self) -> Result<Vec<crate::ResearchClaim>, DomainError>;
+    fn as_repository(&self) -> Option<&crate::ResearchRepository>;
+}
+
+impl ResearchPort for crate::ResearchRepository {
+    fn list_sources(&self) -> Result<Vec<crate::SourceRecord>, DomainError> {
+        crate::ResearchRepository::list_sources(self)
+    }
+
+    fn list_claims(&self) -> Result<Vec<crate::ResearchClaim>, DomainError> {
+        crate::ResearchRepository::list_claims(self)
+    }
+
+    fn as_repository(&self) -> Option<&crate::ResearchRepository> {
+        Some(self)
+    }
+}
+
 pub struct ResearchPack {
-    repo: Option<Arc<crate::ResearchRepository>>,
+    repo: Option<Arc<dyn ResearchPort>>,
     lookup: Option<Arc<dyn crate::LiteratureLookupPort>>,
 }
 
@@ -52,7 +72,7 @@ impl ResearchPack {
     }
 
     pub fn with_ports(
-        repo: Arc<crate::ResearchRepository>,
+        repo: Arc<dyn ResearchPort>,
         lookup: Arc<dyn crate::LiteratureLookupPort>,
     ) -> Self {
         Self {
@@ -127,7 +147,7 @@ impl DomainPack for ResearchPack {
         params: &serde_json::Value,
     ) -> Result<serde_json::Value, DomainError> {
         crate::pack_tools::execute_tool(
-            self.repo.as_deref(),
+            self.repo.as_deref().and_then(|r| r.as_repository()),
             self.lookup.as_deref(),
             tool_name,
             params,

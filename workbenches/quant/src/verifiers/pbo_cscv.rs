@@ -18,6 +18,10 @@ impl PackVerifier for PboOverfittingVerifier {
         "Validates that quantitative trading strategies pass Combinatorially Symmetric Cross-Validation (CSCV PBO <= 0.50)"
     }
 
+    fn supported_evidence_kinds(&self) -> &'static [custos_contracts::EvidenceKind] {
+        &[custos_contracts::EvidenceKind::TestResult]
+    }
+
     async fn verify(&self, ctx: &VerificationContext) -> VerificationResult {
         // 1. Check if pre-computed PBO probability is supplied
         if let Some(prob) = ctx.metadata.get("pbo_probability").and_then(|v| v.as_f64()) {

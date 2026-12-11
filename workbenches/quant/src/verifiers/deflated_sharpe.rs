@@ -17,6 +17,10 @@ impl PackVerifier for DeflatedSharpeVerifier {
         "Validates that algorithmic strategies demonstrate statistically significant Deflated Sharpe Ratio (DSR > 0.5)"
     }
 
+    fn supported_evidence_kinds(&self) -> &'static [custos_contracts::EvidenceKind] {
+        &[custos_contracts::EvidenceKind::TestResult]
+    }
+
     async fn verify(&self, ctx: &VerificationContext) -> VerificationResult {
         let sharpe = ctx
             .metadata

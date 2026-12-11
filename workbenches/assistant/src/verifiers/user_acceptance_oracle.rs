@@ -39,6 +39,10 @@ impl PackVerifier for UserAcceptanceOracle {
         "Verifies that external side-effects possess cryptographic user approval and untampered payload digests"
     }
 
+    fn supported_evidence_kinds(&self) -> &'static [custos_contracts::EvidenceKind] {
+        &[custos_contracts::EvidenceKind::TestResult]
+    }
+
     async fn verify(&self, ctx: &VerificationContext) -> VerificationResult {
         // B7 Invariant: Draft is never sent; action marked draft_only cannot pass user acceptance
         let is_draft_only = ctx
