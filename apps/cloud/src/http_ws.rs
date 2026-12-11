@@ -136,20 +136,35 @@ async fn write_http(stream: &mut TcpStream, status: &str, body: &str) -> std::io
     stream.flush().await
 }
 
+fn constant_time_str_eq(a: &str, b: &str) -> bool {
+    let ab = a.as_bytes();
+    let bb = b.as_bytes();
+    if ab.len() != bb.len() {
+        return false;
+    }
+    let mut diff = 0u8;
+    for (x, y) in ab.iter().zip(bb.iter()) {
+        diff |= x ^ y;
+    }
+    diff == 0
+}
+
 fn is_cloud_token_authorized(auth_header: Option<&str>) -> bool {
-    let Some(expected) = std::env::var("CUSTOS_CLOUD_TOKEN")
+    let expected = std::env::var("CUSTOS_CLOUD_TOKEN")
         .ok()
         .map(|v| v.trim().to_string())
-        .filter(|v| !v.is_empty())
-    else {
-        return true;
+        .filter(|v| !v.is_empty());
+    let Some(expected) = expected else {
+        return std::env::var("CUSTOS_CLOUD_ALLOW_UNAUTH").ok().as_deref() == Some("1");
     };
-    let provided = auth_header.and_then(|h| {
+    let Some(provided) = auth_header.and_then(|h| {
         h.strip_prefix("Bearer ")
             .or_else(|| h.strip_prefix("bearer "))
             .map(str::trim)
-    });
-    provided == Some(expected.as_str())
+    }) else {
+        return false;
+    };
+    constant_time_str_eq(provided, &expected)
 }
 
 async fn read_ws_frame(
@@ -439,6 +454,14 @@ pub async fn handle_http_or_ws(
     }
 
     if method == "GET" && (path.starts_with("/ws/host") || path.starts_with("/ws/mobile")) {
+        if !is_cloud_token_authorized(auth_header.as_deref()) {
+            return write_http(
+                &mut stream,
+                "401 Unauthorized",
+                r#"{"ok":false,"error":"Unauthorized: valid CUSTOS_CLOUD_TOKEN required"}"#,
+            )
+            .await;
+        }
         let Some(key) = ws_key else {
             return write_http(
                 &mut stream,
@@ -546,6 +569,6 @@ mod tests {
         assert!(!is_cloud_token_authorized(Some("Bearer wrong")));
         assert!(is_cloud_token_authorized(Some("Bearer cloud-secret-xyz")));
         std::env::remove_var("CUSTOS_CLOUD_TOKEN");
-        assert!(is_cloud_token_authorized(None));
+        assert!(!is_cloud_token_authorized(None));
     }
 }
