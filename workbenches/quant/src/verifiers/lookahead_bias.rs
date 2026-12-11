@@ -17,6 +17,10 @@ impl PackVerifier for LookaheadBiasChecker {
         "Validates that alpha signals do not exhibit lookahead bias or future data leakage"
     }
 
+    fn supported_evidence_kinds(&self) -> &'static [custos_contracts::EvidenceKind] {
+        &[custos_contracts::EvidenceKind::TestResult]
+    }
+
     async fn verify(&self, ctx: &VerificationContext) -> VerificationResult {
         // If formula or code is present in metadata, perform static syntax scan
         let formula_candidate = ctx

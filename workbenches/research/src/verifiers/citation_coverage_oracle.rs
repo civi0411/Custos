@@ -43,6 +43,10 @@ impl PackVerifier for CitationCoverageOracle {
         "Validates that scientific claims have verified DOI/literature backing >= threshold"
     }
 
+    fn supported_evidence_kinds(&self) -> &'static [custos_contracts::EvidenceKind] {
+        &[custos_contracts::EvidenceKind::FileAnchor]
+    }
+
     async fn verify(&self, ctx: &VerificationContext) -> VerificationResult {
         let claims = match ctx.metadata.get("claims").and_then(Value::as_array) {
             Some(c) => c,

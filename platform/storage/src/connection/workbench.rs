@@ -161,8 +161,13 @@ impl DbConnection {
             .parent()
             .map(|dir| {
                 let wb_root = dir.join(&clean_id);
+                let ds =
+                    crate::artifacts::dataset_store::measure_dir_bytes(&wb_root.join("datasets"))
+                        .saturating_add(crate::artifacts::dataset_store::measure_dir_bytes(
+                            &wb_root.join("market_series"),
+                        ));
                 (
-                    crate::artifacts::dataset_store::measure_dir_bytes(&wb_root.join("datasets")),
+                    ds,
                     crate::artifacts::dataset_store::measure_dir_bytes(&wb_root.join("indexes")),
                 )
             })
@@ -273,15 +278,25 @@ impl DbConnection {
             "sha256": custos_contracts::digest(&spine_bytes),
         }));
 
-        // 2. Hot-snapshot installed Workbench SQLite pods (`wb_<id>.sqlite`)
-        for wb in ["coding", "research", "quant"] {
-            let Some(src_path) = self.workbench_db_path(wb) else {
-                continue;
-            };
-            if !src_path.is_file() {
-                continue;
+        // 2. Hot-snapshot all active Workbench SQLite pods (`wb_<id>.sqlite`) discovered dynamically
+        let mut wb_files: Vec<(String, std::path::PathBuf)> = Vec::new();
+        if let Some(wb_dir) = self
+            .workbench_db_path("coding")
+            .and_then(|p| p.parent().map(|d| d.to_path_buf()))
+        {
+            if let Ok(entries) = std::fs::read_dir(&wb_dir) {
+                for entry in entries.flatten() {
+                    let path = entry.path();
+                    if let Some(name) = path.file_name().and_then(|n| n.to_str()) {
+                        if name.starts_with("wb_") && name.ends_with(".sqlite") && path.is_file() {
+                            wb_files.push((name.to_string(), path));
+                        }
+                    }
+                }
             }
-            let out_name = format!("wb_{wb}.sqlite");
+        }
+        wb_files.sort_by(|a, b| a.0.cmp(&b.0));
+        for (out_name, src_path) in wb_files {
             let out_path = dest_dir.join(&out_name);
             if out_path.exists() {
                 let _ = std::fs::remove_file(&out_path);
@@ -296,6 +311,9 @@ impl DbConnection {
             .map_err(|e| DomainError::Validation(format!("VACUUM INTO {out_name} failed: {e}")))?;
             let wb_bytes = std::fs::read(&out_path)
                 .map_err(|e| DomainError::Validation(format!("Hash {out_name} failed: {e}")))?;
+            let wb = out_name
+                .trim_start_matches("wb_")
+                .trim_end_matches(".sqlite");
             files_manifest.push(serde_json::json!({
                 "file": out_name,
                 "workbench_id": wb,

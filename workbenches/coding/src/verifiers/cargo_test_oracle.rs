@@ -42,6 +42,10 @@ impl PackVerifier for CargoTestOracle {
         "Executes 'cargo test' in the target worktree and verifies 0 test failures"
     }
 
+    fn supported_evidence_kinds(&self) -> &'static [custos_contracts::EvidenceKind] {
+        &[custos_contracts::EvidenceKind::TestResult]
+    }
+
     async fn verify(&self, ctx: &VerificationContext) -> VerificationResult {
         let workspace = match &ctx.workspace_path {
             Some(w) => w.clone(),

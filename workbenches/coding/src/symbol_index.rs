@@ -214,6 +214,63 @@ impl CodingSymbolPod {
     }
 }
 
+pub struct SymbolRankOutcome {
+    pub ranked: Vec<(String, i32, Vec<String>)>,
+    pub fresh_blobs: usize,
+    pub cached_blobs: usize,
+    pub total_indexed_blobs: usize,
+    pub index_bytes: u64,
+}
+
+impl CodingSymbolPod {
+    pub async fn index_and_rank_workspace(
+        &self,
+        files: &dyn custos_engine::contracts::workspace_files::WorkspaceFilesPort,
+        ws: &custos_contracts::ExecutionWorkspace,
+        focus_query: &str,
+        top_k: usize,
+    ) -> Result<SymbolRankOutcome, DomainError> {
+        let mut index = self.load_or_create()?;
+        let tree = files.get_file_tree(ws, None, Some(3)).await?;
+        let mut snapshot_files = Vec::new();
+        let mut fresh_blobs = 0usize;
+        let mut cached_blobs = 0usize;
+        for entry in tree.entries.iter().filter(|e| !e.is_dir).take(200) {
+            if ![".rs", ".ts", ".tsx", ".py", ".go", ".js"]
+                .iter()
+                .any(|ext| entry.path.ends_with(ext))
+            {
+                continue;
+            }
+            let Ok(file) = files.read_file(ws, &entry.path, Some(32_768)).await else {
+                continue;
+            };
+            if file.is_binary {
+                continue;
+            }
+            let blob_hash = custos_contracts::digest(file.content.as_bytes());
+            if index.index_blob_if_missing(&blob_hash, &entry.path, &file.content) {
+                fresh_blobs += 1;
+            } else {
+                cached_blobs += 1;
+            }
+            snapshot_files.push((entry.path.clone(), blob_hash));
+        }
+        if fresh_blobs > 0 {
+            let _ = self.persist(&index);
+        }
+        let ranked = index.rank_relevant_files(&snapshot_files, focus_query, top_k);
+        let fp = self.footprint();
+        Ok(SymbolRankOutcome {
+            ranked,
+            fresh_blobs,
+            cached_blobs,
+            total_indexed_blobs: index.blob_count(),
+            index_bytes: fp.index_bytes,
+        })
+    }
+}
+
 fn file_size_if_exists(path: &Path) -> u64 {
     std::fs::metadata(path).map(|m| m.len()).unwrap_or(0)
 }

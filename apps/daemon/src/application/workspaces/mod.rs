@@ -51,7 +51,12 @@ impl LocalApiDispatcher {
             METHOD_WORKSPACES_CANDIDATES_SPAWN
             | METHOD_WORKSPACES_CANDIDATES_COMPARE
             | METHOD_WORKSPACES_CANDIDATES_RACE
-            | METHOD_WORKSPACES_INTEGRATE => self.handle_workspaces_changes(req).await,
+            | METHOD_WORKSPACES_INTEGRATE => {
+                if let Err(denied) = self.require_pack_enabled("coding", &req.id) {
+                    return denied;
+                }
+                self.handle_workspaces_changes(req).await
+            }
 
             METHOD_GITHUB_ACCOUNTS
             | METHOD_GITHUB_LOGIN
@@ -81,9 +86,6 @@ impl LocalApiDispatcher {
 
     #[cfg(feature = "custos-workbench-coding")]
     async fn handle_workspace_symbol_index_rank(&self, req: ApiRequest) -> ApiResponse {
-        use custos_contracts::pipeline::WorkbenchDataPod;
-        use sha2::{Digest, Sha256};
-
         if let Err(denied) = self.require_pack_enabled("coding", &req.id) {
             return denied;
         }
@@ -120,48 +122,15 @@ impl LocalApiDispatcher {
             ds_store.pod_dir().to_path_buf(),
             512 * 1024 * 1024,
         );
-        let mut index = match pod.load_or_create() {
-            Ok(i) => i,
+        let outcome = match pod
+            .index_and_rank_workspace(self.env.files.as_ref(), &ws, focus, top_k)
+            .await
+        {
+            Ok(o) => o,
             Err(e) => return ApiResponse::error(req.id, e.to_string()),
         };
-        let tree = match self.env.files.get_file_tree(&ws, None, Some(3)).await {
-            Ok(t) => t,
-            Err(e) => return ApiResponse::error(req.id, e.to_string()),
-        };
-        let mut snapshot_files = Vec::new();
-        let mut fresh_blobs = 0usize;
-        let mut cached_blobs = 0usize;
-        for entry in tree.entries.iter().filter(|e| !e.is_dir).take(200) {
-            if ![".rs", ".ts", ".tsx", ".py", ".go", ".js"]
-                .iter()
-                .any(|ext| entry.path.ends_with(ext))
-            {
-                continue;
-            }
-            let Ok(file) = self
-                .env
-                .files
-                .read_file(&ws, &entry.path, Some(32_768))
-                .await
-            else {
-                continue;
-            };
-            if file.is_binary {
-                continue;
-            }
-            let blob_hash = format!("{:x}", Sha256::digest(file.content.as_bytes()));
-            if index.index_blob_if_missing(&blob_hash, &entry.path, &file.content) {
-                fresh_blobs += 1;
-            } else {
-                cached_blobs += 1;
-            }
-            snapshot_files.push((entry.path.clone(), blob_hash));
-        }
-        if fresh_blobs > 0 {
-            let _ = pod.persist(&index);
-        }
-        let ranked: Vec<serde_json::Value> = index
-            .rank_relevant_files(&snapshot_files, focus, top_k)
+        let ranked: Vec<serde_json::Value> = outcome
+            .ranked
             .into_iter()
             .map(|(path, score, signatures)| {
                 serde_json::json!({
@@ -171,15 +140,14 @@ impl LocalApiDispatcher {
                 })
             })
             .collect();
-        let fp = pod.footprint();
         ApiResponse::success(
             req.id,
             serde_json::json!({
                 "workspace_id": workspace_id,
-                "fresh_blobs": fresh_blobs,
-                "cached_blobs": cached_blobs,
-                "total_indexed_blobs": index.blob_count(),
-                "index_bytes": fp.index_bytes,
+                "fresh_blobs": outcome.fresh_blobs,
+                "cached_blobs": outcome.cached_blobs,
+                "total_indexed_blobs": outcome.total_indexed_blobs,
+                "index_bytes": outcome.index_bytes,
                 "ranked": ranked,
             }),
         )

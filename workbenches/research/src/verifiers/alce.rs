@@ -25,6 +25,10 @@ impl PackVerifier for AlceEntailmentEngine {
         "Evaluates lexical entailment between a cited premise passage and a research claim hypothesis"
     }
 
+    fn supported_evidence_kinds(&self) -> &'static [custos_contracts::EvidenceKind] {
+        &[custos_contracts::EvidenceKind::TestResult]
+    }
+
     async fn verify(&self, ctx: &VerificationContext) -> VerificationResult {
         let premise = ctx
             .metadata

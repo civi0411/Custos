@@ -27,6 +27,7 @@ pub use custos_engine::contracts::notebook::{
     NotebookDriverPort, NotebookStoragePort, NotebookWorkerResponse, NotebookWorkerSession,
 };
 
+pub use pack::ResearchPort;
 pub use repository::ResearchRepository;
 pub use services::{PreparedCodingHandoff, SynthesisService};
 
@@ -83,16 +84,16 @@ impl WorkbenchModule for ResearchModule {
 
     fn artifact_domains(&self) -> &'static [&'static str] {
         &[
-            "research.evidence",
-            "research.method",
-            "research.table",
-            "research.figure",
+            "research.evidence_table",
+            "research.chart",
+            "research.synthesis",
+            "research.claim",
         ]
     }
 
     fn artifact_author_guidance(&self) -> Option<&'static str> {
         Some(
-            "In Research, publish cited claim evidence as 'research.evidence', method explainers as 'research.method' (react/mermaid), tabular slices as 'research.table' (csv), and figures as 'research.figure' (svg).",
+            "In Research, publish cited evidence tables as 'research.evidence_table' (csv/markdown), interactive charts or method visuals as 'research.chart' (react/svg/mermaid), topic syntheses as 'research.synthesis' (markdown), and verified claims as 'research.claim'.",
         )
     }
 

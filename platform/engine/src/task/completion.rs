@@ -139,30 +139,19 @@ impl CompletionGate {
     }
 
     /// Checks if a given verifier_id can satisfy the specified EvidenceKind requirement.
+    /// Queries registered `WorkbenchModule` packs dynamically before falling back to Ring-0/2 core verifiers.
     pub fn is_verifier_compatible_with_kind(kind: &EvidenceKind, verifier_id: &str) -> bool {
+        for module in crate::ModuleRegistry::global().list() {
+            for verifier in module.pack().verifiers() {
+                if verifier.verifier_id() == verifier_id {
+                    return verifier.supported_evidence_kinds().contains(kind);
+                }
+            }
+        }
         match kind {
-            EvidenceKind::FileAnchor => matches!(
-                verifier_id,
-                "file_anchor"
-                    | "hash"
-                    | "citation"
-                    | "citation_coverage"
-                    | "citation_coverage_oracle"
-            ),
+            EvidenceKind::FileAnchor => matches!(verifier_id, "file_anchor" | "hash" | "citation"),
             EvidenceKind::SymbolAnchor => matches!(verifier_id, "symbol_anchor" | "exact_match"),
-            EvidenceKind::TestResult => matches!(
-                verifier_id,
-                "command_exit_code"
-                    | "test_result"
-                    | "cargo_test_oracle"
-                    | "deflated_sharpe_verifier"
-                    | "lookahead_bias_checker"
-                    | "pbo_overfitting_verifier"
-                    | "quant_evidence_assess"
-                    | "alce"
-                    | "alce_lexical_signal_v1"
-                    | "user_acceptance_oracle"
-            ),
+            EvidenceKind::TestResult => matches!(verifier_id, "command_exit_code" | "test_result"),
             EvidenceKind::Diff => matches!(verifier_id, "diff" | "patch_preview"),
         }
     }

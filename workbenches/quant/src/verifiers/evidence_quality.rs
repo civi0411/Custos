@@ -15,6 +15,10 @@ impl PackVerifier for QuantEvidenceQualityVerifier {
         "Computes coverage, freshness, and cross-source conflict quality score for quant evidence"
     }
 
+    fn supported_evidence_kinds(&self) -> &'static [custos_contracts::EvidenceKind] {
+        &[custos_contracts::EvidenceKind::TestResult]
+    }
+
     async fn verify(&self, ctx: &VerificationContext) -> VerificationResult {
         let Ok(observations) = ctx
             .metadata
