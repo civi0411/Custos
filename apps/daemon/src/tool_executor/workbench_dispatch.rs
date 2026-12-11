@@ -15,6 +15,7 @@ pub(crate) fn classify_tool_domain_mutation(
         "save_draft" => Some(("assistant", "drafts")),
         "queue_outbox" => Some(("assistant", "outbox")),
         "propose_memory" => Some(("assistant", "memory")),
+        "publish_artifact" => Some(("assistant", "stage")),
         "automation_schedule_job" | "schedule_task" => Some(("assistant", "automations")),
         "research_save_source" => Some(("research", "sources")),
         "research_propose_claim" | "research_verify_claim" => Some(("research", "claims")),
@@ -41,7 +42,13 @@ impl DaemonGovernedToolExecutor {
         let mut out = Vec::new();
         if self.sqlite_store.is_some() {
             out.extend(native_copilot_tool_schemas());
-            out.extend(workbench_extra_tool_schemas());
+            if self
+                .pack_registry
+                .as_ref()
+                .is_none_or(|r| r.has_pack("research"))
+            {
+                out.extend(workbench_extra_tool_schemas());
+            }
             out.extend(boss_and_read_tool_schemas());
         }
         if let Some(ref registry) = self.pack_registry {
@@ -146,6 +153,14 @@ impl DaemonGovernedToolExecutor {
                     .map(ok_receipt),
             )
         } else if name == "notebook_list_cells" || name == "notebook_upsert_cell" {
+            if let Some(ref registry) = self.pack_registry {
+                if !registry.has_pack("research") {
+                    return Some(Err(DomainError::Validation(
+                        "pack_disabled: Research workbench is disabled; notebook tools are unavailable"
+                            .into(),
+                    )));
+                }
+            }
             Some(
                 self.execute_workbench_notebook_tool(ctx, name, params)
                     .map(ok_receipt),

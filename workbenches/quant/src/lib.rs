@@ -67,17 +67,12 @@ impl WorkbenchModule for QuantModule {
     }
 
     fn artifact_domains(&self) -> &'static [&'static str] {
-        &[
-            "quant.playground",
-            "quant.tearsheet",
-            "quant.risk_matrix",
-            "quant.spec",
-        ]
+        &["quant.tearsheet", "quant.formula", "quant.backtest_csv"]
     }
 
     fn artifact_author_guidance(&self) -> Option<&'static str> {
         Some(
-            "In Quant, publish interactive parameter sandboxes as 'quant.playground' (react), tearsheets as 'quant.tearsheet', risk tables as 'quant.risk_matrix' (csv/markdown), and strategy specs as 'quant.spec'. Keep heavy series in Quant datasets and pass source_urr + concise digest.",
+            "In Quant, publish strategy tearsheets and interactive parameter sandboxes as 'quant.tearsheet' (react/html), mathematical factor specs as 'quant.formula' (react/markdown), and backtest/risk matrices as 'quant.backtest_csv' (csv/markdown). Keep heavy series in Quant datasets and pass source_urr + concise digest.",
         )
     }
 

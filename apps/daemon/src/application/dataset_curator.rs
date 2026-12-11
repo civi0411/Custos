@@ -53,6 +53,9 @@ impl LocalApiDispatcher {
             .and_then(|v| v.as_str())
             .filter(|s| !s.trim().is_empty())
             .unwrap_or("research");
+        if let Err(denied) = self.require_pack_enabled(target_wb, &req.id) {
+            return denied;
+        }
 
         let mut source_session_ids: Vec<String> = Vec::new();
         if samples.is_empty() {

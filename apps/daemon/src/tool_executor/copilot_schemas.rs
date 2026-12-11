@@ -164,7 +164,7 @@ pub(crate) fn native_copilot_tool_schemas() -> Vec<serde_json::Value> {
                         "artifact_id": { "type": "string", "description": "Stable kebab-case slug (e.g. 'pricing-calculator'); reuse when updating." },
                         "title": { "type": "string", "description": "Short descriptive title shown in the Stage header." },
                         "kind": { "type": "string", "enum": ["html", "react", "svg", "mermaid", "markdown", "code", "csv", "diff"] },
-                        "domain": { "type": "string", "description": "Optional pod-owned domain tag (e.g. 'coding.component', 'quant.playground', 'research.evidence', 'copilot.draft')." },
+                        "domain": { "type": "string", "description": "Optional pod-owned domain tag (e.g. 'coding.component', 'quant.tearsheet', 'research.evidence_table', 'assistant.draft')." },
                         "content": { "type": "string", "description": "Complete self-contained content (max 1 MiB)." },
                         "language": { "type": "string", "description": "Optional language tag when kind='code' (e.g. 'tsx', 'python', 'rust')." },
                         "digest": { "type": "string", "description": "Optional <= 1024-char self-contained summary capsule." },

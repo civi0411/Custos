@@ -2,7 +2,34 @@
 
 use crate::api::LocalApiDispatcher;
 use custos_contracts::oi::PersonaRoomMessage;
-use custos_contracts::AgentPersonaProfile;
+use custos_contracts::{AgentPersonaProfile, ExecutorDescriptor, ExecutorRegistryPort};
+
+pub(crate) struct HarnessExecutorRegistry<'a> {
+    pub(crate) harnesses: &'a custos_integrations::harness::HarnessRegistry,
+}
+
+impl ExecutorRegistryPort for HarnessExecutorRegistry<'_> {
+    fn list_available_executors(&self) -> Vec<ExecutorDescriptor> {
+        let mut ids: Vec<String> = self
+            .harnesses
+            .runtimes()
+            .keys()
+            .filter(|k| k.as_str() != "governed-agent-runtime")
+            .cloned()
+            .collect();
+        ids.sort();
+        if ids.is_empty() {
+            ids.push("custos-agent".to_string());
+        }
+        ids.into_iter()
+            .map(|harness_id| ExecutorDescriptor {
+                harness_id,
+                supports_worktree: true,
+                supports_read_only: true,
+            })
+            .collect()
+    }
+}
 
 /// Resolves an active, authenticated provider account and a real model from its verified catalog.
 /// Falls back to `default_model` / legacy service defaults only when no verified catalog entries exist

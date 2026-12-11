@@ -423,10 +423,11 @@ impl LocalApiDispatcher {
                 if let Err(e) = store.packages().enable(component_id) {
                     return ApiResponse::error(req.id, e.to_string());
                 }
-                // SADE Zero-Footprint Dynamic Activation: register into memory pack_registry and attach storage repo lazily
+                // SADE Zero-Footprint Dynamic Activation: register into memory pack_registry, ModuleRegistry, and attach storage repo lazily
                 if let Some(pack) = custos_engine::resolve_pack_by_id(component_id) {
                     self.workbenches.pack_registry.register(pack);
                 }
+                Self::ensure_module_registered(component_id);
                 self.activate_workbench_resources(component_id);
                 self.sync_pack_verifiers();
                 let _ = self.kernel.event_bus.send(
@@ -467,6 +468,10 @@ impl LocalApiDispatcher {
                 let canonical = super::package_reconcile::canonical_pack_id(component_id);
                 self.workbenches.pack_registry.unregister(canonical);
                 self.workbenches.pack_registry.unregister(component_id);
+                Self::unregister_module(canonical);
+                if canonical != component_id {
+                    Self::unregister_module(component_id);
+                }
                 self.release_workbench_resources(canonical).await;
                 if canonical != component_id {
                     self.release_workbench_resources(component_id).await;
@@ -519,11 +524,14 @@ impl LocalApiDispatcher {
                 let canonical = super::package_reconcile::canonical_pack_id(component_id);
                 self.workbenches.pack_registry.unregister(canonical);
                 self.workbenches.pack_registry.unregister(component_id);
+                Self::unregister_module(canonical);
+                if canonical != component_id {
+                    Self::unregister_module(component_id);
+                }
                 self.release_workbench_resources(canonical).await;
                 if canonical != component_id {
                     self.release_workbench_resources(component_id).await;
                 }
-                Self::unregister_module(component_id);
 
                 if let Err(e) = store.packages().uninstall(component_id) {
                     return ApiResponse::error(req.id, e.to_string());

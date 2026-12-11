@@ -194,3 +194,38 @@ impl LocalApiDispatcher {
         }
     }
 }
+
+pub(crate) fn enabled_template_workbenches(
+    store: &custos_storage::SqliteTaskStore,
+) -> std::collections::HashSet<String> {
+    let mut allowed: std::collections::HashSet<String> =
+        ["assistant".to_string()].into_iter().collect();
+    if let Ok(enabled) = store.packages().list_enabled_components() {
+        for comp in enabled {
+            let canonical = super::package_reconcile::canonical_component_id(&comp);
+            allowed.insert(canonical.to_string());
+        }
+    }
+    allowed
+}
+
+pub(crate) fn template_is_enabled(
+    tpl: &custos_contracts::oi::SuperBotTemplate,
+    enabled: &std::collections::HashSet<String>,
+) -> bool {
+    if tpl.role_tier == custos_contracts::oi::PersonaRoleTier::Boss {
+        return true;
+    }
+    let wb = super::package_reconcile::canonical_component_id(tpl.workbench.as_str());
+    enabled.contains(wb)
+}
+
+pub(crate) fn filter_enabled_superbot_templates(
+    store: &custos_storage::SqliteTaskStore,
+) -> Vec<custos_contracts::oi::SuperBotTemplate> {
+    let enabled = enabled_template_workbenches(store);
+    custos_contracts::oi::builtin_superbot_templates()
+        .into_iter()
+        .filter(|t| template_is_enabled(t, &enabled))
+        .collect()
+}

@@ -38,7 +38,9 @@ pub fn init_workbenches_and_harness(
         crate::api::LocalApiDispatcher::ensure_module_registered("assistant");
     } else {
         for item in &installed_inventory {
-            if item.state == "builtin" || item.state == "installed" || item.state == "disabled" {
+            if (item.state == "builtin" || item.state == "installed")
+                && item.enabled_in_profile.as_deref() != Some("0")
+            {
                 crate::api::LocalApiDispatcher::ensure_module_registered(&item.component_id);
             }
         }

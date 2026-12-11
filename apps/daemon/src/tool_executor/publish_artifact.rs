@@ -45,17 +45,33 @@ fn mime_for_kind(kind: &str) -> &'static str {
     }
 }
 
-fn resolve_enabled_domain(
+fn normalize_artifact_domain(raw: &str) -> &str {
+    match raw {
+        "copilot.draft" => "assistant.draft",
+        "copilot.brief" => "assistant.brief",
+        "copilot.flow" => "assistant.schedule",
+        "research.evidence" | "research.table" => "research.evidence_table",
+        "research.method" | "research.figure" => "research.chart",
+        "quant.playground" | "quant.spec" => "quant.formula",
+        "quant.risk_matrix" => "quant.backtest_csv",
+        other => other,
+    }
+}
+
+pub(crate) fn resolve_enabled_domain(
     requested: Option<&str>,
     registry: &custos_engine::ModuleRegistry,
 ) -> (Option<String>, Option<String>) {
     let Some(raw) = requested.map(str::trim).filter(|s| !s.is_empty()) else {
         return (None, None);
     };
+    let canonical = normalize_artifact_domain(raw);
     let active = registry.list();
-    let owned = active.iter().any(|m| m.artifact_domains().contains(&raw));
+    let owned = active
+        .iter()
+        .any(|m| m.artifact_domains().contains(&canonical));
     if owned {
-        (Some(raw.to_string()), None)
+        (Some(canonical.to_string()), None)
     } else {
         (
             None,

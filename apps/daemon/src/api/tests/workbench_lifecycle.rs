@@ -157,6 +157,7 @@ async fn test_zero_footprint_workbench_sqlite_isolation_uninstall_and_purge() {
 ))]
 #[tokio::test]
 async fn test_disable_and_uninstall_block_when_workbench_task_is_running() {
+    let _reg_guard = crate::api::MODULE_REGISTRY_TEST_LOCK.lock().await;
     let store = Arc::new(custos_storage::SqliteTaskStore::new_in_memory().unwrap());
     let service = Arc::new(TaskService::new(store.clone()));
     let sessions = Arc::new(SessionManager::new());
@@ -240,4 +241,49 @@ async fn test_disable_and_uninstall_block_when_workbench_task_is_running() {
         ))
         .await;
     assert!(dis_ok.is_success(), "{:?}", dis_ok.error);
+
+    // W1 Isolation: disabled coding pack must leave ModuleRegistry, template catalog, and candidate RPCs locked.
+    assert!(!custos_engine::ModuleRegistry::global().has("coding"));
+
+    let tpls_disabled = dispatcher
+        .handle_request(ApiRequest::new(
+            "tpls_disabled",
+            "v1.personas.templates.list",
+            serde_json::json!({}),
+        ))
+        .await;
+    assert!(tpls_disabled.is_success(), "{:?}", tpls_disabled.error);
+    let list_disabled = tpls_disabled.result.unwrap()["templates"]
+        .as_array()
+        .cloned()
+        .unwrap_or_default();
+    assert!(
+        !list_disabled.iter().any(|t| t["workbench"] == "coding"),
+        "disabled coding templates must not leak: {list_disabled:?}"
+    );
+    assert!(list_disabled.iter().any(|t| t["role_tier"] == "boss"));
+
+    let spawn_denied = dispatcher
+        .handle_request(ApiRequest::new(
+            "spawn_denied",
+            "v1.workspaces.candidates.spawn",
+            serde_json::json!({ "workspace_id": "ws-none", "prompt": "hi" }),
+        ))
+        .await;
+    assert!(!spawn_denied.is_success());
+    assert!(spawn_denied
+        .error
+        .as_deref()
+        .unwrap_or("")
+        .contains("pack_disabled"));
+
+    let reenable_ok = dispatcher
+        .handle_request(ApiRequest::new(
+            "enable_ok",
+            "packages.enable",
+            serde_json::json!({ "component_id": "coding" }),
+        ))
+        .await;
+    assert!(reenable_ok.is_success(), "{:?}", reenable_ok.error);
+    assert!(custos_engine::ModuleRegistry::global().has("coding"));
 }
