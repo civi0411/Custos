@@ -26,6 +26,7 @@
   <a href="#workbenches"><strong>4 Workbenches</strong></a> &nbsp;·&nbsp;
   <a href="#equipo"><strong>Boss y Bots</strong></a> &nbsp;·&nbsp;
   <a href="#recorrido"><strong>Recorrido</strong></a> &nbsp;·&nbsp;
+  <a href="#agentes"><strong>Agentes</strong></a> &nbsp;·&nbsp;
   <a href="#ia-compatible"><strong>Modelos de IA</strong></a> &nbsp;·&nbsp;
   <a href="#primeros-pasos"><strong>Primeros pasos</strong></a>
 </p>
@@ -208,20 +209,51 @@ En lugar de coordinar diez chats desconectados y unir sus respuestas a mano, Cus
 
 ---
 
-<a id="ia-compatible"></a>
+<a id="agentes"></a>
 
-## Trae la IA en la que ya confías
+## Agentes compatibles
 
-Sin ataduras ni suscripciones extra: conecta tus cuentas existentes o trabaja totalmente sin conexión en tu propio hardware:
+Funciona con **cualquier agente CLI** — **45 harnesses integrados** además de puentes MCP y caché KV con `custos start <agent>`.
 
 <p>
-  <a href="https://docs.anthropic.com/"><kbd><img src="../../apps/desktop/ui/public/assets/provider-logo/anthropic.jpg" alt="Claude" width="16" valign="middle" /> Claude</kbd></a> &nbsp;
-  <a href="https://platform.openai.com/"><kbd><img src="../../apps/desktop/ui/public/assets/provider-logo/openai.jpg" alt="OpenAI / Codex" width="16" valign="middle" /> OpenAI / Codex</kbd></a> &nbsp;
-  <a href="https://ai.google.dev/"><kbd><img src="../../apps/desktop/ui/public/assets/provider-logo/gemini.jpg" alt="Gemini" width="16" valign="middle" /> Gemini</kbd></a> &nbsp;
-  <a href="https://www.deepseek.com/"><kbd><img src="../../apps/desktop/ui/public/assets/provider-logo/deepseek.jpg" alt="DeepSeek" width="16" valign="middle" /> DeepSeek</kbd></a> &nbsp;
+  <a href="https://docs.anthropic.com/en/docs/claude-code"><kbd><img src="../../apps/desktop/ui/public/assets/provider-logo/anthropic.jpg" alt="Claude Code" width="16" valign="middle" /> Claude Code</kbd></a> &nbsp;
+  <a href="https://github.com/openai/codex"><kbd><img src="../../apps/desktop/ui/public/assets/provider-logo/openai.jpg" alt="Codex" width="16" valign="middle" /> Codex</kbd></a> &nbsp;
+  <a href="https://github.com/google-gemini/gemini-cli"><kbd><img src="../../apps/desktop/ui/public/assets/provider-logo/gemini.jpg" alt="Gemini CLI" width="16" valign="middle" /> Gemini CLI</kbd></a> &nbsp;
+  <a href="https://docs.github.com/en/copilot/how-tos/set-up/install-copilot-cli"><kbd><img src="../../apps/desktop/ui/public/assets/provider-logo/github-copilot.jpg" alt="GitHub Copilot" width="16" valign="middle" /> GitHub Copilot</kbd></a> &nbsp;
+  <a href="https://deepseek-harness.github.io/deepseek-harness/"><kbd><img src="../../apps/desktop/ui/public/assets/provider-logo/deepseek.jpg" alt="DeepSeek Harness" width="16" valign="middle" /> DeepSeek Harness</kbd></a> &nbsp;
+  <a href="https://cursor.com/cli"><kbd>Cursor</kbd></a> &nbsp;
+  <a href="https://opencode.ai/docs/cli/"><kbd>OpenCode</kbd></a> &nbsp;
+  <a href="https://hermes-agent.nousresearch.com/docs/"><kbd>Hermes</kbd></a> &nbsp;
+  <a href="https://pi.dev"><kbd>Pi</kbd></a> &nbsp;
+  <a href="https://aider.chat/"><kbd>Aider</kbd></a> &nbsp;
+  <a href="https://docs.cline.bot/cline-cli/overview"><kbd>Cline</kbd></a> &nbsp;
+  <a href="https://ampcode.com/manual#install"><kbd>Amp</kbd></a> &nbsp;
+  <a href="https://devin.ai/cli"><kbd>Devin</kbd></a> &nbsp;
+  <a href="https://docs.factory.ai/cli/getting-started/quickstart"><kbd>Droid</kbd></a> &nbsp;
+  <a href="https://kiro.dev/"><kbd>Kiro</kbd></a> &nbsp;
+  <kbd>OpenClaw</kbd> &nbsp;
+  <a href="../../platform/integrations/data/harnesses.json"><kbd>+ 45 Harnesses y cualquier CLI</kbd></a>
+</p>
+
+---
+
+<a id="ia-compatible"></a>
+
+## Conecta cualquier Modelo de IA (Auto-Descubierto)
+
+Los modelos se **descubren automáticamente en vivo** desde cada cuenta o endpoint conectado — con **pooling OAuth multi-cuenta**, conmutación por cuota y **GGUF local ajustado a tu VRAM** sin conexión.
+
+<p>
+  <a href="https://docs.anthropic.com/"><kbd><img src="../../apps/desktop/ui/public/assets/provider-logo/anthropic.jpg" alt="Anthropic" width="16" valign="middle" /> Anthropic (OAuth y API)</kbd></a> &nbsp;
+  <a href="https://platform.openai.com/"><kbd><img src="../../apps/desktop/ui/public/assets/provider-logo/openai.jpg" alt="OpenAI" width="16" valign="middle" /> OpenAI / Codex (OAuth y API)</kbd></a> &nbsp;
+  <a href="https://ai.google.dev/"><kbd><img src="../../apps/desktop/ui/public/assets/provider-logo/gemini.jpg" alt="Google Gemini" width="16" valign="middle" /> Google · Gemini · Vertex (OAuth y API)</kbd></a> &nbsp;
   <a href="https://github.com/features/copilot"><kbd><img src="../../apps/desktop/ui/public/assets/provider-logo/github-copilot.jpg" alt="GitHub Copilot" width="16" valign="middle" /> GitHub Copilot</kbd></a> &nbsp;
-  <a href="https://ollama.com/"><kbd>Ollama (100 % sin conexión)</kbd></a> &nbsp;
-  <kbd>+ Herramientas MCP y Agentes</kbd>
+  <a href="https://www.deepseek.com/"><kbd><img src="../../apps/desktop/ui/public/assets/provider-logo/deepseek.jpg" alt="DeepSeek" width="16" valign="middle" /> DeepSeek</kbd></a> &nbsp;
+  <a href="https://openrouter.ai/"><kbd>OpenRouter</kbd></a> &nbsp;
+  <a href="https://groq.com/"><kbd>Groq · Cerebras · Together · Mistral</kbd></a> &nbsp;
+  <a href="https://github.com/ggml-org/llama.cpp"><kbd>llama.cpp / GGUF (Sin conexión)</kbd></a> &nbsp;
+  <a href="https://ollama.com/"><kbd>Ollama (Sin conexión)</kbd></a> &nbsp;
+  <kbd>+ 20 Gateways y APIs compatibles con OpenAI</kbd>
 </p>
 
 ---
@@ -280,12 +312,11 @@ Custos/
 ```
 
 ```bash
-cargo xtask check-boundaries
+cargo run -p xtask -- check-boundaries
 cargo test -p custos-daemon
 npm --prefix apps/desktop/ui run build
-node --test tests/desktop/canvas-smoke.mjs
+node --test tests/desktop/canvas-smoke.mjs tests/desktop/stage-architecture.test.mjs
 node --test tests/mobile/mobile-smoke.mjs
-npm --prefix apps/website run build
 ```
 
 </details>

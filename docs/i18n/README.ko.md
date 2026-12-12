@@ -26,6 +26,7 @@
   <a href="#workbenches"><strong>4대 워크벤치</strong></a> &nbsp;·&nbsp;
   <a href="#팀"><strong>Boss &amp; Bots</strong></a> &nbsp;·&nbsp;
   <a href="#기능-둘러보기"><strong>기능 둘러보기</strong></a> &nbsp;·&nbsp;
+  <a href="#지원-에이전트"><strong>지원 에이전트</strong></a> &nbsp;·&nbsp;
   <a href="#지원-ai"><strong>AI 모델</strong></a> &nbsp;·&nbsp;
   <a href="#시작하기"><strong>시작하기</strong></a>
 </p>
@@ -208,20 +209,51 @@ Custos는 지금 하는 생각의 결에 맞춰 작업 환경을 바꿉니다. �
 
 ---
 
-<a id="지원-ai"></a>
+<a id="지원-에이전트"></a>
 
-## 이미 신뢰하는 AI와 함께
+## 지원 에이전트
 
-특정 벤더 종속도, 불필요한 중간 구독료도 없습니다. 보유 중인 계정을 연결하거나 내 기기에서 완전 오프라인으로 실행하세요.
+**모든 CLI 에이전트**와 호환됩니다 — **45개 내장 하네스**와 `custos start <agent>` 기반 MCP · KV-캐시 브리지를 제공합니다.
 
 <p>
-  <a href="https://docs.anthropic.com/"><kbd><img src="../../apps/desktop/ui/public/assets/provider-logo/anthropic.jpg" alt="Claude" width="16" valign="middle" /> Claude</kbd></a> &nbsp;
-  <a href="https://platform.openai.com/"><kbd><img src="../../apps/desktop/ui/public/assets/provider-logo/openai.jpg" alt="OpenAI / Codex" width="16" valign="middle" /> OpenAI / Codex</kbd></a> &nbsp;
-  <a href="https://ai.google.dev/"><kbd><img src="../../apps/desktop/ui/public/assets/provider-logo/gemini.jpg" alt="Gemini" width="16" valign="middle" /> Gemini</kbd></a> &nbsp;
-  <a href="https://www.deepseek.com/"><kbd><img src="../../apps/desktop/ui/public/assets/provider-logo/deepseek.jpg" alt="DeepSeek" width="16" valign="middle" /> DeepSeek</kbd></a> &nbsp;
+  <a href="https://docs.anthropic.com/en/docs/claude-code"><kbd><img src="../../apps/desktop/ui/public/assets/provider-logo/anthropic.jpg" alt="Claude Code" width="16" valign="middle" /> Claude Code</kbd></a> &nbsp;
+  <a href="https://github.com/openai/codex"><kbd><img src="../../apps/desktop/ui/public/assets/provider-logo/openai.jpg" alt="Codex" width="16" valign="middle" /> Codex</kbd></a> &nbsp;
+  <a href="https://github.com/google-gemini/gemini-cli"><kbd><img src="../../apps/desktop/ui/public/assets/provider-logo/gemini.jpg" alt="Gemini CLI" width="16" valign="middle" /> Gemini CLI</kbd></a> &nbsp;
+  <a href="https://docs.github.com/en/copilot/how-tos/set-up/install-copilot-cli"><kbd><img src="../../apps/desktop/ui/public/assets/provider-logo/github-copilot.jpg" alt="GitHub Copilot" width="16" valign="middle" /> GitHub Copilot</kbd></a> &nbsp;
+  <a href="https://deepseek-harness.github.io/deepseek-harness/"><kbd><img src="../../apps/desktop/ui/public/assets/provider-logo/deepseek.jpg" alt="DeepSeek Harness" width="16" valign="middle" /> DeepSeek Harness</kbd></a> &nbsp;
+  <a href="https://cursor.com/cli"><kbd>Cursor</kbd></a> &nbsp;
+  <a href="https://opencode.ai/docs/cli/"><kbd>OpenCode</kbd></a> &nbsp;
+  <a href="https://hermes-agent.nousresearch.com/docs/"><kbd>Hermes</kbd></a> &nbsp;
+  <a href="https://pi.dev"><kbd>Pi</kbd></a> &nbsp;
+  <a href="https://aider.chat/"><kbd>Aider</kbd></a> &nbsp;
+  <a href="https://docs.cline.bot/cline-cli/overview"><kbd>Cline</kbd></a> &nbsp;
+  <a href="https://ampcode.com/manual#install"><kbd>Amp</kbd></a> &nbsp;
+  <a href="https://devin.ai/cli"><kbd>Devin</kbd></a> &nbsp;
+  <a href="https://docs.factory.ai/cli/getting-started/quickstart"><kbd>Droid</kbd></a> &nbsp;
+  <a href="https://kiro.dev/"><kbd>Kiro</kbd></a> &nbsp;
+  <kbd>OpenClaw</kbd> &nbsp;
+  <a href="../../platform/integrations/data/harnesses.json"><kbd>+ 45 하네스 및 모든 CLI</kbd></a>
+</p>
+
+---
+
+<a id="지원-ai"></a>
+
+## 모든 AI 모델 연결 (자동 감지)
+
+연결된 계정이나 엔드포인트에서 **사용 가능한 모델을 자동 감지**하며, **멀티 계정 OAuth 풀링**, 할당량 페일오버, 오프라인 **VRAM 맞춤 로컬 GGUF**를 지원합니다.
+
+<p>
+  <a href="https://docs.anthropic.com/"><kbd><img src="../../apps/desktop/ui/public/assets/provider-logo/anthropic.jpg" alt="Anthropic" width="16" valign="middle" /> Anthropic (OAuth &amp; API)</kbd></a> &nbsp;
+  <a href="https://platform.openai.com/"><kbd><img src="../../apps/desktop/ui/public/assets/provider-logo/openai.jpg" alt="OpenAI" width="16" valign="middle" /> OpenAI / Codex (OAuth &amp; API)</kbd></a> &nbsp;
+  <a href="https://ai.google.dev/"><kbd><img src="../../apps/desktop/ui/public/assets/provider-logo/gemini.jpg" alt="Google Gemini" width="16" valign="middle" /> Google · Gemini · Vertex (OAuth &amp; API)</kbd></a> &nbsp;
   <a href="https://github.com/features/copilot"><kbd><img src="../../apps/desktop/ui/public/assets/provider-logo/github-copilot.jpg" alt="GitHub Copilot" width="16" valign="middle" /> GitHub Copilot</kbd></a> &nbsp;
-  <a href="https://ollama.com/"><kbd>Ollama (100% 오프라인)</kbd></a> &nbsp;
-  <kbd>+ MCP 도구 및 에이전트</kbd>
+  <a href="https://www.deepseek.com/"><kbd><img src="../../apps/desktop/ui/public/assets/provider-logo/deepseek.jpg" alt="DeepSeek" width="16" valign="middle" /> DeepSeek</kbd></a> &nbsp;
+  <a href="https://openrouter.ai/"><kbd>OpenRouter</kbd></a> &nbsp;
+  <a href="https://groq.com/"><kbd>Groq · Cerebras · Together · Mistral</kbd></a> &nbsp;
+  <a href="https://github.com/ggml-org/llama.cpp"><kbd>llama.cpp / GGUF (오프라인)</kbd></a> &nbsp;
+  <a href="https://ollama.com/"><kbd>Ollama (오프라인)</kbd></a> &nbsp;
+  <kbd>+ 20 게이트웨이 및 OpenAI 호환 API</kbd>
 </p>
 
 ---
@@ -280,12 +312,11 @@ Custos/
 ```
 
 ```bash
-cargo xtask check-boundaries
+cargo run -p xtask -- check-boundaries
 cargo test -p custos-daemon
 npm --prefix apps/desktop/ui run build
-node --test tests/desktop/canvas-smoke.mjs
+node --test tests/desktop/canvas-smoke.mjs tests/desktop/stage-architecture.test.mjs
 node --test tests/mobile/mobile-smoke.mjs
-npm --prefix apps/website run build
 ```
 
 </details>
