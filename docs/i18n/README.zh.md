@@ -26,6 +26,7 @@
   <a href="#workbenches"><strong>四大工作台</strong></a> &nbsp;·&nbsp;
   <a href="#团队"><strong>Boss 与 Bots</strong></a> &nbsp;·&nbsp;
   <a href="#功能展示"><strong>功能巡览</strong></a> &nbsp;·&nbsp;
+  <a href="#支持智能体"><strong>支持智能体</strong></a> &nbsp;·&nbsp;
   <a href="#支持的ai"><strong>AI 模型</strong></a> &nbsp;·&nbsp;
   <a href="#快速开始"><strong>快速开始</strong></a>
 </p>
@@ -208,20 +209,51 @@ Custos 随你的思考节奏自然切换。四大工作台稳居窗口顶部一�
 
 ---
 
-<a id="支持的ai"></a>
+<a id="支持智能体"></a>
 
-## 接入你信赖的 AI 模型
+## 支持的智能体
 
-不被单一厂商绑定，也没有中间商订阅加价——直接连接你自己的账号，或在本地硬件完全离线运行：
+兼容**任何 CLI 智能体**——内置 **45 个标准 Harness**，并通过 `custos start <agent>` 提供受治理的 MCP 与 KV 缓存桥接。
 
 <p>
-  <a href="https://docs.anthropic.com/"><kbd><img src="../../apps/desktop/ui/public/assets/provider-logo/anthropic.jpg" alt="Claude" width="16" valign="middle" /> Claude</kbd></a> &nbsp;
-  <a href="https://platform.openai.com/"><kbd><img src="../../apps/desktop/ui/public/assets/provider-logo/openai.jpg" alt="OpenAI / Codex" width="16" valign="middle" /> OpenAI / Codex</kbd></a> &nbsp;
-  <a href="https://ai.google.dev/"><kbd><img src="../../apps/desktop/ui/public/assets/provider-logo/gemini.jpg" alt="Gemini" width="16" valign="middle" /> Gemini</kbd></a> &nbsp;
-  <a href="https://www.deepseek.com/"><kbd><img src="../../apps/desktop/ui/public/assets/provider-logo/deepseek.jpg" alt="DeepSeek" width="16" valign="middle" /> DeepSeek</kbd></a> &nbsp;
+  <a href="https://docs.anthropic.com/en/docs/claude-code"><kbd><img src="../../apps/desktop/ui/public/assets/provider-logo/anthropic.jpg" alt="Claude Code" width="16" valign="middle" /> Claude Code</kbd></a> &nbsp;
+  <a href="https://github.com/openai/codex"><kbd><img src="../../apps/desktop/ui/public/assets/provider-logo/openai.jpg" alt="Codex" width="16" valign="middle" /> Codex</kbd></a> &nbsp;
+  <a href="https://github.com/google-gemini/gemini-cli"><kbd><img src="../../apps/desktop/ui/public/assets/provider-logo/gemini.jpg" alt="Gemini CLI" width="16" valign="middle" /> Gemini CLI</kbd></a> &nbsp;
+  <a href="https://docs.github.com/en/copilot/how-tos/set-up/install-copilot-cli"><kbd><img src="../../apps/desktop/ui/public/assets/provider-logo/github-copilot.jpg" alt="GitHub Copilot" width="16" valign="middle" /> GitHub Copilot</kbd></a> &nbsp;
+  <a href="https://deepseek-harness.github.io/deepseek-harness/"><kbd><img src="../../apps/desktop/ui/public/assets/provider-logo/deepseek.jpg" alt="DeepSeek Harness" width="16" valign="middle" /> DeepSeek Harness</kbd></a> &nbsp;
+  <a href="https://cursor.com/cli"><kbd>Cursor</kbd></a> &nbsp;
+  <a href="https://opencode.ai/docs/cli/"><kbd>OpenCode</kbd></a> &nbsp;
+  <a href="https://hermes-agent.nousresearch.com/docs/"><kbd>Hermes</kbd></a> &nbsp;
+  <a href="https://pi.dev"><kbd>Pi</kbd></a> &nbsp;
+  <a href="https://aider.chat/"><kbd>Aider</kbd></a> &nbsp;
+  <a href="https://docs.cline.bot/cline-cli/overview"><kbd>Cline</kbd></a> &nbsp;
+  <a href="https://ampcode.com/manual#install"><kbd>Amp</kbd></a> &nbsp;
+  <a href="https://devin.ai/cli"><kbd>Devin</kbd></a> &nbsp;
+  <a href="https://docs.factory.ai/cli/getting-started/quickstart"><kbd>Droid</kbd></a> &nbsp;
+  <a href="https://kiro.dev/"><kbd>Kiro</kbd></a> &nbsp;
+  <kbd>OpenClaw</kbd> &nbsp;
+  <a href="../../platform/integrations/data/harnesses.json"><kbd>+ 45 Harnesses 与任意 CLI</kbd></a>
+</p>
+
+---
+
+<a id="支持的ai"></a>
+
+## 接入任意 AI 模型（自动发现）
+
+从已连接的账号或服务端**实时自动发现可用模型**——支持**多账号 OAuth 池化**、配额故障切换以及离线**按显存适配本地 GGUF**。
+
+<p>
+  <a href="https://docs.anthropic.com/"><kbd><img src="../../apps/desktop/ui/public/assets/provider-logo/anthropic.jpg" alt="Anthropic" width="16" valign="middle" /> Anthropic (OAuth &amp; API)</kbd></a> &nbsp;
+  <a href="https://platform.openai.com/"><kbd><img src="../../apps/desktop/ui/public/assets/provider-logo/openai.jpg" alt="OpenAI" width="16" valign="middle" /> OpenAI / Codex (OAuth &amp; API)</kbd></a> &nbsp;
+  <a href="https://ai.google.dev/"><kbd><img src="../../apps/desktop/ui/public/assets/provider-logo/gemini.jpg" alt="Google Gemini" width="16" valign="middle" /> Google · Gemini · Vertex (OAuth &amp; API)</kbd></a> &nbsp;
   <a href="https://github.com/features/copilot"><kbd><img src="../../apps/desktop/ui/public/assets/provider-logo/github-copilot.jpg" alt="GitHub Copilot" width="16" valign="middle" /> GitHub Copilot</kbd></a> &nbsp;
-  <a href="https://ollama.com/"><kbd>Ollama (100% 本地离线)</kbd></a> &nbsp;
-  <kbd>+ MCP 工具与智能体</kbd>
+  <a href="https://www.deepseek.com/"><kbd><img src="../../apps/desktop/ui/public/assets/provider-logo/deepseek.jpg" alt="DeepSeek" width="16" valign="middle" /> DeepSeek</kbd></a> &nbsp;
+  <a href="https://openrouter.ai/"><kbd>OpenRouter</kbd></a> &nbsp;
+  <a href="https://groq.com/"><kbd>Groq · Cerebras · Together · Mistral</kbd></a> &nbsp;
+  <a href="https://github.com/ggml-org/llama.cpp"><kbd>llama.cpp / GGUF (离线)</kbd></a> &nbsp;
+  <a href="https://ollama.com/"><kbd>Ollama (离线)</kbd></a> &nbsp;
+  <kbd>+ 20 网关与 OpenAI 兼容 API</kbd>
 </p>
 
 ---
@@ -280,12 +312,11 @@ Custos/
 ```
 
 ```bash
-cargo xtask check-boundaries
+cargo run -p xtask -- check-boundaries
 cargo test -p custos-daemon
 npm --prefix apps/desktop/ui run build
-node --test tests/desktop/canvas-smoke.mjs
+node --test tests/desktop/canvas-smoke.mjs tests/desktop/stage-architecture.test.mjs
 node --test tests/mobile/mobile-smoke.mjs
-npm --prefix apps/website run build
 ```
 
 </details>
