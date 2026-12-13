@@ -4,6 +4,7 @@
 //! worker stdio framing, A2A schemas, harness capability descriptors, and ACP extensions.
 
 pub mod a2a;
+pub mod acp_custos;
 pub mod harness;
 pub mod local_api;
 pub mod profile;
