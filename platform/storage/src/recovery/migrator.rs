@@ -1,6 +1,6 @@
 use rusqlite::{Connection, Result};
 
-pub const CURRENT_SCHEMA_VERSION: i32 = 63;
+pub const CURRENT_SCHEMA_VERSION: i32 = 64;
 
 pub fn run_migrations(conn: &Connection) -> Result<()> {
     let user_version: i32 = conn.query_row("PRAGMA user_version;", [], |row| row.get(0))?;
@@ -359,7 +359,20 @@ pub fn run_migrations(conn: &Connection) -> Result<()> {
     if user_version < 63 {
         conn.execute_batch(include_str!("../../migrations/0062_artifact_kv_state.sql"))?;
     }
-    conn.execute_batch("PRAGMA user_version = 63;")?;
+    if user_version < 64 {
+        let mut gkey_cols = Vec::new();
+        {
+            let mut stmt = conn.prepare("PRAGMA table_info(gateway_api_keys);")?;
+            let rows = stmt.query_map([], |row| row.get::<_, String>(1))?;
+            for name in rows.flatten() {
+                gkey_cols.push(name);
+            }
+        }
+        if !gkey_cols.is_empty() && !gkey_cols.iter().any(|c| c == "run_budget_tokens") {
+            conn.execute_batch(include_str!("../../migrations/0063_gateway_key_budget.sql"))?;
+        }
+    }
+    conn.execute_batch("PRAGMA user_version = 64;")?;
     Ok(())
 }
 
