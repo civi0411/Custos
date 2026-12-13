@@ -2,6 +2,7 @@
 
 pub mod assurance;
 pub mod browser;
+pub mod gateway_principal;
 pub mod harness;
 pub mod lane;
 pub mod notebook;
@@ -15,6 +16,7 @@ pub mod terminal;
 
 pub use assurance::*;
 pub use browser::*;
+pub use gateway_principal::*;
 pub use harness::*;
 pub use lane::*;
 pub use notebook::*;

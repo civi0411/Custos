@@ -152,6 +152,23 @@ pub trait WorkflowPort: Send + Sync {
     ) -> Result<CandidateRaceResult, DomainError> {
         self.execute_candidate_race(spec).await
     }
+
+    async fn resolve_protocol_approval(
+        &self,
+        _request_id: &str,
+        _allow: bool,
+    ) -> Result<bool, DomainError> {
+        Ok(false)
+    }
+
+    fn register_dynamic_harness(
+        &self,
+        _id: String,
+        _harness: std::sync::Arc<dyn crate::execution::ports::AgentRuntimePort>,
+    ) {
+    }
+
+    fn unregister_dynamic_harness(&self, _id: &str) {}
 }
 
 /// Terminal outcome emitted by `TaskRuntime` once a run completes, fails, or is cancelled.

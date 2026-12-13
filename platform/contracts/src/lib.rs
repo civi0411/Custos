@@ -38,6 +38,7 @@ pub use evidence::fact;
 pub use evidence::review;
 pub use execution::assurance;
 pub use execution::browser;
+pub use execution::gateway_principal::*;
 pub use execution::harness;
 pub use execution::lane;
 pub use execution::notebook;
