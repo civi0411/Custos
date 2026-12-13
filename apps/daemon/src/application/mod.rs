@@ -131,7 +131,7 @@ impl LocalApiDispatcher {
             }
 
             // Group: Execution & PTY — PTY terminals and agent harness runners
-            "terminal" | "harness" => self.handle_execution(req).await,
+            "terminal" | "harness" | "harnesses" => self.handle_execution(req).await,
 
             // Group: Integrations — Browser/emulator automation, fleet SSH orchestration
             "browser" | "emulator" | "fleet" | "automation" => self.handle_integrations(req).await,

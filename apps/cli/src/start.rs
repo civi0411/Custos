@@ -35,6 +35,45 @@ pub trait AgentBridgeStrategy: Send + Sync {
     ) -> AgentLaunchPlan;
 }
 
+pub struct CatalogFallbackBridge {
+    pub agent: String,
+    pub binary: String,
+}
+
+impl AgentBridgeStrategy for CatalogFallbackBridge {
+    fn agent_id(&self) -> &'static str {
+        "catalog-agent"
+    }
+
+    fn build_plan(
+        &self,
+        gateway_url: &str,
+        api_key: &str,
+        _model: Option<&str>,
+        _as_subagent: bool,
+        _auto_route: bool,
+        _context_window: u32,
+    ) -> AgentLaunchPlan {
+        let mut env = BTreeMap::new();
+        env.insert("OPENAI_BASE_URL".into(), format!("{gateway_url}/v1"));
+        env.insert("OPENAI_API_KEY".into(), api_key.to_string());
+        AgentLaunchPlan {
+            agent: self.agent.clone(),
+            binary: self.binary.clone(),
+            wire_protocol: "openai-gateway".into(),
+            gateway_base_url: gateway_url.to_string(),
+            args: Vec::new(),
+            env_overrides: env,
+            env_unset: Vec::new(),
+            subagent_mcp_config: None,
+            notes: vec![format!(
+                "Resolved '{}' from daemon HarnessRegistry catalog",
+                self.agent
+            )],
+        }
+    }
+}
+
 pub fn resolve_bridge_strategy(agent: &str) -> Result<Box<dyn AgentBridgeStrategy>, String> {
     match agent.trim().to_ascii_lowercase().as_str() {
         "claude" | "claude-code" => Ok(Box::new(ClaudeBridge)),

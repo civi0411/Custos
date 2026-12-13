@@ -233,7 +233,36 @@ pub async fn execute_with_client(
             context_window,
             exec,
         } => {
-            let strategy = start::resolve_bridge_strategy(&agent)?;
+            let strategy = match start::resolve_bridge_strategy(&agent) {
+                Ok(s) => s,
+                Err(preset_err) => {
+                    let catalog_resp =
+                        send_rpc(client, "cli-harnesses-list", "v1.harnesses.list", json!({}))
+                            .await
+                            .ok();
+                    let found = catalog_resp
+                        .as_ref()
+                        .and_then(|v| v.as_array())
+                        .and_then(|arr| {
+                            arr.iter().find(|h| {
+                                h.get("id").and_then(|id| id.as_str()) == Some(agent.as_str())
+                            })
+                        });
+                    if let Some(entry) = found {
+                        let bin = entry
+                            .get("binary_path")
+                            .and_then(|v| v.as_str())
+                            .unwrap_or(&agent)
+                            .to_string();
+                        Box::new(start::CatalogFallbackBridge {
+                            agent: agent.clone(),
+                            binary: bin,
+                        })
+                    } else {
+                        return Err(preset_err);
+                    }
+                }
+            };
             let key_resp = send_rpc(
                 client,
                 "cli-start-key",
@@ -242,16 +271,23 @@ pub async fn execute_with_client(
             )
             .await
             .ok();
+            let env_key = std::env::var("CUSTOS_API_KEY")
+                .ok()
+                .filter(|k| !k.trim().is_empty());
             let api_key = key_resp
                 .as_ref()
                 .and_then(|v| v.get("key"))
                 .and_then(|v| v.as_str())
-                .unwrap_or("sk-custos-local");
+                .map(str::to_string)
+                .or(env_key)
+                .ok_or_else(|| {
+                    "Failed to create a valid gateway key from custos-daemon; start custos-daemon or set CUSTOS_API_KEY".to_string()
+                })?;
             let gateway_url = std::env::var("CUSTOS_HTTP_URL")
                 .unwrap_or_else(|_| "http://127.0.0.1:3000".to_string());
             let plan = strategy.build_plan(
                 &gateway_url,
-                api_key,
+                &api_key,
                 model.as_deref(),
                 as_subagent,
                 auto_route,

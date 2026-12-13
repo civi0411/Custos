@@ -103,21 +103,13 @@ pub(super) async fn handle_hook_permission_resolve(
     }
     let (status_line, resp_json) = match serde_json::from_slice::<ResolveReq>(&body_bytes) {
         Ok(req) => match api
-            .hook_channel()
-            .resolve(&req.request_id, req.allow, req.reason)
+            .resolve_hook_or_protocol_permission(&req.request_id, req.allow, req.reason)
+            .await
         {
-            Ok(()) => {
-                let _ = api.event_bus().send(
-                    crate::api::contexts::DaemonBroadcastEvent::HookPermissionResolved {
-                        request_id: req.request_id,
-                        allow: req.allow,
-                    },
-                );
-                ("200 OK", serde_json::json!({ "ok": true }).to_string())
-            }
+            Ok(()) => ("200 OK", serde_json::json!({ "ok": true }).to_string()),
             Err(err) => (
                 "404 Not Found",
-                serde_json::json!({ "ok": false, "error": err.to_string() }).to_string(),
+                serde_json::json!({ "ok": false, "error": err }).to_string(),
             ),
         },
         Err(err) => (

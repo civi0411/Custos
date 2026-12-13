@@ -163,6 +163,7 @@ impl LocalApiDispatcher {
         let allowed_workbenches = parse_str_array(&req.params, "allowed_workbenches");
         let allowed_models = parse_str_array(&req.params, "allowed_models");
         let owner_pid = req.params.get("owner_pid").and_then(|v| v.as_i64());
+        let run_budget_tokens = req.params.get("run_budget_tokens").and_then(|v| v.as_u64());
         let expires_at = req.params.get("expires_at").and_then(|v| v.as_str());
         let Some(store) = self.kernel.sqlite_store.as_ref() else {
             return ApiResponse::error(req.id, "SQLite store unavailable");
@@ -182,6 +183,7 @@ impl LocalApiDispatcher {
                 allowed_workbenches: &allowed_workbenches,
                 allowed_models: &allowed_models,
                 owner_pid,
+                run_budget_tokens,
                 expires_at,
             }) {
             Ok(record) => ApiResponse::success(
