@@ -15,10 +15,9 @@ impl TaskRuntime {
         background: bool,
     ) -> Result<RunHandle, DomainError> {
         // 3. Negotiate execution mode and record in metadata (Orca mode sequencing parity)
+        let has_harness = self.resolve_harness(cmd.harness_id.as_deref()).is_ok();
         let requested_mode = cmd.preferred_mode.as_deref().unwrap_or(
-            if self.harness.is_some()
-                && (cmd.workspace_id.is_some() || cmd.workspace_root.is_some())
-            {
+            if has_harness && (cmd.workspace_id.is_some() || cmd.workspace_root.is_some()) {
                 "native"
             } else {
                 "model"
@@ -27,7 +26,7 @@ impl TaskRuntime {
 
         let (actual_mode, downgraded, reason) = match requested_mode {
             "native" => {
-                if self.harness.is_some() {
+                if has_harness {
                     ("native", false, None)
                 } else if self.model.is_some() {
                     (
@@ -42,7 +41,7 @@ impl TaskRuntime {
             "model" => {
                 if self.model.is_some() {
                     ("model", false, None)
-                } else if self.harness.is_some() {
+                } else if has_harness {
                     (
                         "native",
                         true,

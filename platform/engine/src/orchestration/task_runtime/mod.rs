@@ -20,6 +20,7 @@ pub struct TaskRuntime {
     model: Option<Arc<dyn ModelPort>>,
     harness: Option<Arc<dyn AgentRuntimePort>>,
     harnesses: HashMap<String, Arc<dyn AgentRuntimePort>>,
+    dynamic_harnesses: Arc<std::sync::RwLock<HashMap<String, Arc<dyn AgentRuntimePort>>>>,
     sandbox: Option<Arc<dyn SandboxPort>>,
     command_runner: Option<Arc<dyn CommandRunnerPort>>,
     outbox: Option<Arc<dyn OutboxPort>>,
@@ -39,6 +40,8 @@ pub struct TaskRuntime {
     tool_executor: Option<Arc<dyn crate::execution::runtime_port::GovernedToolExecutor>>,
     active_runs: Arc<RwLock<HashMap<String, Run>>>,
     active_workers: Arc<RwLock<HashMap<String, WorkerRun>>>,
+    pending_protocol_approvals:
+        Arc<std::sync::RwLock<HashMap<String, protocol_approval::PendingProtocolApproval>>>,
 }
 
 impl TaskRuntime {
@@ -50,6 +53,7 @@ impl TaskRuntime {
             model: None,
             harness: None,
             harnesses: HashMap::new(),
+            dynamic_harnesses: Arc::new(std::sync::RwLock::new(HashMap::new())),
             sandbox: None,
             command_runner: None,
             outbox: None,
@@ -69,6 +73,7 @@ impl TaskRuntime {
             tool_executor: None,
             active_runs: Arc::new(RwLock::new(HashMap::new())),
             active_workers: Arc::new(RwLock::new(HashMap::new())),
+            pending_protocol_approvals: Arc::new(std::sync::RwLock::new(HashMap::new())),
         }
     }
 
@@ -80,6 +85,7 @@ impl TaskRuntime {
             model: Some(model),
             harness: None,
             harnesses: HashMap::new(),
+            dynamic_harnesses: Arc::new(std::sync::RwLock::new(HashMap::new())),
             sandbox: None,
             command_runner: None,
             outbox: None,
@@ -99,6 +105,7 @@ impl TaskRuntime {
             tool_executor: None,
             active_runs: Arc::new(RwLock::new(HashMap::new())),
             active_workers: Arc::new(RwLock::new(HashMap::new())),
+            pending_protocol_approvals: Arc::new(std::sync::RwLock::new(HashMap::new())),
         }
     }
 
@@ -171,11 +178,17 @@ impl TaskRuntime {
         requested_harness_id: Option<&str>,
     ) -> Result<Arc<dyn AgentRuntimePort>, DomainError> {
         if let Some(id) = requested_harness_id.filter(|id| !id.trim().is_empty()) {
-            return self.harnesses.get(id).cloned().ok_or_else(|| {
-                DomainError::Validation(format!(
-                    "Requested harness '{id}' is not composed into this runtime"
-                ))
-            });
+            if let Some(h) = self.harnesses.get(id).cloned() {
+                return Ok(h);
+            }
+            if let Ok(guard) = self.dynamic_harnesses.read() {
+                if let Some(h) = guard.get(id).cloned() {
+                    return Ok(h);
+                }
+            }
+            return Err(DomainError::Validation(format!(
+                "Requested harness '{id}' is not composed into this runtime"
+            )));
         }
 
         self.harness.clone().ok_or_else(|| {
@@ -370,7 +383,8 @@ impl TaskRuntime {
         };
 
         if let Some(run) = active_run {
-            if let Some(ref harness) = self.harness {
+            let harness_id = run.metadata.get("harness_id").and_then(|v| v.as_str());
+            if let Ok(harness) = self.resolve_harness(harness_id) {
                 if harness.profile().supports_steer {
                     harness.steer_run(&run.id, message).await?;
                     return Ok(true);
@@ -456,6 +470,7 @@ impl Default for TaskRuntime {
 
 mod execution;
 mod port;
+mod protocol_approval;
 
 #[cfg(test)]
 mod tests;
