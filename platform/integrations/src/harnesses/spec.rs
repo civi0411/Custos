@@ -19,6 +19,29 @@ impl StreamProtocol {
     pub const fn uses_interactive_stdin(self) -> bool {
         matches!(self, Self::AcpJsonRpc)
     }
+
+    /// Returns `true` when the protocol codec supports mid-run stdin steering frames.
+    pub const fn supports_live_steer(self) -> bool {
+        matches!(self, Self::AcpJsonRpc | Self::ClaudeJson)
+    }
+}
+
+/// Process lifecycle strategy for CLI harnesses.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CliTransportMode {
+    #[default]
+    OneShotArgv,
+    WarmStdioAcp,
+}
+
+/// Environment wire style used when a CLI is routed through Custos local LLM gateway.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum GatewayWireStyle {
+    Anthropic,
+    OpenAi,
+    Gemini,
 }
 
 /// Headless invocation arguments mapping.
@@ -152,6 +175,36 @@ impl HeadlessArgs {
     }
 }
 
+/// Declarative argv-array command template (never shell-concatenated).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ArgsTemplate {
+    pub argv: Vec<String>,
+    #[serde(default)]
+    pub resume_argv: Option<Vec<String>>,
+}
+
+impl ArgsTemplate {
+    /// Renders an argv vector using allowlisted `{prompt}` and `{session_id}` placeholders.
+    pub fn render(&self, instruction: &str, resume_session_id: Option<&str>) -> Vec<String> {
+        let safe_sid = sanitize_resume_session_id(resume_session_id);
+        let template = match (safe_sid, &self.resume_argv) {
+            (Some(_), Some(res)) => res,
+            _ => &self.argv,
+        };
+        template
+            .iter()
+            .map(|tok| {
+                let with_prompt = tok.replace("{prompt}", instruction);
+                if let Some(sid) = safe_sid {
+                    with_prompt.replace("{session_id}", sid)
+                } else {
+                    with_prompt
+                }
+            })
+            .collect()
+    }
+}
+
 /// Declarative specification for an agent CLI or native harness.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct HarnessSpec {
@@ -167,6 +220,14 @@ pub struct HarnessSpec {
     pub maturity: HarnessMaturity,
     #[serde(default)]
     pub supports_steer: bool,
+    #[serde(default)]
+    pub args_template: Option<ArgsTemplate>,
+    #[serde(default)]
+    pub transport_mode: CliTransportMode,
+    #[serde(default)]
+    pub state_dirs: Vec<String>,
+    #[serde(default)]
+    pub gateway_wire: Option<GatewayWireStyle>,
 }
 
 impl HarnessSpec {
@@ -268,5 +329,30 @@ mod tests {
                 HeadlessArgs::ClaudeCode.build_args("hi")
             );
         }
+    }
+
+    #[test]
+    fn test_args_template_renders_argv_safely() {
+        let tpl = ArgsTemplate {
+            argv: vec!["--prompt".into(), "{prompt}".into(), "--json".into()],
+            resume_argv: Some(vec![
+                "--resume".into(),
+                "{session_id}".into(),
+                "--prompt".into(),
+                "{prompt}".into(),
+            ]),
+        };
+        assert_eq!(
+            tpl.render("hello; rm -rf /", None),
+            vec!["--prompt", "hello; rm -rf /", "--json"]
+        );
+        assert_eq!(
+            tpl.render("next", Some("sess_99")),
+            vec!["--resume", "sess_99", "--prompt", "next"]
+        );
+        assert_eq!(
+            tpl.render("next", Some("--inject")),
+            vec!["--prompt", "next", "--json"]
+        );
     }
 }

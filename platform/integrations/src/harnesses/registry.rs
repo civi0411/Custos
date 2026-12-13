@@ -28,6 +28,7 @@ pub use super::binary::{probe_binary_available, resolve_binary_path};
 #[derive(Clone, Default)]
 pub struct HarnessRegistry {
     harnesses: HashMap<String, Arc<HarnessEntry>>,
+    dynamic_harnesses: Arc<std::sync::RwLock<HashMap<String, Arc<HarnessEntry>>>>,
     default_harness_id: Option<String>,
 }
 
@@ -35,6 +36,7 @@ impl HarnessRegistry {
     pub fn new() -> Self {
         Self {
             harnesses: HashMap::new(),
+            dynamic_harnesses: Arc::new(std::sync::RwLock::new(HashMap::new())),
             default_harness_id: None,
         }
     }
@@ -47,6 +49,19 @@ impl HarnessRegistry {
 
         for spec in super::catalog::SPECS.iter() {
             let adapter = Arc::new(super::adapter::CliHarness::from_spec(spec, root.clone()));
+            registry.register_with_maturity(
+                adapter,
+                spec.name.as_str(),
+                spec.desc.as_str(),
+                spec.bins.as_str(),
+                spec.launch_cmd.as_str(),
+                spec.maturity,
+            );
+        }
+
+        let user_harnesses_dir = custos_protocol::custos_home_dir().join("harnesses");
+        for spec in super::catalog::load_external_specs_from_dir(&user_harnesses_dir) {
+            let adapter = Arc::new(super::adapter::CliHarness::from_spec(&spec, root.clone()));
             registry.register_with_maturity(
                 adapter,
                 spec.name.as_str(),
@@ -120,12 +135,46 @@ impl HarnessRegistry {
         }
     }
 
+    pub fn register_dynamic_shared(
+        &self,
+        spec: &custos_contracts::AgentRegistrationSpec,
+        harness: Arc<dyn AgentRuntimePort>,
+    ) {
+        let entry = Arc::new(HarnessEntry {
+            name: spec.display_name.clone(),
+            description: spec.description.clone(),
+            binary_path: format!("acp://{}", spec.harness_id),
+            launch_cmd: format!("acp:{}", spec.harness_id),
+            maturity: HarnessMaturity::VerifiedNative,
+            harness,
+        });
+        if let Ok(mut guard) = self.dynamic_harnesses.write() {
+            guard.insert(spec.harness_id.clone(), entry);
+        }
+    }
+
+    pub fn unregister_dynamic_shared(&self, id: &str) -> bool {
+        self.dynamic_harnesses
+            .write()
+            .ok()
+            .and_then(|mut g| g.remove(id))
+            .is_some()
+    }
+
     pub fn default_harness_id(&self) -> Option<&str> {
         self.default_harness_id.as_deref()
     }
 
     pub fn get(&self, id: &str) -> Option<Arc<dyn AgentRuntimePort>> {
-        self.harnesses.get(id).map(|e| e.harness.clone())
+        self.harnesses
+            .get(id)
+            .map(|e| e.harness.clone())
+            .or_else(|| {
+                self.dynamic_harnesses
+                    .read()
+                    .ok()
+                    .and_then(|g| g.get(id).map(|e| e.harness.clone()))
+            })
     }
 
     /// Replaces the underlying runtime port for an existing registered harness
@@ -147,35 +196,56 @@ impl HarnessRegistry {
     /// The runtime receives only the abstract port; registry metadata and binary
     /// probing remain adapter concerns.
     pub fn runtimes(&self) -> HashMap<String, Arc<dyn AgentRuntimePort>> {
-        self.harnesses
+        let mut map: HashMap<String, Arc<dyn AgentRuntimePort>> = self
+            .harnesses
             .iter()
             .map(|(id, entry)| (id.clone(), entry.harness.clone()))
-            .collect()
+            .collect();
+        if let Ok(guard) = self.dynamic_harnesses.read() {
+            for (id, entry) in guard.iter() {
+                map.insert(id.clone(), entry.harness.clone());
+            }
+        }
+        map
+    }
+
+    fn entry_to_descriptor(&self, e: &HarnessEntry) -> HarnessDescriptor {
+        let profile = e.harness.profile();
+        let is_available =
+            e.binary_path.starts_with("acp://") || probe_binary_available(&e.binary_path);
+        HarnessDescriptor {
+            id: profile.harness_id.clone(),
+            name: e.name.clone(),
+            description: e.description.clone(),
+            binary_path: e.binary_path.clone(),
+            is_available,
+            launch_cmd: Some(e.launch_cmd.clone()),
+            maturity: e.maturity,
+            profile,
+        }
     }
 
     pub fn get_descriptor(&self, id: &str) -> Option<HarnessDescriptor> {
-        self.harnesses.get(id).map(|e| {
-            let profile = e.harness.profile();
-            let is_available = probe_binary_available(&e.binary_path);
-            HarnessDescriptor {
-                id: profile.harness_id.clone(),
-                name: e.name.clone(),
-                description: e.description.clone(),
-                binary_path: e.binary_path.clone(),
-                is_available,
-                launch_cmd: Some(e.launch_cmd.clone()),
-                maturity: e.maturity,
-                profile,
-            }
-        })
+        if let Some(e) = self.harnesses.get(id) {
+            return Some(self.entry_to_descriptor(e));
+        }
+        self.dynamic_harnesses
+            .read()
+            .ok()
+            .and_then(|g| g.get(id).map(|e| self.entry_to_descriptor(e)))
     }
 
     pub fn list(&self) -> Vec<HarnessDescriptor> {
         let mut list: Vec<HarnessDescriptor> = self
             .harnesses
-            .keys()
-            .filter_map(|id| self.get_descriptor(id))
+            .values()
+            .map(|e| self.entry_to_descriptor(e))
             .collect();
+        if let Ok(guard) = self.dynamic_harnesses.read() {
+            for e in guard.values() {
+                list.push(self.entry_to_descriptor(e));
+            }
+        }
         list.sort_by(|a, b| a.id.cmp(&b.id));
         list
     }
