@@ -55,6 +55,37 @@ impl WindowsJobSandbox {
             "USERPROFILE",
         ]
     }
+
+    /// Wraps a subprocess command with fail-closed Windows confinement.
+    /// shortcut: Win32 CreateJobObject FFI requires windows-sys; currently enforces sanitized env + working dir confinement on Windows.
+    pub fn wrap_command(
+        &self,
+        program: &str,
+        args: &[String],
+    ) -> Result<tokio::process::Command, DomainError> {
+        self.validate_working_dir()?;
+        #[cfg(not(windows))]
+        {
+            let _ = (program, args);
+            Err(DomainError::Unauthorized(
+                "Fail-closed OS sandbox policy refused execution: WindowsJobSandbox requires Windows host".into(),
+            ))
+        }
+        #[cfg(windows)]
+        {
+            let mut cmd = tokio::process::Command::new(program);
+            cmd.args(args)
+                .current_dir(&self.workspace_root)
+                .env_clear()
+                .kill_on_drop(true);
+            for key in Self::sanitized_env_keys() {
+                if let Ok(val) = std::env::var(key) {
+                    cmd.env(key, val);
+                }
+            }
+            Ok(cmd)
+        }
+    }
 }
 
 #[async_trait]

@@ -12,6 +12,8 @@ pub struct BubblewrapSandbox {
     workspace_root: PathBuf,
     #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
     allow_network: bool,
+    #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+    writable_state_dirs: Vec<String>,
 }
 
 impl BubblewrapSandbox {
@@ -19,10 +21,20 @@ impl BubblewrapSandbox {
         Self {
             workspace_root: workspace_root.into(),
             allow_network,
+            writable_state_dirs: Vec::new(),
         }
     }
 
-    pub fn wrap_command(&self, program: &str, args: &[String]) -> tokio::process::Command {
+    pub fn with_state_dirs(mut self, dirs: Vec<String>) -> Self {
+        self.writable_state_dirs = dirs;
+        self
+    }
+
+    pub fn wrap_command(
+        &self,
+        program: &str,
+        args: &[String],
+    ) -> Result<tokio::process::Command, DomainError> {
         #[cfg(target_os = "linux")]
         {
             if which::which("bwrap").is_ok() {
@@ -40,18 +52,27 @@ impl BubblewrapSandbox {
                 ]);
                 let ws = self.workspace_root.to_string_lossy();
                 cmd.args(["--bind", &ws, &ws]);
+                for dir in super::resolve_safe_home_state_dirs(&self.writable_state_dirs) {
+                    if dir.exists() {
+                        let s = dir.to_string_lossy().to_string();
+                        cmd.args(["--bind", &s, &s]);
+                    }
+                }
                 if !self.allow_network {
                     cmd.arg("--unshare-net");
                 }
                 cmd.arg(program);
                 cmd.args(args);
-                return cmd;
+                return Ok(cmd);
             }
         }
 
-        let mut cmd = tokio::process::Command::new(program);
-        cmd.args(args);
-        cmd
+        #[cfg(not(target_os = "linux"))]
+        let _ = (program, args);
+
+        Err(DomainError::Unauthorized(
+            "Fail-closed OS sandbox policy refused execution: Linux bwrap is unavailable".into(),
+        ))
     }
 }
 
@@ -100,7 +121,7 @@ impl SandboxPort for BubblewrapSandbox {
             }
             canon_cwd
         };
-        let mut cmd = self.wrap_command(&sandbox_cmd.program, &sandbox_cmd.args);
+        let mut cmd = self.wrap_command(&sandbox_cmd.program, &sandbox_cmd.args)?;
         cmd.current_dir(cwd_path);
         cmd.kill_on_drop(true);
         cmd.stdout(std::process::Stdio::piped());
@@ -158,5 +179,13 @@ mod tests {
         assert_eq!(bw.driver_id(), "bubblewrap");
         assert_eq!(bw.workspace_root, PathBuf::from("/tmp/test_ws"));
         assert!(!bw.allow_network);
+    }
+
+    #[cfg(not(target_os = "linux"))]
+    #[test]
+    fn test_bubblewrap_fails_closed_when_unavailable() {
+        let bw = BubblewrapSandbox::new("/tmp/test_ws", false);
+        let err = bw.wrap_command("echo", &["hi".into()]).unwrap_err();
+        assert!(matches!(err, DomainError::Unauthorized(_)));
     }
 }

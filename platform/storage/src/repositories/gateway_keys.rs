@@ -13,6 +13,7 @@ pub struct GatewayApiKeyRecord {
     pub allowed_workbenches: Vec<String>,
     pub allowed_models: Vec<String>,
     pub owner_pid: Option<i64>,
+    pub run_budget_tokens: Option<u64>,
     pub created_at: String,
     pub expires_at: Option<String>,
     pub revoked_at: Option<String>,
@@ -36,6 +37,7 @@ pub struct CreateGatewayKeyParams<'a> {
     pub allowed_workbenches: &'a [String],
     pub allowed_models: &'a [String],
     pub owner_pid: Option<i64>,
+    pub run_budget_tokens: Option<u64>,
     pub expires_at: Option<&'a str>,
 }
 
@@ -66,8 +68,8 @@ impl GatewayKeysRepository {
         conn.execute(
             "INSERT INTO gateway_api_keys (
                 id, name, key_prefix, key_hash, allowed_workbenches_json,
-                allowed_models_json, owner_pid, created_at, expires_at
-            ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+                allowed_models_json, owner_pid, run_budget_tokens, created_at, expires_at
+            ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
             params![
                 p.id,
                 p.name,
@@ -76,6 +78,7 @@ impl GatewayKeysRepository {
                 wb_json,
                 mod_json,
                 p.owner_pid,
+                p.run_budget_tokens.map(|v| v as i64),
                 now,
                 p.expires_at
             ],
@@ -88,6 +91,7 @@ impl GatewayKeysRepository {
             allowed_workbenches: p.allowed_workbenches.to_vec(),
             allowed_models: p.allowed_models.to_vec(),
             owner_pid: p.owner_pid,
+            run_budget_tokens: p.run_budget_tokens,
             created_at: now,
             expires_at: p.expires_at.map(str::to_string),
             revoked_at: None,
@@ -100,7 +104,7 @@ impl GatewayKeysRepository {
         let mut stmt = conn
             .prepare(
                 "SELECT id, name, key_prefix, allowed_workbenches_json, allowed_models_json,
-                        owner_pid, created_at, expires_at, revoked_at
+                        owner_pid, run_budget_tokens, created_at, expires_at, revoked_at
                  FROM gateway_api_keys
                  WHERE key_hash = ?1 AND revoked_at IS NULL",
             )
@@ -128,7 +132,7 @@ impl GatewayKeysRepository {
         let mut stmt = conn
             .prepare(
                 "SELECT id, name, key_prefix, allowed_workbenches_json, allowed_models_json,
-                        owner_pid, created_at, expires_at, revoked_at
+                        owner_pid, run_budget_tokens, created_at, expires_at, revoked_at
                  FROM gateway_api_keys
                  ORDER BY created_at DESC",
             )
@@ -247,6 +251,7 @@ impl GatewayKeysRepository {
     fn map_key_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<GatewayApiKeyRecord> {
         let wb_json: String = row.get(3)?;
         let mod_json: String = row.get(4)?;
+        let budget_opt: Option<i64> = row.get(6)?;
         Ok(GatewayApiKeyRecord {
             id: row.get(0)?,
             name: row.get(1)?,
@@ -254,9 +259,10 @@ impl GatewayKeysRepository {
             allowed_workbenches: serde_json::from_str(&wb_json).unwrap_or_default(),
             allowed_models: serde_json::from_str(&mod_json).unwrap_or_default(),
             owner_pid: row.get(5)?,
-            created_at: row.get(6)?,
-            expires_at: row.get(7)?,
-            revoked_at: row.get(8)?,
+            run_budget_tokens: budget_opt.and_then(|v| u64::try_from(v).ok()),
+            created_at: row.get(7)?,
+            expires_at: row.get(8)?,
+            revoked_at: row.get(9)?,
         })
     }
 }
@@ -277,10 +283,12 @@ mod tests {
                 allowed_workbenches: &["coding".into()],
                 allowed_models: &[],
                 owner_pid: None,
+                run_budget_tokens: Some(42_000),
                 expires_at: None,
             })
             .unwrap();
         assert_eq!(rec.key_prefix, "sk-custos-123456");
+        assert_eq!(rec.run_budget_tokens, Some(42_000));
         assert!(repo
             .verify_key("sk-custos-1234567890abcdef")
             .unwrap()

@@ -13,6 +13,7 @@ use std::time::Instant;
 pub struct SeatbeltSandbox {
     workspace_root: PathBuf,
     allow_network: bool,
+    writable_state_dirs: Vec<String>,
 }
 
 impl SeatbeltSandbox {
@@ -20,25 +21,39 @@ impl SeatbeltSandbox {
         Self {
             workspace_root: workspace_root.into(),
             allow_network,
+            writable_state_dirs: Vec::new(),
         }
     }
 
-    /// Generates a Seatbelt S-expression profile strictly scoping execution to workspace.
-    pub fn generate_profile(&self) -> String {
-        let ws_raw = self.workspace_root.to_string_lossy();
-        let ws: String = ws_raw
-            .chars()
+    pub fn with_state_dirs(mut self, dirs: Vec<String>) -> Self {
+        self.writable_state_dirs = dirs;
+        self
+    }
+
+    fn sanitize_subpath(raw: &str) -> String {
+        raw.chars()
             .filter(|c| !c.is_control())
             .map(|c| match c {
                 '\\' | '"' => ' ',
                 other => other,
             })
-            .collect();
+            .collect()
+    }
+
+    /// Generates a 3-layer Seatbelt S-expression profile:
+    /// 1) Base macOS runtime (`mach-lookup`, `$TMPDIR`), 2) Workspace lock, 3) Declared CLI `state_dirs`.
+    pub fn generate_profile(&self) -> String {
+        let ws = Self::sanitize_subpath(&self.workspace_root.to_string_lossy());
         let net_rule = if self.allow_network {
             "(allow network*)"
         } else {
             "(deny network*)"
         };
+        let mut extra_write_rules = String::new();
+        for dir in super::resolve_safe_home_state_dirs(&self.writable_state_dirs) {
+            let safe = Self::sanitize_subpath(&dir.to_string_lossy());
+            extra_write_rules.push_str(&format!("\n    (subpath \"{safe}\")"));
+        }
 
         format!(
             r#"(version 1)
@@ -46,18 +61,25 @@ impl SeatbeltSandbox {
 (allow process-exec)
 (allow process-fork)
 (allow sysctl-read)
+(allow mach-lookup)
+(allow ipc-posix-shm)
 (allow file-read*)
 (allow file-write*
     (subpath "/dev")
     (subpath "/private/tmp")
     (subpath "/tmp")
-    (subpath "{ws}"))
+    (subpath "/private/var/folders")
+    (subpath "{ws}"){extra_write_rules})
 {net_rule}
 "#
         )
     }
 
-    pub fn wrap_command(&self, program: &str, args: &[String]) -> tokio::process::Command {
+    pub fn wrap_command(
+        &self,
+        program: &str,
+        args: &[String],
+    ) -> Result<tokio::process::Command, DomainError> {
         #[cfg(target_os = "macos")]
         {
             if Path::new("/usr/bin/sandbox-exec").exists() {
@@ -65,13 +87,17 @@ impl SeatbeltSandbox {
                 cmd.arg("-p").arg(self.generate_profile());
                 cmd.arg(program);
                 cmd.args(args);
-                return cmd;
+                return Ok(cmd);
             }
         }
 
-        let mut cmd = tokio::process::Command::new(program);
-        cmd.args(args);
-        cmd
+        #[cfg(not(target_os = "macos"))]
+        let _ = (program, args);
+
+        Err(DomainError::Unauthorized(
+            "Fail-closed OS sandbox policy refused execution: /usr/bin/sandbox-exec is unavailable"
+                .into(),
+        ))
     }
 }
 
@@ -120,7 +146,7 @@ impl SandboxPort for SeatbeltSandbox {
             }
             canon_cwd
         };
-        let mut cmd = self.wrap_command(&sandbox_cmd.program, &sandbox_cmd.args);
+        let mut cmd = self.wrap_command(&sandbox_cmd.program, &sandbox_cmd.args)?;
         cmd.current_dir(cwd_path);
         cmd.kill_on_drop(true);
         cmd.stdout(std::process::Stdio::piped());
@@ -180,7 +206,12 @@ mod tests {
         assert!(profile.contains("/Users/test/workspace"));
         assert!(profile.contains("(deny default)"));
 
-        let sb_net = SeatbeltSandbox::new("/Users/test/workspace", true);
-        assert!(sb_net.generate_profile().contains("(allow network*)"));
+        let sb_net = SeatbeltSandbox::new("/Users/test/workspace", true)
+            .with_state_dirs(vec![".claude".into(), "../evil".into()]);
+        let net_profile = sb_net.generate_profile();
+        assert!(net_profile.contains("(allow network*)"));
+        assert!(net_profile.contains("(allow mach-lookup)"));
+        assert!(net_profile.contains(".claude"));
+        assert!(!net_profile.contains("../evil"));
     }
 }
