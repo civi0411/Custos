@@ -22,6 +22,96 @@ pub struct AgentLaunchPlan {
     pub notes: Vec<String>,
 }
 
+pub async fn run_start_command(
+    client: &custos_sdk::LocalApiClient,
+    agent: String,
+    model: Option<String>,
+    as_subagent: bool,
+    auto_route: bool,
+    context_window: u32,
+    exec: bool,
+) -> Result<Value, String> {
+    let strategy = match resolve_bridge_strategy(&agent) {
+        Ok(s) => s,
+        Err(preset_err) => {
+            let catalog_resp =
+                crate::send_rpc(client, "cli-harnesses-list", "v1.harnesses.list", json!({}))
+                    .await
+                    .ok();
+            let found = catalog_resp
+                .as_ref()
+                .and_then(|v| v.as_array())
+                .and_then(|arr| {
+                    arr.iter()
+                        .find(|h| h.get("id").and_then(|id| id.as_str()) == Some(agent.as_str()))
+                });
+            if let Some(entry) = found {
+                let bin = entry
+                    .get("binary_path")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or(&agent)
+                    .to_string();
+                Box::new(CatalogFallbackBridge {
+                    agent: agent.clone(),
+                    binary: bin,
+                })
+            } else {
+                return Err(preset_err);
+            }
+        }
+    };
+    let key_resp = crate::send_rpc(
+        client,
+        "cli-start-key",
+        "v1.gateway.keys.create",
+        json!({ "name": format!("start-{agent}") }),
+    )
+    .await
+    .ok();
+    let env_key = std::env::var("CUSTOS_API_KEY")
+        .ok()
+        .filter(|k| !k.trim().is_empty());
+    let api_key = key_resp
+        .as_ref()
+        .and_then(|v| v.get("key"))
+        .and_then(|v| v.as_str())
+        .map(str::to_string)
+        .or(env_key)
+        .ok_or_else(|| {
+            "Failed to create a valid gateway key from custos-daemon; start custos-daemon or set CUSTOS_API_KEY".to_string()
+        })?;
+    let gateway_url =
+        std::env::var("CUSTOS_HTTP_URL").unwrap_or_else(|_| "http://127.0.0.1:3000".to_string());
+    let plan = strategy.build_plan(
+        &gateway_url,
+        &api_key,
+        model.as_deref(),
+        as_subagent,
+        auto_route,
+        context_window,
+    );
+    if exec {
+        let mut cmd = std::process::Command::new(&plan.binary);
+        cmd.args(&plan.args);
+        for var in &plan.env_unset {
+            cmd.env_remove(var);
+        }
+        for (k, v) in &plan.env_overrides {
+            cmd.env(k, v);
+        }
+        let status = cmd
+            .status()
+            .map_err(|e| format!("Failed executing '{}': {e}", plan.binary))?;
+        return Ok(json!({
+            "executed": true,
+            "binary": plan.binary,
+            "exit_code": status.code(),
+            "success": status.success(),
+        }));
+    }
+    serde_json::to_value(plan).map_err(|e| e.to_string())
+}
+
 pub trait AgentBridgeStrategy: Send + Sync {
     fn agent_id(&self) -> &'static str;
     fn build_plan(
