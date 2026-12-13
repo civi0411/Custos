@@ -37,6 +37,9 @@ export const AccountHubModal: React.FC<AccountHubModalProps> = ({
   const [activeTab, setActiveTab] = useState<AccountTab>('profile');
   const [gwKeys, setGwKeys] = useState<GatewayApiKeySummary[]>([]);
   const [newKeySecret, setNewKeySecret] = useState<string | null>(null);
+  const [keyWorkbenches, setKeyWorkbenches] = useState('');
+  const [keyModels, setKeyModels] = useState('');
+  const [keyBudgetTokens, setKeyBudgetTokens] = useState('');
   const [grants, setGrants] = useState<AuthorityGrantItem[]>([]);
   const [loadingAccess, setLoadingAccess] = useState(false);
 
@@ -81,9 +84,20 @@ export const AccountHubModal: React.FC<AccountHubModalProps> = ({
 
   const handleCreateGatewayKey = async () => {
     try {
-      const res = await daemonClient.gateway.createGatewayKey(`desktop-${new Date().toLocaleTimeString()}`);
+      const workbenches = keyWorkbenches.split(',').map((s) => s.trim()).filter(Boolean);
+      const models = keyModels.split(',').map((s) => s.trim()).filter(Boolean);
+      const parsedBudget = Number.parseInt(keyBudgetTokens.trim(), 10);
+      const runBudgetTokens = Number.isFinite(parsedBudget) && parsedBudget > 0 ? parsedBudget : null;
+      const res = await daemonClient.gateway.createGatewayKey(
+        `desktop-${new Date().toLocaleTimeString()}`,
+        workbenches,
+        { allowedModels: models, runBudgetTokens },
+      );
       setNewKeySecret(res.key);
       setGwKeys((prev) => [res.record, ...prev]);
+      setKeyWorkbenches('');
+      setKeyModels('');
+      setKeyBudgetTokens('');
       onShowToast('Created Gateway API key');
     } catch (err: any) {
       onShowToast(err?.message || 'Could not create gateway key');
@@ -170,6 +184,34 @@ export const AccountHubModal: React.FC<AccountHubModalProps> = ({
               </button>
             </div>
 
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+              <input
+                type="text"
+                value={keyWorkbenches}
+                onChange={(e) => setKeyWorkbenches(e.target.value)}
+                placeholder="Workbenches (e.g. coding,research)"
+                aria-label="Allowed workbenches"
+                className="h-7 rounded-lg border border-border-default bg-canvas px-2.5 text-[11px] text-fg-editor placeholder:text-fg-muted/55"
+              />
+              <input
+                type="text"
+                value={keyModels}
+                onChange={(e) => setKeyModels(e.target.value)}
+                placeholder="Models (blank = all)"
+                aria-label="Allowed models"
+                className="h-7 rounded-lg border border-border-default bg-canvas px-2.5 text-[11px] text-fg-editor placeholder:text-fg-muted/55"
+              />
+              <input
+                type="number"
+                min={1}
+                value={keyBudgetTokens}
+                onChange={(e) => setKeyBudgetTokens(e.target.value)}
+                placeholder="Run token budget (e.g. 50000)"
+                aria-label="Run token budget"
+                className="h-7 rounded-lg border border-border-default bg-canvas px-2.5 text-[11px] text-fg-editor placeholder:text-fg-muted/55"
+              />
+            </div>
+
             {newKeySecret && (
               <div className="flex items-center justify-between gap-2 rounded-lg border border-task-active/35 bg-task-active/10 px-3 py-2">
                 <code className="truncate font-mono text-[11px] text-task-active select-all">{newKeySecret}</code>
@@ -197,7 +239,12 @@ export const AccountHubModal: React.FC<AccountHubModalProps> = ({
                   <div key={key.id} className="flex items-center justify-between gap-3 px-3 py-2.5">
                     <div className="min-w-0">
                       <div className="truncate text-xs font-medium text-fg-editor">{key.name}</div>
-                      <div className="font-mono text-[10.5px] text-fg-subtle">{key.key_prefix}…</div>
+                      <div className="font-mono text-[10.5px] text-fg-subtle truncate">
+                        {key.key_prefix}…
+                        {key.allowed_workbenches.length > 0 ? ` · wb:${key.allowed_workbenches.join(',')}` : ''}
+                        {key.allowed_models.length > 0 ? ` · model:${key.allowed_models.join(',')}` : ''}
+                        {key.run_budget_tokens ? ` · budget:${key.run_budget_tokens}` : ''}
+                      </div>
                     </div>
                     <button
                       type="button"

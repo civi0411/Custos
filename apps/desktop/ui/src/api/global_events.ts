@@ -7,6 +7,7 @@ export type GlobalDaemonEvent =
   | { type: 'outbox_updated'; id: string; status: string }
   | { type: 'memory_proposal_resolved'; proposal_id: string; accept: boolean }
   | { type: 'grant_updated'; id: string; action: 'created' | 'revoked' | string }
+  | { type: 'harness_registry_updated'; harness_id: string; connected: boolean }
   | { type: 'run_updated'; run_id: string; task_id: string; status: string }
   | { type: 'blackboard_updated'; artifact_id?: string; task_id?: string | null; room_id?: string | null; kind?: string }
   | { type: 'terminal_output_ready'; session_id?: string; next_seq?: number; is_eof?: boolean }
