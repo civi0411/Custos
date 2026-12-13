@@ -43,6 +43,94 @@ impl SupervisedAgentRunner {
     pub fn inner(&self) -> &Arc<dyn AgentRuntimePort> {
         &self.inner
     }
+
+    async fn run_observed_inner(
+        &self,
+        instruction: &str,
+        cwd: &Path,
+        resume_session_id: Option<&str>,
+        observer: Arc<dyn RunObserver>,
+    ) -> Result<HarnessExecutionResult, DomainError> {
+        let run_id = observer.run_id().unwrap_or("native-run").to_string();
+        let span_id = format!("cli_{}", uuid::Uuid::new_v4().simple());
+        let started_at_ms = chrono::Utc::now().timestamp_millis();
+        let agent_id = self.harness_id().to_string();
+
+        if let Some(ref sink) = self.trace_sink {
+            sink.notify_run_state(
+                &run_id,
+                self.workbench_id.as_deref(),
+                &agent_id,
+                true,
+                started_at_ms,
+                None,
+            );
+            let span = RunStepSpan::new(
+                &span_id,
+                &run_id,
+                StepSpanKind::Harness,
+                format!("cli:{}", agent_id),
+                started_at_ms,
+            );
+            sink.record_span(span);
+        }
+
+        let supervised_observer = Arc::new(SupervisedObserver {
+            inner: observer,
+            trace_sink: self.trace_sink.clone(),
+            run_id: run_id.clone(),
+            span_id: span_id.clone(),
+            agent_id: agent_id.clone(),
+        });
+
+        let result = match resume_session_id {
+            Some(sid) => {
+                self.inner
+                    .run_native_resumable(instruction, cwd, Some(sid), supervised_observer)
+                    .await
+            }
+            None => {
+                self.inner
+                    .run_native_observed(instruction, cwd, supervised_observer)
+                    .await
+            }
+        };
+        let ended_at_ms = chrono::Utc::now().timestamp_millis();
+
+        if let Some(ref sink) = self.trace_sink {
+            let run_status = if result.is_ok() {
+                custos_contracts::supervision::SupervisionRunStatus::Success
+            } else {
+                custos_contracts::supervision::SupervisionRunStatus::Error
+            };
+            sink.notify_run_status(
+                &run_id,
+                self.workbench_id.as_deref(),
+                &agent_id,
+                run_status,
+                started_at_ms,
+                Some(ended_at_ms),
+            );
+            let status = if result.is_ok() {
+                StepSpanStatus::Success
+            } else {
+                StepSpanStatus::Error
+            };
+            let mut span = RunStepSpan::new(
+                &span_id,
+                &run_id,
+                StepSpanKind::Harness,
+                format!("cli:{}", agent_id),
+                started_at_ms,
+            );
+            span.status = status;
+            span.ended_at_ms = Some(ended_at_ms);
+            span.duration_ms = Some(ended_at_ms.saturating_sub(started_at_ms));
+            sink.record_span(span);
+        }
+
+        result
+    }
 }
 
 /// An observer wrapper that intercepts events from native CLI agents and records
@@ -190,77 +278,19 @@ impl AgentRuntimePort for SupervisedAgentRunner {
         cwd: &Path,
         observer: Arc<dyn RunObserver>,
     ) -> Result<HarnessExecutionResult, DomainError> {
-        let run_id = observer.run_id().unwrap_or("native-run").to_string();
-        let span_id = format!("cli_{}", uuid::Uuid::new_v4().simple());
-        let started_at_ms = chrono::Utc::now().timestamp_millis();
-        let agent_id = self.harness_id().to_string();
+        self.run_observed_inner(instruction, cwd, None, observer)
+            .await
+    }
 
-        if let Some(ref sink) = self.trace_sink {
-            sink.notify_run_state(
-                &run_id,
-                self.workbench_id.as_deref(),
-                &agent_id,
-                true,
-                started_at_ms,
-                None,
-            );
-            let span = RunStepSpan::new(
-                &span_id,
-                &run_id,
-                StepSpanKind::Harness,
-                format!("cli:{}", agent_id),
-                started_at_ms,
-            );
-            sink.record_span(span);
-        }
-
-        let supervised_observer = Arc::new(SupervisedObserver {
-            inner: observer,
-            trace_sink: self.trace_sink.clone(),
-            run_id: run_id.clone(),
-            span_id: span_id.clone(),
-            agent_id: agent_id.clone(),
-        });
-
-        let result = self
-            .inner
-            .run_native_observed(instruction, cwd, supervised_observer)
-            .await;
-        let ended_at_ms = chrono::Utc::now().timestamp_millis();
-
-        if let Some(ref sink) = self.trace_sink {
-            let run_status = if result.is_ok() {
-                custos_contracts::supervision::SupervisionRunStatus::Success
-            } else {
-                custos_contracts::supervision::SupervisionRunStatus::Error
-            };
-            sink.notify_run_status(
-                &run_id,
-                self.workbench_id.as_deref(),
-                &agent_id,
-                run_status,
-                started_at_ms,
-                Some(ended_at_ms),
-            );
-            let status = if result.is_ok() {
-                StepSpanStatus::Success
-            } else {
-                StepSpanStatus::Error
-            };
-            let mut span = RunStepSpan::new(
-                &span_id,
-                &run_id,
-                StepSpanKind::Harness,
-                format!("cli:{}", agent_id),
-                started_at_ms,
-            );
-            span.status = status;
-            span.ended_at_ms = Some(ended_at_ms);
-            span.duration_ms = Some(ended_at_ms.saturating_sub(started_at_ms));
-            sink.record_span(span);
-        }
-
-        result
+    async fn run_native_resumable(
+        &self,
+        instruction: &str,
+        cwd: &Path,
+        resume_session_id: Option<&str>,
+        observer: Arc<dyn RunObserver>,
+    ) -> Result<HarnessExecutionResult, DomainError> {
+        self.run_observed_inner(instruction, cwd, resume_session_id, observer)
+            .await
     }
 
     async fn cancel_run(&self, run_id: &str) -> Result<(), DomainError> {
@@ -299,6 +329,7 @@ mod tests {
 
     struct ProtocolMockHarness {
         forwarded: Mutex<Vec<(String, String)>>,
+        resumed: Mutex<Vec<Option<String>>>,
     }
 
     #[async_trait]
@@ -319,6 +350,28 @@ mod tests {
             Ok(Vec::new())
         }
 
+        async fn run_native_resumable(
+            &self,
+            _instruction: &str,
+            _cwd: &Path,
+            resume_session_id: Option<&str>,
+            _observer: Arc<dyn RunObserver>,
+        ) -> Result<HarnessExecutionResult, DomainError> {
+            self.resumed
+                .lock()
+                .unwrap()
+                .push(resume_session_id.map(str::to_string));
+            Ok(HarnessExecutionResult {
+                success: true,
+                exit_code: Some(0),
+                stdout: "ok".into(),
+                stderr: String::new(),
+                external_session_id: resume_session_id.map(str::to_string),
+                observed_effects: Vec::new(),
+                mediation_level: ToolMediationLevel::CustosMediated,
+            })
+        }
+
         async fn send_protocol_response(
             &self,
             run_id: &str,
@@ -332,10 +385,19 @@ mod tests {
         }
     }
 
+    struct DummyObserver;
+    impl RunObserver for DummyObserver {
+        fn emit(&self, _kind: &str, _payload: serde_json::Value) {}
+        fn is_cancelled(&self) -> bool {
+            false
+        }
+    }
+
     #[tokio::test]
     async fn supervised_runner_forwards_send_protocol_response() {
         let inner = Arc::new(ProtocolMockHarness {
             forwarded: Mutex::new(Vec::new()),
+            resumed: Mutex::new(Vec::new()),
         });
         let runner = SupervisedAgentRunner::new(inner.clone(), Arc::new(NoopSupervisionSink));
         let delivered = runner
@@ -350,5 +412,26 @@ mod tests {
         assert_eq!(calls.len(), 1);
         assert_eq!(calls[0].0, "run_42");
         assert!(calls[0].1.contains("\"id\":1"));
+    }
+
+    #[tokio::test]
+    async fn supervised_runner_forwards_run_native_resumable() {
+        let inner = Arc::new(ProtocolMockHarness {
+            forwarded: Mutex::new(Vec::new()),
+            resumed: Mutex::new(Vec::new()),
+        });
+        let runner = SupervisedAgentRunner::new(inner.clone(), Arc::new(NoopSupervisionSink));
+        let out = runner
+            .run_native_resumable(
+                "continue",
+                Path::new("."),
+                Some("sess_abc"),
+                Arc::new(DummyObserver),
+            )
+            .await
+            .unwrap();
+        assert_eq!(out.external_session_id.as_deref(), Some("sess_abc"));
+        let resumed = inner.resumed.lock().unwrap();
+        assert_eq!(resumed.as_slice(), &[Some("sess_abc".to_string())]);
     }
 }

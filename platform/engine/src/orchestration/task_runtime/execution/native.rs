@@ -102,12 +102,23 @@ impl TaskRuntime {
                     }
                 }
             }
+            let emitted_artifacts = Arc::new(std::sync::Mutex::new(Vec::new()));
+            let submitted_claims = Arc::new(std::sync::Mutex::new(Vec::new()));
+            let approval_observer: Arc<dyn RunObserver> =
+                Arc::new(super::super::protocol_approval::ProtocolApprovalObserver {
+                    inner: observer.clone(),
+                    run_id: run.id.clone(),
+                    harness_id: harness_id.clone(),
+                    pending: self.pending_protocol_approvals.clone(),
+                    emitted_artifacts: emitted_artifacts.clone(),
+                    submitted_claims: submitted_claims.clone(),
+                });
             let native_result = harness
                 .run_native_resumable(
                     &effective_prompt,
                     &effective_dir,
                     cmd.external_session_id.as_deref(),
-                    observer.clone(),
+                    approval_observer,
                 )
                 .await;
             let execution = match native_result {
@@ -129,6 +140,16 @@ impl TaskRuntime {
 
             for intent in &execution.observed_effects {
                 profile.validate_intent_assurance(intent)?;
+            }
+            if let Ok(arts) = emitted_artifacts.lock() {
+                if !arts.is_empty() {
+                    run.metadata["protocol_artifacts"] = serde_json::json!(*arts);
+                }
+            }
+            if let Ok(claims) = submitted_claims.lock() {
+                if !claims.is_empty() {
+                    run.metadata["protocol_claims"] = serde_json::json!(*claims);
+                }
             }
 
             if let Some(ref ext_id) = execution.external_session_id {

@@ -480,4 +480,28 @@ impl WorkflowPort for TaskRuntime {
     ) -> Result<custos_contracts::CandidateRaceResult, DomainError> {
         self.execute_candidate_race(spec).await
     }
+
+    async fn resolve_protocol_approval(
+        &self,
+        request_id: &str,
+        allow: bool,
+    ) -> Result<bool, DomainError> {
+        self.resolve_protocol_approval(request_id, allow).await
+    }
+
+    fn register_dynamic_harness(
+        &self,
+        id: String,
+        harness: std::sync::Arc<dyn custos_contracts::contracts::harness::AgentRuntimePort>,
+    ) {
+        if let Ok(mut guard) = self.dynamic_harnesses.write() {
+            guard.insert(id, harness);
+        }
+    }
+
+    fn unregister_dynamic_harness(&self, id: &str) {
+        if let Ok(mut guard) = self.dynamic_harnesses.write() {
+            guard.remove(id);
+        }
+    }
 }
