@@ -167,7 +167,7 @@ fn is_cloud_token_authorized(auth_header: Option<&str>) -> bool {
     constant_time_str_eq(provided, &expected)
 }
 
-async fn read_ws_frame(
+pub async fn read_ws_frame(
     stream: &mut tokio::net::tcp::OwnedReadHalf,
 ) -> std::io::Result<Option<(u8, Vec<u8>)>> {
     let mut hdr = [0u8; 2];
@@ -206,7 +206,7 @@ async fn read_ws_frame(
     Ok(Some((opcode, payload)))
 }
 
-async fn write_ws_frame(
+pub async fn write_ws_frame(
     stream: &mut tokio::net::tcp::OwnedWriteHalf,
     opcode: u8,
     payload: &[u8],

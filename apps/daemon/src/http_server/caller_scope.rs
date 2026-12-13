@@ -2,11 +2,12 @@
 
 use std::net::{IpAddr, Ipv4Addr};
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum CallerScope {
     Owner,
     RuntimePaired { allow_desktop_control: bool },
     Mobile,
+    Agent(custos_contracts::GatewayPrincipal),
 }
 
 impl CallerScope {
@@ -33,6 +34,30 @@ impl CallerScopePolicy {
                 custos_protocol::local_api::runtime_paired_allows_rpc(method, allow_desktop_control)
             }
             CallerScope::Mobile => custos_protocol::local_api::mobile_allows_rpc(method),
+            CallerScope::Agent(_) => matches!(
+                method,
+                "v1.ping"
+                    | "v1.governance.snapshot"
+                    | "v1.workspaces.list"
+                    | "v1.workspaces.candidates.spawn"
+                    | "v1.workspaces.candidates.compare"
+                    | "v1.research.index.search_hybrid"
+                    | "v1.assistant.outbox.list"
+                    | "v1.system.decide"
+                    | "v1.skills.list"
+                    | "v1.datasets.curate_from_runs"
+                    | "v1.gateway.complete"
+                    | "v1.models.catalog"
+            ),
+        }
+    }
+
+    pub fn allows_workbench(scope: &CallerScope, workbench_id: Option<&str>) -> bool {
+        match (scope, workbench_id) {
+            (CallerScope::Agent(principal), Some(wb)) if !wb.trim().is_empty() => {
+                principal.allows_workbench(wb)
+            }
+            _ => true,
         }
     }
 
@@ -60,6 +85,7 @@ impl CallerScopePolicy {
                     }
                     CallerScope::RuntimePaired { .. } => "runtime_paired",
                     CallerScope::Owner => "owner_desktop",
+                    CallerScope::Agent(_) => "agent_gateway",
                 };
                 obj.insert("caller_scope".into(), serde_json::json!(scope_label));
                 obj.insert(
@@ -168,5 +194,32 @@ mod tests {
         assert!(is_allowed_remote_ip("100.80.1.2".parse().unwrap(), false));
         assert!(!is_allowed_remote_ip("8.8.8.8".parse().unwrap(), false));
         assert!(is_allowed_remote_ip("8.8.8.8".parse().unwrap(), true));
+    }
+
+    #[test]
+    fn caller_scope_agent_enforces_rpc_and_workbench_bounds() {
+        let principal = custos_contracts::GatewayPrincipal {
+            key_id: "gk_1".into(),
+            name: "ext-agent".into(),
+            allowed_workbenches: vec!["coding".into()],
+            allowed_models: vec!["claude-sonnet-4".into()],
+            owner_pid: None,
+            run_budget_tokens: Some(50_000),
+        };
+        let scope = CallerScope::Agent(principal);
+        assert!(CallerScopePolicy::allows(
+            scope.clone(),
+            "v1.workspaces.list"
+        ));
+        assert!(!CallerScopePolicy::allows(
+            scope.clone(),
+            "v1.providers.save"
+        ));
+        assert!(!CallerScopePolicy::allows(
+            scope.clone(),
+            "v1.hooks.permission.resolve"
+        ));
+        assert!(CallerScopePolicy::allows_workbench(&scope, Some("coding")));
+        assert!(!CallerScopePolicy::allows_workbench(&scope, Some("quant")));
     }
 }

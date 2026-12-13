@@ -94,6 +94,7 @@ pub async fn handle_http_client(
     let mut caller_scope_header: Option<String> = None;
     let mut content_length = 0;
     let mut last_event_id = None;
+    let mut sec_websocket_key = None;
     for line in lines {
         if let Some((name, val)) = line.split_once(':') {
             let header_name = name.trim().to_ascii_lowercase();
@@ -103,6 +104,7 @@ pub async fn handle_http_client(
                 "authorization" => auth_header = Some(header_val),
                 "x-custos-token" | "x-api-key" => token_header = Some(header_val),
                 "x-custos-caller-scope" => caller_scope_header = Some(header_val),
+                "sec-websocket-key" => sec_websocket_key = Some(header_val),
                 "last-event-id" => last_event_id = header_val.parse::<u64>().ok(),
                 "content-length" => content_length = header_val.parse::<usize>().unwrap_or(0),
                 _ => {}
@@ -223,6 +225,10 @@ Connection: close\r\n\r\n"
 
     let is_gateway_or_mcp_route = route_path == "/mcp"
         || (method == "GET" && route_path == "/v1/models")
+        || (method == "GET" && route_path == "/.well-known/agent-card.json")
+        || (method == "GET" && route_path == "/ws/agent")
+        || (method == "POST" && route_path == "/v1/agents/register")
+        || (method == "POST" && route_path == "/v1/hooks/permission")
         || (method == "POST"
             && matches!(
                 route_path,
@@ -234,8 +240,12 @@ Connection: close\r\n\r\n"
             ));
     let paired_mobile_valid =
         provided_token.is_some_and(|tok| api.validate_mobile_device_token(tok));
-    let gateway_key_valid = is_gateway_or_mcp_route
-        && super::openai_gateway::is_valid_gateway_key(&api, provided_token);
+    let gateway_principal = if is_gateway_or_mcp_route {
+        super::openai_gateway::resolve_gateway_principal(&api, provided_token)
+    } else {
+        None
+    };
+    let gateway_key_valid = gateway_principal.is_some();
 
     if !paired_mobile_valid
         && !gateway_key_valid
@@ -302,6 +312,29 @@ Connection: close\r\n\r\n"
         )
         .await;
     }
+    if method == "GET" && route_path == "/.well-known/agent-card.json" {
+        return super::agent_port::handle_agent_card(&mut stream, &cors_origin_header).await;
+    }
+    if method == "POST" && route_path == "/v1/agents/register" {
+        return super::agent_port::handle_agent_register(
+            &mut stream,
+            initial_body,
+            content_length,
+            &cors_origin_header,
+            gateway_principal.as_ref(),
+        )
+        .await;
+    }
+    if method == "GET" && route_path == "/ws/agent" {
+        return super::agent_port::handle_agent_websocket(
+            stream,
+            api,
+            sec_websocket_key.as_deref(),
+            &cors_origin_header,
+            gateway_principal,
+        )
+        .await;
+    }
     if method == "POST" && route_path == "/mcp" {
         return super::openai_gateway::handle_inbound_mcp(
             &mut stream,
@@ -309,6 +342,7 @@ Connection: close\r\n\r\n"
             req_origin.as_deref(),
             initial_body,
             content_length,
+            gateway_principal.as_ref(),
         )
         .await;
     }
@@ -326,11 +360,14 @@ Connection: close\r\n\r\n"
         return super::openai_gateway::handle_v1_gateway(
             &mut stream,
             &api,
-            method,
-            route_path,
+            super::openai_gateway::GatewayHttpContext {
+                method,
+                route_path,
+                cors_origin_header: &cors_origin_header,
+                principal: gateway_principal.as_ref(),
+            },
             initial_body,
             content_length,
-            &cors_origin_header,
         )
         .await;
     }
@@ -387,7 +424,9 @@ Connection: close\r\n\r\n"
         };
         let body_str = String::from_utf8_lossy(&body_bytes);
         let api_response = match serde_json::from_str::<ApiRequest>(&body_str) {
-            Ok(req) if !super::caller_scope::CallerScopePolicy::allows(scope, &req.method) => {
+            Ok(req)
+                if !super::caller_scope::CallerScopePolicy::allows(scope.clone(), &req.method) =>
+            {
                 crate::custos_local_api::ApiResponse::error(
                     req.id,
                     format!("Forbidden: caller scope does not permit '{}'", req.method),

@@ -40,6 +40,10 @@ pub enum DaemonBroadcastEvent {
         id: String,
         action: String,
     },
+    HarnessRegistryUpdated {
+        harness_id: String,
+        connected: bool,
+    },
     RunUpdated {
         run_id: String,
         task_id: String,

@@ -497,6 +497,50 @@ impl LocalApiDispatcher {
             })
     }
 
+    pub(crate) async fn resolve_hook_or_protocol_permission(
+        &self,
+        request_id: &str,
+        allow: bool,
+        reason: Option<String>,
+    ) -> Result<(), String> {
+        let hook_res = self.kernel.hook_channel.resolve(request_id, allow, reason);
+        let proto_res = if let Some(ref wf) = self.kernel.workflow {
+            wf.resolve_protocol_approval(request_id, allow)
+                .await
+                .unwrap_or(false)
+        } else {
+            false
+        };
+        if hook_res.is_err() && !proto_res {
+            return hook_res.map_err(|e| e.to_string());
+        }
+        if let Some(ref store) = self.kernel.sqlite_store {
+            let now = chrono::Utc::now().to_rfc3339();
+            if let Ok(resolved_ids) = store.personas().resolve_linked_items_by_source_sync(
+                "hook_permission",
+                request_id,
+                &now,
+            ) {
+                for (persona_id, item_id) in resolved_ids {
+                    let _ = self.kernel.event_bus.send(
+                        crate::api::contexts::DaemonBroadcastEvent::PersonaItemUpdated {
+                            persona_id,
+                            item_id,
+                            bucket: "handled".into(),
+                        },
+                    );
+                }
+            }
+        }
+        let _ = self.kernel.event_bus.send(
+            crate::api::contexts::DaemonBroadcastEvent::HookPermissionResolved {
+                request_id: request_id.to_string(),
+                allow,
+            },
+        );
+        Ok(())
+    }
+
     pub(crate) async fn handle_hooks(&self, req: ApiRequest) -> ApiResponse {
         let submethod = req
             .method
@@ -523,37 +567,12 @@ impl LocalApiDispatcher {
                     .get("reason")
                     .and_then(|v| v.as_str())
                     .map(ToString::to_string);
-                match self.kernel.hook_channel.resolve(&request_id, allow, reason) {
-                    Ok(()) => {
-                        if let Some(ref store) = self.kernel.sqlite_store {
-                            let now = chrono::Utc::now().to_rfc3339();
-                            if let Ok(resolved_ids) =
-                                store.personas().resolve_linked_items_by_source_sync(
-                                    "hook_permission",
-                                    &request_id,
-                                    &now,
-                                )
-                            {
-                                for (persona_id, item_id) in resolved_ids {
-                                    let _ = self.kernel.event_bus.send(
-                                        crate::api::contexts::DaemonBroadcastEvent::PersonaItemUpdated {
-                                            persona_id,
-                                            item_id,
-                                            bucket: "handled".into(),
-                                        },
-                                    );
-                                }
-                            }
-                        }
-                        let _ = self.kernel.event_bus.send(
-                            crate::api::contexts::DaemonBroadcastEvent::HookPermissionResolved {
-                                request_id,
-                                allow,
-                            },
-                        );
-                        ApiResponse::success(req.id, serde_json::json!({ "ok": true }))
-                    }
-                    Err(err) => ApiResponse::error(req.id, err.to_string()),
+                match self
+                    .resolve_hook_or_protocol_permission(&request_id, allow, reason)
+                    .await
+                {
+                    Ok(()) => ApiResponse::success(req.id, serde_json::json!({ "ok": true })),
+                    Err(err) => ApiResponse::error(req.id, err),
                 }
             }
             _ => ApiResponse::error(req.id, format!("Unknown hooks method: {}", req.method)),
