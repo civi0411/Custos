@@ -58,15 +58,29 @@ export function AgentsWorkbenchPane({ sessionId, runId, tabId = 'agents', initia
     }).catch(reason => { if (!cancelled) setError(String(reason)); }).finally(() => { if (!cancelled) setLoading(false); });
     return () => { cancelled = true; };
   }, [loadAttempt]);
+  useEffect(() => {
+    const unsub = daemonClient.subscribeGlobalEvents((ev) => {
+      if (ev.type === 'harness_registry_updated') {
+        setLoadAttempt(value => value + 1);
+      }
+    });
+    return unsub;
+  }, []);
   useEffect(() => { if (initialHarnessId) setHarnessId(initialHarnessId); }, [initialHarnessId]);
   const harness = harnesses.find(item => item.id === harnessId);
-  const terminal = useTerminalSession(tabId, workspaceId, harness?.launch_cmd || harness?.binary_path);
+  const isAcpNative = Boolean(harness?.binary_path?.startsWith('acp://'));
+  const terminal = useTerminalSession(tabId, workspaceId, isAcpNative ? undefined : (harness?.launch_cmd || harness?.binary_path));
   const terminalRunning = terminal.session?.status.type === 'active';
   useEffect(() => {
-    if (mode === 'terminal' && isActive && workspaceId && harness?.is_available && !loading && !terminal.session && !terminal.busy && !terminal.error) {
+    if (isAcpNative && mode === 'terminal') {
+      setMode('run');
+    }
+  }, [isAcpNative, mode]);
+  useEffect(() => {
+    if (mode === 'terminal' && !isAcpNative && isActive && workspaceId && harness?.is_available && !loading && !terminal.session && !terminal.busy && !terminal.error) {
       void terminal.start();
     }
-  }, [mode, isActive, workspaceId, harness?.is_available, loading, terminal.session, terminal.busy, terminal.error, terminal.start]);
+  }, [mode, isAcpNative, isActive, workspaceId, harness?.is_available, loading, terminal.session, terminal.busy, terminal.error, terminal.start]);
   const runSessionId = run?.sessionId || sessionId;
   const currentRunId = run?.handle.run_id || runId;
   const runActive = starting || (!!currentRunId && (!snapshot || !terminalRunStatuses.has(snapshot.status)));
@@ -186,6 +200,9 @@ export function AgentsWorkbenchPane({ sessionId, runId, tabId = 'agents', initia
             />
             {harness && getAgentBrandIcon(harness.id, 12, 'shrink-0')}
             <span className="max-w-24 truncate">{harness?.name || 'Agent'}</span>
+            {!unavailable && isAcpNative && (
+              <span className="rounded bg-workbench-accent/15 px-1 py-0.5 text-[10px] font-mono text-workbench-accent">ACP Live</span>
+            )}
             {unavailable && (
               <span className="rounded bg-task-blocked/15 px-1 py-0.5 text-[10px] font-mono text-task-blocked">Offline</span>
             )}
@@ -216,7 +233,7 @@ export function AgentsWorkbenchPane({ sessionId, runId, tabId = 'agents', initia
               </button>
             )}
           </>
-        ) : (
+        ) : isAcpNative ? null : (
           <button type="button" className="wb-icon-button" title="Switch to Raw PTY" aria-label="Switch to Raw PTY" onClick={() => setMode('terminal')}>
             <Terminal size={12} />
           </button>

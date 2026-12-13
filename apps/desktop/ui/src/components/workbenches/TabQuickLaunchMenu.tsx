@@ -45,25 +45,33 @@ export const TabQuickLaunchMenu: React.FC<TabQuickLaunchMenuProps> = ({
   useEffect(() => {
     if (!isOpen || !isEngineering) return;
     let mounted = true;
-    setLoading(true);
-    setHarnessError(null);
+    const loadHarnesses = (showLoader: boolean) => {
+      if (showLoader) setLoading(true);
+      setHarnessError(null);
+      daemonClient
+        .listHarnesses()
+        .then((list) => {
+          if (mounted) setHarnesses(list);
+        })
+        .catch((err) => {
+          console.warn('Failed to probe coding agent harnesses:', err);
+          if (mounted) setHarnessError(err instanceof Error ? err.message : String(err));
+        })
+        .finally(() => {
+          if (mounted && showLoader) setLoading(false);
+        });
+    };
 
-    daemonClient
-      .listHarnesses()
-      .then((list) => {
-        if (!mounted) return;
-        setHarnesses(list);
-      })
-      .catch((err) => {
-        console.warn('Failed to probe coding agent harnesses:', err);
-        if (mounted) setHarnessError(err instanceof Error ? err.message : String(err));
-      })
-      .finally(() => {
-        if (mounted) setLoading(false);
-      });
+    loadHarnesses(true);
+    const unsub = daemonClient.subscribeGlobalEvents((ev) => {
+      if (ev.type === 'harness_registry_updated') {
+        loadHarnesses(false);
+      }
+    });
 
     return () => {
       mounted = false;
+      unsub();
     };
   }, [isOpen, isEngineering]);
 
@@ -299,9 +307,13 @@ export const TabQuickLaunchMenu: React.FC<TabQuickLaunchMenuProps> = ({
                       <span className="text-xs font-medium text-fg-editor truncate flex-1">
                         {harness.name}
                       </span>
-                        <span className="inline-flex items-center gap-1 text-[9px] text-fg-muted font-medium shrink-0">
-                          <span className="w-1.5 h-1.5 rounded-full bg-task-active" />
-                          Available
+                      <span className="inline-flex items-center gap-1 text-[9px] text-fg-muted font-medium shrink-0">
+                        <span className={`w-1.5 h-1.5 rounded-full ${harness.binary_path.startsWith('acp://') ? 'bg-workbench-accent' : 'bg-task-active'}`} />
+                        {harness.binary_path.startsWith('acp://')
+                          ? 'ACP Live'
+                          : harness.profile?.supports_steer
+                            ? 'Steerable'
+                            : 'CLI'}
                       </span>
                     </div>
                     <Plus className="w-3 h-3 text-fg-muted opacity-0 group-hover:opacity-100 transition shrink-0" />

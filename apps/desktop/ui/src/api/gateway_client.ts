@@ -6,6 +6,7 @@ export interface GatewayApiKeySummary {
   key_prefix: string;
   allowed_workbenches: string[];
   allowed_models: string[];
+  run_budget_tokens?: number | null;
   created_at: string;
   expires_at?: string | null;
   revoked_at?: string | null;
@@ -52,10 +53,18 @@ export class GatewayAndSkillsClient {
     return res?.keys ?? [];
   }
 
-  async createGatewayKey(name: string, allowedWorkbenches: string[] = []): Promise<{ key: string; record: GatewayApiKeySummary }> {
+  async createGatewayKey(
+    name: string,
+    allowedWorkbenches: string[] = [],
+    opts?: { allowedModels?: string[]; runBudgetTokens?: number | null },
+  ): Promise<{ key: string; record: GatewayApiKeySummary }> {
     return this.transport.request('v1.gateway.keys.create', {
       name,
       allowed_workbenches: allowedWorkbenches,
+      ...(opts?.allowedModels?.length ? { allowed_models: opts.allowedModels } : {}),
+      ...(opts?.runBudgetTokens && opts.runBudgetTokens > 0
+        ? { run_budget_tokens: opts.runBudgetTokens }
+        : {}),
     });
   }
 
