@@ -11,3 +11,81 @@ pub use developer::*;
 pub use developer_helpers::*;
 pub use seatbelt::*;
 pub use windows_job::*;
+
+/// Shared 3-layer OS sandbox specification (`Base OS + Workspace Lock + CLI State Allowlist`).
+#[derive(Debug, Clone, Default)]
+pub struct HostSandboxSpec {
+    pub workspace_root: std::path::PathBuf,
+    pub writable_state_dirs: Vec<String>,
+    pub allow_network: bool,
+}
+
+/// Resolves validated relative `$HOME/<dir>` state paths (rejecting traversal or absolute paths).
+pub fn resolve_safe_home_state_dirs(rel_dirs: &[String]) -> Vec<std::path::PathBuf> {
+    let Some(home) = dirs::home_dir() else {
+        return Vec::new();
+    };
+    rel_dirs
+        .iter()
+        .filter_map(|raw| {
+            let trimmed = raw.trim();
+            if trimmed.is_empty()
+                || trimmed.starts_with('/')
+                || trimmed.starts_with('\\')
+                || trimmed.contains("..")
+                || trimmed.chars().any(char::is_control)
+            {
+                return None;
+            }
+            Some(home.join(trimmed))
+        })
+        .collect()
+}
+
+/// Wraps a host command in the OS-native fail-closed sandbox (`Seatbelt`, `Bubblewrap`, or `WindowsJob`).
+pub fn wrap_host_sandbox_command(
+    workspace_root: &std::path::Path,
+    allow_network: bool,
+    program: &str,
+    args: &[String],
+) -> Result<tokio::process::Command, custos_contracts::DomainError> {
+    wrap_host_sandbox_command_with_spec(
+        &HostSandboxSpec {
+            workspace_root: workspace_root.to_path_buf(),
+            writable_state_dirs: Vec::new(),
+            allow_network,
+        },
+        program,
+        args,
+    )
+}
+
+pub fn wrap_host_sandbox_command_with_spec(
+    spec: &HostSandboxSpec,
+    program: &str,
+    args: &[String],
+) -> Result<tokio::process::Command, custos_contracts::DomainError> {
+    #[cfg(target_os = "macos")]
+    {
+        SeatbeltSandbox::new(&spec.workspace_root, spec.allow_network)
+            .with_state_dirs(spec.writable_state_dirs.clone())
+            .wrap_command(program, args)
+    }
+    #[cfg(target_os = "linux")]
+    {
+        BubblewrapSandbox::new(&spec.workspace_root, spec.allow_network)
+            .with_state_dirs(spec.writable_state_dirs.clone())
+            .wrap_command(program, args)
+    }
+    #[cfg(target_os = "windows")]
+    {
+        WindowsJobSandbox::new(spec.workspace_root.clone()).wrap_command(program, args)
+    }
+    #[cfg(not(any(target_os = "macos", target_os = "linux", target_os = "windows")))]
+    {
+        let _ = (spec, program, args);
+        Err(custos_contracts::DomainError::Unauthorized(
+            "Fail-closed OS sandbox unsupported on this host OS".into(),
+        ))
+    }
+}
