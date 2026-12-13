@@ -15,13 +15,31 @@ use custos_contracts::contracts::harness::{
     AgentRuntimePort, CostVisibility, HarnessExecutionResult, HarnessProfile, ToolMediationLevel,
     WorktreeOwnership,
 };
-use custos_contracts::{ActionIntent, ContextPack, DomainError, WorkerRun};
+use custos_contracts::{ActionIntent, ContextPack, DomainError, SandboxWrapPolicy, WorkerRun};
 
 use super::catalog::find_spec;
 #[cfg(any(test, feature = "test-support"))]
 use super::mock::MockHarnessState;
-use super::spec::{HarnessSpec, HeadlessArgs, StreamProtocol};
+use super::spec::{
+    ArgsTemplate, CliTransportMode, GatewayWireStyle, HarnessSpec, HeadlessArgs, StreamProtocol,
+};
+use super::stream::codec_for;
 pub use super::stream::{ActiveStdinGuard, ActiveStdinRegistry};
+use super::transport::WarmAcpPool;
+
+/// Gateway routing mode for CLI harnesses:
+/// - `DirectByoe` preserves 100% provider KV-cache and subscription login.
+/// - `CustosProxy` routes through Custos local gateway with token budget enforcement.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub enum GatewayMode {
+    #[default]
+    DirectByoe,
+    CustosProxy {
+        base_url: String,
+        api_key: String,
+        run_id: Option<String>,
+    },
+}
 
 /// Standardized CLI Agent Adapter alias conforming to SADE Ring 2 specifications.
 pub type CliAgentAdapter = CliHarness;
@@ -34,9 +52,16 @@ pub struct CliHarness {
     pub(crate) default_timeout: Duration,
     pub(crate) mediation_level: ToolMediationLevel,
     pub(crate) headless: HeadlessArgs,
+    pub(crate) args_template: Option<ArgsTemplate>,
     pub(crate) protocol: StreamProtocol,
+    pub(crate) transport_mode: CliTransportMode,
+    pub(crate) state_dirs: Vec<String>,
+    pub(crate) gateway_wire: Option<GatewayWireStyle>,
+    pub(crate) gateway_mode: GatewayMode,
     pub(crate) cost_visibility: CostVisibility,
     pub(crate) interactive_stdin: bool,
+    pub(crate) sandbox_policy: SandboxWrapPolicy,
+    pub(crate) warm_pool: WarmAcpPool,
     #[cfg(any(test, feature = "test-support"))]
     pub(crate) mock_state: MockHarnessState,
     pub(crate) active_runs: Arc<Mutex<HashMap<String, Arc<std::sync::atomic::AtomicBool>>>>,
@@ -54,9 +79,20 @@ impl CliHarness {
             default_timeout: Duration::from_secs(1800),
             mediation_level: spec.mediation,
             headless: spec.headless,
+            args_template: spec.args_template.clone(),
             protocol: spec.protocol,
+            transport_mode: spec.transport_mode,
+            state_dirs: spec.state_dirs.clone(),
+            gateway_wire: spec.gateway_wire,
+            gateway_mode: GatewayMode::DirectByoe,
             cost_visibility: spec.cost,
             interactive_stdin: spec.uses_interactive_stdin(),
+            sandbox_policy: if std::env::var("CUSTOS_CLI_SANDBOX").ok().as_deref() == Some("1") {
+                SandboxWrapPolicy::FailClosed
+            } else {
+                SandboxWrapPolicy::ExplicitUnsafeOptIn
+            },
+            warm_pool: WarmAcpPool::new(),
             #[cfg(any(test, feature = "test-support"))]
             mock_state: MockHarnessState::new(),
             active_runs: Arc::new(Mutex::new(HashMap::new())),
@@ -87,9 +123,16 @@ impl CliHarness {
             default_timeout: Duration::from_secs(1800),
             mediation_level,
             headless: HeadlessArgs::Positional,
+            args_template: None,
             protocol: StreamProtocol::PlainText,
+            transport_mode: CliTransportMode::OneShotArgv,
+            state_dirs: Vec::new(),
+            gateway_wire: None,
+            gateway_mode: GatewayMode::DirectByoe,
             cost_visibility: CostVisibility::Estimated,
             interactive_stdin: false,
+            sandbox_policy: SandboxWrapPolicy::ExplicitUnsafeOptIn,
+            warm_pool: WarmAcpPool::new(),
             #[cfg(any(test, feature = "test-support"))]
             mock_state: MockHarnessState::new(),
             active_runs: Arc::new(Mutex::new(HashMap::new())),
@@ -185,6 +228,16 @@ impl CliHarness {
         self
     }
 
+    pub fn with_gateway_mode(mut self, mode: GatewayMode) -> Self {
+        self.gateway_mode = mode;
+        self
+    }
+
+    pub fn with_transport_mode(mut self, mode: CliTransportMode) -> Self {
+        self.transport_mode = mode;
+        self
+    }
+
     pub fn uses_interactive_stdin(&self) -> bool {
         self.interactive_stdin || self.protocol.uses_interactive_stdin()
     }
@@ -228,12 +281,56 @@ impl CliHarness {
             ))
         })?;
 
-        let mut cmd = tokio::process::Command::new(&resolved_bin);
+        let args = if let Some(ref tpl) = self.args_template {
+            tpl.render(instruction, resume_session_id)
+        } else {
+            self.headless
+                .build_args_resumable(instruction, resume_session_id)
+        };
+        let bin_str = resolved_bin.to_string_lossy().to_string();
+        let mut cmd = match self.sandbox_policy {
+            SandboxWrapPolicy::FailClosed => crate::sandbox::wrap_host_sandbox_command_with_spec(
+                &crate::sandbox::HostSandboxSpec {
+                    workspace_root: cwd.to_path_buf(),
+                    writable_state_dirs: self.state_dirs.clone(),
+                    allow_network: true,
+                },
+                &bin_str,
+                &args,
+            )?,
+            SandboxWrapPolicy::ExplicitUnsafeOptIn => {
+                let mut c = tokio::process::Command::new(&resolved_bin);
+                c.args(&args);
+                c
+            }
+        };
         cmd.current_dir(cwd);
         cmd.env("PATH", crate::host::with_cli_runtime_on_path(&resolved_bin));
         cmd.env("NO_COLOR", "1");
-        self.headless
-            .apply_resumable(&mut cmd, instruction, resume_session_id);
+        if let GatewayMode::CustosProxy {
+            ref base_url,
+            ref api_key,
+            ref run_id,
+        } = self.gateway_mode
+        {
+            match self.gateway_wire {
+                Some(GatewayWireStyle::Anthropic) => {
+                    cmd.env("ANTHROPIC_BASE_URL", base_url);
+                    cmd.env("ANTHROPIC_AUTH_TOKEN", api_key);
+                }
+                Some(GatewayWireStyle::Gemini) => {
+                    cmd.env("GOOGLE_GEMINI_BASE_URL", base_url);
+                    cmd.env("GEMINI_API_KEY", api_key);
+                }
+                _ => {
+                    cmd.env("OPENAI_BASE_URL", format!("{base_url}/v1"));
+                    cmd.env("OPENAI_API_KEY", api_key);
+                }
+            }
+            if let Some(rid) = run_id {
+                cmd.env("CUSTOS_RUN_ID", rid);
+            }
+        }
         Ok(cmd)
     }
 
@@ -254,7 +351,8 @@ impl AgentRuntimePort for CliHarness {
             tool_mediation: self.mediation_level,
             worktree_ownership: WorktreeOwnership::SharedLive,
             supports_cancel: true,
-            supports_steer: self.uses_interactive_stdin(),
+            supports_steer: self.uses_interactive_stdin()
+                && codec_for(self.protocol).supports_live_steer(),
             cost_visibility: self.cost_visibility,
         }
     }
@@ -336,8 +434,10 @@ impl AgentRuntimePort for CliHarness {
                 .push(guidance.to_string());
             self.active_stdin.sender(run_id).await
         };
-        if let Some(tx) = live_tx {
-            let frame = super::stream::acp::format_acp_steer_frame(run_id, guidance);
+        if let (Some(tx), Some(frame)) = (
+            live_tx,
+            codec_for(self.protocol).format_steer(run_id, guidance),
+        ) {
             let _ = tx.send(frame.into_bytes()).await;
         }
         Ok(())
@@ -410,6 +510,31 @@ impl AgentRuntimePort for CliHarness {
             let mut active = self.active_runs.lock().await;
             active.insert(run_id.clone(), cancel_flag.clone());
         }
+        let wrapped_observer = Arc::new(super::observer::CancellableObserver::new(
+            observer,
+            cancel_flag,
+        ));
+
+        if self.transport_mode == CliTransportMode::WarmStdioAcp {
+            let mut res = self
+                .warm_pool
+                .run_turn(
+                    &self.id,
+                    cwd,
+                    cmd,
+                    &run_id,
+                    instruction,
+                    resume_session_id,
+                    wrapped_observer,
+                    &self.active_stdin,
+                    self.default_timeout,
+                )
+                .await?;
+            res.mediation_level = self.mediation_level;
+            let mut active = self.active_runs.lock().await;
+            active.remove(&run_id);
+            return Ok(res);
+        }
 
         let (stdin_rx, stdin_guard) = if self.uses_interactive_stdin() {
             let mut steer = self.steer_messages.lock().await;
@@ -422,18 +547,15 @@ impl AgentRuntimePort for CliHarness {
                 .await;
             drop(steer);
             for note in pre_queued {
-                let frame = super::stream::acp::format_acp_steer_frame(&run_id, &note);
-                let _ = stdin_tx.try_send(frame.into_bytes());
+                if let Some(frame) = codec_for(self.protocol).format_steer(&run_id, &note) {
+                    let _ = stdin_tx.try_send(frame.into_bytes());
+                }
             }
             (Some(stdin_rx), Some(guard))
         } else {
             (None, None)
         };
 
-        let wrapped_observer = Arc::new(super::observer::CancellableObserver::new(
-            observer,
-            cancel_flag,
-        ));
         let res = super::stream::run_observed_process_with_stdin(
             cmd,
             wrapped_observer,
@@ -468,104 +590,6 @@ impl AgentRuntimePort for CliHarness {
         .await
     }
 }
-
-pub type GenericCliHarnessAdapter = CliHarness;
-pub type CodexHarnessAdapter = CliHarness;
-pub type GooseHarnessAdapter = CliHarness;
-
-macro_rules! impl_cli_harness_wrapper {
-    ($wrapper:ident, $ctor:ident, $doc:literal) => {
-        #[doc = $doc]
-        #[derive(Clone)]
-        pub struct $wrapper(pub CliHarness);
-
-        impl $wrapper {
-            pub fn new(workspace_root: impl Into<PathBuf>) -> Self {
-                Self(CliHarness::$ctor(workspace_root))
-            }
-        }
-
-        impl std::ops::Deref for $wrapper {
-            type Target = CliHarness;
-            fn deref(&self) -> &Self::Target {
-                &self.0
-            }
-        }
-
-        impl std::ops::DerefMut for $wrapper {
-            fn deref_mut(&mut self) -> &mut Self::Target {
-                &mut self.0
-            }
-        }
-
-        #[async_trait]
-        impl AgentRuntimePort for $wrapper {
-            fn harness_id(&self) -> &str {
-                self.0.harness_id()
-            }
-            fn profile(&self) -> HarnessProfile {
-                self.0.profile()
-            }
-            async fn execute_turn(
-                &self,
-                worker_run: &WorkerRun,
-                context_pack: &ContextPack,
-            ) -> Result<Vec<ActionIntent>, DomainError> {
-                self.0.execute_turn(worker_run, context_pack).await
-            }
-            async fn cancel_run(&self, run_id: &str) -> Result<(), DomainError> {
-                self.0.cancel_run(run_id).await
-            }
-            async fn steer_run(&self, run_id: &str, guidance: &str) -> Result<(), DomainError> {
-                self.0.steer_run(run_id, guidance).await
-            }
-            async fn send_protocol_response(
-                &self,
-                run_id: &str,
-                json_rpc_line: &str,
-            ) -> Result<bool, DomainError> {
-                self.0.send_protocol_response(run_id, json_rpc_line).await
-            }
-            async fn run_native_observed(
-                &self,
-                instruction: &str,
-                cwd: &Path,
-                observer: std::sync::Arc<dyn custos_contracts::contracts::harness::RunObserver>,
-            ) -> Result<HarnessExecutionResult, DomainError> {
-                self.0.run_native_observed(instruction, cwd, observer).await
-            }
-            async fn run_native_resumable(
-                &self,
-                instruction: &str,
-                cwd: &Path,
-                resume_session_id: Option<&str>,
-                observer: std::sync::Arc<dyn custos_contracts::contracts::harness::RunObserver>,
-            ) -> Result<HarnessExecutionResult, DomainError> {
-                self.0
-                    .run_native_resumable(instruction, cwd, resume_session_id, observer)
-                    .await
-            }
-            async fn run_native(
-                &self,
-                instruction: &str,
-                cwd: &Path,
-            ) -> Result<HarnessExecutionResult, DomainError> {
-                self.0.run_native(instruction, cwd).await
-            }
-        }
-    };
-}
-
-impl_cli_harness_wrapper!(
-    ClaudeCodeHarnessAdapter,
-    claude_code,
-    "Transparent compatibility adapter preserving `ClaudeCodeHarnessAdapter::new(workspace_root)`."
-);
-impl_cli_harness_wrapper!(
-    OpenCodeHarnessAdapter,
-    opencode,
-    "Transparent compatibility adapter preserving `OpenCodeHarnessAdapter::new(workspace_root)`."
-);
 
 #[cfg(test)]
 #[path = "adapter_tests.rs"]

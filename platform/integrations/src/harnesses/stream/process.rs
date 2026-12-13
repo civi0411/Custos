@@ -180,7 +180,7 @@ pub async fn run_observed_process_with_stdin(
             chunk = rx.recv() => {
                 let Some((stderr, bytes)) = chunk else { break; };
                 let target = if stderr { &mut errors } else { &mut output };
-                const MAX_RETAINED_BYTES: usize = 4 * 1024 * 1024;
+                const MAX_RETAINED_BYTES: usize = 512 * 1024;
                 if target.len() < MAX_RETAINED_BYTES {
                     let take = bytes.len().min(MAX_RETAINED_BYTES - target.len());
                     target.extend_from_slice(&bytes[..take]);
@@ -342,12 +342,7 @@ pub async fn run_observed_process(
     harness: &str,
     timeout: Duration,
 ) -> Result<HarnessExecutionResult, DomainError> {
-    let protocol = match harness {
-        "claude-code" => StreamProtocol::ClaudeJson,
-        "codex" => StreamProtocol::CodexJson,
-        "opencode" => StreamProtocol::OpenCodeJson,
-        _ => StreamProtocol::PlainText,
-    };
+    let protocol = super::resolve_protocol_for_harness(harness);
     run_observed_process_with_protocol(command, observer, protocol, timeout).await
 }
 

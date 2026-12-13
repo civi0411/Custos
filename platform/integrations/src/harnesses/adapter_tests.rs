@@ -345,3 +345,53 @@ printf '{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"acp-se
     assert!(plain_res.success);
     assert_eq!(plain_res.stdout.trim(), "eof-ok");
 }
+
+#[test]
+fn gateway_mode_preserves_byoe_or_injects_proxy_env() {
+    let dir = tempfile::tempdir().unwrap();
+    let direct = CliHarness::new(
+        "claude-test",
+        "/bin/sh",
+        dir.path(),
+        ToolMediationLevel::ProviderGoverned,
+    );
+    let cmd_direct = direct.build_command("hi", dir.path()).unwrap();
+    let envs_direct: Vec<String> = cmd_direct
+        .as_std()
+        .get_envs()
+        .filter_map(|(k, _)| k.to_str().map(str::to_string))
+        .collect();
+    assert!(!envs_direct.iter().any(|k| k == "ANTHROPIC_BASE_URL"));
+    assert!(!envs_direct.iter().any(|k| k == "OPENAI_BASE_URL"));
+
+    let mut proxied = CliHarness::new(
+        "claude-test",
+        "/bin/sh",
+        dir.path(),
+        ToolMediationLevel::ProviderGoverned,
+    )
+    .with_gateway_mode(crate::harnesses::GatewayMode::CustosProxy {
+        base_url: "http://127.0.0.1:3000".into(),
+        api_key: "sk-custos-xyz".into(),
+        run_id: Some("run_9".into()),
+    });
+    proxied.gateway_wire = Some(crate::harnesses::spec::GatewayWireStyle::Anthropic);
+    let cmd_proxy = proxied.build_command("hi", dir.path()).unwrap();
+    let env_map: std::collections::HashMap<String, String> = cmd_proxy
+        .as_std()
+        .get_envs()
+        .filter_map(|(k, v)| Some((k.to_str()?.to_string(), v?.to_str()?.to_string())))
+        .collect();
+    assert_eq!(
+        env_map.get("ANTHROPIC_BASE_URL").map(String::as_str),
+        Some("http://127.0.0.1:3000")
+    );
+    assert_eq!(
+        env_map.get("ANTHROPIC_AUTH_TOKEN").map(String::as_str),
+        Some("sk-custos-xyz")
+    );
+    assert_eq!(
+        env_map.get("CUSTOS_RUN_ID").map(String::as_str),
+        Some("run_9")
+    );
+}

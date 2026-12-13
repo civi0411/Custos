@@ -2,6 +2,7 @@
 
 pub mod acp;
 pub mod claude;
+pub mod codec;
 pub mod codex;
 pub mod intents;
 pub mod opencode;
@@ -10,6 +11,7 @@ pub mod process;
 pub mod usage;
 
 pub use acp::format_acp_permission_reply;
+pub use codec::{codec_for, resolve_protocol_for_harness, ProtocolCodec};
 pub use intents::extract_observed_intents;
 pub use process::{
     run_observed_process, run_observed_process_with_protocol, run_observed_process_with_stdin,
@@ -17,7 +19,7 @@ pub use process::{
 };
 pub use usage::emit_usage;
 
-use super::spec::{sanitize_resume_session_id, StreamProtocol};
+use super::spec::StreamProtocol;
 use custos_contracts::contracts::harness::RunObserver;
 use serde_json::Value;
 use std::collections::HashMap;
@@ -25,22 +27,10 @@ use std::sync::Arc;
 
 /// Extracts a validated external CLI session/thread ID from a structured protocol JSON frame.
 pub fn extract_session_id(value: &Value, protocol: StreamProtocol) -> Option<String> {
-    let raw = match protocol {
-        StreamProtocol::ClaudeJson => claude::extract_claude_session_id(value),
-        StreamProtocol::CodexJson => codex::extract_codex_session_id(value),
-        StreamProtocol::OpenCodeJson => opencode::extract_opencode_session_id(value),
-        StreamProtocol::AcpJsonRpc => value
-            .get("sessionId")
-            .or_else(|| value.get("session_id"))
-            .or_else(|| value.pointer("/params/sessionId"))
-            .or_else(|| value.pointer("/result/sessionId"))
-            .and_then(Value::as_str),
-        StreamProtocol::PlainText => None,
-    };
-    sanitize_resume_session_id(raw).map(str::to_string)
+    codec_for(protocol).extract_session_id(value)
 }
 
-/// Dispatches raw event payload to protocol-specific parser and emits normalized deltas.
+/// Dispatches raw event payload to protocol-specific codec and emits normalized deltas.
 pub fn normalize(
     value: &Value,
     protocol: StreamProtocol,
@@ -48,13 +38,7 @@ pub fn normalize(
     parts: &mut HashMap<String, String>,
     answer: &mut String,
 ) {
-    let text = match protocol {
-        StreamProtocol::ClaudeJson => claude::normalize_claude(value, observer, answer),
-        StreamProtocol::CodexJson => codex::normalize_codex(value, observer, parts, answer),
-        StreamProtocol::OpenCodeJson => opencode::normalize_opencode(value, observer),
-        StreamProtocol::AcpJsonRpc => acp::normalize_acp(value, observer),
-        StreamProtocol::PlainText => None,
-    };
+    let text = codec_for(protocol).normalize(value, observer, parts, answer);
 
     if let Some(text) = text.filter(|text| !text.is_empty()) {
         if answer.len() + text.len() <= 2 * 1024 * 1024 {
@@ -72,12 +56,7 @@ pub fn normalize_by_harness(
     parts: &mut HashMap<String, String>,
     answer: &mut String,
 ) {
-    let protocol = match harness {
-        "claude-code" => StreamProtocol::ClaudeJson,
-        "codex" => StreamProtocol::CodexJson,
-        "opencode" => StreamProtocol::OpenCodeJson,
-        _ => StreamProtocol::PlainText,
-    };
+    let protocol = resolve_protocol_for_harness(harness);
     normalize(value, protocol, observer, parts, answer);
 }
 

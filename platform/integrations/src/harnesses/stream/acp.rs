@@ -8,43 +8,97 @@ use custos_contracts::inference::ui_surface::{
 use serde_json::Value;
 use std::sync::Arc;
 
-/// Normalizes an ACP JSON-RPC 2.0 `session/update` or `session/request_permission` frame
-/// into canonical Custos RunObserver events (`text_delta`, `reasoning_summary`, `tool_input`,
-/// `tool_output`, `approval_request`, and `ui_surface`).
+use custos_protocol::acp_custos::{parse_acp_value, AcpInboundFrame};
+
+/// Normalizes an ACP JSON-RPC 2.0 `session/update`, `session/request_permission`,
+/// or `custos/*` extension frame into canonical Custos RunObserver events.
 pub fn normalize_acp(value: &Value, observer: &Arc<dyn RunObserver>) -> Option<String> {
-    let method = value.get("method").and_then(Value::as_str).unwrap_or("");
-    let params = value.get("params").unwrap_or(value);
-
-    if method == "session/request_permission" {
-        let raw_id = value.get("id").cloned();
-        let req_id = match &raw_id {
-            Some(Value::String(s)) => s.clone(),
-            Some(v) => v.to_string(),
-            None => custos_contracts::new_id("acp_perm"),
-        };
-        let title = params
-            .pointer("/toolCall/title")
-            .or_else(|| params.get("title"))
-            .and_then(Value::as_str)
-            .unwrap_or("Agent Permission Request");
-        let desc = params
-            .pointer("/toolCall/kind")
-            .and_then(Value::as_str)
-            .unwrap_or("External ACP agent requested authorization.");
-        observer.emit(
-            "approval_request",
-            serde_json::json!({
-                "request_id": req_id,
-                "rpc_id": raw_id.unwrap_or(Value::Null),
-                "title": title,
-                "description": desc,
-                "options": params.get("options").cloned().unwrap_or(Value::Null),
-            }),
-        );
-        return None;
+    match parse_acp_value(value) {
+        AcpInboundFrame::RequestPermission {
+            id,
+            title,
+            kind,
+            options,
+        } => {
+            let req_id = match &id {
+                Value::String(s) => s.clone(),
+                Value::Null => custos_contracts::new_id("acp_perm"),
+                v => v.to_string(),
+            };
+            observer.emit(
+                "approval_request",
+                serde_json::json!({
+                    "request_id": req_id,
+                    "rpc_id": id,
+                    "title": title,
+                    "description": kind,
+                    "options": options,
+                }),
+            );
+            None
+        }
+        AcpInboundFrame::PublishArtifact(artifact) => {
+            if let Ok(val) = serde_json::to_value(&artifact) {
+                observer.emit("artifact_emitted", val);
+            }
+            let content = artifact
+                .payload
+                .get("content")
+                .and_then(Value::as_str)
+                .map(str::to_string)
+                .unwrap_or_else(|| {
+                    serde_json::to_string_pretty(&artifact.payload).unwrap_or_default()
+                });
+            if !content.trim().is_empty() {
+                let env = UiSurfaceEnvelope {
+                    id: custos_contracts::new_id("surf"),
+                    source: SurfaceSource::AcpAgent,
+                    title: artifact.title.clone(),
+                    workspace_id: None,
+                    taint: SurfaceTaint::UntrustedData,
+                    payload: UiSurfacePayload::Artifact {
+                        artifact_id: artifact
+                            .payload
+                            .get("artifact_id")
+                            .and_then(Value::as_str)
+                            .map(str::to_string)
+                            .unwrap_or_else(|| custos_contracts::new_id("art")),
+                        title: artifact.title,
+                        kind: artifact.kind.to_ascii_lowercase(),
+                        content,
+                        language: artifact
+                            .payload
+                            .get("language")
+                            .and_then(Value::as_str)
+                            .map(str::to_string),
+                        updated_at: None,
+                    },
+                };
+                if let Ok(val) = serde_json::to_value(&env) {
+                    observer.emit("ui_surface", val);
+                }
+            }
+            None
+        }
+        AcpInboundFrame::SubmitClaim(claim) => {
+            if let Ok(val) = serde_json::to_value(&claim) {
+                observer.emit("claim_submitted", val);
+            }
+            None
+        }
+        AcpInboundFrame::SessionUpdate { update, .. } => {
+            normalize_session_update(&update, observer)
+        }
+        AcpInboundFrame::Other(val) => {
+            let params = val.get("params").unwrap_or(&val);
+            let update = params.get("update").unwrap_or(params);
+            normalize_session_update(update, observer)
+        }
+        AcpInboundFrame::RpcResult { .. } | AcpInboundFrame::RpcError { .. } => None,
     }
+}
 
-    let update = params.get("update").unwrap_or(params);
+fn normalize_session_update(update: &Value, observer: &Arc<dyn RunObserver>) -> Option<String> {
     let update_type = update
         .get("sessionUpdate")
         .or_else(|| update.get("type"))
