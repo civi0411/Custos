@@ -316,3 +316,35 @@ fn verdict_downgrades_without_target_support_or_protection() {
         ResumeVerdict::Unsupported { .. }
     ));
 }
+
+#[test]
+fn attempt_provenance_serde_roundtrip_and_backward_compat() {
+    let mut a = attempt();
+    a.source_digest = Some("sha256:deadbeef".into());
+    a.env_receipt = Some(EnvReceipt {
+        python_version: Some("3.11.8".into()),
+        lockfile_digest: "b".repeat(64),
+        package_count: 42,
+        captured_at: 1_700_000_000,
+    });
+    let json = serde_json::to_string(&a).unwrap();
+    let decoded: ExecutionAttempt = serde_json::from_str(&json).unwrap();
+    assert_eq!(decoded, a);
+
+    // Legacy payloads without source_digest / env_receipt must still deserialize cleanly.
+    let legacy = serde_json::json!({
+        "id": "att_legacy",
+        "experiment_id": "exp_1",
+        "recipe_id": "rcp_1",
+        "backend": "local",
+        "external_ref": null,
+        "exec_state": "planned",
+        "resource_state": "unknown",
+        "parent_checkpoint_id": null,
+        "generation": 0,
+        "output_prefix": "experiments/exp_1/attempts/att_legacy/"
+    });
+    let legacy_decoded: ExecutionAttempt = serde_json::from_value(legacy).unwrap();
+    assert_eq!(legacy_decoded.source_digest, None);
+    assert_eq!(legacy_decoded.env_receipt, None);
+}

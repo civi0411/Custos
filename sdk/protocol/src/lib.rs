@@ -6,6 +6,7 @@
 pub mod a2a;
 pub mod acp_custos;
 pub mod harness;
+pub mod keeper;
 pub mod local_api;
 pub mod profile;
 pub mod relay;
