@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
-import { createPortal } from 'react-dom';
 import { CreateTaskParams, Criterion, ExecutionWorkspace } from '@/types/domain';
+import { ModalDialog } from '@/components/common/ModalDialog';
 import { X, Plus, Trash2, ListChecks, FolderGit2, Sparkles } from 'lucide-react';
 
 interface CreateTaskModalProps {
@@ -47,8 +47,6 @@ export const CreateTaskModal: React.FC<CreateTaskModalProps> = ({
       else if (currentWorkspaceId !== undefined) setWorkspaceId(currentWorkspaceId);
     }
   }, [isOpen, initialTitle, initialDescription, initialPackId, initialWorkspaceId, currentWorkspaceId]);
-
-  if (!isOpen) return null;
 
   const handleAddCriterion = () => {
     setCriteria([...criteria, { name: '', description: '', mandatory: true }]);
@@ -111,16 +109,13 @@ export const CreateTaskModal: React.FC<CreateTaskModalProps> = ({
     }
   };
 
-  return createPortal(
-    <div
-      role="dialog"
-      aria-modal="true"
-      aria-label="Create New Task"
-      onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}
-      onKeyDown={(e) => { if (e.key === 'Escape') onClose(); }}
-      className="fixed inset-0 z-[80] flex items-center justify-center bg-overlay-backdrop backdrop-blur-xs p-4"
+  return (
+    <ModalDialog
+      isOpen={isOpen}
+      onClose={onClose}
+      ariaLabel="Create New Task"
+      className="relative w-full max-w-xl rounded-2xl border border-border-default bg-surface-1 shadow-2xl flex flex-col max-h-[90vh]"
     >
-      <div className="relative w-full max-w-xl rounded-2xl border border-border-default bg-surface-1 shadow-2xl flex flex-col max-h-[90vh]">
         {/* Modal Header */}
         <div className="flex items-center justify-between border-b border-border-default px-6 py-4">
           <div className="flex items-center gap-2">
@@ -319,8 +314,6 @@ export const CreateTaskModal: React.FC<CreateTaskModalProps> = ({
             </button>
           </div>
         </form>
-      </div>
-    </div>,
-    document.body
+    </ModalDialog>
   );
 };

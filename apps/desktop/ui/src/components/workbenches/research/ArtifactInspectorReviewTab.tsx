@@ -2,7 +2,10 @@ import React from 'react';
 import { CheckCircle2, Cpu, ShieldCheck, XCircle } from 'lucide-react';
 import type { ArtifactInspectorData } from '@/types/research';
 
-export const ArtifactEnvironmentTab: React.FC<{ activeEnv?: string }> = ({ activeEnv }) => (
+export const ArtifactEnvironmentTab: React.FC<{
+  activeEnv?: string;
+  envReceipt?: ArtifactInspectorData['envReceipt'];
+}> = ({ activeEnv, envReceipt }) => (
   <div className="space-y-3 font-mono text-xs">
     <div className="p-4 rounded-xl bg-[var(--color-surface-1)] border border-[var(--color-border-muted)] space-y-2">
       <div className="flex items-center gap-2 text-[10px] text-[var(--color-fg-subtle)] uppercase font-semibold tracking-wider">
@@ -17,9 +20,17 @@ export const ArtifactEnvironmentTab: React.FC<{ activeEnv?: string }> = ({ activ
       <div className="flex items-center gap-2 text-[10px] text-[var(--color-fg-subtle)] uppercase font-semibold tracking-wider">
         <ShieldCheck size={13} /> Reproducibility Lockfile
       </div>
-      <div className="text-xs text-[var(--color-fg-muted)] font-sans">
-        No lockfile receipt is attached to this artifact version.
-      </div>
+      {envReceipt ? (
+        <div className="space-y-1 text-xs text-[var(--color-editor-fg)] font-mono">
+          <div>lockfile: {envReceipt.lockfile_digest}</div>
+          {envReceipt.python_version && <div>python: {envReceipt.python_version}</div>}
+          <div>packages: {envReceipt.package_count}</div>
+        </div>
+      ) : (
+        <div className="text-xs text-[var(--color-fg-muted)] font-sans">
+          No lockfile receipt is attached to this artifact version.
+        </div>
+      )}
     </div>
   </div>
 );

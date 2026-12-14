@@ -1,3 +1,5 @@
+import { markLiveRevision } from './live_revision';
+
 export type GlobalDaemonEvent =
   | { type: 'hook_permission_requested'; request_id: string; tool_name: string; session_id?: string | null }
   | { type: 'hook_permission_resolved'; request_id: string; allow: boolean }
@@ -49,6 +51,16 @@ async function ensureConnected(
       : `${base}/api/events/global`;
     const es = new EventSource(url);
     const dispatch = (parsed: GlobalDaemonEvent) => {
+      if (parsed.type === 'run_updated') {
+        markLiveRevision(`run:${parsed.run_id}`);
+        markLiveRevision(`task:${parsed.task_id}`);
+      } else if (parsed.type === 'blackboard_updated' && parsed.artifact_id) {
+        markLiveRevision(`artifact:${parsed.artifact_id}`);
+      } else if (parsed.type === 'domain_data_updated') {
+        markLiveRevision(`domain:${parsed.workbench_id}:${parsed.topic}`);
+      } else if (parsed.type === 'persona_item_updated') {
+        markLiveRevision(`persona:${parsed.persona_id}`);
+      }
       for (const fn of listeners) {
         try {
           fn(parsed);

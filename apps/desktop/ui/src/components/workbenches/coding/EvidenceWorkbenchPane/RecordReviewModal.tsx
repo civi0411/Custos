@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
-import { createPortal } from 'react-dom';
 import { ShieldCheck, Trash2 } from 'lucide-react';
+import { ModalDialog } from '@/components/common/ModalDialog';
 import { NativeSelect } from '@/components/common/NativeSelect';
 import type {
   RecordReviewParams,
@@ -99,9 +99,13 @@ export const RecordReviewModal: React.FC<RecordReviewModalProps> = ({
     await onSubmit(params);
   };
 
-  return createPortal(
-    <div className="fixed inset-0 z-[80] flex items-center justify-center bg-overlay-backdrop backdrop-blur-xs p-4">
-      <div className="w-full max-w-2xl bg-bg-surface border border-border-default rounded-xl shadow-2xl flex flex-col max-h-[90vh] overflow-hidden">
+  return (
+    <ModalDialog
+      isOpen={isOpen}
+      onClose={onClose}
+      ariaLabel="Record Review and Criteria Verification"
+      className="w-full max-w-2xl bg-bg-surface border border-border-default rounded-xl shadow-2xl flex flex-col max-h-[90vh]"
+    >
         {/* Modal Header */}
         <div className="flex items-center justify-between px-6 py-4 border-b border-border-subtle bg-bg-surface/80">
           <div className="flex items-center gap-2.5">
@@ -351,8 +355,6 @@ export const RecordReviewModal: React.FC<RecordReviewModalProps> = ({
             </button>
           </div>
         </form>
-      </div>
-    </div>,
-    document.body
+    </ModalDialog>
   );
 };

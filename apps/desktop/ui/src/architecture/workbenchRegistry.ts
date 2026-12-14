@@ -66,7 +66,27 @@ const BOT_INSPECTOR_TABS: readonly InspectorTabDescriptor[] = [
   { id: 'bot_scope', label: 'Scope', icon: ShieldCheck, title: 'Capabilities, proofs & isolated memory' },
 ];
 
-export class WorkbenchRegistry {
+export const MULTI_INSTANCE_TAB_TYPES: ReadonlySet<string> = new Set([
+  'terminal',
+  'browser',
+  'emulator',
+  'agents',
+  'conversation',
+  'files',
+]);
+
+export const SESSION_INDEPENDENT_TAB_TYPES: ReadonlySet<string> = new Set([
+  'notes',
+  'tasks',
+  'drafts',
+  'outbox',
+  'automations',
+  'calendar',
+  'contacts',
+  'evidence',
+]);
+
+class WorkbenchRegistry {
   private readonly modules = new Map<ActiveWorkbench, WorkbenchModuleDescriptor>();
   private readonly aliasIndex = new Map<string, ActiveWorkbench>();
   private readonly tabOwnerIndex = new Map<string, ActiveWorkbench>();
@@ -106,7 +126,7 @@ export class WorkbenchRegistry {
   /** Checks whether a canonical tab type is permitted inside the given workbench's screen tab bar. */
   isTabAllowed(mode: string | undefined, tabType?: string): boolean {
     if (!tabType) return false;
-    if (tabType === 'conversation' || tabType === 'chat') return true;
+    if (tabType === 'conversation' || tabType === 'chat' || tabType === 'stage' || tabType === 'bots') return true;
     const desc = this.resolve(mode);
     return (
       desc.primaryTabTypes.includes(tabType as OrcaTabId) ||
