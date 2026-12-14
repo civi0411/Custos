@@ -62,49 +62,43 @@ impl ExecutionTargetPort for UnslothExecutionDriver {
     }
 
     async fn preflight(&self, recipe_id: &str) -> Result<PreflightReport, DomainError> {
-        if let Some(path) = self.resolve_binary() {
-            Ok(PreflightReport::admitted(&format!(
-                "Unsloth CLI available at {} for recipe '{recipe_id}'",
-                path.display()
-            )))
-        } else {
-            Ok(PreflightReport::blocked(vec![
-                "unsloth CLI binary not found on PATH; export YAML handoff or route to Colab/Kaggle/RentedGpu".into(),
-            ]))
-        }
+        let binary_hint = match self.resolve_binary() {
+            Some(path) => format!("found binary at {}", path.display()),
+            None => "unsloth CLI binary not found on PATH".to_string(),
+        };
+        Ok(PreflightReport::blocked(vec![format!(
+            "UnslothExecutionDriver live execution is not implemented yet for recipe '{recipe_id}' ({binary_hint}); export training YAML handoff or route to Colab/Kaggle"
+        )]))
     }
 
     async fn submit(
         &self,
         attempt: &ExecutionAttempt,
-        idempotency_key: &str,
+        _idempotency_key: &str,
     ) -> Result<ExternalJobRef, DomainError> {
-        if self.resolve_binary().is_none() {
-            return Err(DomainError::Validation(
-                "unsloth CLI binary is not installed; install unsloth or dispatch to Colab/Kaggle"
-                    .into(),
-            ));
-        }
-        ExternalJobRef::new(
-            "local-unsloth",
-            format!("unsloth-{}", attempt.id),
-            format!("v-{idempotency_key}"),
-        )
+        Err(DomainError::Validation(format!(
+            "UnslothExecutionDriver live submission is not implemented yet for attempt '{}'; export training YAML handoff or route to a supported backend",
+            attempt.id
+        )))
     }
 
     async fn observe(
         &self,
-        _external_ref: &ExternalJobRef,
+        external_ref: &ExternalJobRef,
     ) -> Result<AttemptObservation, DomainError> {
+        tracing::warn!(
+            job_id = %external_ref.job_id,
+            "UnslothExecutionDriver::observe called without live process tracking; reporting Uncertain"
+        );
         Ok(AttemptObservation {
-            exec_state: ExecState::Submitted,
-            resource_state: ResourceState::ReleaseConfirmed,
+            exec_state: ExecState::Uncertain,
+            resource_state: ResourceState::Unknown,
             progress: ProgressTriplet {
                 observed: None,
                 local: None,
                 protected: None,
             },
-            exit_code: Some(0),
+            exit_code: None,
         })
     }
 
@@ -125,5 +119,33 @@ impl ExecutionTargetPort for UnslothExecutionDriver {
         _external_ref: &ExternalJobRef,
     ) -> Result<Vec<ExecutionArtifact>, DomainError> {
         Ok(Vec::new())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use custos_contracts::ComputeBackendKind;
+
+    #[tokio::test]
+    async fn unsloth_driver_fails_closed_until_live_runner_exists() {
+        let driver = UnslothExecutionDriver::default();
+        let preflight = driver.preflight("recipe_demo").await.unwrap();
+        assert!(!preflight.allowed);
+        assert!(preflight
+            .blockers
+            .iter()
+            .any(|b| b.contains("not implemented")));
+
+        let attempt =
+            ExecutionAttempt::new("exp_1", "recipe_demo", ComputeBackendKind::Local, None);
+        let submit_err = driver.submit(&attempt, "idem_1").await.unwrap_err();
+        assert!(submit_err.to_string().contains("not implemented"));
+
+        let ext_ref = ExternalJobRef::new("local-unsloth", "job_1", "v1").unwrap();
+        let obs = driver.observe(&ext_ref).await.unwrap();
+        assert_eq!(obs.exec_state, ExecState::Uncertain);
+        assert_eq!(obs.resource_state, ResourceState::Unknown);
+        assert_eq!(obs.exit_code, None);
     }
 }

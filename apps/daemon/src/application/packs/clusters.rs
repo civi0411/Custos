@@ -128,12 +128,13 @@ impl LocalApiDispatcher {
                 .read()
                 .map(|g| g.is_some())
                 .unwrap_or(false),
-            "coding" | "engineering" => self.workbenches.pack_registry.has_pack("engineering"),
+            "coding" | "engineering" => self.workbenches.pack_registry.has_pack("coding"),
             other => self.workbenches.pack_registry.has_pack(other),
         }
     }
 
     pub(crate) fn ensure_workbench_awake(&self, component_id: &str) {
+        self.workbenches.touch_workbench(component_id);
         if !self.workbenches.is_hibernated(component_id) {
             return;
         }

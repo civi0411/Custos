@@ -1,6 +1,6 @@
 use rusqlite::{Connection, Result};
 
-pub const CURRENT_SCHEMA_VERSION: i32 = 64;
+pub const CURRENT_SCHEMA_VERSION: i32 = 66;
 
 pub fn run_migrations(conn: &Connection) -> Result<()> {
     let user_version: i32 = conn.query_row("PRAGMA user_version;", [], |row| row.get(0))?;
@@ -372,7 +372,29 @@ pub fn run_migrations(conn: &Connection) -> Result<()> {
             conn.execute_batch(include_str!("../../migrations/0063_gateway_key_budget.sql"))?;
         }
     }
-    conn.execute_batch("PRAGMA user_version = 64;")?;
+    if user_version < 65 {
+        let attempt_cols: Vec<String> = conn
+            .prepare("PRAGMA table_info(experiment_attempts)")?
+            .query_map([], |r| r.get(1))?
+            .collect::<Result<Vec<_>, _>>()?;
+        if !attempt_cols.is_empty() && !attempt_cols.iter().any(|c| c == "source_digest") {
+            conn.execute_batch(include_str!(
+                "../../migrations/0064_experiment_provenance_and_signals.sql"
+            ))?;
+        }
+    }
+    if user_version < 66 {
+        let flag_cols: Vec<String> = conn
+            .prepare("PRAGMA table_info(experiment_attention_flags)")?
+            .query_map([], |r| r.get(1))?
+            .collect::<Result<Vec<_>, _>>()?;
+        if !flag_cols.is_empty() && !flag_cols.iter().any(|c| c == "settlement") {
+            conn.execute_batch(include_str!(
+                "../../migrations/0065_causal_blame_and_keeper.sql"
+            ))?;
+        }
+    }
+    conn.execute_batch("PRAGMA user_version = 66;")?;
     Ok(())
 }
 

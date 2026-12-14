@@ -1,11 +1,25 @@
 //! Custos optional worker binary — receives one operation via stdin, returns bounded output via stdout.
 //! Zero access to Host SQLite, zero access to Vault. Bounded standard I/O execution.
 
+#[path = "custos_worker_mod/keeper.rs"]
+mod worker_keeper;
+
 use custos_protocol::worker::{WorkerObservation, WorkerOperation};
 use std::io::{self, Read, Write};
 use std::time::Instant;
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let args: Vec<String> = std::env::args().collect();
+    if args.get(1).map(String::as_str) == Some("keep") {
+        let dir = args.get(2).ok_or("Usage: custos-worker keep <keep_dir>")?;
+        return worker_keeper::run_keeper(std::path::Path::new(dir));
+    }
+    if args.get(1).map(String::as_str) == Some("execute-recipe") {
+        let dir = args
+            .get(2)
+            .ok_or("Usage: custos-worker execute-recipe <run_dir>")?;
+        return worker_keeper::run_execute_recipe(std::path::Path::new(dir));
+    }
     let start = Instant::now();
     let mut stdin_buf = Vec::new();
     io::stdin().read_to_end(&mut stdin_buf)?;

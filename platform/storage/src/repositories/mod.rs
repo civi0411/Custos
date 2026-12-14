@@ -6,6 +6,7 @@ pub mod continuation;
 pub mod conv_archive;
 pub mod decision;
 pub mod experiment_attempt;
+pub mod experiment_flags;
 pub mod file_snapshots;
 pub mod fleet_automation;
 pub mod gateway_keys;

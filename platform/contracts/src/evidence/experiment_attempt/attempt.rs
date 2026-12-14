@@ -121,6 +121,10 @@ pub struct ExecutionAttempt {
     /// Fencing generation; only a store that checks it can enforce it.
     pub generation: u64,
     pub output_prefix: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source_digest: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub env_receipt: Option<super::signals::EnvReceipt>,
 }
 
 impl ExecutionAttempt {
@@ -143,6 +147,8 @@ impl ExecutionAttempt {
             resource_state: ResourceState::Unknown,
             parent_checkpoint_id,
             generation: 0,
+            source_digest: None,
+            env_receipt: None,
         }
     }
 

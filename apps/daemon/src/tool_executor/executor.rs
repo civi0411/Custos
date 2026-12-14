@@ -5,6 +5,8 @@ use custos_integrations::sandbox::SovereignDeveloperAdapter;
 use std::path::PathBuf;
 use std::sync::{Arc, OnceLock, Weak};
 
+pub(crate) type WorkbenchWakeFn = Arc<dyn Fn(&str) + Send + Sync>;
+
 /// Concrete tool executor for GovernedAgentRuntime & TaskRuntime wiring
 /// SovereignDeveloperAdapter, McpFederationHub, DomainPackRegistry, and WorkspaceCoordinator.
 pub struct DaemonGovernedToolExecutor {
@@ -19,6 +21,7 @@ pub struct DaemonGovernedToolExecutor {
     pub(crate) workspace_coordinator: Option<Arc<custos_engine::workspace::WorkspaceCoordinator>>,
     pub(crate) cas: Option<Arc<dyn custos_contracts::CasPort>>,
     pub(crate) workflow: OnceLock<Weak<dyn custos_contracts::WorkflowPort>>,
+    pub(crate) wake_workbench: OnceLock<WorkbenchWakeFn>,
 }
 
 impl DaemonGovernedToolExecutor {
@@ -39,6 +42,7 @@ impl DaemonGovernedToolExecutor {
             workspace_coordinator: None,
             cas: None,
             workflow: OnceLock::new(),
+            wake_workbench: OnceLock::new(),
         }
     }
 

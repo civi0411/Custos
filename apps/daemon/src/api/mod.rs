@@ -289,6 +289,9 @@ impl LocalApiDispatcher {
                 hibernated_clusters: Arc::new(std::sync::RwLock::new(
                     std::collections::HashSet::new(),
                 )),
+                last_touched_ms: Arc::new(std::sync::RwLock::new(
+                    std::collections::HashMap::new(),
+                )),
                 browser: None,
                 fleet_automation: None,
             },
@@ -409,7 +412,7 @@ impl LocalApiDispatcher {
         let canonical = match pack_id {
             "quant" => "quant",
             "research" => "research",
-            "coding" | "engineering" => "engineering",
+            "coding" | "engineering" => "coding",
             "assistant" | "copilot" => "assistant",
             other => other,
         };

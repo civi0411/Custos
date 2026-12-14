@@ -77,6 +77,8 @@ impl CheckpointRelayCoordinator {
             resource_state: ResourceState::Unknown,
             parent_checkpoint_id: Some(checkpoint.checkpoint_id.clone()),
             generation: parent_attempt.generation + 1,
+            source_digest: parent_attempt.source_digest.clone(),
+            env_receipt: None,
         };
 
         Ok((child_attempt, plan))

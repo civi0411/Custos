@@ -449,7 +449,7 @@ pub(crate) fn spawn_multi_node_persona_dag(
             let item = PersonaItem {
                 id: custos_contracts::new_id("pitem"),
                 persona_id: pid_c.clone(),
-                bucket: PersonaItemBucket::Handled,
+                bucket: PersonaItemBucket::NeedsYou,
                 kind: PersonaItemKind::TaskResult,
                 title: format!("DAG stalled / replan needed ({})", rev.revision_id),
                 summary: match &brief {
@@ -467,14 +467,14 @@ pub(crate) fn spawn_multi_node_persona_dag(
                 }),
                 created_at: now.clone(),
                 updated_at: now.clone(),
-                resolved_at: Some(now),
+                resolved_at: None,
             };
             let _ = store_c.personas().upsert_item(&item).await;
             let _ = bus_c.send(
                 crate::api::contexts::DaemonBroadcastEvent::PersonaItemUpdated {
                     persona_id: pid_c,
                     item_id: item.id,
-                    bucket: "handled".into(),
+                    bucket: "needs_you".into(),
                 },
             );
         }

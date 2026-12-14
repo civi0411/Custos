@@ -83,6 +83,23 @@ pub struct RecordReviewParams {
     pub findings: Option<Vec<ReviewFinding>>,
 }
 
+/// Cross-model System-Two reviewer lineage enforcing model diversity when multiple models exist.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ReviewerLineage {
+    pub author_actor: String,
+    pub author_model: String,
+    pub author_provider_family: String,
+    pub reviewer_actor: String,
+    pub reviewer_model: String,
+    pub reviewer_provider_family: String,
+}
+
+impl ReviewerLineage {
+    pub fn is_diverse(&self, available_distinct_models: usize) -> bool {
+        available_distinct_models <= 1 || self.author_model != self.reviewer_model
+    }
+}
+
 impl ReviewerRecord {
     #[allow(clippy::too_many_arguments)]
     pub fn new(

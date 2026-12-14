@@ -89,6 +89,44 @@ impl ResearchRepository {
         Ok(())
     }
 
+    fn row_to_source(row: &rusqlite::Row<'_>) -> rusqlite::Result<SourceRecord> {
+        let authors_json: String = row.get(4)?;
+        let authors: Vec<String> = serde_json::from_str(&authors_json).unwrap_or_default();
+        let verified_int: i32 = row.get(8)?;
+
+        Ok(SourceRecord {
+            id: row.get(0)?,
+            source_type: row.get(1)?,
+            title: row.get(2)?,
+            doi: row.get(3)?,
+            authors,
+            year: row.get(5)?,
+            content_hash: row.get(6)?,
+            local_path: row.get(7)?,
+            verified: verified_int == 1,
+            abstract_text: row.get(9)?,
+            full_text: row.get(10)?,
+            created_at: row.get(11)?,
+        })
+    }
+
+    pub fn get_source(&self, source_id: &str) -> Result<Option<SourceRecord>, DomainError> {
+        let conn = self.db.lock()?;
+        let mut stmt = conn
+            .prepare(
+                "SELECT id, source_type, title, doi, authors_json, year, content_hash, local_path, verified, abstract_text, full_text, created_at
+                 FROM research_sources WHERE id = ?1",
+            )
+            .map_err(|e| DomainError::Validation(e.to_string()))?;
+        let mut rows = stmt
+            .query_map(params![source_id], Self::row_to_source)
+            .map_err(|e| DomainError::Validation(e.to_string()))?;
+        match rows.next() {
+            Some(r) => Ok(Some(r.map_err(|e| DomainError::Validation(e.to_string()))?)),
+            None => Ok(None),
+        }
+    }
+
     pub fn list_sources(&self) -> Result<Vec<SourceRecord>, DomainError> {
         let conn = self.db.lock()?;
         let mut stmt = conn
@@ -99,26 +137,7 @@ impl ResearchRepository {
             .map_err(|e| DomainError::Validation(e.to_string()))?;
 
         let rows = stmt
-            .query_map([], |row| {
-                let authors_json: String = row.get(4)?;
-                let authors: Vec<String> = serde_json::from_str(&authors_json).unwrap_or_default();
-                let verified_int: i32 = row.get(8)?;
-
-                Ok(SourceRecord {
-                    id: row.get(0)?,
-                    source_type: row.get(1)?,
-                    title: row.get(2)?,
-                    doi: row.get(3)?,
-                    authors,
-                    year: row.get(5)?,
-                    content_hash: row.get(6)?,
-                    local_path: row.get(7)?,
-                    verified: verified_int == 1,
-                    abstract_text: row.get(9)?,
-                    full_text: row.get(10)?,
-                    created_at: row.get(11)?,
-                })
-            })
+            .query_map([], Self::row_to_source)
             .map_err(|e| DomainError::Validation(e.to_string()))?;
 
         let mut res = Vec::new();

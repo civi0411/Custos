@@ -102,6 +102,9 @@ pub struct TrainingExecutionReceipt {
     pub final_loss: f64,
     pub checkpoints_created: Vec<String>,
     pub status: ExecState,
+    /// True when produced by a deterministic simulation runner rather than real kernel execution.
+    #[serde(default)]
+    pub simulated: bool,
 }
 
 /// Specification for evaluating a candidate checkpoint on a held-out dataset

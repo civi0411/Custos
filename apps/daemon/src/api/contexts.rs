@@ -159,6 +159,7 @@ pub(crate) struct WorkbenchServices {
     pub(crate) assistant: Arc<std::sync::RwLock<Option<Arc<AssistantRepository>>>>,
     pub(crate) worker_supervisor: Arc<crate::application::packs::WorkbenchWorkerSupervisor>,
     pub(crate) hibernated_clusters: Arc<std::sync::RwLock<std::collections::HashSet<String>>>,
+    pub(crate) last_touched_ms: Arc<std::sync::RwLock<std::collections::HashMap<String, i64>>>,
     pub(crate) browser: Option<Arc<BrowserRepository>>,
     pub(crate) fleet_automation: Option<Arc<FleetAutomationRepository>>,
 }
@@ -189,6 +190,34 @@ impl WorkbenchServices {
             .read()
             .map(|g| g.contains(canon))
             .unwrap_or(false)
+    }
+
+    pub(crate) fn touch_workbench(&self, workbench_id: &str) {
+        let canon = match workbench_id {
+            "engineering" => "coding",
+            "copilot" => "assistant",
+            other => other,
+        };
+        let now_ms = chrono::Utc::now().timestamp_millis();
+        if let Ok(mut guard) = self.last_touched_ms.write() {
+            guard.insert(canon.to_string(), now_ms);
+        }
+    }
+
+    pub(crate) fn idle_workbenches(&self, now_ms: i64, idle_ttl_ms: i64) -> Vec<String> {
+        let hibernated = self.hibernated_clusters.read().ok();
+        let Ok(guard) = self.last_touched_ms.read() else {
+            return Vec::new();
+        };
+        guard
+            .iter()
+            .filter(|(wb, ts)| {
+                !matches!(wb.as_str(), "assistant" | "copilot")
+                    && !hibernated.as_ref().is_some_and(|h| h.contains(*wb))
+                    && now_ms.saturating_sub(**ts) >= idle_ttl_ms
+            })
+            .map(|(wb, _)| wb.clone())
+            .collect()
     }
 
     pub(crate) fn hibernated_count(&self) -> u64 {

@@ -70,7 +70,12 @@ impl LocalApiDispatcher {
         }
         self.kernel.sqlite_store = Some(store);
         for component_id in enabled {
-            self.activate_workbench_resources(&component_id);
+            if matches!(component_id.as_str(), "assistant" | "copilot") {
+                self.activate_workbench_resources(&component_id);
+            } else {
+                // Lazy boot: keep non-builtin workbench pods at 0-RAM until first RPC/tool touch.
+                self.workbenches.set_hibernated(&component_id, true);
+            }
         }
         self
     }

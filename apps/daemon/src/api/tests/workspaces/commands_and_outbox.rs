@@ -208,6 +208,84 @@ async fn test_compute_targets_and_experiment_lifecycle() {
     assert!(collect_resp.is_success(), "{:?}", collect_resp.error);
 }
 
+#[tokio::test]
+async fn test_experiment_live_adapters_fail_closed_and_persist_errors() {
+    let store = Arc::new(custos_storage::SqliteTaskStore::new_in_memory().unwrap());
+    let service = Arc::new(TaskService::new(store.clone()));
+    let sessions = Arc::new(SessionManager::new());
+    let bridge = Arc::new(BridgeService::new(sessions.clone(), service.clone()));
+
+    let live_dispatcher =
+        LocalApiDispatcher::new(service.clone(), sessions.clone(), bridge.clone())
+            .with_sqlite_store(store.clone());
+
+    let preflight_local = live_dispatcher
+        .handle_request(ApiRequest {
+            id: "preflight_local".into(),
+            method: METHOD_EXPERIMENT_PREFLIGHT.into(),
+            params: serde_json::json!({ "backend": "local", "recipe_id": "test_recipe" }),
+        })
+        .await;
+    assert!(preflight_local.is_success(), "{:?}", preflight_local.error);
+    assert_eq!(preflight_local.result.unwrap()["allowed"], false);
+
+    let submit_local = live_dispatcher
+        .handle_request(ApiRequest {
+            id: "submit_local".into(),
+            method: METHOD_EXPERIMENT_SUBMIT.into(),
+            params: serde_json::json!({
+                "experiment_id": "exp_local_blocked",
+                "recipe_id": "test_recipe",
+                "backend": "local",
+            }),
+        })
+        .await;
+    assert!(!submit_local.is_success());
+
+    let preflight_ssh = live_dispatcher
+        .handle_request(ApiRequest {
+            id: "preflight_ssh".into(),
+            method: METHOD_EXPERIMENT_PREFLIGHT.into(),
+            params: serde_json::json!({
+                "backend": "dedicated_ssh",
+                "recipe_id": "test_recipe",
+                "ssh_host": "127.0.0.1",
+            }),
+        })
+        .await;
+    assert!(preflight_ssh.is_success(), "{:?}", preflight_ssh.error);
+    assert_eq!(preflight_ssh.result.unwrap()["allowed"], false);
+
+    // Verify save_attempt DB errors fail closed rather than silently succeeding
+    let mock_dispatcher = LocalApiDispatcher::new(service, sessions, bridge)
+        .with_sqlite_store(store.clone())
+        .with_target_resolver(Arc::new(
+            custos_integrations::compute::MockExecutionTargetResolver,
+        ));
+    store
+        .db()
+        .lock()
+        .unwrap()
+        .execute("DROP TABLE experiment_attempts", [])
+        .unwrap();
+    let persist_err_resp = mock_dispatcher
+        .handle_request(ApiRequest {
+            id: "submit_persist_fail".into(),
+            method: METHOD_EXPERIMENT_SUBMIT.into(),
+            params: serde_json::json!({
+                "experiment_id": "exp_db_err",
+                "recipe_id": "recipe_finetune",
+                "backend": "colab",
+            }),
+        })
+        .await;
+    assert!(!persist_err_resp.is_success());
+    assert!(persist_err_resp
+        .error
+        .unwrap()
+        .contains("Failed to persist execution attempt"));
+}
+
 #[cfg(feature = "custos-workbench-assistant")]
 #[tokio::test]
 async fn test_outbox_mcp_dispatch_flow() {

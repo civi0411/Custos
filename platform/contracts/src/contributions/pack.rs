@@ -231,6 +231,17 @@ pub trait PackVerifier: Send + Sync {
     async fn verify(&self, ctx: &VerificationContext) -> VerificationResult;
 }
 
+/// Declarative zero-I/O metadata for a domain pack tool, eliminating hardcoded tool switches in daemons.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WorkbenchToolSpec {
+    pub name: &'static str,
+    pub workbench_id: &'static str,
+    pub risk_level: crate::RiskLevel,
+    pub mutation_topic: Option<&'static str>,
+    pub deliverable_route_tab: Option<&'static str>,
+    pub produces_domain_proof: bool,
+}
+
 /// Canonical trait that all Domain Packs must implement.
 #[async_trait]
 pub trait DomainPack: Send + Sync {
@@ -264,6 +275,11 @@ pub trait DomainPack: Send + Sync {
 
     /// Tool declarations exposed by this pack for governed agent runtime disclosure
     fn tool_declarations(&self) -> Vec<serde_json::Value> {
+        Vec::new()
+    }
+
+    /// Typed zero-I/O tool metadata descriptors for routing, risk, and proof collection.
+    fn tool_specs(&self) -> Vec<WorkbenchToolSpec> {
         Vec::new()
     }
 

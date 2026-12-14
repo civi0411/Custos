@@ -6,6 +6,7 @@
 
 pub mod attempt;
 pub mod protection;
+pub mod signals;
 pub mod verdict;
 
 #[cfg(test)]
@@ -13,4 +14,5 @@ mod tests;
 
 pub use attempt::*;
 pub use protection::*;
+pub use signals::*;
 pub use verdict::*;

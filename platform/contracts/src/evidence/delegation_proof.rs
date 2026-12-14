@@ -78,7 +78,29 @@ impl DelegationExecutionProof {
                     "Summary claims success, but deterministic verifier `{}` failed.",
                     failed.verifier_id
                 ));
+                return;
             }
+        }
+
+        // KernelGroundingChecker verification: if summary cites numbers when zero commands/verifiers ran, warn.
+        let mut ledger = crate::evidence::grounding::GroundingLedger::default();
+        ledger.push_entity_metric(&self.child_run_id, self.commands_executed as f64);
+        ledger.push_entity_metric(&self.child_run_id, self.files_touched.len() as f64);
+        ledger.push_entity_metric(&self.child_run_id, self.domain_metrics as f64);
+        if let Some(ref cmd) = self.last_command {
+            ledger.push_entity_text(&self.child_run_id, &cmd.output_tail);
+            ledger.push_entity_metric(&self.child_run_id, cmd.exit_code as f64);
+        }
+        for v in &self.verifier_receipts {
+            ledger.push_entity_text(&self.child_run_id, &v.verifier_id);
+        }
+        let violations = crate::evidence::grounding::KernelGroundingChecker::check(claimed_summary, &ledger);
+        if !violations.is_empty() && self.commands_executed == 0 && self.verifier_receipts.is_empty() {
+            let tokens: Vec<String> = violations.into_iter().take(4).map(|v| v.token).collect();
+            self.contradiction_warning = Some(format!(
+                "Summary cites unverified metrics/tokens ({}) with zero executed commands or verifiers.",
+                tokens.join(", ")
+            ));
         }
     }
 }

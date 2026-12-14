@@ -187,7 +187,18 @@ impl DaemonGovernedToolExecutor {
                 | "bash"
                 | "patch_preview"
         ) {
-            let pack = self.pack_registry.as_ref()?.find_pack_for_tool(name)?;
+            let registry = self.pack_registry.as_ref()?;
+            let pack = match registry.find_pack_for_tool(name) {
+                Some(p) => p,
+                None => {
+                    if let Some(wake) = self.wake_workbench.get() {
+                        for wb in ["quant", "research", "coding"] {
+                            wake(wb);
+                        }
+                    }
+                    registry.find_pack_for_tool(name)?
+                }
+            };
             let mut effective_params = params.clone();
             if let Some(obj) = effective_params.as_object_mut() {
                 if !ctx.task_id.is_empty() {

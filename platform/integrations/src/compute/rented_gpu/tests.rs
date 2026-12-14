@@ -82,3 +82,33 @@ async fn rented_gpu_submit_fails_in_live_mode_without_recipe() {
         .to_string()
         .contains("Cannot submit real GPU job without a valid recipe_id"));
 }
+
+#[tokio::test]
+async fn rented_gpu_live_mode_fails_closed_until_remote_runner_exists() {
+    let tmp = tempfile::tempdir().unwrap();
+    let adapter = RentedGpuTargetAdapter::new(
+        "192.168.1.50",
+        22,
+        "root",
+        ComputeBackendKind::DedicatedSsh,
+        tmp.path(),
+    );
+
+    let preflight = adapter.preflight("rec_gpu").await.unwrap();
+    assert!(!preflight.allowed);
+    assert!(preflight
+        .blockers
+        .iter()
+        .any(|b| b.contains("custos-agent execute-recipe")));
+
+    let attempt = ExecutionAttempt::new(
+        "exp_gpu_blocked",
+        "rec_gpu",
+        ComputeBackendKind::DedicatedSsh,
+        None,
+    );
+    let submit_err = adapter.submit(&attempt, "idem").await.unwrap_err();
+    assert!(submit_err
+        .to_string()
+        .contains("custos-agent execute-recipe"));
+}

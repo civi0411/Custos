@@ -133,7 +133,7 @@ pub(super) async fn collect_delegation_proof(
                     let passed = out
                         .and_then(|o| o.get("passed"))
                         .and_then(|v| v.as_bool())
-                        .unwrap_or(true);
+                        .unwrap_or(false);
                     if !proof.verifier_receipts.iter().any(|r| r.verifier_id == vid) {
                         proof.verifier_receipts.push(VerifierReceiptSummary {
                             verifier_id: vid,

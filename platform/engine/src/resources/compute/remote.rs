@@ -128,59 +128,11 @@ impl RemoteExecutionCoordinator {
         &self,
         attempt: &mut ExecutionAttempt,
     ) -> Result<AttemptObservation, DomainError> {
-        let ext_ref = match attempt.external_ref.as_ref() {
-            Some(r) => r.clone(),
-            None => {
-                return Err(DomainError::Validation(
-                    "Attempt does not have an external job reference to observe".into(),
-                ))
-            }
-        };
-
-        match self.target.observe(&ext_ref).await {
-            Ok(obs) => {
-                match obs.exec_state {
-                    ExecState::Running => {
-                        let _ = attempt
-                            .apply(ExecEvent::ObservedRunning)
-                            .or_else(|_| attempt.apply(ExecEvent::ReconciledRunning));
-                    }
-                    ExecState::Completed => {
-                        let _ = attempt
-                            .apply(ExecEvent::RemoteCompleted)
-                            .or_else(|_| attempt.apply(ExecEvent::ReconciledCompleted));
-                        self.cleanup_lease(&attempt.id).await;
-                    }
-                    ExecState::Failed => {
-                        let _ = attempt
-                            .apply(ExecEvent::RemoteFailed)
-                            .or_else(|_| attempt.apply(ExecEvent::ReconciledFailed));
-                        self.cleanup_lease(&attempt.id).await;
-                    }
-                    ExecState::Stopped => {
-                        let _ = attempt.apply(ExecEvent::StopConfirmed);
-                    }
-                    ExecState::Uncertain => {
-                        let _ = attempt.apply(ExecEvent::ConnectionLost);
-                    }
-                    _ => {}
-                }
-                attempt.exec_state = obs.exec_state;
-                attempt.resource_state = obs.resource_state;
-                Ok(obs)
-            }
-            Err(_) => {
-                // Network disconnect or probe failure: transition to Uncertain
-                let _ = attempt.apply(ExecEvent::ConnectionLost);
-                attempt.exec_state = ExecState::Uncertain;
-                Ok(AttemptObservation {
-                    exec_state: ExecState::Uncertain,
-                    resource_state: attempt.resource_state,
-                    progress: ProgressTriplet::default(),
-                    exit_code: None,
-                })
-            }
+        let obs = observe_attempt_with_target(self.target.as_ref(), attempt).await?;
+        if matches!(obs.exec_state, ExecState::Completed | ExecState::Failed) {
+            self.cleanup_lease(&attempt.id).await;
         }
+        Ok(obs)
     }
 
     /// Decoupled Stop: Terminates remote process group without destroying cloud pod
@@ -244,6 +196,58 @@ impl RemoteExecutionCoordinator {
         let mut leases = self.active_leases.lock().await;
         if let Some(lease_id) = leases.remove(attempt_id) {
             let _ = self.admission.release_lease(&lease_id).await;
+        }
+    }
+}
+
+/// Observes an already-submitted `ExecutionAttempt` via `target` and reconciles its state machine.
+pub async fn observe_attempt_with_target(
+    target: &dyn ExecutionTargetPort,
+    attempt: &mut ExecutionAttempt,
+) -> Result<AttemptObservation, DomainError> {
+    let ext_ref = attempt.external_ref.as_ref().ok_or_else(|| {
+        DomainError::Validation("Attempt does not have an external job reference to observe".into())
+    })?;
+
+    match target.observe(ext_ref).await {
+        Ok(obs) => {
+            match obs.exec_state {
+                ExecState::Running => {
+                    let _ = attempt
+                        .apply(ExecEvent::ObservedRunning)
+                        .or_else(|_| attempt.apply(ExecEvent::ReconciledRunning));
+                }
+                ExecState::Completed => {
+                    let _ = attempt
+                        .apply(ExecEvent::RemoteCompleted)
+                        .or_else(|_| attempt.apply(ExecEvent::ReconciledCompleted));
+                }
+                ExecState::Failed => {
+                    let _ = attempt
+                        .apply(ExecEvent::RemoteFailed)
+                        .or_else(|_| attempt.apply(ExecEvent::ReconciledFailed));
+                }
+                ExecState::Stopped => {
+                    let _ = attempt.apply(ExecEvent::StopConfirmed);
+                }
+                ExecState::Uncertain => {
+                    let _ = attempt.apply(ExecEvent::ConnectionLost);
+                }
+                _ => {}
+            }
+            attempt.exec_state = obs.exec_state;
+            attempt.resource_state = obs.resource_state;
+            Ok(obs)
+        }
+        Err(_) => {
+            let _ = attempt.apply(ExecEvent::ConnectionLost);
+            attempt.exec_state = ExecState::Uncertain;
+            Ok(AttemptObservation {
+                exec_state: ExecState::Uncertain,
+                resource_state: attempt.resource_state,
+                progress: ProgressTriplet::default(),
+                exit_code: None,
+            })
         }
     }
 }

@@ -17,44 +17,13 @@ pub(super) async fn run_gpu_preflight(
         });
     }
 
-    let mut cmd = adapter.build_ssh_command(
-        "nvidia-smi --query-gpu=name,memory.total,driver_version --format=csv,noheader",
-    );
-
-    let output = match cmd.output().await {
-        Ok(o) => o,
-        Err(e) => {
-            return Ok(PreflightReport {
-                allowed: false,
-                blockers: vec![format!("Failed to execute SSH to {}: {e}", adapter.host)],
-                warnings: Vec::new(),
-            });
-        }
-    };
-
-    if !output.status.success() {
-        let stderr = String::from_utf8_lossy(&output.stderr);
-        return Ok(PreflightReport {
-            allowed: false,
-            blockers: vec![format!(
-                "GPU check failed on {}:{}. nvidia-smi error: {stderr}",
-                adapter.host, adapter.port
-            )],
-            warnings: Vec::new(),
-        });
-    }
-
-    let stdout = String::from_utf8_lossy(&output.stdout).trim().to_string();
-    let warnings = if stdout.is_empty() {
-        vec!["No GPU devices detected via nvidia-smi".to_string()]
-    } else {
-        vec![format!("Detected GPU: {stdout}")]
-    };
-
     Ok(PreflightReport {
-        allowed: true,
-        blockers: Vec::new(),
-        warnings,
+        allowed: false,
+        blockers: vec![format!(
+            "Remote GPU target {}:{} blocked in preflight: remote runner 'custos-agent execute-recipe' does not exist in Custos CLI (D1)",
+            adapter.host, adapter.port
+        )],
+        warnings: Vec::new(),
     })
 }
 

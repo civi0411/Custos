@@ -46,7 +46,8 @@ impl PackVerifier for DeflatedSharpeVerifier {
             .metadata
             .get("trials_count")
             .and_then(|v| v.as_u64())
-            .unwrap_or(1) as usize;
+            .unwrap_or(2)
+            .max(1) as usize;
         let sample_len = ctx
             .metadata
             .get("sample_length")
