@@ -5,7 +5,7 @@ use custos_contracts::task::{ContractEvidence, EvidenceKind, TaskContract};
 /// Fixture: Multi-crate build and test repair task.
 pub fn engineering_repair_fixture() -> TaskContract {
     TaskContract {
-        pack_id: "engineering".into(),
+        pack_id: "coding".into(),
         name: "Fix Workspace Compile & Test Errors".into(),
         description: "Multi-crate workspace repair requiring clean build and passing test suite"
             .into(),
@@ -26,7 +26,7 @@ pub fn engineering_repair_fixture() -> TaskContract {
 /// Fixture: AST-safe refactoring across multiple modules.
 pub fn engineering_refactor_fixture() -> TaskContract {
     TaskContract {
-        pack_id: "engineering".into(),
+        pack_id: "coding".into(),
         name: "AST-Safe Codebase Refactoring".into(),
         description: "Automated refactoring of public interfaces with worktree isolation".into(),
         required_capabilities: vec!["fs.read".into(), "fs.write".into(), "ast.index".into()],

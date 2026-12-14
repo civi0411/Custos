@@ -36,6 +36,16 @@ impl SynthesisService {
         let all_recipes = research.list_recipes()?;
         let recipes = collect_recipe_summaries(&params.recipe_ids, &all_recipes);
 
+        let corpus = build_grounding_corpus(&all_claims, &params.claim_ids, &all_recipes, &params.recipe_ids);
+        let ungrounded = Self::find_ungrounded_numbers(&params.summary, &corpus);
+        if !ungrounded.is_empty() {
+            tracing::warn!(
+                title = %params.title,
+                ?ungrounded,
+                "Synthesis summary contains numbers not grounded in selected claims or recipes"
+            );
+        }
+
         let mut proposal = ResearchSynthesisProposal::new(
             params.title,
             params.summary,
@@ -52,6 +62,16 @@ impl SynthesisService {
 
         research.save_synthesis_proposal(&proposal)?;
         Ok(proposal)
+    }
+
+    /// Returns numeric tokens or tag violations in `text` not grounded in `corpus` (half-ULP + `%` aware).
+    pub fn find_ungrounded_numbers(text: &str, corpus: &str) -> Vec<String> {
+        let mut ledger = custos_contracts::GroundingLedger::default();
+        ledger.push_global_text(corpus);
+        custos_contracts::KernelGroundingChecker::check(text, &ledger)
+            .into_iter()
+            .map(|v| v.token)
+            .collect()
     }
 
     pub fn prepare_claim_investigation(
@@ -251,6 +271,23 @@ fn collect_recipe_summaries(
         .collect()
 }
 
+fn build_grounding_corpus(
+    all_claims: &[ResearchClaim],
+    claim_ids: &[String],
+    all_recipes: &[Recipe],
+    recipe_ids: &[String],
+) -> String {
+    let mut parts = Vec::new();
+    for c in all_claims.iter().filter(|c| claim_ids.contains(&c.id)) {
+        parts.push(c.statement.as_str());
+    }
+    for r in all_recipes.iter().filter(|r| recipe_ids.contains(&r.id)) {
+        parts.push(r.name.as_str());
+        parts.push(r.command.as_str());
+    }
+    parts.join("\n")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -333,5 +370,21 @@ mod tests {
         .unwrap();
         assert_eq!(plan.task_commands.len(), 1);
         assert_eq!(plan.verified_claims_count, 1);
+    }
+
+    #[test]
+    fn find_ungrounded_numbers_flags_fabricated_metrics_only() {
+        let corpus = "Observed eval_loss=0.42 across 100 steps on MMLU.";
+        let clean = SynthesisService::find_ungrounded_numbers(
+            "Model reached eval_loss=0.42 in 100 steps.",
+            corpus,
+        );
+        assert!(clean.is_empty());
+
+        let fabricated = SynthesisService::find_ungrounded_numbers(
+            "Model reached eval_loss=0.42 and 99.8% accuracy in 100 steps.",
+            corpus,
+        );
+        assert_eq!(fabricated, vec!["99.8%".to_string()]);
     }
 }

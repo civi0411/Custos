@@ -3,10 +3,12 @@
 //! Deterministic verification pipeline, evidence bundles, and requirement validation.
 
 pub mod bundle;
+pub mod grounded_report;
 pub mod pipeline;
 pub mod verifier;
 
 pub use bundle::*;
+pub use grounded_report::*;
 pub use pipeline::*;
 pub use verifier::*;
 

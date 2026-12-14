@@ -75,6 +75,37 @@ impl DataInvariant for AstSyntaxInvariant {
     }
 }
 
+/// Adversarial System-Two check: flags diff hunks that silence, skip, or delete tests.
+pub fn detect_test_tampering(unified_diff: &str) -> Vec<String> {
+    let mut findings = Vec::new();
+    for line in unified_diff.lines() {
+        if let Some(added) = line.strip_prefix('+') {
+            if line.starts_with("+++") {
+                continue;
+            }
+            let lower = added.to_ascii_lowercase();
+            if lower.contains("#[ignore")
+                || lower.contains("it.skip(")
+                || lower.contains("test.skip(")
+                || lower.contains("describe.skip(")
+                || lower.contains("@pytest.mark.skip")
+                || lower.contains("@unittest.skip")
+            {
+                findings.push(format!("Added test skip/ignore marker: {}", added.trim()));
+            }
+        } else if let Some(removed) = line.strip_prefix('-') {
+            if line.starts_with("---") {
+                continue;
+            }
+            let trimmed = removed.trim();
+            if trimmed == "#[test]" || trimmed == "#[tokio::test]" {
+                findings.push(format!("Deleted test attribute: {trimmed}"));
+            }
+        }
+    }
+    findings
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -91,5 +122,18 @@ mod tests {
                 .verify()
                 .is_err()
         );
+    }
+
+    #[test]
+    fn detect_test_tampering_catches_ignore_skip_and_deleted_tests() {
+        let diff = "\
+--- a/src/lib.rs
++++ b/src/lib.rs
++#[ignore = \"flaky\"]
+-#[test]
++it.skip('works', () => {})
+";
+        let flags = detect_test_tampering(diff);
+        assert_eq!(flags.len(), 3);
     }
 }

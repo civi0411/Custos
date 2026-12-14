@@ -92,10 +92,14 @@ impl FactorExpr {
                 .unwrap_or((fast * 3).max(fast + 2))
                 .clamp(fast + 1, 250);
             Ok(Self::DualMaCrossover { fast, slow })
-        } else {
+        } else if lower.contains("momentum") || lower.contains("mom") {
             Ok(Self::Momentum {
                 period: nums.first().copied().unwrap_or(5).clamp(1, 200),
             })
+        } else {
+            Err(DomainError::Validation(format!(
+                "Unsupported or invalid factor expression: '{trimmed}'"
+            )))
         }
     }
 
@@ -224,6 +228,7 @@ mod tests {
     fn test_factor_expr_rejects_lookahead() {
         assert!(FactorExpr::parse("close.shift(-1) / close").is_err());
         assert!(FactorExpr::parse("lead(close, 2)").is_err());
+        assert!(FactorExpr::parse("totally_invalid_factor_xyz()").is_err());
     }
 
     #[test]

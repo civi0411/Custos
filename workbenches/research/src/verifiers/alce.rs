@@ -22,7 +22,7 @@ impl PackVerifier for AlceEntailmentEngine {
     }
 
     fn description(&self) -> &'static str {
-        "Evaluates lexical entailment between a cited premise passage and a research claim hypothesis"
+        "Provisional lexical-overlap heuristic between a cited premise passage and a claim hypothesis (not semantic NLI)"
     }
 
     fn supported_evidence_kinds(&self) -> &'static [custos_contracts::EvidenceKind] {
@@ -54,7 +54,9 @@ impl PackVerifier for AlceEntailmentEngine {
                 confidence,
                 rationale,
             } if confidence >= self.confidence_threshold => VerificationResult::Pass {
-                detail: format!("ALCE entailed (confidence={confidence:.2}): {rationale}"),
+                detail: format!(
+                    "ALCE lexical_provisional overlap passed (confidence={confidence:.2}): {rationale}"
+                ),
             },
             EntailmentVerdict::Entailed {
                 confidence,
@@ -181,7 +183,7 @@ impl AlceEntailmentEngine {
             EntailmentVerdict::Entailed {
                 confidence: (overlap_ratio * 0.95).min(0.95),
                 rationale: format!(
-                    "Substantive conceptual overlap ({:.1}%) establishes premise entailment",
+                    "Provisional lexical overlap ({:.1}%, non-NLI heuristic) meets premise overlap threshold",
                     overlap_ratio * 100.0
                 ),
             }
@@ -189,14 +191,14 @@ impl AlceEntailmentEngine {
             EntailmentVerdict::Neutral {
                 confidence: overlap_ratio * 0.8,
                 rationale: format!(
-                    "Partial topical overlap ({:.1}%) insufficient for rigorous verification",
+                    "Provisional lexical overlap ({:.1}%, non-NLI heuristic) is partial and insufficient",
                     overlap_ratio * 100.0
                 ),
             }
         } else {
             EntailmentVerdict::Neutral {
                 confidence: 0.1,
-                rationale: "Negligible contextual overlap between premise and claim".into(),
+                rationale: "Negligible lexical overlap between premise and claim".into(),
             }
         }
     }

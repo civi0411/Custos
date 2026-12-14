@@ -16,7 +16,8 @@ use custos_contracts::{
     WorkloadAdmissionVerdict,
 };
 
-/// Local Training Runner responsible for supervised training execution
+/// Deterministic simulated training runner used for compute admission,
+/// lease isolation, and checkpoint lifecycle verification (zero real GPU kernels).
 #[derive(Clone)]
 pub struct LocalTrainingRunner {
     admission: Arc<dyn WorkloadAdmissionPort>,
@@ -140,6 +141,7 @@ impl LocalTrainingRunner {
             final_loss: last_loss,
             checkpoints_created,
             status: ExecState::Collected,
+            simulated: true,
         })
     }
 

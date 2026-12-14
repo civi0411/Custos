@@ -10,6 +10,7 @@ pub mod pipeline_invariant;
 pub mod ports;
 pub mod profile;
 pub mod recipe;
+pub mod review_units;
 pub mod skills;
 pub mod supervision;
 pub mod symbol_index;
@@ -17,10 +18,11 @@ pub mod verifiers;
 
 pub use application::*;
 pub use fixtures::*;
-pub use pipeline_invariant::AstSyntaxInvariant;
+pub use pipeline_invariant::{detect_test_tampering, AstSyntaxInvariant};
 pub use ports::{CodingContextSummary, CodingInsightPort};
 pub use profile::*;
 pub use recipe::*;
+pub use review_units::build_semantic_review_units;
 pub use skills::*;
 pub use symbol_index::{BlobSymbolEntry, CodeSymbolIndex, CodingSymbolPod};
 pub use verifiers::*;
@@ -150,7 +152,7 @@ impl DomainPack for EngineeringPack {
         let roles = self.roles().into_iter().map(|r| r.role_id).collect();
         let jobs = self.jobs().into_iter().map(|j| j.job_id).collect();
         DomainPackManifest {
-            id: "engineering".to_string(),
+            id: "coding".to_string(),
             name: "Engineering Pack".to_string(),
             version: "0.1.0".to_string(),
             lens: WorkbenchLens::Coding,

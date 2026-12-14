@@ -236,24 +236,56 @@ pub(crate) async fn execute_tool(
                     .and_then(|v| v.as_str())
                     .filter(|s| !s.trim().is_empty()),
             ) {
+                use custos_contracts::pipeline::DataInvariant as _;
+
+                let source = repo.get_source(src_id)?.ok_or_else(|| DomainError::NotFound {
+                    kind: "research_source".into(),
+                    id: src_id.to_string(),
+                })?;
+                let full_text = source
+                    .full_text
+                    .as_deref()
+                    .filter(|t| !t.is_empty())
+                    .ok_or_else(|| {
+                        DomainError::Validation(format!(
+                            "Source '{src_id}' has no stored full_text; ingest full_text before anchoring claims"
+                        ))
+                    })?;
+                let start_offset = full_text.find(quote).ok_or_else(|| {
+                    DomainError::Validation(format!(
+                        "Quoted passage was not found verbatim in full_text of source '{src_id}'"
+                    ))
+                })?;
+                let end_offset = start_offset + quote.len();
+
+                crate::EvidenceGroundingInvariant::new(
+                    src_id,
+                    &source.content_hash,
+                    quote,
+                    start_offset,
+                    end_offset,
+                )
+                .with_source_text(full_text)
+                .verify()?;
+
                 let anchor = crate::PassageAnchor {
                     id: custos_contracts::new_id("anc"),
                     source_id: src_id.to_string(),
-                    source_title: None,
+                    source_title: Some(source.title.clone()),
                     section_title: None,
                     page_number: None,
-                    start_offset: 0,
-                    end_offset: quote.len(),
+                    start_offset,
+                    end_offset,
                     exact_text: quote.to_string(),
                     passage_hash: custos_contracts::digest(quote.as_bytes()),
                 };
                 repo.save_anchor(&anchor)?;
                 claim.link_evidence(crate::ClaimEvidenceLink {
                     passage_anchor_id: anchor.id,
-                    source_title: None,
+                    source_title: Some(source.title),
                     exact_text: Some(quote.to_string()),
                     relation: crate::EvidenceRelation::Supports,
-                    rationale: "Anchored during claim proposal".into(),
+                    rationale: "Anchored verbatim against stored source full_text".into(),
                     verified_by: "agent_proposal".into(),
                 })?;
             }
@@ -309,7 +341,11 @@ pub(crate) async fn execute_tool(
                 claim.confidence_score = assessment.confidence_score;
                 repo.save_claim(&claim)?;
             }
-            Ok(serde_json::json!({ "claim": claim, "assessment": assessment }))
+            Ok(serde_json::json!({
+                "claim": claim,
+                "assessment": assessment,
+                "verification_tier": "lexical_provisional",
+            }))
         }
         "research_save_recipe" => {
             let repo = require_repo()?;
@@ -455,5 +491,90 @@ pub(crate) async fn execute_tool(
         _ => Err(DomainError::Validation(format!(
             "Unsupported research tool: '{tool_name}'"
         ))),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn test_repo_with_source(full_text: Option<&str>) -> ResearchRepository {
+        let db = crate::repository::DbConnection::open_in_memory().unwrap();
+        let repo = ResearchRepository::new(db);
+        let src = crate::SourceRecord {
+            id: "src_1".into(),
+            source_type: "paper".into(),
+            title: "Attention Is All You Need".into(),
+            doi: None,
+            authors: vec!["Vaswani et al.".into()],
+            year: Some(2017),
+            content_hash: "sha256_src_1".into(),
+            local_path: None,
+            verified: true,
+            abstract_text: None,
+            full_text: full_text.map(str::to_string),
+            created_at: 1_700_000_000,
+        };
+        repo.save_source(&src).unwrap();
+        repo
+    }
+
+    #[tokio::test]
+    async fn propose_claim_computes_real_full_text_offsets() {
+        let full = "Intro paragraph. The dominant sequence transduction models achieve BLEU 28.4 on WMT 2014.";
+        let repo = test_repo_with_source(Some(full));
+        let quote = "achieve BLEU 28.4 on WMT 2014";
+        let expected_start = full.find(quote).unwrap();
+
+        let res = execute_tool(
+            Some(&repo),
+            None,
+            "research_propose_claim",
+            &serde_json::json!({
+                "statement": "Model achieves BLEU 28.4 on WMT 2014",
+                "source_id": "src_1",
+                "passage_text": quote,
+            }),
+        )
+        .await
+        .unwrap();
+
+        assert_eq!(res["saved"], true);
+        let anchors = repo.list_anchors_for_source("src_1").unwrap();
+        assert_eq!(anchors.len(), 1);
+        assert_eq!(anchors[0].start_offset, expected_start);
+        assert_eq!(anchors[0].end_offset, expected_start + quote.len());
+        assert_eq!(&full[anchors[0].start_offset..anchors[0].end_offset], quote);
+    }
+
+    #[tokio::test]
+    async fn propose_claim_rejects_fabricated_quote_or_missing_source() {
+        let repo = test_repo_with_source(Some("Real experimental results only."));
+
+        let bad_quote = execute_tool(
+            Some(&repo),
+            None,
+            "research_propose_claim",
+            &serde_json::json!({
+                "statement": "Fabricated claim",
+                "source_id": "src_1",
+                "passage_text": "completely made up quote",
+            }),
+        )
+        .await;
+        assert!(matches!(bad_quote, Err(DomainError::Validation(_))));
+
+        let missing_src = execute_tool(
+            Some(&repo),
+            None,
+            "research_propose_claim",
+            &serde_json::json!({
+                "statement": "Claim with missing source",
+                "source_id": "src_missing",
+                "passage_text": "Real experimental",
+            }),
+        )
+        .await;
+        assert!(matches!(missing_src, Err(DomainError::NotFound { .. })));
     }
 }
