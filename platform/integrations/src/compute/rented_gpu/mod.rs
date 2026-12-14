@@ -194,8 +194,6 @@ impl ExecutionTargetPort for RentedGpuTargetAdapter {
         attempt: &ExecutionAttempt,
         _idempotency_key: &str,
     ) -> Result<ExternalJobRef, DomainError> {
-        let remote_run_dir = format!("/tmp/custos/runs/{}", attempt.id);
-
         #[cfg(any(test, feature = "test-support"))]
         if self.mock_mode {
             return ExternalJobRef::new(&self.host, &attempt.id, "pid_41920");
@@ -216,61 +214,16 @@ impl ExecutionTargetPort for RentedGpuTargetAdapter {
             ));
         }
 
-        // 1. Validate recipe/command upfront before performing remote SSH calls
-        let exec_cmd = if attempt.recipe_id != "default" && !attempt.recipe_id.trim().is_empty() {
-            format!("custos-agent execute-recipe {}", attempt.recipe_id)
+        // Fail closed in live mode until a real remote runner exists on the host (D1).
+        if attempt.recipe_id != "default" && !attempt.recipe_id.trim().is_empty() {
+            Err(DomainError::Validation(
+                "Remote GPU submission is blocked: expected remote runner 'custos-agent execute-recipe' does not exist in Custos CLI (D1)".into(),
+            ))
         } else {
-            return Err(DomainError::Validation(
+            Err(DomainError::Validation(
                 "Cannot submit real GPU job without a valid recipe_id".into(),
-            ));
-        };
-
-        // 2. Create run directory
-        let mkdir_cmd = format!("mkdir -p {remote_run_dir}");
-        let mut cmd = self.build_ssh_command(&mkdir_cmd);
-        let res = cmd.output().await.map_err(|e| {
-            DomainError::Validation(format!("Failed to create remote directory: {e}"))
-        })?;
-
-        if !res.status.success() {
-            return Err(DomainError::Validation(format!(
-                "Remote mkdir failed: {}",
-                String::from_utf8_lossy(&res.stderr)
-            )));
+            ))
         }
-
-        // 3. Write runner script
-        let runner_script = format!(
-            "cat << 'EOF' > {remote_run_dir}/run.sh\n\
-             #!/bin/bash\n\
-             cd {remote_run_dir}\n\
-             echo 'Custos GPU job starting...' > train.log\n\
-             {exec_cmd} >> train.log 2>&1\n\
-             echo $? > exit_code\n\
-             EOF\n\
-             chmod +x {remote_run_dir}/run.sh\n"
-        );
-        let mut cmd = self.build_ssh_command(&runner_script);
-        let _ = cmd.output().await;
-
-        // 3. Launch background process and extract PID
-        let launch_cmd = format!(
-            "nohup bash {remote_run_dir}/run.sh > /dev/null 2>&1 & echo $! > {remote_run_dir}/job.pid; cat {remote_run_dir}/job.pid"
-        );
-        let mut cmd = self.build_ssh_command(&launch_cmd);
-        let output = cmd
-            .output()
-            .await
-            .map_err(|e| DomainError::Validation(format!("Failed to launch remote job: {e}")))?;
-
-        let pid = String::from_utf8_lossy(&output.stdout).trim().to_string();
-        if pid.is_empty() {
-            return Err(DomainError::Validation(
-                "Failed to obtain remote PID from rented GPU".into(),
-            ));
-        }
-
-        ExternalJobRef::new(&self.host, &attempt.id, pid)
     }
 
     async fn observe(
