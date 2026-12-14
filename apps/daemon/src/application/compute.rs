@@ -3,7 +3,136 @@
 use super::*;
 use std::sync::Arc;
 
+struct LoadedAttempt<'a> {
+    store: &'a Arc<custos_storage::SqliteTaskStore>,
+    attempt: ExecutionAttempt,
+    ext_ref: custos_contracts::evidence::ExternalJobRef,
+    adapter: Arc<dyn ExecutionTargetPort>,
+}
+
+fn persist_attempt_or_error(
+    req_id: &str,
+    store: &custos_storage::SqliteTaskStore,
+    attempt: &ExecutionAttempt,
+) -> Result<(), ApiResponse> {
+    if let Err(err) = store.experiment_attempts().save_attempt(attempt) {
+        tracing::error!(
+            attempt_id = %attempt.id,
+            exec_state = ?attempt.exec_state,
+            resource_state = ?attempt.resource_state,
+            error = %err,
+            "Failed to persist execution attempt state"
+        );
+        return Err(ApiResponse::error(
+            req_id.to_string(),
+            format!("Failed to persist execution attempt {}: {err}", attempt.id),
+        ));
+    }
+    Ok(())
+}
+
+fn persist_attempt_fallback(store: &custos_storage::SqliteTaskStore, attempt: &ExecutionAttempt) {
+    if let Err(err) = store.experiment_attempts().save_attempt(attempt) {
+        tracing::error!(
+            attempt_id = %attempt.id,
+            exec_state = ?attempt.exec_state,
+            resource_state = ?attempt.resource_state,
+            error = %err,
+            "Failed to persist fallback execution attempt state"
+        );
+    }
+}
+
+fn apply_exec_logged(attempt: &mut ExecutionAttempt, event: ExecEvent) {
+    if let Err(err) = attempt.apply(event) {
+        tracing::debug!(
+            attempt_id = %attempt.id,
+            exec_state = ?attempt.exec_state,
+            error = %err,
+            "Skipped non-applicable exec state transition"
+        );
+    }
+}
+
+fn apply_resource_logged(attempt: &mut ExecutionAttempt, event: ResourceEvent) {
+    if let Err(err) = attempt.apply_resource(event) {
+        tracing::debug!(
+            attempt_id = %attempt.id,
+            resource_state = ?attempt.resource_state,
+            error = %err,
+            "Skipped non-applicable resource state transition"
+        );
+    }
+}
+
 impl LocalApiDispatcher {
+    fn sync_attempt_to_research_ledger(
+        &self,
+        attempt: &ExecutionAttempt,
+        exit_code: Option<i32>,
+        artifacts: Vec<custos_contracts::ExecutionArtifact>,
+    ) {
+        #[cfg(feature = "custos-workbench-research")]
+        if let Some(repo) = self.research_repo() {
+            if !matches!(repo.get_recipe(&attempt.recipe_id), Ok(Some(_))) {
+                return;
+            }
+            let status = match attempt.exec_state {
+                ExecState::Planned
+                | ExecState::Preflighted
+                | ExecState::Submitting
+                | ExecState::Submitted => custos_contracts::ExecutionRecordStatus::Pending,
+                ExecState::Running | ExecState::Uncertain | ExecState::Stopping => {
+                    custos_contracts::ExecutionRecordStatus::Running
+                }
+                ExecState::Completed | ExecState::Collected => {
+                    custos_contracts::ExecutionRecordStatus::Completed
+                }
+                ExecState::Failed => custos_contracts::ExecutionRecordStatus::Failed,
+                ExecState::Stopped | ExecState::Abandoned => {
+                    custos_contracts::ExecutionRecordStatus::Cancelled
+                }
+            };
+            let now = chrono::Utc::now();
+            let ended_at = matches!(
+                status,
+                custos_contracts::ExecutionRecordStatus::Completed
+                    | custos_contracts::ExecutionRecordStatus::Failed
+                    | custos_contracts::ExecutionRecordStatus::Cancelled
+            )
+            .then_some(now);
+            let record = custos_contracts::ExecutionRecord {
+                id: attempt.id.clone(),
+                recipe_id: attempt.recipe_id.clone(),
+                session_id: None,
+                status,
+                exit_code,
+                stdout_cas_uri: None,
+                stderr_cas_uri: None,
+                started_at: now,
+                ended_at,
+                artifacts,
+                checkpoint: None,
+                resume_from_attempt_id: None,
+                resumed_from_checkpoint_id: attempt.parent_checkpoint_id.clone(),
+                backend: Some(attempt.backend),
+                output_namespace: Some(attempt.output_prefix.clone()),
+                latest_observed_step: None,
+                latest_local_checkpoint_step: None,
+                latest_protected_checkpoint_step: None,
+                last_protected_at: None,
+            };
+            if let Err(err) = repo.save_execution_record(&record) {
+                tracing::debug!(
+                    attempt_id = %attempt.id,
+                    error = %err,
+                    "Skipped research_execution_records dual-write sync"
+                );
+            }
+        }
+        #[cfg(not(feature = "custos-workbench-research"))]
+        let _ = (attempt, exit_code, artifacts);
+    }
     fn resolve_attempt_adapter(
         &self,
         attempt: &ExecutionAttempt,
@@ -37,6 +166,49 @@ impl LocalApiDispatcher {
             pod_id,
             cloud_api_key,
         )
+    }
+
+    fn load_attempt_with_adapter(
+        &self,
+        req: &ApiRequest,
+    ) -> Result<LoadedAttempt<'_>, ApiResponse> {
+        let attempt_id = match req.params.get("attempt_id").and_then(|v| v.as_str()) {
+            Some(id) if !id.trim().is_empty() => id,
+            _ => {
+                return Err(ApiResponse::error(
+                    req.id.clone(),
+                    "Missing attempt_id parameter",
+                ))
+            }
+        };
+        let store = self
+            .kernel
+            .sqlite_store
+            .as_ref()
+            .ok_or_else(|| ApiResponse::error(req.id.clone(), "SqliteTaskStore not configured"))?;
+        let attempt = match store.experiment_attempts().get_attempt(attempt_id) {
+            Ok(Some(a)) => a,
+            Ok(None) => {
+                return Err(ApiResponse::error(
+                    req.id.clone(),
+                    format!("Attempt {attempt_id} not found"),
+                ))
+            }
+            Err(e) => return Err(ApiResponse::error(req.id.clone(), e.to_string())),
+        };
+        let ext_ref = attempt.external_ref.clone().ok_or_else(|| {
+            ApiResponse::error(
+                req.id.clone(),
+                "Attempt does not have an external job reference",
+            )
+        })?;
+        let adapter = self.resolve_attempt_adapter(&attempt, &ext_ref, &req.params);
+        Ok(LoadedAttempt {
+            store,
+            attempt,
+            ext_ref,
+            adapter,
+        })
     }
 
     pub(crate) async fn handle_compute(&self, req: ApiRequest) -> ApiResponse {
@@ -180,6 +352,12 @@ impl LocalApiDispatcher {
                     parent_checkpoint_id,
                 );
                 let work_dir = custos_protocol::profile::custos_home_dir();
+                if backend_kind == ComputeBackendKind::Local {
+                    let (source_digest, env_receipt) =
+                        custos_integrations::compute::capture_local_provenance(&work_dir);
+                    attempt.source_digest = source_digest;
+                    attempt.env_receipt = env_receipt;
+                }
 
                 let adapter = self.resolve_target_adapter(
                     backend_kind,
@@ -194,13 +372,18 @@ impl LocalApiDispatcher {
                 let idempotency_key = format!("submit_{}", attempt.id);
                 match adapter.submit(&attempt, &idempotency_key).await {
                     Ok(external_ref) => {
-                        let _ = attempt.apply(ExecEvent::PreflightOk);
-                        let _ = attempt.apply(ExecEvent::SubmitStarted);
-                        let _ = attempt.apply(ExecEvent::SubmitAcked(external_ref.clone()));
+                        apply_exec_logged(&mut attempt, ExecEvent::PreflightOk);
+                        apply_exec_logged(&mut attempt, ExecEvent::SubmitStarted);
+                        apply_exec_logged(&mut attempt, ExecEvent::SubmitAcked(external_ref.clone()));
 
                         if let Some(ref store) = self.kernel.sqlite_store {
-                            let _ = store.experiment_attempts().save_attempt(&attempt);
+                            if let Err(err_resp) =
+                                persist_attempt_or_error(&req.id, store, &attempt)
+                            {
+                                return err_resp;
+                            }
                         }
+                        self.sync_attempt_to_research_ledger(&attempt, None, Vec::new());
 
                         ApiResponse::success(
                             req.id,
@@ -211,9 +394,9 @@ impl LocalApiDispatcher {
                         )
                     }
                     Err(e) => {
-                        let _ = attempt.apply(ExecEvent::SubmitRejected);
+                        apply_exec_logged(&mut attempt, ExecEvent::SubmitRejected);
                         if let Some(ref store) = self.kernel.sqlite_store {
-                            let _ = store.experiment_attempts().save_attempt(&attempt);
+                            persist_attempt_fallback(store, &attempt);
                         }
                         ApiResponse::error(
                             req.id,
@@ -239,57 +422,36 @@ impl LocalApiDispatcher {
                 }
             }
             METHOD_EXPERIMENT_OBSERVE => {
-                let attempt_id = match req.params.get("attempt_id").and_then(|v| v.as_str()) {
-                    Some(id) if !id.trim().is_empty() => id,
-                    _ => {
-                        return ApiResponse::success(req.id, serde_json::json!({ "attempts": [] }))
-                    }
-                };
-                let store = match self.kernel.sqlite_store.as_ref() {
-                    Some(s) => s,
-                    None => return ApiResponse::error(req.id, "SqliteTaskStore not configured"),
-                };
-                let mut attempt = match store.experiment_attempts().get_attempt(attempt_id) {
-                    Ok(Some(a)) => a,
-                    Ok(None) => {
-                        return ApiResponse::error(
-                            req.id,
-                            format!("Attempt {attempt_id} not found"),
-                        )
-                    }
-                    Err(e) => return ApiResponse::error(req.id, e.to_string()),
+                if req
+                    .params
+                    .get("attempt_id")
+                    .and_then(|v| v.as_str())
+                    .is_none_or(|id| id.trim().is_empty())
+                {
+                    return ApiResponse::success(req.id, serde_json::json!({ "attempts": [] }));
+                }
+                let LoadedAttempt {
+                    store,
+                    mut attempt,
+                    ext_ref,
+                    adapter,
+                } = match self.load_attempt_with_adapter(&req) {
+                    Ok(loaded) => loaded,
+                    Err(err_resp) => return err_resp,
                 };
 
-                let ext_ref = match attempt.external_ref.as_ref() {
-                    Some(r) => r.clone(),
-                    None => {
-                        return ApiResponse::error(
-                            req.id,
-                            "Attempt does not have an external job reference",
-                        )
-                    }
-                };
-
-                let adapter = self.resolve_attempt_adapter(&attempt, &ext_ref, &req.params);
-
-                match adapter.observe(&ext_ref).await {
+                let _ = ext_ref;
+                match custos_engine::resources::compute::observe_attempt_with_target(
+                    adapter.as_ref(),
+                    &mut attempt,
+                )
+                .await
+                {
                     Ok(obs) => {
-                        let _ = match obs.exec_state {
-                            ExecState::Running => attempt
-                                .apply(ExecEvent::ObservedRunning)
-                                .or_else(|_| attempt.apply(ExecEvent::ReconciledRunning)),
-                            ExecState::Completed => attempt
-                                .apply(ExecEvent::RemoteCompleted)
-                                .or_else(|_| attempt.apply(ExecEvent::ReconciledCompleted)),
-                            ExecState::Failed => attempt
-                                .apply(ExecEvent::RemoteFailed)
-                                .or_else(|_| attempt.apply(ExecEvent::ReconciledFailed)),
-                            ExecState::Uncertain => attempt.apply(ExecEvent::ConnectionLost),
-                            _ => Ok(()),
-                        };
-                        attempt.exec_state = obs.exec_state;
-                        attempt.resource_state = obs.resource_state;
-                        let _ = store.experiment_attempts().save_attempt(&attempt);
+                        if let Err(err_resp) = persist_attempt_or_error(&req.id, store, &attempt) {
+                            return err_resp;
+                        }
+                        self.sync_attempt_to_research_ledger(&attempt, obs.exit_code, Vec::new());
                         ApiResponse::success(
                             req.id,
                             serde_json::json!({
@@ -299,48 +461,36 @@ impl LocalApiDispatcher {
                         )
                     }
                     Err(e) => {
-                        let _ = attempt.apply(ExecEvent::ConnectionLost);
-                        let _ = store.experiment_attempts().save_attempt(&attempt);
-                        ApiResponse::error(req.id, format!("Failed to observe {attempt_id}: {e}"))
+                        persist_attempt_fallback(store, &attempt);
+                        ApiResponse::error(
+                            req.id,
+                            format!("Failed to observe {}: {e}", attempt.id),
+                        )
                     }
                 }
             }
             METHOD_EXPERIMENT_STOP => {
-                let attempt_id = match req.params.get("attempt_id").and_then(|v| v.as_str()) {
-                    Some(id) if !id.trim().is_empty() => id,
-                    _ => return ApiResponse::error(req.id, "Missing attempt_id parameter"),
+                let LoadedAttempt {
+                    store,
+                    mut attempt,
+                    ext_ref,
+                    adapter,
+                } = match self.load_attempt_with_adapter(&req) {
+                    Ok(loaded) => loaded,
+                    Err(err_resp) => return err_resp,
                 };
-                let store = match self.kernel.sqlite_store.as_ref() {
-                    Some(s) => s,
-                    None => return ApiResponse::error(req.id, "SqliteTaskStore not configured"),
-                };
-                let mut attempt = match store.experiment_attempts().get_attempt(attempt_id) {
-                    Ok(Some(a)) => a,
-                    Ok(None) => {
-                        return ApiResponse::error(
-                            req.id,
-                            format!("Attempt {attempt_id} not found"),
-                        )
-                    }
-                    Err(e) => return ApiResponse::error(req.id, e.to_string()),
-                };
-                let ext_ref = match attempt.external_ref.as_ref() {
-                    Some(r) => r.clone(),
-                    None => {
-                        return ApiResponse::error(req.id, "Attempt has no external job reference")
-                    }
-                };
-
-                let adapter = self.resolve_attempt_adapter(&attempt, &ext_ref, &req.params);
 
                 if let Err(e) = adapter.stop_job(&ext_ref).await {
-                    let _ = attempt.apply(ExecEvent::StopRequested);
-                    let _ = store.experiment_attempts().save_attempt(&attempt);
+                    apply_exec_logged(&mut attempt, ExecEvent::StopRequested);
+                    persist_attempt_fallback(store, &attempt);
                     return ApiResponse::error(req.id, format!("Failed to stop remote job: {e}"));
                 }
-                let _ = attempt.apply(ExecEvent::StopRequested);
-                let _ = attempt.apply(ExecEvent::StopConfirmed);
-                let _ = store.experiment_attempts().save_attempt(&attempt);
+                apply_exec_logged(&mut attempt, ExecEvent::StopRequested);
+                apply_exec_logged(&mut attempt, ExecEvent::StopConfirmed);
+                if let Err(err_resp) = persist_attempt_or_error(&req.id, store, &attempt) {
+                    return err_resp;
+                }
+                self.sync_attempt_to_research_ledger(&attempt, None, Vec::new());
 
                 ApiResponse::success(
                     req.id,
@@ -348,41 +498,26 @@ impl LocalApiDispatcher {
                 )
             }
             METHOD_EXPERIMENT_RELEASE => {
-                let attempt_id = match req.params.get("attempt_id").and_then(|v| v.as_str()) {
-                    Some(id) if !id.trim().is_empty() => id,
-                    _ => return ApiResponse::error(req.id, "Missing attempt_id parameter"),
+                let LoadedAttempt {
+                    store,
+                    mut attempt,
+                    ext_ref,
+                    adapter,
+                } = match self.load_attempt_with_adapter(&req) {
+                    Ok(loaded) => loaded,
+                    Err(err_resp) => return err_resp,
                 };
-                let store = match self.kernel.sqlite_store.as_ref() {
-                    Some(s) => s,
-                    None => return ApiResponse::error(req.id, "SqliteTaskStore not configured"),
-                };
-                let mut attempt = match store.experiment_attempts().get_attempt(attempt_id) {
-                    Ok(Some(a)) => a,
-                    Ok(None) => {
-                        return ApiResponse::error(
-                            req.id,
-                            format!("Attempt {attempt_id} not found"),
-                        )
-                    }
-                    Err(e) => return ApiResponse::error(req.id, e.to_string()),
-                };
-                let ext_ref = match attempt.external_ref.as_ref() {
-                    Some(r) => r.clone(),
-                    None => {
-                        return ApiResponse::error(req.id, "Attempt has no external job reference")
-                    }
-                };
-
-                let adapter = self.resolve_attempt_adapter(&attempt, &ext_ref, &req.params);
 
                 if let Err(e) = adapter.release_compute(&ext_ref).await {
-                    let _ = attempt.apply_resource(ResourceEvent::ReleaseRequested);
-                    let _ = store.experiment_attempts().save_attempt(&attempt);
+                    apply_resource_logged(&mut attempt, ResourceEvent::ReleaseRequested);
+                    persist_attempt_fallback(store, &attempt);
                     return ApiResponse::error(req.id, format!("Failed to release compute: {e}"));
                 }
-                let _ = attempt.apply_resource(ResourceEvent::ReleaseRequested);
-                let _ = attempt.apply_resource(ResourceEvent::ReleaseConfirmed);
-                let _ = store.experiment_attempts().save_attempt(&attempt);
+                apply_resource_logged(&mut attempt, ResourceEvent::ReleaseRequested);
+                apply_resource_logged(&mut attempt, ResourceEvent::ReleaseConfirmed);
+                if let Err(err_resp) = persist_attempt_or_error(&req.id, store, &attempt) {
+                    return err_resp;
+                }
 
                 ApiResponse::success(
                     req.id,
@@ -390,37 +525,23 @@ impl LocalApiDispatcher {
                 )
             }
             METHOD_EXPERIMENT_COLLECT => {
-                let attempt_id = match req.params.get("attempt_id").and_then(|v| v.as_str()) {
-                    Some(id) if !id.trim().is_empty() => id,
-                    _ => return ApiResponse::error(req.id, "Missing attempt_id parameter"),
+                let LoadedAttempt {
+                    store,
+                    mut attempt,
+                    ext_ref,
+                    adapter,
+                } = match self.load_attempt_with_adapter(&req) {
+                    Ok(loaded) => loaded,
+                    Err(err_resp) => return err_resp,
                 };
-                let store = match self.kernel.sqlite_store.as_ref() {
-                    Some(s) => s,
-                    None => return ApiResponse::error(req.id, "SqliteTaskStore not configured"),
-                };
-                let mut attempt = match store.experiment_attempts().get_attempt(attempt_id) {
-                    Ok(Some(a)) => a,
-                    Ok(None) => {
-                        return ApiResponse::error(
-                            req.id,
-                            format!("Attempt {attempt_id} not found"),
-                        )
-                    }
-                    Err(e) => return ApiResponse::error(req.id, e.to_string()),
-                };
-                let ext_ref = match attempt.external_ref.as_ref() {
-                    Some(r) => r.clone(),
-                    None => {
-                        return ApiResponse::error(req.id, "Attempt has no external job reference")
-                    }
-                };
-
-                let adapter = self.resolve_attempt_adapter(&attempt, &ext_ref, &req.params);
 
                 match adapter.collect_artifacts(&ext_ref).await {
                     Ok(artifacts) => {
-                        let _ = attempt.apply(ExecEvent::Collected);
-                        let _ = store.experiment_attempts().save_attempt(&attempt);
+                        apply_exec_logged(&mut attempt, ExecEvent::Collected);
+                        if let Err(err_resp) = persist_attempt_or_error(&req.id, store, &attempt) {
+                            return err_resp;
+                        }
+                        self.sync_attempt_to_research_ledger(&attempt, None, artifacts.clone());
                         ApiResponse::success(
                             req.id,
                             serde_json::json!({ "artifacts": artifacts, "attempt": attempt }),
@@ -429,6 +550,24 @@ impl LocalApiDispatcher {
                     Err(e) => {
                         ApiResponse::error(req.id, format!("Failed to collect artifacts: {e}"))
                     }
+                }
+            }
+            "v1.experiment.flag.settle" => {
+                let Some(flag_id) = req.params.get("flag_id").and_then(|v| v.as_str()) else {
+                    return ApiResponse::error(req.id, "Missing flag_id parameter");
+                };
+                let Some(decision) = req.params.get("decision").and_then(|v| v.as_str()) else {
+                    return ApiResponse::error(req.id, "Missing decision parameter");
+                };
+                let Some(store) = self.kernel.sqlite_store.as_ref() else {
+                    return ApiResponse::error(req.id, "SqliteTaskStore not configured");
+                };
+                match store.experiment_attempts().settle_attention_flag(flag_id, decision) {
+                    Ok(updated) => ApiResponse::success(
+                        req.id,
+                        serde_json::json!({ "settled": updated, "flag_id": flag_id, "decision": decision }),
+                    ),
+                    Err(e) => ApiResponse::error(req.id, e.to_string()),
                 }
             }
             unknown => ApiResponse::error(req.id, format!("Unknown method: {unknown}")),

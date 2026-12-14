@@ -14,7 +14,7 @@ impl LocalApiDispatcher {
         req_id: &str,
     ) -> Result<(), ApiResponse> {
         let canonical = match pack_id {
-            "coding" | "engineering" => "engineering",
+            "coding" | "engineering" => "coding",
             "assistant" | "copilot" => "assistant",
             other if !other.trim().is_empty() => other,
             _ => {
@@ -30,7 +30,7 @@ impl LocalApiDispatcher {
                 let is_enabled = enabled_components.iter().any(|c| match c.as_str() {
                     "quant" if canonical == "quant" => true,
                     "research" if canonical == "research" => true,
-                    "coding" | "engineering" if canonical == "engineering" => true,
+                    "coding" | "engineering" if canonical == "coding" => true,
                     "assistant" | "copilot" if canonical == "assistant" => true,
                     other => other == canonical,
                 });
@@ -42,6 +42,7 @@ impl LocalApiDispatcher {
                 }
             }
         }
+        self.ensure_workbench_awake(canonical);
         if self.workbenches.pack_registry.has_pack(canonical) {
             Ok(())
         } else {

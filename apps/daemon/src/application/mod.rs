@@ -24,6 +24,7 @@ mod providers;
 mod quant;
 #[cfg(feature = "custos-workbench-research")]
 mod research;
+pub(crate) mod review_subthread;
 pub(crate) mod session_rewind;
 mod sessions;
 mod shared_capabilities;
@@ -55,6 +56,9 @@ impl LocalApiDispatcher {
             "v1.sessions.file_history.list" | "v1.sessions.rewind"
         ) {
             return self.handle_session_file_history(req).await;
+        }
+        if req.method.starts_with("v1.review.") {
+            return self.handle_review_and_subthread(req).await;
         }
         if req.method == "v1.system.decide" {
             return self.handle_system_decide(req).await;

@@ -317,6 +317,14 @@ pub fn init_coordinators_and_api(
             .with_admission_coordinator(admission_coordinator.clone())
             .with_push_gateway(push_gateway),
     );
+    {
+        let weak_api = Arc::downgrade(&local_api);
+        let _ = model_tool_executor.wake_workbench.set(Arc::new(move |wb_id: &str| {
+            if let Some(api) = weak_api.upgrade() {
+                api.ensure_workbench_awake(wb_id);
+            }
+        }));
+    }
 
     if let Ok(rt_handle) = tokio::runtime::Handle::try_current() {
         let idle_store = store.clone();
@@ -326,6 +334,7 @@ pub fn init_coordinators_and_api(
         let idle_live = live_runs_for_reaper;
         let idle_llm = local_inference;
         let idle_workers = local_api.workbenches.worker_supervisor.clone();
+        let idle_api = Arc::downgrade(&local_api);
         rt_handle.spawn(async move {
             let mut ticker = tokio::time::interval(std::time::Duration::from_secs(60));
             loop {
@@ -355,7 +364,26 @@ pub fn init_coordinators_and_api(
                     None => 0,
                 };
                 let workers_reaped = idle_workers.reap_idle(idle_ttl);
-                if mcp_reaped + py_reaped + term_reaped + live_reaped + llm_reaped + workers_reaped
+                let pods_reaped = if let Some(api) = idle_api.upgrade() {
+                    let now_ms = chrono::Utc::now().timestamp_millis();
+                    let idle_ids = api
+                        .workbenches
+                        .idle_workbenches(now_ms, idle_ttl.as_millis() as i64);
+                    let count = idle_ids.len();
+                    for wb_id in idle_ids {
+                        api.release_workbench_resources(&wb_id).await;
+                    }
+                    count
+                } else {
+                    0
+                };
+                if mcp_reaped
+                    + py_reaped
+                    + term_reaped
+                    + live_reaped
+                    + llm_reaped
+                    + workers_reaped
+                    + pods_reaped
                     > 0
                 {
                     tracing::info!(
@@ -365,8 +393,9 @@ pub fn init_coordinators_and_api(
                         live_reaped,
                         llm_reaped,
                         workers_reaped,
+                        pods_reaped,
                         idle_mins,
-                        "Hibernated idle child runtimes, sidecar workers, and evicted expired replay buffers"
+                        "Hibernated idle child runtimes, workbench pods, sidecar workers, and evicted expired replay buffers"
                     );
                 }
             }

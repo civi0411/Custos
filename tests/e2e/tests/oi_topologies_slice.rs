@@ -29,9 +29,19 @@ mod t3_read_fan_out_topology {
         let p2 = WorkPacket::new("task_t3_e2e", "reader_tests", "Inspect test suites", 1000);
         let p3 = WorkPacket::new("task_t3_e2e", "reader_docs", "Inspect documentation", 1000);
 
-        let eval = T3ReadFanOutCoordinator::execute_fan_out(&[p1, p2, p3], 0.75, "claude_code")
-            .await
-            .expect("fan out execution");
+        let results = [p1, p2, p3]
+            .into_iter()
+            .map(|p| custos_contracts::oi::WorkerResult {
+                packet_id: p.packet_id,
+                status: custos_contracts::oi::WorkerStatus::Sufficient,
+                payload: format!("[Reader {}] ok", p.node_id),
+                tokens_used: 120,
+                cost_usd: 0.0,
+                evidence_references: vec![p.node_id],
+            })
+            .collect::<Vec<_>>();
+
+        let eval = T3ReadFanOutCoordinator::evaluate_fan_out(&results, 0.75);
 
         match eval {
             JoinEvaluation::Approved { merged_payload, .. } => {

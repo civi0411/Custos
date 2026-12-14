@@ -111,13 +111,18 @@ impl LocalApiDispatcher {
                     custos_contracts::pipeline::DataModality::Science => {
                         #[cfg(feature = "custos-workbench-research")]
                         {
+                            let quote_end = content
+                                .char_indices()
+                                .nth(128)
+                                .map_or(content.len(), |(idx, _)| idx);
                             let inv = custos_workbench_research::EvidenceGroundingInvariant::new(
                                 &run_id,
                                 &content_hash,
-                                "Grounded scientific evidence passage",
+                                &content[..quote_end],
                                 0,
-                                35,
-                            );
+                                quote_end,
+                            )
+                            .with_source_text(content);
                             invariants_verified.push("EvidenceGroundingInvariant".to_string());
                             bronze_record.promote_to_silver(&inv)
                         }

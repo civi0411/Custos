@@ -57,6 +57,7 @@ async fn test_scenario_1_deterministic_tiny_cpu_training_run() {
     assert_eq!(receipt.total_steps_completed, 10);
     assert_eq!(receipt.device_id, cpu.device_id);
     assert_eq!(receipt.status, ExecState::Collected);
+    assert!(receipt.simulated, "LocalTrainingRunner must mark receipt as simulated");
     assert!(receipt.final_loss < 2.5, "Loss must decrease monotonically");
     assert_eq!(
         receipt.checkpoints_created.len(),

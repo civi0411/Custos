@@ -95,7 +95,8 @@ pub fn spawn_background_sweepers(
     });
 
     // Background Storage, CAS Quota, Scratch & Clean Worktree Reaper: runs every hour (skips t=0 boot contention)
-    let pruning_store = store;
+    let pruning_store = store.clone();
+    super::experiment_supervisor::spawn_experiment_attempt_supervisor(store);
     tokio::spawn(async move {
         let mut interval = tokio::time::interval(Duration::from_secs(3600));
         interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);

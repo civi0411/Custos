@@ -244,6 +244,8 @@ async fn test_g_relay_04_heterogeneous_failover_hardware_adaptation_gate() {
         parent_checkpoint_id: None,
         generation: 1,
         output_prefix: "experiments/exp_llama3_failover/attempts/att_runpod_root/".into(),
+        source_digest: None,
+        env_receipt: None,
     };
 
     let source_a100 = AcceleratorSpec::a100_40gb(); // 40960 MB
@@ -356,6 +358,8 @@ async fn test_g_relay_06_full_provenance_lineage_in_sqlite_store() {
         parent_checkpoint_id: None,
         generation: 1,
         output_prefix: format!("experiments/{experiment_id}/attempts/att_01_runpod/"),
+        source_digest: None,
+        env_receipt: None,
     };
     store.experiment_attempts().save_attempt(&attempt1).unwrap();
 
@@ -371,6 +375,8 @@ async fn test_g_relay_06_full_provenance_lineage_in_sqlite_store() {
         parent_checkpoint_id: Some("ckpt_step_100".into()),
         generation: 2,
         output_prefix: format!("experiments/{experiment_id}/attempts/att_02_ssh/"),
+        source_digest: None,
+        env_receipt: None,
     };
     store.experiment_attempts().save_attempt(&attempt2).unwrap();
 
@@ -412,6 +418,8 @@ async fn test_g_relay_07_crash_handoff_and_continuation_dispatch() {
         parent_checkpoint_id: None,
         generation: 1,
         output_prefix: "experiments/exp_recovery_flow/attempts/att_crashed/".into(),
+        source_digest: None,
+        env_receipt: None,
     };
 
     let source_a100 = AcceleratorSpec::a100_40gb();

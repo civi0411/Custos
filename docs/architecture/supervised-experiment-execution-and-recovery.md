@@ -148,3 +148,13 @@ cargo test --package custos-engine --lib --offline
 # 3. Verify architecture boundary compliance
 cargo xtask check-boundaries
 ```
+
+---
+
+## 7. Provenance, Local Execution, and Deterministic Tripwires (WS0–WS3)
+
+- **Contracts (`platform/contracts/src/evidence/experiment_attempt/signals.rs`)**: Defines `EnvReceipt` (Python version, lockfile SHA-256 digest, package count), `ProgressSignal` (`::custos:: {...}` structured log records), and `AttentionFlag` / `AttentionFlagKind` (`non_finite`, `oom_or_crash`, `silent_stall`, `regressed_vs_parent`, `contact_lost`). `ExecutionAttempt` carries optional `source_digest` and `env_receipt`.
+- **Storage (`platform/storage/migrations/0064_experiment_provenance_and_signals.sql`)**: Adds `source_digest` and `env_receipt_json` on `experiment_attempts` and `experiment_attention_flags` (`UNIQUE(attempt_id, fingerprint)`).
+- **Local Compute Driver (`platform/integrations/src/compute/local_runner.rs`)**: `LocalProcessComputeDriver` runs `.custos/recipes/<recipe_id>.json` in a detached process group with an atomic `started` fence (`O_CREAT | O_EXCL`), append-only `train.log`, atomic `exit.json`, `git archive HEAD` digest capture (`capture_local_provenance`), and fail-closed `preflight`/`submit` when a recipe is absent. `UnslothExecutionDriver` and unbacked `RentedGpuTargetAdapter` remote runners fail closed in live mode.
+- **Zero-I/O Tripwires & Unified Supervision (`platform/engine/src/resources/compute/{signals.rs,remote.rs}`, `apps/daemon/src/bootstrap/background.rs`, `apps/daemon/src/application/compute.rs`)**: `parse_progress_line` and `evaluate_tripwires` run deterministically over log tails; `observe_attempt_with_target` unifies RPC observation and the 15-second `spawn_experiment_attempt_supervisor` loop (never timer-failing `Uncertain` attempts) while dual-writing `research_execution_records`.
+- **Research Grounding (`workbenches/research/`, `apps/desktop/ui/`)**: `research_propose_claim` and `EvidenceGroundingInvariant` verify real UTF-8 quote offsets against source text; `AlceEntailmentEngine` marks its output `lexical_provisional`; `SynthesisService::find_ungrounded_numbers` flags fabricated metrics; `RunsLedgerPane` gates `Reproduce` on `sourceDigest && envReceipt` and `ArtifactEnvironmentTab` renders attached lockfile receipts.

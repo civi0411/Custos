@@ -10,6 +10,7 @@
 
 pub mod background;
 pub mod coordinators;
+pub(crate) mod experiment_supervisor;
 pub mod kernel;
 pub(crate) mod reaper;
 pub mod storage;
