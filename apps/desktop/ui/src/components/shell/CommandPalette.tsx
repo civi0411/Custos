@@ -1,5 +1,7 @@
 import WorktreeIcon from '~icons/codicon/worktree';
 import React, { useState, useEffect, useRef } from 'react';
+import { AnimatePresence, motion } from 'framer-motion';
+import { TRANSITION_DISMISS, TRANSITION_MENU } from '@/lib/motion';
 import {
   Search,
   Terminal,
@@ -100,18 +102,11 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
     }
   }, [isOpen]);
 
-  // Global Cmd+K / Cmd+P listener
+  // Escape dismissal when open (Cmd+K / Cmd+P toggle is handled centrally in GlobalShellShortcuts)
   useEffect(() => {
+    if (!isOpen) return;
     const handleKeyDown = (e: KeyboardEvent) => {
-      if ((e.metaKey || e.ctrlKey) && (e.key === 'k' || e.key === 'p')) {
-        e.preventDefault();
-        if (isOpen) {
-          onClose();
-        } else {
-          // Open handled by parent or toggled
-        }
-      }
-      if (isOpen && e.key === 'Escape') {
+      if (e.key === 'Escape') {
         e.preventDefault();
         onClose();
       }
@@ -443,20 +438,28 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
     }
   };
 
-  if (!isOpen) return null;
-
   return (
-    <div
-      role="dialog"
-      aria-modal="true"
-      aria-label="Command palette"
-      className="fixed inset-0 z-[100] flex items-start justify-center pt-24 px-4 bg-overlay-backdrop backdrop-blur-sm duration-150"
-      onClick={onClose}
-    >
-      <div
-        className="w-full max-w-2xl bg-surface-1 border border-border-default rounded-2xl shadow-2xl overflow-hidden flex flex-col max-h-[75vh] duration-150"
-        onClick={(e) => e.stopPropagation()}
-      >
+    <AnimatePresence>
+      {isOpen && (
+        <motion.div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Command palette"
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          exit={{ opacity: 0, transition: TRANSITION_DISMISS }}
+          transition={TRANSITION_MENU}
+          className="fixed inset-0 z-[100] flex items-start justify-center pt-24 px-4 bg-overlay-backdrop backdrop-blur-sm"
+          onClick={onClose}
+        >
+          <motion.div
+            initial={{ opacity: 0, scale: 0.96, y: -6 }}
+            animate={{ opacity: 1, scale: 1, y: 0 }}
+            exit={{ opacity: 0, scale: 0.97, y: -4, transition: TRANSITION_DISMISS }}
+            transition={TRANSITION_MENU}
+            className="w-full max-w-2xl bg-surface-1 border border-border-default rounded-2xl shadow-2xl overflow-hidden flex flex-col max-h-[75vh]"
+            onClick={(e) => e.stopPropagation()}
+          >
         {/* Search Input Bar */}
         <div className="flex items-center gap-3 px-4 py-3 border-b border-border-muted bg-surface-1">
           <Search className="w-5 h-5 text-fg-muted shrink-0" />
@@ -535,7 +538,9 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
             <span><kbd className="px-1 py-0.5 rounded bg-surface-2 border border-border-default">↵</kbd> to select</span>
           </div>
         </div>
-      </div>
-    </div>
+          </motion.div>
+        </motion.div>
+      )}
+    </AnimatePresence>
   );
 };

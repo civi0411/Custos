@@ -1,7 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { AnimatePresence, motion } from 'framer-motion';
 import { AlertCircle, Bell, CheckCheck, ChevronRight, CircleCheck, Clock3 } from 'lucide-react';
+import { SPRING_POP, TRANSITION_DISMISS } from '@/lib/motion';
 import { ActionIcon } from '@/components/common/ActionIcon';
+import { daemonClient } from '@/api/daemon_client';
 import type { SupervisionRunRecord } from '@/types/workflow_telemetry';
 
 const NOTIFICATION_STATE_KEY = 'custos.notifications.read-state.v1';
@@ -18,6 +21,7 @@ type InboxNotification = {
   succeeded: boolean;
   runId?: string;
   taskId?: string;
+  flagId?: string;
   bucket: 'attention' | 'history';
 };
 
@@ -127,6 +131,9 @@ export function NotificationInbox({ onOpen }: { onOpen: () => void }) {
       succeeded: item.bucket === 'handled',
       runId: item.run_id,
       taskId: item.task_id,
+      flagId: typeof (item.payload_json as { flag_id?: unknown } | undefined)?.flag_id === 'string'
+        ? ((item.payload_json as { flag_id?: string }).flag_id)
+        : undefined,
       bucket: item.bucket === 'handled' ? 'history' : 'attention',
     }));
   const runIdsCoveredByPersona = new Set(canonicalNotifications.map((item) => item.runId).filter((id): id is string => !!id));
@@ -184,8 +191,18 @@ export function NotificationInbox({ onOpen }: { onOpen: () => void }) {
           {unreadCount > 99 ? '99+' : unreadCount}
         </span>
       )}
+      <AnimatePresence>
       {isOpen && (
-        <section role="dialog" aria-label="Notifications" className="absolute right-0 top-[calc(100%+10px)] z-[100] flex max-h-[min(70vh,520px)] w-[min(380px,calc(100vw-24px))] flex-col overflow-hidden rounded-xl border border-border-subtle bg-surface-1 shadow-2xl">
+        <motion.section
+          role="dialog"
+          aria-label="Notifications"
+          initial={{ opacity: 0, scale: 0.94, y: -4 }}
+          animate={{ opacity: 1, scale: 1, y: 0 }}
+          exit={{ opacity: 0, scale: 0.96, y: -2, transition: TRANSITION_DISMISS }}
+          transition={SPRING_POP}
+          style={{ transformOrigin: 'top right' }}
+          className="absolute right-0 top-[calc(100%+10px)] z-[100] flex max-h-[min(70vh,520px)] w-[min(380px,calc(100vw-24px))] flex-col overflow-hidden rounded-xl border border-border-subtle bg-surface-1 shadow-2xl"
+        >
           <div className="flex items-center justify-between gap-3 border-b border-border-subtle px-4 py-3">
             <h2 className="text-sm font-semibold text-fg-editor">Notifications</h2>
             <button type="button" disabled={unreadCount === 0} onClick={() => markRead(notifications.map((item) => item.id))} className="inline-flex shrink-0 items-center gap-1 rounded-md px-2 py-1 text-[10px] text-fg-muted hover:bg-surface-2 hover:text-fg-editor disabled:cursor-default disabled:opacity-40">
@@ -225,6 +242,28 @@ export function NotificationInbox({ onOpen }: { onOpen: () => void }) {
                     </span>
                     <span className="mt-1 block truncate text-[10px] text-fg-muted">{item.source} · {item.summary || 'Completed'}</span>
                     <span className="mt-1 flex items-center gap-1 text-[10px] text-fg-subtle"><Clock3 size={10} />{relativeNotificationTime(item.timestamp)}</span>
+                    {item.flagId && (
+                      <span className="mt-1.5 flex items-center gap-1" onClick={(e) => e.stopPropagation()}>
+                        {(['kept', 'stopped', 'escalated'] as const).map((dec) => (
+                          <button
+                            key={dec}
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              void daemonClient.gateway
+                                .settleExperimentFlag(item.flagId!, dec)
+                                .then(() => {
+                                  markRead([item.id]);
+                                  void refresh();
+                                });
+                            }}
+                            className="rounded border border-border-default bg-surface-2 px-1.5 py-0.5 text-[9px] font-medium text-fg-editor hover:bg-surface-3 cursor-pointer"
+                          >
+                            {dec === 'kept' ? 'Keep' : dec === 'stopped' ? 'Stop' : 'Escalate'}
+                          </button>
+                        ))}
+                      </span>
+                    )}
                   </span>
                   <span className="mt-1 text-[10px] text-fg-subtle group-hover:text-fg-editor">View</span>
                 </button>
@@ -234,8 +273,9 @@ export function NotificationInbox({ onOpen }: { onOpen: () => void }) {
           <button type="button" onClick={() => { setIsOpen(false); navigate('/dashboard?scope=all&bucket=history'); }} className="flex h-9 shrink-0 items-center justify-center gap-1.5 border-t border-border-subtle bg-surface-0 text-[11px] font-medium text-fg-muted hover:bg-surface-2 hover:text-fg-editor cursor-pointer">
             Open Activity <ChevronRight size={13} />
           </button>
-        </section>
+        </motion.section>
       )}
+      </AnimatePresence>
     </div>
   );
 }

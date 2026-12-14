@@ -47,6 +47,7 @@ export const AppTopBar: React.FC = () => {
     isAiSetupOpen,
     setIsAiSetupOpen,
     isAccountOpen,
+    setIsAccountOpen,
     resourceTabs,
   } = useAppContext();
 
@@ -306,6 +307,7 @@ export const AppTopBar: React.FC = () => {
         <NotificationInbox onOpen={() => {
           setIsSettingsOpen(false);
           setIsAiSetupOpen(false);
+          setIsAccountOpen(false);
         }} />
 
         {/* Windows 11 / Linux Native Window Controls (Tauri native only, 46x36 Win11 geometry) */}

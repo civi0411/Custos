@@ -1,6 +1,7 @@
 import React from 'react';
+import { MotionConfig } from 'framer-motion';
 import { HashRouter, Routes, Route, Navigate } from 'react-router-dom';
-import { AppProvider } from './context/AppContext';
+import { AppProvider, useAppContext } from './context/AppContext';
 import { GovernanceProvider } from './context/GovernanceContext';
 import { JobRegistryProvider } from './context/JobRegistryContext';
 import { RootLayout } from './app/layout';
@@ -19,12 +20,22 @@ const DashboardPage = React.lazy(() =>
   import('./app/dashboard/page').then((m) => ({ default: m.DashboardPage })),
 );
 
+const AppearanceMotionConfig: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+  const { appearance } = useAppContext();
+  return (
+    <MotionConfig reducedMotion={appearance.reduceMotion ? 'always' : 'user'}>
+      {children}
+    </MotionConfig>
+  );
+};
+
 export const App: React.FC = () => {
   return (
     <ErrorBoundary>
       <JobRegistryProvider>
         <AppProvider>
-          <GovernanceProvider>
+          <AppearanceMotionConfig>
+            <GovernanceProvider>
             <HashRouter>
               <React.Suspense fallback={null}>
                 <Routes>
@@ -48,7 +59,8 @@ export const App: React.FC = () => {
                 </Routes>
               </React.Suspense>
             </HashRouter>
-          </GovernanceProvider>
+            </GovernanceProvider>
+          </AppearanceMotionConfig>
         </AppProvider>
       </JobRegistryProvider>
     </ErrorBoundary>

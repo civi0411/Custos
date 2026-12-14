@@ -1,7 +1,7 @@
 import React, { useEffect, useState, useCallback, useMemo, useRef } from 'react';
-import { createPortal } from 'react-dom';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { BarChart3, Check, Coffee, Cpu, Plug } from 'lucide-react';
+import { contextMenuService } from '@/components/common/context-menu/ContextMenuService';
 import { useAppContext } from '@/context/AppContext';
 import { daemonClient } from '@/api/daemon_client';
 import { githubClient } from '@/api/github_client';
@@ -74,7 +74,6 @@ export const AppStatusBar: React.FC = () => {
   const [quotaLoadState, setQuotaLoadState] = useState<'loading' | 'available' | 'unavailable'>('loading');
   const [quotaError, setQuotaError] = useState<string | null>(null);
   const [visibleItems, setVisibleItems] = useState<StatusBarItemId[]>(readSavedItems);
-  const [contextMenuPos, setContextMenuPos] = useState<{ x: number; y: number } | null>(null);
   const [displayMode, setDisplayMode] = useState<'remaining' | 'used'>(() => {
     try {
       return window.localStorage.getItem(DISPLAY_MODE_KEY) === 'used' ? 'used' : 'remaining';
@@ -98,15 +97,6 @@ export const AppStatusBar: React.FC = () => {
     window.addEventListener('custos:usage-display-mode', onMode);
     return () => window.removeEventListener('custos:usage-display-mode', onMode);
   }, []);
-
-  useEffect(() => {
-    if (!contextMenuPos) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setContextMenuPos(null);
-    };
-    window.addEventListener('keydown', onKey, true);
-    return () => window.removeEventListener('keydown', onKey, true);
-  }, [contextMenuPos]);
 
   const toggleBarItem = (id: StatusBarItemId) => {
     setVisibleItems((prev) => {
@@ -316,10 +306,25 @@ export const AppStatusBar: React.FC = () => {
         event.preventDefault();
         setIsUsageOpen(false);
         setIsResourceOpen(false);
-        setContextMenuPos({
-          x: Math.min(event.clientX, window.innerWidth - 210),
-          y: Math.max(12, event.clientY - 190),
-        });
+        const items: { id: StatusBarItemId; label: string }[] = [
+          { id: 'usage', label: 'AI Usage & Quotas' },
+          { id: 'tokens', label: 'Session Tokens' },
+          { id: 'awake', label: 'Keep Awake (Coffee)' },
+          { id: 'ports', label: 'Listening Ports' },
+          { id: 'resources', label: 'CPU · RAM · GPU' },
+        ];
+        contextMenuService.open(
+          event.clientX,
+          event.clientY,
+          items.map((item) => ({
+            id: `statusbar.${item.id}`,
+            label: item.label,
+            icon: visibleItems.includes(item.id) ? Check : undefined,
+            execute: () => toggleBarItem(item.id),
+          })),
+          null,
+          event.currentTarget
+        );
       }}
     >
       {/* ── LEFT: Orca-style Usage Chips / Provider Stack, Active Runs & Tokens ── */}
@@ -552,46 +557,6 @@ export const AppStatusBar: React.FC = () => {
           align="right"
         />
       </div>
-
-      {/* ── Right-Click Customize Menu (Orca StatusBarVisibilityMenu pattern) ── */}
-      {contextMenuPos &&
-        createPortal(
-          <>
-            <div className="fixed inset-0 z-[95]" onClick={() => setContextMenuPos(null)} />
-            <div
-              role="menu"
-              aria-label="Customize Status Bar"
-              style={{ left: contextMenuPos.x, top: contextMenuPos.y }}
-              onClick={(e) => e.stopPropagation()}
-              className="fixed z-[105] w-48 rounded-xl border border-border-subtle bg-surface-1 p-1.5 text-[11px] font-sans text-fg-editor shadow-2xl select-none"
-            >
-              <div className="px-2 py-1 text-[10px] font-medium text-fg-subtle">Status Bar Items</div>
-              {([
-                { id: 'usage', label: 'AI Usage & Quotas' },
-                { id: 'tokens', label: 'Session Tokens' },
-                { id: 'awake', label: 'Keep Awake (Coffee)' },
-                { id: 'ports', label: 'Listening Ports' },
-                { id: 'resources', label: 'CPU · RAM · GPU' },
-              ] as const).map((item) => {
-                const checked = visibleItems.includes(item.id);
-                return (
-                  <button
-                    key={item.id}
-                    type="button"
-                    role="menuitemcheckbox"
-                    aria-checked={checked}
-                    onClick={() => toggleBarItem(item.id)}
-                    className="flex w-full items-center justify-between rounded-lg px-2 py-1.5 text-left hover:bg-surface-2 transition cursor-pointer"
-                  >
-                    <span>{item.label}</span>
-                    {checked && <Check className="size-3.5 text-task-active shrink-0" />}
-                  </button>
-                );
-              })}
-            </div>
-          </>,
-          document.body
-        )}
     </footer>
   );
 };

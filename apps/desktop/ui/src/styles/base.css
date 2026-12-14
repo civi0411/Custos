@@ -180,3 +180,40 @@ button[disabled],
   height: calc(100dvh / var(--app-browser-zoom, 1));
 }
 
+:root {
+  --z-base: 0;
+  --z-sticky: 20;
+  --z-drawer: 40;
+  --z-popover: 60;
+  --z-modal: 80;
+  --z-toast: 100;
+
+  --density-row-h: 32px;
+  --density-bar-h: 36px;
+  --density-pad: 12px;
+  --density-gap: 8px;
+}
+
+html[data-density="compact"] {
+  --density-row-h: 26px;
+  --density-bar-h: 30px;
+  --density-pad: 8px;
+  --density-gap: 4px;
+}
+
+html[data-density="compact"] .pane-bar {
+  min-height: var(--density-bar-h);
+  padding-inline: var(--density-pad);
+}
+
+html[data-density="compact"] .wb-master button {
+  min-height: var(--density-row-h);
+  padding-block: 4px;
+}
+
+.cv-auto {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 120px;
+}
+
+

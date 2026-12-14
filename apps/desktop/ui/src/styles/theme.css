@@ -133,21 +133,9 @@
   --color-statusbar-fg: var(--statusbar-fg);
 
   /* Legacy compatibility */
-  --color-brand-blue: var(--state-info);
-  --color-brand-blue-glow: color-mix(in srgb, var(--state-info) 20%, transparent);
-  --color-brand-cyan: var(--state-info);
-  --color-brand-emerald: var(--state-success);
-  --color-brand-amber: var(--state-warning);
-  --color-brand-rose: var(--state-danger);
-
   --color-surface: var(--surface-1);
-  --color-surface-card: var(--surface-2);
-  --color-surface-elevated: var(--surface-3);
-  --color-surface-border: var(--border-default);
-  --color-surface-border-hover: var(--border-emphasis);
   --color-surface-hover: var(--surface-2);
   --color-surface-pill: var(--surface-2);
-  --color-muted-foreground: var(--fg-muted);
   --color-agent-question: var(--state-warning);
   --color-agent-question-text: var(--state-warning);
   --color-on-accent: var(--on-accent);

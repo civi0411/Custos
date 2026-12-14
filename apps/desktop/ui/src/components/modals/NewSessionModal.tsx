@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { MessageSquare, ListTodo, X } from 'lucide-react';
+import { ModalDialog } from '@/components/common/ModalDialog';
 import type { ActiveWorkbench } from '@/types/workbench';
 
 interface NewSessionModalProps {
@@ -28,8 +29,6 @@ export const NewSessionModal: React.FC<NewSessionModalProps> = ({
     setTitle('');
   }, [isOpen]);
 
-  if (!isOpen) return null;
-
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (creating || (kind === 'task' && !title.trim())) return;
@@ -43,15 +42,12 @@ export const NewSessionModal: React.FC<NewSessionModalProps> = ({
   };
 
   return (
-    <div
-      role="dialog"
-      aria-modal="true"
-      aria-label="New Session"
-      onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}
-      onKeyDown={(e) => { if (e.key === 'Escape') onClose(); }}
-      className="fixed inset-0 bg-overlay-backdrop backdrop-blur-sm z-[80] flex items-center justify-center p-3 select-none"
+    <ModalDialog
+      isOpen={isOpen}
+      onClose={onClose}
+      ariaLabel="New Session"
+      className="w-full max-w-md bg-surface-1 border border-border-default rounded-2xl shadow-2xl flex flex-col max-h-[90vh] select-none"
     >
-      <div className="w-full max-w-md bg-surface-1 border border-border-default rounded-2xl shadow-2xl flex flex-col overflow-hidden max-h-[90vh]">
         <div className="h-12 border-b border-border-muted px-5 flex items-center justify-between shrink-0 bg-surface-1">
           <div className="flex items-center gap-2">
             <MessageSquare className="w-4 h-4 text-workbench-accent" />
@@ -110,7 +106,6 @@ export const NewSessionModal: React.FC<NewSessionModalProps> = ({
             </button>
           </div>
         </form>
-      </div>
-    </div>
+    </ModalDialog>
   );
 };

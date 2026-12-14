@@ -6,9 +6,9 @@ import DeepSeek from '~icons/logos/deepseek-icon';
 import Copilot from '~icons/simple-icons/githubcopilot';
 import Antigravity from '~icons/logos/antigravity';
 import Ollama from '~icons/simple-icons/ollama';
-import Server from '~icons/lucide/server';
-import Cpu from '~icons/lucide/cpu';
 import {
+  Cpu,
+  Server,
   ShieldCheck,
 } from 'lucide-react';
 import {
