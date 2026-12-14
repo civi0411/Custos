@@ -83,6 +83,13 @@ export interface CheckpointRelayState {
   outputNamespace?: string;
 }
 
+export interface EnvReceiptSummary {
+  python_version?: string;
+  lockfile_digest: string;
+  package_count: number;
+  captured_at: number;
+}
+
 export interface ResearchExperimentRun {
   runId: string;
   sessionId: string;
@@ -95,6 +102,8 @@ export interface ResearchExperimentRun {
   inputMerkleRoot: string;
   outputMerkleRoot: string;
   envSnapshot: EnvSnapshot;
+  sourceDigest?: string;
+  envReceipt?: EnvReceiptSummary | null;
   sadePermitId?: string;
   casLogUri?: string;
   logText?: string;
@@ -123,6 +132,7 @@ export interface ArtifactVersion {
   contentAvailable?: boolean;
   executionLog?: string;
   environment?: string;
+  envReceipt?: EnvReceiptSummary | null;
   reviewPassed?: boolean;
   timestamp?: number;
 }
@@ -144,6 +154,7 @@ export interface ArtifactInspectorData {
   language: string;
   executionLog?: string;
   environment?: string;
+  envReceipt?: EnvReceiptSummary | null;
   messages?: string[];
   reviewPassed?: boolean;
   reviewFindings?: {

@@ -467,6 +467,8 @@ export const FilesChangesView: React.FC<FilesChangesPaneProps> = ({
                   }
                   onClearAnnotations={() => setDiffAnnotations([])}
                   sendingAnnotations={sendingAnnotations}
+                  workspaceRoot={workspaces.find((w) => w.id === selectedWorkspaceId)?.path}
+                  onShowToast={onShowToast}
                   onSendAnnotationBatch={async () => {
                     if (!selectedWorkspaceId || diffAnnotations.length === 0) return;
                     try {

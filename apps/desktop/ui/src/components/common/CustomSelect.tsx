@@ -1,6 +1,5 @@
 import React, { useState, useRef, useEffect, useId } from 'react';
-import ChevronDown from '~icons/lucide/chevron-down';
-import Check from '~icons/lucide/check';
+import { Check, ChevronDown } from 'lucide-react';
 
 export interface CustomSelectOption {
   value: string | number;

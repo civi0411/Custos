@@ -6,11 +6,9 @@ import {
   type OrcaTabId,
   type ResourceTabsState,
 } from '@/components/workbenches/OrcaTabbedContainer';
-import { workbenchRegistry } from '@/architecture/workbenchRegistry';
+import { MULTI_INSTANCE_TAB_TYPES, workbenchRegistry } from '@/architecture/workbenchRegistry';
 
 export type ActiveWorkbench = 'copilot' | 'engineering' | 'research' | 'quant';
-
-const MULTI_INSTANCE_TYPES = new Set<string>(['terminal', 'browser', 'emulator', 'agents', 'conversation', 'files']);
 
 export const getDefaultTabForMode = (_mode: ActiveWorkbench, workspaceId?: string): { tabs: OrcaTab[]; activeTabId: string } => ({
   tabs: [{ id: 'conversation', type: 'conversation', title: 'Chat', url: 'custos://chat', ...(workspaceId ? { workspaceId } : {}) }],
@@ -30,7 +28,6 @@ export function sanitizeScopeTabs(scopeKey: string, tabs: OrcaTab[], activeTabId
   const seenChatSessionKeys = new Set<string>();
   const cleaned: OrcaTab[] = [];
   for (const raw of tabs) {
-    if (raw.type === 'bots') continue;
     const type = canonicalTabType((raw.type || 'conversation') as OrcaTabId);
     if (type === 'unsupported') continue;
     const owner = workbenchRegistry.resolveOwnerForTab(type);
@@ -40,7 +37,7 @@ export function sanitizeScopeTabs(scopeKey: string, tabs: OrcaTab[], activeTabId
       const chatKey = raw.sessionId || '__unbound__';
       if (seenChatSessionKeys.has(chatKey)) continue;
       seenChatSessionKeys.add(chatKey);
-    } else if (!MULTI_INSTANCE_TYPES.has(type)) {
+    } else if (!MULTI_INSTANCE_TAB_TYPES.has(type)) {
       if (seenSingletons.has(type)) continue;
       seenSingletons.add(type);
     }

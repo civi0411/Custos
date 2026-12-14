@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
-import { ShieldCheck, RefreshCw, Plus, AlertCircle } from 'lucide-react';
+import { ShieldCheck, RefreshCw, Plus } from 'lucide-react';
+import { SplitListPane } from '@/components/common/WorkbenchPane';
 import { daemonClient } from '@/api/daemon_client';
 import type { ReviewerRecord, RecordReviewParams } from '@/types/domain';
 import type { EvidenceWorkbenchPaneProps } from './types';
@@ -137,86 +138,77 @@ export const EvidenceWorkbenchView: React.FC<EvidenceWorkbenchPaneProps> = ({ in
   };
 
   return (
-    <div className="flex flex-col h-full bg-canvas text-fg-default overflow-hidden">
-      {/* Single 36px Standard Header with Compact Inline Telemetry */}
-      <div className="pane-bar flex h-9 shrink-0 items-center justify-between gap-2 px-3 border-b border-border-subtle bg-canvas-subtle text-xs">
-        <div className="flex items-center gap-2 min-w-0 overflow-x-auto no-scrollbar">
-          <ShieldCheck className="w-3.5 h-3.5 text-workbench-accent shrink-0" />
-          <span className="text-[11px] font-mono text-fg-muted shrink-0">{stats.total} reviews</span>
-          <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-task-active/10 text-task-active text-[10px] font-mono shrink-0">Fresh {stats.fresh}</span>
-          {stats.stale > 0 && <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-task-blocked/10 text-task-blocked text-[10px] font-mono shrink-0">Stale {stats.stale}</span>}
-          {stats.approved > 0 && <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-task-done/10 text-task-done text-[10px] font-mono shrink-0">Approved {stats.approved}</span>}
-          {stats.rejected > 0 && <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-task-failed/10 text-task-failed text-[10px] font-mono shrink-0">Rejected {stats.rejected}</span>}
-        </div>
-
-        <div className="flex items-center gap-1.5 shrink-0">
-          <button
-            type="button"
-            onClick={fetchReviews}
-            disabled={loading}
-            className="wb-icon-button disabled:opacity-50"
-            title="Refresh review records"
-            aria-label="Refresh review records"
-          >
-            <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
-          </button>
-          <button
-            type="button"
-            onClick={() => setShowSubmitModal(true)}
-            className="flex items-center gap-1 px-2.5 py-1 text-[11px] font-medium rounded-md bg-workbench-accent hover:opacity-90 text-on-accent transition-colors"
-          >
-            <Plus className="w-3.5 h-3.5" />
-            Record Review
-          </button>
-        </div>
-      </div>
-
-      {/* Error Alert */}
-      {error && (
-        <div role="alert" className="wb-error">
-          <AlertCircle className="w-3.5 h-3.5 shrink-0" />
-          <span className="min-w-0 flex-1">{error}</span>
-          <button
-            type="button"
-            onClick={fetchReviews}
-            className="canvas-open-button shrink-0"
-          >
-            Retry
-          </button>
-        </div>
-      )}
-
-      {/* Main Split Body */}
-      <div className="wb-split flex flex-1 min-h-0 overflow-hidden">
-        <ReviewsLedgerList
-          reviews={reviews}
-          filteredReviews={filteredReviews}
-          selectedReviewId={selectedReviewId}
-          loading={loading}
-          searchQuery={searchQuery}
-          targetTypeFilter={targetTypeFilter}
-          statusFilter={statusFilter}
-          methodFilter={methodFilter}
-          freshOnly={freshOnly}
-          onSearchChange={setSearchQuery}
-          onTargetTypeFilterChange={setTargetTypeFilter}
-          onStatusFilterChange={setStatusFilter}
-          onMethodFilterChange={setMethodFilter}
-          onFreshOnlyChange={setFreshOnly}
-          onSelectReview={setSelectedReviewId}
-          onOpenSubmitModal={() => setShowSubmitModal(true)}
-        />
-
-        <ReviewInspectorDetail
-          selectedReview={selectedReview}
-          markingStale={markingStale}
-          copiedDigest={copiedDigest}
-          onMarkStale={handleMarkStale}
-          onCopyDigest={handleCopyDigest}
-          onAskAgent={onAskAgent}
-          onShowToast={onShowToast}
-        />
-      </div>
+    <>
+      <SplitListPane
+        listLabel="reviews"
+        error={error}
+        onRetry={fetchReviews}
+        header={{
+          leading: (
+            <div className="flex items-center gap-2 min-w-0 overflow-x-auto no-scrollbar">
+              <ShieldCheck className="w-3.5 h-3.5 text-workbench-accent shrink-0" />
+              <span className="text-[11px] font-mono text-fg-muted shrink-0">{stats.total} reviews</span>
+              <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-task-active/10 text-task-active text-[10px] font-mono shrink-0">Fresh {stats.fresh}</span>
+              {stats.stale > 0 && <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-task-blocked/10 text-task-blocked text-[10px] font-mono shrink-0">Stale {stats.stale}</span>}
+              {stats.approved > 0 && <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-task-done/10 text-task-done text-[10px] font-mono shrink-0">Approved {stats.approved}</span>}
+              {stats.rejected > 0 && <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-task-failed/10 text-task-failed text-[10px] font-mono shrink-0">Rejected {stats.rejected}</span>}
+            </div>
+          ),
+          actions: (
+            <div className="flex items-center gap-1.5 shrink-0">
+              <button
+                type="button"
+                onClick={fetchReviews}
+                disabled={loading}
+                className="wb-icon-button disabled:opacity-50"
+                title="Refresh review records"
+                aria-label="Refresh review records"
+              >
+                <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
+              </button>
+              <button
+                type="button"
+                onClick={() => setShowSubmitModal(true)}
+                className="flex items-center gap-1 px-2.5 py-1 text-[11px] font-medium rounded-md bg-workbench-accent hover:opacity-90 text-on-accent transition-colors"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                Record Review
+              </button>
+            </div>
+          ),
+        }}
+        master={
+          <ReviewsLedgerList
+            reviews={reviews}
+            filteredReviews={filteredReviews}
+            selectedReviewId={selectedReviewId}
+            loading={loading}
+            searchQuery={searchQuery}
+            targetTypeFilter={targetTypeFilter}
+            statusFilter={statusFilter}
+            methodFilter={methodFilter}
+            freshOnly={freshOnly}
+            onSearchChange={setSearchQuery}
+            onTargetTypeFilterChange={setTargetTypeFilter}
+            onStatusFilterChange={setStatusFilter}
+            onMethodFilterChange={setMethodFilter}
+            onFreshOnlyChange={setFreshOnly}
+            onSelectReview={setSelectedReviewId}
+            onOpenSubmitModal={() => setShowSubmitModal(true)}
+          />
+        }
+        detail={
+          <ReviewInspectorDetail
+            selectedReview={selectedReview}
+            markingStale={markingStale}
+            copiedDigest={copiedDigest}
+            onMarkStale={handleMarkStale}
+            onCopyDigest={handleCopyDigest}
+            onAskAgent={onAskAgent}
+            onShowToast={onShowToast}
+          />
+        }
+      />
 
       <RecordReviewModal
         isOpen={showSubmitModal}
@@ -225,6 +217,6 @@ export const EvidenceWorkbenchView: React.FC<EvidenceWorkbenchPaneProps> = ({ in
         onSubmit={handleSubmitReview}
         onShowToast={onShowToast}
       />
-    </div>
+    </>
   );
 };

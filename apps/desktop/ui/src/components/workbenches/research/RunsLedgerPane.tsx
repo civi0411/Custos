@@ -280,8 +280,17 @@ export const RunsLedgerPane: React.FC<RunsLedgerPaneProps> = ({
                         jobId="research__reproduce"
                         label="Reproduce"
                         icon={RotateCcw}
-                        getInputs={() => null}
-                        notReadyTooltip="This run has no recorded reproduction manifest with exact config and seeds. Open its method recipe before reproducing."
+                        getInputs={() =>
+                          run.sourceDigest && run.envReceipt
+                            ? {
+                                run_id: run.runId,
+                                command: run.command,
+                                source_digest: run.sourceDigest,
+                                lockfile_digest: run.envReceipt.lockfile_digest,
+                              }
+                            : null
+                        }
+                        notReadyTooltip="This run has no recorded source digest and lockfile receipt. Capture a pinned commit and env receipt before reproducing."
                         sessionId={sessionId}
                         sourceTabId="runs"
                         onNavigate={onOpenTab}

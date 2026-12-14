@@ -64,22 +64,22 @@
 }
 
 .workbench-accent {
-  color: var(--workbench-accent);
+  color: var(--workbench-accent, var(--color-accent));
 }
 
 .workbench-accent-bg {
-  background-color: var(--workbench-accent);
+  background-color: var(--workbench-accent, var(--color-accent));
 }
 
 .workbench-accent-border {
-  border-color: var(--workbench-accent-border, color-mix(in srgb, var(--workbench-accent) 46%, transparent));
+  border-color: var(--workbench-accent-border, color-mix(in srgb, var(--workbench-accent, var(--color-accent)) 46%, transparent));
 }
 
 .workbench-dot {
   width: 7px;
   height: 7px;
   border-radius: 9999px;
-  background-color: var(--workbench-accent);
+  background-color: var(--workbench-accent, var(--color-accent));
   box-shadow: 0 0 6px var(--workbench-accent-glow, transparent);
   flex-shrink: 0;
 }

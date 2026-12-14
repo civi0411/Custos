@@ -1492,7 +1492,7 @@ test('SADE cross-OS keyboard guards, OOP registry ownership, task lifecycle, and
 
 test('SADE 4-workbench tab isolation, preview slot replacement, and permanent project close without CWD resurrection', async () => {
   const { canonicalTabType } = helpers('components/workbenches/workbenchResources.tsx', ['canonicalTabType']);
-  const { WorkbenchRegistry, workbenchRegistry } = helpers('architecture/workbenchRegistry.ts', ['WorkbenchRegistry', 'workbenchRegistry'], {
+  const { WorkbenchRegistry, workbenchRegistry, MULTI_INSTANCE_TAB_TYPES } = helpers('architecture/workbenchRegistry.ts', ['MULTI_INSTANCE_TAB_TYPES', 'WorkbenchRegistry', 'workbenchRegistry'], {
     Activity: () => null, BookOpen: () => null, FileDiff: () => null, FileText: () => null,
     FolderTree: () => null, ShieldAlert: () => null, ShieldCheck: () => null, Sparkles: () => null, Users: () => null,
   });
@@ -1508,8 +1508,8 @@ test('SADE 4-workbench tab isolation, preview slot replacement, and permanent pr
   assert.equal(workbenchRegistry.isTabAllowed('copilot', 'emulator'), false);
 
   // 2. sanitizeScopeTabs strips foreign Tasks/Emulator tabs and deduplicates identical Chat tabs
-  const { sanitizeScopeTabs } = helpers('context/app/canvas_layout.ts', ['MULTI_INSTANCE_TYPES', 'sanitizeScopeTabs'], {
-    canonicalTabType, workbenchRegistry,
+  const { sanitizeScopeTabs } = helpers('context/app/canvas_layout.ts', ['sanitizeScopeTabs'], {
+    canonicalTabType, workbenchRegistry, MULTI_INSTANCE_TAB_TYPES,
   });
   const dirtyCodingScope = sanitizeScopeTabs(
     JSON.stringify(['Custos', 'engineering', 'ws-1']),
@@ -1572,7 +1572,7 @@ test('SADE 4-workbench tab isolation, preview slot replacement, and permanent pr
 });
 
 test('SADE 4-workbench pruned tab menus and polished surviving tab interactions', () => {
-  const { WorkbenchRegistry, workbenchRegistry } = helpers('architecture/workbenchRegistry.ts', ['WorkbenchRegistry', 'workbenchRegistry'], {
+  const { WorkbenchRegistry, workbenchRegistry, MULTI_INSTANCE_TAB_TYPES } = helpers('architecture/workbenchRegistry.ts', ['MULTI_INSTANCE_TAB_TYPES', 'WorkbenchRegistry', 'workbenchRegistry'], {
     Activity: () => null, BookOpen: () => null, FileDiff: () => null, FileText: () => null,
     FolderTree: () => null, ShieldAlert: () => null, ShieldCheck: () => null, Sparkles: () => null, Users: () => null,
   });
@@ -1603,7 +1603,7 @@ test('SADE 4-workbench pruned tab menus and polished surviving tab interactions'
 });
 
 test('Synchronized 4-zone Studio panels with strict single-owner anti-duplication invariants', () => {
-  const { WorkbenchRegistry, workbenchRegistry } = helpers('architecture/workbenchRegistry.ts', ['WorkbenchRegistry', 'workbenchRegistry'], {
+  const { WorkbenchRegistry, workbenchRegistry, MULTI_INSTANCE_TAB_TYPES } = helpers('architecture/workbenchRegistry.ts', ['MULTI_INSTANCE_TAB_TYPES', 'WorkbenchRegistry', 'workbenchRegistry'], {
     Activity: () => null, BookOpen: () => null, FileDiff: () => null, FileText: () => null,
     FolderTree: () => null, ShieldAlert: () => null, ShieldCheck: () => null, Sparkles: () => null, Users: () => null,
   });
@@ -1673,7 +1673,7 @@ test('Audit regressions: WebPreviewViewer opaque sandbox, Coding evidence routin
 
   // (b) 'evidence' stays canonical 'evidence' and routes to Coding/Engineering instead of Research
   const { canonicalTabType } = helpers('components/workbenches/workbenchResources.tsx', ['canonicalTabType']);
-  const { WorkbenchRegistry, workbenchRegistry } = helpers('architecture/workbenchRegistry.ts', ['WorkbenchRegistry', 'workbenchRegistry'], {
+  const { WorkbenchRegistry, workbenchRegistry, MULTI_INSTANCE_TAB_TYPES } = helpers('architecture/workbenchRegistry.ts', ['MULTI_INSTANCE_TAB_TYPES', 'WorkbenchRegistry', 'workbenchRegistry'], {
     Activity: () => null, BookOpen: () => null, FileDiff: () => null, FileText: () => null,
     FolderTree: () => null, ShieldAlert: () => null, ShieldCheck: () => null, Sparkles: () => null, Users: () => null,
   });
@@ -2328,4 +2328,29 @@ test('Orca Cockpits, Boss-Bots Symbiosis, QuantDinger Lab, Open-Science Cockpits
   assert.match(readRepo('apps/daemon/src/tool_executor/workbench_dispatch.rs'), /present_workbench_view/);
   assert.match(readRepo('platform/contracts/src/evidence/delegation_proof.rs'), /domain_metrics/);
   assert.match(readRepo('workbenches/quant/src/services/sweep.rs'), /pub struct SweepService/);
+
+  // 8. Unified 4-Workbench OOP, Grounding, LiveRevisionGuard & VerificationSubthread markers
+  const liveRevSrc = readRepo('apps/desktop/ui/src/api/live_revision.ts');
+  assert.match(liveRevSrc, /export function markLiveRevision/);
+  assert.match(liveRevSrc, /export function isStaleFetch/);
+  assert.match(readRepo('apps/desktop/ui/src/api/global_events.ts'), /markLiveRevision/);
+  const lineageTabSrc = readRepo('apps/desktop/ui/src/components/stage/StageLineageTab.tsx');
+  assert.match(lineageTabSrc, /Verify Subthread/);
+  assert.match(lineageTabSrc, /Rewind Check/);
+  assert.match(lineageTabSrc, /ISOLATED_VERIFICATION_SUBTHREAD/);
+  const gwSrc = readRepo('apps/desktop/ui/src/api/gateway_client.ts');
+  assert.match(gwSrc, /resolveLineBlame/);
+  assert.match(gwSrc, /forkReviewSubthread/);
+  assert.match(gwSrc, /applyReviewSubthread/);
+  assert.match(gwSrc, /settleExperimentFlag/);
+  assert.match(readRepo('apps/desktop/ui/src/App.tsx'), /MotionConfig reducedMotion=\{appearance\.reduceMotion \? 'always' : 'user'\}/);
+  assert.match(readRepo('apps/desktop/ui/src/components/workbenches/coding/FilesChangesPane/DiffReviewBlameBar.tsx'), /Fork Subthread/);
+  assert.match(readRepo('apps/desktop/ui/src/lib/unifiedDiff.ts'), /parseUnifiedDiff/);
+  assert.match(readRepo('apps/desktop/ui/src/architecture/workbenchRegistry.ts'), /tabType === 'stage' \|\| tabType === 'bots'/);
+  assert.match(readRepo('apps/desktop/ui/src/components/common/ModalDialog.tsx'), /showModal\(\)/);
+  assert.match(readRepo('apps/desktop/ui/src/components/common/Button.tsx'), /PRESS_TAP/);
+  assert.match(readRepo('apps/desktop/ui/src/components/common/Badge.tsx'), /TONE_CLASSES/);
+  assert.match(readRepo('apps/desktop/ui/src/components/common/Skeleton.tsx'), /animate-pulse/);
+  assert.match(readRepo('apps/desktop/ui/src/lib/appEvents.ts'), /emitAppEvent/);
+  assert.match(readRepo('apps/desktop/ui/src/components/workbenches/quant/RiskAuditPane.tsx'), /probeDirection/);
 });

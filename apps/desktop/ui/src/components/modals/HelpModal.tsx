@@ -10,6 +10,7 @@ import {
 import { daemonClient } from '@/api/daemon_client';
 import { formatKeyCombo } from '@/lib/utils';
 import { CUSTOS_SHORTCUTS } from '@/lib/shortcuts';
+import { SPRING_DIALOG, TRANSITION_DISMISS } from '@/lib/motion';
 
 export interface HelpModalProps {
   isOpen: boolean;
@@ -54,8 +55,8 @@ export const HelpModal: React.FC<HelpModalProps> = ({ isOpen, onClose }) => {
           <motion.div
             initial={{ scale: 0.95, opacity: 0, y: 10 }}
             animate={{ scale: 1, opacity: 1, y: 0 }}
-            exit={{ scale: 0.95, opacity: 0, y: 10 }}
-            transition={{ type: 'spring', damping: 25, stiffness: 300 }}
+            exit={{ scale: 0.95, opacity: 0, y: 8, transition: TRANSITION_DISMISS }}
+            transition={SPRING_DIALOG}
             className="relative flex flex-col h-[600px] w-full max-w-xl overflow-hidden rounded-2xl border border-border-default/60 bg-surface-1 text-editor-fg shadow-2xl z-10"
           >
             {/* Modal Header */}

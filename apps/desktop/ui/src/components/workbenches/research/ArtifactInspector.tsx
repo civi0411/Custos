@@ -462,7 +462,9 @@ export const ArtifactInspector: React.FC<ArtifactInspectorProps> = ({
         )}
 
         {/* TAB 4: ENVIRONMENT */}
-        {activeTab === 'Environment' && <ArtifactEnvironmentTab activeEnv={activeEnv} />}
+        {activeTab === 'Environment' && (
+          <ArtifactEnvironmentTab activeEnv={activeEnv} envReceipt={data.envReceipt} />
+        )}
 
         {/* TAB 5: REVIEW & INVARIANTS */}
         {activeTab === 'Review' && (

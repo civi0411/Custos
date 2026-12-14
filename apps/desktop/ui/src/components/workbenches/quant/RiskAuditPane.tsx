@@ -78,6 +78,8 @@ export function RiskAuditPane({ taskId, scopeKey, onEnsureTask, onShowToast, onA
   const [reviewReport, setReviewReport] = useState<ReviewReportView | null>(null);
   const [pboResult, setPboResult] = useState<PboResultView | null>(null);
   const [pboNotice, setPboNotice] = useState<string>('');
+  const [probeDirection, setProbeDirection] = useState<'buy' | 'sell'>('buy');
+  const [probeQuantity, setProbeQuantity] = useState<number>(10);
 
   const runFullAudit = useCallback(async () => {
     setLoading(true);
@@ -110,9 +112,9 @@ export function RiskAuditPane({ taskId, scopeKey, onEnsureTask, onShowToast, onA
             task_id: effectiveTaskId,
             strategy_id: stratId,
             symbol: sym,
-            direction: 'buy',
+            direction: probeDirection,
             estimated_price: latestPrice,
-            quantity: 10,
+            quantity: Number.isFinite(probeQuantity) && probeQuantity > 0 ? probeQuantity : 10,
             daily_executed_notional: undefined,
             current_drawdown: undefined,
             consecutive_losses: undefined,
@@ -152,21 +154,21 @@ export function RiskAuditPane({ taskId, scopeKey, onEnsureTask, onShowToast, onA
       try {
         const list = await daemonClient.listQuantStrategies();
         const strategies = list?.strategies ?? [];
+        const sheets = await Promise.all(
+          strategies.slice(0, 8).map((s) =>
+            daemonClient.getQuantTearsheet(s.id, effectiveTaskId).catch(() => null)
+          )
+        );
         const returnRows: number[][] = [];
-        for (const s of strategies.slice(0, 8)) {
-          try {
-            const sheet = await daemonClient.getQuantTearsheet(s.id, effectiveTaskId);
-            const curve = sheet?.equity_curve ?? [];
-            if (curve.length >= 6) {
-              const rets: number[] = [];
-              for (let i = 1; i < curve.length; i++) {
-                const prev = curve[i - 1].equity;
-                rets.push(prev > 0 ? (curve[i].equity - prev) / prev : 0);
-              }
-              returnRows.push(rets);
+        for (const sheet of sheets) {
+          const curve = sheet?.equity_curve ?? [];
+          if (curve.length >= 6) {
+            const rets: number[] = [];
+            for (let i = 1; i < curve.length; i++) {
+              const prev = curve[i - 1].equity;
+              rets.push(prev > 0 ? (curve[i].equity - prev) / prev : 0);
             }
-          } catch {
-            // skip strategies without tearsheet
+            returnRows.push(rets);
           }
         }
         if (returnRows.length >= 2) {
@@ -218,6 +220,23 @@ export function RiskAuditPane({ taskId, scopeKey, onEnsureTask, onShowToast, onA
             <span className="truncate">Risk &amp; PBO Audit</span>
           </div>
           <div className="flex items-center gap-2 shrink-0">
+            <select
+              aria-label="Probe order side"
+              value={probeDirection}
+              onChange={(e) => setProbeDirection(e.target.value === 'sell' ? 'sell' : 'buy')}
+              className="h-6 rounded border border-border-default bg-surface-1 px-1.5 text-[11px] font-mono text-fg-editor"
+            >
+              <option value="buy">BUY</option>
+              <option value="sell">SELL</option>
+            </select>
+            <input
+              aria-label="Probe order quantity"
+              type="number"
+              min={1}
+              value={probeQuantity}
+              onChange={(e) => setProbeQuantity(Math.max(1, Number(e.target.value) || 1))}
+              className="h-6 w-14 rounded border border-border-default bg-surface-1 px-1.5 text-[11px] font-mono text-fg-editor"
+            />
             <button
               type="button"
               disabled={loading}

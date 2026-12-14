@@ -127,6 +127,82 @@ export class GatewayAndSkillsClient {
     });
   }
 
+  async resolveLineBlame(params: {
+    relPath: string;
+    line: number;
+    content?: string;
+    workspaceRoot?: string;
+  }): Promise<{ resolution: unknown | null }> {
+    return this.transport.request('v1.review.blame.resolve', {
+      rel_path: params.relPath,
+      line: params.line,
+      ...(params.content !== undefined ? { content: params.content } : {}),
+      ...(params.workspaceRoot ? { workspace_root: params.workspaceRoot } : {}),
+    });
+  }
+
+  async forkReviewSubthread(workspaceRoot: string, subthreadId?: string): Promise<{
+    subthread_id: string;
+    subthread_path: string;
+    parent_root: string;
+  }> {
+    return this.transport.request('v1.review.subthread.fork', {
+      workspace_root: workspaceRoot,
+      ...(subthreadId ? { subthread_id: subthreadId } : {}),
+    });
+  }
+
+  async applyReviewSubthread(parentRoot: string, subthreadPath: string): Promise<{
+    applied: boolean;
+    patch_bytes: number;
+  }> {
+    return this.transport.request('v1.review.subthread.apply', {
+      parent_root: parentRoot,
+      subthread_path: subthreadPath,
+    });
+  }
+
+  async discardReviewSubthread(parentRoot: string, subthreadPath: string): Promise<{
+    discarded: boolean;
+  }> {
+    return this.transport.request('v1.review.subthread.discard', {
+      parent_root: parentRoot,
+      subthread_path: subthreadPath,
+    });
+  }
+
+  async listReviewUnits(params: {
+    unifiedDiff?: string;
+    workspaceRoot?: string;
+  }): Promise<{
+    units: Array<{
+      id: string;
+      rel_path: string;
+      symbol_name: string;
+      priority: string;
+      start_line: number;
+      end_line: number;
+      tampering_flags: string[];
+      blame_turn_id?: string | null;
+      diff_excerpt: string;
+    }>;
+  }> {
+    return this.transport.request('v1.review.units.list', {
+      ...(params.unifiedDiff !== undefined ? { unified_diff: params.unifiedDiff } : {}),
+      ...(params.workspaceRoot ? { workspace_root: params.workspaceRoot } : {}),
+    });
+  }
+
+  async settleExperimentFlag(
+    flagId: string,
+    decision: 'kept' | 'stopped' | 'escalated' | 'unsettled_auto',
+  ): Promise<{ settled: boolean; flag_id: string; decision: string }> {
+    return this.transport.request('v1.experiment.flag.settle', {
+      flag_id: flagId,
+      decision,
+    });
+  }
+
   async curateDatasetFromRuns(params: {
     format?: 'sharegpt' | 'chatml' | 'dpo';
     baseModel?: string;

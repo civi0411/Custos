@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Coins, KeyRound, LogOut, ChevronRight } from 'lucide-react';
 import { useAppContext } from '@/context/AppContext';
+import { TRANSITION_DISMISS, TRANSITION_MENU } from '@/lib/motion';
 
 export interface UserProfileMenuProps {
   isOpen: boolean;
@@ -65,9 +66,9 @@ export const UserProfileMenu: React.FC<UserProfileMenuProps> = ({
           ref={menuRef}
           initial={{ opacity: 0, scale: 0.95, y: 8, x: -4 }}
           animate={{ opacity: 1, scale: 1, y: 0, x: 0 }}
-          exit={{ opacity: 0, scale: 0.95, y: 6, x: -4 }}
-          transition={{ duration: 0.15, ease: 'easeOut' }}
-          className="fixed left-[48px] bottom-8 z-[100] w-64 rounded-2xl border border-border-muted bg-surface-1 p-1.5 text-editor-fg shadow-2xl backdrop-blur-xl select-none"
+          exit={{ opacity: 0, scale: 0.95, y: 6, x: -4, transition: TRANSITION_DISMISS }}
+          transition={TRANSITION_MENU}
+          className="fixed left-[48px] bottom-8 z-[var(--z-popover)] origin-bottom-left w-64 rounded-2xl border border-border-muted bg-surface-1 p-1.5 text-editor-fg shadow-2xl backdrop-blur-xl select-none"
           role="menu"
           aria-label="User profile options"
         >

@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import {
   ChevronUp,
   ChevronDown,
@@ -14,6 +14,8 @@ import {
 } from 'lucide-react';
 import type { WorkspaceDiffEntry, WorkspaceFileDiff, WorkspaceFileContent } from '@/types/domain';
 import { GhostDismissButton } from '@/components/common/SecuritySurface';
+import { DiffReviewBlameBar } from './DiffReviewBlameBar';
+import { parseUnifiedDiff } from '@/lib/unifiedDiff';
 import { getFileIcon } from './types';
 
 export interface DiffLineAnnotation {
@@ -60,6 +62,8 @@ export interface DiffViewerCanvasProps {
   onSendAnnotationBatch?: () => void;
   onClearAnnotations?: () => void;
   sendingAnnotations?: boolean;
+  workspaceRoot?: string;
+  onShowToast?: (msg: string) => void;
 }
 
 export const DiffViewerCanvas: React.FC<DiffViewerCanvasProps> = ({
@@ -86,8 +90,12 @@ export const DiffViewerCanvas: React.FC<DiffViewerCanvasProps> = ({
   onSendAnnotationBatch,
   onClearAnnotations,
   sendingAnnotations = false,
+  workspaceRoot,
+  onShowToast,
 }) => {
   const [draftLine, setDraftLine] = useState<{ lineNum: number; preview: string } | null>(null);
+  const [selectedLine, setSelectedLine] = useState<number | null>(null);
+  const parsedLines = useMemo(() => parseUnifiedDiff(fileDiff.diff || ''), [fileDiff.diff]);
   const [draftComment, setDraftComment] = useState('');
   const fileAnnotations = annotations.filter((a) => a.filePath === selectedPath);
   return (
@@ -249,47 +257,63 @@ export const DiffViewerCanvas: React.FC<DiffViewerCanvasProps> = ({
         </div>
       )}
 
+      {/* Delta Review Plane: Semantic Units, Agent Blame & Isolated Subthread */}
+      <DiffReviewBlameBar
+        selectedPath={selectedPath}
+        unifiedDiff={fileDiff.diff || ''}
+        workspaceRoot={workspaceRoot}
+        activeLine={draftLine?.lineNum ?? selectedLine}
+        onJumpToLine={(line) => {
+          setSelectedLine(line);
+          const el = document.querySelector(`[data-diff-line="${line}"]`);
+          el?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        }}
+        onShowToast={onShowToast}
+      />
+
       {/* Diff Viewer Body */}
       <div className="flex-1 overflow-auto p-3 font-mono text-xs">
         <div className="space-y-0.5">
-          {fileDiff.diff ? (
-            fileDiff.diff.split('\n').map((line: string, idx: number) => {
-              const isAdd = line.startsWith('+') && !line.startsWith('+++');
-              const isDel = line.startsWith('-') && !line.startsWith('---');
-              const isHunk = line.startsWith('@@');
-              const lineNum = idx + 1;
-              const lineNotes = fileAnnotations.filter((a) => a.startLine === lineNum);
+          {parsedLines.length > 0 ? (
+            parsedLines.map(({ idx, raw: line, kind, fileLine }) => {
+              const lineNum = fileLine;
+              const lineNotes = lineNum != null ? fileAnnotations.filter((a) => a.startLine === lineNum) : [];
 
               let lineClass = 'text-[var(--color-fg-muted)]';
               let bgClass = '';
-              if (isAdd) {
+              if (kind === 'add') {
                 lineClass = 'text-task-active';
                 bgClass = 'bg-task-active/10';
-              } else if (isDel) {
+              } else if (kind === 'del') {
                 lineClass = 'text-task-failed';
                 bgClass = 'bg-task-failed/10';
-              } else if (isHunk) {
+              } else if (kind === 'hunk') {
                 lineClass = 'text-task-done font-semibold';
                 bgClass = 'bg-task-done/5';
               }
 
               return (
-                <div key={idx}>
+                <div key={idx} data-diff-line={lineNum ?? undefined}>
                   <div
-                    className={`group flex items-start px-2 py-0.5 whitespace-pre rounded-xs ${lineClass} ${bgClass}`}
+                    className={`group flex items-start px-2 py-0.5 whitespace-pre rounded-xs ${lineClass} ${bgClass} ${selectedLine != null && lineNum === selectedLine ? 'ring-1 ring-workbench-accent/50' : ''}`}
                   >
                     <button
                       type="button"
+                      disabled={lineNum == null}
                       onClick={() => {
+                        if (lineNum == null) return;
+                        setSelectedLine(lineNum);
                         if (!onAddAnnotation) return;
                         setDraftLine({ lineNum, preview: line });
                         setDraftComment('');
                       }}
-                      className="w-8 shrink-0 select-none text-[10px] text-[var(--color-fg-subtle)] hover:text-fg-editor text-right pr-2 cursor-pointer"
-                      title={onAddAnnotation ? `Annotate line ${lineNum}` : undefined}
+                      className="w-10 shrink-0 select-none text-[10px] text-[var(--color-fg-subtle)] hover:text-fg-editor text-right pr-2 cursor-pointer disabled:cursor-default disabled:opacity-40"
+                      title={lineNum != null ? (onAddAnnotation ? `Annotate or inspect line ${lineNum}` : `Inspect line ${lineNum}`) : undefined}
                     >
-                      <span className="group-hover:hidden">{lineNum}</span>
-                      <MessageSquarePlus className="hidden group-hover:inline h-3 w-3 text-fg-editor" />
+                      <span className={onAddAnnotation && lineNum != null ? 'group-hover:hidden' : ''}>{lineNum ?? ''}</span>
+                      {onAddAnnotation && lineNum != null && (
+                        <MessageSquarePlus className="hidden group-hover:inline h-3 w-3 text-fg-editor" />
+                      )}
                     </button>
                     <span>{line}</span>
                   </div>

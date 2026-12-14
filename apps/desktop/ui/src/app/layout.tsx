@@ -183,12 +183,16 @@ export const RootLayout: React.FC = () => {
 
   const managementOpen = isSettingsOpen || isSetupOpen || isAccountOpen;
   const isStudioRoute = location.pathname === '/' || location.pathname.startsWith('/studio');
+  const [helpMounted, setHelpMounted] = useState(false);
+  useEffect(() => {
+    if (isHelpOpen) setHelpMounted(true);
+  }, [isHelpOpen]);
 
   return (
     <DownSidebarProvider>
       <StageProvider>
         <GlobalShellShortcuts onTogglePalette={() => setIsPaletteOpen((v) => !v)} />
-      <div className="bg-surface-0 text-editor-fg font-sans antialiased app-viewport overflow-hidden flex flex-col h-screen w-screen select-none">
+      <div className="bg-surface-0 text-editor-fg font-sans antialiased app-viewport overflow-hidden flex flex-col select-none">
       {/* ── 1. Sovereign Fixed Top Bar Across Top ── */}
       <AppTopBar />
 
@@ -282,9 +286,9 @@ export const RootLayout: React.FC = () => {
         </React.Suspense>
       )}
 
-      {isHelpOpen && (
+      {helpMounted && (
         <React.Suspense fallback={null}>
-          <HelpModal isOpen={true} onClose={() => setIsHelpOpen(false)} />
+          <HelpModal isOpen={isHelpOpen} onClose={() => setIsHelpOpen(false)} />
         </React.Suspense>
       )}
 

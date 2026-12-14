@@ -7,7 +7,7 @@ import {
 import { daemonClient } from '@/api/daemon_client';
 import type { HarnessDescriptor } from '@/types/domain';
 import type { OrcaTabId, ResourceDefinition } from '@/components/workbenches/OrcaTabbedContainer';
-import { workbenchRegistry } from '@/architecture/workbenchRegistry';
+import { MULTI_INSTANCE_TAB_TYPES, workbenchRegistry } from '@/architecture/workbenchRegistry';
 import { getAgentBrandIcon } from '@/components/common/AgentIcons';
 
 export interface TabQuickLaunchMenuProps {
@@ -22,8 +22,6 @@ export interface TabQuickLaunchMenuProps {
   anchor?: { top: number; left: number } | null;
 }
 
-const MULTI_INSTANCE_TAB_IDS = new Set<string>(['terminal', 'browser', 'emulator', 'agents']);
-
 export const TabQuickLaunchMenu: React.FC<TabQuickLaunchMenuProps> = ({
   isOpen,
   onClose,
@@ -35,7 +33,7 @@ export const TabQuickLaunchMenu: React.FC<TabQuickLaunchMenuProps> = ({
   mode,
   anchor,
 }) => {
-  const isEngineering = mode === 'engineering';
+  const isEngineering = workbenchRegistry.resolve(mode).id === 'engineering';
   const [harnesses, setHarnesses] = useState<HarnessDescriptor[]>([]);
   const [loading, setLoading] = useState(false);
   const [harnessError, setHarnessError] = useState<string | null>(null);
@@ -194,7 +192,7 @@ export const TabQuickLaunchMenu: React.FC<TabQuickLaunchMenuProps> = ({
   const renderResourceButton = (resource: ResourceDefinition) => {
     const Icon = resource.icon;
     const alreadyOpen =
-      !MULTI_INSTANCE_TAB_IDS.has(resource.id) && Boolean(openTabTypes?.has(resource.id));
+      !MULTI_INSTANCE_TAB_TYPES.has(resource.id) && Boolean(openTabTypes?.has(resource.id));
     return (
       <button
         key={resource.id}
