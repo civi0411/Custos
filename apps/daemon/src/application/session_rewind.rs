@@ -388,6 +388,40 @@ pub(crate) async fn execute_sandbox_with_snapshot(
             created_at: chrono::Utc::now().to_rfc3339(),
         };
         let _ = snap.store.file_snapshots().record_snapshot(&rec);
+        if rec.before_hash != rec.after_hash {
+            let before_text = match rec.before_hash.as_deref() {
+                Some(h) => CasPort::get(&snap.cas, h)
+                    .await
+                    .ok()
+                    .flatten()
+                    .filter(|b| b.len() <= 512 * 1024)
+                    .map(|b| String::from_utf8_lossy(&b).to_string())
+                    .unwrap_or_default(),
+                None => String::new(),
+            };
+            let after_text = tokio::fs::read(&full)
+                .await
+                .ok()
+                .filter(|b| b.len() <= 512 * 1024)
+                .map(|b| String::from_utf8_lossy(&b).to_string())
+                .unwrap_or_default();
+            let _ = crate::application::blame_ingestor::ingest_file_blame(
+                &snap.store,
+                &crate::application::blame_ingestor::BlameIngestRequest {
+                    session_id: &rec.session_id,
+                    turn_id: &rec.turn_id,
+                    tool_call_id: Some(&action_intent.id),
+                    actor_kind: crate::application::blame_ingestor::BlameActorKind::SystemTwoTool,
+                    permit_id: Some(&permit.id),
+                    author_model: None,
+                    author_persona_id: None,
+                    rel_path: &rec.rel_path,
+                    before_text: &before_text,
+                    after_text: &after_text,
+                    prompt_snippet: tool_name,
+                },
+            );
+        }
     }
 
     res

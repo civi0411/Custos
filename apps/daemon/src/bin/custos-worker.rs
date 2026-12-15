@@ -10,6 +10,10 @@ use std::time::Instant;
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let args: Vec<String> = std::env::args().collect();
+    if args.get(1).map(String::as_str) == Some("--protocol-version") {
+        println!("{}", custos_protocol::keeper::KEEPER_PROTOCOL);
+        return Ok(());
+    }
     if args.get(1).map(String::as_str) == Some("keep") {
         let dir = args.get(2).ok_or("Usage: custos-worker keep <keep_dir>")?;
         return worker_keeper::run_keeper(std::path::Path::new(dir));

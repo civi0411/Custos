@@ -3,6 +3,13 @@
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
 
+pub fn check_synthesis_report_grounding(
+    report_body: &str,
+    ledger: &custos_contracts::GroundingLedger,
+) -> Vec<custos_contracts::GroundingViolation> {
+    custos_contracts::KernelGroundingChecker::check(report_body, ledger)
+}
+
 pub const OCR_MIN_INTERIOR_CHARS: usize = 16;
 pub const OCR_MIN_IMAGE_AREA_RATIO: f64 = 0.50;
 

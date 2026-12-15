@@ -21,6 +21,18 @@ pub struct KernelServices {
     pub supervision: Arc<custos_engine::workflow::SupervisionCoordinator>,
 }
 
+struct SqlitePermitStore(Arc<SqliteTaskStore>);
+
+impl custos_engine::authority::PermitStore for SqlitePermitStore {
+    fn record_issued(&self, permit: &custos_contracts::Permit) -> Result<(), custos_contracts::DomainError> {
+        self.0.authority().record_permit_issued(permit)
+    }
+
+    fn record_consumed(&self, permit: &custos_contracts::Permit) -> Result<(), custos_contracts::DomainError> {
+        self.0.authority().record_permit_consumed(&permit.id)
+    }
+}
+
 pub fn init_kernel_services(store: Arc<SqliteTaskStore>, workspace_root: &Path) -> KernelServices {
     let task_service = Arc::new(TaskService::new(store.clone()));
     let session_manager = Arc::new(SessionManager::with_store(store.clone()));
@@ -38,9 +50,11 @@ pub fn init_kernel_services(store: Arc<SqliteTaskStore>, workspace_root: &Path) 
     let source_acq = Arc::new(SourceFetchAdapter::with_base_dir(workspace_root));
     let grants =
         custos_engine::authority::GrantStore::with_persistence(Arc::new(store.authority().clone()));
-    let authority = custos_engine::authority::AuthorityEngine::with_grants(
+    let permit_store = Arc::new(SqlitePermitStore(store.clone()));
+    let authority = custos_engine::authority::AuthorityEngine::with_grants_and_permit_store(
         Arc::new(custos_engine::authority::DefaultPolicyEvaluator),
         grants,
+        permit_store,
     );
     let kernel = Arc::new(TrustedKernel::with_parts(
         custos_engine::TaskService::new(store),

@@ -84,7 +84,25 @@ impl LocalApiDispatcher {
                     claims,
                     &verified_sources,
                 );
-                ApiResponse::success(req.id, serde_json::json!(audited))
+                let grounding_violations = req
+                    .params
+                    .get("report_body")
+                    .and_then(|v| v.as_str())
+                    .map(|body| {
+                        let ledger = custos_contracts::GroundingLedger::default();
+                        super::super::synthesis_audit::check_synthesis_report_grounding(
+                            body, &ledger,
+                        )
+                    })
+                    .unwrap_or_default();
+                ApiResponse::success(
+                    req.id,
+                    serde_json::json!({
+                        "accepted_claims": audited.accepted_claims,
+                        "dropped_ungrounded_count": audited.dropped_ungrounded_count,
+                        "grounding_violations": grounding_violations,
+                    }),
+                )
             }
             unknown => ApiResponse::error(req.id, format!("Unknown proposals method: {unknown}")),
         }
