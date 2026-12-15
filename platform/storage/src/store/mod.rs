@@ -1,10 +1,11 @@
 use crate::connection::DbConnection;
 use crate::repositories::{
-    AuthorityRepository, BrowserRepository, CommandLedgerRepository, ContinuationRepository,
+    AuthorityRepository, AttemptCollectionsRepository, BrowserRepository, CommandLedgerRepository, ContinuationRepository,
     ConvArchiveRepository, DecisionRepository, ExperimentAttemptRepository, FileSnapshotRepository,
     FleetAutomationRepository, GatewayKeysRepository, MaintenanceRepository, McpServerRepository,
     MemoryRepository, MobilePairingRepository, OutboxRepository, PackageRepository,
-    PersonaRepository, ProviderRepository, ReplanRepository, RunRepository, SessionRepository,
+    PersonaRepository, ProviderRepository, ReplanRepository, ReviewSubthreadsRepository,
+    RunRepository, SessionRepository,
     SharedCapabilitiesRepository, SovereignSpineRepository, SpanRepository, TaskRepository,
     WorkflowRevisionRepository, WorkspaceRepository,
 };
@@ -49,6 +50,7 @@ pub struct SqliteTaskStore {
     pub(super) fleet_automation_repo: FleetAutomationRepository,
     pub(super) command_ledger_repo: CommandLedgerRepository,
     pub(super) experiment_attempt_repo: ExperimentAttemptRepository,
+    pub(super) attempt_collection_repo: AttemptCollectionsRepository,
     pub(super) package_repo: PackageRepository,
     pub(super) shared_capabilities_repo: SharedCapabilitiesRepository,
     pub(super) memory_repo: MemoryRepository,
@@ -58,6 +60,7 @@ pub struct SqliteTaskStore {
     pub(super) authority_repo: AuthorityRepository,
     pub(super) maintenance_repo: MaintenanceRepository,
     pub(super) file_snapshot_repo: FileSnapshotRepository,
+    pub(super) review_subthread_repo: ReviewSubthreadsRepository,
     pub(super) conv_archive_repo: ConvArchiveRepository,
     pub(super) gateway_keys_repo: GatewayKeysRepository,
     pub(super) sovereign_spine_repo: SovereignSpineRepository,
@@ -80,6 +83,7 @@ impl SqliteTaskStore {
         let fleet_automation_repo = FleetAutomationRepository::new(db.clone());
         let command_ledger_repo = CommandLedgerRepository::new(db.clone());
         let experiment_attempt_repo = ExperimentAttemptRepository::new(db.writer_arc());
+        let attempt_collection_repo = AttemptCollectionsRepository::new(db.clone());
         let package_repo = PackageRepository::new(db.clone());
         let shared_capabilities_repo = SharedCapabilitiesRepository::new(db.clone());
         let memory_repo = MemoryRepository::new(db.clone());
@@ -89,6 +93,7 @@ impl SqliteTaskStore {
         let authority_repo = AuthorityRepository::new(db.clone());
         let maintenance_repo = MaintenanceRepository::new(db.clone());
         let file_snapshot_repo = FileSnapshotRepository::new(db.clone());
+        let review_subthread_repo = ReviewSubthreadsRepository::new(db.clone());
         let conv_archive_repo = ConvArchiveRepository::new(db.clone());
         let gateway_keys_repo = GatewayKeysRepository::new(db.clone());
         let sovereign_spine_repo = SovereignSpineRepository::new(db.clone());
@@ -109,6 +114,7 @@ impl SqliteTaskStore {
             fleet_automation_repo,
             command_ledger_repo,
             experiment_attempt_repo,
+            attempt_collection_repo,
             package_repo,
             shared_capabilities_repo,
             memory_repo,
@@ -118,6 +124,7 @@ impl SqliteTaskStore {
             authority_repo,
             maintenance_repo,
             file_snapshot_repo,
+            review_subthread_repo,
             conv_archive_repo,
             gateway_keys_repo,
             sovereign_spine_repo,
@@ -142,6 +149,10 @@ impl SqliteTaskStore {
 
     pub fn file_snapshots(&self) -> &FileSnapshotRepository {
         &self.file_snapshot_repo
+    }
+
+    pub fn review_subthreads(&self) -> &ReviewSubthreadsRepository {
+        &self.review_subthread_repo
     }
 
     pub fn conv_archive(&self) -> &ConvArchiveRepository {
@@ -170,6 +181,10 @@ impl SqliteTaskStore {
 
     pub fn experiment_attempts(&self) -> &ExperimentAttemptRepository {
         &self.experiment_attempt_repo
+    }
+
+    pub fn attempt_collections(&self) -> &AttemptCollectionsRepository {
+        &self.attempt_collection_repo
     }
 
     pub fn outbox(&self) -> &OutboxRepository {

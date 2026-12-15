@@ -83,6 +83,23 @@ impl EnvironmentGate {
             }
         }
 
+        // ENV-06: Quant live gateway requires strict CustosMediated / ProviderGoverned assurance
+        if let EnvironmentProfile::Quant {
+            is_live_gateway: true,
+            ..
+        } = &spec.profile
+        {
+            if matches!(
+                spec.target_assurance,
+                Assurance::ObserveOnly | Assurance::Unknown
+            ) {
+                violations.push(
+                    "ENV-06: Live Quant gateway cannot run under ObserveOnly or Unknown assurance"
+                        .into(),
+                );
+            }
+        }
+
         // ENV-07: Degraded state must specify an explicit, non-empty reason
         if let EnvironmentState::Degraded { reason } = state {
             if reason.trim().is_empty() {

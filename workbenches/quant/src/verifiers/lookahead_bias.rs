@@ -30,30 +30,19 @@ impl PackVerifier for LookaheadBiasChecker {
             .or_else(|| ctx.metadata.get("signal_hypothesis"))
             .and_then(|v| v.as_str());
 
-        if let Some(formula) = formula_candidate {
-            if let Err(e) = detect_lookahead_bias(formula) {
-                return VerificationResult::Fail {
-                    reason: format!("Lookahead bias audit rejected formula: {e}"),
-                };
-            }
-        }
+        let Some(formula) = formula_candidate.filter(|s| !s.trim().is_empty()) else {
+            return VerificationResult::Fail {
+                reason: "Lookahead bias audit requires a non-empty formula/signal_formula in metadata (self-asserted lookahead_clean is rejected).".into(),
+            };
+        };
 
-        let clean = ctx
-            .metadata
-            .get("lookahead_clean")
-            .and_then(|v| v.as_bool())
-            .unwrap_or_else(|| formula_candidate.is_some());
-
-        if clean {
-            VerificationResult::Pass {
+        match detect_lookahead_bias(formula) {
+            Ok(()) => VerificationResult::Pass {
                 detail: "Lookahead bias audit confirmed clean".into(),
-            }
-        } else {
-            VerificationResult::Fail {
-                reason: "Lookahead bias not confirmed clean. \
-                         Provide a validated formula or set lookahead_clean=true."
-                    .into(),
-            }
+            },
+            Err(e) => VerificationResult::Fail {
+                reason: format!("Lookahead bias audit rejected formula: {e}"),
+            },
         }
     }
 }

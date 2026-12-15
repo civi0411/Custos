@@ -22,7 +22,7 @@ pub use hook_hold::{
     PermissionHookRequest,
 };
 pub use path_sandbox::PathSandbox;
-pub use permits::PermitIssuer;
+pub use permits::{PermitIssuer, PermitStore};
 pub use policy::{
     ApprovalKind, ApprovalPolicy, ApprovalPolicyVerdict, DefaultPolicyEvaluator, PolicyDecision,
     PolicyEvaluator,
@@ -64,6 +64,20 @@ impl AuthorityEngine {
             grants,
             approvals: ApprovalManager::new(),
             permits: PermitIssuer::new(),
+            audit: AuditLog::new(),
+            policy,
+        }
+    }
+
+    pub fn with_grants_and_permit_store(
+        policy: Arc<dyn PolicyEvaluator>,
+        grants: GrantStore,
+        permit_store: Arc<dyn permits::PermitStore>,
+    ) -> Self {
+        Self {
+            grants,
+            approvals: ApprovalManager::new(),
+            permits: PermitIssuer::new().with_store(permit_store),
             audit: AuditLog::new(),
             policy,
         }

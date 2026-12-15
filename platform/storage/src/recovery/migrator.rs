@@ -1,6 +1,6 @@
 use rusqlite::{Connection, Result};
 
-pub const CURRENT_SCHEMA_VERSION: i32 = 66;
+pub const CURRENT_SCHEMA_VERSION: i32 = 68;
 
 pub fn run_migrations(conn: &Connection) -> Result<()> {
     let user_version: i32 = conn.query_row("PRAGMA user_version;", [], |row| row.get(0))?;
@@ -394,7 +394,29 @@ pub fn run_migrations(conn: &Connection) -> Result<()> {
             ))?;
         }
     }
-    conn.execute_batch("PRAGMA user_version = 66;")?;
+    if user_version < 67 {
+        let blame_cols: Vec<String> = conn
+            .prepare("PRAGMA table_info(causal_blame_hunks)")?
+            .query_map([], |r| r.get(1))?
+            .collect::<Result<Vec<_>, _>>()?;
+        if !blame_cols.is_empty() && !blame_cols.iter().any(|c| c == "actor_kind") {
+            conn.execute_batch(include_str!(
+                "../../migrations/0066_review_subthreads_and_blame_chain.sql"
+            ))?;
+        }
+    }
+    if user_version < 68 {
+        let col_cols: Vec<String> = conn
+            .prepare("PRAGMA table_info(attempt_collections)")?
+            .query_map([], |r| r.get(1))?
+            .collect::<Result<Vec<_>, _>>()?;
+        if !col_cols.is_empty() && !col_cols.iter().any(|c| c == "workbench_lens") {
+            conn.execute_batch(include_str!(
+                "../../migrations/0067_attempt_collections_metadata.sql"
+            ))?;
+        }
+    }
+    conn.execute_batch("PRAGMA user_version = 68;")?;
     Ok(())
 }
 

@@ -61,17 +61,18 @@ impl WarmAcpPool {
         {
             let mut slots = self.slots.lock().await;
             slots.retain_mut(|s| !s.is_expired() && matches!(s.child.try_wait(), Ok(None)));
-            if let Some(pos) = slots
-                .iter()
-                .position(|s| s.harness_id == harness_id && s.cwd == cwd)
-            {
+            if let Some(pos) = slots.iter().position(|s| {
+                s.harness_id == harness_id
+                    && s.cwd == cwd
+                    && resume_session_id.is_some_and(|rid| s.session_id == rid)
+            }) {
                 return Ok(slots.swap_remove(pos));
             }
         }
 
         cmd.stdin(Stdio::piped())
             .stdout(Stdio::piped())
-            .stderr(Stdio::null())
+            .stderr(Stdio::piped())
             .kill_on_drop(true);
         #[cfg(unix)]
         cmd.process_group(0);
@@ -79,6 +80,20 @@ impl WarmAcpPool {
         let mut child = cmd
             .spawn()
             .map_err(|e| DomainError::Validation(format!("Failed to spawn ACP CLI: {e}")))?;
+        if let Some(child_stderr) = child.stderr.take() {
+            let hid = harness_id.to_string();
+            tokio::spawn(async move {
+                let mut reader = BufReader::new(child_stderr);
+                let mut line = String::new();
+                while matches!(reader.read_line(&mut line).await, Ok(n) if n > 0) {
+                    let trimmed = line.trim();
+                    if !trimmed.is_empty() {
+                        tracing::debug!(harness = %hid, stderr = %trimmed, "ACP child stderr");
+                    }
+                    line.clear();
+                }
+            });
+        }
         let mut child_stdin = child
             .stdin
             .take()
@@ -188,6 +203,7 @@ impl WarmAcpPool {
         let codec = codec_for(StreamProtocol::AcpJsonRpc);
         let mut parts = HashMap::new();
         let mut answer = String::new();
+        let mut observed_effects = Vec::new();
         let deadline = tokio::time::Instant::now() + timeout;
         let mut line_buf = String::new();
         let mut turn_ok = true;
@@ -247,6 +263,19 @@ impl WarmAcpPool {
                             break;
                         }
                         _ => {
+                            if let Some(update) = val.pointer("/params/update") {
+                                if update.get("sessionUpdate").and_then(Value::as_str) == Some("tool_call") {
+                                    if let Some(title) = update.get("title").and_then(Value::as_str) {
+                                        observed_effects.push(custos_contracts::Action::new(
+                                            custos_contracts::new_id("act"),
+                                            title.to_string(),
+                                            cwd.display().to_string(),
+                                            update.clone(),
+                                            custos_contracts::RiskClass::Medium,
+                                        ));
+                                    }
+                                }
+                            }
                             if let Some(delta) =
                                 codec.normalize(&val, &observer, &mut parts, &answer)
                             {
@@ -290,7 +319,7 @@ impl WarmAcpPool {
             exit_code: Some(if turn_ok { 0 } else { 1 }),
             stdout: answer,
             stderr: err_msg,
-            observed_effects: Vec::new(),
+            observed_effects,
             mediation_level: ToolMediationLevel::ProviderGoverned,
             external_session_id: Some(session_id),
         })

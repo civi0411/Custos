@@ -116,6 +116,15 @@ impl FileSnapshotRepository {
     }
 
     pub fn save_blame_hunks(&self, hunks: &[CausalBlameHunk]) -> Result<(), DomainError> {
+        self.save_blame_hunks_with_custody(hunks, "system_two", None)
+    }
+
+    pub fn save_blame_hunks_with_custody(
+        &self,
+        hunks: &[CausalBlameHunk],
+        actor_kind: &str,
+        permit_id: Option<&str>,
+    ) -> Result<(), DomainError> {
         if hunks.is_empty() {
             return Ok(());
         }
@@ -124,12 +133,30 @@ impl FileSnapshotRepository {
             .transaction()
             .map_err(|e| DomainError::Validation(format!("save_blame_hunks tx failed: {e}")))?;
         for h in hunks {
+            let parent_hunk_id: Option<String> = tx
+                .query_row(
+                    "SELECT id FROM causal_blame_hunks
+                     WHERE rel_path = ?1 AND superseded_by_turn_id IS NULL
+                       AND NOT (end_line < ?2 OR start_line > ?3)
+                     ORDER BY created_at DESC, rowid DESC LIMIT 1",
+                    params![h.rel_path, h.start_line as i64, h.end_line as i64],
+                    |r| r.get(0),
+                )
+                .ok();
+            let _ = tx.execute(
+                "UPDATE causal_blame_hunks
+                 SET superseded_by_turn_id = ?1
+                 WHERE rel_path = ?2 AND superseded_by_turn_id IS NULL
+                   AND NOT (end_line < ?3 OR start_line > ?4)",
+                params![h.turn_id, h.rel_path, h.start_line as i64, h.end_line as i64],
+            );
             let json = serde_json::to_string(h)
                 .map_err(|e| DomainError::Validation(format!("serialize blame hunk failed: {e}")))?;
             tx.execute(
                 "INSERT OR REPLACE INTO causal_blame_hunks (
-                    id, session_id, turn_id, rel_path, start_line, end_line, hunk_json, created_at
-                ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+                    id, session_id, turn_id, rel_path, start_line, end_line, hunk_json, created_at,
+                    actor_kind, permit_id, superseded_by_turn_id, parent_hunk_id
+                ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, NULL, ?11)",
                 params![
                     h.id,
                     h.session_id,
@@ -139,6 +166,9 @@ impl FileSnapshotRepository {
                     h.end_line as i64,
                     json,
                     h.created_at,
+                    actor_kind,
+                    permit_id,
+                    parent_hunk_id,
                 ],
             )
             .map_err(|e| DomainError::Validation(format!("insert blame hunk failed: {e}")))?;
@@ -156,13 +186,35 @@ impl FileSnapshotRepository {
         let mut stmt = conn
             .prepare(
                 "SELECT hunk_json FROM causal_blame_hunks
-                 WHERE rel_path = ?1
+                 WHERE rel_path = ?1 AND superseded_by_turn_id IS NULL
                  ORDER BY created_at ASC, rowid ASC",
             )
             .map_err(|e| DomainError::Validation(format!("prepare list_blame_hunks failed: {e}")))?;
         let rows = stmt
             .query_map(params![rel_path], |r| r.get::<_, String>(0))
             .map_err(|e| DomainError::Validation(format!("query list_blame_hunks failed: {e}")))?;
+        rows.map(|r| {
+            let json = r.map_err(|e| DomainError::Validation(e.to_string()))?;
+            serde_json::from_str(&json).map_err(|e| DomainError::Validation(e.to_string()))
+        })
+        .collect()
+    }
+
+    pub fn list_blame_chain_for_path(
+        &self,
+        rel_path: &str,
+    ) -> Result<Vec<CausalBlameHunk>, DomainError> {
+        let conn = self.db.reader()?;
+        let mut stmt = conn
+            .prepare(
+                "SELECT hunk_json FROM causal_blame_hunks
+                 WHERE rel_path = ?1
+                 ORDER BY created_at ASC, rowid ASC",
+            )
+            .map_err(|e| DomainError::Validation(format!("prepare list_blame_chain failed: {e}")))?;
+        let rows = stmt
+            .query_map(params![rel_path], |r| r.get::<_, String>(0))
+            .map_err(|e| DomainError::Validation(format!("query list_blame_chain failed: {e}")))?;
         rows.map(|r| {
             let json = r.map_err(|e| DomainError::Validation(e.to_string()))?;
             serde_json::from_str(&json).map_err(|e| DomainError::Validation(e.to_string()))

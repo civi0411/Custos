@@ -87,10 +87,10 @@ impl CliHarness {
             gateway_mode: GatewayMode::DirectByoe,
             cost_visibility: spec.cost,
             interactive_stdin: spec.uses_interactive_stdin(),
-            sandbox_policy: if std::env::var("CUSTOS_CLI_SANDBOX").ok().as_deref() == Some("1") {
-                SandboxWrapPolicy::FailClosed
-            } else {
+            sandbox_policy: if std::env::var("CUSTOS_CLI_SANDBOX").ok().as_deref() == Some("0") {
                 SandboxWrapPolicy::ExplicitUnsafeOptIn
+            } else {
+                SandboxWrapPolicy::FailClosed
             },
             warm_pool: WarmAcpPool::new(),
             #[cfg(any(test, feature = "test-support"))]
@@ -131,7 +131,7 @@ impl CliHarness {
             gateway_mode: GatewayMode::DirectByoe,
             cost_visibility: CostVisibility::Estimated,
             interactive_stdin: false,
-            sandbox_policy: SandboxWrapPolicy::ExplicitUnsafeOptIn,
+            sandbox_policy: SandboxWrapPolicy::FailClosed,
             warm_pool: WarmAcpPool::new(),
             #[cfg(any(test, feature = "test-support"))]
             mock_state: MockHarnessState::new(),
@@ -294,6 +294,7 @@ impl CliHarness {
                     workspace_root: cwd.to_path_buf(),
                     writable_state_dirs: self.state_dirs.clone(),
                     allow_network: true,
+                    deny_keychain: false,
                 },
                 &bin_str,
                 &args,

@@ -18,6 +18,9 @@ pub struct HostSandboxSpec {
     pub workspace_root: std::path::PathBuf,
     pub writable_state_dirs: Vec<String>,
     pub allow_network: bool,
+    /// When true, blocks macOS Keychains in addition to SSH/AWS/GPG secret stores (`DeveloperBashSandbox`).
+    /// CLI harnesses keep `false` so OAuth tokens in Keychain remain accessible (`CliHarnessSandbox`).
+    pub deny_keychain: bool,
 }
 
 /// Resolves validated relative `$HOME/<dir>` state paths (rejecting traversal or absolute paths).
@@ -54,6 +57,7 @@ pub fn wrap_host_sandbox_command(
             workspace_root: workspace_root.to_path_buf(),
             writable_state_dirs: Vec::new(),
             allow_network,
+            deny_keychain: true,
         },
         program,
         args,
@@ -69,6 +73,7 @@ pub fn wrap_host_sandbox_command_with_spec(
     {
         SeatbeltSandbox::new(&spec.workspace_root, spec.allow_network)
             .with_state_dirs(spec.writable_state_dirs.clone())
+            .with_deny_keychain(spec.deny_keychain)
             .wrap_command(program, args)
     }
     #[cfg(target_os = "linux")]

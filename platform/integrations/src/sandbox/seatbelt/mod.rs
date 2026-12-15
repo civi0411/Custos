@@ -14,6 +14,7 @@ pub struct SeatbeltSandbox {
     workspace_root: PathBuf,
     allow_network: bool,
     writable_state_dirs: Vec<String>,
+    deny_keychain: bool,
 }
 
 impl SeatbeltSandbox {
@@ -22,11 +23,17 @@ impl SeatbeltSandbox {
             workspace_root: workspace_root.into(),
             allow_network,
             writable_state_dirs: Vec::new(),
+            deny_keychain: false,
         }
     }
 
     pub fn with_state_dirs(mut self, dirs: Vec<String>) -> Self {
         self.writable_state_dirs = dirs;
+        self
+    }
+
+    pub fn with_deny_keychain(mut self, deny: bool) -> Self {
+        self.deny_keychain = deny;
         self
     }
 
@@ -54,6 +61,17 @@ impl SeatbeltSandbox {
             let safe = Self::sanitize_subpath(&dir.to_string_lossy());
             extra_write_rules.push_str(&format!("\n    (subpath \"{safe}\")"));
         }
+        let mut deny_secret_reads = String::new();
+        if let Some(home) = dirs::home_dir() {
+            let h = Self::sanitize_subpath(&home.to_string_lossy());
+            deny_secret_reads.push_str(&format!(
+                "\n(deny file-read*\n    (subpath \"{h}/.ssh\")\n    (subpath \"{h}/.aws\")\n    (subpath \"{h}/.gnupg\")"
+            ));
+            if self.deny_keychain {
+                deny_secret_reads.push_str(&format!("\n    (subpath \"{h}/Library/Keychains\")"));
+            }
+            deny_secret_reads.push(')');
+        }
 
         format!(
             r#"(version 1)
@@ -63,7 +81,7 @@ impl SeatbeltSandbox {
 (allow sysctl-read)
 (allow mach-lookup)
 (allow ipc-posix-shm)
-(allow file-read*)
+(allow file-read*){deny_secret_reads}
 (allow file-write*
     (subpath "/dev")
     (subpath "/private/tmp")
@@ -213,5 +231,17 @@ mod tests {
         assert!(net_profile.contains("(allow mach-lookup)"));
         assert!(net_profile.contains(".claude"));
         assert!(!net_profile.contains("../evil"));
+
+        let dev_profile = SeatbeltSandbox::new("/Users/test/workspace", false)
+            .with_deny_keychain(true)
+            .generate_profile();
+        assert!(dev_profile.contains(".ssh"));
+        assert!(dev_profile.contains("Library/Keychains"));
+
+        let cli_profile = SeatbeltSandbox::new("/Users/test/workspace", true)
+            .with_deny_keychain(false)
+            .generate_profile();
+        assert!(cli_profile.contains(".ssh"));
+        assert!(!cli_profile.contains("Library/Keychains"));
     }
 }

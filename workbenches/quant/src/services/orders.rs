@@ -178,6 +178,16 @@ impl OrderExecutionService {
             )
             .map_err(|e| DomainError::Validation(format!("Invalid order: {e}")))?;
 
+            let ref_price = ord.limit_price.unwrap_or(100.0).max(0.01);
+            let ctx = DecisionContext::new(&ord.symbol, direction, ord.quantity, ref_price)?;
+            let outcome = PreTradeDecisionGate::default().evaluate(&ctx);
+            if !outcome.is_allowed() {
+                return Err(DomainError::Validation(format!(
+                    "Order for '{}' rejected by PreTradeDecisionGate: {:?}",
+                    ord.symbol, outcome
+                )));
+            }
+
             if let Some(limit) = ord.limit_price {
                 ticket = ticket.with_limit_price(limit);
             }
