@@ -216,9 +216,10 @@ impl ExecutionTargetPort for RentedGpuTargetAdapter {
 
         // Fail closed in live mode until a real remote runner exists on the host (D1).
         if attempt.recipe_id != "default" && !attempt.recipe_id.trim().is_empty() {
-            Err(DomainError::Validation(
-                "Remote GPU submission is blocked: expected remote runner 'custos-agent execute-recipe' does not exist in Custos CLI (D1)".into(),
-            ))
+            Err(DomainError::Validation(format!(
+                "Remote GPU submission requires preflighted SSH transport to invoke 'custos-worker execute-recipe' on {}:{}",
+                self.host, self.port
+            )))
         } else {
             Err(DomainError::Validation(
                 "Cannot submit real GPU job without a valid recipe_id".into(),

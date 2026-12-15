@@ -33,7 +33,7 @@ async fn test_scenario_1_deterministic_tiny_cpu_training_run() {
     let admission = Arc::new(WorkloadAdmissionCoordinator::with_custom_devices(vec![
         cpu.clone()
     ]));
-    let runner = LocalTrainingRunner::new(admission.clone());
+    let runner = LocalTrainingRunner::new(admission.clone()).with_simulated_for_tests();
 
     let recipe =
         FrozenTrainingRecipe::new("meta-llama/Llama-3-8B", "s3://datasets/alpaca_tiny", 10)
@@ -84,7 +84,7 @@ async fn test_scenario_2_training_exclusive_mutual_exclusion_anti_dual_launch() 
     let admission = Arc::new(WorkloadAdmissionCoordinator::with_custom_devices(vec![
         cuda.clone(),
     ]));
-    let runner = LocalTrainingRunner::new(admission.clone());
+    let runner = LocalTrainingRunner::new(admission.clone()).with_simulated_for_tests();
 
     let _recipe1 =
         FrozenTrainingRecipe::new("model-a", "dataset-a", 20).with_device(&cuda.device_id);
@@ -195,7 +195,7 @@ async fn test_scenario_4_sequential_safe_point_handoff() {
     let admission = Arc::new(WorkloadAdmissionCoordinator::with_custom_devices(vec![
         cuda.clone(),
     ]));
-    let train_runner = LocalTrainingRunner::new(admission.clone());
+    let train_runner = LocalTrainingRunner::new(admission.clone()).with_simulated_for_tests();
     let eval_runner = ModelEvaluationRunner::new(admission.clone());
 
     // 1. Training completes and commits checkpoint
@@ -338,7 +338,7 @@ async fn test_scenario_7_training_fault_recovery_zero_zombies() {
     let admission = Arc::new(WorkloadAdmissionCoordinator::with_custom_devices(vec![
         cuda.clone(),
     ]));
-    let runner = LocalTrainingRunner::new(admission.clone());
+    let runner = LocalTrainingRunner::new(admission.clone()).with_simulated_for_tests();
 
     let recipe = FrozenTrainingRecipe::new("meta-llama/Llama-3-8B", "s3://datasets/fault_test", 10)
         .with_device(&cuda.device_id)

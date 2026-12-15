@@ -419,8 +419,16 @@ impl SovereignDeveloperAdapter {
             .map(|s| Duration::from_secs(s.clamp(1, 300)))
             .unwrap_or(self.default_timeout);
 
-        let mut cmd = tokio::process::Command::new("sh");
-        cmd.arg("-c").arg(command);
+        let mut cmd = super::wrap_host_sandbox_command_with_spec(
+            &super::HostSandboxSpec {
+                workspace_root: self.workspace_root.clone(),
+                writable_state_dirs: Vec::new(),
+                allow_network: true,
+                deny_keychain: true,
+            },
+            "sh",
+            &["-c".to_string(), command.to_string()],
+        )?;
         cmd.current_dir(&self.workspace_root);
         cmd.env("PATH", crate::host::hydrated_path_os());
         for sensitive in [

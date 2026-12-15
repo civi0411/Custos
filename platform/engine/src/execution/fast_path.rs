@@ -121,28 +121,6 @@ impl FastPathFilter {
             };
         }
 
-        if matches!(lower.as_str(), "git status" | "/git status" | "git st") {
-            return FastPathResult::Matched {
-                command_kind: FastPathCommand::GitStatus,
-                response: "[FastPath: git status] Inspecting local workspace worktree state."
-                    .into(),
-            };
-        }
-
-        if matches!(lower.as_str(), "git diff" | "/git diff") {
-            return FastPathResult::Matched {
-                command_kind: FastPathCommand::GitDiff,
-                response: "[FastPath: git diff] Uncommitted changes ready for inspection.".into(),
-            };
-        }
-
-        if matches!(lower.as_str(), "git log" | "/git log") {
-            return FastPathResult::Matched {
-                command_kind: FastPathCommand::GitLog,
-                response: "[FastPath: git log] Latest worktree revision commits.".into(),
-            };
-        }
-
         FastPathResult::PassThrough
     }
 

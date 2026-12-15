@@ -309,11 +309,13 @@ impl McpFederationHub {
         // S8: Authorize with ToolGate before attempting connection or dispatch
         let gate_opt = self.gate.read().await.clone();
         if let Some(gate) = gate_opt {
+            let canonical = custos_contracts::canonical_json(
+                args.as_ref().unwrap_or(&serde_json::Value::Null),
+            )
+            .unwrap_or_default();
             let arg_digest = format!(
                 "sha256:{}",
-                custos_contracts::digest(
-                    serde_json::to_string(&args).unwrap_or_default().as_bytes()
-                )
+                custos_contracts::digest(canonical.as_bytes())
             );
             gate.authorize(namespaced_name, &arg_digest, ctx).await?;
         }

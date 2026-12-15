@@ -33,13 +33,13 @@ impl OutputBuffer {
 
     fn push(&mut self, chunk: &[u8]) {
         self.bytes.extend(chunk);
-        if let KeeperRetain::Tail { bytes: cap } = self.retain {
-            let cap = cap as usize;
-            if self.bytes.len() > cap {
-                let drop_n = self.bytes.len() - cap;
-                self.bytes.drain(..drop_n);
-                self.base_offset += drop_n as u64;
-            }
+        let cap = match self.retain {
+            KeeperRetain::Tail { bytes: cap } | KeeperRetain::Unacked { limit: cap } => cap as usize,
+        };
+        if cap > 0 && self.bytes.len() > cap {
+            let drop_n = self.bytes.len() - cap;
+            self.bytes.drain(..drop_n);
+            self.base_offset += drop_n as u64;
         }
     }
 
@@ -261,6 +261,12 @@ pub fn run_execute_recipe(run_dir: &Path) -> Result<(), Box<dyn std::error::Erro
     let tmp = run_dir.join("exit.json.tmp");
     fs::write(&tmp, serde_json::to_vec_pretty(&receipt)?)?;
     fs::rename(&tmp, run_dir.join("exit.json"))?;
+    let cleanup = serde_json::json!({
+        "attempt_id": intent.attempt_id,
+        "cleaned_at": chrono::Utc::now().timestamp(),
+        "status": "reaped"
+    });
+    fs::write(run_dir.join("cleanup.json"), serde_json::to_vec_pretty(&cleanup)?)?;
     Ok(())
 }
 

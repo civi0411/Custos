@@ -14,6 +14,73 @@ impl AuthorityRepository {
         Self { db }
     }
 
+    pub fn record_permit_issued(&self, permit: &custos_contracts::Permit) -> Result<(), DomainError> {
+        let Some(ref grant_id) = permit.grant_id else {
+            return Ok(());
+        };
+        let conn = self.db.lock()?;
+        let _ = conn.execute(
+            "INSERT OR REPLACE INTO permits (id, grant_id, action_type, resource, allowed_operations, single_use, used, expires_at, created_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+            params![
+                permit.id,
+                grant_id,
+                permit.capability,
+                permit.task_id,
+                "[]",
+                permit.max_uses <= 1,
+                permit.used_at.is_some(),
+                permit.expires_at.to_rfc3339(),
+                permit.issued_at.to_rfc3339(),
+            ],
+        );
+        Ok(())
+    }
+
+    pub fn record_permit_consumed(&self, permit_id: &str) -> Result<(), DomainError> {
+        let conn = self.db.lock()?;
+        let _ = conn.execute("UPDATE permits SET used = 1 WHERE id = ?1", params![permit_id]);
+        Ok(())
+    }
+
+    pub fn is_permit_authorized_for_mcp(&self, permit_id: &str) -> bool {
+        self.consume_mcp_permit(permit_id, "")
+    }
+
+    pub fn consume_mcp_permit(&self, permit_id: &str, arguments_digest: &str) -> bool {
+        let Ok(conn) = self.db.lock() else {
+            return false;
+        };
+        let in_outbox: bool = conn
+            .query_row(
+                "SELECT EXISTS(SELECT 1 FROM outbox_entries WHERE permit_id = ?1 AND status = 'dispatching' AND (argument_digest = '' OR ?2 = '' OR argument_digest = ?2))",
+                params![permit_id, arguments_digest],
+                |r| r.get(0),
+            )
+            .unwrap_or(false);
+        if in_outbox {
+            return true;
+        }
+        let single_use: Option<bool> = conn
+            .query_row(
+                "SELECT single_use FROM permits WHERE id = ?1 AND used = 0",
+                params![permit_id],
+                |r| r.get(0),
+            )
+            .ok();
+        match single_use {
+            Some(true) => conn
+                .execute(
+                    "UPDATE permits SET used = 1 WHERE id = ?1 AND used = 0",
+                    params![permit_id],
+                )
+                .map(|n| n > 0)
+                .unwrap_or(false),
+            Some(false) => true,
+            None => false,
+        }
+    }
+
     fn row_to_grant(row: &rusqlite::Row<'_>) -> Result<Grant, rusqlite::Error> {
         let id: String = row.get(0)?;
         let task_id: String = row.get(1)?;
@@ -166,5 +233,49 @@ mod tests {
             .list_grants(Some("task-g1"))
             .unwrap()
             .is_empty());
+    }
+
+    #[test]
+    fn consume_mcp_permit_enforces_single_use_and_digest() {
+        let store = SqliteTaskStore::new_in_memory().unwrap();
+        let conn = store.db.lock().unwrap();
+        conn.execute(
+            "INSERT INTO tasks (id, title, status, created_at, updated_at) VALUES (?1, ?2, 'pending', '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z')",
+            params!["task-p1", "Test Permit Task"],
+        )
+        .unwrap();
+        drop(conn);
+
+        let grant = Grant::new(
+            "task-p1".into(),
+            "agent:worker".into(),
+            "mcp.call".into(),
+            serde_json::json!({ "target": "mcp://fs/write" }),
+            None,
+        );
+        store.authority().save_grant(&grant).unwrap();
+
+        let conn = store.db.lock().unwrap();
+        conn.execute(
+            "INSERT INTO permits (id, grant_id, action_type, resource, allowed_operations, single_use, used, expires_at, created_at)
+             VALUES ('perm-1', ?1, 'mcp.call', 'mcp://fs/write', '[]', 1, 0, '2099-01-01T00:00:00Z', '2026-01-01T00:00:00Z')",
+            params![grant.id],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO outbox_entries (id, task_id, action_id, permit_id, argument_digest, status, created_at)
+             VALUES ('ob-1', 'task-p1', 'mcp.call', 'perm-ob', 'sha256:abc', 'dispatching', '2026-01-01T00:00:00Z')",
+            [],
+        )
+        .unwrap();
+        drop(conn);
+
+        // Single-use permit succeeds once, then fails on replay.
+        assert!(store.authority().consume_mcp_permit("perm-1", ""));
+        assert!(!store.authority().consume_mcp_permit("perm-1", ""));
+
+        // Outbox permit enforces matching argument_digest.
+        assert!(!store.authority().consume_mcp_permit("perm-ob", "sha256:wrong"));
+        assert!(store.authority().consume_mcp_permit("perm-ob", "sha256:abc"));
     }
 }

@@ -17,14 +17,59 @@ pub(super) async fn run_gpu_preflight(
         });
     }
 
-    Ok(PreflightReport {
-        allowed: false,
-        blockers: vec![format!(
-            "Remote GPU target {}:{} blocked in preflight: remote runner 'custos-agent execute-recipe' does not exist in Custos CLI (D1)",
-            adapter.host, adapter.port
-        )],
-        warnings: Vec::new(),
-    })
+    let probe = tokio::process::Command::new("ssh")
+        .args([
+            "-o",
+            "BatchMode=yes",
+            "-o",
+            "ConnectTimeout=5",
+            "-p",
+            &adapter.port.to_string(),
+            &format!("{}@{}", adapter.user, adapter.host),
+            "custos-worker --protocol-version",
+        ])
+        .output()
+        .await;
+
+    match probe {
+        Ok(out) if out.status.success() => {
+            let ver = String::from_utf8_lossy(&out.stdout).trim().to_string();
+            if ver == "1" {
+                Ok(PreflightReport {
+                    allowed: true,
+                    blockers: Vec::new(),
+                    warnings: Vec::new(),
+                })
+            } else {
+                Ok(PreflightReport {
+                    allowed: false,
+                    blockers: vec![format!(
+                        "Remote host {}:{} custos-worker protocol mismatch (got '{ver}', expected '1')",
+                        adapter.host, adapter.port
+                    )],
+                    warnings: Vec::new(),
+                })
+            }
+        }
+        Ok(out) => Ok(PreflightReport {
+            allowed: false,
+            blockers: vec![format!(
+                "Remote GPU target {}:{} missing/failed 'custos-worker --protocol-version': {}",
+                adapter.host,
+                adapter.port,
+                String::from_utf8_lossy(&out.stderr).trim()
+            )],
+            warnings: Vec::new(),
+        }),
+        Err(e) => Ok(PreflightReport {
+            allowed: false,
+            blockers: vec![format!(
+                "SSH preflight probe failed for {}:{}: {e}",
+                adapter.host, adapter.port
+            )],
+            warnings: Vec::new(),
+        }),
+    }
 }
 
 pub(super) async fn deallocate_cloud_pod(

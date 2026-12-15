@@ -360,15 +360,30 @@ impl custos_integrations::mcp::McpToolGate for DaemonGovernedToolExecutor {
     async fn authorize(
         &self,
         namespaced_tool: &str,
-        _arguments_digest: &str,
+        arguments_digest: &str,
         ctx: &custos_integrations::mcp::ToolCallContext,
     ) -> Result<(), DomainError> {
-        if custos_integrations::mcp::security::is_dangerous_tool_pattern(namespaced_tool)
-            && ctx.permit_id.as_deref().unwrap_or("").is_empty()
-        {
-            return Err(DomainError::Unauthorized(format!(
-                "Tool '{namespaced_tool}' requires explicit permit"
-            )));
+        if custos_integrations::mcp::security::is_dangerous_tool_pattern(namespaced_tool) {
+            let permit_id = ctx
+                .permit_id
+                .as_deref()
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .ok_or_else(|| {
+                    DomainError::Unauthorized(format!(
+                        "Tool '{namespaced_tool}' requires explicit permit"
+                    ))
+                })?;
+            let verified = self
+                .sqlite_store
+                .as_ref()
+                .map(|store| store.authority().consume_mcp_permit(permit_id, arguments_digest))
+                .unwrap_or(false);
+            if !verified {
+                return Err(DomainError::Unauthorized(format!(
+                    "Permit '{permit_id}' for '{namespaced_tool}' is invalid, digest-mismatched, or already consumed"
+                )));
+            }
         }
         Ok(())
     }

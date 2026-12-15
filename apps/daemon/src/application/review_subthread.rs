@@ -13,6 +13,9 @@ impl LocalApiDispatcher {
         match req.method.as_str() {
             "v1.review.blame.resolve" => self.handle_blame_resolve(req).await,
             "v1.review.units.list" => self.handle_review_units_list(req).await,
+            "v1.review.subthread.create" => self.handle_subthread_create(req).await,
+            "v1.review.subthread.promote" => self.handle_subthread_promote(req).await,
+            "v1.review.subthread.list" => self.handle_subthread_list(req).await,
             "v1.review.subthread.fork" => self.handle_subthread_fork(req).await,
             "v1.review.subthread.apply" => self.handle_subthread_apply(req).await,
             "v1.review.subthread.discard" => self.handle_subthread_discard(req).await,
@@ -48,9 +51,11 @@ impl LocalApiDispatcher {
                 let Some(root) = req.params.get("workspace_root").and_then(|v| v.as_str()) else {
                     return ApiResponse::error(req.id, "Either 'content' or 'workspace_root' is required");
                 };
-                match std::fs::read_to_string(Path::new(root).join(rel_path)) {
+                match resolve_safe_workspace_file(Path::new(root), rel_path)
+                    .and_then(|safe_path| std::fs::read_to_string(safe_path).map_err(|e| format!("Failed reading file: {e}")))
+                {
                     Ok(c) => c,
-                    Err(e) => return ApiResponse::error(req.id, format!("Failed reading file: {e}")),
+                    Err(e) => return ApiResponse::error(req.id, e),
                 }
             }
         };
@@ -60,7 +65,27 @@ impl LocalApiDispatcher {
         };
         let lines: Vec<&str> = content_owned.lines().collect();
         let resolution = resolve_line_blame(rel_path, line, &lines, &hunks);
-        ApiResponse::success(req.id, serde_json::json!({ "resolution": resolution }))
+        let include_history = req
+            .params
+            .get("include_history")
+            .and_then(|v| v.as_bool())
+            .unwrap_or(false);
+        if include_history {
+            let chain = store
+                .file_snapshots()
+                .list_blame_chain_for_path(rel_path)
+                .unwrap_or_default();
+            ApiResponse::success(
+                req.id,
+                serde_json::json!({
+                    "resolution": resolution,
+                    "history_depth": chain.len(),
+                    "chain": chain,
+                }),
+            )
+        } else {
+            ApiResponse::success(req.id, serde_json::json!({ "resolution": resolution }))
+        }
     }
 
     async fn handle_review_units_list(&self, req: ApiRequest) -> ApiResponse {
@@ -91,6 +116,119 @@ impl LocalApiDispatcher {
         }
     }
 
+    async fn handle_subthread_create(&self, req: ApiRequest) -> ApiResponse {
+        let Some(root) = req
+            .params
+            .get("workspace_root")
+            .and_then(|v| v.as_str())
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        else {
+            return ApiResponse::error(req.id, "'workspace_root' is required");
+        };
+        let session_id = req
+            .params
+            .get("session_id")
+            .and_then(|v| v.as_str())
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .unwrap_or("default");
+        let mode = req
+            .params
+            .get("mode")
+            .and_then(|v| v.as_str())
+            .filter(|m| *m == "writable_fork" || *m == "virtual_peek")
+            .unwrap_or("virtual_peek");
+        let sub_id = req
+            .params
+            .get("subthread_id")
+            .and_then(|v| v.as_str())
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_string)
+            .unwrap_or_else(|| new_id("sub"));
+        let anchor_json = req
+            .params
+            .get("anchor")
+            .cloned()
+            .unwrap_or_else(|| serde_json::json!({}))
+            .to_string();
+        let sub_path = if mode == "writable_fork" {
+            match fork_subthread_worktree(Path::new(root), &sub_id) {
+                Ok(p) => Some(p.to_string_lossy().to_string()),
+                Err(e) => return ApiResponse::error(req.id, e.to_string()),
+            }
+        } else {
+            None
+        };
+        let now = chrono::Utc::now().timestamp();
+        let rec = custos_storage::ReviewSubthreadRecord {
+            subthread_id: sub_id.clone(),
+            parent_session_id: session_id.to_string(),
+            parent_turn_id: req.params.get("parent_turn_id").and_then(|v| v.as_str()).map(str::to_string),
+            parent_root: root.to_string(),
+            anchor_json,
+            mode: mode.to_string(),
+            base_snapshot_oid: run_git(Path::new(root), &["rev-parse", "HEAD"]).ok().map(|s| s.trim().to_string()),
+            subthread_path: sub_path.clone(),
+            status: "open".to_string(),
+            resolution_summary_md: None,
+            created_at: now,
+            last_active_at: now,
+        };
+        if let Some(store) = self.kernel.sqlite_store.as_ref() {
+            if let Err(e) = store.review_subthreads().upsert(&rec) {
+                return ApiResponse::error(req.id, e.to_string());
+            }
+            super::review_subthread_apply::emit_subthread_event(Some(self.event_bus()), &rec);
+        }
+        ApiResponse::success(req.id, serde_json::to_value(&rec).unwrap_or_default())
+    }
+
+    async fn handle_subthread_promote(&self, req: ApiRequest) -> ApiResponse {
+        let Some(sub_id) = req.params.get("subthread_id").and_then(|v| v.as_str()) else {
+            return ApiResponse::error(req.id, "'subthread_id' is required");
+        };
+        let Some(store) = self.kernel.sqlite_store.as_ref() else {
+            return ApiResponse::error(req.id, "SQLite store unavailable");
+        };
+        let mut rec = match store.review_subthreads().get(sub_id) {
+            Ok(Some(r)) => r,
+            Ok(None) => return ApiResponse::error(req.id, format!("Subthread '{sub_id}' not found")),
+            Err(e) => return ApiResponse::error(req.id, e.to_string()),
+        };
+        if rec.mode != "writable_fork" || rec.subthread_path.is_none() {
+            match fork_subthread_worktree(Path::new(&rec.parent_root), &rec.subthread_id) {
+                Ok(p) => {
+                    rec.mode = "writable_fork".to_string();
+                    rec.subthread_path = Some(p.to_string_lossy().to_string());
+                    rec.last_active_at = chrono::Utc::now().timestamp();
+                    let _ = store.review_subthreads().upsert(&rec);
+                    super::review_subthread_apply::emit_subthread_event(Some(self.event_bus()), &rec);
+                }
+                Err(e) => return ApiResponse::error(req.id, e.to_string()),
+            }
+        }
+        ApiResponse::success(req.id, serde_json::to_value(&rec).unwrap_or_default())
+    }
+
+    async fn handle_subthread_list(&self, req: ApiRequest) -> ApiResponse {
+        let session_id = req
+            .params
+            .get("session_id")
+            .and_then(|v| v.as_str())
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .unwrap_or("default");
+        let Some(store) = self.kernel.sqlite_store.as_ref() else {
+            return ApiResponse::error(req.id, "SQLite store unavailable");
+        };
+        match store.review_subthreads().list_for_session(session_id) {
+            Ok(items) => ApiResponse::success(req.id, serde_json::json!({ "subthreads": items })),
+            Err(e) => ApiResponse::error(req.id, e.to_string()),
+        }
+    }
+
     async fn handle_subthread_fork(&self, req: ApiRequest) -> ApiResponse {
         let Some(root) = req
             .params
@@ -109,15 +247,41 @@ impl LocalApiDispatcher {
             .filter(|s| !s.is_empty())
             .map(str::to_string)
             .unwrap_or_else(|| new_id("sub"));
+        let session_id = req
+            .params
+            .get("session_id")
+            .and_then(|v| v.as_str())
+            .unwrap_or("default");
         match fork_subthread_worktree(Path::new(root), &sub_id) {
-            Ok(sub_path) => ApiResponse::success(
-                req.id,
-                serde_json::json!({
-                    "subthread_id": sub_id,
-                    "subthread_path": sub_path.to_string_lossy(),
-                    "parent_root": root,
-                }),
-            ),
+            Ok(sub_path) => {
+                if let Some(store) = self.kernel.sqlite_store.as_ref() {
+                    let now = chrono::Utc::now().timestamp();
+                    let rec = custos_storage::ReviewSubthreadRecord {
+                        subthread_id: sub_id.clone(),
+                        parent_session_id: session_id.to_string(),
+                        parent_turn_id: None,
+                        parent_root: root.to_string(),
+                        anchor_json: "{}".to_string(),
+                        mode: "writable_fork".to_string(),
+                        base_snapshot_oid: run_git(Path::new(root), &["rev-parse", "HEAD"]).ok().map(|s| s.trim().to_string()),
+                        subthread_path: Some(sub_path.to_string_lossy().to_string()),
+                        status: "open".to_string(),
+                        resolution_summary_md: None,
+                        created_at: now,
+                        last_active_at: now,
+                    };
+                    let _ = store.review_subthreads().upsert(&rec);
+                    super::review_subthread_apply::emit_subthread_event(Some(self.event_bus()), &rec);
+                }
+                ApiResponse::success(
+                    req.id,
+                    serde_json::json!({
+                        "subthread_id": sub_id,
+                        "subthread_path": sub_path.to_string_lossy(),
+                        "parent_root": root,
+                    }),
+                )
+            }
             Err(e) => ApiResponse::error(req.id, e.to_string()),
         }
     }
@@ -129,10 +293,21 @@ impl LocalApiDispatcher {
         let Some(sub) = req.params.get("subthread_path").and_then(|v| v.as_str()) else {
             return ApiResponse::error(req.id, "'subthread_path' is required");
         };
-        match apply_subthread_worktree(Path::new(parent), Path::new(sub)) {
-            Ok(applied_bytes) => ApiResponse::success(
+        let sub_id = req.params.get("subthread_id").and_then(|v| v.as_str());
+        match super::review_subthread_apply::apply_with_three_way_check(
+            Path::new(parent),
+            Path::new(sub),
+            sub_id,
+            self.kernel.sqlite_store.as_deref(),
+            Some(self.event_bus()),
+        ) {
+            Ok((applied_bytes, summary)) => ApiResponse::success(
                 req.id,
-                serde_json::json!({ "applied": true, "patch_bytes": applied_bytes }),
+                serde_json::json!({
+                    "applied": true,
+                    "patch_bytes": applied_bytes,
+                    "resolution_summary_md": summary,
+                }),
             ),
             Err(e) => ApiResponse::error(req.id, e.to_string()),
         }
@@ -142,13 +317,24 @@ impl LocalApiDispatcher {
         let Some(parent) = req.params.get("parent_root").and_then(|v| v.as_str()) else {
             return ApiResponse::error(req.id, "'parent_root' is required");
         };
-        let Some(sub) = req.params.get("subthread_path").and_then(|v| v.as_str()) else {
-            return ApiResponse::error(req.id, "'subthread_path' is required");
-        };
-        match discard_subthread_worktree(Path::new(parent), Path::new(sub)) {
-            Ok(()) => ApiResponse::success(req.id, serde_json::json!({ "discarded": true })),
-            Err(e) => ApiResponse::error(req.id, e.to_string()),
+        let sub = req.params.get("subthread_path").and_then(|v| v.as_str());
+        if let Some(sub_path) = sub {
+            if let Err(e) = discard_subthread_worktree(Path::new(parent), Path::new(sub_path)) {
+                return ApiResponse::error(req.id, e.to_string());
+            }
         }
+        if let (Some(store), Some(sub_id)) = (
+            self.kernel.sqlite_store.as_ref(),
+            req.params.get("subthread_id").and_then(|v| v.as_str()),
+        ) {
+            if let Ok(Some(mut rec)) = store.review_subthreads().get(sub_id) {
+                rec.status = "discarded".into();
+                rec.last_active_at = chrono::Utc::now().timestamp();
+                let _ = store.review_subthreads().upsert(&rec);
+                super::review_subthread_apply::emit_subthread_event(Some(self.event_bus()), &rec);
+            }
+        }
+        ApiResponse::success(req.id, serde_json::json!({ "discarded": true }))
     }
 }
 
@@ -208,6 +394,7 @@ pub(crate) fn fork_subthread_worktree(
     Ok(sub_path)
 }
 
+#[cfg(test)]
 pub(crate) fn apply_subthread_worktree(
     parent_root: &Path,
     sub_path: &Path,
@@ -273,4 +460,34 @@ mod tests {
             .contains("42"));
         assert!(!sub.exists());
     }
+
+    #[test]
+    fn resolve_safe_workspace_file_blocks_traversal() {
+        let tmp = tempfile::tempdir().unwrap();
+        let ws = tmp.path().join("ws");
+        std::fs::create_dir_all(&ws).unwrap();
+        std::fs::write(ws.join("ok.txt"), "ok").unwrap();
+        assert!(resolve_safe_workspace_file(&ws, "ok.txt").is_ok());
+        assert!(resolve_safe_workspace_file(&ws, "../secret.txt").is_err());
+        assert!(resolve_safe_workspace_file(&ws, "/etc/passwd").is_err());
+    }
+}
+
+fn resolve_safe_workspace_file(root: &Path, rel_path: &str) -> Result<PathBuf, String> {
+    let rel = Path::new(rel_path);
+    if rel.is_absolute()
+        || rel
+            .components()
+            .any(|c| matches!(c, Component::ParentDir | Component::RootDir | Component::Prefix(_)))
+    {
+        return Err("Path traversal rejected: rel_path escapes workspace_root".to_string());
+    }
+    let root_canon = std::fs::canonicalize(root)
+        .map_err(|e| format!("Invalid workspace_root: {e}"))?;
+    let target_canon = std::fs::canonicalize(root_canon.join(rel))
+        .map_err(|e| format!("Failed resolving file: {e}"))?;
+    if !target_canon.starts_with(&root_canon) {
+        return Err("Path traversal rejected: resolved path escapes workspace_root".to_string());
+    }
+    Ok(target_canon)
 }

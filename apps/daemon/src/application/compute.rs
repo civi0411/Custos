@@ -351,6 +351,21 @@ impl LocalApiDispatcher {
                     backend_kind,
                     parent_checkpoint_id,
                 );
+                if let Some(ws_root) = req.params.get("workspace_root").and_then(|v| v.as_str()) {
+                    let override_globs: Option<Vec<String>> = req
+                        .params
+                        .get("frozen_control_globs")
+                        .and_then(|v| serde_json::from_value(v.clone()).ok());
+                    match crate::application::archive_sealer::seal_for_experiment(
+                        self.kernel.sqlite_store.as_deref(),
+                        experiment_id,
+                        std::path::Path::new(ws_root),
+                        override_globs,
+                    ) {
+                        Ok(receipt) => attempt.source_digest = Some(receipt.source_archive_sha256),
+                        Err(err) => return ApiResponse::error(req.id, err),
+                    }
+                }
                 let work_dir = custos_protocol::profile::custos_home_dir();
                 if backend_kind == ComputeBackendKind::Local {
                     let (source_digest, env_receipt) =
@@ -570,6 +585,12 @@ impl LocalApiDispatcher {
                     Err(e) => ApiResponse::error(req.id, e.to_string()),
                 }
             }
+            "v1.experiment.collection.create"
+            | "v1.experiment.tree.get"
+            | "v1.experiment.attempt.reproduce"
+            | "v1.experiment.attempt.abandon"
+            | "v1.experiment.collection.promote"
+            | "v1.experiment.failed.list" => self.handle_experiment_closure(req).await,
             unknown => ApiResponse::error(req.id, format!("Unknown method: {unknown}")),
         }
     }

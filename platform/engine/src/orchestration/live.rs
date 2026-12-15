@@ -118,6 +118,8 @@ impl LiveRuns {
                 | "waiting_approval"
                 | "question"
                 | "proof_receipt"
+                | "artifact_emitted"
+                | "claim_submitted"
         ) {
             payload = sanitize_activity(payload);
             if let Ok(serialized) = serde_json::to_string(&payload) {

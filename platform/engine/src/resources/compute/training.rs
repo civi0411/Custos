@@ -22,6 +22,7 @@ use custos_contracts::{
 pub struct LocalTrainingRunner {
     admission: Arc<dyn WorkloadAdmissionPort>,
     active_runs: Arc<Mutex<HashMap<String, String>>>, // attempt_id -> lease_id
+    allow_simulated: bool,
 }
 
 impl LocalTrainingRunner {
@@ -29,7 +30,14 @@ impl LocalTrainingRunner {
         Self {
             admission,
             active_runs: Arc::new(Mutex::new(HashMap::new())),
+            allow_simulated: false,
         }
+    }
+
+    /// Enables simulated step loop exclusively for admission/coexistence integration tests.
+    pub fn with_simulated_for_tests(mut self) -> Self {
+        self.allow_simulated = true;
+        self
     }
 
     /// Executes a supervised training run with exclusive compute lease arbitration
@@ -39,6 +47,11 @@ impl LocalTrainingRunner {
         recipe: &FrozenTrainingRecipe,
         simulated_failure_at_step: Option<u64>,
     ) -> Result<TrainingExecutionReceipt, DomainError> {
+        if !self.allow_simulated {
+            return Err(DomainError::Validation(
+                "LocalTrainingRunner simulated execution is disabled in production; route training via custos-worker or remote GPU".into(),
+            ));
+        }
         let preferred_device = recipe.target_device_id.clone();
         let estimated_mem = (recipe.batch_size as u64) * 2048;
 

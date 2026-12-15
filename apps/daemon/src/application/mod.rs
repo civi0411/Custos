@@ -1,9 +1,13 @@
 #[cfg(feature = "custos-workbench-assistant")]
 mod assistant;
 mod authority;
+pub(crate) mod archive_sealer;
 pub mod blocks;
+pub(crate) mod blame_ingestor;
 pub mod capabilities;
 mod compute;
+mod experiment_closure;
+pub(crate) mod signal_folder;
 mod dataset_curator;
 mod environment;
 mod execution;
@@ -25,6 +29,7 @@ mod quant;
 #[cfg(feature = "custos-workbench-research")]
 mod research;
 pub(crate) mod review_subthread;
+pub(crate) mod review_subthread_apply;
 pub(crate) mod session_rewind;
 mod sessions;
 mod shared_capabilities;
