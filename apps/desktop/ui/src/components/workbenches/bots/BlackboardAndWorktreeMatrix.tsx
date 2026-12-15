@@ -155,7 +155,7 @@ export const BlackboardArtifactBar: React.FC<{
           className="ml-auto inline-flex items-center gap-1 rounded-md border border-border-subtle bg-surface-2/80 px-2 py-0.5 text-[10.5px] font-medium text-fg-editor hover:bg-surface-3 cursor-pointer shrink-0 transition"
         >
           {pinOpen ? <X className="size-3" /> : <Plus className="size-3" />}
-          <span>{pinOpen ? 'Cancel' : '+ Pin Artifact'}</span>
+          <span>{pinOpen ? 'Cancel' : 'Pin Artifact'}</span>
         </button>
       </div>
 

@@ -34,6 +34,7 @@ import { ClaimsSelectorSection } from './ClaimsSelectorSection';
 import { RecipesSelectorSection } from './RecipesSelectorSection';
 import { CaveatsAndGateSection } from './CaveatsAndGateSection';
 import { TraceabilityReviewerCard } from '../TraceabilityReviewerCard';
+import { GroundedEvidenceBadge } from './GroundedEvidenceBadge';
 
 export const ResearchSynthesisView: React.FC<ResearchSynthesisPaneProps> = ({
   onShowToast,
@@ -501,6 +502,12 @@ export const ResearchSynthesisView: React.FC<ResearchSynthesisPaneProps> = ({
 
             {studioStep === 'gate' && (
               <div className="space-y-4">
+                <GroundedEvidenceBadge
+                  claimsCount={selectedClaimIds.length}
+                  recipesCount={selectedRecipeIds.length}
+                  enforceVerification={enforceVerification}
+                  violationsCount={verificationViolations.length}
+                />
                 <TraceabilityReviewerCard
                   claims={claims.filter((c) => selectedClaimIds.includes(c.id))}
                   recipes={recipes.filter((r) => selectedRecipeIds.includes(r.id))}

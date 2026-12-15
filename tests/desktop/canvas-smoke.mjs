@@ -59,7 +59,7 @@ test('global shell keeps run lifecycle in Supervision instead of duplicating Age
   assert.match(downSidebarSource, /export const DownSidebarProvider/);
   assert.match(downSidebarSource, /export const useDownSidebar/);
   assert.match(downSidebarSource, /No run selected/);
-  assert.match(downSidebarSource, /if \(!isOpen\) return null/);
+  assert.match(downSidebarSource, /\{isOpen && \(/);
   assert.match(rootLayoutSource, /<DownSidebarProvider>/);
   assert.doesNotMatch(downSidebarSource + runInspectorSource, /CustomEvent|addEventListener/);
   assert.doesNotMatch(rightSidebarSource, /Agent Activity/);
@@ -72,7 +72,8 @@ test('run logs have one canonical panel and stay scoped to one run', () => {
   assert.match(rootLayoutSource, /<DownSidebar \/>/);
   assert.match(downSidebarSource, /listSupervisionLogs\(\{ run_id: target\.runId, limit: 300 \}\)/);
   assert.match(downSidebarSource, /entry\.run_id === target\.runId/);
-  assert.match(downSidebarSource, /setInterval\(\(\) => \{ if \(!document\.hidden\) void refresh\(\); \}, 5000\)/);
+  assert.match(downSidebarSource, /subscribeGlobalEvents/);
+  assert.match(downSidebarSource, /setInterval\(\(\) => \{ if \(!document\.hidden\) void refresh\(\); \}, 30_000\)/);
   assert.match(downSidebarSource, /getRunWaterfall\(target\.runId\)/);
   assert.match(downSidebarSource, /updateStatus\(target\.runId, waterfall\.run\.status\)/);
   assert.match(downSidebarSource, /Open this run in Activity/);
@@ -118,12 +119,13 @@ test('right sidebar resets file navigation as part of workspace scope selection'
   assert.doesNotMatch(rightDockPanelsSource, /setRelativeDir\(''\);\s*\}, \[activeWorkspace\?\.id\]\)/);
 });
 test('opening a specific file keeps its path when the initial workspace list resolves', () => {
-  const initialWorkspaceEffect = filesChangesViewSource.match(/useEffect\(\(\) => \{\s*if \(initialWorkspaceId && appliedInitialWorkspace\.current !== initialWorkspaceId && workspaces\.some\(\(workspace\) => workspace\.id === initialWorkspaceId\)\) \{[\s\S]*?\n  \}, \[initialWorkspaceId, workspaces\]\);/);
+  const filesChangesDataSource = fs.readFileSync(new URL('../../apps/desktop/ui/src/components/workbenches/coding/FilesChangesPane/useFilesChangesData.ts', import.meta.url), 'utf8');
+  const initialWorkspaceEffect = filesChangesDataSource.match(/useEffect\(\(\) => \{\s*if \(initialWorkspaceId && appliedInitialWorkspace\.current !== initialWorkspaceId && workspaces\.some\(\(w(?:orkspace)?\) => (?:w|workspace)\.id === initialWorkspaceId\)\) \{[\s\S]*?\n  \}, \[initialWorkspaceId, workspaces\]\);/);
   assert.ok(initialWorkspaceEffect, 'initial workspace synchronization effect must stay scoped and testable');
   assert.match(initialWorkspaceEffect[0], /selectedWorkspaceIdRef\.current !== initialWorkspaceId/);
   assert.match(initialWorkspaceEffect[0], /setSelectedPath\(null\)/);
-  assert.match(filesChangesViewSource, /useState<string \| null>\(initialFilePath \|\| null\)/);
-  assert.match(filesChangesViewSource, /if \(initialFilePath && initialFilePath !== selectedPath\) \{\s*setSelectedPath\(initialFilePath\);/);
+  assert.match(filesChangesDataSource, /useState<string \| null>\(initialFilePath \|\| null\)/);
+  assert.match(filesChangesDataSource, /if \(initialFilePath && initialFilePath !== selectedPath\) \{\s*setSelectedPath\(initialFilePath\);/);
 });
 test('right sidebar Coding panels distinguish pending reads from genuinely empty workspaces', () => {
   assert.match(rightDockPanelsSource, /hasCurrentData=\{dataIsCurrent\}/);
@@ -904,6 +906,7 @@ test('settings navigation preserves local runtime aliases and routes account tab
     SETUP_ROUTED_TABS: new Set(['cloud', 'local', 'runtime', 'diagnostics', 'tools']),
     useState: value => [typeof value === 'function' ? value() : value, next => values.push(next)],
     useCallback: fn => fn,
+    useMemo: fn => fn(),
     useEffect: () => { },
   });
   const modals = useModalsSlice({ showToast: () => { } });
@@ -1207,7 +1210,7 @@ test('note version history ignores a response for a previously selected note', a
 test('file staging completion cannot reload the previously selected workspace over a new tree', async () => {
   const request = deferred(), treeGeneration = { current: 1 };
   let reloads = 0;
-  const stage = namedHandler('components/workbenches/coding/FilesChangesPane/FilesChangesView.tsx', 'handlePrimaryAction', {
+  const stage = namedHandler('components/workbenches/coding/FilesChangesPane/useFilesChangesData.ts', 'handlePrimaryAction', {
     selectedWorkspaceId: 'a', selectedPath: 'file.ts', currentDiffEntry: null, treeGeneration, dataLoadError: null, fileDiffError: null,
     setActionInProgress: () => { }, onShowToast: () => { }, loadData: async () => { reloads++; },
     daemonClient: { stageWorkspaceFile: () => request.promise },
@@ -1337,7 +1340,8 @@ test('Boss & Bots SADE Redesign enforces zero repo picker, multi-thread sidebar,
   assert.match(composer, /if \(mode !== 'room' && !isBoss\) return null;/);
   assert.match(companion, /workingItems/);
   assert.match(companion, /onOpenWorkspaceInStudio/);
-  assert.match(pane, /chosen_topology/);
+  const botHelpers = fs.readFileSync(new URL('../../apps/desktop/ui/src/components/workbenches/bots/botsProfileHelpers.ts', import.meta.url), 'utf8');
+  assert.match(botHelpers, /chosen_topology/);
   assert.match(pane, /listPersonaThreads/);
   assert.match(pane, /clearPersonaRoom/);
   assert.doesNotMatch(header, /<select/);
@@ -1432,7 +1436,8 @@ test('Decluttered calm UI: workbench owl mascots preserved, no redundant rail/to
   const composer = fs.readFileSync(new URL('../../apps/desktop/ui/src/components/chat/UnifiedComposer.tsx', import.meta.url), 'utf8');
   const desk = fs.readFileSync(new URL('../../apps/desktop/ui/src/components/chat/CopilotLiveDesk.tsx', import.meta.url), 'utf8');
   const canvasLayout = fs.readFileSync(new URL('../../apps/desktop/ui/src/context/app/canvas_layout.ts', import.meta.url), 'utf8');
-  assert.match(conversationPaneSource, /WorkbenchOwlIcon/);
+  const conversationHero = fs.readFileSync(new URL('../../apps/desktop/ui/src/components/chat/ConversationWelcomeHero.tsx', import.meta.url), 'utf8');
+  assert.match(conversationHero, /WorkbenchOwlIcon/);
   assert.match(appTopBarSource, /custos-owl\.png/);
   assert.doesNotMatch(appTopBarSource, /Page history|>\s*Custos\s*</);
   assert.doesNotMatch(rail, /Connections & Tools/);
@@ -1895,7 +1900,7 @@ test('Zero-polling event-driven UI, 100% lazy bundles, lean highlight.js, Storag
   assert.match(govSrc, /'blackboard_updated'/);
 
   const statusSrc = readRepo('apps/desktop/ui/src/components/shell/AppStatusBar.tsx');
-  assert.match(statusSrc, /30_000/);
+  assert.match(statusSrc, /120_000/);
   assert.match(statusSrc, /getProviderUsage\(false,\s*false\)/);
   assert.match(statusSrc, /getProviderUsage\(true,\s*true\)/);
   assert.doesNotMatch(statusSrc, /},\s*60000\)/);
@@ -2288,7 +2293,8 @@ test('Orca Cockpits, Boss-Bots Symbiosis, QuantDinger Lab, Open-Science Cockpits
   assert.match(badges, /bg-task-blocked\/12 text-task-blocked/);
   const notesPane = readRepo('apps/desktop/ui/src/components/workbenches/shared/NotesWorkbenchPane.tsx');
   assert.match(notesPane, /className="wb-split/);
-  assert.match(notesPane, /className="wb-master/);
+  const notesSidebar = readRepo('apps/desktop/ui/src/components/workbenches/shared/NotesSidebarList.tsx');
+  assert.match(notesSidebar, /className="wb-master/);
 
   // Theme presets & Settings/Setup standardization guards
   const appearanceLib = readRepo('apps/desktop/ui/src/lib/appearance.ts');
@@ -2353,4 +2359,24 @@ test('Orca Cockpits, Boss-Bots Symbiosis, QuantDinger Lab, Open-Science Cockpits
   assert.match(readRepo('apps/desktop/ui/src/components/common/Skeleton.tsx'), /animate-pulse/);
   assert.match(readRepo('apps/desktop/ui/src/lib/appEvents.ts'), /emitAppEvent/);
   assert.match(readRepo('apps/desktop/ui/src/components/workbenches/quant/RiskAuditPane.tsx'), /probeDirection/);
+  assert.match(readRepo('apps/desktop/ui/src/api/live_run.ts'), /artifact_emitted/);
+  assert.match(readRepo('apps/desktop/ui/src/api/live_run.ts'), /claim_submitted/);
+  assert.match(readRepo('apps/desktop/ui/src/api/gateway_client.ts'), /custos_wins_preserved\?: boolean/);
+  assert.match(readRepo('apps/desktop/ui/src/components/common/ModalDialog.tsx'), /aria-modal="true"/);
+  assert.match(readRepo('apps/desktop/ui/src/hooks/useNativeBrowser.ts'), /dialog\[open\]/);
+  assert.match(readRepo('apps/desktop/ui/src/components/workbenches/research/NotebookWorkbenchPane.tsx'), /onOpenTab\?\.\('knowledge'\)/);
+  assert.match(readRepo('apps/desktop/ui/src/components/workbenches/quant/ExecutionPane/CandlestickChart.tsx'), /canvas\.clientWidth - 72/);
+  assert.match(readRepo('apps/desktop/ui/src/components/modals/HelpModal.tsx'), /daemonInfo\.status === 'offline'/);
+  assert.match(readRepo('apps/desktop/ui/src/api/live_revision.ts'), /MAX_LIVE_REVISIONS = 256/);
+  assert.match(readRepo('apps/desktop/ui/src/api/gateway_client.ts'), /promoteReviewSubthread/);
+  assert.match(readRepo('apps/desktop/ui/src/components/stage/StageLineageTab.tsx'), /handleConfirmRewind/);
+  assert.match(readRepo('apps/desktop/ui/src/components/workbenches/coding/FilesChangesPane/DiffReviewBlameBar.tsx'), /includeHistory: true/);
+  assert.match(readRepo('apps/desktop/ui/src/components/workbenches/coding/FilesChangesPane/FilesCommitBar.tsx'), /Custos-Evidence-Digest/);
+  assert.match(readRepo('apps/desktop/ui/src/components/chat/SubthreadResolutionStrip.tsx'), /listReviewSubthreads/);
+  assert.match(readRepo('apps/desktop/ui/src/components/workbenches/research/ResearchSynthesisPane/GroundedEvidenceBadge.tsx'), /STRICT-GROUNDED/);
+  assert.match(readRepo('apps/desktop/ui/src/context/GovernanceContext.tsx'), /isStaleFetch\('governance:snapshot'/);
+  assert.match(readRepo('apps/desktop/ui/src/components/stage/StageContext.tsx'), /isStaleFetch\('stage:shelf'/);
+  assert.match(readRepo('apps/desktop/ui/src/api/gateway_client.ts'), /getExperimentTree/);
+  assert.match(readRepo('apps/desktop/ui/src/components/workbenches/research/ExperimentTreeCanvas.tsx'), /CompareToParentChart/);
+  assert.match(readRepo('apps/desktop/ui/src/components/workbenches/research/RunsLedgerPane.tsx'), /ExperimentTreeCanvas/);
 });

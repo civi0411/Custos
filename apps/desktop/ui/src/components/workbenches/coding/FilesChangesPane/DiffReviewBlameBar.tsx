@@ -21,6 +21,8 @@ interface BlameResult {
     turn_id: string;
     author_model?: string | null;
     author_persona_id?: string | null;
+    actor_kind?: string | null;
+    permit_id?: string | null;
     prompt_snippet: string;
   };
 }
@@ -29,6 +31,7 @@ interface SubthreadState {
   subthread_id: string;
   subthread_path: string;
   parent_root: string;
+  mode?: string;
 }
 
 const subthreadsByRoot = new Map<string, SubthreadState>();
@@ -43,6 +46,7 @@ export const DiffReviewBlameBar: React.FC<{
 }> = ({ selectedPath, unifiedDiff, workspaceRoot, activeLine, onJumpToLine, onShowToast }) => {
   const [units, setUnits] = useState<ReviewUnitSummary[] | null>(null);
   const [blame, setBlame] = useState<BlameResult | null>(null);
+  const [blameHistoryDepth, setBlameHistoryDepth] = useState<number>(0);
   const [subthread, setSubthreadState] = useState<SubthreadState | null>(() =>
     workspaceRoot ? (subthreadsByRoot.get(workspaceRoot) ?? null) : null
   );
@@ -78,13 +82,60 @@ export const DiffReviewBlameBar: React.FC<{
         relPath: selectedPath,
         line,
         workspaceRoot,
+        includeHistory: true,
       });
       if (!res.resolution) {
         onShowToast?.(`No agent blame recorded for ${selectedPath}:${line}`);
       }
       setBlame((res.resolution as BlameResult | null) ?? null);
+      setBlameHistoryDepth(res.history_depth ?? res.history?.length ?? 0);
     } catch (err) {
       onShowToast?.(`Blame lookup failed: ${String(err)}`);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleVirtualPeek = async () => {
+    if (!workspaceRoot) {
+      onShowToast?.('Workspace root path unavailable for subthread');
+      return;
+    }
+    setBusy(true);
+    try {
+      const created = await daemonClient.gateway.createReviewSubthread({
+        workspaceRoot,
+        parentTurnId: blame?.hunk.turn_id,
+        mode: 'virtual_peek',
+        anchor: { CodingHunk: { rel_path: selectedPath, line: activeLine ?? 1 } },
+      });
+      setSubthread({
+        subthread_id: created.subthread_id,
+        subthread_path: created.subthread_path ?? '',
+        parent_root: workspaceRoot,
+        mode: created.mode,
+      });
+      onShowToast?.(`Opened ${created.mode} subthread ${created.subthread_id}`);
+    } catch (err) {
+      onShowToast?.(`Virtual peek failed: ${String(err)}`);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handlePromoteSubthread = async () => {
+    if (!subthread) return;
+    setBusy(true);
+    try {
+      const promoted = await daemonClient.gateway.promoteReviewSubthread(subthread.subthread_id);
+      setSubthread({
+        ...subthread,
+        mode: promoted.mode,
+        subthread_path: promoted.subthread_path ?? subthread.subthread_path,
+      });
+      onShowToast?.(`Promoted ${subthread.subthread_id} to writable CoW fork`);
+    } catch (err) {
+      onShowToast?.(`Promote failed: ${String(err)}`);
     } finally {
       setBusy(false);
     }
@@ -178,14 +229,25 @@ export const DiffReviewBlameBar: React.FC<{
             <div className="inline-flex items-center gap-1.5 rounded-md border border-task-active/40 bg-task-active/10 px-2 py-0.5">
               <Sparkles className="h-3 w-3 text-task-active" />
               <span className="font-mono text-[10px] text-fg-editor">{subthread.subthread_id}</span>
-              <button
-                type="button"
-                disabled={busy}
-                onClick={() => void handleApplySubthread()}
-                className="rounded bg-task-active px-1.5 py-0.5 text-[10px] font-semibold text-on-accent cursor-pointer"
-              >
-                Apply to Main
-              </button>
+              {subthread.mode === 'virtual_peek' ? (
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => void handlePromoteSubthread()}
+                  className="rounded bg-workbench-accent px-1.5 py-0.5 text-[10px] font-semibold text-on-accent cursor-pointer"
+                >
+                  Promote to Fork
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => void handleApplySubthread()}
+                  className="rounded bg-task-active px-1.5 py-0.5 text-[10px] font-semibold text-on-accent cursor-pointer"
+                >
+                  Apply to Main
+                </button>
+              )}
               <button
                 type="button"
                 disabled={busy}
@@ -209,10 +271,23 @@ export const DiffReviewBlameBar: React.FC<{
             className="flex items-start justify-between gap-2 rounded-lg border border-[var(--color-border-default)] bg-[var(--color-surface-2)] px-2.5 py-1.5"
           >
             <div className="space-y-0.5 min-w-0">
-              <div className="flex items-center gap-2 font-mono text-[10px] text-fg-muted">
+              <div className="flex flex-wrap items-center gap-2 font-mono text-[10px] text-fg-muted">
                 <span>turn:{blame.hunk.turn_id}</span>
                 <span>tier:{blame.match_tier}</span>
+                {blame.hunk.actor_kind && <span>actor:{blame.hunk.actor_kind}</span>}
+                {blame.hunk.permit_id && <span>permit:{blame.hunk.permit_id}</span>}
                 {blame.hunk.author_model && <span>model:{blame.hunk.author_model}</span>}
+                {blameHistoryDepth > 1 && <span>chain:{blameHistoryDepth}</span>}
+                {!subthread && workspaceRoot && (
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => void handleVirtualPeek()}
+                    className="rounded border border-workbench-accent/40 bg-workbench-accent/10 px-1.5 py-0.5 text-[10px] font-medium text-workbench-accent hover:bg-workbench-accent/20 cursor-pointer"
+                  >
+                    Ask Why
+                  </button>
+                )}
               </div>
               <div className="text-[11px] text-fg-editor truncate">{blame.hunk.prompt_snippet}</div>
             </div>

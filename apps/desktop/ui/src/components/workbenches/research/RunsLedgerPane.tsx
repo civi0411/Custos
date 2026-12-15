@@ -22,6 +22,7 @@ import {
 import { ResearchExperimentRun } from '@/types/research';
 import { daemonClient } from '@/api/daemon_client';
 import { JobActionButton } from '@/components/common';
+import { ExperimentTreeCanvas } from './ExperimentTreeCanvas';
 import { HumanAgentGuide, useAgentSurfaceSync } from '@/components/common/HumanAgentGuide';
 import type { OrcaTabId } from '@/components/workbenches/OrcaTabbedContainer';
 import { RunWaterfallInspector } from '../shared/run-inspector/RunWaterfallInspector';
@@ -50,6 +51,7 @@ export const RunsLedgerPane: React.FC<RunsLedgerPaneProps> = ({
   const [loadError, setLoadError] = useState<string | null>(null);
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState<'all' | 'ok' | 'failed'>('all');
+  const [viewMode, setViewMode] = useState<'ledger' | 'tree'>('ledger');
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [inspectingRunId, setInspectingRunId] = useState<string | null>(null);
@@ -148,6 +150,22 @@ export const RunsLedgerPane: React.FC<RunsLedgerPaneProps> = ({
 
         {/* Facet Chips */}
         <div className="flex items-center gap-1.5">
+          <div className="flex items-center rounded-lg border border-[var(--color-border-muted)] bg-[var(--color-surface-0)] p-0.5 text-[11px]">
+            <button
+              type="button"
+              onClick={() => setViewMode('ledger')}
+              className={`px-2 py-0.5 rounded-md transition cursor-pointer ${viewMode === 'ledger' ? 'bg-surface-2 text-fg-editor font-medium' : 'text-fg-muted'}`}
+            >
+              Ledger
+            </button>
+            <button
+              type="button"
+              onClick={() => setViewMode('tree')}
+              className={`px-2 py-0.5 rounded-md transition cursor-pointer ${viewMode === 'tree' ? 'bg-surface-2 text-fg-editor font-medium' : 'text-fg-muted'}`}
+            >
+              Tree
+            </button>
+          </div>
           <button
             onClick={() => setStatusFilter(statusFilter === 'ok' ? 'all' : 'ok')}
             className={`flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-xs font-medium transition ${
@@ -176,6 +194,11 @@ export const RunsLedgerPane: React.FC<RunsLedgerPaneProps> = ({
       )}
 
       {/* Runs List Scroll Area */}
+      {viewMode === 'tree' ? (
+        <div className="flex-1 overflow-y-auto">
+          <ExperimentTreeCanvas onShowToast={onShowToast} />
+        </div>
+      ) : (
       <div className="flex-1 overflow-y-auto p-4 space-y-3 select-text max-w-5xl mx-auto w-full">
         {runs.length === 0 ? (
           <HumanAgentGuide
@@ -509,6 +532,7 @@ export const RunsLedgerPane: React.FC<RunsLedgerPaneProps> = ({
           </div>
         )}
       </div>
+      )}
     </div>
   );
 };
