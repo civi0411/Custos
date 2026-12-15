@@ -1,6 +1,8 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { AnimatePresence, motion } from 'framer-motion';
 import { Download, X } from 'lucide-react';
 import { daemonClient } from '@/api/daemon_client';
+import { SPRING_POP, TRANSITION_DISMISS } from '@/lib/motion';
 
 interface ActiveDl {
   download_id: string;
@@ -71,8 +73,14 @@ export const FloatingDownloadPill: React.FC = () => {
         {pct !== null && <span>{pct}%</span>}
       </button>
 
-      {open && (
-        <div className="fixed bottom-8 left-4 z-[95] w-72 rounded-xl border border-border-default bg-surface-1 p-2.5 shadow-2xl space-y-2 text-[11px] font-mono">
+      <AnimatePresence>
+        {open && (
+          <motion.div
+            initial={{ opacity: 0, scale: 0.96, y: 6 }}
+            animate={{ opacity: 1, scale: 1, y: 0, transition: SPRING_POP }}
+            exit={{ opacity: 0, scale: 0.96, y: 4, transition: TRANSITION_DISMISS }}
+            className="fixed bottom-8 left-4 z-[95] w-72 rounded-xl border border-border-default bg-surface-1 p-2.5 shadow-2xl space-y-2 text-[11px] font-mono"
+          >
           <div className="flex items-center justify-between text-[10px] uppercase tracking-wide text-fg-muted">
             <span>GGUF Downloads ({activeList.length})</span>
             <button type="button" onClick={() => setOpen(false)} aria-label="Close downloads popup" className="inline-flex size-6 items-center justify-center rounded text-fg-subtle hover:text-fg-editor cursor-pointer">
@@ -107,8 +115,9 @@ export const FloatingDownloadPill: React.FC = () => {
               </div>
             );
           })}
-        </div>
-      )}
+        </motion.div>
+        )}
+      </AnimatePresence>
     </div>
   );
 };

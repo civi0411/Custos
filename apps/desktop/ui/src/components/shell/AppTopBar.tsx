@@ -24,9 +24,13 @@ import { useDownSidebar } from '@/components/shell/DownSidebar';
 import { getActiveContributions, BUILTIN_CONTRIBUTIONS } from '@/components/workbenches/registry';
 import { NotificationInbox } from '@/components/shell/NotificationInbox';
 import { useGovernance } from '@/context/GovernanceContext';
+import { useResearchStudySelection } from '@/components/shell/useWorkbenchBoundSelection';
+import { useQuantSelection } from '@/components/workbenches/quant/quantSelectionStore';
 
 export const AppTopBar: React.FC = () => {
   const isMac = isMacOS();
+  const researchStudy = useResearchStudySelection();
+  const quantSelection = useQuantSelection();
 
   const {
     isSidebarCollapsed,
@@ -222,15 +226,27 @@ export const AppTopBar: React.FC = () => {
                     ? 'Activity'
                     : activeWorkbench === 'engineering'
                       ? (activeWorkspace?.name || activeDetection?.name || (workspaces.length > 0 && currentProject !== 'Workspace' ? currentProject : 'Coding'))
-                      : (activeWorkspace?.name || (activeWorkbench === 'research' ? 'Research' : activeWorkbench === 'quant' ? 'Quant' : 'Copilot'))}
+                      : activeWorkbench === 'research'
+                        ? (researchStudy.name || 'Research')
+                        : activeWorkbench === 'quant'
+                          ? (quantSelection.strategyId ? (quantSelection.symbol || 'Quant') : 'Quant')
+                          : 'Copilot'}
             </span>
             {isStudioView && (() => {
               const hasOpenRepo = Boolean(activeWorkspace || activeDetection || workspaces.length > 0);
-              const primaryLabel = (activeWorkspace?.name || activeDetection?.name || '').trim();
+              const primaryLabel = activeWorkbench === 'engineering'
+                ? (activeWorkspace?.name || activeDetection?.name || '').trim()
+                : activeWorkbench === 'research'
+                  ? (researchStudy.name || 'Research')
+                  : activeWorkbench === 'quant'
+                    ? (quantSelection.strategyId ? (quantSelection.symbol || 'Quant') : 'Quant')
+                    : 'Copilot';
               const subLabel =
                 activeWorkbench === 'engineering' && !hasOpenRepo
                   ? 'Open Folder…'
-                  : activeWorkspace?.active_branch || activeWorkspace?.branch || activeResourceTab?.title || '';
+                  : activeWorkbench === 'engineering'
+                    ? (activeWorkspace?.active_branch || activeWorkspace?.branch || activeResourceTab?.title || '')
+                    : (activeResourceTab?.title || '');
               return subLabel && subLabel.toLowerCase() !== primaryLabel.toLowerCase() ? (
                 <>
                   <span className="text-fg-subtle">/</span>

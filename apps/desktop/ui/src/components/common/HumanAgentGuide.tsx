@@ -92,24 +92,6 @@ export const HumanAgentGuide: React.FC<HumanAgentGuideProps> = ({
           <p className="text-xs leading-relaxed text-fg-muted">{summary}</p>
         </div>
 
-        <div className="grid grid-cols-[repeat(auto-fit,minmax(185px,1fr))] gap-2 text-left text-[11.5px]">
-          <div className="rounded-xl border border-border-subtle/80 bg-canvas/70 p-3 space-y-1">
-            <div className="flex items-center gap-1.5 font-semibold text-fg-editor">
-              <UserCheck className="size-3.5 shrink-0 text-task-active" />
-              <span>You (Human)</span>
-            </div>
-            <p className="text-[11px] leading-relaxed text-fg-muted">{humanRole}</p>
-          </div>
-
-          <div className="rounded-xl border border-border-subtle/80 bg-canvas/70 p-3 space-y-1">
-            <div className="flex items-center gap-1.5 font-semibold text-fg-editor">
-              <Bot className="size-3.5 shrink-0 text-workbench-accent" />
-              <span>Agent (Live Sync)</span>
-            </div>
-            <p className="text-[11px] leading-relaxed text-fg-muted">{agentRole}</p>
-          </div>
-        </div>
-
         {(primaryAction || (onAskAgent && askAgentPrompt)) && (
           <div className="flex flex-wrap items-center gap-2 pt-0.5">
             {primaryAction}
@@ -125,6 +107,29 @@ export const HumanAgentGuide: React.FC<HumanAgentGuideProps> = ({
             )}
           </div>
         )}
+
+        <details className="text-left text-[11px] text-fg-muted">
+          <summary className="cursor-pointer select-none font-medium text-fg-subtle hover:text-fg-editor">
+            Workflow roles
+          </summary>
+          <div className="mt-2 grid grid-cols-[repeat(auto-fit,minmax(185px,1fr))] gap-2 text-[11.5px]">
+            <div className="rounded-xl border border-border-subtle/80 bg-canvas/70 p-2.5 space-y-1">
+              <div className="flex items-center gap-1.5 font-semibold text-fg-editor">
+                <UserCheck className="size-3.5 shrink-0 text-task-active" />
+                <span>You (Human)</span>
+              </div>
+              <p className="text-[11px] leading-relaxed text-fg-muted">{humanRole}</p>
+            </div>
+
+            <div className="rounded-xl border border-border-subtle/80 bg-canvas/70 p-2.5 space-y-1">
+              <div className="flex items-center gap-1.5 font-semibold text-fg-editor">
+                <Bot className="size-3.5 shrink-0 text-workbench-accent" />
+                <span>Agent (Live Sync)</span>
+              </div>
+              <p className="text-[11px] leading-relaxed text-fg-muted">{agentRole}</p>
+            </div>
+          </div>
+        </details>
       </div>
     </div>
   );

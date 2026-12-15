@@ -2,9 +2,9 @@ import { useEffect } from 'react';
 
 export interface AppEventMap {
   'custos:workspace-mutated': { workspaceId?: string } | undefined;
-  'custos:projects-removed': { projects?: string[] };
+  'custos:projects-removed': { paths?: string[]; projects?: string[] };
   'custos:open-resource-tab': { id: string; title?: string; url?: string };
-  'custos:switch-workbench': { workbench: string };
+  'custos:switch-workbench': { mode?: string; workbench?: string };
   'custos:project-opened': { path?: string };
   'custos:usage-display-mode': 'remaining' | 'used';
   'custos:sleep-workspace': { workspaceId: string };

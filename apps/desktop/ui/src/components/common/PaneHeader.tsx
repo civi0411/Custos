@@ -1,5 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { AnimatePresence, motion } from 'framer-motion';
 import { MoreHorizontal } from 'lucide-react';
+import { TRANSITION_DISMISS, TRANSITION_MENU } from '@/lib/motion';
 
 export interface PaneOverflowItem {
   id: string;
@@ -84,11 +86,15 @@ export const PaneHeader: React.FC<PaneHeaderProps> = ({
       >
         <MoreHorizontal size={14} />
       </button>
-      {menuOpen && (
-        <div
-          role="menu"
-          className="pane-floating-menu absolute right-0 top-full z-40 mt-1 w-[min(13rem,calc(100vw-24px))] rounded-xl border border-border-default bg-surface-overlay p-1.5 text-xs shadow-xl space-y-0.5"
-        >
+      <AnimatePresence>
+        {menuOpen && (
+          <motion.div
+            initial={{ opacity: 0, scale: 0.96, y: -4 }}
+            animate={{ opacity: 1, scale: 1, y: 0, transition: TRANSITION_MENU }}
+            exit={{ opacity: 0, scale: 0.96, y: -2, transition: TRANSITION_DISMISS }}
+            role="menu"
+            className="pane-floating-menu absolute right-0 top-full z-40 mt-1 w-[min(13rem,calc(100vw-24px))] rounded-xl border border-border-default bg-surface-overlay p-1.5 text-xs shadow-xl space-y-0.5"
+          >
           {overflowHeader && (
             <div className="mb-1 border-b border-border-subtle px-2 py-1 text-[10.5px] text-fg-muted">
               {overflowHeader}
@@ -117,8 +123,9 @@ export const PaneHeader: React.FC<PaneHeaderProps> = ({
               </button>
             </React.Fragment>
           ))}
-        </div>
-      )}
+          </motion.div>
+        )}
+      </AnimatePresence>
     </div>
   ) : null;
 

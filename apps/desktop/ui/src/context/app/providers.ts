@@ -1,4 +1,4 @@
-import { useState, useCallback, useEffect, useRef } from 'react';
+import { useState, useCallback, useEffect, useRef, useMemo } from 'react';
 import type {
   ProviderItem,
   ClientApiKey,
@@ -429,7 +429,7 @@ export function useProvidersSlice({
     await refreshProviderState();
   }, [refreshProviderState]);
 
-  return {
+  return useMemo(() => ({
     providers,
     setProviders,
     clientKeys,
@@ -454,5 +454,12 @@ export function useProvidersSlice({
     handleTestConnection,
     handleGenerateClientKey,
     handleRevokeClientKey,
-  };
+  }), [
+    providers, clientKeys, connectedAccounts,
+    selectedModel, selectedModelAccountId, selectedReasoningEffort, selectedModelAvailable,
+    refreshProviderState, refreshCatalogAvailability, refreshModels,
+    handleSelectModel, handleConnectOAuth, handleDeleteAccount,
+    handleSaveProvider, handleDeleteProvider, handleTestConnection,
+    handleGenerateClientKey, handleRevokeClientKey,
+  ]);
 }

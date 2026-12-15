@@ -26,7 +26,7 @@ export function DockHeaderBar({
   splitAction?: { label: string; title: string; onClick: () => void };
 }) {
   return (
-    <div className="group/dock flex h-7 items-center justify-between gap-2 px-1 text-[11px] text-fg-muted">
+    <div className="group/dock flex h-6 items-center justify-between gap-2 px-1 text-[10.5px] text-fg-subtle">
       <div className="min-w-0 truncate font-medium select-none" title={subtitle || title}>
         {title}
       </div>

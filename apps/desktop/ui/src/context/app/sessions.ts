@@ -1,4 +1,4 @@
-import React, { useRef } from 'react';
+import React, { useRef, useMemo } from 'react';
 import type { Session, ProjectData, ConnectedAccount } from '@/types';
 import type { Task, ExecutionWorkspace } from '@/types/domain';
 import type { AppearancePreferences } from '@/lib/appearance';
@@ -483,7 +483,7 @@ export function useSessionsSlice({
     handleOpenFolderDirect,
   });
 
-  return {
+  return useMemo(() => ({
     followLiveRun,
     handleStopRun,
     startNativeConversation,
@@ -498,5 +498,11 @@ export function useSessionsSlice({
     handleCreateNewSession,
     handleCreateChatSession,
     handleNewProjectPrompt,
-  };
+  }), [
+    followLiveRun, handleStopRun, startNativeConversation, handleSendMessage,
+    handleClearHistory, handleDeleteConversation, handleRenameConversation,
+    handleClearEmptyConversations, handleAcceptAndRun, handleRejectDiff,
+    handleCopyDiff, handleCreateNewSession, handleCreateChatSession,
+    handleNewProjectPrompt,
+  ]);
 }

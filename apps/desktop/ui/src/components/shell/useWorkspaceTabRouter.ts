@@ -91,7 +91,7 @@ export function useWorkspaceTabRouter({
     const urlTaskId = urlParams?.get('task') || undefined;
     const activeTab = resourceTabs.tabs.find((t) => t.id === resourceTabs.activeTabId);
     const isSessionIndependent = SESSION_INDEPENDENT_TABS.has(id);
-    const resolvedWorkspaceId = workspaceId || activeWorkspaceId || undefined;
+    const resolvedWorkspaceId = workspaceId || (mode === 'engineering' ? activeWorkspaceId : undefined) || undefined;
     const resolvedSessionId = isSessionIndependent ? undefined : (targetSessionId || urlSessionId || activeSession.id || undefined);
     const resolvedTaskId = isSessionIndependent ? undefined : (urlTaskId || selectedTaskId || activeSession.taskId || undefined);
 
@@ -188,9 +188,10 @@ export function useWorkspaceTabRouter({
     targetWorkspaceId?: string,
   ) => {
     const id = canonicalTabType(rawId);
-    const effectiveWsId = targetWorkspaceId || activeWorkspaceId;
     const owner = workbenchRegistry.resolveOwnerForTab(id);
     const currentWorkbench = workbenchRegistry.resolve(mode).id;
+    const targetOwner = owner || currentWorkbench;
+    const effectiveWsId = targetWorkspaceId || (targetOwner === 'engineering' ? activeWorkspaceId : undefined);
     if (owner && owner !== currentWorkbench && onSwitchMode) {
       pendingRouteRef.current = { owner, id, url: customUrl, title: customTitle, targetPane, workspaceId: effectiveWsId };
       onSwitchMode(owner);

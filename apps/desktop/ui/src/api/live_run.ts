@@ -57,8 +57,9 @@ export async function streamLiveRun(
           snapshot = { ...snapshot, cursor: value.id, reconnecting: false };
           if (value.kind === 'text_delta') snapshot.text += payload.text || '';
           if (value.kind === 'status') snapshot.status = payload.status;
-          if (['tool_input', 'tool_output', 'reasoning_summary', 'approval_request', 'waiting_approval', 'handoff_proposal', 'claim', 'question', 'proof_receipt'].includes(value.kind)) {
-            snapshot.activities = [...snapshot.activities, { kind: value.kind, payload }].slice(-100);
+          if (['tool_input', 'tool_output', 'reasoning_summary', 'approval_request', 'waiting_approval', 'handoff_proposal', 'claim', 'claim_submitted', 'artifact_emitted', 'question', 'proof_receipt'].includes(value.kind)) {
+            const normalizedKind = value.kind === 'claim_submitted' ? 'claim' : value.kind;
+            snapshot.activities = [...snapshot.activities, { kind: normalizedKind, payload }].slice(-100);
           }
           if (value.kind === 'ui_surface' && payload?.payload?.surface_type) {
             const existing = snapshot.ui_surfaces ?? [];

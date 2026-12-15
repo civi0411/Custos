@@ -34,6 +34,7 @@ export const BotsRoomPage: React.FC = () => {
     setIsSidebarCollapsed,
     isInspectorOpen,
     setIsInspectorOpen,
+    setActiveWorkbench,
     showToast,
   } = useAppContext();
   useSpatialLayout({
@@ -164,7 +165,7 @@ export const BotsRoomPage: React.FC = () => {
           ((art.runId && it.run_id === art.runId) ||
             (art.taskId && it.task_id === art.taskId) ||
             (art.authorPersonaId && it.persona_id === art.authorPersonaId)),
-      ) ?? botItems.find((it) => it.status === 'pending' || it.status === 'needs_you');
+      );
 
     return stage.registerScopeBridge({
       roomId: activeTarget.roomId,
@@ -186,9 +187,10 @@ export const BotsRoomPage: React.FC = () => {
   const handleOpenWorkspaceInStudio = useCallback(
     (wsId?: string) => {
       if (wsId) setActiveWorkspaceId(wsId);
+      setActiveWorkbench('engineering');
       navigate('/studio');
     },
-    [setActiveWorkspaceId, navigate],
+    [setActiveWorkspaceId, setActiveWorkbench, navigate],
   );
 
   return (

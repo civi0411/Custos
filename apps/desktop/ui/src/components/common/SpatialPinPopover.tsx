@@ -1,6 +1,9 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
+import { AnimatePresence, motion } from 'framer-motion';
 import { Bot, BookmarkPlus, MessageSquarePlus, Pin } from 'lucide-react';
 import { daemonClient } from '@/api/daemon_client';
+import { SPRING_POP, TRANSITION_DISMISS } from '@/lib/motion';
 import {
   buildBlackboardPinPayload,
   buildSpatialAskPrompt,
@@ -69,12 +72,10 @@ export const SpatialPinPopover: React.FC<SpatialPinPopoverProps> = ({
     };
   }, [anchor, onClose]);
 
-  if (!anchor || !anchor.quote.trim()) return null;
-
   const fullCtx: SpatialAnchorContext = {
     ...contextBase,
-    quote: anchor.quote.trim(),
-    sectionLabel: anchor.sectionLabel,
+    quote: (anchor?.quote ?? '').trim(),
+    sectionLabel: anchor?.sectionLabel,
   };
   const promptDraft = buildSpatialAskPrompt(fullCtx);
 
@@ -100,15 +101,20 @@ export const SpatialPinPopover: React.FC<SpatialPinPopoverProps> = ({
     }
   };
 
-  return (
-    <div
-      ref={toolbarRef}
-      role="toolbar"
-      aria-label="Spatial Selection Actions"
-      onMouseDown={(e) => e.preventDefault()}
-      style={{ top: coords.top, left: coords.left }}
-      className="fixed z-50 flex max-w-[calc(100vw-24px)] flex-wrap items-center gap-1 rounded-lg border border-border-default bg-surface-1/95 px-1.5 py-1 shadow-xl backdrop-blur"
-    >
+  return createPortal(
+    <AnimatePresence>
+      {anchor && anchor.quote.trim() && (
+        <motion.div
+          ref={toolbarRef}
+          role="toolbar"
+          aria-label="Spatial Selection Actions"
+          initial={{ opacity: 0, scale: 0.95, y: 4 }}
+          animate={{ opacity: 1, scale: 1, y: 0, transition: SPRING_POP }}
+          exit={{ opacity: 0, scale: 0.95, y: 2, transition: TRANSITION_DISMISS }}
+          onMouseDown={(e) => e.preventDefault()}
+          style={{ top: coords.top, left: coords.left }}
+          className="fixed z-[100] flex max-w-[calc(100vw-24px)] flex-wrap items-center gap-1 rounded-lg border border-border-default bg-surface-1/95 px-1.5 py-1 shadow-xl backdrop-blur"
+        >
       <button
         type="button"
         onClick={() => {
@@ -150,6 +156,9 @@ export const SpatialPinPopover: React.FC<SpatialPinPopoverProps> = ({
           <BookmarkPlus className="size-3" /> {extraAction.label}
         </button>
       )}
-    </div>
+        </motion.div>
+      )}
+    </AnimatePresence>,
+    document.body
   );
 };

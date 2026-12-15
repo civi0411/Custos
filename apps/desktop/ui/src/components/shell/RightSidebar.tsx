@@ -53,7 +53,9 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({
   mode = 'engineering',
 }) => {
   const inspectedTab = activeTab;
-  const inspectedWorkspace = (activeTab?.workspaceId ? workspaces.find((workspace) => workspace.id === activeTab.workspaceId) : null) || activeWorkspace;
+  const inspectedWorkspace = (activeTab?.workspaceId && (mode === 'engineering' || activeTab.type === 'files')
+    ? workspaces.find((workspace) => workspace.id === activeTab.workspaceId)
+    : null) || (mode === 'engineering' ? activeWorkspace : null);
   const inspectedSession = (activeTab?.sessionId ? sessions.find((session) => session.id === activeTab.sessionId) : undefined) || activeSession;
   const inspectedTask = (activeTab?.taskId ? tasks.find((task) => task.id === activeTab.taskId) : null) || activeTask;
   const activeTabType = inspectedTab?.type || inspectedTab?.id;
@@ -280,6 +282,7 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({
       >
         <RightSidebarDockPanels
           tabId={renderedTabId}
+          workbenchMode={inspectorMode}
           inspectedTab={inspectedTab}
           activeWorkspace={inspectedWorkspace}
           activeSession={inspectedSession}

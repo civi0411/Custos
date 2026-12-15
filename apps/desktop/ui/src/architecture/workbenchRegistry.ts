@@ -27,7 +27,6 @@ export type RightSidebarTab =
   | 'files'
   | 'checks'
   | 'library'
-  | 'claims'
   | 'inbox'
   | 'vault'
   | 'live_risk'

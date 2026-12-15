@@ -50,6 +50,7 @@ export interface DockOpenTabFn {
 
 interface DockProps {
   tabId: string;
+  workbenchMode?: string;
   inspectedTab?: import('@/components/workbenches/OrcaTabbedContainer').OrcaTab;
   activeWorkspace?: ExecutionWorkspace | null;
   activeSession?: Session;
@@ -63,6 +64,7 @@ interface DockProps {
 
 export const RightSidebarDockPanels: React.FC<DockProps> = ({
   tabId,
+  workbenchMode,
   inspectedTab,
   activeWorkspace,
   activeSession,
@@ -124,7 +126,7 @@ export const RightSidebarDockPanels: React.FC<DockProps> = ({
   const [orders, setOrders] = useState<Array<{ id: string; symbol: string; direction: string; quantity: number; status: string; permit_id?: string }>>([]);
   const refreshSequence = useRef(0);
   const lastRefreshAtRef = useRef(0);
-  const scopeKey = [tabId, activeWorkspace?.id ?? '', activeWorkspace?.active_branch ?? '', activeTask?.id ?? '', activeSession?.id ?? '', relativeDir, inspectedTab?.url ?? ''].join('\u0000');
+  const scopeKey = [tabId, workbenchMode ?? '', activeWorkspace?.id ?? '', activeWorkspace?.active_branch ?? '', activeTask?.id ?? '', activeSession?.id ?? '', relativeDir, inspectedTab?.url ?? ''].join('\u0000');
   const currentScopeKey = useRef(scopeKey);
   currentScopeKey.current = scopeKey;
   const [loadedScopeKey, setLoadedScopeKey] = useState<string | null>(null);
@@ -148,7 +150,9 @@ export const RightSidebarDockPanels: React.FC<DockProps> = ({
       const loader = INSPECTOR_LOADERS[tabId as RightSidebarTab];
       if (loader) {
         await loader({
+          workbenchMode,
           activeWorkspace,
+          activeSession,
           activeTask,
           inspectedTab,
           relativeDir,
@@ -168,7 +172,7 @@ export const RightSidebarDockPanels: React.FC<DockProps> = ({
     } finally {
       if (isCurrentRequest()) setLoading(false);
     }
-  }, [tabId, activeWorkspace?.id, activeWorkspace?.active_branch, relativeDir, activeTask?.id, activeSession?.id, inspectedTab?.url, scopeKey]);
+  }, [tabId, workbenchMode, activeWorkspace?.id, activeWorkspace?.active_branch, relativeDir, activeTask?.id, activeSession?.id, inspectedTab?.url, scopeKey]);
 
   const clearScopeData = useCallback(() => {
     setDiffFiles([]);
@@ -231,7 +235,7 @@ export const RightSidebarDockPanels: React.FC<DockProps> = ({
         ((tabId === 'live_risk' && ev.workbench_id === 'quant') ||
           (tabId === 'changes' && ev.workbench_id === 'coding') ||
           (tabId === 'inbox' && ev.workbench_id === 'assistant') ||
-          ((tabId === 'library' || tabId === 'claims' || tabId === 'vault') &&
+          ((tabId === 'library' || tabId === 'vault') &&
             (ev.workbench_id === 'research' || ev.workbench_id === 'assistant')))
       ) {
         void refresh();
@@ -371,7 +375,7 @@ export const RightSidebarDockPanels: React.FC<DockProps> = ({
   }
 
   if (error) {
-    const errorMessage = (tabId === 'library' || tabId === 'claims') && error.startsWith('pack_disabled:')
+    const errorMessage = tabId === 'library' && error.startsWith('pack_disabled:')
       ? 'Research Sources and Claims are unavailable because the Research workbench is not installed or enabled for this profile.'
       : error;
     return (
@@ -421,7 +425,7 @@ export const RightSidebarDockPanels: React.FC<DockProps> = ({
     );
   }
 
-  if (tabId === 'library' || tabId === 'claims') {
+  if (tabId === 'library') {
     const dataIsCurrent = loadedScopeKey === scopeKey;
     return (
       <React.Suspense fallback={dockLazyFallback}>

@@ -1,6 +1,8 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
+import { AnimatePresence, motion } from 'framer-motion';
 import { useAppContext } from '@/context/AppContext';
+import { TRANSITION_DISMISS, TRANSITION_MENU } from '@/lib/motion';
 import { contextMenuService, type ActiveContextMenuState } from './ContextMenuService';
 
 export const ContextMenuHost: React.FC = () => {
@@ -46,10 +48,10 @@ export const ContextMenuHost: React.FC = () => {
     };
   }, [menu]);
 
-  if (!menu || typeof document === 'undefined') return null;
+  if (typeof document === 'undefined') return null;
 
   const closeAndRestoreFocus = () => {
-    const target = menu.returnFocusTo;
+    const target = menu?.returnFocusTo;
     contextMenuService.closeAll();
     if (target?.isConnected) window.requestAnimationFrame(() => target.focus());
   };
@@ -78,16 +80,21 @@ export const ContextMenuHost: React.FC = () => {
   };
 
   return createPortal(
-    <div
-      ref={menuRef}
-      role="menu"
-      aria-label="Context menu"
-      tabIndex={-1}
-      style={{ left: pos.left, top: pos.top }}
-      className="fixed z-[120] min-w-[180px] max-w-[260px] rounded-lg border border-border-subtle bg-surface-1 p-1 shadow-xl text-xs text-fg-editor select-none"
-      onContextMenu={(e) => e.preventDefault()}
-      onKeyDown={handleMenuKeyDown}
-    >
+    <AnimatePresence>
+      {menu && (
+        <motion.div
+          ref={menuRef}
+          role="menu"
+          aria-label="Context menu"
+          tabIndex={-1}
+          initial={{ opacity: 0, scale: 0.96 }}
+          animate={{ opacity: 1, scale: 1, transition: TRANSITION_MENU }}
+          exit={{ opacity: 0, scale: 0.96, transition: TRANSITION_DISMISS }}
+          style={{ left: pos.left, top: pos.top }}
+          className="fixed z-[120] min-w-[180px] max-w-[260px] rounded-lg border border-border-subtle bg-surface-1 p-1 shadow-xl text-xs text-fg-editor select-none"
+          onContextMenu={(e) => e.preventDefault()}
+          onKeyDown={handleMenuKeyDown}
+        >
       {menu.actions.map((action, idx) => {
         let disabled = false;
         try {
@@ -142,7 +149,9 @@ export const ContextMenuHost: React.FC = () => {
           </React.Fragment>
         );
       })}
-    </div>,
+        </motion.div>
+      )}
+    </AnimatePresence>,
     document.body
   );
 };

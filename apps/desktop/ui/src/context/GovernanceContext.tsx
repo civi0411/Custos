@@ -1,5 +1,6 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { daemonClient } from '@/api/daemon_client';
+import { captureLiveRevision, isStaleFetch, markLiveRevision } from '@/api/live_revision';
 import type { PersonaInboxItem } from '@/api/personas_client';
 import type { OutboxActionItem } from '@/types/domain/harness';
 import type { HeadlessAutomationJob } from '@/types/domain/fleet';
@@ -135,8 +136,10 @@ export const GovernanceProvider: React.FC<React.PropsWithChildren> = ({ children
     dirtyRef.current = false;
     const isInitialLoad = !hasLoadedOnceRef.current;
     if (isInitialLoad) setLoading(true);
+    const rev = captureLiveRevision('governance:snapshot');
     try {
       const snap = await daemonClient.shared.getGovernanceSnapshot();
+      if (isStaleFetch('governance:snapshot', rev)) return;
       if (snap && typeof snap === 'object') {
         const sig = JSON.stringify(snap);
         if (sig !== lastSnapshotSigRef.current) {
@@ -213,7 +216,10 @@ export const GovernanceProvider: React.FC<React.PropsWithChildren> = ({ children
       'lagged',
     ]);
     const unsubscribeGlobal = daemonClient.subscribeGlobalEvents((ev) => {
-      if (!ev?.type || GOVERNANCE_EVENTS.has(ev.type)) scheduleRefresh();
+      if (!ev?.type || GOVERNANCE_EVENTS.has(ev.type)) {
+        markLiveRevision('governance:snapshot');
+        scheduleRefresh();
+      }
     });
     const onMutated = () => scheduleRefresh();
     const onVisible = () => {

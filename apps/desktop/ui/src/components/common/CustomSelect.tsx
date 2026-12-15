@@ -1,5 +1,7 @@
 import React, { useState, useRef, useEffect, useId } from 'react';
+import { AnimatePresence, motion } from 'framer-motion';
 import { Check, ChevronDown } from 'lucide-react';
+import { TRANSITION_DISMISS, TRANSITION_MENU } from '@/lib/motion';
 
 export interface CustomSelectOption {
   value: string | number;
@@ -136,12 +138,16 @@ export const CustomSelect: React.FC<CustomSelectProps> = ({
         />
       </button>
 
-      {isOpen && (
-        <div
-          className={`app-dropdown-menu absolute left-0 right-0 ${opensUp ? 'bottom-full mb-1.5' : 'top-full mt-1.5'} bg-surface-1 border border-border-default rounded-xl shadow-2xl z-[100] py-1.5 overflow-hidden duration-100 ${
-            dropdownClassName || ''
-          }`}
-        >
+      <AnimatePresence>
+        {isOpen && (
+          <motion.div
+            initial={{ opacity: 0, y: opensUp ? 4 : -4, scale: 0.98 }}
+            animate={{ opacity: 1, y: 0, scale: 1, transition: TRANSITION_MENU }}
+            exit={{ opacity: 0, y: opensUp ? 2 : -2, scale: 0.98, transition: TRANSITION_DISMISS }}
+            className={`app-dropdown-menu absolute left-0 right-0 ${opensUp ? 'bottom-full mb-1.5' : 'top-full mt-1.5'} bg-surface-1 border border-border-default rounded-xl shadow-2xl z-[100] py-1.5 overflow-hidden ${
+              dropdownClassName || ''
+            }`}
+          >
           {(headerTitle || headerBadge) && (
             <div className="px-3.5 py-1.5 border-b border-border-muted flex items-center justify-between mb-1">
               {headerTitle && (
@@ -210,8 +216,9 @@ export const CustomSelect: React.FC<CustomSelectProps> = ({
               );
             })}
           </div>
-        </div>
-      )}
+        </motion.div>
+        )}
+      </AnimatePresence>
     </div>
   );
 };

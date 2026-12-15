@@ -70,7 +70,7 @@ export function useNativeBrowser({ tabId, url, active, enabled = true, viewport,
     let frame = 0;
     let signature = '';
     const OVERLAY_SELECTOR =
-      '[aria-modal="true"], [role="dialog"], [role="menu"], [role="listbox"], [data-native-browser-occluder], [data-browser-overlay], .modal-backdrop, .bg-overlay-backdrop, .app-dropdown-menu';
+      'dialog[open], [aria-modal="true"], [role="dialog"], [role="menu"], [role="listbox"], [data-native-browser-occluder], [data-browser-overlay], .modal-backdrop, .bg-overlay-backdrop, .app-dropdown-menu';
     // Native surfaces cannot participate in CSS stacking. Watch application
     // overlays and layout/zoom changes, including animated split resizing.
     const update = () => {

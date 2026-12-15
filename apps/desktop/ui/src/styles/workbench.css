@@ -148,7 +148,7 @@
 .workbench-switcher-pill {
   border: 0;
   color: var(--color-fg-muted);
-  transition: background-color 150ms ease, box-shadow 150ms ease, color 150ms ease, padding 150ms ease;
+  transition: background-color 150ms ease, box-shadow 150ms ease, color 150ms ease;
 }
 
 .workbench-switcher-pill__icon {
