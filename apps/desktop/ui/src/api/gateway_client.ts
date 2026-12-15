@@ -132,12 +132,14 @@ export class GatewayAndSkillsClient {
     line: number;
     content?: string;
     workspaceRoot?: string;
-  }): Promise<{ resolution: unknown | null }> {
+    includeHistory?: boolean;
+  }): Promise<{ resolution: unknown | null; history?: unknown[]; history_depth?: number }> {
     return this.transport.request('v1.review.blame.resolve', {
       rel_path: params.relPath,
       line: params.line,
       ...(params.content !== undefined ? { content: params.content } : {}),
       ...(params.workspaceRoot ? { workspace_root: params.workspaceRoot } : {}),
+      ...(params.includeHistory !== undefined ? { include_history: params.includeHistory } : {}),
     });
   }
 
@@ -203,6 +205,51 @@ export class GatewayAndSkillsClient {
     });
   }
 
+  async createReviewSubthread(params: {
+    workspaceRoot: string;
+    sessionId?: string;
+    parentTurnId?: string;
+    mode?: 'virtual_peek' | 'writable_fork';
+    anchor?: Record<string, unknown>;
+  }): Promise<{
+    subthread_id: string;
+    mode: string;
+    subthread_path?: string | null;
+    status: string;
+  }> {
+    return this.transport.request('v1.review.subthread.create', {
+      workspace_root: params.workspaceRoot,
+      session_id: params.sessionId,
+      parent_turn_id: params.parentTurnId,
+      mode: params.mode ?? 'virtual_peek',
+      anchor: params.anchor ?? {},
+    });
+  }
+
+  async promoteReviewSubthread(subthreadId: string): Promise<{
+    subthread_id: string;
+    mode: string;
+    subthread_path?: string | null;
+  }> {
+    return this.transport.request('v1.review.subthread.promote', {
+      subthread_id: subthreadId,
+    });
+  }
+
+  async listReviewSubthreads(sessionId: string): Promise<{
+    subthreads: Array<{
+      subthread_id: string;
+      mode: string;
+      status: string;
+      subthread_path?: string | null;
+      resolution_summary_md?: string | null;
+    }>;
+  }> {
+    return this.transport.request('v1.review.subthread.list', {
+      session_id: sessionId,
+    });
+  }
+
   async curateDatasetFromRuns(params: {
     format?: 'sharegpt' | 'chatml' | 'dpo';
     baseModel?: string;
@@ -234,13 +281,67 @@ export class GatewayAndSkillsClient {
     source: string;
     custos_session_id: string;
     imported_new_turns: number;
-    custos_wins_preserved?: number;
+    custos_wins_preserved?: boolean;
   }> {
     return this.transport.request('v1.import.external', {
       source: params.source,
       external_session_id: params.externalSessionId,
       turns_count: params.turnsCount,
       revision: params.revision ?? 'rev1',
+    });
+  }
+
+  async getExperimentTree(experimentId?: string): Promise<{
+    collection: {
+      attempt_id: string;
+      kind: string;
+      workbench_lens: string;
+      primary_metric_key?: string | null;
+      winner_attempt_id?: string | null;
+      frozen_control_globs: string[];
+    } | null;
+    nodes: Array<{
+      id: string;
+      experiment_id: string;
+      recipe_id: string;
+      backend: string;
+      exec_state: string;
+      resource_state: string;
+      parent_checkpoint_id?: string | null;
+      generation: number;
+      source_digest?: string | null;
+      env_receipt?: { lockfile_digest?: string; lockfile_kind?: string } | null;
+    }>;
+  }> {
+    return this.transport.request('v1.experiment.tree.get', {
+      ...(experimentId ? { experiment_id: experimentId } : {}),
+    });
+  }
+
+  async reproduceExperimentAttempt(attemptId: string, workspaceRoot?: string): Promise<{
+    reproduced: boolean;
+    attempt: { id: string };
+  }> {
+    return this.transport.request('v1.experiment.attempt.reproduce', {
+      attempt_id: attemptId,
+      ...(workspaceRoot ? { workspace_root: workspaceRoot } : {}),
+    });
+  }
+
+  async abandonExperimentAttempt(attemptId: string): Promise<{ abandoned: boolean }> {
+    return this.transport.request('v1.experiment.attempt.abandon', {
+      attempt_id: attemptId,
+    });
+  }
+
+  async promoteExperimentWinner(collectionId: string, winnerAttemptId: string, kind = 'ablation'): Promise<{
+    promoted: boolean;
+    winner_attempt_id: string;
+  }> {
+    return this.transport.request('v1.experiment.collection.promote', {
+      collection_id: collectionId,
+      winner_attempt_id: winnerAttemptId,
+      kind,
     });
   }
 }

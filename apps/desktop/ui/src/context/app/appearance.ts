@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef, useCallback } from 'react';
+import { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import { isTauri } from '@tauri-apps/api/core';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import { getCurrentWebview } from '@tauri-apps/api/webview';
@@ -117,12 +117,12 @@ export function useAppearanceSlice(showToast?: (msg: string) => void): Appearanc
     });
   }, []);
 
-  return {
+  return useMemo(() => ({
     appearance,
     resolvedTheme,
     updateAppearance,
     uiScale,
     handleSetUiScale,
     handleStepUiScale,
-  };
+  }), [appearance, resolvedTheme, updateAppearance, uiScale, handleSetUiScale, handleStepUiScale]);
 }

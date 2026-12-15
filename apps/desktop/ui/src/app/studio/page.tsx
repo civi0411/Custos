@@ -265,10 +265,14 @@ export function StudioPage() {
     currentSessions,
     showToast,
   };
+  const handoffPreservingTaskRef = useRef(false);
   useEffect(() => {
     const applyHandoff = (target: StudioHandoffTarget) => {
       const refs = handoffRefs.current;
-      if (target.taskId) refs.setActiveTaskId(target.taskId);
+      if (target.taskId) {
+        handoffPreservingTaskRef.current = true;
+        refs.setActiveTaskId(target.taskId);
+      }
       refs.setMode(target.workbench);
       refs.setIsWebTabOpen(true);
       const url =
@@ -315,7 +319,11 @@ export function StudioPage() {
   const previousMode = useRef(mode);
   useEffect(() => {
     if (previousMode.current !== mode) {
-      setActiveTaskId(null);
+      if (handoffPreservingTaskRef.current) {
+        handoffPreservingTaskRef.current = false;
+      } else {
+        setActiveTaskId(null);
+      }
       previousMode.current = mode;
     }
   }, [mode]);

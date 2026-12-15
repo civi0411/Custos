@@ -129,11 +129,17 @@ export const DashboardPage: React.FC = () => {
   useEffect(() => {
     mounted.current = true;
     void refresh();
+    const unsub = daemonClient.subscribeGlobalEvents((ev) => {
+      if ((ev.type === 'run_updated' || ev.type === 'domain_data_updated' || ev.type === 'persona_item_updated' || ev.type === 'lagged') && !document.hidden) {
+        void refresh();
+      }
+    });
     const timer = window.setInterval(() => {
       if (!document.hidden) void refresh();
-    }, 30000);
+    }, 120_000);
     return () => {
       mounted.current = false;
+      unsub();
       window.clearInterval(timer);
     };
   }, [refresh]);

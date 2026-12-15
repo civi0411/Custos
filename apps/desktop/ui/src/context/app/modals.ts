@@ -1,4 +1,4 @@
-import { useState, useCallback, useEffect } from 'react';
+import { useState, useCallback, useEffect, useMemo } from 'react';
 import { daemonClient } from '@/api/daemon_client';
 import { githubClient } from '@/api/github_client';
 
@@ -260,7 +260,7 @@ export function useModalsSlice({ showToast }: ModalsDeps) {
     [openAccount, openSetup]
   );
 
-  return {
+  return useMemo(() => ({
     isSettingsOpen,
     setIsSettingsOpen,
     settingsTab,
@@ -310,5 +310,15 @@ export function useModalsSlice({ showToast }: ModalsDeps) {
     toggleSidebar,
     isRecentActivityOpen,
     setIsRecentActivityOpen,
-  };
+  }), [
+    isSettingsOpen, settingsTab, openSettings,
+    isSetupOpen, setupTab, openSetup,
+    isAccountOpen, accountTab, openAccount,
+    aiSetupTab, openAiSetup,
+    isNewSessionOpen, isOpenProjectOpen, isAddProviderOpen,
+    isPluginsOpen, openPlugins, isSkillsOpen, openSkills,
+    isHelpOpen, openHelp, isSessionsCollapsed,
+    isGitHubAuthOpen, openGitHubAuth, handleGitHubLogin, handleGitHubLogout,
+    userProfile, isSidebarCollapsed, toggleSidebar, isRecentActivityOpen,
+  ]);
 }

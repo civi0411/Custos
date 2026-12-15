@@ -324,7 +324,7 @@ export function useCanvasLayoutSlice({
     }
   }, [resourceTabs, splitTabId, setIsWebTabOpen]);
 
-  return {
+  return useMemo(() => ({
     tabScope,
     canvasViews,
     setCanvasViews,
@@ -354,5 +354,11 @@ export function useCanvasLayoutSlice({
     setSplitRatio,
     toggleSplitTab,
     closeSplitTab,
-  };
+  }), [
+    tabScope, canvasViews, isWebTabOpen, toggleWebTab,
+    isWebTabExpanded, toggleExpandWebTab, isInspectorOpen, setIsInspectorOpenPersisted,
+    toggleInspector, requestedInspectorTab, openInspectorTab, isResourcePickerOpen,
+    tabStates, currentTabState, resourceTabs, handleCloseResourceTab,
+    splitPercent, splitTabId, splitRatio, toggleSplitTab, closeSplitTab,
+  ]);
 }

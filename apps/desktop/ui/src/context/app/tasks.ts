@@ -1,4 +1,4 @@
-import { useState, useCallback, useEffect } from 'react';
+import { useState, useCallback, useEffect, useMemo } from 'react';
 import { daemonClient } from '@/api/daemon_client';
 import type { Task, TaskStatus, CreateTaskParams } from '@/types/domain';
 
@@ -98,7 +98,7 @@ export function useTasksSlice(showToast: (msg: string) => void): TasksSlice {
     [refreshAfterTaskMutation]
   );
 
-  return {
+  return useMemo(() => ({
     tasks,
     setTasks,
     refreshTasks,
@@ -108,5 +108,5 @@ export function useTasksSlice(showToast: (msg: string) => void): TasksSlice {
     completeTask,
     cancelTask,
     deleteTask,
-  };
+  }), [tasks, refreshTasks, createTask, updateTask, advanceTask, completeTask, cancelTask, deleteTask]);
 }

@@ -1,4 +1,4 @@
-import { useState, useCallback, useEffect, useRef } from 'react';
+import { useState, useCallback, useEffect, useRef, useMemo } from 'react';
 import { daemonClient } from '@/api/daemon_client';
 import type { ExecutionWorkspace, WorkspaceDetectionResult } from '@/types/domain';
 
@@ -233,18 +233,24 @@ export function useWorkspacesSlice({
 
   const activeWorkspace = workspaces.find((w) => w.id === activeWorkspaceId) || null;
 
-  // Poll dirty git worktrees only on engineering/quant lenses while visible (15s cadence), with 5s focus throttle.
+  // SSE-driven workspace refresh with slow 60s fallback on engineering/quant lenses and 5s focus throttle.
   useEffect(() => {
     let lastRefreshAt = Date.now();
     void refreshWorkspaces();
     const shouldPollDirty = activeWorkbench === 'engineering' || activeWorkbench === 'quant';
+    const unsub = daemonClient.subscribeGlobalEvents((ev) => {
+      if ((ev.type === 'domain_data_updated' || ev.type === 'run_updated' || ev.type === 'lagged') && !document.hidden) {
+        lastRefreshAt = Date.now();
+        void refreshWorkspaces();
+      }
+    });
     const interval = shouldPollDirty
       ? setInterval(() => {
           if (!document.hidden) {
             lastRefreshAt = Date.now();
             void refreshWorkspaces();
           }
-        }, 15000)
+        }, 60_000)
       : null;
     const onFocus = () => {
       if (document.hidden || Date.now() - lastRefreshAt < 5_000) return;
@@ -254,6 +260,7 @@ export function useWorkspacesSlice({
     window.addEventListener('focus', onFocus);
     return () => {
       refreshSeqRef.current++;
+      unsub();
       if (interval) clearInterval(interval);
       window.removeEventListener('focus', onFocus);
     };
@@ -537,7 +544,7 @@ export function useWorkspacesSlice({
     return () => { cancelled = true; };
   }, [refreshWorkspaces, setActiveWorkspaceId, setCurrentProject, onProjectRegistered]);
 
-  return {
+  return useMemo(() => ({
     workspaces,
     activeWorkspaceId,
     setActiveWorkspaceId,
@@ -548,5 +555,9 @@ export function useWorkspacesSlice({
     refreshWorkspaceDetection,
     handleProjectOpened,
     handleOpenFolderDirect,
-  };
+  }), [
+    workspaces, activeWorkspaceId, setActiveWorkspaceId, activeWorkspace,
+    refreshWorkspaces, activeDetection, refreshWorkspaceDetection,
+    handleProjectOpened, handleOpenFolderDirect,
+  ]);
 }
