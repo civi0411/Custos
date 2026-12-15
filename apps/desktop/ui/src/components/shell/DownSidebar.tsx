@@ -1,6 +1,8 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type PropsWithChildren } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { AnimatePresence, motion } from 'framer-motion';
 import { AlertTriangle, ExternalLink, PanelBottomClose, RefreshCw, X } from 'lucide-react';
+import { TRANSITION_COLLAPSE } from '@/lib/motion';
 import { daemonClient } from '@/api/daemon_client';
 import type { RunWaterfallView, SupervisionLogEntry, SupervisionRunRecord } from '@/types/workflow_telemetry';
 import { StructuredLogStream } from '@/components/workbenches/shared/run-inspector/StructuredLogStream';
@@ -125,9 +127,15 @@ export const DownSidebar: React.FC = () => {
     setError('');
     void refresh();
     if (!isOpen || target?.status !== 'running') return;
-    const timer = window.setInterval(() => { if (!document.hidden) void refresh(); }, 5000);
+    const unsub = daemonClient.subscribeGlobalEvents((ev) => {
+      if ((ev.type === 'run_updated' || ev.type === 'domain_data_updated' || ev.type === 'lagged') && !document.hidden) {
+        void refresh();
+      }
+    });
+    const timer = window.setInterval(() => { if (!document.hidden) void refresh(); }, 30_000);
     return () => {
       requestSequence.current += 1;
+      unsub();
       window.clearInterval(timer);
     };
   }, [isOpen, refresh, target?.status]);
@@ -142,17 +150,19 @@ export const DownSidebar: React.FC = () => {
     [rawLogs, errorsOnly]
   );
 
-  if (!isOpen) return null;
-
   return (
-    <section
-      ref={sectionRef}
-      tabIndex={-1}
-      onKeyDown={(e) => { if (e.key === 'Escape') { e.preventDefault(); close(); } }}
-      style={{ height: `min(${height}px, 42vh)` }}
-      aria-label="Down Sidebar: Run Logs"
-      className="relative flex min-h-36 shrink-0 flex-col border-t border-border-subtle bg-canvas text-fg-editor outline-none"
-    >
+    <AnimatePresence>
+      {isOpen && (
+        <motion.section
+          ref={sectionRef}
+          tabIndex={-1}
+          initial={{ opacity: 0, height: 0 }}
+          animate={{ opacity: 1, height: `min(${height}px, 42vh)`, transition: TRANSITION_COLLAPSE }}
+          exit={{ opacity: 0, height: 0, transition: TRANSITION_COLLAPSE }}
+          onKeyDown={(e) => { if (e.key === 'Escape') { e.preventDefault(); close(); } }}
+          aria-label="Down Sidebar: Run Logs"
+          className="relative flex min-h-36 shrink-0 flex-col overflow-hidden border-t border-border-subtle bg-canvas text-fg-editor outline-none"
+        >
       <div
         role="separator"
         tabIndex={0}
@@ -169,8 +179,8 @@ export const DownSidebar: React.FC = () => {
       {/* Flush 36px Header matching Center & Right Sidebars */}
       <header className="flex h-9 shrink-0 items-center justify-between gap-2 border-b border-border-subtle bg-canvas-subtle px-3">
         <div className="flex min-w-0 items-center gap-2">
-          <span className="inline-flex h-[26px] items-center gap-1.5 rounded-full border border-border-default bg-surface-2 px-2.5 text-[11px] font-semibold text-fg-editor shadow-2xs shrink-0">
-            <PanelBottomClose className="size-3 shrink-0 text-fg-muted" />
+          <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-fg-editor shrink-0">
+            <PanelBottomClose className="size-3.5 shrink-0 text-fg-muted" />
             <span>Run Logs</span>
           </span>
 
@@ -298,6 +308,8 @@ export const DownSidebar: React.FC = () => {
           <StructuredLogStream logs={logs} />
         )}
       </div>
-    </section>
+        </motion.section>
+      )}
+    </AnimatePresence>
   );
 };

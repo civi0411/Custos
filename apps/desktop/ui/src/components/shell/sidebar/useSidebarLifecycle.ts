@@ -113,6 +113,7 @@ export function useSidebarLifecycle(params: {
       const studyName = det?.name || chosen.split('/').filter(Boolean).pop() || 'Study';
       localStorage.setItem('custos_project_research_path', chosen);
       localStorage.setItem('custos_project_research_name', studyName);
+      window.dispatchEvent(new CustomEvent('custos:research-study-changed', { detail: { path: chosen, name: studyName } }));
       setResearchPath(chosen);
       setResearchDetection(det);
       setResearchStudies((prev) =>
@@ -139,6 +140,7 @@ export function useSidebarLifecycle(params: {
       localStorage.setItem('custos_project_research_path', path);
       if (item?.name) localStorage.setItem('custos_project_research_name', item.name);
     } catch {}
+    window.dispatchEvent(new CustomEvent('custos:research-study-changed', { detail: { path, name: item?.name ?? null } }));
     const ws = workspaces.find((w) => normPath(w.path) === normPath(path));
     if (ws?.id) onSelectWorkspace(ws.id);
   };
@@ -162,6 +164,7 @@ export function useSidebarLifecycle(params: {
           localStorage.removeItem('custos_project_research_name');
         }
       } catch {}
+      window.dispatchEvent(new CustomEvent('custos:research-study-changed', { detail: { path: successor?.path ?? null, name: successor?.name ?? null } }));
     }
     onShowToast?.('Closed research study from sidebar.');
   };

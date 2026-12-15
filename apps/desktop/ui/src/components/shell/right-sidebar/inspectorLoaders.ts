@@ -2,6 +2,7 @@ import { daemonClient } from '@/api/daemon_client';
 import type { RightSidebarTab } from '@/architecture/workbenchRegistry';
 import type { OrcaTab } from '@/components/workbenches/OrcaTabbedContainer';
 import type { GovernanceState } from '@/context/GovernanceContext';
+import type { Session } from '@/types';
 import type {
   ExecutionWorkspace,
   OutboxActionItem,
@@ -12,7 +13,9 @@ import type {
 } from '@/types/domain';
 
 export interface InspectorLoadContext {
+  workbenchMode?: string;
   activeWorkspace?: ExecutionWorkspace | null;
+  activeSession?: Session;
   activeTask?: Task | null;
   inspectedTab?: OrcaTab;
   relativeDir: string;
@@ -92,7 +95,13 @@ export const INSPECTOR_LOADERS: Record<RightSidebarTab, InspectorLoader> = {
     setters.setReviews(res || []);
   },
 
-  async library({ isCurrentRequest, setters }) {
+  async library({ activeWorkspace, activeTask, isCurrentRequest, setters }) {
+    if (!activeWorkspace?.id && !activeTask?.id) {
+      if (!isCurrentRequest()) return;
+      setters.setSources([]);
+      setters.setClaims([]);
+      return;
+    }
     const [srcRes, claimRes] = await Promise.allSettled([
       daemonClient.listResearchSources(),
       daemonClient.listResearchClaims(),
@@ -100,12 +109,6 @@ export const INSPECTOR_LOADERS: Record<RightSidebarTab, InspectorLoader> = {
     if (!isCurrentRequest()) return;
     setters.setSources(srcRes.status === 'fulfilled' ? (srcRes.value || []) : []);
     setters.setClaims(claimRes.status === 'fulfilled' ? (claimRes.value || []) : []);
-  },
-
-  async claims({ isCurrentRequest, setters }) {
-    const res = await daemonClient.listResearchClaims();
-    if (!isCurrentRequest()) return;
-    setters.setClaims(res || []);
   },
 
   async inbox({ activeTask, gov, isCurrentRequest, setters }) {
@@ -117,10 +120,10 @@ export const INSPECTOR_LOADERS: Record<RightSidebarTab, InspectorLoader> = {
     setters.setBotItems(gov.botEscalations);
   },
 
-  async vault({ activeTask, isCurrentRequest, setters }) {
+  async vault({ activeSession, activeTask, isCurrentRequest, setters }) {
     const [nRes, dRes, factsRes, grantsRes] = await Promise.allSettled([
-      daemonClient.listNotes(),
-      daemonClient.listDrafts(),
+      daemonClient.listNotes(activeSession?.id),
+      daemonClient.listDrafts(activeSession?.id, activeTask?.id),
       daemonClient.listMemoryFacts(30),
       daemonClient.listAuthorityGrants(activeTask?.id),
     ]);
@@ -146,7 +149,7 @@ export const INSPECTOR_LOADERS: Record<RightSidebarTab, InspectorLoader> = {
     setters.setPositions(pRes?.positions || []);
   },
 
-  async bot_activity({ inspectedTab, gov, isCurrentRequest, setters }) {
+  async bot_activity({ workbenchMode, inspectedTab, gov, isCurrentRequest, setters }) {
     const query = inspectedTab?.url?.includes('?')
       ? new URLSearchParams(inspectedTab.url.slice(inspectedTab.url.indexOf('?') + 1))
       : null;
@@ -169,6 +172,15 @@ export const INSPECTOR_LOADERS: Record<RightSidebarTab, InspectorLoader> = {
       const room = gov.rooms?.find((r: any) => r.id === roomId);
       const members = new Set<string>(room?.member_persona_ids ?? []);
       items = items.filter((i: any) => i.persona_id && members.has(i.persona_id));
+    } else if (!personaId && workbenchMode) {
+      const canonicalWb = workbenchMode === 'engineering' ? 'coding' : workbenchMode === 'copilot' ? 'assistant' : workbenchMode;
+      const personaById = new Map(gov.personas.map((p: any) => [p.id, p]));
+      items = items.filter((i: any) => {
+        if (!i.persona_id) return true;
+        const p: any = personaById.get(i.persona_id);
+        if (!p) return true;
+        return p.default_workbench === canonicalWb || p.acts_for?.allowed_workbenches?.includes(canonicalWb);
+      });
     }
     setters.setBotItems(items);
   },

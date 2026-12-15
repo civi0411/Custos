@@ -1,5 +1,7 @@
 import React, { useEffect, useState } from 'react';
+import { AnimatePresence, motion } from 'framer-motion';
 import { ChevronDown, ChevronRight } from 'lucide-react';
+import { TRANSITION_COLLAPSE } from '@/lib/motion';
 
 export interface CollapsibleSectionProps {
   title: string;
@@ -86,7 +88,18 @@ export const CollapsibleSection: React.FC<CollapsibleSectionProps> = ({
           </div>
         )}
       </div>
-      {open && <div className={bodyClassName}>{children}</div>}
+      <AnimatePresence initial={false}>
+        {open && (
+          <motion.div
+            initial={{ opacity: 0, height: 0 }}
+            animate={{ opacity: 1, height: 'auto', transition: TRANSITION_COLLAPSE }}
+            exit={{ opacity: 0, height: 0, transition: TRANSITION_COLLAPSE }}
+            className={`overflow-hidden ${bodyClassName}`}
+          >
+            {children}
+          </motion.div>
+        )}
+      </AnimatePresence>
     </div>
   );
 };

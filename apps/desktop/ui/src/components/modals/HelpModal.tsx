@@ -110,7 +110,7 @@ export const HelpModal: React.FC<HelpModalProps> = ({ isOpen, onClose }) => {
                     <span className="text-fg-muted">Connection</span>
                     <span className="flex items-center gap-1 text-workbench-accent font-medium">
                       <ShieldCheck className="size-3.5" />
-                      {daemonInfo ? 'Connected' : 'Connecting…'}
+                      {daemonInfo ? (daemonInfo.status === 'offline' ? 'Offline' : 'Connected') : 'Connecting…'}
                     </span>
                   </div>
                 </div>

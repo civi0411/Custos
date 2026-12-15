@@ -18,6 +18,8 @@ import { useResourcePicker } from '@/components/shell/useResourcePicker';
 import { DownSidebar, useDownSidebar } from '@/components/shell/DownSidebar';
 import { useSpatialLayout } from '@/hooks/useSpatialLayout';
 import { isPrimaryMod, isTerminalTarget } from '@/lib/utils';
+import { useResearchStudySelection, resolveBoundWorkspace } from '@/components/shell/useWorkbenchBoundSelection';
+import { useQuantSelection } from '@/components/workbenches/quant/quantSelectionStore';
 const CodingWelcomeStage = React.lazy(() =>
   import('@/components/workbenches/coding/CodingWelcomeStage').then((m) => ({
     default: m.CodingWelcomeStage,
@@ -302,8 +304,18 @@ export const AppWorkspaceShell: React.FC<AppWorkspaceShellProps> = (props) => {
       : mode === 'quant' ? pack === 'quant'
       : ['assistant', 'copilot'].includes(pack);
   });
+  const researchStudy = useResearchStudySelection();
+  const quantSelection = useQuantSelection();
   const inspectedTab = screenResourceTabs.tabs.find(tab => tab.id === screenResourceTabs.activeTabId);
-  const inspectedWorkspace = isWebTabOpen && inspectedTab?.workspaceId ? workspaces.find(workspace => workspace.id === inspectedTab.workspaceId) : activeWorkspace;
+  const inspectedWorkspace = resolveBoundWorkspace({
+    mode,
+    activeWorkspace,
+    workspaces,
+    inspectedTab,
+    isWebTabOpen,
+    researchStudyPath: researchStudy.path,
+    quantStrategyId: quantSelection.strategyId,
+  });
   const inspectedSession = isWebTabOpen
     ? inspectedTab?.sessionId
       ? allSessions.find(session => session.id === inspectedTab.sessionId)
@@ -547,7 +559,7 @@ export const AppWorkspaceShell: React.FC<AppWorkspaceShellProps> = (props) => {
         <RightSidebar
           isOpen={isInspectorOpen}
           onClose={() => setIsInspectorOpen(false)}
-          activeWorkspace={inspectedWorkspace || activeWorkspace}
+          activeWorkspace={mode === 'engineering' ? (inspectedWorkspace || activeWorkspace) : inspectedWorkspace}
           activeSession={inspectedSession}
           activeTask={inspectedTask}
           activeTab={inspectedTab}

@@ -274,7 +274,7 @@ export const UsagePopover: React.FC<UsagePopoverProps> = ({
 
   return createPortal(
     <>
-      <div className="fixed inset-0 z-[90] bg-transparent" onClick={onClose} />
+      <div className="fixed inset-0 z-[90] bg-transparent" onClick={() => { onClose(); if (restoreFocus) window.requestAnimationFrame(restoreFocus); }} />
 
       <div
         className={`${positionClasses} max-h-[calc(100vh-4rem)] w-[min(396px,calc(100vw-2rem))] overflow-y-auto bg-surface-1 border border-border-subtle rounded-2xl shadow-2xl z-[100] p-4 text-fg-editor select-none`}

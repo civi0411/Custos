@@ -77,13 +77,14 @@ export const TaskDetailView: React.FC<TaskDetailViewProps> = ({
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape' && !document.querySelector('[aria-modal="true"]')) {
+        if (isEditingTitle) return;
         e.preventDefault();
         onBack();
       }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [onBack]);
+  }, [onBack, isEditingTitle]);
 
   const boundWorkspace = workspaces.find(
     (w) => w.id === (task.metadata?.workspace_id || selectedWorkspaceId)

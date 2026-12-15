@@ -6,7 +6,7 @@ import type { DockOpenTabFn } from '../RightSidebarDockPanels';
 import { DockCard as Card, DockHeaderBar, DockSection, copyValue, openMenuFromKeyboard } from './DockPrimitives';
 
 interface ResearchDockPanelProps {
-  tabId: 'library' | 'claims';
+  tabId: 'library';
   inspectedTabUrl?: string;
   activeTask?: Task | null;
   onOpenTab?: DockOpenTabFn;
@@ -31,7 +31,7 @@ export const ResearchDockPanel: React.FC<ResearchDockPanelProps> = (props) => {
   );
 
   // ── RESEARCH: UNIFIED STUDY PANEL (Sources + Claims in collapsible Orca sections) ──
-  if (tabId === 'library' || tabId === 'claims') {
+  if (tabId === 'library') {
     const criteria = Array.isArray(activeTask?.contract?.criteria) ? activeTask.contract.criteria : [];
     const totalItems = sources.length + claims.length;
     return (

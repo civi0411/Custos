@@ -192,7 +192,7 @@ export const AppStatusBar: React.FC = () => {
     void fetchStatus();
     const interval = setInterval(() => {
       if (!document.hidden) void fetchStatus();
-    }, 30_000);
+    }, 120_000);
     return () => clearInterval(interval);
   }, [fetchStatus]);
 

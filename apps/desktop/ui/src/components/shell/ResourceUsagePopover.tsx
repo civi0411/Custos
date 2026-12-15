@@ -1,5 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
+import { motion } from 'framer-motion';
+import { SPRING_POP } from '@/lib/motion';
 import {
   Activity,
   AppWindow,
@@ -160,9 +162,17 @@ export const ResourceUsagePopover: React.FC<ResourceUsagePopoverProps> = ({
 
   return createPortal(
     <>
-      <div className="fixed inset-0 z-[90] bg-transparent" onClick={onClose} />
-
       <div
+        className="fixed inset-0 z-[90] bg-transparent"
+        onClick={() => {
+          onClose();
+          if (restoreFocus) window.requestAnimationFrame(restoreFocus);
+        }}
+      />
+
+      <motion.div
+        initial={{ opacity: 0, scale: 0.96, y: 6 }}
+        animate={{ opacity: 1, scale: 1, y: 0, transition: SPRING_POP }}
         className={`${positionClasses} max-h-[calc(100vh-4rem)] w-[min(392px,calc(100vw-2rem))] overflow-y-auto bg-surface-1 border border-border-subtle rounded-2xl shadow-2xl z-[100] p-4 text-fg-editor select-none`}
         onClick={(e) => e.stopPropagation()}
         role="dialog"
@@ -479,7 +489,7 @@ export const ResourceUsagePopover: React.FC<ResourceUsagePopoverProps> = ({
             </div>
           </details>
         )}
-      </div>
+      </motion.div>
     </>,
     document.body
   );

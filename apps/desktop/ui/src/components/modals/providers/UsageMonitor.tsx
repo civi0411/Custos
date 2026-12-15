@@ -121,8 +121,13 @@ export const UsageMonitor: React.FC = () => {
 
   useEffect(() => {
     alive.current = true; void refresh(true);
-    const timer = window.setInterval(() => { if (!document.hidden) void refresh(false); }, 15000);
-    return () => { alive.current = false; window.clearInterval(timer); };
+    const unsub = daemonClient.subscribeGlobalEvents((ev) => {
+      if ((ev.type === 'run_updated' || ev.type === 'grant_updated' || ev.type === 'lagged') && !document.hidden) {
+        void refresh(false);
+      }
+    });
+    const timer = window.setInterval(() => { if (!document.hidden) void refresh(false); }, 60_000);
+    return () => { alive.current = false; unsub(); window.clearInterval(timer); };
   }, [refresh]);
 
   const records = useMemo(() => (report?.records || []).filter(r => period === 'all' || Date.parse(r.recorded_at) >= Date.now() - Number(period) * 86400000), [report, period]);
