@@ -12,6 +12,7 @@ import { ConversationMarkdown } from './ConversationMarkdown';
 import { MessageTimingPill } from './MessageTimingPill';
 import { ArtifactChipCard, type ArtifactRecord } from './artifacts';
 import { WorkbenchOwlIcon } from '@/components/workbenches/WorkbenchMascotIcon';
+import { contextMenuService } from '@/components/common/context-menu/ContextMenuService';
 
 interface ConversationMessageRowProps {
   msg: ChatMessage;
@@ -92,9 +93,33 @@ export const ConversationMessageRow: React.FC<ConversationMessageRowProps> = Rea
       });
   };
 
+  const openMessageMenu = (x: number, y: number, targetEl: HTMLElement) => {
+    contextMenuService.open(x, y, [
+      {
+        id: 'copy-message',
+        label: 'Copy Message',
+        isEnabled: () => Boolean(text),
+        execute: async () => {
+          if (navigator.clipboard?.writeText && text) {
+            await navigator.clipboard.writeText(text);
+            onShowToast?.('Copied message');
+          }
+        },
+      },
+    ], msg, targetEl);
+  };
+
   if (isUser) {
     return (
-      <div aria-label="User message" className="conversation-user-message space-y-2">
+      <div
+        aria-label="User message"
+        onContextMenu={(e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          openMessageMenu(e.clientX, e.clientY, e.currentTarget);
+        }}
+        className="conversation-user-message space-y-2"
+      >
         <div className="conversation-markdown text-[14px] leading-[1.6] text-fg-editor space-y-2.5 min-w-0 break-words [overflow-wrap:anywhere]">
           {text && <ConversationMarkdown text={text} isStreaming={false} />}
         </div>
@@ -103,7 +128,15 @@ export const ConversationMessageRow: React.FC<ConversationMessageRowProps> = Rea
   }
 
   return (
-    <div aria-label="Agent message" className="group flex items-start gap-3 min-w-0">
+    <div
+      aria-label="Agent message"
+      onContextMenu={(e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        openMessageMenu(e.clientX, e.clientY, e.currentTarget);
+      }}
+      className="group flex items-start gap-3 min-w-0"
+    >
       <div className="mt-0.5 flex size-6 shrink-0 items-center justify-center rounded-lg border border-border-subtle bg-surface-1">
         <WorkbenchOwlIcon workbench={mode} className="size-4" />
       </div>

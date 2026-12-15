@@ -25,6 +25,10 @@ export const StageLineageTab: React.FC<StageLineageTabProps> = ({
   const [subthreadOpen, setSubthreadOpen] = useState(false);
   const [subthreadPrompt, setSubthreadPrompt] = useState('');
   const [rewinding, setRewinding] = useState(false);
+  const [rewindPreview, setRewindPreview] = useState<{
+    touched: number;
+    conflicts: number;
+  } | null>(null);
 
   const handleDryRunRewind = async () => {
     if (!artifact.sessionId || rewinding) return;
@@ -32,6 +36,7 @@ export const StageLineageTab: React.FC<StageLineageTabProps> = ({
     try {
       const report = await daemonClient.gateway.rewindSession(artifact.sessionId, [], { dryRun: true });
       const touched = report.restored_paths.length + report.removed_paths.length;
+      setRewindPreview({ touched, conflicts: report.conflicts.length });
       if (report.conflicts.length > 0) {
         host.toast(`Rewind blocked: ${report.conflicts.length} conflict(s) detected`);
       } else {
@@ -39,6 +44,22 @@ export const StageLineageTab: React.FC<StageLineageTabProps> = ({
       }
     } catch (err) {
       host.toast(`Rewind check failed: ${err instanceof Error ? err.message : String(err)}`);
+    } finally {
+      setRewinding(false);
+    }
+  };
+
+  const handleConfirmRewind = async () => {
+    if (!artifact.sessionId || rewinding) return;
+    setRewinding(true);
+    try {
+      const report = await daemonClient.gateway.rewindSession(artifact.sessionId, [], { dryRun: false });
+      const touched = report.restored_paths.length + report.removed_paths.length;
+      setRewindPreview(null);
+      window.dispatchEvent(new CustomEvent('custos:workspace-mutated'));
+      host.toast(`Rewound ${touched} file(s) safely`);
+    } catch (err) {
+      host.toast(`Rewind failed: ${err instanceof Error ? err.message : String(err)}`);
     } finally {
       setRewinding(false);
     }
@@ -119,16 +140,28 @@ export const StageLineageTab: React.FC<StageLineageTabProps> = ({
           <span>Causal Anchor &amp; Version DAG ({versions.length || 1})</span>
           <div className="flex items-center gap-1.5">
             {artifact.sessionId && (
-              <button
-                type="button"
-                onClick={() => void handleDryRunRewind()}
-                disabled={rewinding}
-                className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] font-medium text-fg-default hover:bg-surface-2 cursor-pointer"
-                title="Preview conflict-safe rewind for this session"
-              >
-                <RotateCcw className="size-3" />
-                <span>Rewind Check</span>
-              </button>
+              <>
+                <button
+                  type="button"
+                  onClick={() => void handleDryRunRewind()}
+                  disabled={rewinding}
+                  className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] font-medium text-fg-default hover:bg-surface-2 cursor-pointer"
+                  title="Preview conflict-safe rewind for this session"
+                >
+                  <RotateCcw className="size-3" />
+                  <span>Rewind Check</span>
+                </button>
+                {rewindPreview && rewindPreview.conflicts === 0 && (
+                  <button
+                    type="button"
+                    onClick={() => void handleConfirmRewind()}
+                    disabled={rewinding}
+                    className="inline-flex items-center gap-1 rounded bg-task-active/15 px-1.5 py-0.5 text-[10px] font-semibold text-task-active hover:bg-task-active/25 cursor-pointer"
+                  >
+                    Apply Rewind ({rewindPreview.touched})
+                  </button>
+                )}
+              </>
             )}
             <button
               type="button"
