@@ -1,6 +1,8 @@
 import { useState, useEffect, useMemo, useCallback, useRef } from 'react';
-import { Shield, RotateCw, Play, Sparkles } from 'lucide-react';
+import { RotateCw, Play, Sparkles } from 'lucide-react';
+import { EXECUTION_CIRCUIT_BREAKERS, ExecutionGuardsSection } from './ExecutionGuardsSection';
 import { WorkbenchPane } from '@/components/common/WorkbenchPane';
+import { ConfirmModal } from '@/components/common/ConfirmModal';
 import { useAgentSurfaceSync } from '@/components/common/HumanAgentGuide';
 import { daemonClient } from '@/api/daemon_client';
 import { quantSelectionStore, useQuantSelection } from '../quantSelectionStore';
@@ -389,9 +391,7 @@ export function ExecutionView({ taskId, scopeKey, onEnsureTask, onShowToast, onA
   };
 
   const handleKillSwitch = async () => {
-    if (!window.confirm('Trigger Emergency Kill-Switch? This will immediately cancel all draft and pending orders.')) {
-      return;
-    }
+    setConfirmKillOpen(false);
     try {
       const res = await daemonClient.triggerQuantKillSwitch({
         reason: 'Operator Emergency Kill-Switch Triggered via Execution Pane',
@@ -407,13 +407,10 @@ export function ExecutionView({ taskId, scopeKey, onEnsureTask, onShowToast, onA
     }
   };
 
-  const circuitBreakers = [
-    { rule: 'Max Single Order Notional', threshold: '$50,000', action: 'Enforced by PreTradeDecisionGate' },
-    { rule: 'Max Daily Executed Notional', threshold: '$250,000', action: 'Summed from persisted paper/live fills' },
-    { rule: 'Task Max Drawdown Stop', threshold: '20.0%', action: 'Reject new entries when breached' },
-  ];
+  const circuitBreakers = EXECUTION_CIRCUIT_BREAKERS;
 
   const [activeSection, setActiveSection] = useState<'trade' | 'positions' | 'guards'>('trade');
+  const [confirmKillOpen, setConfirmKillOpen] = useState(false);
   useAgentSurfaceSync(() => {
     void fetchOrdersAndPositions();
     void loadMarketBars(ticketSymbol, timeframe);
@@ -461,8 +458,8 @@ export function ExecutionView({ taskId, scopeKey, onEnsureTask, onShowToast, onA
             </button>
             <button
               type="button"
-              onClick={handleKillSwitch}
-              className="px-2 py-1 rounded-md border border-task-failed/40 text-task-failed text-[11px] font-semibold hover:bg-task-failed/15"
+              onClick={() => setConfirmKillOpen(true)}
+              className="px-2 py-1 rounded-md border border-task-failed/40 text-task-failed text-[11px] font-semibold hover:bg-task-failed/15 cursor-pointer"
               title="Cancel all draft and pending orders immediately"
             >
               Kill-Switch
@@ -560,24 +557,17 @@ export function ExecutionView({ taskId, scopeKey, onEnsureTask, onShowToast, onA
           </>
         )}
 
-        {activeSection === 'guards' && (
-          <div className="rounded-lg border border-[var(--color-border-subtle)] bg-[var(--color-surface-1)] p-4 space-y-2">
-            <div className="flex items-center gap-1.5 text-xs font-semibold text-[var(--color-fg-muted)] uppercase tracking-wider">
-              <Shield size={14} className="text-task-blocked" />
-              <span>Active Circuit Breakers & Guard Thresholds</span>
-            </div>
-            <div className="grid grid-cols-[repeat(auto-fit,minmax(160px,1fr))] gap-3 pt-1">
-              {circuitBreakers.map((cb, idx) => (
-                <div key={idx} className="p-3 rounded border border-[var(--color-border-subtle)] bg-[var(--color-surface-2)]">
-                  <div className="text-xs font-semibold text-[var(--color-fg)]">{cb.rule}</div>
-                  <div className="mt-1 text-[11px] text-task-blocked font-mono">Limit: {cb.threshold}</div>
-                  <div className="mt-0.5 text-[10px] text-[var(--color-fg-muted)]">{cb.action}</div>
-                </div>
-              ))}
-            </div>
-          </div>
-        )}
+        {activeSection === 'guards' && <ExecutionGuardsSection />}
       </div>
+      <ConfirmModal
+        isOpen={confirmKillOpen}
+        title="Trigger Emergency Kill-Switch?"
+        message="This will immediately cancel all local draft and pending orders."
+        confirmLabel="Cancel Orders"
+        danger
+        onCancel={() => setConfirmKillOpen(false)}
+        onConfirm={() => void handleKillSwitch()}
+      />
     </WorkbenchPane>
   );
 }

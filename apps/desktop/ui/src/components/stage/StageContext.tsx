@@ -1,5 +1,6 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { daemonClient } from '@/api/daemon_client';
+import { captureLiveRevision, isStaleFetch, markLiveRevision } from '@/api/live_revision';
 import { useAppContext } from '@/context/AppContext';
 import { appendConversationDraft } from '@/components/chat/conversationDrafts';
 import type { ArtifactKind, ArtifactRecord } from '@/components/chat/artifacts/artifactTypes';
@@ -117,7 +118,7 @@ export const StageProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const syncBridgeMeta = useCallback(
     (currentArtifact: StageArtifact | null) => {
       const merged = getMergedBridge();
-      const nextScope = `${merged.workspaceId || ''}|${merged.taskId || ''}|${merged.roomId || ''}`;
+      const nextScope = `${activeWorkbench}|${merged.workspaceId || ''}|${merged.taskId || ''}|${merged.roomId || ''}`;
       setShelfScopeKey((prev) => (prev === nextScope ? prev : nextScope));
       const nextApprove = Boolean(
         currentArtifact &&
@@ -126,7 +127,7 @@ export const StageProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       );
       setCanApproveBridge((prev) => (prev === nextApprove ? prev : nextApprove));
     },
-    [getMergedBridge],
+    [activeWorkbench, getMergedBridge],
   );
 
   const artifactRef = useRef<StageArtifact | null>(null);
@@ -154,6 +155,7 @@ export const StageProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     refreshInFlightRef.current = true;
     const bridge = getMergedBridge();
     setShelfLoading(true);
+    const rev = captureLiveRevision('stage:shelf');
     try {
       const wsId = bridge.workspaceId ?? (activeWorkspaceId || undefined);
       const rows = await daemonClient.shared.listScopedArtifacts({
@@ -162,6 +164,7 @@ export const StageProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         room_id: bridge.roomId,
         limit: 60,
       });
+      if (isStaleFetch('stage:shelf', rev)) return;
       setShelf(rows.map((r) => wireToStageArtifact(r)));
     } catch {
       /* daemon may be booting or offline */
@@ -178,6 +181,7 @@ export const StageProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   useEffect(() => {
     return daemonClient.subscribeGlobalEvents((ev) => {
       if (ev.type === 'domain_data_updated' || ev.type === 'blackboard_updated') {
+        markLiveRevision('stage:shelf');
         void refreshShelf();
         const bridge = getMergedBridge();
         const stageVisible = zenOpen || Boolean(bridge.activeStageTabInCanvas) || Boolean(isInspectorOpen && bridge.isDockStageActive);
@@ -411,7 +415,20 @@ export const StageProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         if (bridge.openWorkbenchTab) {
           bridge.openWorkbenchTab(workbench, tab, opts);
         } else {
-          showToast(`Open /studio (${workbench}) → ${tab}`);
+          window.dispatchEvent(new CustomEvent('custos:switch-workbench', { detail: workbench }));
+          window.dispatchEvent(
+            new CustomEvent('custos:open-resource-tab', {
+              detail: {
+                id: tab,
+                title: opts?.title || tab,
+                url: opts?.url,
+                workspaceId: opts?.workspaceId,
+              },
+            }),
+          );
+          if (typeof window !== 'undefined' && !window.location.hash.startsWith('#/studio')) {
+            window.location.hash = '#/studio';
+          }
         }
       },
       attachContext: (label, text, sid) => {
@@ -450,6 +467,10 @@ export const StageProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         if (bridge.onHandoffToBoss) {
           bridge.onHandoffToBoss(art, prompt);
         } else {
+          const text = (prompt || `Review artifact: ${art.title}`).trim();
+          if (typeof window !== 'undefined') {
+            window.location.hash = `#/bots?personaId=boss&prompt=${encodeURIComponent(text)}`;
+          }
           showToast('Opened Boss handoff for artifact');
         }
       },

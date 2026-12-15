@@ -441,8 +441,8 @@ export const NotebookWorkbenchPane: React.FC<NotebookWorkbenchPaneProps> = ({ se
                       outputs: [],
                       createdAt: new Date().toISOString(),
                     });
-                    onShowToast?.(`Promoted cell ${index + 1} to Experiments Method Recipe.`);
-                    onOpenTab?.('experiments');
+                    onShowToast?.(`Promoted cell ${index + 1} to Methods Recipe.`);
+                    onOpenTab?.('knowledge');
                   } catch (err) {
                     onShowToast?.(`Promote failed: ${String(err)}`);
                   }

@@ -75,10 +75,18 @@ export const RunWaterfallInspector: React.FC<RunWaterfallInspectorProps> = ({
 
   useEffect(() => {
     if (detail?.run.status !== 'running') return;
+    const unsub = daemonClient.subscribeGlobalEvents((ev) => {
+      if ((ev.type === 'run_updated' || ev.type === 'domain_data_updated' || ev.type === 'lagged') && !document.hidden) {
+        void fetchWaterfall(true);
+      }
+    });
     const timer = window.setInterval(() => {
       if (!document.hidden) void fetchWaterfall(true);
-    }, 4000);
-    return () => window.clearInterval(timer);
+    }, 30_000);
+    return () => {
+      unsub();
+      window.clearInterval(timer);
+    };
   }, [runId, detail?.run.status]);
 
   useEffect(() => {

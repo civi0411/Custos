@@ -28,7 +28,7 @@ export const DecisionVerdictCard: React.FC<DecisionVerdictCardProps> = ({
       <div className="flex items-center justify-between gap-2 pb-2 border-b border-border-subtle">
         <span className="inline-flex items-center gap-1.5 font-semibold text-fg-editor">
           <Scale className="size-3.5 text-workbench-accent" />
-          SystemOne Judgment Verdict
+          Judgment Verdict
         </span>
         <span className="px-1.5 py-0.5 rounded bg-surface-2 font-mono text-[9.5px] text-fg-subtle">
           {model} · {backend}
@@ -56,7 +56,7 @@ export const DecisionVerdictCard: React.FC<DecisionVerdictCardProps> = ({
             {typeof entry.noul === 'number' && (
               <div className="space-y-1">
                 <div className="flex justify-between font-mono text-[10px] text-fg-muted">
-                  <span>Probability (noul)</span>
+                  <span>Confidence</span>
                   <strong className="text-fg-editor">{(entry.noul * 100).toFixed(1)}%</strong>
                 </div>
                 <div className="h-1.5 rounded-full bg-surface-2 overflow-hidden">

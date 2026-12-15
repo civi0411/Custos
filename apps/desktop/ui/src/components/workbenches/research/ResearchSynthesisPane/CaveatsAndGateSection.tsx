@@ -79,7 +79,7 @@ export const CaveatsAndGateSection: React.FC<CaveatsAndGateSectionProps> = ({
               onChange={(e) => onEnforceVerificationChange(e.target.checked)}
               className="sr-only peer"
             />
-            <div className="w-10 h-5 bg-[var(--color-surface-3)] peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-border-default after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-border-muted after:border after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-task-active"></div>
+            <div className="w-10 h-5 bg-[var(--color-surface-3)] rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-border-default after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-canvas after:border-border-muted after:border after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-task-active"></div>
           </label>
         </div>
 
@@ -97,9 +97,10 @@ export const CaveatsAndGateSection: React.FC<CaveatsAndGateSectionProps> = ({
             Output: Immutable Task Contracts with <code className="font-mono text-[10px] text-fg-muted">Diff</code> and <code className="font-mono text-[10px] text-fg-muted">TestResult</code> evidence requirements.
           </div>
           <button
+            type="button"
             onClick={onExecuteHandoff}
             disabled={executing || (enforceVerification && verificationViolations.length > 0)}
-            className="px-4 py-2 rounded-lg bg-task-active hover:opacity-90 text-on-accent text-xs font-semibold transition flex items-center gap-2 shadow-xs disabled:opacity-40 disabled:cursor-not-allowed"
+            className="px-4 py-2 rounded-lg bg-task-active hover:opacity-90 text-on-accent text-xs font-semibold transition flex items-center gap-2 shadow-xs disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
           >
             <ArrowRight size={14} className={executing ? 'animate-pulse' : ''} />
             <span>Execute Handoff to Coding</span>

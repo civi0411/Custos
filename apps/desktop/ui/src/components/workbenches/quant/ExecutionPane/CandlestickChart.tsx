@@ -231,10 +231,14 @@ export const CandlestickChart: React.FC<CandlestickChartProps> = ({
       ctx.fillRect(x - barWidth / 2, bodyTop, barWidth, bodyHeight);
     });
 
+    const barTolerance = bars.length >= 2
+      ? Math.max(30, Math.abs(bars[1].timestamp - bars[0].timestamp) * 0.6)
+      : 43200;
+
     // Plot persisted Buy / Sell fill markers
     if (overlays.fills && fills.length > 0) {
       fills.slice(0, 80).forEach((f) => {
-        const idx = bars.findIndex((b) => Math.abs(b.timestamp - f.timestamp) <= 86400);
+        const idx = bars.findIndex((b) => Math.abs(b.timestamp - f.timestamp) <= barTolerance);
         if (idx < 0) return;
         const x = idx * barSpacing + barSpacing / 2;
         const y = 10 + (1 - (f.price - minPrice) / priceRange) * pricePlotHeight;
@@ -279,14 +283,18 @@ export const CandlestickChart: React.FC<CandlestickChartProps> = ({
     if (!canvas || bars.length === 0) return;
     const rect = canvas.getBoundingClientRect();
     const x = e.clientX - rect.left;
-    const idx = Math.floor(x / ((canvas.clientWidth - 60) / bars.length));
+    const plotWidth = Math.max(40, canvas.clientWidth - 72);
+    const idx = Math.floor(x / (plotWidth / bars.length));
     if (idx < 0 || idx >= bars.length) return;
     if (overlays.virtualSignal) {
       setVirtualFillIdx(idx);
       return;
     }
     const bar = bars[idx];
-    const hitFill = fills.find((f) => Math.abs(f.timestamp - bar.timestamp) <= 86400);
+    const barTolerance = bars.length >= 2
+      ? Math.max(30, Math.abs(bars[1].timestamp - bars[0].timestamp) * 0.6)
+      : 43200;
+    const hitFill = fills.find((f) => Math.abs(f.timestamp - bar.timestamp) <= barTolerance);
     if (hitFill) {
       const bps = bar.close > 0 ? ((hitFill.price - bar.close) / bar.close) * 10000 : null;
       setSelectedFill({ ...hitFill, slippageBps: bps });
