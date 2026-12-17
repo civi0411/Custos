@@ -35,6 +35,18 @@ impl PackVerifier for DeflatedSharpeVerifier {
             };
         }
 
+        let valid_trial_sharpes: Vec<f64> = ctx
+            .metadata
+            .get("trial_sharpes")
+            .and_then(|v| v.as_array())
+            .map(|arr| {
+                arr.iter()
+                    .filter_map(|x| x.as_f64())
+                    .filter(|v| v.is_finite())
+                    .collect()
+            })
+            .unwrap_or_default();
+
         let periods_per_year = ctx
             .metadata
             .get("periods_per_year")
@@ -42,12 +54,15 @@ impl PackVerifier for DeflatedSharpeVerifier {
             .filter(|v| v.is_finite() && *v > 0.0)
             .unwrap_or(252.0);
         let per_period_sharpe = sharpe / periods_per_year.sqrt();
-        let trials = ctx
-            .metadata
-            .get("trials_count")
-            .and_then(|v| v.as_u64())
-            .unwrap_or(2)
-            .max(1) as usize;
+        let trials = if !valid_trial_sharpes.is_empty() {
+            valid_trial_sharpes.len()
+        } else {
+            ctx.metadata
+                .get("trials_count")
+                .and_then(|v| v.as_u64())
+                .unwrap_or(2)
+                .max(1) as usize
+        };
         let sample_len = ctx
             .metadata
             .get("sample_length")
@@ -63,12 +78,24 @@ impl PackVerifier for DeflatedSharpeVerifier {
             .get("kurtosis")
             .and_then(|v| v.as_f64())
             .unwrap_or(3.0);
+        let computed_variance = if valid_trial_sharpes.len() > 1 {
+            let n = valid_trial_sharpes.len() as f64;
+            let mean = valid_trial_sharpes.iter().sum::<f64>() / n;
+            let var = valid_trial_sharpes
+                .iter()
+                .map(|s| (s - mean).powi(2))
+                .sum::<f64>()
+                / (n - 1.0);
+            var.max(1e-6)
+        } else {
+            1.0
+        };
         let annualized_variance = ctx
             .metadata
             .get("variance_of_trials")
             .and_then(|v| v.as_f64())
             .filter(|v| v.is_finite() && *v > 0.0)
-            .unwrap_or(1.0);
+            .unwrap_or(computed_variance);
         let per_period_variance = annualized_variance / periods_per_year;
         let dsr = calculate_dsr(
             per_period_sharpe,

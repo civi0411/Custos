@@ -362,7 +362,13 @@ impl MarketService {
                     || (p.quantity < 0.0
                         && matches!(req.direction.as_str(), "buy" | "buy_to_cover")))
         });
-        req.current_drawdown = Some(historical_drawdown.max(realized_dd));
+        let computed_dd = historical_drawdown.max(realized_dd);
+        if !positions.is_empty() && (!computed_dd.is_finite() || computed_dd < 0.0) {
+            return Err(DomainError::Validation(
+                "Current drawdown telemetry is corrupt while positions are open".into(),
+            ));
+        }
+        req.current_drawdown = Some(computed_dd);
         req.consecutive_losses = Some(loss_streak);
         req.is_risk_reducing = is_reducing;
         let now = chrono::Utc::now().timestamp();

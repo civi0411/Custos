@@ -49,6 +49,19 @@ pub struct KeeperEndpoint {
     pub token: String,
     pub keeper_pid: u32,
     pub child_pid: u32,
+    #[serde(default)]
+    pub process_start_time: Option<i64>,
+    #[serde(default)]
+    pub uds_path: Option<String>,
+}
+
+/// Validates macOS/BSD `sun_path` `< 104` byte limit before binding a Unix domain socket.
+pub fn validate_uds_path_len(path: &std::path::Path) -> Result<(), String> {
+    let len = path.to_string_lossy().len();
+    if len >= 104 {
+        return Err(format!("UDS path length {len} >= 104 bytes: {}", path.display()));
+    }
+    Ok(())
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -204,7 +217,11 @@ mod tests {
             token: "tok_tcp".into(),
             keeper_pid: 1,
             child_pid: 4242,
+            process_start_time: Some(1700000000),
+            uds_path: None,
         };
+        assert!(validate_uds_path_len(std::path::Path::new("/tmp/ck-1.sock")).is_ok());
+        assert!(validate_uds_path_len(std::path::Path::new(&format!("/tmp/{}.sock", "a".repeat(100)))).is_err());
         let mut client = KeeperClient::attach(&ep, 10).unwrap();
         assert_eq!(client.welcome.next, 15);
         let (k, data) = client.read_next().unwrap();
