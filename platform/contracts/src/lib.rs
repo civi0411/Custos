@@ -4,6 +4,7 @@
 
 pub mod authority;
 pub mod context;
+pub mod continuity;
 pub mod contributions;
 pub mod conversation;
 pub mod evidence;
@@ -126,7 +127,8 @@ pub use authority::{
 pub use evidence::{
     classify, expected_ordinal_score, extract_blame_hunks, normalize_line_hash, protection_status,
     resolve_line_blame, shannon_entropy_confidence, AttentionFlag, AttentionFlagKind,
-    BlameExtractInput, BlameMatchTier, BlameResolution, CausalAnchorSelector, CausalBlameHunk,
+    BlameExtractInput, BlameMatchTier, BlameResolution, CanonicalPodId, CausalAnchorSelector,
+    CausalBlameHunk, StoredAnchor,
     Check, CheckGroup,
     CheckStatus, CriterionVerificationRecord,
     DelegationExecutionProof, EnvReceipt, EvidenceBundle, EvidenceRecord, EvidenceRecordV1,
@@ -164,7 +166,8 @@ pub use resources::{
     HardwareAdaptationPlan, LineageGraphEdge, LineageGraphNode, ModelEvaluationReport,
     ModelEvaluationSpec, NoteRecord, NoteVersionRecord, NotebookDriverPort, NotebookStoragePort,
     NotebookWorkerResponse, NotebookWorkerSession, OptionalConsumerPlacement, PreflightReport,
-    PromotionOutcome, ReplanPort, RepositoryGitPort, ResumabilityLevel, SourceAcquisitionPort,
+    PromotionOutcome, ReplanPort, RepositoryGitPort, ResumabilityLevel, ShadowGitPort,
+    ShadowMergeOutcome, SourceAcquisitionPort,
     SourceSpan, StoragePort, StoreCapabilities, SupervisionStorePort, TargetCapabilities,
     TerminalDriverPort, TerminalOutputChunk, TerminalOutputConsumer, TerminalPort,
     TerminalProcessHandle, TerminalSession, TerminalSessionId, TerminalSessionStatus,

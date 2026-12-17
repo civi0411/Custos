@@ -2,6 +2,50 @@
 
 use serde::{Deserialize, Serialize};
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CanonicalPodId {
+    #[serde(alias = "engineering")]
+    Coding,
+    #[serde(alias = "copilot")]
+    Assistant,
+    Research,
+    Quant,
+}
+
+/// Canonical workbench identifier alias (SSOT).
+pub type CanonicalWorkbenchId = CanonicalPodId;
+
+impl CanonicalPodId {
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Coding => "coding",
+            Self::Assistant => "assistant",
+            Self::Research => "research",
+            Self::Quant => "quant",
+        }
+    }
+
+    pub const fn ui_workbench_id(self) -> &'static str {
+        match self {
+            Self::Coding => "engineering",
+            Self::Assistant => "copilot",
+            Self::Research => "research",
+            Self::Quant => "quant",
+        }
+    }
+
+    pub fn from_alias(raw: &str) -> Option<Self> {
+        match raw.trim().to_ascii_lowercase().as_str() {
+            "coding" | "engineering" | "code" => Some(Self::Coding),
+            "assistant" | "copilot" | "chat" => Some(Self::Assistant),
+            "research" => Some(Self::Research),
+            "quant" => Some(Self::Quant),
+            _ => None,
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum CausalAnchorSelector {
@@ -9,23 +53,99 @@ pub enum CausalAnchorSelector {
         rel_path: String,
         start_line: u32,
         end_line: u32,
+        #[serde(default)]
         block_hash: u64,
     },
     ResearchClaim {
         claim_id: String,
+        #[serde(default)]
         source_hash: String,
+        #[serde(default)]
         start_byte: usize,
+        #[serde(default)]
         end_byte: usize,
     },
     QuantMetric {
         strategy_id: String,
         tearsheet_id: String,
         metric_key: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        slice_range: Option<(usize, usize)>,
     },
     AssistantDraft {
         draft_id: String,
+        #[serde(default)]
         payload_digest: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        start_offset: Option<usize>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        end_offset: Option<usize>,
     },
+    ArtifactSpan {
+        artifact_id: String,
+        version: u32,
+        start_offset: usize,
+        end_offset: usize,
+        #[serde(default)]
+        exact_text: String,
+    },
+    FigurePin {
+        artifact_id: String,
+        version: u32,
+        x_ratio_milli: u32,
+        y_ratio_milli: u32,
+    },
+}
+
+impl CausalAnchorSelector {
+    pub fn pod_id(&self) -> CanonicalPodId {
+        match self {
+            Self::CodeRange { .. } => CanonicalPodId::Coding,
+            Self::ResearchClaim { .. } | Self::FigurePin { .. } => CanonicalPodId::Research,
+            Self::QuantMetric { .. } => CanonicalPodId::Quant,
+            Self::AssistantDraft { .. } | Self::ArtifactSpan { .. } => CanonicalPodId::Assistant,
+        }
+    }
+
+    pub fn requires_git_worktree(&self) -> bool {
+        matches!(self, Self::CodeRange { .. })
+    }
+
+    pub fn canonical_label(&self) -> String {
+        match self {
+            Self::CodeRange { rel_path, start_line, end_line, .. } => {
+                format!("{rel_path}:{start_line}-{end_line}")
+            }
+            Self::ResearchClaim { claim_id, .. } => format!("claim:{claim_id}"),
+            Self::QuantMetric { strategy_id, metric_key, .. } => {
+                format!("quant:{strategy_id}:{metric_key}")
+            }
+            Self::AssistantDraft { draft_id, .. } => format!("draft:{draft_id}"),
+            Self::ArtifactSpan { artifact_id, version, .. } => {
+                format!("artifact:{artifact_id}@v{version}")
+            }
+            Self::FigurePin { artifact_id, version, x_ratio_milli, y_ratio_milli } => {
+                format!("figure:{artifact_id}@v{version}({x_ratio_milli},{y_ratio_milli})")
+            }
+        }
+    }
+}
+
+/// Backward-compatible reader for legacy free-form `anchor_json` rows in SQLite.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(untagged)]
+pub enum StoredAnchor {
+    Typed(CausalAnchorSelector),
+    Legacy(serde_json::Value),
+}
+
+impl StoredAnchor {
+    pub fn as_typed(&self) -> Option<&CausalAnchorSelector> {
+        match self {
+            Self::Typed(sel) => Some(sel),
+            Self::Legacy(_) => None,
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

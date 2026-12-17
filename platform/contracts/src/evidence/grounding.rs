@@ -131,11 +131,12 @@ impl KernelGroundingChecker {
     pub fn check(body: &str, ledger: &GroundingLedger) -> Vec<GroundingViolation> {
         let mut violations = Vec::new();
 
-        // 1. Tag checks: <run id="..." label="..." />, <entity id="..." label="..." />, <file path="..." />
+        // 1. Tag checks: <run .../>, <entity .../>, <claim .../>, <artifact .../>, <metric .../>, <file .../>
         for tag in extract_self_closing_tags(body) {
             match tag.name.as_str() {
-                "run" | "entity" => {
-                    if let Some(id) = tag.attrs.get("id") {
+                "run" | "entity" | "claim" | "artifact" | "metric" => {
+                    let id_opt = tag.attrs.get("id").or_else(|| tag.attrs.get("strategy"));
+                    if let Some(id) = id_opt {
                         if !ledger.known_entities.contains(id) {
                             violations.push(GroundingViolation {
                                 kind: GroundingViolationKind::UnknownEntityTag,
