@@ -53,10 +53,12 @@ function relativeNotificationTime(timestamp: number) {
 }
 
 import { useGovernance } from '@/context/GovernanceContext';
+import { useAppContext } from '@/context/AppContext';
 
 export function NotificationInbox({ onOpen }: { onOpen: () => void }) {
   const navigate = useNavigate();
-  const { recentRuns, botEscalations, botHandledItems, refresh: refreshGovernance } = useGovernance();
+  const { setActiveWorkbench, openInspectorTab } = useAppContext();
+  const { recentRuns, botEscalations, botHandledItems, outboxActions, refresh: refreshGovernance } = useGovernance();
   const notificationRuns = useMemo(
     () => recentRuns.filter((run) => TERMINAL_RUN_STATUSES.has(run.status)),
     [recentRuns],
@@ -64,6 +66,10 @@ export function NotificationInbox({ onOpen }: { onOpen: () => void }) {
   const personaItems = useMemo(
     () => [...botEscalations, ...botHandledItems],
     [botEscalations, botHandledItems],
+  );
+  const pendingOutboxCount = useMemo(
+    () => outboxActions.filter((a) => ['pending', 'pending_approval'].includes((a.status || '').toLowerCase())).length,
+    [outboxActions],
   );
   const [notificationReadState, setNotificationReadState] = useState(loadNotificationReadState);
   const [isOpen, setIsOpen] = useState(false);
@@ -209,12 +215,24 @@ export function NotificationInbox({ onOpen }: { onOpen: () => void }) {
               <CheckCheck size={12} /> Mark all read
             </button>
           </div>
-          <div className="flex gap-1 border-b border-border-subtle px-3 py-2">
-            {(['all', 'unread'] as const).map((value) => (
-              <button key={value} type="button" aria-pressed={filter === value} onClick={() => setFilter(value)} className={`rounded-md px-2.5 py-1 text-[10px] font-medium transition ${filter === value ? 'bg-surface-3 text-fg-editor' : 'text-fg-muted hover:bg-surface-2 hover:text-fg-editor'}`}>
-                {value === 'all' ? 'All' : `Unread${unreadCount ? ` · ${unreadCount}` : ''}`}
+          <div className="flex items-center justify-between gap-1 border-b border-border-subtle px-3 py-2">
+            <div className="flex gap-1">
+              {(['all', 'unread'] as const).map((value) => (
+                <button key={value} type="button" aria-pressed={filter === value} onClick={() => setFilter(value)} className={`rounded-md px-2.5 py-1 text-[10px] font-medium transition ${filter === value ? 'bg-surface-3 text-fg-editor' : 'text-fg-muted hover:bg-surface-2 hover:text-fg-editor'}`}>
+                  {value === 'all' ? 'All' : `Unread${unreadCount ? ` · ${unreadCount}` : ''}`}
+                </button>
+              ))}
+            </div>
+            {pendingOutboxCount > 0 && (
+              <button
+                type="button"
+                onClick={() => { setIsOpen(false); setActiveWorkbench('copilot'); openInspectorTab('inbox'); navigate('/studio'); }}
+                className="rounded-md bg-task-blocked/15 px-2 py-0.5 text-[10px] font-medium text-task-blocked hover:bg-task-blocked/25 cursor-pointer"
+                title="Pending outbox permits / escalations"
+              >
+                {pendingOutboxCount} Outbox
               </button>
-            ))}
+            )}
           </div>
           <div className="min-h-0 flex-1 overflow-y-auto p-2">
             {shownNotifications.length === 0 ? (
@@ -230,7 +248,7 @@ export function NotificationInbox({ onOpen }: { onOpen: () => void }) {
                   setIsOpen(false);
                   if (item.runId) navigate(`/dashboard?scope=all&bucket=${item.bucket}&runId=${encodeURIComponent(item.runId)}`);
                   else if (item.taskId) navigate(`/dashboard?scope=all&bucket=attention&taskId=${encodeURIComponent(item.taskId)}`);
-                  else navigate('/studio?view=copilot');
+                  else { setActiveWorkbench('copilot'); openInspectorTab('inbox'); navigate('/studio'); }
                 }} className="group flex w-full items-start gap-3 rounded-lg px-3 py-2.5 text-left transition hover:bg-surface-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent">
                   <span className={`mt-0.5 flex size-7 shrink-0 items-center justify-center rounded-full ${item.succeeded ? 'bg-task-done/10 text-task-done' : 'bg-task-blocked/10 text-task-blocked'}`}>
                     {item.succeeded ? <CircleCheck size={15} /> : <AlertCircle size={15} />}

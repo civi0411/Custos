@@ -10,14 +10,14 @@ import { daemonClient } from '@/api/daemon_client';
 import { normPath, formatRelativeTime, type WorkspaceSidebarProps } from './sidebar/types';
 import { CopilotTaskHub } from './sidebar/CopilotTaskHub';
 import { RecentChatsSection } from './sidebar/RecentChatsSection';
-import { RecentActivityFlyout } from './sidebar/RecentActivityFlyout';
 import { SidebarHeaderBar } from './sidebar/SidebarHeaderBar';
 import { SidebarFooterBar } from './sidebar/SidebarFooterBar';
 import { WorkspaceLifecycleModal } from './sidebar/WorkspaceLifecycleModal';
 import { useProjectGroups } from './sidebar/useProjectGroups';
 import { useSidebarLifecycle } from './sidebar/useSidebarLifecycle';
-import { buildWorkbenchSidebarConfig, hasActiveRecentActivity } from './sidebar/workbenchConfig';
+import { buildWorkbenchSidebarConfig } from './sidebar/workbenchConfig';
 
+import { emitAppEvent } from '@/lib/appEvents';
 const EngineeringWorkspaceTree = React.lazy(() =>
   import('./sidebar/EngineeringWorkspaceTree').then((m) => ({ default: m.EngineeringWorkspaceTree }))
 );
@@ -39,7 +39,7 @@ export * from './sidebar/types';
 
 export const WorkspaceSidebar: React.FC<WorkspaceSidebarProps> = ({
   currentProject,
-  sessions: _sessions = [],
+  sessions = [],
   allSessions = [],
   activeSessionId,
   onSelectSession,
@@ -75,8 +75,6 @@ export const WorkspaceSidebar: React.FC<WorkspaceSidebarProps> = ({
     deleteTask,
     handleRenameConversation,
     handleClearEmptyConversations,
-    isRecentActivityOpen: isRecentOpen,
-    setIsRecentActivityOpen: setIsRecentOpen,
   } = useAppContext();
 
   const workspaces = propWorkspaces ?? ctxWorkspaces;
@@ -204,11 +202,6 @@ export const WorkspaceSidebar: React.FC<WorkspaceSidebarProps> = ({
     [activeWorkbench, projectGroups, tasks, lifecycle.researchPath, lifecycle.researchStudies.length]
   );
 
-  const hasActiveRecent = useMemo(
-    () => hasActiveRecentActivity(allSessions, tasks),
-    [allSessions, tasks]
-  );
-
   const handleAddWorktree = async (wsId: string, branchName: string) => {
     const branch = branchName.trim();
     if (!branch) return;
@@ -285,7 +278,7 @@ export const WorkspaceSidebar: React.FC<WorkspaceSidebarProps> = ({
       }
     } else if (activeWorkbench === 'quant') {
       void refreshWorkspaces();
-      window.dispatchEvent(new CustomEvent('custos:workspace-mutated'));
+      emitAppEvent('custos:workspace-mutated');
     } else void refreshWorkspaces();
     onShowToast?.('Refreshed.');
   };
@@ -303,13 +296,6 @@ export const WorkspaceSidebar: React.FC<WorkspaceSidebarProps> = ({
     LEFT_SIDEBAR_MIN,
     LEFT_SIDEBAR_MAX,
   );
-
-  const handleRevealCurrent = () => {
-    const activeEl = bodyRef.current?.querySelector('[data-sidebar-active="true"]');
-    if (activeEl && 'scrollIntoView' in activeEl) {
-      (activeEl as HTMLElement).scrollIntoView({ behavior: 'smooth', block: 'center' });
-    }
-  };
 
   if (isSidebarCollapsed) return null;
 
@@ -336,9 +322,6 @@ export const WorkspaceSidebar: React.FC<WorkspaceSidebarProps> = ({
         setFilterQuery={setFilterQuery}
         filterActiveOnly={filterActiveOnly}
         setFilterActiveOnly={setFilterActiveOnly}
-        isRecentOpen={isRecentOpen}
-        setIsRecentOpen={setIsRecentOpen}
-        hasActiveRecent={hasActiveRecent}
         hasProjects={projectGroups.length > 0}
         hiddenCount={lifecycle.hiddenEntries.length}
         onPrimaryAction={handlePrimaryHeaderAction}
@@ -403,7 +386,7 @@ export const WorkspaceSidebar: React.FC<WorkspaceSidebarProps> = ({
               formatRelativeTime={formatRelativeTime}
             />
             <RecentChatsSection
-              allSessions={allSessions}
+              allSessions={sessions}
               activeSessionId={activeSessionId}
               filterQuery={filterQuery}
               onSelectSession={onSelectSession}
@@ -487,10 +470,22 @@ export const WorkspaceSidebar: React.FC<WorkspaceSidebarProps> = ({
             />
           </React.Suspense>
         )}
+        {activeWorkbench !== 'copilot' && (
+          <RecentChatsSection
+            allSessions={sessions}
+            activeSessionId={activeSessionId}
+            filterQuery={filterQuery}
+            onSelectSession={onSelectSession}
+            onNewSession={onNewSession}
+            onDeleteSession={onDeleteSession}
+            onRenameSession={handleRenameConversation}
+            onClearEmptySessions={handleClearEmptyConversations}
+          />
+        )}
       </div>
 
       <SidebarFooterBar
-        hiddenItems={lifecycle.hiddenEntries}
+        hiddenItems={activeWorkbench === 'engineering' ? lifecycle.hiddenEntries : []}
         onShowItem={(key) => {
           lifecycle.setHiddenRepos((prev) => {
             const next = { ...prev };
@@ -499,20 +494,6 @@ export const WorkspaceSidebar: React.FC<WorkspaceSidebarProps> = ({
           });
         }}
         onShowAll={() => lifecycle.setHiddenRepos({})}
-        onRevealCurrent={handleRevealCurrent}
-        canRevealCurrent={Boolean(activeWorkspaceId || selectedTaskId || lifecycle.researchPath || activeSessionId)}
-      />
-
-      <RecentActivityFlyout
-        isOpen={isRecentOpen}
-        onClose={() => setIsRecentOpen(false)}
-        allSessions={allSessions}
-        tasks={tasks}
-        formatRelativeTime={formatRelativeTime}
-        activeSessionId={activeSessionId}
-        onSelectSession={onSelectSession}
-        onSelectTask={onSelectTask}
-        onDeleteSession={onDeleteSession}
       />
 
       <WorkspaceLifecycleModal

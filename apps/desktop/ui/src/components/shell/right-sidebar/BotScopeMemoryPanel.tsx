@@ -5,6 +5,7 @@ import { useGovernance } from '@/context/GovernanceContext';
 import { BotAvatar } from '@/components/workbenches/bots/BotAvatar';
 import { DockCard as Card, DockHeaderBar as HeaderBar } from './DockPrimitives';
 
+import { emitAppEvent } from '@/lib/appEvents';
 interface ProofReceipt {
   id: string;
   verifier_id: string;
@@ -72,7 +73,7 @@ export const BotScopeMemoryPanel: React.FC<{
     try {
       await daemonClient.shared.restoreMemoryFact(factId);
       await loadScopedMemory();
-      window.dispatchEvent(new CustomEvent('custos:workspace-mutated'));
+      emitAppEvent('custos:workspace-mutated');
     } catch {
       // Keep UI responsive if restore fails
     } finally {
@@ -85,7 +86,7 @@ export const BotScopeMemoryPanel: React.FC<{
     try {
       await daemonClient.deleteMemoryFact(factId);
       await loadScopedMemory();
-      window.dispatchEvent(new CustomEvent('custos:workspace-mutated'));
+      emitAppEvent('custos:workspace-mutated');
     } catch {
       // Keep UI responsive if delete fails
     } finally {

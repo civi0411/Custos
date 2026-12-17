@@ -19,6 +19,7 @@ import { useAppContext } from '@/context/AppContext';
 import { useGovernance } from '@/context/GovernanceContext';
 import { useResizableWidth, useSpatialLayout } from '@/hooks/useSpatialLayout';
 
+import { emitAppEvent } from '@/lib/appEvents';
 type CompanionTab = 'command' | 'stage' | 'scope';
 
 /**
@@ -149,7 +150,7 @@ export const BotsRoomPage: React.FC = () => {
       try {
         await daemonClient.personas.resolvePersonaItem(itemId, decision, selectedOptions);
         await Promise.all([loadCompanionItems(), refreshGov()]);
-        window.dispatchEvent(new CustomEvent('custos:workspace-mutated'));
+        emitAppEvent('custos:workspace-mutated');
       } catch (err) {
         showToast?.(`Could not resolve item: ${err instanceof Error ? err.message : String(err)}`);
       }

@@ -14,9 +14,7 @@ import { useStage } from '@/components/stage/StageContext';
 
 const DEFAULT_WIDTH = 300;
 const MIN_WIDTH = 260;
-const MAX_WIDTH = 480;
-const STAGE_DEFAULT_WIDTH = 520;
-const STAGE_MAX_WIDTH = 860;
+const MAX_WIDTH = 440;
 
 export type { RightSidebarTab };
 
@@ -53,9 +51,9 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({
   mode = 'engineering',
 }) => {
   const inspectedTab = activeTab;
-  const inspectedWorkspace = (activeTab?.workspaceId && (mode === 'engineering' || activeTab.type === 'files')
+  const inspectedWorkspace = (activeTab?.workspaceId && (mode === 'engineering' || mode === 'research' || activeTab.type === 'files')
     ? workspaces.find((workspace) => workspace.id === activeTab.workspaceId)
-    : null) || (mode === 'engineering' ? activeWorkspace : null);
+    : null) || activeWorkspace || null;
   const inspectedSession = (activeTab?.sessionId ? sessions.find((session) => session.id === activeTab.sessionId) : undefined) || activeSession;
   const inspectedTask = (activeTab?.taskId ? tasks.find((task) => task.id === activeTab.taskId) : null) || activeTask;
   const activeTabType = inspectedTab?.type || inspectedTab?.id;
@@ -64,6 +62,9 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({
   const { requestedInspectorTab } = useAppContext();
   const { pendingCount } = useGovernance();
   const [badgeCounts, setBadgeCounts] = useState<{ changes: number; liveRisk: number }>({ changes: 0, liveRisk: 0 });
+  const handleBadgeCountsChange = useCallback((next: { changes: number; liveRisk: number }) => {
+    setBadgeCounts((prev) => (prev.changes === next.changes && prev.liveRisk === next.liveRisk ? prev : next));
+  }, []);
   const tabs = useMemo(() => getTabsForMode(inspectorMode, isBotContext), [inspectorMode, isBotContext]);
   const tabStorageKey = `custos.right-sidebar-tab.${isBotContext ? 'bots' : inspectorMode}`;
 
@@ -81,13 +82,13 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({
   const [savedWidth, setSavedWidth] = useState(() => {
     try {
       const saved = Number(localStorage.getItem('custos.right-sidebar-width'));
-      return saved >= MIN_WIDTH && saved <= STAGE_MAX_WIDTH ? saved : DEFAULT_WIDTH;
+      return saved >= MIN_WIDTH && saved <= MAX_WIDTH ? saved : DEFAULT_WIDTH;
     } catch {
       return DEFAULT_WIDTH;
     }
   });
-  const width = renderedTabId === 'stage' ? Math.max(savedWidth, STAGE_DEFAULT_WIDTH) : Math.min(savedWidth, MAX_WIDTH);
-  const effectiveMaxWidth = renderedTabId === 'stage' ? STAGE_MAX_WIDTH : MAX_WIDTH;
+  const width = Math.min(savedWidth, MAX_WIDTH);
+  const effectiveMaxWidth = MAX_WIDTH;
   const widthRef = useRef(width);
   const dragging = useRef(false);
   const asideRef = useRef<HTMLElement>(null);
@@ -130,7 +131,6 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({
     const bounded = Math.max(MIN_WIDTH, Math.min(effectiveMaxWidth, nextWidth));
     widthRef.current = bounded;
     setSavedWidth(bounded);
-    window.dispatchEvent(new CustomEvent('custos:right-sidebar-resized', { detail: bounded }));
   }, [effectiveMaxWidth]);
 
   useEffect(() => {
@@ -291,7 +291,7 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({
           workspaces={workspaces}
           onSelectWorkspace={onSelectWorkspace}
           onOpenTab={onOpenTab}
-          onBadgeCountsChange={setBadgeCounts}
+          onBadgeCountsChange={handleBadgeCountsChange}
         />
       </div>
     </aside>

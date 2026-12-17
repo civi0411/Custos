@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
 import { useStage } from './StageContext';
 import type { OrcaTabId } from '@/components/workbenches/workbenchResources';
 
@@ -14,9 +14,11 @@ export function useStageCanvasBridge(opts: {
   canvasGroupCount: number;
   splitOpen: boolean;
   activeStageTabInCanvas: boolean;
-  handleOpenTab: (id: OrcaTabId, url?: string, title?: string, targetPane?: 'primary' | 'split', workspaceId?: string) => void;
+  handleOpenTab: (id: OrcaTabId, url?: string, title?: string, targetPane?: 'primary' | 'split', workspaceId?: string, splitRatio?: number) => void;
 }) {
   const { registerScopeBridge } = useStage();
+  const handleOpenTabRef = useRef(opts.handleOpenTab);
+  handleOpenTabRef.current = opts.handleOpenTab;
   useEffect(() => {
     return registerScopeBridge({
       workbenchId: opts.workbenchId,
@@ -27,7 +29,7 @@ export function useStageCanvasBridge(opts: {
       splitOpen: opts.splitOpen,
       activeStageTabInCanvas: opts.activeStageTabInCanvas,
       openWorkbenchTab: (_wb, tab, tabOpts) => {
-        opts.handleOpenTab(
+        handleOpenTabRef.current(
           tab as OrcaTabId,
           tabOpts?.url,
           tabOpts?.title,
@@ -36,19 +38,19 @@ export function useStageCanvasBridge(opts: {
         );
       },
       openStageCanvasTab: (artifact) => {
-        opts.handleOpenTab(
+        handleOpenTabRef.current(
           'stage',
           `custos://stage?artifact=${encodeURIComponent(artifact.artifactId)}`,
           artifact.title || 'Sovereign Stage',
-          opts.splitOpen ? 'split' : 'primary',
+          'split',
           artifact.workspaceId ?? opts.workspaceId,
+          38,
         );
       },
     });
   }, [
     opts.activeStageTabInCanvas,
     opts.canvasGroupCount,
-    opts.handleOpenTab,
     opts.sessionId,
     opts.splitOpen,
     opts.taskId,

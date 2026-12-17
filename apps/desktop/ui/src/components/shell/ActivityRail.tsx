@@ -25,22 +25,16 @@ export const ActivityRail: React.FC = () => {
     app.setIsSettingsOpen(false);
     app.setIsAiSetupOpen(false);
     app.setIsAccountOpen(false);
-    app.setIsPluginsOpen(false);
-    app.setIsSkillsOpen(false);
     app.setIsHelpOpen(false);
     setAccountOpen(false);
   };
 
   const handleOpenExplorer = () => {
-    const alreadyFocused = studio && !managementOpen;
     closeManagement();
     if (!studio) {
       navigate(lastWorkingRoute.current);
     }
-    app.setIsRecentActivityOpen(false);
-    if (alreadyFocused) {
-      app.toggleSidebar();
-    } else if (app.isSidebarCollapsed) {
+    if (app.isSidebarCollapsed) {
       app.setIsSidebarCollapsed(false);
     }
   };
@@ -118,7 +112,7 @@ export const ActivityRail: React.FC = () => {
       className="flex w-12 shrink-0 flex-col items-center justify-between border-r border-border-subtle/80 bg-surface-0 py-3 z-30 select-none"
     >
       <nav aria-label="Work" className="flex flex-col items-center gap-1.5">
-        {button(`Workspaces (${formatKeyCombo({ ctrl: true, key: '1' })})`, FolderTree, handleOpenExplorer, studio && !managementOpen && !app.isSidebarCollapsed)}
+        {button(`Workspaces (${formatKeyCombo({ ctrl: true, key: '1' })})`, FolderTree, handleOpenExplorer, studio && !managementOpen)}
         <div className="relative">
           {button(`Team (${formatKeyCombo({ ctrl: true, key: '2' })})`, Crown, handleOpenBoss, activeBossTab, botEscalations.length > 0)}
           {botEscalations.length > 0 && (

@@ -1,11 +1,11 @@
 import React from 'react';
 import { Bot, Plus, Trash2 } from 'lucide-react';
 import { daemonClient } from '@/api/daemon_client';
-import { CopilotOwlIcon } from '@/components/workbenches/WorkbenchMascotIcon';
 import { CollapsibleSection } from '@/components/common/CollapsibleSection';
 import { contextMenuService } from '@/components/common/context-menu/ContextMenuService';
 import type { Task } from '@/types/domain';
 
+import { emitAppEvent } from '@/lib/appEvents';
 export interface CopilotGroupedTasks {
   needsApproval: Task[];
   inProgress: Task[];
@@ -73,7 +73,7 @@ export const CopilotTaskHub: React.FC<CopilotTaskHubProps> = ({
       return;
     }
     await daemonClient.deleteTask(taskId);
-    window.dispatchEvent(new CustomEvent('custos:workspace-mutated'));
+    emitAppEvent('custos:workspace-mutated');
   };
 
   const openTaskMenu = (e: React.MouseEvent, task: Task) => {
@@ -109,24 +109,19 @@ export const CopilotTaskHub: React.FC<CopilotTaskHubProps> = ({
 
   if (tasks.length === 0) {
     return (
-      <div className="p-4 text-center space-y-3 rounded-2xl border border-border-subtle/80 bg-surface-1/70 my-1">
-        <div className="mx-auto flex items-center justify-center">
-          <CopilotOwlIcon className="size-12 drop-shadow-xs" />
-        </div>
-        <div className="space-y-1">
-          <div className="text-fg-editor font-semibold text-xs">Ready for your next mission</div>
-          <div className="text-fg-subtle text-[11px] leading-relaxed">
-            Start a conversation or create a supervised Copilot task.
-          </div>
+      <div className="p-3 text-center space-y-2 rounded-xl border border-border-subtle/70 bg-surface-1/60 my-1">
+        <div className="text-fg-editor font-medium text-[11.5px]">No supervised tasks yet</div>
+        <div className="text-fg-subtle text-[10.5px] leading-relaxed">
+          Start a chat or create a task when you need tracking.
         </div>
         <div className="flex flex-wrap items-center justify-center gap-1.5">
           {onNewChat && (
             <button
               type="button"
               onClick={onNewChat}
-              className="px-3 py-1.5 bg-workbench-accent text-on-accent text-xs rounded-lg transition font-medium cursor-pointer hover:opacity-90 flex items-center gap-1.5"
+              className="px-2.5 py-1 bg-workbench-accent text-on-accent text-[11px] rounded-lg transition font-medium cursor-pointer hover:opacity-90 flex items-center gap-1"
             >
-              <Bot className="size-3.5" />
+              <Bot className="size-3" />
               <span>New Chat</span>
             </button>
           )}
@@ -134,9 +129,9 @@ export const CopilotTaskHub: React.FC<CopilotTaskHubProps> = ({
             <button
               type="button"
               onClick={onRequestCreateTask}
-              className="px-2.5 py-1.5 bg-surface-2 hover:bg-surface-3 text-fg-editor border border-border-subtle text-xs rounded-lg transition font-medium cursor-pointer flex items-center gap-1"
+              className="px-2.5 py-1 bg-surface-2 hover:bg-surface-3 text-fg-editor border border-border-subtle text-[11px] rounded-lg transition font-medium cursor-pointer flex items-center gap-1"
             >
-              <Plus className="size-3.5" />
+              <Plus className="size-3" />
               <span>New Task</span>
             </button>
           )}

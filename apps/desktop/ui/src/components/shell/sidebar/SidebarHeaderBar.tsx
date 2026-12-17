@@ -1,10 +1,11 @@
 import React from 'react';
-import { Clock, FolderPlus, MoreHorizontal, Plus, Search, X } from 'lucide-react';
+import { FolderPlus, MoreHorizontal, Plus, Search, X } from 'lucide-react';
 import { Tooltip } from '@/components/common';
 import { contextMenuService } from '@/components/common/context-menu/ContextMenuService';
 import { formatKeyCombo } from '@/lib/utils';
 import type { WorkbenchSidebarConfig } from './workbenchConfig';
 
+import { emitAppEvent } from '@/lib/appEvents';
 export interface SidebarHeaderBarProps {
   activeWorkbench: string;
   config: WorkbenchSidebarConfig;
@@ -12,9 +13,6 @@ export interface SidebarHeaderBarProps {
   setFilterQuery: (value: string) => void;
   filterActiveOnly: boolean;
   setFilterActiveOnly: (value: boolean) => void;
-  isRecentOpen: boolean;
-  setIsRecentOpen: (value: boolean) => void;
-  hasActiveRecent: boolean;
   hasProjects: boolean;
   hiddenCount: number;
   onPrimaryAction: () => void;
@@ -32,9 +30,6 @@ export const SidebarHeaderBar: React.FC<SidebarHeaderBarProps> = ({
   setFilterQuery,
   filterActiveOnly,
   setFilterActiveOnly,
-  isRecentOpen,
-  setIsRecentOpen,
-  hasActiveRecent,
   hasProjects,
   hiddenCount,
   onPrimaryAction,
@@ -62,14 +57,25 @@ export const SidebarHeaderBar: React.FC<SidebarHeaderBarProps> = ({
       rect.left,
       rect.bottom + 4,
       [
-        ...(onOpenProjectModal
+        ...(activeWorkbench === 'engineering' && onOpenProjectModal
           ? [{ id: 'open-switch-proj', label: `Open / Switch Project… (${openKey})`, execute: onOpenProjectModal }]
           : []),
         ...(activeWorkbench === 'engineering' && hasProjects && onToggleCollapseAll
           ? [{ id: 'collapse-all', label: 'Collapse / Expand All Repositories', execute: onToggleCollapseAll }]
           : []),
         { id: 'refresh', label: 'Refresh', execute: onRefresh },
-        ...(hiddenCount > 0 && onShowAllHidden
+        {
+          id: 'continuity-handoff',
+          label: 'Hand Off / Export Capsule…',
+          separatorBefore: true,
+          execute: () => emitAppEvent('custos:open-continuity-handoff'),
+        },
+        {
+          id: 'continuity-resume',
+          label: 'Resume .cstb Capsule…',
+          execute: () => emitAppEvent('custos:open-continuity-resume'),
+        },
+        ...(activeWorkbench === 'engineering' && hiddenCount > 0 && onShowAllHidden
           ? [
               {
                 id: 'show-hidden',
@@ -79,7 +85,7 @@ export const SidebarHeaderBar: React.FC<SidebarHeaderBarProps> = ({
               },
             ]
           : []),
-        ...(hasProjects && onRemoveCurrentProject
+        ...(activeWorkbench === 'engineering' && hasProjects && onRemoveCurrentProject
           ? [
               {
                 id: 'remove-current-proj',
@@ -112,24 +118,6 @@ export const SidebarHeaderBar: React.FC<SidebarHeaderBarProps> = ({
               aria-label={primaryTooltip}
             >
               <PrimaryIcon className="size-3.5" />
-            </button>
-          </Tooltip>
-
-          <Tooltip content="Recent Activity (Chats & Tasks)" position="bottom">
-            <button
-              type="button"
-              onClick={() => setIsRecentOpen(!isRecentOpen)}
-              className={`p-1 rounded-md transition cursor-pointer relative ${
-                isRecentOpen
-                  ? 'text-fg-editor bg-surface-2'
-                  : 'text-fg-muted hover:text-fg-editor hover:bg-surface-2'
-              }`}
-              aria-label="Recent activity"
-            >
-              <Clock className="size-3.5" />
-              {hasActiveRecent && (
-                <span className="absolute top-0.5 right-0.5 size-1.5 rounded-full bg-task-active animate-pulse" />
-              )}
             </button>
           </Tooltip>
 

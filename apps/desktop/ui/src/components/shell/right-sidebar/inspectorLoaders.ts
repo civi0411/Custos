@@ -31,8 +31,6 @@ export interface InspectorLoadContext {
     setSources: (v: Array<{ id: string; title: string; sourceType: string }>) => void;
     setClaims: (v: Array<{ id: string; statement: string; level: string }>) => void;
     setOutbox: (v: OutboxActionItem[]) => void;
-    setNotes: (v: Array<{ id: string; title: string }>) => void;
-    setDrafts: (v: Array<{ id: string; title: string; kind?: string }>) => void;
     setPendingHooks: (v: Array<{ request_id: string; tool_name: string; tool_input?: Record<string, unknown>; cwd?: string | null }>) => void;
     setMemoryProposals: (v: Array<{ proposal_id: string; subject: string; predicate: string; object: string; confidence: number; status: string }>) => void;
     setMemoryFacts: (v: Array<{ id: string; subject: string; predicate: string; object: string; confidence: number }>) => void;
@@ -95,13 +93,7 @@ export const INSPECTOR_LOADERS: Record<RightSidebarTab, InspectorLoader> = {
     setters.setReviews(res || []);
   },
 
-  async library({ activeWorkspace, activeTask, isCurrentRequest, setters }) {
-    if (!activeWorkspace?.id && !activeTask?.id) {
-      if (!isCurrentRequest()) return;
-      setters.setSources([]);
-      setters.setClaims([]);
-      return;
-    }
+  async library({ isCurrentRequest, setters }) {
     const [srcRes, claimRes] = await Promise.allSettled([
       daemonClient.listResearchSources(),
       daemonClient.listResearchClaims(),
@@ -120,16 +112,12 @@ export const INSPECTOR_LOADERS: Record<RightSidebarTab, InspectorLoader> = {
     setters.setBotItems(gov.botEscalations);
   },
 
-  async vault({ activeSession, activeTask, isCurrentRequest, setters }) {
-    const [nRes, dRes, factsRes, grantsRes] = await Promise.allSettled([
-      daemonClient.listNotes(activeSession?.id),
-      daemonClient.listDrafts(activeSession?.id, activeTask?.id),
+  async vault({ activeTask, isCurrentRequest, setters }) {
+    const [factsRes, grantsRes] = await Promise.allSettled([
       daemonClient.listMemoryFacts(30),
       daemonClient.listAuthorityGrants(activeTask?.id),
     ]);
     if (!isCurrentRequest()) return;
-    setters.setNotes(nRes.status === 'fulfilled' ? (nRes.value || []) : []);
-    setters.setDrafts(dRes.status === 'fulfilled' ? (dRes.value || []) : []);
     setters.setMemoryFacts(factsRes.status === 'fulfilled' ? (factsRes.value.facts || []) : []);
     setters.setAuthorityGrants(grantsRes.status === 'fulfilled' ? (grantsRes.value.grants || []) : []);
   },

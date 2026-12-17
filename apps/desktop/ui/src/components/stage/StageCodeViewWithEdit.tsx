@@ -59,7 +59,7 @@ export const StageInteractiveTextView: React.FC<StageBodyInteractiveProps> = ({
               className="inline-flex items-center gap-1 rounded bg-workbench-accent px-2 py-0.5 text-[10.5px] font-medium text-white hover:opacity-90 cursor-pointer"
             >
               <Send className="size-2.5" />
-              Sửa đoạn này
+              Edit Selection
             </button>
           )}
         </div>
@@ -95,7 +95,7 @@ export const StageInteractiveTextView: React.FC<StageBodyInteractiveProps> = ({
               title="Edit artifact inline and save as human revision"
             >
               <Pencil className="size-2.5" />
-              Tự sửa nhanh
+              Quick Edit
             </button>
           )}
         </div>

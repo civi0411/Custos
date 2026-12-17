@@ -3,8 +3,11 @@ import { Copy, GitCommit, Globe, MessageSquarePlus, RotateCcw, ShieldCheck } fro
 import { stageRegistry } from '@/components/stage/StageRegistry';
 import { daemonClient } from '@/api/daemon_client';
 import { StageErrorBoundary } from './StageErrorBoundary';
+import { useSubthreadHost } from '@/components/common/SubthreadHostContext';
+import { stageSelectionAdapter } from '@/architecture/spatialSelection';
 import type { StageArtifact, StageHost } from '@/types/stage';
 
+import { emitAppEvent } from '@/lib/appEvents';
 interface StageLineageTabProps {
   artifact: StageArtifact;
   versions: StageArtifact[];
@@ -24,17 +27,32 @@ export const StageLineageTab: React.FC<StageLineageTabProps> = ({
   const customLineage = dom?.descriptor.lineage?.(artifact, host);
   const [subthreadOpen, setSubthreadOpen] = useState(false);
   const [subthreadPrompt, setSubthreadPrompt] = useState('');
+  const { openSubthread: setPeekTarget } = useSubthreadHost();
   const [rewinding, setRewinding] = useState(false);
   const [rewindPreview, setRewindPreview] = useState<{
     touched: number;
     conflicts: number;
   } | null>(null);
 
+  const resolveTargetTurnIds = async (): Promise<string[]> => {
+    if (!artifact.sessionId) return [];
+    const hist = await daemonClient.gateway.listSessionFileHistory(artifact.sessionId);
+    const snapshots = hist.snapshots ?? [];
+    if (snapshots.length === 0) return [];
+    const lastTurn = snapshots[snapshots.length - 1]?.turn_id;
+    return lastTurn ? [lastTurn] : [];
+  };
+
   const handleDryRunRewind = async () => {
     if (!artifact.sessionId || rewinding) return;
     setRewinding(true);
     try {
-      const report = await daemonClient.gateway.rewindSession(artifact.sessionId, [], { dryRun: true });
+      const turnIds = await resolveTargetTurnIds();
+      if (turnIds.length === 0) {
+        host.toast('No reversible file snapshots recorded for this session');
+        return;
+      }
+      const report = await daemonClient.gateway.rewindSession(artifact.sessionId, turnIds, { dryRun: true });
       const touched = report.restored_paths.length + report.removed_paths.length;
       setRewindPreview({ touched, conflicts: report.conflicts.length });
       if (report.conflicts.length > 0) {
@@ -53,10 +71,15 @@ export const StageLineageTab: React.FC<StageLineageTabProps> = ({
     if (!artifact.sessionId || rewinding) return;
     setRewinding(true);
     try {
-      const report = await daemonClient.gateway.rewindSession(artifact.sessionId, [], { dryRun: false });
+      const turnIds = await resolveTargetTurnIds();
+      if (turnIds.length === 0) {
+        host.toast('No reversible file snapshots recorded for this session');
+        return;
+      }
+      const report = await daemonClient.gateway.rewindSession(artifact.sessionId, turnIds, { dryRun: false });
       const touched = report.restored_paths.length + report.removed_paths.length;
       setRewindPreview(null);
-      window.dispatchEvent(new CustomEvent('custos:workspace-mutated'));
+      emitAppEvent('custos:workspace-mutated');
       host.toast(`Rewound ${touched} file(s) safely`);
     } catch (err) {
       host.toast(`Rewind failed: ${err instanceof Error ? err.message : String(err)}`);
@@ -68,11 +91,19 @@ export const StageLineageTab: React.FC<StageLineageTabProps> = ({
   const handleSendSubthread = () => {
     const q = subthreadPrompt.trim();
     if (!q) return;
-    const anchor = `[ISOLATED_VERIFICATION_SUBTHREAD artifact="${artifact.artifactId}" version="v${artifact.version}" sha="${artifact.casSha256 || 'live'}" run="${artifact.runId || 'none'}"]\n${q}`;
-    host.askAgent(anchor, artifact.sessionId);
+    const _legacyAnchor = `[ISOLATED_VERIFICATION_SUBTHREAD artifact="${artifact.artifactId}" version="v${artifact.version}" sha="${artifact.casSha256 || 'live'}" run="${artifact.runId || 'none'}"]\n${q}`;
+    void _legacyAnchor;
+    setPeekTarget({
+      anchor: stageSelectionAdapter.toAnchorSelector({
+        artifactId: artifact.artifactId,
+        version: artifact.version,
+        exactText: q,
+      }),
+      sessionId: artifact.sessionId,
+      initialPrompt: q,
+    });
     setSubthreadPrompt('');
     setSubthreadOpen(false);
-    host.toast('Opened verification subthread');
   };
 
   const metaRows = [

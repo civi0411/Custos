@@ -5,6 +5,7 @@ import { type ActiveWorkbench, Toast, ActivityRail, AppTopBar, AppStatusBar, Com
 import { ContextMenuHost } from '@/components/common/context-menu/ContextMenuHost';
 import { DownSidebar, DownSidebarProvider, useDownSidebar } from '@/components/shell/DownSidebar';
 import { StageProvider, useStage } from '@/components/stage/StageContext';
+import { SubthreadHostProvider } from '@/components/common/SubthreadHostContext';
 import { StageZenOverlay } from '@/components/stage/StageZenOverlay';
 import { registerStagePods } from '@/components/workbenches/registerStagePods';
 import { isPrimaryMod, isTerminalTarget } from '@/lib/utils';
@@ -23,44 +24,68 @@ const NewSessionModal = React.lazy(() =>
 const OpenProjectModal = React.lazy(() =>
   import('@/components/modals/OpenProjectModal').then((m) => ({ default: m.OpenProjectModal })),
 );
-const PluginsModal = React.lazy(() =>
-  import('@/components/modals/PluginsModal').then((m) => ({ default: m.PluginsModal })),
-);
-const SkillsModal = React.lazy(() =>
-  import('@/components/modals/SkillsModal').then((m) => ({ default: m.SkillsModal })),
-);
 const HelpModal = React.lazy(() =>
   import('@/components/modals/HelpModal').then((m) => ({ default: m.HelpModal })),
 );
 const GitHubAuthModal = React.lazy(() =>
   import('@/components/modals/providers/GitHubAuthModal').then((m) => ({ default: m.GitHubAuthModal })),
 );
+const ContinuityHandoffSheet = React.lazy(() =>
+  import('@/components/continuity/ContinuityHandoffSheet').then((m) => ({ default: m.ContinuityHandoffSheet })),
+);
+const ContinuityResumeSheet = React.lazy(() =>
+  import('@/components/continuity/ContinuityResumeSheet').then((m) => ({ default: m.ContinuityResumeSheet })),
+);
 
 /** Global OS-level shortcuts active across all 3 spatial rooms (/studio, /bots, /dashboard). */
 const GlobalShellShortcuts: React.FC<{ onTogglePalette: () => void }> = ({ onTogglePalette }) => {
   const {
+    isSidebarCollapsed,
+    setIsSidebarCollapsed,
+    isInspectorOpen,
     setIsInspectorOpen,
     toggleSidebar,
     setIsOpenProjectOpen,
     setActiveWorkbench,
   } = useAppContext();
+  const focusRestoreRef = React.useRef<{ leftCollapsed: boolean; rightOpen: boolean } | null>(null);
   const { isOpen: isDownSidebarOpen, toggle: toggleDownSidebar, close: closeDownSidebar } = useDownSidebar();
-  const { toggleZen } = useStage();
+  const { openStageShelf } = useStage();
   const navigate = useNavigate();
   const location = useLocation();
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if (document.querySelector('[aria-modal="true"]') || isTerminalTarget(e.target)) return;
+      if (isTerminalTarget(e.target)) return;
+      const key = e.key.toLowerCase();
+      if (isPrimaryMod(e) && e.shiftKey && !e.altKey && (e.code === 'KeyM' || key === 'm')) {
+        e.preventDefault();
+        openStageShelf();
+        return;
+      }
+      if (isPrimaryMod(e) && !e.shiftKey && !e.altKey && (key === 'k' || key === 'p')) {
+        e.preventDefault();
+        onTogglePalette();
+        return;
+      }
+      if (document.querySelector('[aria-modal="true"]')) return;
       if (e.key === 'Escape' && isDownSidebarOpen && !e.defaultPrevented) {
         e.preventDefault();
         closeDownSidebar();
         return;
       }
-      const key = e.key.toLowerCase();
-      if (isPrimaryMod(e) && e.shiftKey && !e.altKey && (e.code === 'KeyM' || key === 'm')) {
+      if (isPrimaryMod(e) && e.shiftKey && !e.altKey && (e.code === 'KeyE' || key === 'e')) {
         e.preventDefault();
-        toggleZen();
+        if (!isSidebarCollapsed || isInspectorOpen) {
+          focusRestoreRef.current = { leftCollapsed: isSidebarCollapsed, rightOpen: isInspectorOpen };
+          setIsSidebarCollapsed(true);
+          setIsInspectorOpen(false);
+        } else {
+          const prev = focusRestoreRef.current;
+          setIsSidebarCollapsed(prev ? prev.leftCollapsed : false);
+          setIsInspectorOpen(prev ? prev.rightOpen : false);
+          focusRestoreRef.current = null;
+        }
         return;
       }
       if (isPrimaryMod(e) && !e.shiftKey && !e.altKey) {
@@ -120,13 +145,16 @@ const GlobalShellShortcuts: React.FC<{ onTogglePalette: () => void }> = ({ onTog
       window.removeEventListener('custos:open-command-palette', onOpenPalette);
     };
   }, [
+    isSidebarCollapsed,
+    setIsSidebarCollapsed,
+    isInspectorOpen,
     setIsInspectorOpen,
     setIsOpenProjectOpen,
     setActiveWorkbench,
     isDownSidebarOpen,
     toggleDownSidebar,
     closeDownSidebar,
-    toggleZen,
+    openStageShelf,
     onTogglePalette,
     navigate,
     location.pathname,
@@ -155,10 +183,6 @@ export const RootLayout: React.FC = () => {
     isOpenProjectOpen,
     setIsOpenProjectOpen,
     handleProjectOpened,
-    isPluginsOpen,
-    setIsPluginsOpen,
-    isSkillsOpen,
-    setIsSkillsOpen,
     isHelpOpen,
     setIsHelpOpen,
     isGitHubAuthOpen,
@@ -173,6 +197,41 @@ export const RootLayout: React.FC = () => {
     handleCreateNewSession,
     handleCreateChatSession,
   } = useAppContext();
+  const [continuityHandoff, setContinuityHandoff] = useState<{ open: boolean; sessionId?: string }>({ open: false });
+  const [continuityResume, setContinuityResume] = useState<{ open: boolean; fileName?: string; bundleBytesBase64?: string }>({ open: false });
+
+  useEffect(() => {
+    const onHandoff = (e: Event) => {
+      const detail = (e as CustomEvent<{ sessionId?: string } | undefined>).detail;
+      setContinuityHandoff({ open: true, sessionId: detail?.sessionId });
+    };
+    const onResume = (e: Event) => {
+      const detail = (e as CustomEvent<{ fileName?: string; bundleBytesBase64?: string } | undefined>).detail;
+      setContinuityResume({ open: true, fileName: detail?.fileName, bundleBytesBase64: detail?.bundleBytesBase64 });
+    };
+    const onDragOver = (e: DragEvent) => {
+      if (e.dataTransfer?.types?.includes('Files')) e.preventDefault();
+    };
+    const onDrop = async (e: DragEvent) => {
+      const file = e.dataTransfer?.files?.[0];
+      if (!file || !file.name.endsWith('.cstb')) return;
+      e.preventDefault();
+      const buf = new Uint8Array(await file.arrayBuffer());
+      let bin = '';
+      for (let i = 0; i < buf.length; i += 1) bin += String.fromCharCode(buf[i]);
+      setContinuityResume({ open: true, fileName: file.name, bundleBytesBase64: btoa(bin) });
+    };
+    window.addEventListener('custos:open-continuity-handoff', onHandoff);
+    window.addEventListener('custos:open-continuity-resume', onResume);
+    window.addEventListener('dragover', onDragOver);
+    window.addEventListener('drop', onDrop);
+    return () => {
+      window.removeEventListener('custos:open-continuity-handoff', onHandoff);
+      window.removeEventListener('custos:open-continuity-resume', onResume);
+      window.removeEventListener('dragover', onDragOver);
+      window.removeEventListener('drop', onDrop);
+    };
+  }, []);
   const navigate = useNavigate();
   const location = useLocation();
   const [isPaletteOpen, setIsPaletteOpen] = useState(false);
@@ -190,6 +249,7 @@ export const RootLayout: React.FC = () => {
 
   return (
     <DownSidebarProvider>
+      <SubthreadHostProvider>
       <StageProvider>
         <GlobalShellShortcuts onTogglePalette={() => setIsPaletteOpen((v) => !v)} />
       <div className="bg-surface-0 text-editor-fg font-sans antialiased app-viewport overflow-hidden flex flex-col select-none">
@@ -274,18 +334,6 @@ export const RootLayout: React.FC = () => {
         </React.Suspense>
       )}
 
-      {isPluginsOpen && (
-        <React.Suspense fallback={null}>
-          <PluginsModal isOpen={true} onClose={() => setIsPluginsOpen(false)} />
-        </React.Suspense>
-      )}
-
-      {isSkillsOpen && (
-        <React.Suspense fallback={null}>
-          <SkillsModal isOpen={true} onClose={() => setIsSkillsOpen(false)} />
-        </React.Suspense>
-      )}
-
       {helpMounted && (
         <React.Suspense fallback={null}>
           <HelpModal isOpen={isHelpOpen} onClose={() => setIsHelpOpen(false)} />
@@ -297,12 +345,28 @@ export const RootLayout: React.FC = () => {
           <GitHubAuthModal isOpen={true} onClose={() => setIsGitHubAuthOpen(false)} />
         </React.Suspense>
       )}
+      {continuityHandoff.open && (
+        <React.Suspense fallback={null}>
+          <ContinuityHandoffSheet isOpen={true} sessionId={continuityHandoff.sessionId} onClose={() => setContinuityHandoff({ open: false })} />
+        </React.Suspense>
+      )}
+      {continuityResume.open && (
+        <React.Suspense fallback={null}>
+          <ContinuityResumeSheet
+            isOpen={true}
+            fileName={continuityResume.fileName}
+            bundleBytesBase64={continuityResume.bundleBytesBase64}
+            onClose={() => setContinuityResume({ open: false })}
+          />
+        </React.Suspense>
+      )}
 
         {/* Floating System Toast */}
         <Toast message={toastMessage} />
         <StageZenOverlay />
         </div>
       </StageProvider>
+      </SubthreadHostProvider>
     </DownSidebarProvider>
   );
 };

@@ -1,12 +1,12 @@
 import React, { useState } from 'react';
-import { Check, ChevronDown, ChevronUp, FileText, KeyRound, ShieldAlert, Trash2, X } from 'lucide-react';
+import { Check, ChevronDown, ChevronUp, KeyRound, ShieldAlert, Trash2, X } from 'lucide-react';
 import { useGovernance } from '@/context/GovernanceContext';
-import { daemonClient } from '@/api/daemon_client';
 import { contextMenuService } from '@/components/common/context-menu/ContextMenuService';
 import type { ExecutionWorkspace, OutboxActionItem, Task } from '@/types/domain';
 import type { Session } from '@/types';
 import type { DockOpenTabFn } from '../RightSidebarDockPanels';
 import { DockCard as Card, DockHeaderBar, DockSection, copyValue, openMenuFromKeyboard } from './DockPrimitives';
+import { confirmDialog } from '@/components/common/ConfirmModal';
 import { BotCompanionPanel } from './BotCompanionPanel';
 
 type QuantOrder = { id: string; symbol: string; direction: string; quantity: number; status: string; permit_id?: string; task_id?: string };
@@ -28,8 +28,6 @@ export interface OperationalDockPanelsProps {
   hasCurrentData?: boolean;
   refresh: () => Promise<void>;
   outbox: OutboxActionItem[];
-  notes: Array<{ id: string; title: string }>;
-  drafts: Array<{ id: string; title: string; kind?: string }>;
   pendingHooks?: PendingHookItem[];
   memoryProposals?: MemoryProposalItem[];
   memoryFacts?: MemoryFactItem[];
@@ -51,7 +49,7 @@ export interface OperationalDockPanelsProps {
 
 export const OperationalDockPanels: React.FC<OperationalDockPanelsProps> = (props) => {
   const {
-    tabId, inspectedTabUrl, activeTask, activeWorkspace, activeSession, onOpenTab, loading, hasCurrentData = true, refresh, outbox, notes, drafts,
+    tabId, inspectedTabUrl, activeTask, activeWorkspace, onOpenTab, loading, hasCurrentData = true, refresh, outbox,
     pendingHooks = [], memoryProposals = [], memoryFacts = [], authorityGrants = [],
     orders, positions, botItems, onApproveOutbox, onRejectOutbox, onDispatchOutbox,
     onApproveQuantOrder, onTriggerQuantKillSwitch, onResolveBotItem, onResolveHookPermission, onResolveMemoryProposal, onDeleteMemoryFact, onRevokeAuthorityGrant,
@@ -317,94 +315,21 @@ export const OperationalDockPanels: React.FC<OperationalDockPanelsProps> = (prop
     );
   }
 
-  // ── COPILOT: VAULT (Notes + Drafts + Personal Memory + Grants) ──
+  // ── COPILOT: VAULT (Personal Memory + Grants) ──
   if (tabId === 'vault') {
-    const vaultTotal = notes.length + drafts.length + memoryFacts.length + authorityGrants.length;
+    const vaultTotal = memoryFacts.length + authorityGrants.length;
     return (
       <div className="space-y-2.5">
         <HeaderBar
           title={vaultTotal > 0 ? `${vaultTotal} saved items` : 'Vault'}
-          subtitle="Notes · Drafts · Memory"
+          subtitle="Memory · Active Grants"
         />
         {isWaitingForScope ? (
           <Card><p>Loading personal vault…</p></Card>
         ) : vaultTotal === 0 ? (
-          <Card><p>No notes, drafts, memory facts, or active grants yet.</p></Card>
+          <Card><p>No memory facts or active grants yet.</p></Card>
         ) : (
           <div className="space-y-2">
-            {notes.length > 0 && (
-              <DockSection title="Notes" count={notes.length}>
-                {notes.map((n) => (
-                  <button
-                    key={n.id}
-                    type="button"
-                    onClick={() => onOpenTab?.('notes', `custos://notes?note=${encodeURIComponent(n.id)}&session=${encodeURIComponent(activeSession?.id || '')}&task=${encodeURIComponent(activeTask?.id || activeSession?.taskId || '')}`, n.title || 'Notes')}
-                    onKeyDown={openMenuFromKeyboard}
-                    onContextMenu={(event) => {
-                      event.preventDefault();
-                      event.stopPropagation();
-                      const url = `custos://notes?note=${encodeURIComponent(n.id)}&session=${encodeURIComponent(activeSession?.id || '')}&task=${encodeURIComponent(activeTask?.id || activeSession?.taskId || '')}`;
-                      contextMenuService.open(event.clientX, event.clientY, [
-                        { id: 'open-note', label: 'Open Note', execute: () => onOpenTab?.('notes', url, n.title || 'Notes') },
-                        { id: 'open-note-split', label: 'Open Note in Split', execute: () => onOpenTab?.('notes', url, n.title || 'Notes', 'split') },
-                        { id: 'copy-note-id', label: 'Copy Note ID', separatorBefore: true, execute: copyValue(n.id) },
-                        {
-                          id: 'delete-note',
-                          label: 'Delete Note',
-                          danger: true,
-                          separatorBefore: true,
-                          execute: async () => {
-                            await daemonClient.deleteNote(n.id);
-                            window.dispatchEvent(new CustomEvent('custos:workspace-mutated'));
-                          },
-                        },
-                      ], n, event.currentTarget);
-                    }}
-                    className="flex h-7 w-full items-center gap-1.5 rounded-md px-2 text-left text-[11px] hover:bg-surface-2 transition cursor-pointer"
-                  >
-                    <FileText className="size-3.5 shrink-0 text-task-done" />
-                    <span className="truncate text-fg-editor">{n.title || 'Untitled note'}</span>
-                  </button>
-                ))}
-              </DockSection>
-            )}
-            {drafts.length > 0 && (
-              <DockSection title="Drafts" count={drafts.length}>
-                {drafts.map((d) => (
-                  <button
-                    key={d.id}
-                    type="button"
-                    onClick={() => onOpenTab?.('drafts', `custos://drafts?draft=${encodeURIComponent(d.id)}&session=${encodeURIComponent(activeSession?.id || '')}&task=${encodeURIComponent(activeTask?.id || activeSession?.taskId || '')}`, d.title || 'Drafts')}
-                    onKeyDown={openMenuFromKeyboard}
-                    onContextMenu={(event) => {
-                      event.preventDefault();
-                      event.stopPropagation();
-                      const url = `custos://drafts?draft=${encodeURIComponent(d.id)}&session=${encodeURIComponent(activeSession?.id || '')}&task=${encodeURIComponent(activeTask?.id || activeSession?.taskId || '')}`;
-                      contextMenuService.open(event.clientX, event.clientY, [
-                        { id: 'open-draft', label: 'Open Draft', execute: () => onOpenTab?.('drafts', url, d.title || 'Drafts') },
-                        { id: 'open-draft-split', label: 'Open Draft in Split', execute: () => onOpenTab?.('drafts', url, d.title || 'Drafts', 'split') },
-                        { id: 'copy-draft-id', label: 'Copy Draft ID', separatorBefore: true, execute: copyValue(d.id) },
-                        {
-                          id: 'delete-draft',
-                          label: 'Delete Draft',
-                          danger: true,
-                          separatorBefore: true,
-                          execute: async () => {
-                            await daemonClient.deleteDraft(d.id);
-                            window.dispatchEvent(new CustomEvent('custos:workspace-mutated'));
-                          },
-                        },
-                      ], d, event.currentTarget);
-                    }}
-                    className="flex h-7 w-full items-center justify-between gap-2 rounded-md px-2 text-left text-[11px] hover:bg-surface-2 transition cursor-pointer"
-                  >
-                    <span className="truncate text-fg-editor">{d.title || 'Untitled draft'}</span>
-                    <span className="shrink-0 font-mono text-[9.5px] text-fg-subtle">{d.kind || 'draft'}</span>
-                  </button>
-                ))}
-              </DockSection>
-            )}
-
             {memoryFacts.length > 0 && (
               <DockSection title="Personal Memory" count={memoryFacts.length}>
                 {memoryFacts.slice(0, 10).map((f) => (
@@ -526,7 +451,16 @@ export const OperationalDockPanels: React.FC<OperationalDockPanelsProps> = (prop
           <button
             type="button"
             disabled={loading}
-            onClick={onTriggerQuantKillSwitch}
+            onClick={() => {
+              void confirmDialog({
+                title: 'Trigger Emergency Kill-Switch',
+                message: 'Cancel all draft and pending Quant orders and arm the emergency risk circuit breaker?',
+                confirmLabel: 'Trigger Kill-Switch',
+                danger: true,
+              }).then((ok) => {
+                if (ok) onTriggerQuantKillSwitch();
+              });
+            }}
             className="w-full inline-flex items-center justify-center gap-1.5 rounded-lg border border-task-failed/30 bg-task-failed/10 px-2.5 py-1.5 text-[11px] font-medium text-task-failed hover:bg-task-failed/20 transition cursor-pointer disabled:opacity-50"
             title="Halt active strategy orders and arm emergency risk circuit breaker"
           >

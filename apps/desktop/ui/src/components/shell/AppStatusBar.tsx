@@ -1,6 +1,6 @@
 import React, { useEffect, useState, useCallback, useMemo, useRef } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
-import { BarChart3, Check, Coffee, Cpu, Plug } from 'lucide-react';
+import { BarChart3, Check, Cpu } from 'lucide-react';
 import { contextMenuService } from '@/components/common/context-menu/ContextMenuService';
 import { useAppContext } from '@/context/AppContext';
 import { daemonClient } from '@/api/daemon_client';
@@ -21,11 +21,11 @@ interface SessionMetrics {
   active_runs: number;
 }
 
-type StatusBarItemId = 'usage' | 'tokens' | 'awake' | 'ports' | 'resources';
+type StatusBarItemId = 'usage' | 'tokens' | 'resources';
 
 const ITEMS_STORAGE_KEY = 'custos.statusbar.items.v1';
-const DISPLAY_MODE_KEY = 'custos.usage.display';
-const DEFAULT_ITEMS: StatusBarItemId[] = ['usage', 'tokens', 'ports', 'resources'];
+const DISPLAY_MODE_KEY = 'custos.usage.display.v1';
+const DEFAULT_ITEMS: StatusBarItemId[] = ['usage'];
 
 function readSavedItems(): StatusBarItemId[] {
   try {
@@ -275,9 +275,7 @@ export const AppStatusBar: React.FC = () => {
   const activeRuns = systemMetrics?.active_runs ?? 0;
   const totalTokens = sessionMetrics?.total_tokens ?? null;
   const costUsd = sessionMetrics?.estimated_cost_usd ?? null;
-  const caffeinateMode = systemMetrics?.caffeinate?.mode ?? 'off';
   const isCaffeinated = Boolean(systemMetrics?.caffeinate?.active);
-  const portCount = systemMetrics?.listening_ports?.length ?? 0;
 
   const cpuIconTone =
     memoryMb === null
@@ -287,15 +285,6 @@ export const AppStatusBar: React.FC = () => {
         : memPressureRatio >= 0.6
           ? 'text-task-blocked'
           : 'text-task-active';
-
-  const cycleKeepAwake = async (e: React.MouseEvent) => {
-    e.stopPropagation();
-    const next = caffeinateMode === 'off' ? 'agent' : caffeinateMode === 'agent' ? 'always' : 'off';
-    try {
-      await daemonClient.setCaffeinate(next);
-      void fetchStatus();
-    } catch {}
-  };
 
   return (
     <footer
@@ -309,8 +298,6 @@ export const AppStatusBar: React.FC = () => {
         const items: { id: StatusBarItemId; label: string }[] = [
           { id: 'usage', label: 'AI Usage & Quotas' },
           { id: 'tokens', label: 'Session Tokens' },
-          { id: 'awake', label: 'Keep Awake (Coffee)' },
-          { id: 'ports', label: 'Listening Ports' },
           { id: 'resources', label: 'CPU · RAM · GPU' },
         ];
         contextMenuService.open(
@@ -454,44 +441,6 @@ export const AppStatusBar: React.FC = () => {
         }}
         className="flex shrink-0 items-center gap-2 overflow-x-auto no-scrollbar"
       >
-        {(isCaffeinated || caffeinateMode !== 'off' || visibleItems.includes('awake')) && (
-          <button
-            type="button"
-            onMouseDown={(e) => e.preventDefault()}
-            onClick={cycleKeepAwake}
-            className="inline-flex h-6 items-center gap-1 rounded px-1.5 text-[10.5px] text-fg-muted hover:bg-surface-2 hover:text-fg-editor transition cursor-pointer"
-            title={`Keep Computer Awake: ${caffeinateMode === 'always' ? 'Always' : caffeinateMode === 'agent' ? 'While Running' : 'Off'} (Click to cycle)`}
-            aria-label="Cycle Keep Computer Awake mode"
-          >
-            <Coffee className={`size-3 shrink-0 ${isCaffeinated ? 'text-task-blocked' : 'text-fg-subtle'}`} />
-            <span className="font-sans font-medium text-fg-editor">
-              {caffeinateMode === 'always' ? 'On' : caffeinateMode === 'agent' ? 'Auto' : 'Off'}
-            </span>
-            <span
-              aria-hidden="true"
-              className={`size-1.5 rounded-full ${isCaffeinated ? 'bg-task-blocked' : 'bg-fg-subtle/40'}`}
-            />
-          </button>
-        )}
-
-        {visibleItems.includes('ports') && portCount > 0 && (
-          <button
-            type="button"
-            onMouseDown={(e) => e.preventDefault()}
-            onClick={(e) => {
-              e.stopPropagation();
-              setIsResourceOpen((prev) => !prev);
-              setIsUsageOpen(false);
-            }}
-            className="inline-flex h-6 items-center gap-1 rounded px-1.5 text-[10.5px] text-fg-muted hover:bg-surface-2 hover:text-fg-editor transition cursor-pointer tabular-nums"
-            title={`${portCount} local ports listening (${(systemMetrics?.listening_ports || []).map((p) => `:${p.port}`).join(', ')})`}
-            aria-label={`Listening ports: ${portCount}`}
-          >
-            <Plug className="size-3 text-fg-subtle shrink-0" />
-            <span>{portCount}</span>
-          </button>
-        )}
-
         {visibleItems.includes('resources') && (
           <div className="relative">
             <button

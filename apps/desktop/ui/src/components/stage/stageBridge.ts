@@ -10,7 +10,7 @@ export type StageBridgeMessage =
   | { kind: 'requestAction'; actionId: string; input?: unknown }
   | { kind: 'storage.get'; id: string | number; key: string }
   | { kind: 'storage.set'; id?: string | number; key: string; valueJson: string }
-  | { kind: 'selectElement'; tag: string; selector: string; text?: string };
+  | { kind: 'selectElement'; tag: string; selector: string; text?: string; rect?: { top: number; left: number; width: number; height: number } };
 
 /**
  * Strict schema validation & normalization for opaque-sandbox postMessage payloads (Law L1 + L6).
@@ -66,7 +66,25 @@ export function parseStageBridgeMessage(raw: unknown): StageBridgeMessage | null
     const tag = String(params.tag || 'element').toLowerCase().slice(0, 40);
     const selector = String(params.selector || tag).slice(0, 240);
     const text = typeof params.text === 'string' ? params.text.trim().slice(0, 240) : undefined;
-    return { kind: 'selectElement', tag, selector, text };
+    const rawRect = params.rect;
+    const rect =
+      rawRect &&
+      typeof rawRect === 'object' &&
+      Number.isFinite(rawRect.top) &&
+      Number.isFinite(rawRect.left) &&
+      Number.isFinite(rawRect.width) &&
+      Number.isFinite(rawRect.height) &&
+      rawRect.width > 0 &&
+      rawRect.height > 0
+        ? {
+            top: Number(rawRect.top),
+            left: Number(rawRect.left),
+            width: Number(rawRect.width),
+            height: Number(rawRect.height),
+          }
+        : undefined;
+    if (rawRect !== undefined && !rect) return null;
+    return { kind: 'selectElement', tag, selector, text, rect };
   }
 
   return null;
@@ -216,8 +234,8 @@ export const STAGE_BRIDGE_IFRAME_SCRIPT = `<script>
   document.addEventListener('click',function(e){
     if(!pickerOn)return;
     e.preventDefault();e.stopPropagation();
-    var el=e.target;setPicker(false);
-    parent.postMessage({jsonrpc:'2.0',method:'custos/selectElement',params:{tag:el.tagName||'',selector:cssPath(el),text:(el.innerText||'').trim().slice(0,120)}},'*');
+    var el=e.target;var br=el.getBoundingClientRect();setPicker(false);
+    parent.postMessage({jsonrpc:'2.0',method:'custos/selectElement',params:{tag:el.tagName||'',selector:cssPath(el),text:(el.innerText||'').trim().slice(0,120),rect:{top:br.top,left:br.left,width:br.width,height:br.height}}},'*');
   },true);
 })();
 </script>`;

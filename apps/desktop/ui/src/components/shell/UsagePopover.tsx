@@ -14,6 +14,7 @@ import type { ConnectedAccount } from '@/types';
 import type { ProviderQuotaSnapshot, UsageRecord } from '@/types/provider_types';
 import { QuotaDiagnostics, summarizeQuotaStatus } from './QuotaStatus';
 
+import { emitAppEvent } from '@/lib/appEvents';
 const CopilotBadgeIcon: React.FC<{ className?: string }> = ({ className }) => (
   <ProviderBrandIcon provider="copilot" className={className} />
 );
@@ -249,7 +250,7 @@ export const UsagePopover: React.FC<UsagePopoverProps> = ({
     setDisplayMode(next);
     try {
       window.localStorage.setItem(DISPLAY_KEY, next);
-      window.dispatchEvent(new CustomEvent('custos:usage-display-mode', { detail: next }));
+      emitAppEvent('custos:usage-display-mode', next);
     } catch {}
   };
 

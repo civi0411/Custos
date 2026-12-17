@@ -6,9 +6,10 @@ import { useAppContext } from '@/context/AppContext';
 export interface DashboardTaskDetailProps {
   task: Task;
   onOpenTask: (taskId: string) => void;
+  onDeleted?: () => void;
 }
 
-export const DashboardTaskDetail: React.FC<DashboardTaskDetailProps> = ({ task, onOpenTask }) => {
+export const DashboardTaskDetail: React.FC<DashboardTaskDetailProps> = ({ task, onOpenTask, onDeleted }) => {
   const { deleteTask } = useAppContext();
   return (
     <div className="space-y-4 overflow-y-auto p-6 text-xs text-fg-editor">
@@ -28,7 +29,7 @@ export const DashboardTaskDetail: React.FC<DashboardTaskDetailProps> = ({ task, 
           </button>
           <button
             type="button"
-            onClick={() => void deleteTask(task.id)}
+            onClick={() => void deleteTask(task.id).then(() => onDeleted?.())}
             className="inline-flex items-center gap-1.5 rounded-lg border border-task-failed/25 bg-task-failed/10 px-2.5 py-1.5 text-xs font-medium text-task-failed hover:bg-task-failed/20 cursor-pointer"
             title="Delete task"
           >
