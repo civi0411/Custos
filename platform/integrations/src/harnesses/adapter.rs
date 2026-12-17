@@ -295,6 +295,7 @@ impl CliHarness {
                     writable_state_dirs: self.state_dirs.clone(),
                     allow_network: true,
                     deny_keychain: false,
+                    ..Default::default()
                 },
                 &bin_str,
                 &args,

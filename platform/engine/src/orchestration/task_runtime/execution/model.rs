@@ -184,7 +184,7 @@ impl TaskRuntime {
                 .map(str::trim)
                 .filter(|s| !s.is_empty())
             {
-                let bounded: String = overlay.chars().take(512).collect();
+                let bounded = super::bound_domain_context_overlay(overlay, 8_192);
                 system_prompt = Some(match system_prompt {
                     Some(mut base) => {
                         base.push_str("\n\n");

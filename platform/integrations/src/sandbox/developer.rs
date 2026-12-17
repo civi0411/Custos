@@ -425,6 +425,7 @@ impl SovereignDeveloperAdapter {
                 writable_state_dirs: Vec::new(),
                 allow_network: true,
                 deny_keychain: true,
+                ..Default::default()
             },
             "sh",
             &["-c".to_string(), command.to_string()],

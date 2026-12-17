@@ -15,6 +15,7 @@ pub struct SeatbeltSandbox {
     allow_network: bool,
     writable_state_dirs: Vec<String>,
     deny_keychain: bool,
+    denied_read_paths: Vec<PathBuf>,
 }
 
 impl SeatbeltSandbox {
@@ -24,7 +25,32 @@ impl SeatbeltSandbox {
             allow_network,
             writable_state_dirs: Vec::new(),
             deny_keychain: false,
+            denied_read_paths: Vec::new(),
         }
+    }
+
+    /// Strict Developer/Bash sandbox: blocks macOS Keychains, SSH/AWS/GPG, network, and `oos_vault/`.
+    pub fn developer_bash(workspace_root: impl Into<PathBuf>) -> Self {
+        let root: PathBuf = workspace_root.into();
+        let oos_vault = root.join("oos_vault");
+        Self::new(root, false)
+            .with_deny_keychain(true)
+            .with_denied_read_paths(vec![oos_vault])
+    }
+
+    /// Tier-2 CLI Harness sandbox: blocks SSH/AWS/GPG and `oos_vault/` while keeping macOS
+    /// Keychain readable for CLI OAuth tokens (e.g. Claude Code / Codex).
+    pub fn cli_harness(
+        workspace_root: impl Into<PathBuf>,
+        state_dirs: Vec<String>,
+        allow_network: bool,
+    ) -> Self {
+        let root: PathBuf = workspace_root.into();
+        let oos_vault = root.join("oos_vault");
+        Self::new(root, allow_network)
+            .with_state_dirs(state_dirs)
+            .with_deny_keychain(false)
+            .with_denied_read_paths(vec![oos_vault])
     }
 
     pub fn with_state_dirs(mut self, dirs: Vec<String>) -> Self {
@@ -34,6 +60,11 @@ impl SeatbeltSandbox {
 
     pub fn with_deny_keychain(mut self, deny: bool) -> Self {
         self.deny_keychain = deny;
+        self
+    }
+
+    pub fn with_denied_read_paths(mut self, paths: Vec<PathBuf>) -> Self {
+        self.denied_read_paths = paths;
         self
     }
 
@@ -69,6 +100,17 @@ impl SeatbeltSandbox {
             ));
             if self.deny_keychain {
                 deny_secret_reads.push_str(&format!("\n    (subpath \"{h}/Library/Keychains\")"));
+            }
+            for denied in &self.denied_read_paths {
+                let safe = Self::sanitize_subpath(&denied.to_string_lossy());
+                deny_secret_reads.push_str(&format!("\n    (subpath \"{safe}\")"));
+            }
+            deny_secret_reads.push(')');
+        } else if !self.denied_read_paths.is_empty() {
+            deny_secret_reads.push_str("\n(deny file-read*");
+            for denied in &self.denied_read_paths {
+                let safe = Self::sanitize_subpath(&denied.to_string_lossy());
+                deny_secret_reads.push_str(&format!("\n    (subpath \"{safe}\")"));
             }
             deny_secret_reads.push(')');
         }
@@ -240,8 +282,20 @@ mod tests {
 
         let cli_profile = SeatbeltSandbox::new("/Users/test/workspace", true)
             .with_deny_keychain(false)
+            .with_denied_read_paths(vec![PathBuf::from("/data/quant/snapshots/s1/oos_vault")])
             .generate_profile();
         assert!(cli_profile.contains(".ssh"));
         assert!(!cli_profile.contains("Library/Keychains"));
+        assert!(cli_profile.contains("/data/quant/snapshots/s1/oos_vault"));
+
+        let dev_preset = SeatbeltSandbox::developer_bash("/Users/test/workspace").generate_profile();
+        assert!(dev_preset.contains("Library/Keychains"));
+        assert!(dev_preset.contains("/Users/test/workspace/oos_vault"));
+        assert!(dev_preset.contains("(deny network*)"));
+
+        let cli_preset = SeatbeltSandbox::cli_harness("/Users/test/workspace", vec![".claude".into()], true).generate_profile();
+        assert!(!cli_preset.contains("Library/Keychains"));
+        assert!(cli_preset.contains("/Users/test/workspace/oos_vault"));
+        assert!(cli_preset.contains("(allow network*)"));
     }
 }

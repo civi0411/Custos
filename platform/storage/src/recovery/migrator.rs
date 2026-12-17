@@ -1,6 +1,6 @@
 use rusqlite::{Connection, Result};
 
-pub const CURRENT_SCHEMA_VERSION: i32 = 68;
+pub const CURRENT_SCHEMA_VERSION: i32 = 71;
 
 pub fn run_migrations(conn: &Connection) -> Result<()> {
     let user_version: i32 = conn.query_row("PRAGMA user_version;", [], |row| row.get(0))?;
@@ -416,7 +416,28 @@ pub fn run_migrations(conn: &Connection) -> Result<()> {
             ))?;
         }
     }
-    conn.execute_batch("PRAGMA user_version = 68;")?;
+    if user_version < 69 {
+        let permit_cols: Vec<String> = conn
+            .prepare("PRAGMA table_info(permits)")?
+            .query_map([], |r| r.get(1))?
+            .collect::<Result<Vec<_>, _>>()?;
+        if !permit_cols.is_empty() && !permit_cols.iter().any(|c| c == "arguments_digest") {
+            conn.execute_batch(include_str!(
+                "../../migrations/0068_permit_arguments_digest.sql"
+            ))?;
+        }
+    }
+    if user_version < 70 {
+        conn.execute_batch(include_str!(
+            "../../migrations/0069_drop_legacy_tables.sql"
+        ))?;
+    }
+    if user_version < 71 {
+        conn.execute_batch(include_str!(
+            "../../migrations/0070_continuity.sql"
+        ))?;
+    }
+    conn.execute_batch("PRAGMA user_version = 71;")?;
     Ok(())
 }
 

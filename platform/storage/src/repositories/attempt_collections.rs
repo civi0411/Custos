@@ -5,6 +5,17 @@ use rusqlite::{params, OptionalExtension};
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct AgentKeeperRecord {
+    pub keep_id: String,
+    pub session_id: Option<String>,
+    pub turn_id: Option<String>,
+    pub harness_id: String,
+    pub checkpoint_offset: i64,
+    pub status: String,
+    pub updated_at: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct AttemptCollectionRecord {
     pub attempt_id: String,
     pub kind: String,
@@ -113,6 +124,55 @@ impl AttemptCollectionsRepository {
             )
             .map_err(|e| DomainError::Validation(e.to_string()))?;
         Ok(changed > 0)
+    }
+
+    pub fn upsert_agent_keeper(&self, rec: &AgentKeeperRecord) -> Result<(), DomainError> {
+        let now = Utc::now().timestamp();
+        let conn = self.db.lock()?;
+        conn.execute(
+            "INSERT INTO agent_keepers (keep_id, session_id, turn_id, harness_id, checkpoint_offset, status, updated_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
+             ON CONFLICT(keep_id) DO UPDATE SET
+                 session_id = COALESCE(excluded.session_id, agent_keepers.session_id),
+                 turn_id = COALESCE(excluded.turn_id, agent_keepers.turn_id),
+                 harness_id = excluded.harness_id,
+                 checkpoint_offset = MAX(agent_keepers.checkpoint_offset, excluded.checkpoint_offset),
+                 status = excluded.status,
+                 updated_at = excluded.updated_at",
+            params![
+                rec.keep_id,
+                rec.session_id,
+                rec.turn_id,
+                rec.harness_id,
+                rec.checkpoint_offset,
+                rec.status,
+                now,
+            ],
+        )
+        .map_err(|e| DomainError::Validation(e.to_string()))?;
+        Ok(())
+    }
+
+    pub fn get_agent_keeper(&self, keep_id: &str) -> Result<Option<AgentKeeperRecord>, DomainError> {
+        let conn = self.db.reader()?;
+        conn.query_row(
+            "SELECT keep_id, session_id, turn_id, harness_id, checkpoint_offset, status, updated_at
+             FROM agent_keepers WHERE keep_id = ?1",
+            params![keep_id],
+            |row| {
+                Ok(AgentKeeperRecord {
+                    keep_id: row.get(0)?,
+                    session_id: row.get(1)?,
+                    turn_id: row.get(2)?,
+                    harness_id: row.get(3)?,
+                    checkpoint_offset: row.get(4)?,
+                    status: row.get(5)?,
+                    updated_at: row.get(6)?,
+                })
+            },
+        )
+        .optional()
+        .map_err(|e| DomainError::Validation(e.to_string()))
     }
 }
 

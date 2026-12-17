@@ -1,7 +1,7 @@
 use crate::connection::DbConnection;
 use crate::repositories::{
-    AuthorityRepository, AttemptCollectionsRepository, BrowserRepository, CommandLedgerRepository, ContinuationRepository,
-    ConvArchiveRepository, DecisionRepository, ExperimentAttemptRepository, FileSnapshotRepository,
+    AuthorityRepository, AttemptCollectionsRepository, BrowserRepository, CommandLedgerRepository,
+    ContinuationRepository, ContinuityRepository, ConvArchiveRepository, DecisionRepository, ExperimentAttemptRepository, FileSnapshotRepository,
     FleetAutomationRepository, GatewayKeysRepository, MaintenanceRepository, McpServerRepository,
     MemoryRepository, MobilePairingRepository, OutboxRepository, PackageRepository,
     PersonaRepository, ProviderRepository, ReplanRepository, ReviewSubthreadsRepository,
@@ -63,6 +63,7 @@ pub struct SqliteTaskStore {
     pub(super) review_subthread_repo: ReviewSubthreadsRepository,
     pub(super) conv_archive_repo: ConvArchiveRepository,
     pub(super) gateway_keys_repo: GatewayKeysRepository,
+    pub(super) continuity_repo: ContinuityRepository,
     pub(super) sovereign_spine_repo: SovereignSpineRepository,
 }
 
@@ -97,6 +98,7 @@ impl SqliteTaskStore {
         let conv_archive_repo = ConvArchiveRepository::new(db.clone());
         let gateway_keys_repo = GatewayKeysRepository::new(db.clone());
         let sovereign_spine_repo = SovereignSpineRepository::new(db.clone());
+        let continuity_repo = ContinuityRepository::new(db.clone());
         Self {
             db,
             task_repo,
@@ -128,6 +130,7 @@ impl SqliteTaskStore {
             conv_archive_repo,
             gateway_keys_repo,
             sovereign_spine_repo,
+            continuity_repo,
         }
     }
 
@@ -165,6 +168,10 @@ impl SqliteTaskStore {
 
     pub fn sovereign_spine(&self) -> &SovereignSpineRepository {
         &self.sovereign_spine_repo
+    }
+
+    pub fn continuity(&self) -> &ContinuityRepository {
+        &self.continuity_repo
     }
 
     pub fn shared_capabilities(&self) -> &SharedCapabilitiesRepository {

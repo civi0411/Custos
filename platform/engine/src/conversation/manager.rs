@@ -101,6 +101,23 @@ impl SessionManager {
         session
     }
 
+    pub async fn ensure_session_with_id(&self, id: SessionId, mode: SessionMode) -> Session {
+        if let Some(existing) = self.get_session(&id).await {
+            return existing;
+        }
+        let session = Session::new(id.clone(), mode);
+        let journal = SessionJournal::new(id.clone());
+        if let Some(ref store) = self.store {
+            if let Err(e) = store.save_session(&session).await {
+                tracing::error!(session_id = %id, error = %e, "Failed to persist ensured session");
+            }
+        }
+        self.cache_session_bounded(id.clone(), session.clone())
+            .await;
+        self.cache_journal_bounded(id, journal).await;
+        session
+    }
+
     pub async fn get_session(&self, id: &SessionId) -> Option<Session> {
         {
             let lock = self.sessions.read().await;

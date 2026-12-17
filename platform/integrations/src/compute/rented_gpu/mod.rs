@@ -33,6 +33,7 @@ pub struct RentedGpuTargetAdapter {
     work_dir: PathBuf,
     pod_id: Option<String>,
     cloud_api_key: Option<String>,
+    auth_failures: std::sync::Arc<std::sync::atomic::AtomicU32>,
     #[cfg(any(test, feature = "test-support"))]
     mock_mode: bool,
     #[cfg(any(test, feature = "test-support"))]
@@ -62,6 +63,7 @@ impl RentedGpuTargetAdapter {
             work_dir: work_dir.into(),
             pod_id: None,
             cloud_api_key: None,
+            auth_failures: std::sync::Arc::new(std::sync::atomic::AtomicU32::new(0)),
             #[cfg(any(test, feature = "test-support"))]
             mock_mode: false,
             #[cfg(any(test, feature = "test-support"))]
@@ -140,7 +142,10 @@ impl RentedGpuTargetAdapter {
     fn build_ssh_command(&self, remote_cmd: &str) -> tokio::process::Command {
         let mut cmd = tokio::process::Command::new("ssh");
         cmd.arg("-p").arg(self.port.to_string());
+        cmd.arg("-o").arg("BatchMode=yes");
         cmd.arg("-o").arg("ConnectTimeout=10");
+        cmd.arg("-o").arg("ServerAliveInterval=15");
+        cmd.arg("-o").arg("ServerAliveCountMax=3");
         // Pin host key automatically on first contact without disabling verification
         cmd.arg("-o").arg("StrictHostKeyChecking=accept-new");
 
@@ -214,17 +219,57 @@ impl ExecutionTargetPort for RentedGpuTargetAdapter {
             ));
         }
 
-        // Fail closed in live mode until a real remote runner exists on the host (D1).
-        if attempt.recipe_id != "default" && !attempt.recipe_id.trim().is_empty() {
-            Err(DomainError::Validation(format!(
-                "Remote GPU submission requires preflighted SSH transport to invoke 'custos-worker execute-recipe' on {}:{}",
-                self.host, self.port
-            )))
-        } else {
-            Err(DomainError::Validation(
+        if attempt.recipe_id == "default" || attempt.recipe_id.trim().is_empty() {
+            return Err(DomainError::Validation(
                 "Cannot submit real GPU job without a valid recipe_id".into(),
-            ))
+            ));
         }
+
+        if self
+            .auth_failures
+            .load(std::sync::atomic::Ordering::Relaxed)
+            >= 3
+        {
+            return Err(DomainError::Validation(format!(
+                "SSH Auth Breaker tripped for {}:{} after 3 consecutive auth failures",
+                self.host, self.port
+            )));
+        }
+
+        let preflight = ops::run_gpu_preflight(self).await?;
+        if !preflight.allowed {
+            return Err(DomainError::Validation(format!(
+                "Remote GPU preflight failed before 'custos-worker execute-recipe' on {}:{}: {}",
+                self.host,
+                self.port,
+                preflight.blockers.join("; ")
+            )));
+        }
+
+        let remote_cmd = format!(
+            "custos-worker execute-recipe --attempt-id {} --recipe-id {}",
+            attempt.id, attempt.recipe_id
+        );
+        let out = self
+            .build_ssh_command(&remote_cmd)
+            .output()
+            .await
+            .map_err(|e| DomainError::Validation(format!("SSH submit failed: {e}")))?;
+        if !out.status.success() {
+            if out.status.code() == Some(255) {
+                self.auth_failures
+                    .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            }
+            return Err(DomainError::Validation(format!(
+                "Remote 'custos-worker execute-recipe' failed: {}",
+                String::from_utf8_lossy(&out.stderr).trim()
+            )));
+        }
+        self.auth_failures
+            .store(0, std::sync::atomic::Ordering::Relaxed);
+        let pid_raw = String::from_utf8_lossy(&out.stdout).trim().to_string();
+        let version_id = if pid_raw.is_empty() { "remote_pid" } else { &pid_raw };
+        ExternalJobRef::new(&self.host, &attempt.id, version_id)
     }
 
     async fn observe(
@@ -241,7 +286,9 @@ impl ExecutionTargetPort for RentedGpuTargetAdapter {
             let run_dir = format!("/tmp/custos/runs/{}", external_ref.job_id);
 
             let check_cmd = format!(
-                "if kill -0 {pid} 2>/dev/null; then echo RUNNING; \
+                "ls -1a {run_dir} >/dev/null 2>&1; \
+                 if kill -0 {pid} 2>/dev/null; then echo RUNNING; \
+                 elif [ -f {run_dir}/exit.json ]; then cat {run_dir}/exit.json; \
                  elif [ -f {run_dir}/exit_code ]; then cat {run_dir}/exit_code; \
                  else echo DEAD; fi; \
                  if [ -f {run_dir}/train.log ]; then tail -n 5 {run_dir}/train.log; fi"
@@ -264,7 +311,9 @@ impl ExecutionTargetPort for RentedGpuTargetAdapter {
             let run_dir = format!("/tmp/custos/runs/{}", external_ref.job_id);
 
             let check_cmd = format!(
-                "if kill -0 {pid} 2>/dev/null; then echo RUNNING; \
+                "ls -1a {run_dir} >/dev/null 2>&1; \
+                 if kill -0 {pid} 2>/dev/null; then echo RUNNING; \
+                 elif [ -f {run_dir}/exit.json ]; then cat {run_dir}/exit.json; \
                  elif [ -f {run_dir}/exit_code ]; then cat {run_dir}/exit_code; \
                  else echo DEAD; fi; \
                  if [ -f {run_dir}/train.log ]; then tail -n 5 {run_dir}/train.log; fi"
