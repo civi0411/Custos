@@ -34,7 +34,7 @@ export interface AppContextType {
   tasks: Task[];
   refreshTasks: () => Promise<Task[]>;
   createTask: (params: CreateTaskParams) => Promise<Task>;
-  updateTask: (taskId: string, params: { title?: string; workspace_id?: string | null }) => Promise<Task>;
+  updateTask: (taskId: string, params: { title?: string; description?: string; criteria?: Array<{ criterion_id?: string; name?: string; rubric?: string; pack?: string }>; workspace_id?: string | null }) => Promise<Task>;
   advanceTask: (taskId: string, status: TaskStatus) => Promise<Task>;
   completeTask: (taskId: string, summary?: string) => Promise<Task>;
   cancelTask: (taskId: string, reason?: string) => Promise<Task>;
@@ -104,12 +104,6 @@ export interface AppContextType {
   refreshWorkspaceDetection: () => Promise<void>;
   isAddProviderOpen: boolean;
   setIsAddProviderOpen: (open: boolean) => void;
-  isPluginsOpen: boolean;
-  setIsPluginsOpen: (open: boolean) => void;
-  openPlugins: () => void;
-  isSkillsOpen: boolean;
-  setIsSkillsOpen: (open: boolean) => void;
-  openSkills: () => void;
   isHelpOpen: boolean;
   setIsHelpOpen: (open: boolean) => void;
   openHelp: () => void;
@@ -137,8 +131,6 @@ export interface AppContextType {
   isSidebarCollapsed: boolean;
   setIsSidebarCollapsed: React.Dispatch<React.SetStateAction<boolean>>;
   toggleSidebar: () => void;
-  isRecentActivityOpen: boolean;
-  setIsRecentActivityOpen: React.Dispatch<React.SetStateAction<boolean>>;
 
   // Canvas & Explorer Layout
   isWebTabOpen: boolean;

@@ -6,7 +6,7 @@ import {
   type OrcaTabId,
   type ResourceTabsState,
 } from '@/components/workbenches/OrcaTabbedContainer';
-import { MULTI_INSTANCE_TAB_TYPES, workbenchRegistry } from '@/architecture/workbenchRegistry';
+import { MULTI_INSTANCE_TAB_TYPES, SESSION_INDEPENDENT_TAB_TYPES, workbenchRegistry } from '@/architecture/workbenchRegistry';
 
 export type ActiveWorkbench = 'copilot' | 'engineering' | 'research' | 'quant';
 
@@ -60,7 +60,7 @@ export function useCanvasLayoutSlice({
   activeWorkspaceId,
   activeSessionId,
 }: CanvasLayoutDeps) {
-  const workspaceScope = activeWorkbench === 'copilot' ? '' : (activeWorkspaceId || '');
+  const workspaceScope = activeWorkbench === 'engineering' ? (activeWorkspaceId || '') : '';
   const tabScope = useMemo(
     () => JSON.stringify([currentProject, activeWorkbench, workspaceScope]),
     [currentProject, activeWorkbench, workspaceScope]
@@ -212,22 +212,13 @@ export function useCanvasLayoutSlice({
     }
     const baseState = rawState ?? getDefaultTabForMode(activeWorkbench, workspaceScope || undefined);
     const state = sanitizeScopeTabs(tabScope, baseState.tabs, baseState.activeTabId);
-    const SESSION_INDEPENDENT_TABS = new Set([
-      'tasks',
-      'notes',
-      'drafts',
-      'outbox',
-      'automations',
-      'connections',
-      'fleet',
-    ]);
 
     return {
       ...state,
       tabs: state.tabs.map((tab) => ({
         ...tab,
-        workspaceId: tab.workspaceId || workspaceScope || activeWorkspaceId || undefined,
-        sessionId: SESSION_INDEPENDENT_TABS.has(tab.type || '')
+        workspaceId: tab.workspaceId || workspaceScope || undefined,
+        sessionId: SESSION_INDEPENDENT_TAB_TYPES.has(tab.type || '')
           ? tab.sessionId
           : tab.sessionId || activeSessionId || undefined,
       })),

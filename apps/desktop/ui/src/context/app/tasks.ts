@@ -7,7 +7,7 @@ export interface TasksSlice {
   setTasks: React.Dispatch<React.SetStateAction<Task[]>>;
   refreshTasks: () => Promise<Task[]>;
   createTask: (params: CreateTaskParams) => Promise<Task>;
-  updateTask: (taskId: string, params: { title?: string; workspace_id?: string | null }) => Promise<Task>;
+  updateTask: (taskId: string, params: { title?: string; description?: string; criteria?: Array<{ criterion_id?: string; name?: string; rubric?: string; pack?: string }>; workspace_id?: string | null }) => Promise<Task>;
   advanceTask: (taskId: string, status: TaskStatus) => Promise<Task>;
   completeTask: (taskId: string, summary?: string) => Promise<Task>;
   cancelTask: (taskId: string, reason?: string) => Promise<Task>;
@@ -82,7 +82,7 @@ export function useTasksSlice(showToast: (msg: string) => void): TasksSlice {
   );
 
   const updateTask = useCallback(
-    async (taskId: string, params: { title?: string; workspace_id?: string | null }) => {
+    async (taskId: string, params: { title?: string; description?: string; criteria?: Array<{ criterion_id?: string; name?: string; rubric?: string; pack?: string }>; workspace_id?: string | null }) => {
       const updated = await daemonClient.updateTask(taskId, params);
       await refreshAfterTaskMutation('Task updated');
       return updated;

@@ -114,6 +114,41 @@ export class GatewayAndSkillsClient {
     return this.transport.request('v1.skills.toggle', { skill_id: skillId, enabled });
   }
 
+  async listSessionFileHistory(sessionId: string): Promise<{
+    snapshots: Array<{
+      id: string;
+      session_id: string;
+      turn_id: string;
+      rel_path: string;
+      before_kind: string;
+      after_kind: string;
+      created_at?: number;
+    }>;
+  }> {
+    return this.transport.request('v1.sessions.file_history.list', { session_id: sessionId });
+  }
+
+  async diffSessionFileHistory(params: {
+    sessionId: string;
+    fromTurnId?: string;
+    toTurnId?: string;
+    relPath?: string;
+  }): Promise<{
+    files: Array<{
+      rel_path: string;
+      status: string;
+      diff?: string;
+    }>;
+    truncated: boolean;
+  }> {
+    return this.transport.request('v1.sessions.file_history.diff', {
+      session_id: params.sessionId,
+      ...(params.fromTurnId ? { from_turn_id: params.fromTurnId } : {}),
+      ...(params.toTurnId ? { to_turn_id: params.toTurnId } : {}),
+      ...(params.relPath ? { rel_path: params.relPath } : {}),
+    });
+  }
+
   async rewindSession(
     sessionId: string,
     turnIds: string[],
@@ -154,22 +189,24 @@ export class GatewayAndSkillsClient {
     });
   }
 
-  async applyReviewSubthread(parentRoot: string, subthreadPath: string): Promise<{
+  async applyReviewSubthread(parentRoot: string, subthreadPath: string, subthreadId?: string): Promise<{
     applied: boolean;
     patch_bytes: number;
   }> {
     return this.transport.request('v1.review.subthread.apply', {
       parent_root: parentRoot,
       subthread_path: subthreadPath,
+      ...(subthreadId ? { subthread_id: subthreadId } : {}),
     });
   }
 
-  async discardReviewSubthread(parentRoot: string, subthreadPath: string): Promise<{
+  async discardReviewSubthread(parentRoot: string, subthreadPath: string, subthreadId?: string): Promise<{
     discarded: boolean;
   }> {
     return this.transport.request('v1.review.subthread.discard', {
       parent_root: parentRoot,
       subthread_path: subthreadPath,
+      ...(subthreadId ? { subthread_id: subthreadId } : {}),
     });
   }
 
@@ -206,7 +243,7 @@ export class GatewayAndSkillsClient {
   }
 
   async createReviewSubthread(params: {
-    workspaceRoot: string;
+    workspaceRoot?: string;
     sessionId?: string;
     parentTurnId?: string;
     mode?: 'virtual_peek' | 'writable_fork';
@@ -216,9 +253,17 @@ export class GatewayAndSkillsClient {
     mode: string;
     subthread_path?: string | null;
     status: string;
+    parent_root?: string | null;
+    context?: {
+      title: string;
+      excerpt: string;
+      linked_urn?: string | null;
+      blame_summary?: string | null;
+      workbench_id: string;
+    };
   }> {
     return this.transport.request('v1.review.subthread.create', {
-      workspace_root: params.workspaceRoot,
+      ...(params.workspaceRoot ? { workspace_root: params.workspaceRoot } : {}),
       session_id: params.sessionId,
       parent_turn_id: params.parentTurnId,
       mode: params.mode ?? 'virtual_peek',
@@ -236,9 +281,39 @@ export class GatewayAndSkillsClient {
     });
   }
 
+  async askReviewSubthread(params: {
+    subthreadId: string;
+    prompt: string;
+    model?: string;
+  }): Promise<{
+    subthread_id: string;
+    session_id: string;
+    task_id: string;
+    run_id: string;
+  }> {
+    return this.transport.request('v1.review.subthread.ask', {
+      subthread_id: params.subthreadId,
+      prompt: params.prompt,
+      ...(params.model ? { model: params.model } : {}),
+    });
+  }
+
+  async resolveReviewSubthread(subthreadId: string, resolutionSummaryMd?: string): Promise<{
+    subthread_id: string;
+    status: string;
+    resolution_summary_md?: string | null;
+  }> {
+    return this.transport.request('v1.review.subthread.resolve', {
+      subthread_id: subthreadId,
+      ...(resolutionSummaryMd ? { resolution_summary_md: resolutionSummaryMd } : {}),
+    });
+  }
+
   async listReviewSubthreads(sessionId: string): Promise<{
     subthreads: Array<{
       subthread_id: string;
+      parent_turn_id?: string | null;
+      anchor_json?: string | null;
       mode: string;
       status: string;
       subthread_path?: string | null;
@@ -343,5 +418,122 @@ export class GatewayAndSkillsClient {
       winner_attempt_id: winnerAttemptId,
       kind,
     });
+  }
+
+  async resolveEvidenceBatch(params: {
+    tokens: Array<{
+      kind: string;
+      id: string;
+      strategy?: string;
+      key?: string;
+      path?: string;
+      line?: number;
+      version?: number;
+      label?: string;
+    }>;
+    workspaceRoot?: string;
+  }): Promise<{
+    results: Array<{
+      kind: string;
+      id: string;
+      verified: boolean;
+      status: string;
+      badge?: string | null;
+      title: string;
+      db_display_value?: string | null;
+      label_mismatch: boolean;
+      linked_url?: string | null;
+    }>;
+  }> {
+    return this.transport.request('v1.evidence.resolve_batch', {
+      tokens: params.tokens,
+      ...(params.workspaceRoot ? { workspace_root: params.workspaceRoot } : {}),
+    });
+  }
+
+  async exportContinuityBundle(params: {
+    sessionId?: string;
+    workspaceId?: string;
+    workspaceRoot?: string;
+    workbench?: string;
+    mode: 'airgap' | 'my_devices' | 'teammate';
+    recipientKeyId?: string;
+    capabilityMask?: number;
+    expiresAtMs?: number;
+    secretAction?: 'block' | 'exclude' | 'redact' | 'allowlist';
+    allowlistedPaths?: string[];
+    passphrase?: string;
+    outPath?: string;
+  }): Promise<Record<string, unknown>> {
+    return this.transport.request('v1.continuity.export', {
+      ...(params.sessionId ? { session_id: params.sessionId } : {}),
+      ...(params.workspaceId ? { workspace_id: params.workspaceId } : {}),
+      ...(params.workspaceRoot ? { workspace_root: params.workspaceRoot } : {}),
+      ...(params.workbench ? { workbench: params.workbench } : {}),
+      mode: params.mode,
+      ...(params.secretAction ? { secret_mode: params.secretAction } : {}),
+      ...(params.passphrase ? { passphrase: params.passphrase } : {}),
+      ...(params.outPath ? { output_path: params.outPath } : {}),
+      ...(params.recipientKeyId ? { recipient_key_id: params.recipientKeyId } : {}),
+      ...(params.capabilityMask !== undefined ? { capability_mask: params.capabilityMask } : {}),
+      ...(params.expiresAtMs !== undefined ? { expires_at_ms: params.expiresAtMs } : {}),
+    });
+  }
+
+  async inspectContinuityBundle(params: {
+    bundlePath?: string;
+    bundleBytesBase64?: string;
+    workspaceId?: string;
+    passphrase?: string;
+  }): Promise<Record<string, unknown>> {
+    return this.transport.request('v1.continuity.inspect', {
+      ...(params.bundlePath ? { bundle_path: params.bundlePath } : {}),
+      ...(params.bundleBytesBase64 ? { bundle_bytes_base64: params.bundleBytesBase64 } : {}),
+      ...(params.workspaceId ? { workspace_id: params.workspaceId } : {}),
+      ...(params.passphrase ? { passphrase: params.passphrase } : {}),
+    });
+  }
+
+  async resumeContinuityBundle(params: {
+    bundlePath?: string;
+    bundleBytesBase64?: string;
+    workspaceId?: string;
+    passphrase?: string;
+    targetParentRoot?: string;
+  }): Promise<Record<string, unknown>> {
+    return this.transport.request('v1.continuity.resume', {
+      ...(params.bundlePath ? { bundle_path: params.bundlePath } : {}),
+      ...(params.bundleBytesBase64 ? { bundle_bytes_base64: params.bundleBytesBase64 } : {}),
+      ...(params.workspaceId ? { workspace_id: params.workspaceId } : {}),
+      ...(params.passphrase ? { passphrase: params.passphrase } : {}),
+      ...(params.targetParentRoot ? { workspace_root: params.targetParentRoot } : {}),
+    });
+  }
+
+  async listContinuityDevices(): Promise<{ devices: Array<Record<string, unknown>> }> {
+    return this.transport.request('v1.continuity.devices.list', {});
+  }
+
+  async revokeContinuityDevice(deviceId: string): Promise<Record<string, unknown>> {
+    return this.transport.request('v1.continuity.devices.revoke', { device_id: deviceId });
+  }
+
+  async getContinuityRecoveryWords(): Promise<{ words: string[]; epoch: number }> {
+    return this.transport.request('v1.continuity.recovery.words', {});
+  }
+
+  async createContinuityPairingOffer(lanEndpoint?: string): Promise<Record<string, unknown>> {
+    return this.transport.request('v1.continuity.pairing.offer', lanEndpoint ? { lan_endpoint: lanEndpoint } : {});
+  }
+
+  async confirmContinuityPairing(params: {
+    deviceId: string;
+    deviceName: string;
+    ed25519PkHex: string;
+    x25519PkHex: string;
+    x25519BindingSigHex: string;
+    sasCode: string;
+  }): Promise<Record<string, unknown>> {
+    return this.transport.request('v1.continuity.pairing.confirm', params);
   }
 }

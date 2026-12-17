@@ -115,6 +115,7 @@ export const RETRY_SAFE_SUFFIXES: readonly string[] = [
   '.pending_payload',
   '.search',
   '.telemetry',
+  '.metrics',
 ];
 
 export const isReadMethod = (method: string): boolean => {

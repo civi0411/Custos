@@ -223,7 +223,7 @@ export class DaemonClient {
   createTask = (params: CreateTaskParams): Promise<Task> => this.request<Task>('v1.tasks.create', params);
   getTask = (taskId: string): Promise<Task> => this.request<Task>('v1.tasks.get', { task_id: taskId });
   listTasks = (sessionId?: string): Promise<Task[]> => this.request<Task[]>('v1.tasks.list', { session_id: sessionId });
-  updateTask = (taskId: string, params: { title?: string; workspace_id?: string | null }): Promise<Task> => this.request<Task>('v1.tasks.update', { task_id: taskId, ...params });
+  updateTask = (taskId: string, params: { title?: string; description?: string; criteria?: Array<{ criterion_id?: string; name?: string; rubric?: string; pack?: string }>; workspace_id?: string | null }): Promise<Task> => this.request<Task>('v1.tasks.update', { task_id: taskId, ...params });
   cancelTask = (taskId: string, reason?: string): Promise<Task> => this.request<Task>('v1.tasks.cancel', { task_id: taskId, reason });
   advanceTask = (taskId: string, status: Task['status']): Promise<Task> => this.request<Task>('v1.tasks.advance', { task_id: taskId, target_status: status });
   completeTask = (taskId: string, summary?: string, evidenceClaims: any[] = []): Promise<Task> => this.request<Task>('v1.tasks.complete', { task_id: taskId, summary, evidence_claims: evidenceClaims });
