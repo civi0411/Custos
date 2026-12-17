@@ -49,13 +49,9 @@ test('right sidebar stays inline and never covers the canvas', () => {
   assert.match(rightSidebarSource, /event\.key === 'Escape'[\s\S]*?closeInspector\(\)/);
 });
 test('global shell keeps run lifecycle in Supervision instead of duplicating Agent Activity', () => {
-  assert.match(appTopBarSource, /ariaLabel=\{`\$\{isDownSidebarOpen \? 'Close' : 'Open'\} Down Sidebar`\}/);
-  assert.match(appTopBarSource, /ariaPressed=\{isDownSidebarOpen\}/);
-  assert.match(appTopBarSource, /useDownSidebar\(\)/);
   assert.match(actionIconSource, /aria-pressed=\{ariaPressed\}/);
   assert.doesNotMatch(actionIconSource, /<Icon[^>]*\bactive=\{/);
-  assert.ok(appTopBarSource.indexOf('icon={isSidebarCollapsed ? PanelLeft : PanelLeftClose}') < appTopBarSource.indexOf('icon={isDownSidebarOpen ? PanelBottomOpenIcon : PanelBottomClosedIcon}'));
-  assert.ok(appTopBarSource.indexOf('icon={isDownSidebarOpen ? PanelBottomOpenIcon : PanelBottomClosedIcon}') < appTopBarSource.indexOf('icon={isInspectorOpen ? PanelRightOpenIcon : PanelRightClosedIcon}'));
+  assert.ok(appTopBarSource.indexOf('icon={isSidebarCollapsed ? PanelLeft : PanelLeftClose}') < appTopBarSource.indexOf('icon={isInspectorOpen ? PanelRightOpenIcon : PanelRightClosedIcon}'));
   assert.match(downSidebarSource, /export const DownSidebarProvider/);
   assert.match(downSidebarSource, /export const useDownSidebar/);
   assert.match(downSidebarSource, /No run selected/);
@@ -419,7 +415,7 @@ test('picker and desk use one resource membership registry per workbench', () =>
   const { workbenchResourceIds } = helpers('components/workbenches/workbenchResources.tsx', ['workbenchResourceIds']);
   for (const [mode, expected] of [
     ['engineering', ['files', 'agents', 'terminal', 'browser', 'emulator']],
-    ['research', ['literature', 'lab', 'artifacts', 'notes']],
+    ['research', ['literature', 'lab', 'artifacts', 'findings']],
     ['copilot', ['tasks', 'drafts', 'notes', 'automations']],
     ['quant', ['alpha', 'tearsheet', 'risk_audit', 'execution', 'terminal', 'files']],
   ]) {
@@ -513,19 +509,6 @@ test('supervision bounds concurrency, deduplicates sessions, and reports missing
   assert.deepEqual(plain(await supervision.loadSupervisionRuns([], () => { throw new Error('must not query'); })), { rows: [], failures: [] });
 });
 
-const history = helpers('app/history/page.tsx', ['conversationHistoryRows', 'historyWorkbench', 'userHistoryTasks']);
-test('history uses canonical session existence and exact membership, independent of active workspace', () => {
-  const rows = history.conversationHistoryRows([{ id: 'a', created_at: '2026-01-01' }, { id: 'a', created_at: '2026-01-01' }, { id: 'unfiled', created_at: '2026-01-02' }], { Project: [{ id: 'a', title: 'Actual', taskId: 't', pack: 'research' }, { id: 'stale', title: 'Deleted' }] });
-  assert.equal(rows.length, 2);
-  assert.equal(rows[0].project, 'Project');
-  assert.equal(rows[0].taskId, 't');
-  assert.equal(rows[1].project, undefined);
-  assert.equal(history.historyWorkbench('research'), 'research');
-  assert.equal(history.historyWorkbench('unknown'), undefined);
-  assert.deepEqual(plain(history.userHistoryTasks([{ id: 'goal' }, { id: 'internal', metadata: { kind: 'conversation_chat_turn' } }, { id: 'turn', metadata: { turn_task: true } }])), [{ id: 'goal' }]);
-});
-
-
 test('GitHub login output preserves device code and strips terminal escape sequences', () => {
   const { githubTerminalText } = helpers('features/providers/GitHubAuthModal.tsx', ['githubTerminalText']);
   assert.equal(githubTerminalText('\x1b[32mCode: ABCD-1234\x1b[0m\r\nPress Enter'), 'Code: ABCD-1234\nPress Enter');
@@ -570,15 +553,15 @@ test('focusing a peer Lab tab does not reopen its already-selected conversation 
   assert.deepEqual(calls, [['canvas', 'lab'], ['tab', 'lab'], ['session', 's'], ['task', 't']]);
 });
 
-test('Research notebook, runs and training are peer resources with independent tab identities', () => {
-  const { workbenchResourceIds } = helpers('components/workbenches/workbenchResources.tsx', ['workbenchResourceIds']);
+test('Research notebook, runs and training canonicalize cleanly into Lab without separate tab bloat', () => {
+  const { workbenchResourceIds, canonicalTabType } = helpers('components/workbenches/workbenchResources.tsx', ['workbenchResourceIds', 'canonicalTabType']);
   const resources = workbenchResourceIds('research');
-  for (const id of ['lab', 'runs', 'training', 'terminal', 'files']) assert.ok(resources.includes(id));
-  let state = createCanvas(['notebook', 'runs', 'training']);
-  state = reduce(state, { type: 'split', groupId: 'root', newGroupId: 'runs-pane', axis: 'horizontal', tabId: 'runs' });
-  state = reduce(state, { type: 'split', groupId: 'runs-pane', newGroupId: 'training-pane', axis: 'vertical', tabId: 'training' });
-  invariant(state, ['notebook', 'runs', 'training']);
-  assert.equal(canvasGroups(state.root).length, 3);
+  for (const id of ['lab', 'literature', 'findings', 'terminal', 'files']) assert.ok(resources.includes(id));
+  for (const legacy of ['notebook', 'runs', 'training', 'knowledge', 'experiments']) {
+    assert.ok(!resources.includes(legacy), `${legacy} should not be a separate top-level tab`);
+    assert.equal(canonicalTabType(legacy), 'lab');
+  }
+  assert.equal(canonicalTabType('claims'), 'findings');
 });
 
 test('terminal wire normalization retains workspace identity through camelCase transport', () => {
@@ -846,7 +829,7 @@ test('workbench contribution registry filters active modes and isolates uninstal
       'getWorkbenchForTabType',
       'BUILTIN_CONTRIBUTIONS',
     ],
-    { CopilotOwlIcon: mockIcon, CodingOwlIcon: mockIcon, ResearchOwlIcon: mockIcon, QuantOwlIcon: mockIcon, Code2: mockIcon, FlaskConical: mockIcon, Bot: mockIcon, TrendingUp: mockIcon, Download: mockIcon, AlertCircle: mockIcon }
+    { CopilotOwlIcon: mockIcon, CodingOwlIcon: mockIcon, ResearchOwlIcon: mockIcon, QuantOwlIcon: mockIcon, Code2: mockIcon, FlaskConical: mockIcon, Bot: mockIcon, Sparkles: mockIcon, TrendingUp: mockIcon, Download: mockIcon, AlertCircle: mockIcon }
   );
 
   // 1. Canonical alias resolution
@@ -975,14 +958,6 @@ test('notebook import validates source types and never presents foreign executio
   assert.equal(cells[0].execution_count, null);
   assert.equal(cells[0].status, 'idle');
   assert.equal(cells[1].source, '# Notes');
-});
-
-test('history preserves Quant workbench identity', () => {
-  const { historyWorkbench } = helpers('app/history/page.tsx', ['historyWorkbench']);
-  assert.equal(historyWorkbench('quant'), 'quant');
-  assert.equal(historyWorkbench('coding'), 'engineering');
-  assert.equal(historyWorkbench('assistant'), 'copilot');
-  assert.equal(historyWorkbench('unknown'), undefined);
 });
 
 function deferred() {
@@ -1363,7 +1338,7 @@ test('UI cohesion: 1-worktree repos collapse with localStorage persistence, flus
   assert.doesNotMatch(tree, /Create new worktree\.\.\./);
   assert.match(ws, /custos\.sidebar\.expanded-repos/);
   assert.match(header, /flex h-9 shrink-0 items-center justify-between/);
-  assert.match(footer, /Reveal current workspace/);
+  assert.match(footer, /Hidden \(/);
   assert.match(lifecycle, /archiveWorkspace/);
   assert.match(lifecycle, /custos:sleep-workspace/);
   assert.match(bots, /CollapsibleSection/);
@@ -1464,7 +1439,7 @@ test('SADE cross-OS keyboard guards, OOP registry ownership, task lifecycle, and
   const quantRouterSrc = fs.readFileSync(new URL('../../apps/desktop/ui/src/components/workbenches/quant/router.tsx', import.meta.url), 'utf8');
   const opDockSrc = fs.readFileSync(new URL('../../apps/desktop/ui/src/components/shell/right-sidebar/OperationalDockPanels.tsx', import.meta.url), 'utf8');
   const storageSecSrc = fs.readFileSync(new URL('../../apps/desktop/ui/src/components/modals/settings/StorageManagementSection.tsx', import.meta.url), 'utf8');
-  const skillsModalSrc = fs.readFileSync(new URL('../../apps/desktop/ui/src/components/modals/SkillsModal.tsx', import.meta.url), 'utf8');
+  const skillsModalSrc = fs.readFileSync(new URL('../../apps/desktop/ui/src/components/modals/settings/SkillsManagerSection.tsx', import.meta.url), 'utf8');
 
   // OS primary modifier + xterm terminal protection across all global keydown listeners
   assert.match(utilsSrc, /export function isPrimaryMod/);
@@ -1590,11 +1565,11 @@ test('SADE 4-workbench pruned tab menus and polished surviving tab interactions'
   assert.deepEqual(Array.from(copilot.primaryTabTypes), ['conversation', 'tasks', 'notes', 'drafts']);
   assert.deepEqual(Array.from(copilot.toolTabTypes), ['outbox', 'automations']);
   assert.deepEqual(Array.from(coding.primaryTabTypes), ['conversation', 'terminal', 'files', 'browser']);
-  assert.deepEqual(Array.from(coding.toolTabTypes), ['emulator']);
+  assert.deepEqual(Array.from(coding.toolTabTypes), ['emulator', 'notes']);
   assert.deepEqual(Array.from(research.primaryTabTypes), ['conversation', 'lab', 'literature', 'findings', 'synthesis']);
-  assert.deepEqual(Array.from(research.toolTabTypes), ['artifacts', 'terminal', 'files']);
+  assert.deepEqual(Array.from(research.toolTabTypes), ['artifacts', 'terminal', 'files', 'notes']);
   assert.deepEqual(Array.from(quant.primaryTabTypes), ['conversation', 'alpha', 'tearsheet', 'risk_audit', 'execution']);
-  assert.deepEqual(Array.from(quant.toolTabTypes), ['terminal', 'files']);
+  assert.deepEqual(Array.from(quant.toolTabTypes), ['terminal', 'files', 'notes']);
 
   const readUi = (rel) => fs.readFileSync(new URL(`../../apps/desktop/ui/src/${rel}`, import.meta.url), 'utf8');
   assert.match(readUi('components/workbenches/coding/TerminalWorkbenchPane.tsx'), /autoStartedWsRef/);
@@ -1615,7 +1590,7 @@ test('Synchronized 4-zone Studio panels with strict single-owner anti-duplicatio
   void WorkbenchRegistry;
   assert.deepEqual(
     Array.from(workbenchRegistry.getInspectorTabs('engineering'), (t) => t.id),
-    ['changes', 'stage', 'files', 'checks', 'bot_activity']
+    ['changes', 'files', 'checks']
   );
 
   // Center-stage DownSidebar in Studio + Cmd/Ctrl+B & Cmd+Alt+B panel shortcuts
@@ -1687,7 +1662,7 @@ test('Audit regressions: WebPreviewViewer opaque sandbox, Coding evidence routin
   const { getWorkbenchForTabType } = helpers(
     'components/workbenches/registry.tsx',
     ['engineeringContribution', 'researchContribution', 'copilotContribution', 'quantContribution', 'BUILTIN_CONTRIBUTIONS', 'getWorkbenchForTabType'],
-    { Code2: mockIcon, FlaskConical: mockIcon, Bot: mockIcon, TrendingUp: mockIcon, Download: mockIcon, AlertCircle: mockIcon }
+    { Code2: mockIcon, FlaskConical: mockIcon, Bot: mockIcon, Sparkles: mockIcon, TrendingUp: mockIcon, Download: mockIcon, AlertCircle: mockIcon }
   );
   assert.equal(canonicalTabType('evidence'), 'evidence');
   assert.equal(workbenchRegistry.resolveOwnerForTab('evidence'), 'engineering');
@@ -1771,7 +1746,7 @@ test('ActionIcon SVG attribute hygiene, AppContext HMR boundary, worktree path f
   const { engineeringContribution, copilotContribution } = helpers(
     'components/workbenches/registry.tsx',
     ['engineeringContribution', 'copilotContribution'],
-    { Code2: mockIcon, FlaskConical: mockIcon, Bot: mockIcon, TrendingUp: mockIcon, Download: mockIcon, AlertCircle: mockIcon }
+    { Code2: mockIcon, FlaskConical: mockIcon, Bot: mockIcon, Sparkles: mockIcon, TrendingUp: mockIcon, Download: mockIcon, AlertCircle: mockIcon }
   );
   const codingManifest = JSON.parse(readRepo('workbenches/coding/manifest/manifest.json'));
   const assistantManifest = JSON.parse(readRepo('workbenches/assistant/manifest/manifest.json'));
@@ -1916,7 +1891,6 @@ test('Zero-polling event-driven UI, 100% lazy bundles, lean highlight.js, Storag
   // 3. True React.lazy bundles on secondary routes, all 9 global modals, and right/left dock panels + lean highlight.js/lib/core
   const appSrc = readRepo('apps/desktop/ui/src/App.tsx');
   assert.match(appSrc, /const BotsRoomPage = React\.lazy/);
-  assert.match(appSrc, /const HistoryPage = React\.lazy/);
   assert.match(appSrc, /const DashboardPage = React\.lazy/);
   assert.match(appSrc, /<React\.Suspense/);
 
@@ -1926,8 +1900,6 @@ test('Zero-polling event-driven UI, 100% lazy bundles, lean highlight.js, Storag
     'SetupHubModal',
     'NewSessionModal',
     'OpenProjectModal',
-    'PluginsModal',
-    'SkillsModal',
     'HelpModal',
     'GitHubAuthModal',
   ]) {
@@ -2026,7 +1998,7 @@ test('SSE-driven zero-idle-poll XTerminalView, math-gated lazy KaTeX, WorkbenchT
 
   const mathMdSrc = readRepo('apps/desktop/ui/src/components/chat/MathMarkdownView.tsx');
   assert.match(mathMdSrc, /import 'katex\/dist\/katex\.min\.css'/);
-  assert.match(mathMdSrc, /remarkPlugins=\{\[remarkGfm,\s*remarkMath,\s*remarkNormalizeChatMath\]\}/);
+  assert.match(mathMdSrc, /remarkPlugins=\{\[remarkGfm,\s*remarkMath,\s*remarkNormalizeChatMath/);
   assert.match(mathMdSrc, /rehypeKatex/);
   assert.match(mathMdSrc, /MARKDOWN_COMPONENTS/);
 
@@ -2132,7 +2104,7 @@ test('Orca Cockpits, Boss-Bots Symbiosis, QuantDinger Lab, Open-Science Cockpits
   for (const wb of ['engineering', 'research', 'quant', 'copilot']) {
     const manifest = workbenchRegistry.resolve(wb);
     assert.ok(manifest && Array.isArray(manifest.cockpitPresets) && manifest.cockpitPresets.length >= 2, `${wb} missing cockpitPresets`);
-    assert.ok(workbenchRegistry.getInspectorTabs(wb).some((t) => t.id === 'bot_activity'), `${wb} missing bot_activity Team tab`);
+    assert.ok(!workbenchRegistry.getInspectorTabs(wb).some((t) => t.id === 'bot_activity' || t.id === 'stage'), `${wb} should not duplicate Team or Stage in RightSidebar`);
   }
 
   // 2. Orca spatial helpers (preset layout + present_workbench_view surface router)
@@ -2364,14 +2336,23 @@ test('Orca Cockpits, Boss-Bots Symbiosis, QuantDinger Lab, Open-Science Cockpits
   assert.match(readRepo('apps/desktop/ui/src/api/gateway_client.ts'), /custos_wins_preserved\?: boolean/);
   assert.match(readRepo('apps/desktop/ui/src/components/common/ModalDialog.tsx'), /aria-modal="true"/);
   assert.match(readRepo('apps/desktop/ui/src/hooks/useNativeBrowser.ts'), /dialog\[open\]/);
-  assert.match(readRepo('apps/desktop/ui/src/components/workbenches/research/NotebookWorkbenchPane.tsx'), /onOpenTab\?\.\('knowledge'\)/);
+  assert.match(readRepo('apps/desktop/ui/src/components/workbenches/research/NotebookWorkbenchPane.tsx'), /onSwitchToMethods/);
   assert.match(readRepo('apps/desktop/ui/src/components/workbenches/quant/ExecutionPane/CandlestickChart.tsx'), /canvas\.clientWidth - 72/);
   assert.match(readRepo('apps/desktop/ui/src/components/modals/HelpModal.tsx'), /daemonInfo\.status === 'offline'/);
   assert.match(readRepo('apps/desktop/ui/src/api/live_revision.ts'), /MAX_LIVE_REVISIONS = 256/);
   assert.match(readRepo('apps/desktop/ui/src/api/gateway_client.ts'), /promoteReviewSubthread/);
   assert.match(readRepo('apps/desktop/ui/src/components/stage/StageLineageTab.tsx'), /handleConfirmRewind/);
   assert.match(readRepo('apps/desktop/ui/src/components/workbenches/coding/FilesChangesPane/DiffReviewBlameBar.tsx'), /includeHistory: true/);
-  assert.match(readRepo('apps/desktop/ui/src/components/workbenches/coding/FilesChangesPane/FilesCommitBar.tsx'), /Custos-Evidence-Digest/);
+  assert.doesNotMatch(readRepo('apps/desktop/ui/src/components/workbenches/coding/FilesChangesPane/FilesCommitBar.tsx'), /Custos-Evidence-Digest/);
+  const sandboxDocs = readRepo('apps/desktop/ui/src/components/chat/artifacts/artifactSandboxDocs.ts');
+  assert.doesNotMatch(sandboxDocs, /cdn\.tailwindcss\.com|esm\.sh|cdn\.jsdelivr\.net/);
+  assert.match(sandboxDocs, /Content-Security-Policy/);
+  assert.match(sandboxDocs, /connect-src 'none'/);
+  assert.match(sandboxDocs, /script-src[^"]*blob:/);
+  assert.match(readRepo('apps/desktop/ui/vite.config.ts'), /Access-Control-Allow-Origin/);
+  assert.match(readRepo('apps/desktop/ui/src/api/global_events.ts'), /wasDisconnected/);
+  assert.match(readRepo('apps/desktop/ui/src/components/workbenches/coding/FilesChangesPane/FilesChangesView.tsx'), /a\.filePath === selectedPath/);
+  assert.match(readRepo('apps/desktop/ui/src/components/workbenches/assistant/router.tsx'), /taskId=\{params\.get\('task'\)/);
   assert.match(readRepo('apps/desktop/ui/src/components/chat/SubthreadResolutionStrip.tsx'), /listReviewSubthreads/);
   assert.match(readRepo('apps/desktop/ui/src/components/workbenches/research/ResearchSynthesisPane/GroundedEvidenceBadge.tsx'), /STRICT-GROUNDED/);
   assert.match(readRepo('apps/desktop/ui/src/context/GovernanceContext.tsx'), /isStaleFetch\('governance:snapshot'/);
@@ -2379,4 +2360,138 @@ test('Orca Cockpits, Boss-Bots Symbiosis, QuantDinger Lab, Open-Science Cockpits
   assert.match(readRepo('apps/desktop/ui/src/api/gateway_client.ts'), /getExperimentTree/);
   assert.match(readRepo('apps/desktop/ui/src/components/workbenches/research/ExperimentTreeCanvas.tsx'), /CompareToParentChart/);
   assert.match(readRepo('apps/desktop/ui/src/components/workbenches/research/RunsLedgerPane.tsx'), /ExperimentTreeCanvas/);
+});
+
+test('Thread-first 38/62 Artifact split, non-3rd-column reuse, dual-close sync & Single-Registry OOP (Wave 1)', () => {
+  const { resolveStagePlacement, pickStageCanvasGroupId } = helpers(
+    'components/stage/placement.ts',
+    ['resolveStagePlacement', 'pickStageCanvasGroupId'],
+  );
+  assert.equal(resolveStagePlacement({ viewportWidth: 1440, splitOpen: false, canvasGroupCount: 1 }), 'canvas');
+  assert.equal(resolveStagePlacement({ viewportWidth: 1000, splitOpen: false, canvasGroupCount: 1 }), 'zen');
+
+  const picked = pickStageCanvasGroupId(
+    [
+      { id: 'g-chat', activeTabId: 't-chat', tabs: [{ id: 't-chat', type: 'conversation' }] },
+      { id: 'g-side', activeTabId: 't-files', tabs: [{ id: 't-files', type: 'files' }] },
+    ],
+    'g-chat',
+  );
+  assert.equal(picked, 'g-side');
+
+  const baseCanvas = createCanvas(['t-chat', 't-stage'], 't-chat');
+  const splitResult = reduce(baseCanvas, {
+    type: 'split',
+    groupId: baseCanvas.root.id,
+    newGroupId: 'g-stage',
+    axis: 'horizontal',
+    tabId: 't-stage',
+    ratio: 38,
+  });
+  assert.equal(splitResult.root.kind, 'split');
+  assert.equal(splitResult.root.ratio, 38);
+
+  const collapsed = reduce(splitResult, { type: 'removeGroup', groupId: 'g-stage' });
+  assert.equal(collapsed.root.kind, 'group');
+
+  const readUi = (p) => fs.readFileSync(path.resolve('apps/desktop/ui/src', p), 'utf8');
+  const bridgeSrc = readUi('components/stage/useStageCanvasBridge.ts');
+  assert.match(bridgeSrc, /'split'/);
+  assert.match(bridgeSrc, /38/);
+
+  const orcaSrc = readUi('components/workbenches/OrcaTabbedContainer.tsx');
+  assert.match(orcaSrc, /pickStageCanvasGroupId/);
+  assert.match(orcaSrc, /notifyCanvasClosed/);
+  assert.match(orcaSrc, /dispatchEvent\(new Event\('resize'\)\)/);
+
+  const stagePanelSrc = readUi('components/stage/SovereignStagePanel.tsx');
+  assert.match(stagePanelSrc, /StageHeaderBar/);
+
+  const regSrc = readUi('architecture/workbenchRegistry.ts');
+  assert.match(regSrc, /resolvePodId\(/);
+  assert.match(regSrc, /podId: 'coding'/);
+  assert.match(regSrc, /podId: 'assistant'/);
+});
+
+test('OpenResearch Grounded Inline Tokens: MDAST html node parser, code-fence ignore, anti-spoof pill & zero rehype-raw (Wave 3)', () => {
+  const { extractGroundedTokensFromMarkdown, remarkGroundedTokens, stableTokenSignature } = helpers(
+    'components/chat/tokens/remarkGroundedTokens.ts',
+    ['SELF_CLOSING_TAG_RE', 'INLINE_SELF_CLOSING_RE', 'PARTIAL_STREAM_TAG_RE', 'ATTR_RE', 'parseTagAttrs', 'buildTokenProps', 'extractGroundedTokensFromMarkdown', 'stableTokenSignature', 'remarkGroundedTokens'],
+  );
+  const sample = 'See <run id="att_9" label="Run 9" /> and `<run id="ignored" />` plus ```\n<claim id="ignored_2" />\n``` and <metric strategy="s1" key="sharpe" label="Sharpe 4.2" />';
+  const extracted = extractGroundedTokensFromMarkdown(sample);
+  assert.equal(extracted.length, 2);
+  assert.equal(extracted[0].id, 'att_9');
+  assert.equal(extracted[1].kind, 'metric');
+  assert.equal(extracted[1].strategy, 's1');
+  assert.ok(stableTokenSignature(extracted).includes('att_9'));
+
+  // Verify CommonMark MDAST `html` nodes are converted and `code` / unknown HTML nodes are untouched
+  const fakeTree = {
+    type: 'root',
+    children: [
+      {
+        type: 'paragraph',
+        children: [
+          { type: 'html', value: '<run id="att_9" label="ok" />' },
+          { type: 'html', value: '<script>alert(1)</script>' },
+          { type: 'inlineCode', value: '<claim id="code_ignored" />' },
+        ],
+      },
+    ],
+  };
+  remarkGroundedTokens({ isStreaming: false })(fakeTree);
+  const pChildren = fakeTree.children[0].children;
+  assert.equal(pChildren[0].type, 'groundedToken');
+  assert.equal(pChildren[0].data.hName, 'grounded-token');
+  assert.equal(pChildren[1].type, 'html');
+  assert.equal(pChildren[2].type, 'inlineCode');
+
+  const mdSrc = fs.readFileSync(path.resolve('apps/desktop/ui/src/components/chat/ConversationMarkdown.tsx'), 'utf8');
+  assert.doesNotMatch(mdSrc, /rehype-raw/);
+  assert.match(fs.readFileSync(path.resolve('apps/desktop/ui/src/components/chat/tokens/GroundedTokenPill.tsx'), 'utf8'), /db_display_value/);
+});
+
+test('Unified SpatialSelectionAdapter, SubthreadPeekDrawer & 4-Workbench Ask Why wiring (Wave 4)', () => {
+  const {
+    codingSelectionAdapter,
+    researchSelectionAdapter,
+    quantBrushSelectionAdapter,
+    copilotDocSelectionAdapter,
+    stageSelectionAdapter,
+  } = helpers('architecture/spatialSelection.ts', [
+    'codingSelectionAdapter',
+    'researchSelectionAdapter',
+    'quantBrushSelectionAdapter',
+    'copilotDocSelectionAdapter',
+    'stageSelectionAdapter',
+  ]);
+  assert.equal(codingSelectionAdapter.toAnchorSelector({ relPath: 'a.rs', startLine: 2, endLine: 5, excerpt: 'x' }).kind, 'code_range');
+  assert.equal(researchSelectionAdapter.toAnchorSelector({ claimId: 'c1', excerpt: 'y' }).kind, 'research_claim');
+  assert.deepEqual(
+    quantBrushSelectionAdapter.toAnchorSelector({ strategyId: 's1', tearsheetId: 't1', metricKey: 'drawdown', sliceRange: [3, 9], summary: 'z' }).slice_range,
+    [3, 9],
+  );
+  assert.equal(copilotDocSelectionAdapter.supportsInlineEdit, true);
+  assert.equal(stageSelectionAdapter.toAnchorSelector({ artifactId: 'a1', version: 2, exactText: 'hi' }).kind, 'artifact_span');
+
+  const readUi = (p) => fs.readFileSync(path.resolve('apps/desktop/ui/src', p), 'utf8');
+  assert.match(readUi('components/common/SubthreadPeekDrawer.tsx'), /askReviewSubthread/);
+  assert.match(readUi('components/common/SubthreadPeekDrawer.tsx'), /resolveReviewSubthread/);
+  assert.match(readUi('components/stage/stageBridge.ts'), /rect:\{top:br\.top/);
+  assert.match(readUi('components/workbenches/quant/TearsheetPane.tsx'), /quantBrushSelectionAdapter/);
+  assert.match(readUi('components/workbenches/coding/FilesChangesPane/DiffViewerCanvas.tsx'), /e\.shiftKey/);
+  assert.match(readUi('components/chat/SubthreadResolutionStrip.tsx'), /ConversationMarkdown/);
+});
+
+test('Chrome Budget & Noise Reduction: 2-toggle TopBar, clean StatusBar defaults, and progressive disclosure', () => {
+  const topBarActionCount = (appTopBarSource.match(/<ActionIcon\b/g) || []).length;
+  assert.equal(topBarActionCount, 2, `AppTopBar must keep <= 2 layout toggle ActionIcons (got ${topBarActionCount})`);
+  assert.match(appStatusBarSource, /const DEFAULT_ITEMS: StatusBarItemId\[\] = \['usage'\];/);
+  const quantSidebarSrc = fs.readFileSync(new URL('../../apps/desktop/ui/src/components/shell/sidebar/QuantStrategyExplorer.tsx', import.meta.url), 'utf8');
+  assert.doesNotMatch(quantSidebarSrc, /No quantitative strategies yet/);
+  const riskAuditSrc = fs.readFileSync(new URL('../../apps/desktop/ui/src/components/workbenches/quant/RiskAuditPane.tsx', import.meta.url), 'utf8');
+  assert.ok(riskAuditSrc.indexOf('Verifier Profiles:') > riskAuditSrc.indexOf('HumanAgentGuide'));
+  const filesViewSrc = fs.readFileSync(new URL('../../apps/desktop/ui/src/components/workbenches/coding/FilesChangesPane/FilesChangesView.tsx', import.meta.url), 'utf8');
+  assert.match(filesViewSrc, /selectedWorkspaceId && \(selectedPath \|\| changedFileList\.length > 0\)[\s\S]*?<TurnReviewLensBar/);
 });
