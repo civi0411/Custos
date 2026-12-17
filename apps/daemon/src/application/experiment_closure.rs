@@ -4,7 +4,6 @@
 //! `v1.experiment.collection.promote`, and `v1.experiment.failed.list`.
 
 use super::*;
-use crate::application::archive_sealer::seal_for_experiment;
 use crate::contexts::{DaemonBroadcastEvent, GlobalEventBus};
 use custos_contracts::evidence::ExecutionAttempt;
 use custos_contracts::ExecState;
@@ -119,18 +118,18 @@ impl LocalApiDispatcher {
                         "Cannot reproduce attempt: missing source_digest or env_receipt (fail-closed)",
                     );
                 }
+                let mut seal_receipt = None;
                 if let Some(ws_root) = req.params.get("workspace_root").and_then(|v| v.as_str()) {
                     let override_globs: Option<Vec<String>> = req
                         .params
                         .get("frozen_control_globs")
                         .and_then(|v| serde_json::from_value(v.clone()).ok());
-                    if let Err(err) = seal_for_experiment(
-                        Some(store),
-                        &parent.experiment_id,
+                    match super::archive_sealer::seal_experiment_inputs(
                         Path::new(ws_root),
-                        override_globs,
+                        &override_globs.unwrap_or_else(|| vec!["eval/**".into(), "splits.json".into()]),
                     ) {
-                        return ApiResponse::error(req.id, err);
+                        Ok(receipt) => seal_receipt = Some(receipt),
+                        Err(err) => return ApiResponse::error(req.id, err),
                     }
                 }
                 let mut child = ExecutionAttempt::new(
@@ -139,13 +138,25 @@ impl LocalApiDispatcher {
                     parent.backend.clone(),
                     Some(parent.id.clone()),
                 );
-                child.source_digest = parent.source_digest.clone();
+                child.source_digest = seal_receipt
+                    .as_ref()
+                    .map(|s| s.source_archive_sha256.clone())
+                    .or_else(|| parent.source_digest.clone());
                 child.env_receipt = parent.env_receipt.clone();
                 if let Err(e) = store.experiment_attempts().save_attempt(&child) {
                     return ApiResponse::error(req.id, e.to_string());
                 }
                 emit_experiment_updated(self.event_bus(), &child.id);
-                ApiResponse::success(req.id, serde_json::json!({ "reproduced": true, "attempt": child }))
+                ApiResponse::success(
+                    req.id,
+                    serde_json::json!({
+                        "reproduced": true,
+                        "status": "sealed_ready",
+                        "sealed": true,
+                        "seal": seal_receipt,
+                        "attempt": child,
+                    }),
+                )
             }
             "v1.experiment.attempt.abandon" => {
                 let Some(attempt_id) = req.params.get("attempt_id").and_then(|v| v.as_str()) else {
@@ -156,6 +167,27 @@ impl LocalApiDispatcher {
                     Ok(None) => return ApiResponse::error(req.id, "Attempt not found"),
                     Err(e) => return ApiResponse::error(req.id, e.to_string()),
                 };
+                if let Some(ref ext_ref) = attempt.external_ref {
+                    let resolver = custos_integrations::compute::DefaultExecutionTargetResolver;
+                    let work_dir = custos_protocol::profile::custos_home_dir();
+                    let pod_id = matches!(
+                        attempt.backend,
+                        custos_contracts::ComputeBackendKind::RunPod
+                            | custos_contracts::ComputeBackendKind::VastAi
+                    )
+                    .then_some(ext_ref.job_id.as_str());
+                    let adapter = custos_contracts::contracts::compute::ExecutionTargetResolver::resolve(
+                        &resolver,
+                        attempt.backend,
+                        &work_dir,
+                        Some(ext_ref.account_ref.as_str()),
+                        None,
+                        None,
+                        pod_id,
+                        None,
+                    );
+                    let _ = adapter.stop_job(ext_ref).await;
+                }
                 attempt.exec_state = ExecState::Abandoned;
                 if let Err(e) = store.experiment_attempts().save_attempt(&attempt) {
                     return ApiResponse::error(req.id, e.to_string());
@@ -172,11 +204,34 @@ impl LocalApiDispatcher {
                 };
                 let kind = req.params.get("kind").and_then(|v| v.as_str()).unwrap_or("ablation");
                 match store.attempt_collections().set_winner(collection_id, kind, winner_id) {
-                    Ok(updated) => {
+                    Ok(true) => {
                         emit_experiment_updated(self.event_bus(), collection_id);
                         ApiResponse::success(
                             req.id,
-                            serde_json::json!({ "promoted": updated, "winner_attempt_id": winner_id }),
+                            serde_json::json!({ "promoted": true, "winner_attempt_id": winner_id }),
+                        )
+                    }
+                    Ok(false) => {
+                        let rec = custos_storage::AttemptCollectionRecord {
+                            attempt_id: collection_id.to_string(),
+                            kind: kind.to_string(),
+                            settled: false,
+                            last_offset: 0,
+                            updated_at: chrono::Utc::now().timestamp(),
+                            workbench_lens: "research".into(),
+                            frozen_control_globs: vec!["eval/**".into(), "splits.json".into()],
+                            control_manifest_hash: None,
+                            primary_metric_key: None,
+                            budget_cap_usd: None,
+                            winner_attempt_id: Some(winner_id.to_string()),
+                        };
+                        if let Err(e) = store.attempt_collections().upsert(&rec) {
+                            return ApiResponse::error(req.id, e.to_string());
+                        }
+                        emit_experiment_updated(self.event_bus(), collection_id);
+                        ApiResponse::success(
+                            req.id,
+                            serde_json::json!({ "promoted": true, "winner_attempt_id": winner_id }),
                         )
                     }
                     Err(e) => ApiResponse::error(req.id, e.to_string()),

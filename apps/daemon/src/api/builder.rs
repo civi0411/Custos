@@ -124,6 +124,11 @@ impl LocalApiDispatcher {
     #[cfg(feature = "custos-workbench-quant")]
     pub fn quant_port(&self) -> Option<Arc<dyn custos_workbench_quant::QuantPort>> {
         self.ensure_workbench_awake("quant");
+        self.existing_quant_port()
+    }
+
+    #[cfg(feature = "custos-workbench-quant")]
+    pub fn existing_quant_port(&self) -> Option<Arc<dyn custos_workbench_quant::QuantPort>> {
         self.workbenches.quant.read().ok().and_then(|g| g.clone())
     }
 
@@ -151,6 +156,11 @@ impl LocalApiDispatcher {
     #[cfg(feature = "custos-workbench-research")]
     pub(crate) fn research_repo(&self) -> Option<Arc<ResearchRepository>> {
         self.ensure_workbench_awake("research");
+        self.existing_research_repo()
+    }
+
+    #[cfg(feature = "custos-workbench-research")]
+    pub(crate) fn existing_research_repo(&self) -> Option<Arc<ResearchRepository>> {
         self.workbenches
             .research
             .read()
@@ -182,6 +192,11 @@ impl LocalApiDispatcher {
     #[cfg(feature = "custos-workbench-assistant")]
     pub(crate) fn assistant_repo(&self) -> Option<Arc<AssistantRepository>> {
         self.ensure_workbench_awake("assistant");
+        self.existing_assistant_repo()
+    }
+
+    #[cfg(feature = "custos-workbench-assistant")]
+    pub(crate) fn existing_assistant_repo(&self) -> Option<Arc<AssistantRepository>> {
         self.workbenches
             .assistant
             .read()

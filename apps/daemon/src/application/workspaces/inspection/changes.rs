@@ -143,11 +143,45 @@ impl LocalApiDispatcher {
                     Err(resp) => return resp,
                 };
 
-                match self.env.files.commit(&ws, message).await {
-                    Ok(out) => ApiResponse::success(
-                        req.id,
-                        serde_json::json!({ "committed": true, "output": out }),
-                    ),
+                let ws_path = std::path::PathBuf::from(&ws.path);
+                let manifest = crate::application::manifest::detect_workspace_manifest(&ws_path);
+                let evidence_digest =
+                    crate::application::manifest::compute_staged_evidence_digest(&ws_path);
+                let final_message = if let Some(ref digest) = evidence_digest {
+                    if message.contains("Custos-Evidence-Digest:") {
+                        message.to_string()
+                    } else {
+                        format!(
+                            "{}\n\nCustos-Evidence-Digest: {}\nCustos-Policy-Mode: {}",
+                            message.trim_end(),
+                            digest,
+                            manifest.policy_mode
+                        )
+                    }
+                } else {
+                    message.to_string()
+                };
+
+                match self.env.files.commit(&ws, &final_message).await {
+                    Ok(out) => {
+                        if manifest.emit_git_notes {
+                            if let Some(ref digest) = evidence_digest {
+                                let note = serde_json::json!({
+                                    "evidence_digest": digest,
+                                    "policy_mode": manifest.policy_mode,
+                                    "workspace_id": ws.id,
+                                })
+                                .to_string();
+                                let _ = crate::application::manifest::attach_custos_git_note(
+                                    &ws_path, "HEAD", &note,
+                                );
+                            }
+                        }
+                        ApiResponse::success(
+                            req.id,
+                            serde_json::json!({ "committed": true, "output": out, "evidence_digest": evidence_digest }),
+                        )
+                    }
                     Err(e) => ApiResponse::error(req.id, e.to_string()),
                 }
             }

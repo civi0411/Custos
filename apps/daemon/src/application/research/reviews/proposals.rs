@@ -84,17 +84,36 @@ impl LocalApiDispatcher {
                     claims,
                     &verified_sources,
                 );
-                let grounding_violations = req
-                    .params
-                    .get("report_body")
-                    .and_then(|v| v.as_str())
-                    .map(|body| {
-                        let ledger = custos_contracts::GroundingLedger::default();
-                        super::super::synthesis_audit::check_synthesis_report_grounding(
-                            body, &ledger,
+                let grounding_violations = match req.params.get("report_body").and_then(|v| v.as_str()) {
+                    Some(body) => {
+                        let source_ids: Vec<String> = verified_sources.iter().cloned().collect();
+                        let claim_texts: Vec<String> = audited
+                            .accepted_claims
+                            .iter()
+                            .map(|c| c.statement.clone())
+                            .collect();
+                        let existing_research = self.existing_research_repo();
+                        let ledger = super::super::synthesis_audit::build_grounding_ledger_from_store(
+                            self.kernel.sqlite_store.as_deref(),
+                            existing_research.as_deref(),
+                            &source_ids,
+                            &claim_texts,
+                        );
+                        match super::super::synthesis_audit::verify_report_with_updater(
+                            None, body, &ledger,
                         )
-                    })
-                    .unwrap_or_default();
+                        .await
+                        {
+                            custos_engine::evidence::grounded_report::GroundedReportOutcome::Accepted { .. } => {
+                                Vec::new()
+                            }
+                            custos_engine::evidence::grounded_report::GroundedReportOutcome::Rejected { violations } => {
+                                violations
+                            }
+                        }
+                    }
+                    None => Vec::new(),
+                };
                 ApiResponse::success(
                     req.id,
                     serde_json::json!({

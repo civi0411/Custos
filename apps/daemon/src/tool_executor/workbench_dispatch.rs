@@ -3,7 +3,7 @@
 use super::boss_delegation::boss_and_read_tool_schemas;
 use super::copilot_tools::native_copilot_tool_schemas;
 use super::executor::DaemonGovernedToolExecutor;
-use super::workbench_tools::workbench_extra_tool_schemas;
+use super::workbench_tools::{core_evidence_tool_schemas, workbench_extra_tool_schemas};
 use custos_contracts::DomainError;
 use custos_engine::agent::runtime_port::InvocationContext;
 
@@ -42,6 +42,7 @@ impl DaemonGovernedToolExecutor {
         let mut out = Vec::new();
         if self.sqlite_store.is_some() {
             out.extend(native_copilot_tool_schemas());
+            out.extend(core_evidence_tool_schemas());
             if self
                 .pack_registry
                 .as_ref()
@@ -141,7 +142,17 @@ impl DaemonGovernedToolExecutor {
             )
         };
 
-        if name == "mcp_search_tools" {
+        if name == "custos_blame_resolve" {
+            Some(
+                self.execute_custos_blame_resolve_tool(params)
+                    .map(ok_receipt),
+            )
+        } else if name == "custos_list_failed_attempts" {
+            Some(
+                self.execute_custos_list_failed_attempts_tool(params)
+                    .map(ok_receipt),
+            )
+        } else if name == "mcp_search_tools" {
             Some(
                 self.execute_mcp_search_tools(&ctx.actor, params)
                     .await

@@ -90,6 +90,8 @@ pub fn run_keeper(keep_dir: &Path) -> Result<(), Box<dyn std::error::Error>> {
         token: spec.token.clone(),
         keeper_pid: std::process::id(),
         child_pid,
+        process_start_time: Some(chrono::Utc::now().timestamp()),
+        uds_path: None,
     };
     fs::write(
         keep_dir.join(KEEPER_ENDPOINT_FILE),

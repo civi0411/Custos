@@ -214,11 +214,15 @@ pub fn discover_agent_skills(
     by_id.into_values().collect()
 }
 
-/// Extracts `@skill-id` mentions outside CommonMark fenced code blocks and inline backticks.
-pub fn extract_skill_mentions(message: &str) -> Vec<String> {
+const BUILTIN_SLASH_COMMANDS: &[&str] = &[
+    "plan", "draft", "note", "automate", "promote", "coding", "research", "quant",
+];
+
+/// Extracts `@skill-id` and `/skill-id` mentions outside CommonMark fenced code blocks, inline backticks, and Unix paths.
+pub fn extract_skill_mentions(prompt: &str) -> Vec<String> {
     let mut found = Vec::new();
     let mut in_fence = false;
-    for line in message.lines() {
+    for line in prompt.lines() {
         let trimmed = line.trim_start();
         if trimmed.starts_with("```") || trimmed.starts_with("~~~") {
             in_fence = !in_fence;
@@ -229,34 +233,43 @@ pub fn extract_skill_mentions(message: &str) -> Vec<String> {
         }
         let mut in_backticks = false;
         let mut token = String::new();
-        let mut reading = false;
+        let mut reading_prefix: Option<char> = None;
+        let mut prev_char: Option<char> = None;
         for ch in line.chars() {
             if ch == '`' {
                 in_backticks = !in_backticks;
-                reading = false;
+                reading_prefix = None;
                 token.clear();
+                prev_char = Some(ch);
                 continue;
             }
             if in_backticks {
+                prev_char = Some(ch);
                 continue;
             }
-            if reading {
+            if let Some(prefix) = reading_prefix {
                 if ch.is_ascii_lowercase() || ch.is_ascii_digit() || ch == '-' {
                     token.push(ch);
                 } else {
-                    if is_valid_skill_id(&token) && !found.contains(&token) {
+                    let is_unix_path = prefix == '/' && ch == '/';
+                    let is_builtin = prefix == '/' && BUILTIN_SLASH_COMMANDS.contains(&token.as_str());
+                    if !is_unix_path && !is_builtin && is_valid_skill_id(&token) && !found.contains(&token) {
                         found.push(token.clone());
                     }
                     token.clear();
-                    reading = false;
+                    reading_prefix = None;
                 }
-            } else if ch == '@' {
-                reading = true;
+            } else if ch == '@' || (ch == '/' && prev_char.map_or(true, |p| p.is_whitespace())) {
+                reading_prefix = Some(ch);
                 token.clear();
             }
+            prev_char = Some(ch);
         }
-        if reading && is_valid_skill_id(&token) && !found.contains(&token) {
-            found.push(token);
+        if let Some(prefix) = reading_prefix {
+            let is_builtin = prefix == '/' && BUILTIN_SLASH_COMMANDS.contains(&token.as_str());
+            if !is_builtin && is_valid_skill_id(&token) && !found.contains(&token) {
+                found.push(token);
+            }
         }
     }
     found
@@ -324,6 +337,20 @@ pub(crate) fn resolve_skill_and_agents_overlay(
     }
 }
 
+pub(crate) fn prepend_skill_and_agents_overlay(
+    store: Option<&custos_storage::SqliteTaskStore>,
+    prompt: Option<&str>,
+    workspace_root: Option<&str>,
+    target: &mut Option<String>,
+) {
+    if let Some(overlay) = resolve_skill_and_agents_overlay(store, prompt, workspace_root) {
+        *target = Some(match target.take() {
+            Some(prev) => format!("{overlay}\n\n{prev}"),
+            None => overlay,
+        });
+    }
+}
+
 fn read_regular_file_bounded(path: &Path, max_bytes: usize) -> Result<String, String> {
     let meta = std::fs::symlink_metadata(path).map_err(|e| e.to_string())?;
     if !meta.file_type().is_file() {
@@ -370,10 +397,10 @@ mod tests {
 
     #[test]
     fn extract_skill_mentions_ignores_code_fences_and_quotes() {
-        let msg = "Please run @code-review now.\n```md\n@ignored-fence\n```\n> @ignored-quote\nInline `@ignored-inline` and @audit-sql!";
+        let msg = "Please run @code-review now.\n```md\n@ignored-fence\n/ignored-slash\n```\n> @ignored-quote\nInline `@ignored-inline` `/ignored-slash-inline`, path /tmp/foo.rs and /plan vs /audit-sql and @backtest-audit!";
         assert_eq!(
             extract_skill_mentions(msg),
-            vec!["code-review", "audit-sql"]
+            vec!["code-review", "audit-sql", "backtest-audit"]
         );
     }
 }

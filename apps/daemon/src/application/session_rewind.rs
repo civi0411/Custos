@@ -28,6 +28,12 @@ impl LocalApiDispatcher {
     pub(crate) async fn handle_session_file_history(&self, req: ApiRequest) -> ApiResponse {
         match req.method.as_str() {
             "v1.sessions.file_history.list" => self.handle_file_history_list(req).await,
+            "v1.sessions.file_history.diff" => {
+                let Some(store) = self.kernel.sqlite_store.as_ref() else {
+                    return ApiResponse::error(req.id, "SQLite store unavailable");
+                };
+                crate::application::file_history_diff::handle_file_history_diff(req, store).await
+            }
             "v1.sessions.rewind" => self.handle_session_rewind(req).await,
             _ => ApiResponse::error(
                 req.id,
@@ -77,6 +83,17 @@ impl LocalApiDispatcher {
                     .collect()
             })
             .unwrap_or_default();
+        let rewind_all = req
+            .params
+            .get("rewind_all")
+            .and_then(|v| v.as_bool())
+            .unwrap_or(false);
+        if turn_ids.is_empty() && !rewind_all {
+            return ApiResponse::error(
+                req.id,
+                "'turn_ids' cannot be empty unless 'rewind_all: true' is explicitly passed",
+            );
+        }
         let dry_run = req
             .params
             .get("dry_run")
@@ -303,9 +320,12 @@ pub(crate) async fn execute_sandbox_with_snapshot(
         None
     };
 
+    let is_bash = matches!(tool_name, "bash" | "developer__bash");
     let mut pending_meta: Option<PendingFileSnapshot> = None;
+    let mut bash_ctx: Option<(custos_storage::SqliteTaskStore, String, String, String, std::collections::HashMap<String, crate::application::blame_ingestor::CachedFileState>)> = None;
+    let mut resolved_ws_root: Option<String> = None;
 
-    if let (Some(rel_path), Some(st)) = (tracked_rel, store) {
+    if let (true, Some(st)) = (tracked_rel.is_some() || is_bash, store) {
         if let Ok(Some(run)) = st.runs().get_run(&ctx.run_id) {
             let sid = run
                 .metadata
@@ -341,32 +361,63 @@ pub(crate) async fn execute_sandbox_with_snapshot(
                 .unwrap_or("")
                 .to_string();
             if let Some(session_id) = sid.filter(|_| !ws_root.is_empty()) {
-                let cas = FsArtifactStore::new(
-                    custos_protocol::profile::ProfileResolver::from_env()
-                        .profile_dir()
-                        .join("cas"),
-                );
-                let full = Path::new(&ws_root).join(&rel_path);
-                let (before_kind, before_hash) =
-                    capture_disk_state_to_cas(&cas, &full, Some(st)).await;
-                pending_meta = Some(PendingFileSnapshot {
-                    store: st.clone(),
-                    cas,
-                    session_id,
-                    ws_id,
-                    ws_root,
-                    turn_id,
-                    rel_path,
-                    before_kind,
-                    before_hash,
-                });
+                resolved_ws_root = Some(ws_root.clone());
+                if let Some(rel_path) = tracked_rel {
+                    let cas = FsArtifactStore::new(
+                        custos_protocol::profile::ProfileResolver::from_env()
+                            .profile_dir()
+                            .join("cas"),
+                    );
+                    let full = Path::new(&ws_root).join(&rel_path);
+                    let (before_kind, before_hash) =
+                        capture_disk_state_to_cas(&cas, &full, Some(st)).await;
+                    pending_meta = Some(PendingFileSnapshot {
+                        store: st.clone(),
+                        cas,
+                        session_id,
+                        ws_id,
+                        ws_root,
+                        turn_id,
+                        rel_path,
+                        before_kind,
+                        before_hash,
+                    });
+                } else if is_bash {
+                    let before_cache = crate::application::blame_ingestor::capture_workspace_stat_cache(Path::new(&ws_root));
+                    let cmd = params.get("command").and_then(|v| v.as_str()).unwrap_or("bash").to_string();
+                    bash_ctx = Some((st.clone(), ws_root, session_id, format!("{turn_id}:{cmd}"), before_cache));
+                }
             }
         }
     }
 
+    let _ws_guard = match resolved_ws_root.as_deref() {
+        Some(root) => Some(
+            crate::application::workspace_write_lock::WorkspaceWriteCoordinator::global()
+                .lock_exclusive(Path::new(root), if is_bash { "bash_effect" } else { "system_two_tool" })
+                .await,
+        ),
+        None => None,
+    };
+
     let res =
         custos_engine::contracts::sandbox::SandboxPort::execute(adapter, action_intent, permit)
             .await;
+
+    if let (Ok(_), Some((st, ws_root, session_id, turn_and_cmd, before_cache))) = (&res, bash_ctx) {
+        let (turn_id, cmd) = turn_and_cmd.split_once(':').unwrap_or((&turn_and_cmd, "bash"));
+        let _ = crate::application::blame_ingestor::ingest_boundary_diff(
+            &st,
+            Path::new(&ws_root),
+            &before_cache,
+            &session_id,
+            turn_id,
+            Some(&action_intent.id),
+            crate::application::blame_ingestor::BlameActorKind::BashEffect,
+            Some(&permit.id),
+            cmd,
+        );
+    }
 
     if let (Ok(_), Some(snap)) = (&res, pending_meta) {
         let full = Path::new(&snap.ws_root).join(&snap.rel_path);

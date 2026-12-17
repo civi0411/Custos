@@ -103,6 +103,8 @@ impl LocalApiDispatcher {
                     .await
                 {
                     Ok(session) => {
+                        crate::application::pty_blame::PtyTurnBoundaryTracker::global()
+                            .register_session(&session.id, &working_dir_path);
                         let (next_seq, is_eof) = self
                             .env
                             .terminal
@@ -137,6 +139,14 @@ impl LocalApiDispatcher {
 
                 match self.env.terminal.write(session_id, data.as_bytes()).await {
                     Ok(written) => {
+                        if data.contains('\n') || data.contains('\r') {
+                            crate::application::pty_blame::PtyTurnBoundaryTracker::global()
+                                .on_prompt_submit(
+                                    session_id,
+                                    self.kernel.sqlite_store.clone(),
+                                    data,
+                                );
+                        }
                         let (next_seq, is_eof) = self
                             .env
                             .terminal

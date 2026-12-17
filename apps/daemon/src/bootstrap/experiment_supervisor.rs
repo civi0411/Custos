@@ -38,7 +38,10 @@ fn build_flag_item(
     }
 }
 
-pub(crate) fn spawn_experiment_attempt_supervisor(store: Arc<SqliteTaskStore>) {
+pub(crate) fn spawn_experiment_attempt_supervisor(
+    store: Arc<SqliteTaskStore>,
+    event_bus: Option<crate::api::contexts::GlobalEventBus>,
+) {
     tokio::spawn(async move {
         let mut interval = tokio::time::interval(Duration::from_secs(15));
         interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
@@ -46,6 +49,8 @@ pub(crate) fn spawn_experiment_attempt_supervisor(store: Arc<SqliteTaskStore>) {
         let resolver = custos_integrations::compute::DefaultExecutionTargetResolver;
         let mut wake_breaker = super::experiment_wake::WakeCircuitBreaker::default();
         let mut signal_folders: std::collections::HashMap<String, crate::application::signal_folder::SignalFolder> =
+            std::collections::HashMap::new();
+        let mut last_signal_sse: std::collections::HashMap<String, std::time::Instant> =
             std::collections::HashMap::new();
         loop {
             interval.tick().await;
@@ -139,6 +144,21 @@ pub(crate) fn spawn_experiment_attempt_supervisor(store: Arc<SqliteTaskStore>) {
                                         let _ = st_sig.attempt_collections().upsert(&col);
                                     }
                                 });
+                                let should_emit_sse = last_signal_sse
+                                    .get(&attempt.id)
+                                    .is_none_or(|t| t.elapsed() >= Duration::from_millis(750));
+                                if should_emit_sse {
+                                    last_signal_sse.insert(attempt.id.clone(), std::time::Instant::now());
+                                    if let Some(ref bus) = event_bus {
+                                        let _ = bus.send(crate::api::contexts::DaemonBroadcastEvent::DomainDataUpdated {
+                                            workbench_id: "research".into(),
+                                            topic: "experiment_signal_folded".into(),
+                                            workspace_id: None,
+                                            task_id: None,
+                                            actor: Some(attempt.id.clone()),
+                                        });
+                                    }
+                                }
                             }
                             let stall_threshold =
                                 if attempt.exec_state == custos_contracts::ExecState::Running {
@@ -146,6 +166,12 @@ pub(crate) fn spawn_experiment_attempt_supervisor(store: Arc<SqliteTaskStore>) {
                                 } else {
                                     0
                                 };
+                            let primary_metric_key = store
+                                .attempt_collections()
+                                .get(&attempt.experiment_id, "ablation")
+                                .ok()
+                                .flatten()
+                                .and_then(|c| c.primary_metric_key);
                             let evaluated = custos_engine::resources::compute::evaluate_tripwires(
                                 &custos_engine::resources::compute::TripwireInput {
                                     attempt_id: &attempt.id,
@@ -153,7 +179,7 @@ pub(crate) fn spawn_experiment_attempt_supervisor(store: Arc<SqliteTaskStore>) {
                                     log_tail: tail,
                                     seconds_since_last_output: secs_idle,
                                     stall_threshold_secs: stall_threshold,
-                                    primary_metric_key: None,
+                                    primary_metric_key: primary_metric_key.as_deref(),
                                     parent_metric_value: None,
                                     parent_series: None,
                                     higher_is_better: true,
@@ -168,6 +194,20 @@ pub(crate) fn spawn_experiment_attempt_supervisor(store: Arc<SqliteTaskStore>) {
                 let state_changed =
                     attempt.exec_state != prev_exec || attempt.resource_state != prev_res;
                 if state_changed || !flags.is_empty() {
+                    if let Some(ref bus) = event_bus {
+                        let topic = if !flags.is_empty() {
+                            "experiment_tripwire_flagged"
+                        } else {
+                            "experiment_signal_folded"
+                        };
+                        let _ = bus.send(crate::api::contexts::DaemonBroadcastEvent::DomainDataUpdated {
+                            workbench_id: "research".into(),
+                            topic: topic.into(),
+                            workspace_id: None,
+                            task_id: None,
+                            actor: Some(attempt.id.clone()),
+                        });
+                    }
                     let st_save = store.clone();
                     let attempt_to_save = attempt.clone();
                     let flag_allowed: Vec<bool> = flags

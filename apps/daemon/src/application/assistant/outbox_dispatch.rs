@@ -15,6 +15,17 @@ fn resolve_or_mint_mcp_permit(
     entry: &OutboxEntry,
     namespaced_tool: &str,
 ) -> Option<String> {
+    if let Some(store) = dispatcher.kernel.sqlite_store.as_ref() {
+        if let Ok(pid) = store.authority().mint_outbox_mcp_permit(
+            &entry.id,
+            &entry.task_id,
+            &entry.permit_id,
+            namespaced_tool,
+            &entry.argument_digest,
+        ) {
+            return Some(pid);
+        }
+    }
     if !entry.permit_id.trim().is_empty() {
         return Some(entry.permit_id.clone());
     }

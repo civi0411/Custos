@@ -5,8 +5,12 @@
 
 use custos_contracts::{extract_blame_hunks, BlameExtractInput, DomainError};
 use custos_storage::SqliteTaskStore;
+use std::collections::HashMap;
+use std::path::Path;
 
-#[allow(dead_code)]
+const MAX_BLAME_FILE_BYTES: u64 = 512 * 1024;
+const SKIP_DIRS: &[&str] = &[".git", "target", "node_modules", ".venv"];
+
 #[derive(Debug, Clone, Copy)]
 pub enum BlameActorKind {
     SystemTwoTool,
@@ -69,6 +73,115 @@ pub fn ingest_file_blame(
         )?;
     }
     Ok(count)
+}
+
+#[derive(Debug, Clone)]
+pub struct CachedFileState {
+    pub len: u64,
+    pub mtime_ms: i64,
+    pub text: String,
+}
+
+fn walk_text_files(
+    root: &Path,
+    dir: &Path,
+    out: &mut HashMap<String, CachedFileState>,
+) -> Result<(), DomainError> {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return Ok(());
+    };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        let name = entry.file_name();
+        let name_str = name.to_string_lossy();
+        if path.is_dir() {
+            if SKIP_DIRS.contains(&name_str.as_ref()) {
+                continue;
+            }
+            walk_text_files(root, &path, out)?;
+        } else if let Ok(meta) = entry.metadata() {
+            if !meta.is_file() || meta.len() > MAX_BLAME_FILE_BYTES {
+                continue;
+            }
+            let Ok(bytes) = std::fs::read(&path) else {
+                continue;
+            };
+            if bytes.iter().take(8192).any(|&b| b == 0) {
+                continue;
+            }
+            let Ok(text) = String::from_utf8(bytes) else {
+                continue;
+            };
+            let mtime_ms = meta
+                .modified()
+                .ok()
+                .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+                .map(|d| d.as_millis() as i64)
+                .unwrap_or(0);
+            if let Ok(rel) = path.strip_prefix(root) {
+                out.insert(
+                    rel.to_string_lossy().replace('\\', "/"),
+                    CachedFileState {
+                        len: meta.len(),
+                        mtime_ms,
+                        text,
+                    },
+                );
+            }
+        }
+    }
+    Ok(())
+}
+
+pub fn capture_workspace_stat_cache(root: &Path) -> HashMap<String, CachedFileState> {
+    let mut out = HashMap::new();
+    let _ = walk_text_files(root, root, &mut out);
+    out
+}
+
+pub fn ingest_boundary_diff(
+    store: &SqliteTaskStore,
+    root: &Path,
+    before_cache: &HashMap<String, CachedFileState>,
+    session_id: &str,
+    turn_id: &str,
+    tool_call_id: Option<&str>,
+    actor_kind: BlameActorKind,
+    permit_id: Option<&str>,
+    prompt_snippet: &str,
+) -> Result<usize, DomainError> {
+    let after_cache = capture_workspace_stat_cache(root);
+    let mut total = 0usize;
+    for (rel_path, after_state) in &after_cache {
+        let before_text = match before_cache.get(rel_path) {
+            Some(prev)
+                if prev.len == after_state.len
+                    && prev.mtime_ms == after_state.mtime_ms
+                    && prev.text == after_state.text =>
+            {
+                continue;
+            }
+            Some(prev) => prev.text.as_str(),
+            None => "",
+        };
+        total += ingest_file_blame(
+            store,
+            &BlameIngestRequest {
+                session_id,
+                turn_id,
+                tool_call_id,
+                actor_kind,
+                permit_id,
+                author_model: None,
+                author_persona_id: None,
+                rel_path,
+                before_text,
+                after_text: &after_state.text,
+                prompt_snippet,
+            },
+        )?;
+    }
+    Ok(total)
 }
 
 #[cfg(test)]

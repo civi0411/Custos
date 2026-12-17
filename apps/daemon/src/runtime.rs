@@ -206,6 +206,10 @@ impl CustosRuntime {
             coords.workflow.clone(),
             coords.local_api.event_bus().clone(),
         );
+        crate::bootstrap::experiment_supervisor::spawn_experiment_attempt_supervisor(
+            store.clone(),
+            Some(coords.local_api.event_bus().clone()),
+        );
 
         Ok(Self {
             store,
