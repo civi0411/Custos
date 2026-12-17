@@ -105,31 +105,19 @@ export const CockpitPresetMenu: React.FC<CockpitPresetMenuProps> = ({ presets, o
 export interface OrcaLayoutMenuProps {
   activeTabId: string;
   otherGroups: Array<{ id: string }>;
-  isEngineeringMode: boolean;
-  deskLabel: string;
-  deskScopeReady: boolean;
-  deskCapabilitiesReady: boolean;
-  deskUnavailableReason?: string;
   onSplitDown: () => void;
   onMoveTab: (targetGroupId: string) => void;
   onMergeAll: () => void;
   onClosePane: () => void;
-  onArrangeDesk: () => void;
 }
 
 export const OrcaLayoutMenu: React.FC<OrcaLayoutMenuProps> = ({
   activeTabId,
   otherGroups,
-  isEngineeringMode,
-  deskLabel,
-  deskScopeReady,
-  deskCapabilitiesReady,
-  deskUnavailableReason,
   onSplitDown,
   onMoveTab,
   onMergeAll,
   onClosePane,
-  onArrangeDesk,
 }) => {
   const [open, setOpen] = useState(false);
   const [coords, setCoords] = useState<{ top: number; left: number }>({ top: 44, left: 16 });
@@ -211,20 +199,6 @@ export const OrcaLayoutMenu: React.FC<OrcaLayoutMenuProps> = ({
                 </button>
                 <button type="button" role="menuitem" className="text-task-failed hover:text-task-failed" onClick={() => { onClosePane(); setOpen(false); }}>
                   Close pane
-                </button>
-              </>
-            )}
-            {!isEngineeringMode && (
-              <>
-                <div className="h-px bg-border-default my-1" />
-                <button
-                  type="button"
-                  role="menuitem"
-                  disabled={!deskScopeReady || !deskCapabilitiesReady}
-                  title={!deskScopeReady ? 'Select a conversation and workspace first' : !deskCapabilitiesReady ? deskUnavailableReason || 'Some desk resources are unavailable' : 'Arrange existing resources without starting execution'}
-                  onClick={() => { onArrangeDesk(); setOpen(false); }}
-                >
-                  Arrange full {deskLabel} desk
                 </button>
               </>
             )}

@@ -1,11 +1,11 @@
-import { Bot } from 'lucide-react';
+import { Sparkles } from 'lucide-react';
 import type { WorkbenchContribution } from '@/types/workbench';
 
 export const copilotContribution: WorkbenchContribution = {
   id: 'copilot',
   canonicalId: 'assistant',
   label: 'Copilot',
-  icon: Bot,
+  icon: Sparkles,
   shortcut: '⌥1',
   builtin: true,
   color: 'var(--wb-copilot)',

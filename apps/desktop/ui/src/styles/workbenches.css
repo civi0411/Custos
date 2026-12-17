@@ -88,8 +88,6 @@
 .wb-draft-content { flex: 1; width: 100%; min-height: 180px; padding: 10px 0; border: 0; resize: none; background: transparent; color: var(--color-editor-fg); font-size: 14px; line-height: 1.8; }
 
 /* Resource content shares a readable scale in both application themes. */
-.workbench-resource :where([class~="text-white"], [class~="text-white/90"], [class~="text-white/95"], [class~="text-white/80"]) { color: var(--color-editor-fg); }
-.workbench-resource :where([class~="text-white/70"], [class~="text-white/60"], [class~="text-white/50"], [class~="text-white/40"]) { color: var(--color-fg-muted); }
 .workbench-resource .wb-master { background: var(--color-canvas-subtle); border-color: var(--color-border-subtle); }
 .workbench-resource .wb-master :where(button, [role="button"]) { box-shadow: none; }
 .workbench-resource .wb-master :where(button[aria-selected="true"], button[aria-current="true"]) { background: var(--color-surface-2); border-color: transparent; }

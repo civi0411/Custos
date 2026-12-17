@@ -14,6 +14,8 @@ import { ArtifactAgentBar } from '@/components/common/ArtifactAgentBar';
 import { HumanAgentGuide, useAgentSurfaceSync } from '@/components/common/HumanAgentGuide';
 import { RedlineDiffView } from '@/components/common/RedlineDiffView';
 import { SpatialPinPopover } from '@/components/common/SpatialPinPopover';
+import { useSubthreadHost } from '@/components/common/SubthreadHostContext';
+import { copilotDocSelectionAdapter } from '@/architecture/spatialSelection';
 
 // Unsaved buffers survive tab/lens navigation for the lifetime of the desktop session.
 const draftEdits = new Map<string, { title: string; content: string; kind?: string; recipient?: string }>();
@@ -35,12 +37,13 @@ export const DraftsPane: React.FC<DraftsPaneProps> = ({
   onAskAgent,
   onOpenTab,
 }) => {
-  const { isInspectorOpen } = useAppContext();
+  const { isInspectorOpen, activeSessionId } = useAppContext();
   const navigate = useNavigate();
   const mutationSnap = useAgentMutationStore();
   const draftActor = mutationSnap.mutations['assistant:drafts']?.actor;
   const { showList, toggleList } = useMasterListVisibility(isInspectorOpen);
   const [pinAnchor, setPinAnchor] = useState<{ top: number; left: number; quote: string; sectionLabel?: string } | null>(null);
+  const { openSubthread: setPeekTarget } = useSubthreadHost();
   const [drafts, setDrafts] = useState<AssistantDraft[]>([]);
   const [selectedDraftId, setSelectedDraftId] = useState<string | null>(initialDraftId || null);
   useEffect(() => {
@@ -494,6 +497,19 @@ export const DraftsPane: React.FC<DraftsPaneProps> = ({
                 anchor={pinAnchor}
                 contextBase={{ workbench: 'copilot', sourceTitle: editingTitle || activeDraft.title, resourceId: activeDraft.id, targetTab: 'drafts' }}
                 onAskSplit={(draft) => onAskAgent?.(draft)}
+                onAskWhy={(ctx) => {
+                  setPeekTarget({
+                    anchor: copilotDocSelectionAdapter.toAnchorSelector({
+                      draftId: activeDraft.id,
+                      excerpt: ctx.quote,
+                    }),
+                    sessionId: sessionId || activeSessionId,
+                    initialPrompt: copilotDocSelectionAdapter.toPrompt(
+                      { draftId: activeDraft.id, excerpt: ctx.quote },
+                      'ask_why',
+                    ),
+                  });
+                }}
                 onDelegateBot={(draft) => navigate(buildBossRoomRoute({ personaId: 'inbox-drafter', threadId: 'new', prompt: draft }))}
                 onShowToast={onShowToast}
                 onClose={() => setPinAnchor(null)}

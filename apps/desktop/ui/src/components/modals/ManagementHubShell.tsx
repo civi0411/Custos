@@ -46,8 +46,9 @@ export const ManagementHubShell: React.FC<ManagementHubShellProps> = ({
   children,
 }) => (
   <div
-    role={embedded ? undefined : 'dialog'}
-    aria-modal={embedded ? undefined : true}
+    role="dialog"
+    aria-modal="true"
+    aria-label={title}
     className={
       embedded
         ? 'flex h-full min-h-0 flex-col bg-canvas'
@@ -65,6 +66,27 @@ export const ManagementHubShell: React.FC<ManagementHubShellProps> = ({
         <div className="flex min-w-0 items-center gap-2.5">
           <h1 className="truncate text-sm font-semibold text-fg-editor">{title}</h1>
           {badge}
+          <nav aria-label="Management hubs" className="hidden sm:flex items-center gap-1 rounded-md border border-border-subtle bg-surface-0 p-0.5 text-[11px]">
+            {[
+              { key: 'settings', label: 'Settings', hash: '#/settings' },
+              { key: 'setup', label: 'Setup', hash: '#/setup' },
+              { key: 'account', label: 'Account', hash: '#/account' },
+            ].map((hub) => {
+              const active = title.toLowerCase().includes(hub.key);
+              return (
+                <button
+                  key={hub.key}
+                  type="button"
+                  onClick={() => { if (!active) window.location.hash = hub.hash; }}
+                  className={`rounded px-2 py-0.5 transition cursor-pointer ${
+                    active ? 'bg-surface-2 font-medium text-fg-editor' : 'text-fg-muted hover:text-fg-editor'
+                  }`}
+                >
+                  {hub.label}
+                </button>
+              );
+            })}
+          </nav>
         </div>
         <button
           type="button"

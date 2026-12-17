@@ -1,6 +1,6 @@
 import React from 'react';
 import WorktreeIcon from '~icons/codicon/worktree';
-import { Activity, BookOpen, Bot, FileCode, FileDiff, FileText, FlaskConical, FolderTree, Globe, ShieldCheck, Sparkles, Terminal, Layers, Server, Smartphone, ArrowRight, Send, Users, Calendar, MessageSquare, CheckSquare, LayoutGrid, NotebookTabs, TrendingUp, ShieldAlert, Clock, Plug } from 'lucide-react';
+import { Activity, BookOpen, Bot, FileCode, FileDiff, FileText, FlaskConical, FolderTree, Globe, ShieldCheck, Sparkles, Terminal, Layers, Server, Smartphone, ArrowRight, Send, Calendar, MessageSquare, CheckSquare, LayoutGrid, NotebookTabs, TrendingUp, ShieldAlert, Clock } from 'lucide-react';
 import { getAgentBrandIcon } from '@/components/common/AgentIcons';
 import { daemonClient } from '@/api/daemon_client';
 import type { CapabilityDescriptor } from '@/types/domain';
@@ -37,8 +37,6 @@ export type OrcaTabId =
   | 'drafts'
   | 'outbox'
   | 'automations'
-  | 'connections'
-  | 'contacts'
   | 'calendar'
   | 'notes'
   // Quant
@@ -79,13 +77,21 @@ export interface OrcaTab {
 export function canonicalTabType(id: OrcaTabId): OrcaTabId {
   switch (id) {
     case 'chat': return 'conversation';
-    case 'task': return 'tasks';
+    case 'task':
+    case 'kanban': return 'tasks';
     case 'claims': return 'findings';
     case 'notebook':
+    case 'runs':
+    case 'training':
+    case 'knowledge':
     case 'experiments': return 'lab';
+    case 'calendar': return 'automations';
     case 'alphastudio': return 'alpha';
     case 'riskaudit': return 'risk_audit';
-    case 'dag': return 'activity';
+    case 'dag':
+    case 'activity':
+    case 'worktrees':
+    case 'fleet': return 'unsupported';
     case 'changes': return 'files';
     default: return id;
   }
@@ -93,8 +99,7 @@ export function canonicalTabType(id: OrcaTabId): OrcaTabId {
 
 export function getTabType(tab: OrcaTab | { id: string; type?: OrcaTabId }): OrcaTabId {
   const kind = tab.type || tab.id;
-  if (kind === 'notebook') return 'notebook';
-  return [...DEFAULT_RESOURCES.map(resource => resource.id), 'tools', 'chat', 'task', 'changes', 'kanban', 'evidence', 'dag', 'claims', 'experiments', 'runs', 'training', 'alphastudio', 'riskaudit'].includes(kind)
+  return [...DEFAULT_RESOURCES.map(resource => resource.id), 'tools', 'chat', 'task', 'changes', 'kanban', 'evidence', 'dag', 'claims', 'experiments', 'runs', 'training', 'knowledge', 'notebook', 'calendar', 'activity', 'worktrees', 'fleet', 'alphastudio', 'riskaudit'].includes(kind)
     ? kind as OrcaTabId : 'unsupported';
 }
 
@@ -192,15 +197,6 @@ export const DEFAULT_RESOURCES: ResourceDefinition[] = [
     supportedOperations: ['tree', 'read', 'write', 'diff', 'stage', 'discard'],
   },
   {
-    id: 'activity',
-    title: 'Runs & Diffs',
-    description: 'Agent runs, diffs, and checks.',
-    icon: Activity,
-    group: 'Engineering',
-    status: 'available',
-    supportedOperations: ['list_harnesses', 'dispatch', 'cancel', 'steer', 'reviews.list'],
-  },
-  {
     id: 'terminal',
     title: 'Terminal',
     description: 'Command shell.',
@@ -208,15 +204,6 @@ export const DEFAULT_RESOURCES: ResourceDefinition[] = [
     group: 'Engineering',
     status: 'available',
     supportedOperations: ['spawn', 'write', 'resize', 'read', 'terminate'],
-  },
-  {
-    id: 'worktrees',
-    title: 'Worktree Manager',
-    description: 'Isolated Git workspaces, comparison, and integration.',
-    icon: WorktreeIcon,
-    group: 'Engineering',
-    status: 'available',
-    supportedOperations: ['list', 'dirty', 'steer', 'recover'],
   },
   {
     id: 'browser',
@@ -269,16 +256,6 @@ export const DEFAULT_RESOURCES: ResourceDefinition[] = [
     status: 'available',
     supportedOperations: ['cells.list', 'cells.save', 'execute', 'interrupt', 'reset'],
   },
-  { id: 'runs', title: 'Runs', description: 'Experiment logs, inputs, environments and outputs.', icon: Activity, group: 'Research', status: 'available' },
-  { id: 'training', title: 'Training', description: 'Recorded training attempts, compute targets and checkpoint recovery.', icon: Server, group: 'Research', status: 'available' },
-  {
-    id: 'knowledge',
-    title: 'Methods',
-    description: 'Reproduction protocols.',
-    icon: Layers,
-    group: 'Research',
-    status: 'available',
-  },
   {
     id: 'artifacts',
     title: 'Artifacts',
@@ -321,14 +298,6 @@ export const DEFAULT_RESOURCES: ResourceDefinition[] = [
     title: 'Automations',
     description: 'Scheduled routines, cron triggers, and webhooks.',
     icon: Clock,
-    group: 'Copilot',
-    status: 'available',
-  },
-  {
-    id: 'connections',
-    title: 'Connectors',
-    description: 'MCP tool servers and paired companion devices.',
-    icon: Plug,
     group: 'Copilot',
     status: 'available',
   },
@@ -385,23 +354,19 @@ export const DEFAULT_RESOURCES: ResourceDefinition[] = [
 ];
 
 export function workbenchResourceIds(mode: string, includeShared = true): OrcaTabId[] {
-  const isCoding = mode === 'code' || mode === 'engineering';
-  const domain: OrcaTabId[] = isCoding
-    ? ['files', 'terminal', 'agents']
-    : mode === 'research'
-      ? ['literature', 'findings', 'lab', 'runs', 'training', 'knowledge', 'artifacts', 'synthesis', 'terminal', 'files']
-      : mode === 'quant'
-        ? ['alpha', 'tearsheet', 'risk_audit', 'execution', 'terminal', 'files']
-        : ['drafts', 'outbox', 'automations'];
-  if (!includeShared) return domain;
-  const shared: OrcaTabId[] = isCoding
-    ? ['conversation', 'browser', 'emulator', 'fleet']
-    : mode === 'research'
-      ? ['conversation', 'notes']
-      : mode === 'quant'
-        ? ['conversation', 'fleet']
-        : ['conversation', 'tasks', 'notes'];
-  return [...domain, ...shared];
+  const key = (mode === 'code' || mode === 'engineering')
+    ? 'engineering'
+    : (mode === 'research' || mode === 'quant')
+      ? mode
+      : 'copilot';
+  const sets: Record<'engineering' | 'research' | 'quant' | 'copilot', { domain: OrcaTabId[]; shared: OrcaTabId[] }> = {
+    engineering: { domain: ['files', 'terminal', 'agents'], shared: ['conversation', 'browser', 'emulator'] },
+    research: { domain: ['literature', 'findings', 'lab', 'artifacts', 'synthesis', 'terminal', 'files'], shared: ['conversation'] },
+    quant: { domain: ['alpha', 'tearsheet', 'risk_audit', 'execution', 'terminal', 'files'], shared: ['conversation'] },
+    copilot: { domain: ['drafts', 'outbox', 'automations'], shared: ['conversation', 'tasks', 'notes'] },
+  };
+  const spec = sets[key];
+  return includeShared ? [...spec.domain, ...spec.shared] : [...spec.domain];
 }
 
 /** The daemon is authoritative for executable resources; native previews are host-scoped. */
@@ -420,7 +385,7 @@ export function resolveResources(
 
   return DEFAULT_RESOURCES.map((def) => {
     // Client-local presentation items that do not require daemon capabilities
-    if (def.id === 'conversation' || def.id === 'stage' || def.id === 'bots' || def.id === 'emulator' || def.id === 'automations' || def.id === 'connections' || def.id === 'contacts' || def.id === 'calendar' || def.id === 'alpha' || def.id === 'tearsheet' || def.id === 'risk_audit' || def.id === 'execution') {
+    if (def.id === 'conversation' || def.id === 'stage' || def.id === 'bots' || def.id === 'emulator' || def.id === 'automations' || def.id === 'calendar' || def.id === 'alpha' || def.id === 'tearsheet' || def.id === 'risk_audit' || def.id === 'execution') {
       return { ...def, status: 'available', supportedOperations: [] };
     }
     if (!loaded || failed) {
@@ -454,6 +419,21 @@ export function resolveResources(
 export const urlFor = (id: OrcaTabId) =>
   id === 'tools' ? 'custos://resources' : `custos://resource/${id}`;
 
+const TAB_ICON_MAP: Partial<Record<OrcaTabId, React.ElementType>> = {
+  conversation: MessageSquare, chat: MessageSquare,
+  tasks: CheckSquare, task: CheckSquare, kanban: CheckSquare,
+  tools: LayoutGrid, changes: FileDiff, activity: Activity,
+  terminal: Terminal, worktrees: WorktreeIcon, bots: Bot,
+  browser: Globe, emulator: Smartphone, fleet: Server, training: Server,
+  literature: BookOpen, findings: ShieldCheck, evidence: ShieldCheck, claims: ShieldCheck,
+  dag: Activity, runs: Activity, lab: FlaskConical, notebook: FlaskConical,
+  knowledge: Layers, experiments: NotebookTabs, synthesis: ArrowRight,
+  artifacts: FileCode, stage: Sparkles, drafts: Send, outbox: ShieldCheck,
+  automations: Clock, calendar: Calendar, notes: FileText,
+  alpha: TrendingUp, alphastudio: TrendingUp, tearsheet: Activity,
+  risk_audit: ShieldAlert, riskaudit: ShieldAlert, execution: Layers,
+};
+
 export const getTabIcon = (
   type: OrcaTabId,
   active: boolean,
@@ -462,62 +442,16 @@ export const getTabIcon = (
   const cls = `size-3.5 shrink-0 ${active ? 'text-fg-editor' : 'text-fg-subtle'}`;
   const agentId = typeof tabOrAgentId === 'string' ? tabOrAgentId : tabOrAgentId?.agentId;
   const tab = typeof tabOrAgentId === 'object' ? tabOrAgentId : undefined;
-
-  switch (type) {
-    case 'conversation':
-    case 'chat': return <MessageSquare className={cls} />;
-    case 'tasks':
-    case 'task': return <CheckSquare className={cls} />;
-    case 'tools': return <LayoutGrid className={cls} />;
-    case 'files': {
-      if (tab?.url?.startsWith('custos://diff?')) return <FileDiff className={cls} />;
-      if (tab?.url?.startsWith('custos://file?')) return <FileCode className={cls} />;
-      return <FolderTree className={cls} />;
-    }
-    case 'changes': return <FileDiff className={cls} />;
-    case 'activity': return <Activity className={cls} />;
-    case 'terminal': return <Terminal className={cls} />;
-    case 'worktrees': return <WorktreeIcon className={cls} />;
-    case 'agents': {
-      if (agentId) {
-        return getAgentBrandIcon(agentId, 14, cls);
-      }
-      return <Bot className={cls} />;
-    }
-    case 'bots': return <Bot className={cls} />;
-    case 'kanban': return <CheckSquare className={cls} />;
-    case 'browser': return <Globe className={cls} />;
-    case 'emulator': return <Smartphone className={cls} />;
-    case 'fleet': return <Server className={cls} />;
-    case 'training': return <Server className={cls} />;
-    case 'literature': return <BookOpen className={cls} />;
-    case 'findings':
-    case 'evidence':
-    case 'claims': return <ShieldCheck className={cls} />;
-    case 'dag':
-    case 'runs': return <Activity className={cls} />;
-    case 'lab':
-    case 'notebook': return <FlaskConical className={cls} />;
-    case 'knowledge': return <Layers className={cls} />;
-    case 'experiments': return <NotebookTabs className={cls} />;
-    case 'synthesis': return <ArrowRight className={cls} />;
-    case 'artifacts': return <FileCode className={cls} />;
-    case 'stage': return <Sparkles className={cls} />;
-    case 'drafts': return <FileText className={cls} />;
-    case 'outbox': return <Send className={cls} />;
-    case 'automations': return <Clock className={cls} />;
-    case 'connections': return <Plug className={cls} />;
-    case 'contacts': return <Users className={cls} />;
-    case 'calendar': return <Calendar className={cls} />;
-    case 'notes': return <FileText className={cls} />;
-    case 'alpha':
-    case 'alphastudio': return <TrendingUp className={cls} />;
-    case 'tearsheet': return <Activity className={cls} />;
-    case 'risk_audit':
-    case 'riskaudit': return <ShieldAlert className={cls} />;
-    case 'execution': return <Layers className={cls} />;
-    default: return <Globe className={cls} />;
+  if (type === 'files') {
+    if (tab?.url?.startsWith('custos://diff?')) return <FileDiff className={cls} />;
+    if (tab?.url?.startsWith('custos://file?')) return <FileCode className={cls} />;
+    return <FolderTree className={cls} />;
   }
+  if (type === 'agents') {
+    return agentId ? getAgentBrandIcon(agentId, 14, cls) : <Bot className={cls} />;
+  }
+  const Icon = TAB_ICON_MAP[type] ?? Globe;
+  return <Icon className={cls} />;
 };
 
 export function useResourceCatalog(provided?: { resources: ResourceDefinition[]; retry: () => void }) {

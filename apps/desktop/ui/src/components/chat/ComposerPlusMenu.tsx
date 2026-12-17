@@ -1,19 +1,12 @@
 import React, { useEffect, useRef } from 'react';
-import {
-  Paperclip,
-  Sparkles,
-  Blocks,
-  Plug,
-  ChevronRight,
-} from 'lucide-react';
+import { Paperclip, Sparkles, Compass } from 'lucide-react';
 
 export interface ComposerPlusMenuProps {
   isOpen: boolean;
   onClose: () => void;
   onAddFilesOrPhotos: () => void;
-  onOpenSkills?: () => void;
-  onAddConnector?: () => void;
-  onAddPlugins?: () => void;
+  onInsertSkill?: () => void;
+  onInsertPlan?: () => void;
   position?: 'top' | 'bottom';
 }
 
@@ -21,9 +14,8 @@ export const ComposerPlusMenu: React.FC<ComposerPlusMenuProps> = ({
   isOpen,
   onClose,
   onAddFilesOrPhotos,
-  onOpenSkills,
-  onAddConnector,
-  onAddPlugins,
+  onInsertSkill,
+  onInsertPlan,
   position = 'top',
 }) => {
   const menuRef = useRef<HTMLDivElement>(null);
@@ -62,7 +54,6 @@ export const ComposerPlusMenu: React.FC<ComposerPlusMenuProps> = ({
       role="menu"
       aria-label="Add options menu"
     >
-      {/* 1. Attach text file */}
       <button
         type="button"
         onClick={() => {
@@ -74,73 +65,51 @@ export const ComposerPlusMenu: React.FC<ComposerPlusMenuProps> = ({
       >
         <div className="flex items-center gap-2.5">
           <Paperclip className="size-4 text-fg-muted group-hover:text-fg-editor transition-colors" />
-          <span className="text-[13px] font-medium text-fg-editor group-hover:text-fg-editor">
+          <span className="text-[13px] font-medium text-fg-editor">
             Attach text or code file
           </span>
         </div>
       </button>
 
-      <div className="h-px bg-surface-2 my-1 mx-1.5" />
-
-      {/* 2. Skills */}
-      <button
-        type="button"
-        onClick={() => {
-          onOpenSkills?.();
-          onClose();
-        }}
-        className="w-full flex items-center justify-between px-3 py-2.5 rounded-xl hover:bg-surface-2 transition-colors text-left cursor-pointer group"
-        role="menuitem"
-      >
-        <div className="flex items-center gap-2.5">
-          <Sparkles className="size-4 text-fg-muted group-hover:text-fg-editor transition-colors" />
-          <span className="text-[13px] font-medium text-fg-editor group-hover:text-fg-editor">
-            Skills
-          </span>
-        </div>
-        <ChevronRight className="size-3.5 text-fg-subtle group-hover:text-fg-muted transition-colors" />
-      </button>
-
-      {/* 3. Add connector */}
-      {onAddConnector && (
+      {onInsertSkill && (
         <button
           type="button"
-          title="Configure a connector"
           onClick={() => {
-            onAddConnector();
+            onInsertSkill();
             onClose();
           }}
           className="w-full flex items-center justify-between px-3 py-2.5 rounded-xl hover:bg-surface-2 transition-colors text-left cursor-pointer group"
           role="menuitem"
         >
           <div className="flex items-center gap-2.5">
-            <Blocks className="size-4 text-fg-muted group-hover:text-fg-editor transition-colors" />
-            <span className="text-[13px] font-medium text-fg-editor group-hover:text-fg-editor">
-              Add connector
+            <Sparkles className="size-4 text-fg-muted group-hover:text-fg-editor transition-colors" />
+            <span className="text-[13px] font-medium text-fg-editor">
+              Insert Skill
             </span>
           </div>
-          <ChevronRight className="size-3.5 text-fg-subtle group-hover:text-fg-muted transition-colors" />
+          <code className="font-mono text-[10px] text-fg-subtle">/</code>
         </button>
       )}
 
-      {/* 4. Add plugins */}
-      <button
-        type="button"
-        onClick={() => {
-          onAddPlugins?.();
-          onClose();
-        }}
-        className="w-full flex items-center justify-between px-3 py-2.5 rounded-xl hover:bg-surface-2 transition-colors text-left cursor-pointer group"
-        role="menuitem"
-      >
-        <div className="flex items-center gap-2.5">
-          <Plug className="size-4 text-fg-muted group-hover:text-fg-editor transition-colors" />
-          <span className="text-[13px] font-medium text-fg-editor group-hover:text-fg-editor">
-            Add plugins
-          </span>
-        </div>
-        <ChevronRight className="size-3.5 text-fg-subtle group-hover:text-fg-muted transition-colors" />
-      </button>
+      {onInsertPlan && (
+        <button
+          type="button"
+          onClick={() => {
+            onInsertPlan();
+            onClose();
+          }}
+          className="w-full flex items-center justify-between px-3 py-2.5 rounded-xl hover:bg-surface-2 transition-colors text-left cursor-pointer group"
+          role="menuitem"
+        >
+          <div className="flex items-center gap-2.5">
+            <Compass className="size-4 text-fg-muted group-hover:text-fg-editor transition-colors" />
+            <span className="text-[13px] font-medium text-fg-editor">
+              Plan before running
+            </span>
+          </div>
+          <code className="font-mono text-[10px] text-fg-subtle">/plan</code>
+        </button>
+      )}
     </div>
   );
 };

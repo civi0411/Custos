@@ -113,7 +113,7 @@ export function AgentsWorkbenchPane({ sessionId, runId, tabId = 'agents', initia
     finally { if (mounted.current) setCancelling(false); }
   };
   const onExit = useCallback(() => { void terminal.refresh(); }, [terminal.refresh]);
-  const unavailable = !workspace ? 'Select a workspace and reopen this agent there.' : !harness?.is_available ? 'This CLI is not available on the execution host. Configure it in Settings → Agent runtimes, then refresh.' : null;
+  const unavailable = !workspace ? 'Select a workspace and reopen this agent there.' : !harness?.is_available ? 'This CLI is not available on the execution host. Configure it in Setup → AI & Runtimes, then refresh.' : null;
 
   const activeError = error || (mode === 'terminal' ? terminal.error : null);
   const canSwitchHarness = !loading && !terminalRunning && !runActive && harnesses.length > 1;

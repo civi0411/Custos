@@ -9,6 +9,7 @@ import type { NoteRecord, NoteVersionRecord } from '@/types/domain';
 import { NotesHistoryDrawer } from './NotesHistoryDrawer';
 import { NotesEditorSurface } from './NotesEditorSurface';
 import { PaneHeader } from '@/components/common/PaneHeader';
+import { confirmDialog } from '@/components/common/ConfirmModal';
 import { useMasterListVisibility } from '@/hooks/useSpatialLayout';
 import { useAgentSurfaceSync } from '@/components/common/HumanAgentGuide';
 
@@ -20,6 +21,7 @@ interface NotesWorkbenchPaneProps {
   initialNoteId?: string;
   onShowToast?: (msg: string) => void;
   onAskAgent?: (draft: string) => void;
+  onOpenTab?: (id: 'drafts' | 'notes') => void;
 }
 
 export const NotesWorkbenchPane: React.FC<NotesWorkbenchPaneProps> = ({
@@ -27,6 +29,7 @@ export const NotesWorkbenchPane: React.FC<NotesWorkbenchPaneProps> = ({
   initialNoteId,
   onShowToast,
   onAskAgent,
+  onOpenTab,
 }) => {
   const [notes, setNotes] = useState<NoteRecord[]>([]);
   const [selectedNoteId, setSelectedNoteId] = useState<string | null>(initialNoteId || null);
@@ -357,10 +360,28 @@ export const NotesWorkbenchPane: React.FC<NotesWorkbenchPaneProps> = ({
           </>
         }
         controls={
-          <div className="wb-segmented" role="group" aria-label="Note view mode">
-            <button type="button" aria-pressed={viewMode === 'edit'} onClick={() => setViewMode('edit')} title="Edit Mode"><Edit3 className="h-3 w-3" /></button>
-            <button type="button" aria-pressed={viewMode === 'split'} onClick={() => setViewMode('split')} title="Split View"><Columns className="h-3 w-3" /></button>
-            <button type="button" aria-pressed={viewMode === 'preview'} onClick={() => setViewMode('preview')} title="Preview Mode"><Eye className="h-3 w-3" /></button>
+          <div className="flex items-center gap-2">
+            {onOpenTab && (
+              <div className="wb-segmented" role="group" aria-label="Document surface switch">
+                <button type="button" aria-pressed="true" className="px-2">Notes</button>
+                <button
+                  type="button"
+                  aria-pressed="false"
+                  onClick={() => {
+                    if (isDirty) void executeSave();
+                    onOpenTab('drafts');
+                  }}
+                  className="px-2"
+                >
+                  Outbound Drafts
+                </button>
+              </div>
+            )}
+            <div className="wb-segmented" role="group" aria-label="Note view mode">
+              <button type="button" aria-pressed={viewMode === 'edit'} onClick={() => setViewMode('edit')} title="Edit Mode"><Edit3 className="h-3 w-3" /></button>
+              <button type="button" aria-pressed={viewMode === 'split'} onClick={() => setViewMode('split')} title="Split View"><Columns className="h-3 w-3" /></button>
+              <button type="button" aria-pressed={viewMode === 'preview'} onClick={() => setViewMode('preview')} title="Preview Mode"><Eye className="h-3 w-3" /></button>
+            </div>
           </div>
         }
         actions={
@@ -394,7 +415,13 @@ export const NotesWorkbenchPane: React.FC<NotesWorkbenchPaneProps> = ({
             danger: true,
             separatorBefore: true,
             onClick: async () => {
-              if (!window.confirm(`Permanently delete note "${selectedNote.title || 'Untitled'}"?`)) return;
+              const ok = await confirmDialog({
+                title: 'Delete note',
+                message: `Permanently delete note "${selectedNote.title || 'Untitled'}"?`,
+                confirmLabel: 'Delete',
+                danger: true,
+              });
+              if (!ok) return;
               if (autoSaveTimerRef.current) {
                 clearTimeout(autoSaveTimerRef.current);
                 autoSaveTimerRef.current = null;
@@ -444,7 +471,13 @@ export const NotesWorkbenchPane: React.FC<NotesWorkbenchPaneProps> = ({
             onSelectNote={selectNote}
             onStartNewNote={startNewNote}
             onDeleteNote={async (note) => {
-              if (!window.confirm(`Permanently delete note "${note.title || 'Untitled'}"?`)) return;
+              const ok = await confirmDialog({
+                title: 'Delete note',
+                message: `Permanently delete note "${note.title || 'Untitled'}"?`,
+                confirmLabel: 'Delete',
+                danger: true,
+              });
+              if (!ok) return;
               if (autoSaveTimerRef.current) {
                 clearTimeout(autoSaveTimerRef.current);
                 autoSaveTimerRef.current = null;

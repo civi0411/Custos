@@ -12,6 +12,7 @@ import {
   CandlestickChart,
 } from 'lucide-react';
 import { daemonClient } from '@/api/daemon_client';
+import { auditResearchSynthesis } from '@/api/audit_client';
 import { useAppContext } from '@/context/AppContext';
 import { useMasterListVisibility } from '@/hooks/useSpatialLayout';
 import { buildBossRoomRoute } from '@/architecture/bossNavigation';
@@ -319,6 +320,22 @@ export const ResearchSynthesisView: React.FC<ResearchSynthesisPaneProps> = ({
         </div>
 
         <div className="flex items-center gap-1.5 shrink-0">
+          <button
+            type="button"
+            onClick={async () => {
+              try {
+                const payload = claims.slice(0, 20).map((c) => ({ id: c.id, claim_text: c.statement }));
+                await auditResearchSynthesis({ claims: payload, proposal_id: selectedProposalId || undefined });
+                onShowToast?.(`Audited ${payload.length} synthesis claim(s)`);
+              } catch (err) {
+                onShowToast?.(`Audit failed: ${String(err)}`);
+              }
+            }}
+            className="flex items-center gap-1 px-2 py-1 rounded border border-border-default bg-surface-2 text-fg-editor hover:bg-surface-3 transition text-[11px] font-medium"
+            title="Run Research Synthesis Audit (v1.research.synthesis.audit)"
+          >
+            <span>Audit</span>
+          </button>
           <button
             type="button"
             onClick={loadData}

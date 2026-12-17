@@ -2,16 +2,19 @@ import type { OrcaTabId } from '../workbenchResources';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { RefreshCw } from 'lucide-react';
 import { daemonClient } from '@/api/daemon_client';
+import { captureLiveRevision, isStaleFetch } from '@/api/live_revision';
 import type { PersonaThreadSummary } from '@/api/personas_client';
 import { useAppContext } from '@/context/AppContext';
 import type { LiveRunSnapshot } from '@/types/domain';
 import type { WorktreeCandidateInput } from './BlackboardAndWorktreeMatrix';
 import type { BotProposalData } from './BotDelegationRow';
 import { BotEditor } from './BotEditor';
+import { confirmDialog } from '@/components/common/ConfirmModal';
 import { BotRoomChat } from './BotRoomChat';
 import { BotsStarterGrid } from './BotsStarterGrid';
 import { buildProposalBotProfile, buildTemplateBotProfile, mapAskOiExplain } from './botsProfileHelpers';
 
+import { emitAppEvent } from '@/lib/appEvents';
 export function BotsWorkbenchPane({
   targetUrl,
   onShowToast,
@@ -88,12 +91,14 @@ export function BotsWorkbenchPane({
   }, []);
 
   const refreshAll = useCallback(async () => {
+    const rev = captureLiveRevision('bots:all');
     try {
       const [pRes, rRes, tRes] = await Promise.all([
         daemonClient.personas.listPersonas(),
         daemonClient.personas.listPersonaRooms(),
         daemonClient.personas.listPersonaTemplates(),
       ]);
+      if (isStaleFetch('bots:all', rev)) return;
       const pList = pRes.personas ?? [];
       const rList = rRes.rooms ?? [];
       setPersonas(pList);
@@ -284,7 +289,7 @@ export function BotsWorkbenchPane({
     setSelectedId(savedId);
     onSelectTarget?.('persona', savedId);
     await refreshAll();
-    window.dispatchEvent(new CustomEvent('custos:workspace-mutated'));
+    emitAppEvent('custos:workspace-mutated');
     onShowToast?.(`Saved bot @${savedId}.`);
   };
 
@@ -334,7 +339,7 @@ export function BotsWorkbenchPane({
         if (resolvedThreadId && resolvedThreadId !== activeThreadId) {
           setActiveThreadId(resolvedThreadId);
           onSelectTarget?.('persona', selectedId, resolvedThreadId);
-          window.dispatchEvent(new CustomEvent('custos:workspace-mutated'));
+          emitAppEvent('custos:workspace-mutated');
         }
         const mappedExplain = mapAskOiExplain(res);
         if (mappedExplain) setLastOiExplain(mappedExplain);
@@ -392,7 +397,7 @@ export function BotsWorkbenchPane({
       setRoomMessages([]);
       setLastOiExplain(null);
       await loadConversation(selectedType, selectedId, activeThreadId);
-      window.dispatchEvent(new CustomEvent('custos:workspace-mutated'));
+      emitAppEvent('custos:workspace-mutated');
       onShowToast?.('Conversation cleared.');
     } catch (err) {
       onShowToast?.(`Could not clear conversation: ${err instanceof Error ? err.message : String(err)}`);
@@ -425,7 +430,7 @@ export function BotsWorkbenchPane({
     }
     if (selectedId) await loadConversation(selectedType, selectedId, activeThreadId);
     await refreshAll();
-    window.dispatchEvent(new CustomEvent('custos:workspace-mutated'));
+    emitAppEvent('custos:workspace-mutated');
   };
 
   if (loading) {
@@ -489,13 +494,19 @@ export function BotsWorkbenchPane({
           if (!nextTitle.trim()) return;
           await daemonClient.personas.updatePersonaRoom({ room_id: activeThreadId, title: nextTitle.trim() });
           await loadConversation('persona', selectedId, activeThreadId);
-          window.dispatchEvent(new CustomEvent('custos:workspace-mutated'));
+          emitAppEvent('custos:workspace-mutated');
         } : undefined}
         onDeleteThread={activeThreadId && activeThreadId !== 'new' && selectedId ? async () => {
-          if (!window.confirm(`Delete topic thread "${activeThreadTitle || activeThreadId}"?`)) return;
+          const ok = await confirmDialog({
+            title: 'Delete topic thread',
+            message: `Delete topic thread "${activeThreadTitle || activeThreadId}"?`,
+            confirmLabel: 'Delete',
+            danger: true,
+          });
+          if (!ok) return;
           await daemonClient.personas.deletePersonaRoom(activeThreadId);
           setActiveThreadId(undefined); onSelectTarget?.('persona', selectedId);
-          window.dispatchEvent(new CustomEvent('custos:workspace-mutated'));
+          emitAppEvent('custos:workspace-mutated');
           onShowToast?.('Topic thread deleted.');
         } : undefined}
         onOpenWorkspace={onOpenWorkspaceInStudio ? (wsId) => onOpenWorkspaceInStudio(wsId || urlWorkspaceId || undefined) : undefined}
@@ -516,14 +527,21 @@ export function BotsWorkbenchPane({
         }}
         onEditPersona={() => { setEditingTarget(selectedTarget); setEditing(true); }}
         onDeletePersona={async () => {
-          if (!selectedTarget || (typeof window !== 'undefined' && !window.confirm(`Delete bot @${selectedTarget.id}?`))) return;
+          if (!selectedTarget) return;
+          const ok = await confirmDialog({
+            title: 'Delete bot',
+            message: `Delete bot @${selectedTarget.id}?`,
+            confirmLabel: 'Delete',
+            danger: true,
+          });
+          if (!ok) return;
           try {
             const deletedId = selectedTarget.id;
             await daemonClient.personas.deletePersona(deletedId);
             const fallbackBoss = personas.find((p) => (p.role_tier === 'boss' || p.id === 'boss') && p.id !== deletedId)?.id || 'boss';
             setSelectedType('persona'); setSelectedId(fallbackBoss); setActiveThreadId(undefined); onSelectTarget?.('persona', fallbackBoss);
             await refreshAll();
-            window.dispatchEvent(new CustomEvent('custos:workspace-mutated'));
+            emitAppEvent('custos:workspace-mutated');
             onShowToast?.(`Deleted bot @${deletedId}.`);
           } catch (err) {
             onShowToast?.(`Could not delete bot: ${err instanceof Error ? err.message : String(err)}`);

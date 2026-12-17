@@ -7,6 +7,7 @@ import { daemonClient } from '@/api/daemon_client';
 import { quantSelectionStore, useQuantSelection } from './quantSelectionStore';
 import { CohortAttributionCharts } from './CohortAttributionCharts';
 import type { OrcaTabId } from '../workbenchResources';
+import { QuantPipelineBar } from './QuantPipelineBar';
 
 interface RiskAuditPaneProps {
   taskId?: string;
@@ -260,6 +261,7 @@ export function RiskAuditPane({ taskId, scopeKey, onEnsureTask, onShowToast, onA
       }
     >
       <div className="flex h-full min-h-0 flex-col overflow-y-auto p-4 space-y-4 bg-[var(--color-canvas)] text-[var(--color-fg)]">
+        <QuantPipelineBar activeStage="risk_audit" onOpenTab={onOpenTab} />
         {!gateResult && !reviewReport && !pboResult ? (
           <HumanAgentGuide
             stage="Quant · Step 3 of 4"
@@ -284,6 +286,23 @@ export function RiskAuditPane({ taskId, scopeKey, onEnsureTask, onShowToast, onA
           />
         ) : (
           <>
+            <div className="flex flex-wrap items-center gap-1.5 text-[10.5px]">
+              <span className="font-mono uppercase tracking-wider text-fg-subtle mr-1">Verifier Profiles:</span>
+              {[
+                ['alpha', 'Alpha (DSR/PBO)'],
+                ['pricing', 'Pricing (Parity)'],
+                ['risk', 'Risk (VaR/ES)'],
+                ['execution', 'Execution (POV/Slip)'],
+                ['econometrics', 'Econometrics (ADF)'],
+              ].map(([id, label]) => (
+                <span
+                  key={id}
+                  className="rounded-md border border-border-subtle bg-surface-1 px-2 py-0.5 font-mono text-fg-muted"
+                >
+                  {label}
+                </span>
+              ))}
+            </div>
             <ArtifactAgentBar
               title="Risk & Execution Gate"
               sourceTabId="risk_audit"

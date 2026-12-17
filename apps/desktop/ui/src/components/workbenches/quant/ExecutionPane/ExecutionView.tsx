@@ -2,19 +2,21 @@ import { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import { RotateCw, Play, Sparkles } from 'lucide-react';
 import { EXECUTION_CIRCUIT_BREAKERS, ExecutionGuardsSection } from './ExecutionGuardsSection';
 import { WorkbenchPane } from '@/components/common/WorkbenchPane';
-import { ConfirmModal } from '@/components/common/ConfirmModal';
 import { useAgentSurfaceSync } from '@/components/common/HumanAgentGuide';
 import { daemonClient } from '@/api/daemon_client';
+import { useAppContext } from '@/context/AppContext';
 import { quantSelectionStore, useQuantSelection } from '../quantSelectionStore';
 import type { ExecutionPaneProps, OrderTicketItem, PositionItem, MarketBar, OrderBookLevel } from './types';
 import { VERIFIED_HISTORICAL_BENCHMARK_BARS } from '../quantBenchmarkData';
 import { CandlestickChart } from './CandlestickChart';
 import { OrderBookLadder } from './OrderBookLadder';
+import { QuantPipelineBar } from '../QuantPipelineBar';
 import { OrderTicketForm } from './OrderTicketForm';
 import { PositionsTable } from './PositionsTable';
 import { OrderTicketsQueue } from './OrderTicketsQueue';
 
 export function ExecutionView({ taskId, scopeKey, onEnsureTask, onShowToast, onAskAgent, onOpenTab }: ExecutionPaneProps) {
+  const { openInspectorTab } = useAppContext();
   const selection = useQuantSelection(scopeKey);
   const [resolvedAutoTaskId, setResolvedAutoTaskId] = useState<string | undefined>(undefined);
   const activeTaskId = taskId || resolvedAutoTaskId;
@@ -253,7 +255,13 @@ export function ExecutionView({ taskId, scopeKey, onEnsureTask, onShowToast, onA
     void fetchOrdersAndPositions();
   }, [fetchOrdersAndPositions, selection.revision]);
 
+  const expectedAutoTaskIdRef = useRef<string | null>(null);
+
   useEffect(() => {
+    if (activeTaskId && activeTaskId === expectedAutoTaskIdRef.current) {
+      expectedAutoTaskIdRef.current = null;
+      return;
+    }
     setGateVerdict(null);
   }, [ticketSymbol, ticketDirection, ticketQty, ticketPrice, activeStrategyId, activeTaskId]);
 
@@ -270,7 +278,10 @@ export function ExecutionView({ taskId, scopeKey, onEnsureTask, onShowToast, onA
         onShowToast?.('Could not initialize a Quant Task for pre-trade verification.');
         return;
       }
-      if (!activeTaskId) setResolvedAutoTaskId(effectiveTaskId);
+      if (!activeTaskId) {
+        expectedAutoTaskIdRef.current = effectiveTaskId;
+        setResolvedAutoTaskId(effectiveTaskId);
+      }
       onShowToast?.(`Checking Pre-Trade Risk Gate for ${ticketSymbol}...`);
       const res = await daemonClient.evaluateQuantGate({
         task_id: effectiveTaskId,
@@ -390,27 +401,9 @@ export function ExecutionView({ taskId, scopeKey, onEnsureTask, onShowToast, onA
     }
   };
 
-  const handleKillSwitch = async () => {
-    setConfirmKillOpen(false);
-    try {
-      const res = await daemonClient.triggerQuantKillSwitch({
-        reason: 'Operator Emergency Kill-Switch Triggered via Execution Pane',
-      });
-      await fetchOrdersAndPositions();
-      quantSelectionStore.notifyMutation(scopeKey);
-      onShowToast?.(
-        `Local stop: cancelled ${res.cancelled_orders_count} draft orders; ${res.dispatchable_orders_unchanged} approved/routed orders unchanged. Broker was not contacted.`
-      );
-    } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : String(err);
-      onShowToast?.(`Emergency kill-switch failed: ${msg}`);
-    }
-  };
-
   const circuitBreakers = EXECUTION_CIRCUIT_BREAKERS;
 
   const [activeSection, setActiveSection] = useState<'trade' | 'positions' | 'guards'>('trade');
-  const [confirmKillOpen, setConfirmKillOpen] = useState(false);
   useAgentSurfaceSync(() => {
     void fetchOrdersAndPositions();
     void loadMarketBars(ticketSymbol, timeframe);
@@ -458,17 +451,18 @@ export function ExecutionView({ taskId, scopeKey, onEnsureTask, onShowToast, onA
             </button>
             <button
               type="button"
-              onClick={() => setConfirmKillOpen(true)}
-              className="px-2 py-1 rounded-md border border-task-failed/40 text-task-failed text-[11px] font-semibold hover:bg-task-failed/15 cursor-pointer"
-              title="Cancel all draft and pending orders immediately"
+              onClick={() => openInspectorTab('live_risk')}
+              className="px-2 py-1 rounded-md border border-border-subtle bg-surface-2 text-fg-editor text-[11px] font-medium hover:bg-surface-3 cursor-pointer"
+              title="Open Live Risk inspector (orders, positions & emergency kill-switch)"
             >
-              Kill-Switch
+              Live Risk →
             </button>
           </div>
         </div>
       }
     >
       <div className="flex h-full min-h-0 flex-col overflow-y-auto p-4 space-y-4 bg-canvas text-fg-editor">
+        <QuantPipelineBar activeStage="execution" onOpenTab={onOpenTab} />
         {!activeStrategyId && (
           <div role="status" className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border-subtle bg-surface-1 px-3.5 py-2.5 text-xs text-fg-muted">
             <span>
@@ -559,15 +553,6 @@ export function ExecutionView({ taskId, scopeKey, onEnsureTask, onShowToast, onA
 
         {activeSection === 'guards' && <ExecutionGuardsSection />}
       </div>
-      <ConfirmModal
-        isOpen={confirmKillOpen}
-        title="Trigger Emergency Kill-Switch?"
-        message="This will immediately cancel all local draft and pending orders."
-        confirmLabel="Cancel Orders"
-        danger
-        onCancel={() => setConfirmKillOpen(false)}
-        onConfirm={() => void handleKillSwitch()}
-      />
     </WorkbenchPane>
   );
 }

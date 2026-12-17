@@ -21,6 +21,7 @@ import type { ArtifactInspectorData, ArtifactVersion } from '@/types/research';
 import { ArtifactInspector } from './ArtifactInspector';
 import { contextMenuService } from '@/components/common/context-menu/ContextMenuService';
 import { HumanAgentGuide, useAgentSurfaceSync } from '@/components/common/HumanAgentGuide';
+import { useOptionalStage } from '@/components/stage/StageContext';
 
 interface ArtifactsWorkbenchPaneProps {
   onShowToast?: (msg: string) => void;
@@ -51,6 +52,7 @@ export const ArtifactsWorkbenchPane: React.FC<ArtifactsWorkbenchPaneProps> = ({
   const [detailError, setDetailError] = useState<string | null>(null);
   const [lineageError, setLineageError] = useState<string | null>(null);
   const [artifactRetryCount, setArtifactRetryCount] = useState(0);
+  const stage = useOptionalStage();
 
   const fetchArtifacts = async () => {
     setIsLoading(true);
@@ -198,6 +200,23 @@ export const ArtifactsWorkbenchPane: React.FC<ArtifactsWorkbenchPaneProps> = ({
                 <span>Lineage</span>
               </button>
             </div>
+          )}
+
+          {stage && selectedPath && inspectorData && (
+            <button
+              type="button"
+              onClick={() => {
+                void stage.open({
+                  source: 'version',
+                  id: selectedPath,
+                  version: Number((artifactDetail as any)?.latest_version || 1),
+                });
+              }}
+              className="rounded-md border border-workbench-accent/40 bg-workbench-accent/10 px-2 py-1 text-[11px] font-medium text-workbench-accent hover:bg-workbench-accent/20 cursor-pointer"
+              title="Open selected artifact in Sovereign Stage"
+            >
+              Open in Stage
+            </button>
           )}
 
           <button

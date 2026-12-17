@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Award, GitBranch, RotateCcw, XCircle } from 'lucide-react';
 import { daemonClient } from '@/api/daemon_client';
+import { useAppContext } from '@/context/AppContext';
 import { contextMenuService } from '@/components/common/context-menu/ContextMenuService';
 import { CompareToParentChart, type ExperimentNodeItem } from './CompareToParentChart';
 
@@ -13,6 +14,8 @@ export const ExperimentTreeCanvas: React.FC<ExperimentTreeCanvasProps> = ({
   experimentId,
   onShowToast,
 }) => {
+  const { activeWorkspaceId, workspaces } = useAppContext();
+  const activeWorkspaceRoot = workspaces.find((w) => w.id === activeWorkspaceId)?.path;
   const [nodes, setNodes] = useState<ExperimentNodeItem[]>([]);
   const [winnerId, setWinnerId] = useState<string | null>(null);
   const [collectionId, setCollectionId] = useState<string | null>(null);
@@ -46,8 +49,8 @@ export const ExperimentTreeCanvas: React.FC<ExperimentTreeCanvasProps> = ({
   const handleReproduce = async (id: string) => {
     setBusyId(id);
     try {
-      const res = await daemonClient.gateway.reproduceExperimentAttempt(id);
-      onShowToast?.(`Created reproduction attempt ${res.attempt.id}`);
+      const res = await daemonClient.gateway.reproduceExperimentAttempt(id, activeWorkspaceRoot);
+      onShowToast?.(`Sealed reproduction attempt ${res.attempt.id} ready`);
       loadTree();
     } catch (err) {
       onShowToast?.(`Reproduce blocked: ${err instanceof Error ? err.message : String(err)}`);
@@ -74,8 +77,12 @@ export const ExperimentTreeCanvas: React.FC<ExperimentTreeCanvasProps> = ({
     if (!targetCollection) return;
     setBusyId(id);
     try {
-      await daemonClient.gateway.promoteExperimentWinner(targetCollection, id);
-      onShowToast?.(`Promoted ${id.slice(0, 12)} as study winner`);
+      const res = await daemonClient.gateway.promoteExperimentWinner(targetCollection, id);
+      if (res?.promoted) {
+        onShowToast?.(`Promoted ${id.slice(0, 12)} as study winner`);
+      } else {
+        onShowToast?.(`Could not promote ${id.slice(0, 12)}: collection unchanged`);
+      }
       loadTree();
     } catch (err) {
       onShowToast?.(`Promote failed: ${err instanceof Error ? err.message : String(err)}`);
@@ -117,7 +124,7 @@ export const ExperimentTreeCanvas: React.FC<ExperimentTreeCanvasProps> = ({
                   { id: 'copy-id', label: 'Copy Attempt ID', separatorBefore: true, execute: async () => {
                     if (navigator.clipboard?.writeText) await navigator.clipboard.writeText(node.id);
                   } },
-                  { id: 'abandon', label: 'Abandon Attempt', danger: true, separatorBefore: true, isEnabled: () => node.exec_state !== 'cancelled', execute: () => handleAbandon(node.id) },
+                  { id: 'abandon', label: 'Abandon Attempt', danger: true, separatorBefore: true, isEnabled: () => !['abandoned', 'cancelled'].includes(node.exec_state), execute: () => handleAbandon(node.id) },
                 ], node, e.currentTarget);
               }}
               onKeyDown={(e) => {
@@ -130,7 +137,7 @@ export const ExperimentTreeCanvas: React.FC<ExperimentTreeCanvasProps> = ({
                   { id: 'copy-id', label: 'Copy Attempt ID', separatorBefore: true, execute: async () => {
                     if (navigator.clipboard?.writeText) await navigator.clipboard.writeText(node.id);
                   } },
-                  { id: 'abandon', label: 'Abandon Attempt', danger: true, separatorBefore: true, isEnabled: () => node.exec_state !== 'cancelled', execute: () => handleAbandon(node.id) },
+                  { id: 'abandon', label: 'Abandon Attempt', danger: true, separatorBefore: true, isEnabled: () => !['abandoned', 'cancelled'].includes(node.exec_state), execute: () => handleAbandon(node.id) },
                 ], node, e.currentTarget);
               }}
               className={`rounded-lg border p-3 text-xs transition cursor-pointer ${
@@ -174,7 +181,7 @@ export const ExperimentTreeCanvas: React.FC<ExperimentTreeCanvasProps> = ({
                   </button>
                   <button
                     type="button"
-                    disabled={busyId === node.id || node.exec_state === 'cancelled'}
+                    disabled={busyId === node.id || ['abandoned', 'cancelled'].includes(node.exec_state)}
                     onClick={() => void handleAbandon(node.id)}
                     className="inline-flex items-center gap-1 rounded border border-border-subtle bg-surface-2 px-2 py-0.5 text-[10px] font-medium text-fg-muted hover:text-task-failed disabled:opacity-40 cursor-pointer"
                   >

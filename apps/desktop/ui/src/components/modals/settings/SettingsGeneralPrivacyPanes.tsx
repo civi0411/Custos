@@ -22,9 +22,6 @@ export const GeneralSettingsSection: React.FC<{
   saveSetting: (key: string, value: string, toastMsg?: string) => Promise<void>;
 }> = ({ daemonSettings, cloneDirDraft, setCloneDirDraft, saveSetting }) => {
   const [savingCloneDir, setSavingCloneDir] = useState(false);
-  const defaultWorkbench = daemonSettings['general.default_workbench'] || 'last';
-  const restoreWorkspaces = daemonSettings['general.restore_workspaces'] !== 'false';
-  const confirmDestructive = daemonSettings['general.confirm_destructive'] !== 'false';
   const savedCloneDir = daemonSettings['general.default_clone_dir'] || '~/Projects';
   const cloneDirDirty = (cloneDirDraft.trim() || '~/Projects') !== savedCloneDir;
 
@@ -33,45 +30,10 @@ export const GeneralSettingsSection: React.FC<{
       <div>
         <h2 className="text-sm font-semibold text-[var(--color-editor-fg)]">General Preferences</h2>
         <p className="mt-1 text-[11px] text-[var(--color-fg-muted)]">
-          Startup defaults, workspace behavior, and safety confirmations saved to your local profile.
+          Workspace defaults saved to your local profile.
         </p>
       </div>
       <div className="space-y-3 pt-1">
-        <SettingRow
-          title="Default workbench on launch"
-          description="Choose which workspace opens first when starting Custos."
-        >
-          <NativeSelect
-            aria-label="Default workbench on launch"
-            className="min-w-[140px]"
-            value={defaultWorkbench}
-            onChange={(e) =>
-              void saveSetting('general.default_workbench', e.target.value, 'Saved launch workbench')
-            }
-          >
-            <option value="last">Last active</option>
-            <option value="assistant">Copilot</option>
-            <option value="engineering">Coding</option>
-            <option value="research">Research</option>
-            <option value="quant">Quant</option>
-          </NativeSelect>
-        </SettingRow>
-
-        <SettingRow
-          title="Restore open workspaces & tabs"
-          description="Reopen your previous layout on startup without automatically resuming agent runs."
-        >
-          <input
-            aria-label="Restore open workspaces and tabs"
-            type="checkbox"
-            checked={restoreWorkspaces}
-            onChange={(e) =>
-              void saveSetting('general.restore_workspaces', String(e.target.checked))
-            }
-            className="size-4 accent-[var(--color-workbench-accent)] cursor-pointer"
-          />
-        </SettingRow>
-
         <SettingRow
           title="Default GitHub clone directory"
           description="Target folder used when cloning repositories from your GitHub account."
@@ -106,21 +68,6 @@ export const GeneralSettingsSection: React.FC<{
             </button>
           </div>
         </SettingRow>
-
-        <SettingRow
-          title="Confirm destructive actions"
-          description="Ask before discarding uncommitted Git changes or deleting worktrees."
-        >
-          <input
-            aria-label="Confirm destructive actions"
-            type="checkbox"
-            checked={confirmDestructive}
-            onChange={(e) =>
-              void saveSetting('general.confirm_destructive', String(e.target.checked))
-            }
-            className="size-4 accent-[var(--color-workbench-accent)] cursor-pointer"
-          />
-        </SettingRow>
       </div>
     </div>
   );
@@ -131,14 +78,13 @@ export const PrivacySettingsSection: React.FC<{
   saveSetting: (key: string, value: string, toastMsg?: string) => Promise<void>;
 }> = ({ daemonSettings, saveSetting }) => {
   const approvalPolicy = daemonSettings['security.approval_policy'] || 'balanced';
-  const strictIsolation = daemonSettings['security.strict_isolation'] !== 'false';
 
   return (
     <div className="space-y-4">
       <div>
         <h2 className="text-sm font-semibold text-[var(--color-editor-fg)]">Privacy &amp; Policy</h2>
         <p className="mt-1 text-[11px] text-[var(--color-fg-muted)]">
-          Configure workspace tool confirmations and repository isolation policy.
+          Configure workspace tool confirmations and inspect active kernel isolation.
         </p>
       </div>
       <div className="space-y-3">
@@ -161,18 +107,12 @@ export const PrivacySettingsSection: React.FC<{
         </SettingRow>
 
         <SettingRow
-          title="Strict workspace isolation"
-          description="Keep file reads, patches, and Git operations confined to the selected repository or worktree."
+          title="OS Sandbox Isolation"
+          description="Enforced fail-closed by the kernel: file reads, patches, and shell execution are confined to the active workspace."
         >
-          <input
-            aria-label="Strict workspace isolation"
-            type="checkbox"
-            checked={strictIsolation}
-            onChange={(e) =>
-              void saveSetting('security.strict_isolation', String(e.target.checked))
-            }
-            className="size-4 accent-[var(--color-workbench-accent)] cursor-pointer"
-          />
+          <span className="inline-flex items-center rounded-full border border-task-done/30 bg-task-done/12 px-2.5 py-1 text-[11px] font-medium text-task-done">
+            FailClosed · Enforced
+          </span>
         </SettingRow>
       </div>
     </div>

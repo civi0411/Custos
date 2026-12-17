@@ -1,9 +1,12 @@
 import React from 'react';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
-import { MARKDOWN_COMPONENTS } from './markdownComponents';
+import { MARKDOWN_COMPONENTS, buildMarkdownComponents } from './markdownComponents';
 import { stabilizeStreamingMarkdown } from './intelligence/streamingMarkdown';
 import { splitInlineThinking, ThinkingGhostBlock } from './ThinkingGhostBlock';
+import { remarkGroundedTokens } from './tokens/remarkGroundedTokens';
+import { useGroundedTokenBatch } from './tokens/useGroundedTokenBatch';
+import type { GroundedTokenHost } from './tokens/GroundedTokenRegistry';
 
 export { MARKDOWN_COMPONENTS };
 
@@ -18,23 +21,32 @@ export function hasLatexMathSyntax(text: string): boolean {
 interface ConversationMarkdownProps {
   text: string;
   isStreaming?: boolean;
+  workspaceRoot?: string;
+  tokenHost?: GroundedTokenHost;
 }
 
 const MarkdownBlock = React.memo(function MarkdownBlock({
   source,
+  isStreaming = false,
+  components,
 }: {
   source: string;
+  isStreaming?: boolean;
+  components: ReturnType<typeof buildMarkdownComponents>;
 }) {
   if (!source) return null;
   const gfm = (
-    <ReactMarkdown remarkPlugins={[remarkGfm]} components={MARKDOWN_COMPONENTS}>
+    <ReactMarkdown
+      remarkPlugins={[remarkGfm, [remarkGroundedTokens, { isStreaming }]]}
+      components={components}
+    >
       {source}
     </ReactMarkdown>
   );
   if (!hasLatexMathSyntax(source)) return gfm;
   return (
     <React.Suspense fallback={gfm}>
-      <LazyMathMarkdownView renderedText={source} />
+      <LazyMathMarkdownView renderedText={source} isStreaming={isStreaming} components={components} />
     </React.Suspense>
   );
 });
@@ -55,8 +67,15 @@ function splitSettledStreamingPrefix(answer: string): { settled: string; tail: s
 export const ConversationMarkdown = React.memo(function ConversationMarkdown({
   text,
   isStreaming = false,
+  workspaceRoot,
+  tokenHost,
 }: ConversationMarkdownProps) {
   const split = splitInlineThinking(text);
+  const resolvedTokens = useGroundedTokenBatch(split.answer, { workspaceRoot });
+  const components = React.useMemo(
+    () => buildMarkdownComponents(resolvedTokens, tokenHost),
+    [resolvedTokens, tokenHost],
+  );
   const { settled, tail } = isStreaming
     ? splitSettledStreamingPrefix(split.answer)
     : { settled: '', tail: split.answer };
@@ -71,8 +90,8 @@ export const ConversationMarkdown = React.memo(function ConversationMarkdown({
           isActiveThink={split.isThinkingOpen}
         />
       )}
-      {settled && <MarkdownBlock source={settled} />}
-      {renderedTail && <MarkdownBlock source={renderedTail} />}
+      {settled && <MarkdownBlock source={settled} isStreaming={false} components={components} />}
+      {renderedTail && <MarkdownBlock source={renderedTail} isStreaming={isStreaming} components={components} />}
     </>
   );
 });

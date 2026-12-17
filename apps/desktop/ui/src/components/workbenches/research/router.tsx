@@ -5,9 +5,6 @@ import { synthesisClaimFromUrl } from '../workbenchResources';
 const LiteraturePane = React.lazy(() =>
   import('./LiteraturePane').then((module) => ({ default: module.LiteraturePane }))
 );
-const ResearchMethodsPane = React.lazy(() =>
-  import('./ResearchMethodsPane').then((module) => ({ default: module.ResearchMethodsPane }))
-);
 const ArtifactsWorkbenchPane = React.lazy(() =>
   import('./ArtifactsWorkbenchPane').then((module) => ({ default: module.ArtifactsWorkbenchPane }))
 );
@@ -21,23 +18,10 @@ const LabPane = React.lazy(() =>
   import('./LabPane').then((module) => ({ default: module.LabPane }))
 );
 
-export function renderResearchPane(ctx: DomainPaneContext): React.ReactNode | null {
-  const {
-    tab,
-    tabType,
-    session,
-    activeWorkspaceId,
-    workspaces,
-    frameTabResource,
-    onShowToast,
-    onAskAgent,
-    onOpenTab,
-    onHandoffToCoding,
-  } = ctx;
-  const effectiveWorkspaceId = tab.workspaceId || activeWorkspaceId;
-  const resolvedWorkspace = workspaces?.find((w) => w.id === effectiveWorkspaceId) || null;
+type ResearchPaneRenderer = (ctx: DomainPaneContext, effectiveWorkspaceId?: string) => React.ReactNode;
 
-  if (tabType === 'literature') {
+const RESEARCH_PANES: Record<string, ResearchPaneRenderer> = {
+  literature: ({ tab, session, frameTabResource, onShowToast, onAskAgent, onOpenTab }) => {
     const initialSourceId =
       tab.url && tab.url.includes('?')
         ? new URLSearchParams(tab.url.slice(tab.url.indexOf('?') + 1)).get('source') || undefined
@@ -45,93 +29,43 @@ export function renderResearchPane(ctx: DomainPaneContext): React.ReactNode | nu
     return frameTabResource(
       <LiteraturePane sessionId={session?.id} initialSourceId={initialSourceId} onShowToast={onShowToast} onAskAgent={onAskAgent} onOpenTab={onOpenTab} />
     );
-  }
-
-  if (tabType === 'findings' || tabType === 'claims') {
+  },
+  findings: ({ tab, session, frameTabResource, onShowToast, onAskAgent, onOpenTab }) => {
     const initialClaimId =
       tab.url && tab.url.includes('?')
         ? new URLSearchParams(tab.url.slice(tab.url.indexOf('?') + 1)).get('claim') || undefined
         : undefined;
     return frameTabResource(
-      <FindingsPane
-        sessionId={session?.id}
-        initialClaimId={initialClaimId}
-        onShowToast={onShowToast}
-        onAskAgent={onAskAgent}
-        onOpenTab={onOpenTab}
-      />
+      <FindingsPane sessionId={session?.id} initialClaimId={initialClaimId} onShowToast={onShowToast} onAskAgent={onAskAgent} onOpenTab={onOpenTab} />
     );
-  }
-
-  if (tabType === 'lab' || tabType === 'notebook') {
+  },
+  lab: ({ tab, session, workspaces, frameTabResource, onShowToast, onAskAgent, onOpenTab }, effectiveWorkspaceId) => {
+    const resolvedWorkspace = workspaces?.find((w) => w.id === effectiveWorkspaceId) || null;
+    const labView = tab.url && tab.url.includes('view=methods') ? 'methods' : 'notebook';
     return frameTabResource(
-      <LabPane
-        workspace={resolvedWorkspace}
-        sessionId={session?.id}
-        initialView="notebook"
-        onAskAgent={onAskAgent}
-        onShowToast={onShowToast}
-        onOpenTab={onOpenTab}
-      />
+      <LabPane workspace={resolvedWorkspace} sessionId={session?.id} initialView={labView} onAskAgent={onAskAgent} onShowToast={onShowToast} onOpenTab={onOpenTab} />
     );
-  }
-
-  if (tabType === 'runs') {
-    return frameTabResource(
-      <LabPane
-        workspace={resolvedWorkspace}
-        sessionId={session?.id}
-        initialView="runs"
-        onAskAgent={onAskAgent}
-        onShowToast={onShowToast}
-        onOpenTab={onOpenTab}
-      />
-    );
-  }
-
-  if (tabType === 'experiments' || tabType === 'training') {
-    return frameTabResource(
-      <LabPane
-        workspace={resolvedWorkspace}
-        sessionId={session?.id}
-        initialView="training"
-        onAskAgent={onAskAgent}
-        onShowToast={onShowToast}
-        onOpenTab={onOpenTab}
-      />
-    );
-  }
-
-  if (tabType === 'knowledge') {
-    return frameTabResource(<ResearchMethodsPane onShowToast={onShowToast} onAskAgent={onAskAgent} />);
-  }
-
-  if (tabType === 'synthesis') {
-    return frameTabResource(
+  },
+  synthesis: ({ tab, frameTabResource, onShowToast, onAskAgent, onHandoffToCoding }, effectiveWorkspaceId) =>
+    frameTabResource(
       <ResearchSynthesisPane
         initialWorkspaceId={effectiveWorkspaceId}
         initialClaimId={synthesisClaimFromUrl(tab.url)}
         onShowToast={onShowToast}
         onAskAgent={onAskAgent}
         onNavigateToTask={
-          onHandoffToCoding
-            ? (taskId, receipt) => onHandoffToCoding([], { ...receipt, task_ids: [taskId] })
-            : undefined
+          onHandoffToCoding ? (taskId, receipt) => onHandoffToCoding([], { ...receipt, task_ids: [taskId] }) : undefined
         }
       />
-    );
-  }
+    ),
+  artifacts: ({ tab, frameTabResource, onShowToast, onAskAgent }, effectiveWorkspaceId) =>
+    frameTabResource(
+      <ArtifactsWorkbenchPane workspaceId={effectiveWorkspaceId} selectedArtifactPath={tab.artifactId} onShowToast={onShowToast} onAskAgent={onAskAgent} />
+    ),
+};
+RESEARCH_PANES.claims = RESEARCH_PANES.findings;
 
-  if (tabType === 'artifacts') {
-    return frameTabResource(
-      <ArtifactsWorkbenchPane
-        workspaceId={effectiveWorkspaceId}
-        selectedArtifactPath={tab.artifactId}
-        onShowToast={onShowToast}
-        onAskAgent={onAskAgent}
-      />
-    );
-  }
-
-  return null;
+export function renderResearchPane(ctx: DomainPaneContext): React.ReactNode | null {
+  const effectiveWorkspaceId = ctx.tab.workspaceId || ctx.activeWorkspaceId;
+  return RESEARCH_PANES[ctx.tabType]?.(ctx, effectiveWorkspaceId) ?? null;
 }

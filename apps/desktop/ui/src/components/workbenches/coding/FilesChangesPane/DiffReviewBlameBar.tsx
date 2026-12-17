@@ -1,8 +1,10 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { GitBranch, History, Layers, ShieldAlert, Sparkles, X } from 'lucide-react';
 import { daemonClient } from '@/api/daemon_client';
 import { SPRING_POP, TRANSITION_DISMISS } from '@/lib/motion';
+import { useSubthreadHost } from '@/components/common/SubthreadHostContext';
+import { codingSelectionAdapter } from '@/architecture/spatialSelection';
 
 interface ReviewUnitSummary {
   id: string;
@@ -34,31 +36,35 @@ interface SubthreadState {
   mode?: string;
 }
 
-const subthreadsByRoot = new Map<string, SubthreadState>();
-
 export const DiffReviewBlameBar: React.FC<{
   selectedPath: string;
   unifiedDiff: string;
   workspaceRoot?: string;
   activeLine?: number | null;
+  queuedNotesCount?: number;
+  sendingNotes?: boolean;
+  onSendQueuedNotes?: () => void;
+  onClearQueuedNotes?: () => void;
   onJumpToLine?: (line: number) => void;
   onShowToast?: (msg: string) => void;
-}> = ({ selectedPath, unifiedDiff, workspaceRoot, activeLine, onJumpToLine, onShowToast }) => {
+}> = ({
+  selectedPath,
+  unifiedDiff,
+  workspaceRoot,
+  activeLine,
+  queuedNotesCount = 0,
+  sendingNotes = false,
+  onSendQueuedNotes,
+  onClearQueuedNotes,
+  onJumpToLine,
+  onShowToast,
+}) => {
   const [units, setUnits] = useState<ReviewUnitSummary[] | null>(null);
   const [blame, setBlame] = useState<BlameResult | null>(null);
   const [blameHistoryDepth, setBlameHistoryDepth] = useState<number>(0);
-  const [subthread, setSubthreadState] = useState<SubthreadState | null>(() =>
-    workspaceRoot ? (subthreadsByRoot.get(workspaceRoot) ?? null) : null
-  );
+  const [subthread, setSubthread] = useState<SubthreadState | null>(null);
   const [busy, setBusy] = useState(false);
-
-  const setSubthread = (next: SubthreadState | null) => {
-    setSubthreadState(next);
-    if (workspaceRoot) {
-      if (next) subthreadsByRoot.set(workspaceRoot, next);
-      else subthreadsByRoot.delete(workspaceRoot);
-    }
-  };
+  const { openSubthread: setPeekTarget } = useSubthreadHost();
 
   const handleLoadUnits = async () => {
     setBusy(true);
@@ -73,6 +79,20 @@ export const DiffReviewBlameBar: React.FC<{
       setBusy(false);
     }
   };
+
+  useEffect(() => {
+    if (!unifiedDiff && !workspaceRoot) return;
+    let alive = true;
+    daemonClient.gateway
+      .listReviewUnits(unifiedDiff ? { unifiedDiff } : { workspaceRoot })
+      .then((res) => {
+        if (alive) setUnits(res.units || []);
+      })
+      .catch(() => {});
+    return () => {
+      alive = false;
+    };
+  }, [selectedPath, unifiedDiff, workspaceRoot]);
 
   const handleBlameLine = async () => {
     const line = activeLine ?? 1;
@@ -91,33 +111,6 @@ export const DiffReviewBlameBar: React.FC<{
       setBlameHistoryDepth(res.history_depth ?? res.history?.length ?? 0);
     } catch (err) {
       onShowToast?.(`Blame lookup failed: ${String(err)}`);
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const handleVirtualPeek = async () => {
-    if (!workspaceRoot) {
-      onShowToast?.('Workspace root path unavailable for subthread');
-      return;
-    }
-    setBusy(true);
-    try {
-      const created = await daemonClient.gateway.createReviewSubthread({
-        workspaceRoot,
-        parentTurnId: blame?.hunk.turn_id,
-        mode: 'virtual_peek',
-        anchor: { CodingHunk: { rel_path: selectedPath, line: activeLine ?? 1 } },
-      });
-      setSubthread({
-        subthread_id: created.subthread_id,
-        subthread_path: created.subthread_path ?? '',
-        parent_root: workspaceRoot,
-        mode: created.mode,
-      });
-      onShowToast?.(`Opened ${created.mode} subthread ${created.subthread_id}`);
-    } catch (err) {
-      onShowToast?.(`Virtual peek failed: ${String(err)}`);
     } finally {
       setBusy(false);
     }
@@ -165,6 +158,7 @@ export const DiffReviewBlameBar: React.FC<{
       const res = await daemonClient.gateway.applyReviewSubthread(
         subthread.parent_root,
         subthread.subthread_path,
+        subthread.subthread_id,
       );
       setSubthread(null);
       onShowToast?.(`Applied subthread patch (${res.patch_bytes} bytes) to main`);
@@ -182,6 +176,7 @@ export const DiffReviewBlameBar: React.FC<{
       await daemonClient.gateway.discardReviewSubthread(
         subthread.parent_root,
         subthread.subthread_path,
+        subthread.subthread_id,
       );
       setSubthread(null);
       onShowToast?.('Discarded isolated subthread worktree');
@@ -258,6 +253,28 @@ export const DiffReviewBlameBar: React.FC<{
               </button>
             </div>
           )}
+          {queuedNotesCount > 0 && onSendQueuedNotes && (
+            <div className="flex items-center gap-1">
+              {onClearQueuedNotes && (
+                <button
+                  type="button"
+                  disabled={sendingNotes}
+                  onClick={onClearQueuedNotes}
+                  className="rounded px-1.5 py-0.5 text-[10px] text-fg-muted hover:text-fg-editor cursor-pointer"
+                >
+                  Clear
+                </button>
+              )}
+              <button
+                type="button"
+                disabled={sendingNotes}
+                onClick={onSendQueuedNotes}
+                className="rounded bg-workbench-accent px-2 py-0.5 text-[10px] font-semibold text-on-accent hover:opacity-90 disabled:opacity-50 cursor-pointer"
+              >
+                {sendingNotes ? 'Sending…' : `Send ${queuedNotesCount} ${queuedNotesCount === 1 ? 'note' : 'notes'} →`}
+              </button>
+            </div>
+          )}
         </div>
       </div>
 
@@ -282,7 +299,18 @@ export const DiffReviewBlameBar: React.FC<{
                   <button
                     type="button"
                     disabled={busy}
-                    onClick={() => void handleVirtualPeek()}
+                    onClick={() => {
+                      setPeekTarget({
+                        anchor: codingSelectionAdapter.toAnchorSelector({
+                          relPath: selectedPath,
+                          startLine: activeLine ?? 1,
+                          endLine: activeLine ?? 1,
+                          excerpt: blame.hunk.prompt_snippet,
+                        }),
+                        workspaceRoot,
+                        parentTurnId: blame.hunk.turn_id,
+                      });
+                    }}
                     className="rounded border border-workbench-accent/40 bg-workbench-accent/10 px-1.5 py-0.5 text-[10px] font-medium text-workbench-accent hover:bg-workbench-accent/20 cursor-pointer"
                   >
                     Ask Why

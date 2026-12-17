@@ -4,6 +4,7 @@ import { daemonClient } from '@/api/daemon_client';
 import type { PersonaThreadSummary } from '@/api/personas_client';
 import { contextMenuService } from '@/components/common/context-menu/ContextMenuService';
 
+import { emitAppEvent } from '@/lib/appEvents';
 export interface BotSidebarThreadListProps {
   personaId: string;
   threads: PersonaThreadSummary[];
@@ -36,7 +37,7 @@ export const BotSidebarThreadList: React.FC<BotSidebarThreadListProps> = ({
     setEditingId(null);
     if (!trimmed) return;
     await daemonClient.personas.updatePersonaRoom({ room_id: id, title: trimmed });
-    window.dispatchEvent(new CustomEvent('custos:workspace-mutated'));
+    emitAppEvent('custos:workspace-mutated');
     onRefresh();
   };
 
@@ -61,7 +62,7 @@ export const BotSidebarThreadList: React.FC<BotSidebarThreadListProps> = ({
                   daemonClient.personas
                     .clearPersonaRoom(homeId)
                     .then(() => {
-                      window.dispatchEvent(new CustomEvent('custos:workspace-mutated'));
+                      emitAppEvent('custos:workspace-mutated');
                       onRefresh();
                     })
                     .catch(() => {}),
@@ -92,7 +93,7 @@ export const BotSidebarThreadList: React.FC<BotSidebarThreadListProps> = ({
             .deletePersonaRoom(th.id)
             .then(() => {
               if (selected) onSelectThread(personaId, undefined);
-              window.dispatchEvent(new CustomEvent('custos:workspace-mutated'));
+              emitAppEvent('custos:workspace-mutated');
               onRefresh();
             })
             .catch(() => {});
@@ -162,7 +163,7 @@ export const BotSidebarThreadList: React.FC<BotSidebarThreadListProps> = ({
                           daemonClient.personas
                             .clearPersonaRoom(th.id)
                             .then(() => {
-                              window.dispatchEvent(new CustomEvent('custos:workspace-mutated'));
+                              emitAppEvent('custos:workspace-mutated');
                               onRefresh();
                             })
                             .catch(() => {}),

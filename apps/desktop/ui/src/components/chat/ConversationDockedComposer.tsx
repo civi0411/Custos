@@ -17,8 +17,6 @@ interface ConversationDockedComposerProps {
   isPlusMenuOpen: boolean;
   setIsPlusMenuOpen: React.Dispatch<React.SetStateAction<boolean>>;
   onTriggerFileInput: () => void;
-  onOpenSkills: () => void;
-  onOpenPlugins: () => void;
   textareaRef: React.RefObject<HTMLTextAreaElement | null>;
   onKeyDown?: (e: React.KeyboardEvent<HTMLTextAreaElement>) => void;
   onSelectModel: (modelId: string, effort?: string, accountId?: string) => void;
@@ -37,7 +35,7 @@ interface ConversationDockedComposerProps {
 }
 
 export const ConversationDockedComposer: React.FC<ConversationDockedComposerProps> = ({
-  autonomyTier = 'balanced',
+  autonomyTier = 'supervised',
   onChangeAutonomyTier = () => {},
   showJumpToLatest,
   onJumpToLatest,

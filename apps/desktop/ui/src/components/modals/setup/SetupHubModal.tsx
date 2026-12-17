@@ -1,10 +1,10 @@
 import React, { useEffect, useState } from 'react';
 import { Blocks, Compass, Cpu, Layers, Plug, Smartphone } from 'lucide-react';
-import { useAppContext } from '@/context/AppContext';
 import { ManagementHubShell } from '../ManagementHubShell';
 import { CloudProvidersUnifiedPane } from '../ai-setup/CloudProvidersUnifiedPane';
 import { LocalAiUnifiedPane } from '../ai-setup/LocalAiUnifiedPane';
 import { McpServersPane } from '../settings/McpServersPane';
+import { SkillsManagerSection } from '../settings/SkillsManagerSection';
 import { DaemonPane } from '../settings/DaemonPane';
 import { SetupOverviewPane } from './SetupOverviewPane';
 import { WorkbenchTopicOnboardingCard } from './WorkbenchTopicOnboardingCard';
@@ -26,7 +26,6 @@ export const SetupHubModal: React.FC<SetupHubModalProps> = ({
   onClose,
   onShowToast,
 }) => {
-  const { openPlugins, openSkills } = useAppContext();
   const [activeTab, setActiveTab] = useState<SetupTab>('overview');
   const [readiness, setReadiness] = useState<{ ready: number; total: number } | null>(null);
 
@@ -114,31 +113,14 @@ export const SetupHubModal: React.FC<SetupHubModalProps> = ({
 
       {activeTab === 'extensions' && (
         <div className="space-y-5">
-          <div className="flex flex-wrap items-start justify-between gap-3">
-            <div>
-              <h2 className="text-sm font-semibold text-fg-editor">Tools &amp; MCP</h2>
-              <p className="mt-1 text-xs text-fg-muted">
-                MCP servers, runtime plugins, and workflow skills.
-              </p>
-            </div>
-            <div className="flex flex-wrap gap-2">
-              <button
-                type="button"
-                onClick={openPlugins}
-                className="rounded-lg border border-border-muted bg-surface-1 px-2.5 py-1.5 text-xs font-medium text-fg-editor hover:bg-surface-2 transition cursor-pointer"
-              >
-                Plugins
-              </button>
-              <button
-                type="button"
-                onClick={openSkills}
-                className="rounded-lg border border-border-muted bg-surface-1 px-2.5 py-1.5 text-xs font-medium text-fg-editor hover:bg-surface-2 transition cursor-pointer"
-              >
-                Skills
-              </button>
-            </div>
+          <div>
+            <h2 className="text-sm font-semibold text-fg-editor">Tools &amp; Skills</h2>
+            <p className="mt-1 text-xs text-fg-muted">
+              MCP tool servers, prompt skills (SKILL.md), and runtime capabilities.
+            </p>
           </div>
           <McpServersPane onShowToast={onShowToast} />
+          <SkillsManagerSection onShowToast={onShowToast} />
         </div>
       )}
 

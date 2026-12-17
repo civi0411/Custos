@@ -8,6 +8,7 @@ import type { BlackboardArtifactRecord } from '@/api/shared_capabilities_client'
 import { useOptionalStage } from '@/components/stage/StageContext';
 import { getErrorMessage } from '@/lib/utils';
 
+import { emitAppEvent } from '@/lib/appEvents';
 export const BLACKBOARD_KINDS = [
   'plan_spec', 'interface_contract', 'code_patch', 'test_verdict', 'research_evidence', 'dataset_handle',
 ] as const;
@@ -268,7 +269,7 @@ export const ParallelWorktreeMatrix: React.FC<{
       });
       if (res.merge_success) {
         setMergedIds((prev) => ({ ...prev, [wsId]: res.merge_detail || 'Merged' }));
-        window.dispatchEvent(new CustomEvent('custos:workspace-mutated'));
+        emitAppEvent('custos:workspace-mutated');
       } else {
         setMergeError(res.merge_detail || res.merge_status || 'Candidate merge reported conflicts.');
       }
@@ -395,14 +396,14 @@ export const ParallelWorktreeMatrix: React.FC<{
       </div>
       {mergeError && <div className="border-t border-task-failed/30 bg-task-failed/10 px-3 py-1.5 text-[10.5px] text-task-failed">{mergeError}</div>}
       {inspectedRow && (
-        <div className="border-t border-border-subtle bg-surface-0 p-2.5 space-y-1">
-          <div className="flex items-center justify-between font-mono text-[10px] text-fg-muted">
-            <span>{inspectedRow.name} · {inspectedRow.branch}</span>
-            <button type="button" onClick={() => setInspectedId(null)} className="hover:text-fg-editor cursor-pointer">Close</button>
+        <div className="border-t border-border-subtle bg-surface-0 px-3 py-1.5 flex items-center justify-between gap-2 text-[10.5px]">
+          <span className="font-mono text-fg-muted truncate">{inspectedRow.name} · {inspectedRow.branch}</span>
+          <div className="flex items-center gap-2 shrink-0">
+            {onOpenWorkspace && (
+              <button type="button" onClick={() => onOpenWorkspace(inspectedRow.workspaceId)} className="rounded border border-border-subtle bg-surface-2 px-2 py-0.5 font-medium text-fg-editor hover:bg-surface-3 cursor-pointer">Open Workspace Diff</button>
+            )}
+            <button type="button" onClick={() => setInspectedId(null)} className="text-fg-muted hover:text-fg-editor cursor-pointer">Close</button>
           </div>
-          <pre className="max-h-48 overflow-auto font-mono text-[10.5px] text-fg-editor whitespace-pre">
-            {inspectedRow.diff?.trim() || 'No uncommitted or branch diff lines.'}
-          </pre>
         </div>
       )}
     </div>

@@ -10,7 +10,6 @@ import {
   PanelLeft,
   PanelLeftClose,
   MessageSquarePlus,
-  Send,
 } from 'lucide-react';
 import type { WorkspaceDiffEntry, WorkspaceFileDiff, WorkspaceFileContent } from '@/types/domain';
 import { GhostDismissButton } from '@/components/common/SecuritySurface';
@@ -25,6 +24,8 @@ export interface DiffLineAnnotation {
   endLine: number;
   linePreview: string;
   comment: string;
+  orphanedAtTurn?: string;
+  status?: 'draft' | 'sent_to_agent' | 'updated_verify' | 'pending' | 'human_resolved';
 }
 
 export function formatDiffAnnotationBatch(annotations: DiffLineAnnotation[]): string {
@@ -59,6 +60,7 @@ export interface DiffViewerCanvasProps {
   annotations?: DiffLineAnnotation[];
   onAddAnnotation?: (annotation: Omit<DiffLineAnnotation, 'id'>) => void;
   onRemoveAnnotation?: (id: string) => void;
+  onResolveAnnotation?: (id: string) => void;
   onSendAnnotationBatch?: () => void;
   onClearAnnotations?: () => void;
   sendingAnnotations?: boolean;
@@ -87,13 +89,14 @@ export const DiffViewerCanvas: React.FC<DiffViewerCanvasProps> = ({
   annotations = [],
   onAddAnnotation,
   onRemoveAnnotation,
+  onResolveAnnotation,
   onSendAnnotationBatch,
   onClearAnnotations,
   sendingAnnotations = false,
   workspaceRoot,
   onShowToast,
 }) => {
-  const [draftLine, setDraftLine] = useState<{ lineNum: number; preview: string } | null>(null);
+  const [draftLine, setDraftLine] = useState<{ lineNum: number; endLine?: number; preview: string } | null>(null);
   const [selectedLine, setSelectedLine] = useState<number | null>(null);
   const parsedLines = useMemo(() => parseUnifiedDiff(fileDiff.diff || ''), [fileDiff.diff]);
   const [draftComment, setDraftComment] = useState('');
@@ -234,35 +237,16 @@ export const DiffViewerCanvas: React.FC<DiffViewerCanvasProps> = ({
         </div>
       </div>
 
-      {/* Annotation Batch Bar */}
-      {annotations.length > 0 && onSendAnnotationBatch && (
-        <div className="flex items-center justify-between px-3 py-1.5 border-b border-[var(--color-border-subtle)] bg-[var(--color-surface-1)] text-[11px]">
-          <span className="font-mono text-[var(--color-editor-fg)]">
-            {annotations.length} inline diff {annotations.length === 1 ? 'note' : 'notes'} queued for agent
-          </span>
-          <div className="flex items-center gap-1.5">
-            {onClearAnnotations && (
-              <GhostDismissButton label="Clear" onClick={onClearAnnotations} disabled={sendingAnnotations} />
-            )}
-            <button
-              type="button"
-              disabled={sendingAnnotations}
-              onClick={onSendAnnotationBatch}
-              className="flex items-center gap-1 px-2.5 py-0.5 rounded bg-workbench-accent text-on-accent font-semibold hover:bg-task-active transition disabled:opacity-50"
-            >
-              <Send className="h-3 w-3" />
-              <span>{sendingAnnotations ? 'Sending…' : 'Send to Agent'}</span>
-            </button>
-          </div>
-        </div>
-      )}
-
-      {/* Delta Review Plane: Semantic Units, Agent Blame & Isolated Subthread */}
+      {/* Unified Delta Review Bar: Semantic Units, Agent Blame, Queued Notes & Isolated Subthread */}
       <DiffReviewBlameBar
         selectedPath={selectedPath}
         unifiedDiff={fileDiff.diff || ''}
         workspaceRoot={workspaceRoot}
         activeLine={draftLine?.lineNum ?? selectedLine}
+        queuedNotesCount={annotations.length}
+        sendingNotes={sendingAnnotations}
+        onSendQueuedNotes={onSendAnnotationBatch}
+        onClearQueuedNotes={onClearAnnotations}
         onJumpToLine={(line) => {
           setSelectedLine(line);
           const el = document.querySelector(`[data-diff-line="${line}"]`);
@@ -297,18 +281,36 @@ export const DiffViewerCanvas: React.FC<DiffViewerCanvasProps> = ({
                   <div
                     className={`group flex items-start px-2 py-0.5 whitespace-pre rounded-xs ${lineClass} ${bgClass} ${selectedLine != null && lineNum === selectedLine ? 'ring-1 ring-workbench-accent/50' : ''}`}
                   >
+                    <span
+                      className="w-[18px] shrink-0 flex items-center justify-center gap-0.5 self-stretch select-none"
+                      title={lineNum != null ? `Sovereign Gutter · line ${lineNum}` : undefined}
+                    >
+                      <span
+                        className={`w-[2px] h-3 rounded-full ${
+                          kind === 'add'
+                            ? 'bg-task-active/80'
+                            : kind === 'del'
+                              ? 'bg-task-failed/80'
+                              : selectedLine != null && lineNum === selectedLine
+                                ? 'bg-workbench-accent'
+                                : 'bg-border-subtle/50'
+                        }`}
+                      />
+                    </span>
                     <button
                       type="button"
                       disabled={lineNum == null}
-                      onClick={() => {
+                      onClick={(e) => {
                         if (lineNum == null) return;
+                        const anchorStart = e.shiftKey && selectedLine != null ? Math.min(selectedLine, lineNum) : lineNum;
+                        const anchorEnd = e.shiftKey && selectedLine != null ? Math.max(selectedLine, lineNum) : lineNum;
                         setSelectedLine(lineNum);
                         if (!onAddAnnotation) return;
-                        setDraftLine({ lineNum, preview: line });
+                        setDraftLine({ lineNum: anchorStart, endLine: anchorEnd, preview: line });
                         setDraftComment('');
                       }}
                       className="w-10 shrink-0 select-none text-[10px] text-[var(--color-fg-subtle)] hover:text-fg-editor text-right pr-2 cursor-pointer disabled:cursor-default disabled:opacity-40"
-                      title={lineNum != null ? (onAddAnnotation ? `Annotate or inspect line ${lineNum}` : `Inspect line ${lineNum}`) : undefined}
+                      title={lineNum != null ? (onAddAnnotation ? `Click or Shift+Click gutter line ${lineNum}` : `Inspect line ${lineNum}`) : undefined}
                     >
                       <span className={onAddAnnotation && lineNum != null ? 'group-hover:hidden' : ''}>{lineNum ?? ''}</span>
                       {onAddAnnotation && lineNum != null && (
@@ -323,14 +325,49 @@ export const DiffViewerCanvas: React.FC<DiffViewerCanvasProps> = ({
                       key={note.id}
                       className="ml-10 my-1 flex items-center justify-between gap-2 px-2.5 py-1 rounded bg-[var(--color-surface-2)] border border-[var(--color-border-default)] text-[11px] font-sans text-[var(--color-editor-fg)]"
                     >
-                      <span>{note.comment}</span>
-                      {onRemoveAnnotation && (
-                        <GhostDismissButton
-                          label="Remove"
-                          onClick={() => onRemoveAnnotation(note.id)}
-                          className="py-0.5! text-[10px]!"
-                        />
-                      )}
+                      <span className="flex items-center gap-1.5 min-w-0">
+                        {note.orphanedAtTurn != null && (
+                          <span className="shrink-0 rounded bg-task-blocked/20 px-1 py-0.5 text-[9px] font-mono text-task-blocked">
+                            orphaned@{note.orphanedAtTurn}
+                          </span>
+                        )}
+                        {note.status && note.status !== 'draft' && (
+                          <span className={`shrink-0 rounded px-1 py-0.5 text-[9px] font-mono ${
+                            note.status === 'human_resolved'
+                              ? 'bg-task-active/15 text-task-active'
+                              : note.status === 'updated_verify'
+                                ? 'bg-workbench-accent/15 text-workbench-accent'
+                                : 'bg-surface-3 text-fg-muted'
+                          }`}>
+                            {note.status === 'sent_to_agent'
+                              ? 'SentToAgent'
+                              : note.status === 'updated_verify'
+                                ? 'Updated — Verify'
+                                : note.status === 'human_resolved'
+                                  ? 'Human Resolved'
+                                  : 'Pending'}
+                          </span>
+                        )}
+                        <span className="truncate">{note.comment}</span>
+                      </span>
+                      <span className="flex items-center gap-1 shrink-0">
+                        {onResolveAnnotation && note.status !== 'human_resolved' && (
+                          <button
+                            type="button"
+                            onClick={() => onResolveAnnotation(note.id)}
+                            className="rounded border border-border-subtle bg-surface-1 px-1.5 py-0.5 text-[10px] text-task-active hover:bg-surface-3 cursor-pointer"
+                          >
+                            Resolve
+                          </button>
+                        )}
+                        {onRemoveAnnotation && (
+                          <GhostDismissButton
+                            label="Remove"
+                            onClick={() => onRemoveAnnotation(note.id)}
+                            className="py-0.5! text-[10px]!"
+                          />
+                        )}
+                      </span>
                     </div>
                   ))}
 
@@ -344,8 +381,8 @@ export const DiffViewerCanvas: React.FC<DiffViewerCanvasProps> = ({
                           if (e.key === 'Enter' && draftComment.trim()) {
                             onAddAnnotation({
                               filePath: selectedPath,
-                              startLine: lineNum,
-                              endLine: lineNum,
+                              startLine: draftLine.lineNum,
+                              endLine: draftLine.endLine ?? lineNum,
                               linePreview: draftLine.preview,
                               comment: draftComment.trim(),
                             });
@@ -365,8 +402,8 @@ export const DiffViewerCanvas: React.FC<DiffViewerCanvasProps> = ({
                         onClick={() => {
                           onAddAnnotation({
                             filePath: selectedPath,
-                            startLine: lineNum,
-                            endLine: lineNum,
+                            startLine: draftLine.lineNum,
+                            endLine: draftLine.endLine ?? lineNum,
                             linePreview: draftLine.preview,
                             comment: draftComment.trim(),
                           });

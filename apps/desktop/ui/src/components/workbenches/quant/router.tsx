@@ -14,8 +14,27 @@ const ExecutionPane = React.lazy(() =>
   import('./ExecutionPane').then((module) => ({ default: module.ExecutionPane }))
 );
 
+type QuantPaneRenderer = (ctx: DomainPaneContext, taskId: string | undefined, scopeKey: string, ensureQuantTask: (label: string) => Promise<string | undefined>) => React.ReactNode;
+
+const QUANT_PANES: Record<string, QuantPaneRenderer> = {
+  alpha: ({ frameTabResource, onShowToast, onAskAgent, onOpenTab }, taskId, scopeKey, ensureQuantTask) =>
+    frameTabResource(<AlphaStudioPane taskId={taskId} scopeKey={scopeKey} onEnsureTask={ensureQuantTask} onShowToast={onShowToast} onAskAgent={onAskAgent} onOpenTab={onOpenTab} />),
+  tearsheet: ({ tab, frameTabResource, onShowToast, onAskAgent, onOpenTab }, taskId, scopeKey, ensureQuantTask) => {
+    const query = tab.url.includes('?') ? new URLSearchParams(tab.url.slice(tab.url.indexOf('?') + 1)) : null;
+    return frameTabResource(
+      <TearsheetPane taskId={taskId} scopeKey={scopeKey} initialStrategyId={query?.get('strategy') || undefined} onEnsureTask={ensureQuantTask} onShowToast={onShowToast} onAskAgent={onAskAgent} onOpenTab={onOpenTab} />
+    );
+  },
+  risk_audit: ({ frameTabResource, onShowToast, onAskAgent, onOpenTab }, taskId, scopeKey, ensureQuantTask) =>
+    frameTabResource(<RiskAuditPane taskId={taskId} scopeKey={scopeKey} onEnsureTask={ensureQuantTask} onShowToast={onShowToast} onAskAgent={onAskAgent} onOpenTab={onOpenTab} />),
+  execution: ({ frameTabResource, onShowToast, onAskAgent, onOpenTab }, taskId, scopeKey, ensureQuantTask) =>
+    frameTabResource(<ExecutionPane taskId={taskId} scopeKey={scopeKey} onEnsureTask={ensureQuantTask} onShowToast={onShowToast} onAskAgent={onAskAgent} onOpenTab={onOpenTab} />),
+};
+QUANT_PANES.alphastudio = QUANT_PANES.alpha;
+QUANT_PANES.riskaudit = QUANT_PANES.risk_audit;
+
 export function renderQuantPane(ctx: DomainPaneContext): React.ReactNode | null {
-  const { tabType, session, frameTabResource, onShowToast, onAskAgent, onOpenTab } = ctx;
+  const { session } = ctx;
   const fallbackQuantTask = ctx.tasks?.find((t) =>
     String(t.contract?.pack_id || t.metadata?.pack_id || '').toLowerCase().includes('quant')
   );
@@ -48,45 +67,5 @@ export function renderQuantPane(ctx: DomainPaneContext): React.ReactNode | null 
     return created.id;
   };
 
-  if (tabType === 'alpha' || tabType === 'alphastudio') {
-    return frameTabResource(
-      <AlphaStudioPane taskId={taskId} scopeKey={scopeKey} onEnsureTask={ensureQuantTask} onShowToast={onShowToast} onAskAgent={onAskAgent} onOpenTab={onOpenTab} />
-    );
-  }
-
-  if (tabType === 'tearsheet') {
-    const query = ctx.tab.url.includes('?') ? new URLSearchParams(ctx.tab.url.slice(ctx.tab.url.indexOf('?') + 1)) : null;
-    return frameTabResource(
-      <TearsheetPane
-        taskId={taskId}
-        scopeKey={scopeKey}
-        initialStrategyId={query?.get('strategy') || undefined}
-        onEnsureTask={ensureQuantTask}
-        onShowToast={onShowToast}
-        onAskAgent={onAskAgent}
-        onOpenTab={onOpenTab}
-      />
-    );
-  }
-
-  if (tabType === 'risk_audit' || tabType === 'riskaudit') {
-    return frameTabResource(
-      <RiskAuditPane
-        taskId={taskId}
-        scopeKey={scopeKey}
-        onEnsureTask={ensureQuantTask}
-        onShowToast={onShowToast}
-        onAskAgent={onAskAgent}
-        onOpenTab={onOpenTab}
-      />
-    );
-  }
-
-  if (tabType === 'execution') {
-    return frameTabResource(
-      <ExecutionPane taskId={taskId} scopeKey={scopeKey} onEnsureTask={ensureQuantTask} onShowToast={onShowToast} onAskAgent={onAskAgent} onOpenTab={onOpenTab} />
-    );
-  }
-
-  return null;
+  return QUANT_PANES[ctx.tabType]?.(ctx, taskId, scopeKey, ensureQuantTask) ?? null;
 }

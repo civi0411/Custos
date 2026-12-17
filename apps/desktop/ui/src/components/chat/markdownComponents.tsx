@@ -1,6 +1,9 @@
 import React from 'react';
 import type { Components } from 'react-markdown';
 import { HighlightedCodeBlock } from './HighlightedCodeBlock';
+import { GroundedTokenPill } from './tokens/GroundedTokenPill';
+import type { GroundedTokenHost, GroundedTokenSummary } from './tokens/GroundedTokenRegistry';
+import type { GroundedTokenKind } from './tokens/remarkGroundedTokens';
 
 export const MARKDOWN_COMPONENTS: Components = {
   pre({ children }) {
@@ -65,3 +68,32 @@ export const MARKDOWN_COMPONENTS: Components = {
     );
   },
 };
+
+export function buildMarkdownComponents(
+  resolvedMap?: Record<string, GroundedTokenSummary>,
+  host?: GroundedTokenHost,
+): Components {
+  return {
+    ...MARKDOWN_COMPONENTS,
+    ['grounded-token' as keyof Components]: ((props: Record<string, unknown>) => {
+      const kind = (String(props['data-token-kind'] || 'entity') as GroundedTokenKind);
+      const lineRaw = props['data-token-line'];
+      const verRaw = props['data-token-version'];
+      return (
+        <GroundedTokenPill
+          kind={kind}
+          id={String(props['data-token-id'] || '')}
+          strategy={props['data-token-strategy'] ? String(props['data-token-strategy']) : undefined}
+          keyAttr={props['data-token-key'] ? String(props['data-token-key']) : undefined}
+          path={props['data-token-path'] ? String(props['data-token-path']) : undefined}
+          line={lineRaw ? Number(lineRaw) : undefined}
+          version={verRaw ? Number(verRaw) : undefined}
+          label={props['data-token-label'] ? String(props['data-token-label']) : undefined}
+          streaming={props['data-token-streaming'] === 'true'}
+          resolvedMap={resolvedMap}
+          host={host}
+        />
+      );
+    }) as any,
+  };
+}

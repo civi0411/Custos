@@ -36,6 +36,12 @@ export const ModelRow: React.FC<ModelRowProps> = ({
   const isThisLoading = loadingNativeModel === m.id;
   const isLocalNative = Boolean(m.localFilePath);
   const compat = m.compatibility ? COMPAT_PILL[m.compatibility] : null;
+  const inferenceTier =
+    isLocalNative || m.provider === 'local' || m.provider === 'lmstudio'
+      ? 'Local'
+      : m.id.toLowerCase().includes('enclave')
+        ? 'Enclave'
+        : 'External';
 
   return (
     <div
@@ -95,6 +101,18 @@ export const ModelRow: React.FC<ModelRowProps> = ({
               {m.contextWindow}
             </span>
           )}
+          <span
+            className={`px-1 py-0.5 rounded text-[8.5px] font-mono border shrink-0 ${
+              inferenceTier === 'Local'
+                ? 'border-task-active/30 bg-task-active/10 text-task-active'
+                : inferenceTier === 'Enclave'
+                  ? 'border-research/35 bg-research/10 text-research'
+                  : 'border-border-subtle bg-surface-2 text-fg-subtle'
+            }`}
+            title={`Inference Tier: ${inferenceTier}`}
+          >
+            {inferenceTier}
+          </span>
 
           {/* Current Effort Label */}
           {m.supportsEffort && (

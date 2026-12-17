@@ -45,6 +45,10 @@ export default defineConfig(() => ({
     port: 1420,
     strictPort: true,
     host: host || false,
+    headers: {
+      'Access-Control-Allow-Origin': '*',
+      'Cross-Origin-Resource-Policy': 'cross-origin',
+    },
     hmr: host
       ? {
           protocol: "ws",
