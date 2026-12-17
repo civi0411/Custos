@@ -1,4 +1,6 @@
+mod anti_cosmetic;
 mod bench_rungs;
+mod continuity_boundaries;
 mod packaging;
 mod supply_chain;
 
@@ -493,6 +495,11 @@ fn check_file_line_ceiling(sh: &Shell) -> Result<()> {
         anyhow::bail!("Source line ceiling invariant violated (must be <= 600 lines per file)");
     }
     println!("  ✓ 100% of tracked source files comply with the <= 600 line ceiling.");
+    let repo_root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .parent()
+        .ok_or_else(|| anyhow::anyhow!("Cannot find repo root"))?;
+    anti_cosmetic::run(repo_root)?;
+    continuity_boundaries::run(repo_root)?;
     Ok(())
 }
 

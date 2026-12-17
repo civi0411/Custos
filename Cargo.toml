@@ -2,6 +2,7 @@
 resolver = "2"
 members = [
     "platform/contracts",
+    "platform/continuity-core",
     "platform/storage",
     "platform/integrations",
     "platform/engine",
@@ -38,6 +39,7 @@ description = "Custos Sovereign Agentic Operating System"
 # Custos Workspace Packages (Inward Dependency Boundaries)
 # ═══════════════════════════════════════════════════════════════════════
 custos-contracts = { path = "platform/contracts" }
+custos-continuity-core = { path = "platform/continuity-core" }
 custos-storage = { path = "platform/storage" }
 custos-integrations = { path = "platform/integrations" }
 custos-engine = { path = "platform/engine" }
@@ -112,6 +114,17 @@ lru = { version = "0.12" }
 dirs = { version = "5" }
 clap = { version = "4.4", features = ["derive"] }
 sha2 = { version = "0.10" }
+serde_bytes = "0.11"
+rmp-serde = "1.3"
+chacha20poly1305 = "0.10"
+x25519-dalek = { version = "2", features = ["static_secrets"] }
+ed25519-dalek = { version = "3.0.0", default-features = false }
+hkdf = "0.12"
+argon2 = "0.5"
+zeroize = { version = "1.8", features = ["derive"] }
+subtle = "2.6"
+zstd = { version = "0.13", default-features = false }
+getrandom = "0.2"
 arboard = { version = "3" }
 shellexpand = { version = "3" }
 which = { version = "6" }
