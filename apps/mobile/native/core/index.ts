@@ -14,6 +14,7 @@ export * from './application/TerminalAndOpsService';
 export * from './application/WorkPulseService';
 export * from './infrastructure/CustosDirectRpcTransport';
 export * from './infrastructure/UniversalVaultAdapter';
+export * from './continuity';
 
 import { MobileCoreContainer } from './application/MobileCoreContainer';
 import { CustosDirectRpcTransport } from './infrastructure/CustosDirectRpcTransport';

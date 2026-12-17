@@ -23,6 +23,7 @@ serde = { workspace = true }
 serde_json = { workspace = true }
 custos-sdk = { workspace = true }
 custos-contracts = { workspace = true }
+custos-protocol = { workspace = true }
 tokio = { workspace = true }
 
 thiserror = { workspace = true }

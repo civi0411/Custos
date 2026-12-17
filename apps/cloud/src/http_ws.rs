@@ -532,6 +532,10 @@ pub async fn handle_http_or_ws(
         return Ok(());
     }
 
+    if crate::relay::routes::try_handle_relay_http(method, path, &head, &body_bytes, &mut stream, &rt).await? {
+        return Ok(());
+    }
+
     write_http(&mut stream, "404 Not Found", r#"{"error":"Not Found"}"#).await
 }
 

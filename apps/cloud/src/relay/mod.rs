@@ -1,3 +1,8 @@
+pub mod auth;
+pub mod routes;
+pub mod store;
+pub mod stream;
+
 use custos_protocol::relay::{HostProofTranscript, SpliceState, SpliceStateMachine};
 use std::collections::HashMap;
 use std::sync::Mutex;
@@ -5,6 +10,8 @@ use std::sync::Mutex;
 #[derive(Default)]
 pub struct RelayService {
     sessions: Mutex<HashMap<String, SpliceStateMachine>>,
+    pub vault: store::RelayVaultStore,
+    pub streams: stream::RelayEventStream,
 }
 
 impl RelayService {
