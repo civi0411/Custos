@@ -99,7 +99,7 @@ async fn rented_gpu_live_mode_fails_closed_until_remote_runner_exists() {
     assert!(preflight
         .blockers
         .iter()
-        .any(|b| b.contains("custos-agent execute-recipe")));
+        .any(|b| b.contains("custos-worker")));
 
     let attempt = ExecutionAttempt::new(
         "exp_gpu_blocked",
@@ -110,5 +110,5 @@ async fn rented_gpu_live_mode_fails_closed_until_remote_runner_exists() {
     let submit_err = adapter.submit(&attempt, "idem").await.unwrap_err();
     assert!(submit_err
         .to_string()
-        .contains("custos-agent execute-recipe"));
+        .contains("custos-worker"));
 }

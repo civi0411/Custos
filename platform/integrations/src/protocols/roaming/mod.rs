@@ -30,6 +30,7 @@ mod handshake;
 mod identity;
 mod node;
 pub mod peer_dispatch;
+pub mod permit_approval;
 mod peerbook;
 mod relay;
 mod trust;
@@ -39,6 +40,7 @@ pub use directory::{Direction, Directory, PeerEntry};
 #[doc(inline)]
 pub use iroh::EndpointId;
 pub use peer_dispatch::*;
+pub use permit_approval::SignedPermitApproval;
 
 /// Parse an [`EndpointId`] (a peer's public key) from its string form.
 pub fn parse_endpoint_id(s: &str) -> Result<EndpointId, RoamingError> {

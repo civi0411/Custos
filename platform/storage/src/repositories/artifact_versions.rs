@@ -289,17 +289,19 @@ impl SovereignSpineRepository {
         let _ = conn.execute(
             &format!(
                 "DELETE FROM artifact_kv_state WHERE artifact_id IN (
-                    SELECT id FROM artifact_versions WHERE {where_sql}
+                    SELECT artifact_id FROM artifact_versions WHERE {where_sql}
                 )"
             ),
             params_refs.as_slice(),
         );
         let _ = conn.execute(
             &format!(
-                "DELETE FROM artifact_lineage_edges WHERE source_artifact_path IN (
-                    SELECT artifact_path FROM artifact_versions WHERE {where_sql}
-                ) OR target_artifact_path IN (
-                    SELECT artifact_path FROM artifact_versions WHERE {where_sql}
+                "DELETE FROM artifact_lineage_edges WHERE EXISTS (
+                    SELECT 1 FROM artifact_versions v WHERE {where_sql}
+                    AND (
+                        artifact_lineage_edges.child_urr LIKE '%/artifact/' || v.artifact_id || '#%'
+                        OR artifact_lineage_edges.parent_urr LIKE '%/artifact/' || v.artifact_id || '#%'
+                    )
                 )"
             ),
             params_refs.as_slice(),

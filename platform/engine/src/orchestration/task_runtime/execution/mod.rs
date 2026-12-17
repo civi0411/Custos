@@ -340,3 +340,53 @@ impl TaskRuntime {
         }
     }
 }
+
+pub fn bound_domain_context_overlay(overlay: &str, max_chars: usize) -> String {
+    if overlay.chars().count() <= max_chars {
+        return overlay.to_string();
+    }
+    let is_priority = |s: &str| {
+        let t = s.trim_start();
+        t.starts_with("[ISOLATED_REVIEW_SUBTHREAD")
+            || t.starts_with("[Sovereign Stage Authoring]")
+            || t.starts_with("[GROUNDED_INLINE_TOKENS]")
+            || t.contains("Guardrail:")
+    };
+    let (mut priority, mut aux) = (Vec::new(), Vec::new());
+    for block in overlay.split("\n\n") {
+        if is_priority(block) {
+            priority.push(block);
+        } else {
+            aux.push(block);
+        }
+    }
+    let mut ordered = priority.join("\n\n");
+    if !aux.is_empty() {
+        if !ordered.is_empty() {
+            ordered.push_str("\n\n");
+        }
+        ordered.push_str(&aux.join("\n\n"));
+    }
+    let suffix = "\n...[truncated]";
+    let keep = max_chars.saturating_sub(suffix.chars().count());
+    let mut out: String = ordered.chars().take(keep).collect();
+    out.push_str(suffix);
+    out
+}
+
+#[cfg(test)]
+mod overlay_tests {
+    use super::bound_domain_context_overlay;
+
+    #[test]
+    fn priority_budget_preserves_guardrails_over_8192_chars() {
+        let skill = "SKILL ".repeat(2000);
+        let guardrail = "[ISOLATED_REVIEW_SUBTHREAD id=\"sub_1\"]\nGuardrail: READ-ONLY INVESTIGATION.";
+        let combined = format!("{skill}\n\n{guardrail}");
+        let bounded = bound_domain_context_overlay(&combined, 8_192);
+        assert!(bounded.starts_with("[ISOLATED_REVIEW_SUBTHREAD"));
+        assert!(bounded.contains("Guardrail: READ-ONLY INVESTIGATION."));
+        assert!(bounded.ends_with("...[truncated]"));
+        assert!(bounded.chars().count() <= 8_192);
+    }
+}

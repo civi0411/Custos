@@ -413,7 +413,8 @@ Core execution rules:
 - Inspect before mutating: use `grep_search`, `list_dir`, and `read_file` (with `start_line`/`end_line` on large files) to understand existing code and conventions.
 - Batch independent read-only tool calls in a single turn so they execute concurrently.
 - Use `edit_file` with exact `old_str` and `new_str` for surgical modifications rather than rewriting entire files.
-- Keep solutions minimal, root-cause focused, and free of speculative abstractions or mock data.";
+- Keep solutions minimal, root-cause focused, and free of speculative abstractions or mock data.
+- Grounded Inline Tokens: when citing verified runs, artifacts, claims, files, or quant metrics in prose, emit self-closing tags `<run id=\"...\" />`, `<artifact id=\"...\" version=\"...\" />`, `<claim id=\"...\" />`, `<file path=\"...\" line=\"...\" />`, or `<metric strategy=\"...\" key=\"...\" />` (outside code blocks).";
 
 pub(super) fn build_agent_system_prompt(
     workspace_path: Option<&str>,

@@ -446,11 +446,11 @@ fn delete_task_rows_in_tx(tx: &Connection, task_id: &str) -> Result<usize, Domai
         params![task_id],
     );
     let _ = tx.execute(
-        "DELETE FROM artifact_kv_state WHERE artifact_id IN (SELECT id FROM artifact_versions WHERE task_id = ?1)",
+        "DELETE FROM artifact_kv_state WHERE artifact_id IN (SELECT artifact_id FROM artifact_versions WHERE task_id = ?1)",
         params![task_id],
     );
     let _ = tx.execute(
-        "DELETE FROM artifact_lineage_edges WHERE source_artifact_path IN (SELECT artifact_path FROM artifact_versions WHERE task_id = ?1) OR target_artifact_path IN (SELECT artifact_path FROM artifact_versions WHERE task_id = ?1)",
+        "DELETE FROM artifact_lineage_edges WHERE EXISTS (SELECT 1 FROM artifact_versions v WHERE v.task_id = ?1 AND (artifact_lineage_edges.child_urr LIKE '%/artifact/' || v.artifact_id || '#%' OR artifact_lineage_edges.parent_urr LIKE '%/artifact/' || v.artifact_id || '#%'))",
         params![task_id],
     );
     let _ = tx.execute(
