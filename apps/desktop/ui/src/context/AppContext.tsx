@@ -13,6 +13,7 @@ import { bucketHydratedSessions, resolveSessionProjectName } from './app/session
 
 import type { AppContextType, WorkbenchPackageState } from './app/types';
 import { agentMutationStore } from './app/agentMutationStore';
+import { useDaemonReconnect } from './app/useDaemonReconnect';
 import { isPrimaryMod, isTerminalTarget } from '../lib/utils';
 
 export type { ActiveWorkbench, AppContextType };
@@ -32,24 +33,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const retrySavedWork = useCallback(() => setSavedWorkAttempt((attempt) => attempt + 1), []);
   const toastTimeoutRef = useRef<number | null>(null);
 
-  // Product-grade auto-reconnect: when daemon is temporarily offline on boot, poll cleanly and hydrate automatically.
-  useEffect(() => {
-    if (!savedWorkError) return;
-    let cancelled = false;
-    let attempts = 0;
-    const timer = window.setInterval(async () => {
-      if (cancelled || document.hidden || attempts >= 20) return;
-      attempts += 1;
-      const online = await daemonClient.checkHealth().catch(() => false);
-      if (online && !cancelled) {
-        retrySavedWork();
-      }
-    }, 3000);
-    return () => {
-      cancelled = true;
-      window.clearInterval(timer);
-    };
-  }, [savedWorkError, retrySavedWork]);
+  useDaemonReconnect(savedWorkError, retrySavedWork);
 
   const showToast = useCallback((msg: string) => {
     if (toastTimeoutRef.current) clearTimeout(toastTimeoutRef.current);
@@ -526,7 +510,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           modalsSlice.setIsHelpOpen(false);
         } else if (modalsSlice.isGitHubAuthOpen) {
           modalsSlice.setIsGitHubAuthOpen(false);
-        } else if (!modalsSlice.isPluginsOpen && !modalsSlice.isSkillsOpen) {
+        } else {
           modalsSlice.setIsSettingsOpen(false);
           modalsSlice.setIsAiSetupOpen(false);
           modalsSlice.setIsAccountOpen(false);

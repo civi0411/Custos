@@ -33,6 +33,7 @@ const listeners = new Set<GlobalEventListener>();
 let activeSource: EventSource | null = null;
 let reconnectTimer: number | null = null;
 let connecting = false;
+let wasDisconnected = false;
 
 async function ensureConnected(
   resolveHttpEndpoint: () => Promise<string>,
@@ -77,10 +78,17 @@ async function ensureConnected(
         // Ignore malformed SSE heartbeats
       }
     };
+    es.onopen = () => {
+      if (wasDisconnected) {
+        wasDisconnected = false;
+        dispatch({ type: 'lagged' });
+      }
+    };
     es.addEventListener('daemon', handleEvent as EventListener);
     es.addEventListener('lagged', (() => dispatch({ type: 'lagged' })) as EventListener);
     es.onmessage = handleEvent;
     es.onerror = () => {
+      wasDisconnected = true;
       es.close();
       if (activeSource === es) activeSource = null;
       if (listeners.size > 0 && reconnectTimer === null) {

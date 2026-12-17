@@ -8,7 +8,6 @@ import {
   ShieldAlert,
   ShieldCheck,
   Sparkles,
-  Users,
 } from 'lucide-react';
 import type { ActiveWorkbench } from '@/types/workbench';
 import type { OrcaTabId } from '@/components/workbenches/workbenchResources';
@@ -40,11 +39,16 @@ export interface InspectorTabDescriptor {
   title: string;
 }
 
+export type CanonicalPodId = 'coding' | 'assistant' | 'research' | 'quant';
+
 export interface WorkbenchModuleDescriptor {
   readonly id: ActiveWorkbench;
+  readonly podId: CanonicalPodId;
   readonly aliases: readonly string[];
   readonly label: string;
   readonly taskPackId: 'code' | 'research' | 'quant' | 'copilot';
+  readonly requiresWorkspace: boolean;
+  readonly defaultSplitRatio: number;
   readonly emptyState: { readonly title: string; readonly description: string };
   readonly defaultDeskResources: readonly OrcaTabId[];
   /** Primary surfaces shown in section 1 of the '+' Quick Launch menu. */
@@ -81,7 +85,6 @@ export const SESSION_INDEPENDENT_TAB_TYPES: ReadonlySet<string> = new Set([
   'outbox',
   'automations',
   'calendar',
-  'contacts',
   'evidence',
 ]);
 
@@ -109,6 +112,24 @@ class WorkbenchRegistry {
   resolve(mode?: string): WorkbenchModuleDescriptor {
     const normalized = mode ? this.aliasIndex.get(mode) : undefined;
     return this.modules.get(normalized ?? 'copilot')!;
+  }
+
+  resolvePodId(mode?: string): CanonicalPodId {
+    return this.resolve(mode).podId;
+  }
+
+  resolveBlackboardKind(domain?: string | null, artKind?: string | null): string {
+    const norm = (domain || '').trim().toLowerCase();
+    if (norm === 'coding.patch' || artKind === 'diff') return 'code_patch';
+    if (norm === 'coding.contract') return 'interface_contract';
+    if (norm.startsWith('coding.') || norm.startsWith('assistant.') || norm.startsWith('copilot.')) {
+      return 'plan_spec';
+    }
+    if (norm === 'quant.backtest_csv' || norm === 'quant.formula') return 'dataset_handle';
+    if (norm.startsWith('quant.')) return 'test_verdict';
+    if (norm.startsWith('research.')) return 'research_evidence';
+    if (norm && !norm.includes('.')) return norm;
+    return 'research_evidence';
   }
 
   resolveByTabType(tabType?: string): WorkbenchModuleDescriptor {
@@ -151,9 +172,12 @@ class WorkbenchRegistry {
 export const workbenchRegistry = new WorkbenchRegistry()
   .register({
     id: 'copilot',
+    podId: 'assistant',
     aliases: ['chat', 'assistant'],
     label: 'Copilot',
     taskPackId: 'copilot',
+    requiresWorkspace: false,
+    defaultSplitRatio: 38,
     emptyState: {
       title: 'Copilot workspace',
       description: 'Start a conversation or open Tasks, Notes, Drafts or Automations with + above.',
@@ -161,14 +185,11 @@ export const workbenchRegistry = new WorkbenchRegistry()
     defaultDeskResources: ['tasks', 'drafts'],
     primaryTabTypes: ['conversation', 'tasks', 'notes', 'drafts'],
     toolTabTypes: ['outbox', 'automations'],
-    ownedTabTypes: ['tasks', 'task', 'kanban', 'drafts', 'outbox', 'automations', 'connections', 'contacts', 'calendar'],
+    ownedTabTypes: ['tasks', 'task', 'kanban', 'notes', 'drafts', 'outbox', 'automations', 'calendar'],
     masterListTabTypes: ['notes', 'drafts', 'outbox', 'tasks'],
     inspectorTabs: [
       { id: 'inbox', label: 'Inbox', icon: ShieldCheck, title: 'Unified Action Inbox (Approvals, Outbox & Memory)' },
-      { id: 'stage', label: 'Stage', icon: Sparkles, title: 'Sovereign Stage (Artifacts & Deliverables)' },
-      { id: 'vault', label: 'Vault', icon: FileText, title: 'Notes, drafts, personal memory & active grants' },
-      { id: 'files', label: 'Files', icon: FolderTree, title: 'Files in the linked workspace' },
-      { id: 'bot_activity', label: 'Team', icon: Users, title: 'Assigned Bots, escalations & deliverables' },
+      { id: 'vault', label: 'Vault', icon: FileText, title: 'Personal memory & active grants' },
     ],
     cockpitPresets: [
       {
@@ -189,24 +210,25 @@ export const workbenchRegistry = new WorkbenchRegistry()
   })
   .register({
     id: 'engineering',
+    podId: 'coding',
     aliases: ['code', 'coding'],
     label: 'Coding',
     taskPackId: 'code',
+    requiresWorkspace: true,
+    defaultSplitRatio: 38,
     emptyState: {
       title: 'Coding workspace',
       description: 'Launch a Coding Agent, Terminal, Code Editor, or Browser Preview with + above.',
     },
     defaultDeskResources: ['terminal', 'files'],
     primaryTabTypes: ['conversation', 'terminal', 'files', 'browser'],
-    toolTabTypes: ['emulator'],
-    ownedTabTypes: ['changes', 'checks', 'worktrees', 'agents', 'activity', 'dag', 'evidence'],
-    masterListTabTypes: ['activity', 'fleet'],
+    toolTabTypes: ['emulator', 'notes'],
+    ownedTabTypes: ['changes', 'checks', 'agents', 'evidence'],
+    masterListTabTypes: [],
     inspectorTabs: [
       { id: 'changes', label: 'Changes', icon: FileDiff, title: 'Staged, working changes & commit' },
-      { id: 'stage', label: 'Stage', icon: Sparkles, title: 'Sovereign Stage (Artifacts & Deliverables)' },
       { id: 'files', label: 'Files', icon: FolderTree, title: 'Repository file explorer' },
       { id: 'checks', label: 'PRs & CI', icon: ShieldCheck, title: 'Pull requests, issues, CI runs & verification checks' },
-      { id: 'bot_activity', label: 'Team', icon: Users, title: 'Assigned Bots, escalations & deliverables' },
     ],
     cockpitPresets: [
       {
@@ -227,23 +249,24 @@ export const workbenchRegistry = new WorkbenchRegistry()
   })
   .register({
     id: 'research',
+    podId: 'research',
     aliases: [],
     label: 'Research',
     taskPackId: 'research',
+    requiresWorkspace: false,
+    defaultSplitRatio: 38,
     emptyState: {
       title: 'Research workspace',
       description: 'Open Lab, Sources, Findings or Synthesis with + above, or ask the Research agent.',
     },
     defaultDeskResources: ['lab', 'literature'],
     primaryTabTypes: ['conversation', 'lab', 'literature', 'findings', 'synthesis'],
-    toolTabTypes: ['artifacts', 'terminal', 'files'],
-    ownedTabTypes: ['literature', 'findings', 'lab', 'knowledge', 'artifacts', 'synthesis', 'claims', 'experiments', 'runs', 'training', 'notebook'],
-    masterListTabTypes: ['literature', 'findings', 'artifacts', 'synthesis', 'knowledge'],
+    toolTabTypes: ['artifacts', 'terminal', 'files', 'notes'],
+    ownedTabTypes: ['literature', 'findings', 'lab', 'artifacts', 'synthesis'],
+    masterListTabTypes: ['literature', 'findings', 'artifacts', 'synthesis'],
     inspectorTabs: [
       { id: 'library', label: 'Study', icon: BookOpen, title: 'Research sources, citations & claims' },
-      { id: 'stage', label: 'Stage', icon: Sparkles, title: 'Sovereign Stage (Artifacts & Deliverables)' },
       { id: 'files', label: 'Files', icon: FolderTree, title: 'Files in the linked study workspace' },
-      { id: 'bot_activity', label: 'Team', icon: Users, title: 'Assigned Bots, escalations & deliverables' },
     ],
     cockpitPresets: [
       {
@@ -271,23 +294,23 @@ export const workbenchRegistry = new WorkbenchRegistry()
   })
   .register({
     id: 'quant',
+    podId: 'quant',
     aliases: [],
     label: 'Quant',
     taskPackId: 'quant',
+    requiresWorkspace: false,
+    defaultSplitRatio: 38,
     emptyState: {
       title: 'Quant workspace',
       description: 'Open Alpha Studio, Tearsheet, Risk Audit or Execution with + above.',
     },
     defaultDeskResources: ['alpha', 'tearsheet'],
     primaryTabTypes: ['conversation', 'alpha', 'tearsheet', 'risk_audit', 'execution'],
-    toolTabTypes: ['terminal', 'files'],
+    toolTabTypes: ['terminal', 'files', 'notes'],
     ownedTabTypes: ['alpha', 'tearsheet', 'risk_audit', 'execution', 'alphastudio', 'riskaudit'],
     masterListTabTypes: ['alpha'],
     inspectorTabs: [
       { id: 'live_risk', label: 'Live Risk', icon: ShieldAlert, title: 'Open orders, positions & risk controls' },
-      { id: 'stage', label: 'Stage', icon: Sparkles, title: 'Sovereign Stage (Artifacts & Deliverables)' },
-      { id: 'files', label: 'Files', icon: FolderTree, title: 'Files in the linked strategy workspace' },
-      { id: 'bot_activity', label: 'Team', icon: Users, title: 'Assigned Bots, escalations & deliverables' },
     ],
     cockpitPresets: [
       {

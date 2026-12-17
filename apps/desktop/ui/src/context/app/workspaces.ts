@@ -2,6 +2,7 @@ import { useState, useCallback, useEffect, useRef, useMemo } from 'react';
 import { daemonClient } from '@/api/daemon_client';
 import type { ExecutionWorkspace, WorkspaceDetectionResult } from '@/types/domain';
 
+import { emitAppEvent } from '@/lib/appEvents';
 const STORAGE_KEY_ACTIVE_WORKSPACE = 'custos.active_workspace_id';
 const LEGACY_STORAGE_KEY_ACTIVE_WORKSPACE = 'custos_active_workspace_id';
 export const STORAGE_KEY_REMOVED_PATHS = 'custos.removed_project_paths.v1';
@@ -310,7 +311,7 @@ export function useWorkspacesSlice({
         }
         localStorage.setItem('custos_current_project', project.name);
         localStorage.setItem('custos_current_project_path', project.path);
-        window.dispatchEvent(new CustomEvent('custos:project-opened', { detail: project }));
+        emitAppEvent('custos:project-opened', project);
       } catch {}
       if (project.path) {
         daemonClient

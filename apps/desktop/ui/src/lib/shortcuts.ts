@@ -12,6 +12,7 @@ export const CUSTOS_SHORTCUTS: ShortcutDef[] = [
   { id: 'new-session', label: 'New Conversation or Task', category: 'Conversation', combo: { ctrlOrCmd: true, key: 'N' } },
   { id: 'toggle-left-sidebar', label: 'Toggle Left Sidebar', category: 'Layout', combo: { ctrlOrCmd: true, key: 'B' } },
   { id: 'toggle-stage-zen', label: 'Toggle Sovereign Stage Zen', category: 'Layout', combo: { ctrlOrCmd: true, shift: true, key: 'M' } },
+  { id: 'toggle-focus-pane', label: 'Focus Mode (Hide Sidebars)', category: 'Layout', combo: { ctrlOrCmd: true, shift: true, key: 'E' } },
   { id: 'toggle-right-dock', label: 'Toggle Right Inspector', category: 'Layout', combo: { alt: true, key: 'I' } },
   { id: 'toggle-down-logs', label: 'Toggle Run Logs Drawer', category: 'Layout', combo: { ctrlOrCmd: true, key: 'J' } },
   { id: 'new-tab', label: 'New Resource Tab', category: 'Layout', combo: { ctrlOrCmd: true, key: 'T' } },

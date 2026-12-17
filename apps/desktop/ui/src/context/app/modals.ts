@@ -84,13 +84,9 @@ export function useModalsSlice({ showToast }: ModalsDeps) {
   const [isNewSessionOpen, setIsNewSessionOpen] = useState<boolean>(false);
   const [isOpenProjectOpen, setIsOpenProjectOpen] = useState<boolean>(false);
   const [isAddProviderOpen, setIsAddProviderOpen] = useState<boolean>(false);
-  const [isPluginsOpen, setIsPluginsOpen] = useState<boolean>(false);
-  const [isSkillsOpen, setIsSkillsOpen] = useState<boolean>(false);
   const [isHelpOpen, setIsHelpOpen] = useState<boolean>(false);
   const [isSessionsCollapsed, setIsSessionsCollapsed] = useState<boolean>(false);
 
-  const openPlugins = useCallback(() => setIsPluginsOpen(true), []);
-  const openSkills = useCallback(() => setIsSkillsOpen(true), []);
   const openHelp = useCallback(() => setIsHelpOpen(true), []);
 
   const [isGitHubAuthOpen, setIsGitHubAuthOpen] = useState<boolean>(false);
@@ -98,7 +94,6 @@ export function useModalsSlice({ showToast }: ModalsDeps) {
 
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState<boolean>(false);
   const toggleSidebar = useCallback(() => setIsSidebarCollapsed((prev) => !prev), []);
-  const [isRecentActivityOpen, setIsRecentActivityOpen] = useState<boolean>(false);
 
   const [userProfile, setUserProfile] = useState<UserProfile>(() => {
     try {
@@ -287,12 +282,6 @@ export function useModalsSlice({ showToast }: ModalsDeps) {
     setIsOpenProjectOpen,
     isAddProviderOpen,
     setIsAddProviderOpen,
-    isPluginsOpen,
-    setIsPluginsOpen,
-    openPlugins,
-    isSkillsOpen,
-    setIsSkillsOpen,
-    openSkills,
     isHelpOpen,
     setIsHelpOpen,
     openHelp,
@@ -308,17 +297,14 @@ export function useModalsSlice({ showToast }: ModalsDeps) {
     isSidebarCollapsed,
     setIsSidebarCollapsed,
     toggleSidebar,
-    isRecentActivityOpen,
-    setIsRecentActivityOpen,
   }), [
     isSettingsOpen, settingsTab, openSettings,
     isSetupOpen, setupTab, openSetup,
     isAccountOpen, accountTab, openAccount,
     aiSetupTab, openAiSetup,
     isNewSessionOpen, isOpenProjectOpen, isAddProviderOpen,
-    isPluginsOpen, openPlugins, isSkillsOpen, openSkills,
     isHelpOpen, openHelp, isSessionsCollapsed,
     isGitHubAuthOpen, openGitHubAuth, handleGitHubLogin, handleGitHubLogout,
-    userProfile, isSidebarCollapsed, toggleSidebar, isRecentActivityOpen,
+    userProfile, isSidebarCollapsed, toggleSidebar,
   ]);
 }
