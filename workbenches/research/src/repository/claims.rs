@@ -94,6 +94,82 @@ impl ResearchRepository {
             .map_err(|e| DomainError::Validation(e.to_string()))
     }
 
+    pub fn get_claim(&self, claim_id: &str) -> Result<Option<ResearchClaim>, DomainError> {
+        use rusqlite::OptionalExtension;
+        let conn = self.db.lock()?;
+        let row: Option<(String, String, String, f64, String, Option<String>, i64)> = conn
+            .query_row(
+                "SELECT id, statement, level, confidence_score, invariants_json, sealed_proof_uri, created_at
+                 FROM research_claims WHERE id = ?1 LIMIT 1",
+                params![claim_id],
+                |r| {
+                    Ok((
+                        r.get(0)?,
+                        r.get(1)?,
+                        r.get(2)?,
+                        r.get(3)?,
+                        r.get(4)?,
+                        r.get(5)?,
+                        r.get(6)?,
+                    ))
+                },
+            )
+            .optional()
+            .map_err(|e| DomainError::Validation(e.to_string()))?;
+        let Some((id, statement, level_str, conf, inv_json, sealed_proof_uri, created_at)) = row else {
+            return Ok(None);
+        };
+        let level = match level_str.as_str() {
+            "l1_cited" => ClaimGroundingLevel::L1Cited,
+            "l2_verified" => ClaimGroundingLevel::L2Verified,
+            "l3_sealed" => ClaimGroundingLevel::L3Sealed,
+            _ => ClaimGroundingLevel::L0Ungrounded,
+        };
+        let invariants: Vec<String> = serde_json::from_str(&inv_json).unwrap_or_default();
+        let mut link_stmt = conn
+            .prepare(
+                "SELECT l.passage_anchor_id, a.source_title, a.exact_text, l.relation, l.rationale, l.verified_by
+                 FROM research_claim_evidence_links l
+                 LEFT JOIN research_passage_anchors a ON l.passage_anchor_id = a.id
+                 WHERE l.claim_id = ?1",
+            )
+            .map_err(|e| DomainError::Validation(e.to_string()))?;
+        let link_rows = link_stmt
+            .query_map(params![id], |row| {
+                let rel_str: String = row.get(3)?;
+                let relation = match rel_str.as_str() {
+                    "refutes" => EvidenceRelation::Refutes,
+                    "qualifies" => EvidenceRelation::Qualifies,
+                    _ => EvidenceRelation::Supports,
+                };
+                let source_title = row.get::<_, Option<String>>(1)?.unwrap_or_default();
+                let exact_text = row.get::<_, Option<String>>(2)?.unwrap_or_default();
+                Ok(ClaimEvidenceLink {
+                    passage_anchor_id: row.get(0)?,
+                    source_title: (!source_title.is_empty()).then_some(source_title),
+                    exact_text: (!exact_text.is_empty()).then_some(exact_text),
+                    relation,
+                    rationale: row.get::<_, Option<String>>(4)?.unwrap_or_default(),
+                    verified_by: row.get::<_, Option<String>>(5)?.unwrap_or_default(),
+                })
+            })
+            .map_err(|e| DomainError::Validation(e.to_string()))?;
+        let mut evidence_links = Vec::new();
+        for lr in link_rows {
+            evidence_links.push(lr.map_err(|e| DomainError::Validation(e.to_string()))?);
+        }
+        Ok(Some(ResearchClaim {
+            id,
+            statement,
+            level,
+            confidence_score: conf as f32,
+            invariants,
+            evidence_links,
+            created_at,
+            sealed_proof_uri,
+        }))
+    }
+
     pub fn list_claims(&self) -> Result<Vec<ResearchClaim>, DomainError> {
         let conn = self.db.lock()?;
         let mut stmt = conn

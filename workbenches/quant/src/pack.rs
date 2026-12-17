@@ -123,6 +123,10 @@ impl DomainPack for QuantPack {
             Arc::new(verifiers::lookahead_bias::LookaheadBiasChecker),
             Arc::new(verifiers::pbo_cscv::PboOverfittingVerifier),
             Arc::new(verifiers::QuantEvidenceQualityVerifier),
+            Arc::new(verifiers::PricingNoArbitrageVerifier),
+            Arc::new(verifiers::RiskTailVerifier),
+            Arc::new(verifiers::ExecutionAlmgrenChrissVerifier),
+            Arc::new(verifiers::EconometricsStationarityVerifier),
         ]
     }
 
