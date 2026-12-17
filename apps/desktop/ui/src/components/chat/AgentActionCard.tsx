@@ -36,6 +36,8 @@ export interface AgentActionCardProps {
   onRejectAction?: (actionId: string) => Promise<void> | void;
   onHandoffToCoding?: (claimId: string, statement: string) => void;
   onSendAnswer?: (answer: string) => void;
+  isLive?: boolean;
+  borderless?: boolean;
 }
 
 export const AgentActionCard: React.FC<AgentActionCardProps> = ({
@@ -46,14 +48,15 @@ export const AgentActionCard: React.FC<AgentActionCardProps> = ({
   onRejectAction,
   onHandoffToCoding,
   onSendAnswer,
+  isLive = false,
+  borderless = false,
 }) => {
   const [isExpanded, setIsExpanded] = useState(false);
   const [copied, setCopied] = useState(false);
   const [approvalState, setApprovalState] = useState<'pending' | 'submitting' | 'approved' | 'rejected'>('pending');
 
-  // State for interactive AskUserQuestion
-  const [selectedOptions, setSelectedOptions] = useState<number[]>([]);
-  const [customAnswer, setCustomAnswer] = useState('');
+  // State for interactive AskUserQuestion (keyed by question index)
+  const [answersByQ, setAnswersByQ] = useState<Record<number, { selected: number[]; custom: string }>>({});
   const [hasAnswered, setHasAnswered] = useState(false);
 
   const { kind, payload } = activity;
@@ -99,7 +102,7 @@ export const AgentActionCard: React.FC<AgentActionCardProps> = ({
           className="w-full flex items-center justify-between px-3 py-2 text-fg-muted hover:text-fg-editor hover:bg-surface-2/50 transition cursor-pointer"
         >
           <div className="flex items-center gap-2 min-w-0">
-            <Sparkles className="w-3.5 h-3.5 text-task-blocked shrink-0 animate-pulse" />
+            <Sparkles className={`w-3.5 h-3.5 text-task-blocked shrink-0 ${isLive ? 'animate-pulse' : ''}`} />
             <span className="font-medium text-fg-editor text-[11px] uppercase tracking-wider">Reasoning</span>
             <span className="truncate text-fg-subtle text-[11px] max-w-sm">{String(summary).slice(0, 70)}...</span>
           </div>
@@ -128,7 +131,7 @@ export const AgentActionCard: React.FC<AgentActionCardProps> = ({
     const actionDesc = payload.description || payload.reason || 'Agent requests permission to proceed with this action.';
 
     return (
-      <div className="my-2.5 rounded-lg border border-task-blocked/40 bg-task-blocked/5 p-3 text-xs shadow-xs">
+      <div className={borderless ? 'p-1 text-xs' : 'my-2.5 rounded-lg border border-task-blocked/40 bg-task-blocked/5 p-3 text-xs shadow-xs'}>
         <div className="flex items-start gap-2.5">
           <ShieldQuestion className="w-4 h-4 text-task-blocked shrink-0 mt-0.5" />
           <div className="min-w-0 flex-1">
@@ -208,33 +211,48 @@ export const AgentActionCard: React.FC<AgentActionCardProps> = ({
           },
         ];
 
-    const currentQ = questionsList[0] || {};
-    const questionText = currentQ.question || 'Action needed';
-    const rawOptions = currentQ.options || [];
-    const isMultiSelect = Boolean(currentQ.multiSelect || currentQ.multiple);
+    const normalizeOpts = (raw: any[]) =>
+      (raw || []).map((opt: any) => (typeof opt === 'string' ? { label: opt } : opt));
 
-    const normalizedOptions: Array<{ label: string; description?: string }> = rawOptions.map(
-      (opt: any) => (typeof opt === 'string' ? { label: opt } : opt)
-    );
-
-    const toggleOption = (idx: number) => {
-      if (isMultiSelect) {
-        setSelectedOptions((prev) =>
-          prev.includes(idx) ? prev.filter((i) => i !== idx) : [...prev, idx]
-        );
-      } else {
-        setSelectedOptions([idx]);
-      }
+    const toggleOption = (qIdx: number, idx: number, multi: boolean) => {
+      setAnswersByQ((prev) => {
+        const cur = prev[qIdx] || { selected: [], custom: '' };
+        const nextSel = multi
+          ? cur.selected.includes(idx)
+            ? cur.selected.filter((i) => i !== idx)
+            : [...cur.selected, idx]
+          : [idx];
+        return { ...prev, [qIdx]: { ...cur, selected: nextSel } };
+      });
     };
 
+    const setCustomFor = (qIdx: number, val: string) => {
+      setAnswersByQ((prev) => {
+        const cur = prev[qIdx] || { selected: [], custom: '' };
+        return { ...prev, [qIdx]: { ...cur, custom: val } };
+      });
+    };
+
+    const anyAnswered = questionsList.some((_: any, qIdx: number) => {
+      const a = answersByQ[qIdx];
+      return Boolean(a && (a.selected.length > 0 || a.custom.trim()));
+    });
+
     const handleSubmitAnswer = () => {
-      const pickedLabels = selectedOptions
-        .map((i) => normalizedOptions[i]?.label)
+      const parts = questionsList
+        .map((q: any, qIdx: number) => {
+          const a = answersByQ[qIdx];
+          if (!a) return '';
+          const opts = normalizeOpts(q.options || []);
+          const picked = a.selected.map((i) => opts[i]?.label).filter(Boolean);
+          if (a.custom.trim()) picked.push(a.custom.trim());
+          if (picked.length === 0) return '';
+          return questionsList.length > 1
+            ? `${q.header || q.question || `Q${qIdx + 1}`}: ${picked.join(', ')}`
+            : picked.join(', ');
+        })
         .filter(Boolean);
-      if (customAnswer.trim()) {
-        pickedLabels.push(customAnswer.trim());
-      }
-      const answerStr = pickedLabels.join(', ');
+      const answerStr = parts.join('\n');
       if (answerStr && onSendAnswer) {
         onSendAnswer(answerStr);
         setHasAnswered(true);
@@ -242,74 +260,80 @@ export const AgentActionCard: React.FC<AgentActionCardProps> = ({
     };
 
     return (
-      <div className="my-3 rounded-lg border border-primary/40 bg-surface-1 p-3.5 text-xs shadow-md">
-        <div className="flex items-start gap-2.5 mb-3">
-          <HelpCircle className="w-4 h-4 text-primary shrink-0 mt-0.5" />
-          <div className="min-w-0 flex-1">
-            <div className="font-semibold text-fg-editor text-[13px] leading-snug">
-              {questionText}
-            </div>
-            {currentQ.header && (
-              <div className="text-[11px] text-fg-subtle mt-0.5">{currentQ.header}</div>
-            )}
-          </div>
+      <div className={borderless ? 'p-1 text-xs' : 'my-3 rounded-lg border border-primary/40 bg-surface-1 p-3.5 text-xs shadow-md'}>
+        <div className="space-y-4">
+          {questionsList.map((q: any, qIdx: number) => {
+            const qText = q.question || 'Action needed';
+            const opts = normalizeOpts(q.options || []);
+            const multi = Boolean(q.multiSelect || q.multiple);
+            const cur = answersByQ[qIdx] || { selected: [], custom: '' };
+            return (
+              <div key={qIdx} className={qIdx > 0 ? 'pt-3 border-t border-border-muted/40' : ''}>
+                <div className="flex items-start gap-2.5 mb-2.5">
+                  <HelpCircle className="w-4 h-4 text-primary shrink-0 mt-0.5" />
+                  <div className="min-w-0 flex-1">
+                    <div className="font-semibold text-fg-editor text-[13px] leading-snug">
+                      {questionsList.length > 1 ? `${qIdx + 1}. ` : ''}
+                      {qText}
+                    </div>
+                    {q.header && <div className="text-[11px] text-fg-subtle mt-0.5">{q.header}</div>}
+                  </div>
+                </div>
+
+                {opts.length > 0 && (
+                  <div className="space-y-1.5 mb-2.5">
+                    {opts.map((opt, idx) => {
+                      const isSelected = cur.selected.includes(idx);
+                      return (
+                        <button
+                          key={idx}
+                          type="button"
+                          onClick={() => toggleOption(qIdx, idx, multi)}
+                          className={`w-full flex items-start gap-2.5 p-2 rounded-md text-left transition border cursor-pointer ${
+                            isSelected
+                              ? 'bg-primary/10 border-primary text-fg-editor shadow-xs'
+                              : 'bg-surface-2/60 border-border-default/60 text-fg-muted hover:bg-surface-2 hover:text-fg-editor'
+                          }`}
+                        >
+                          <div
+                            className={`w-3.5 h-3.5 rounded mt-0.5 flex items-center justify-center border text-[9px] shrink-0 ${
+                              isSelected ? 'bg-primary border-primary text-fg-editor' : 'border-border-default bg-surface-1'
+                            }`}
+                          >
+                            {isSelected && <Check className="w-2.5 h-2.5 stroke-[3]" />}
+                          </div>
+                          <div className="min-w-0 flex-1">
+                            <div className="font-medium text-[12px]">{opt.label}</div>
+                            {opt.description && (
+                              <div className="text-[10px] text-fg-subtle mt-0.5 leading-normal">{opt.description}</div>
+                            )}
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+
+                <input
+                  type="text"
+                  value={cur.custom}
+                  onChange={(e) => setCustomFor(qIdx, e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' && anyAnswered) handleSubmitAnswer();
+                  }}
+                  placeholder="Type custom answer or additional notes..."
+                  className="w-full bg-surface-2 px-2.5 py-1.5 rounded border border-border-default text-fg-editor placeholder-fg-subtle text-[11px] outline-none focus:border-primary"
+                />
+              </div>
+            );
+          })}
         </div>
 
-        {/* Options list */}
-        {normalizedOptions.length > 0 && (
-          <div className="space-y-1.5 mb-3">
-            {normalizedOptions.map((opt, idx) => {
-              const isSelected = selectedOptions.includes(idx);
-              return (
-                <button
-                  key={idx}
-                  type="button"
-                  onClick={() => toggleOption(idx)}
-                  className={`w-full flex items-start gap-2.5 p-2 rounded-md text-left transition border cursor-pointer ${
-                    isSelected
-                      ? 'bg-primary/10 border-primary text-fg-editor shadow-xs'
-                      : 'bg-surface-2/60 border-border-default/60 text-fg-muted hover:bg-surface-2 hover:text-fg-editor'
-                  }`}
-                >
-                  <div
-                    className={`w-3.5 h-3.5 rounded mt-0.5 flex items-center justify-center border text-[9px] shrink-0 ${
-                      isSelected
-                        ? 'bg-primary border-primary text-fg-editor'
-                        : 'border-border-default bg-surface-1'
-                    }`}
-                  >
-                    {isSelected && <Check className="w-2.5 h-2.5 stroke-[3]" />}
-                  </div>
-                  <div className="min-w-0 flex-1">
-                    <div className="font-medium text-[12px]">{opt.label}</div>
-                    {opt.description && (
-                      <div className="text-[10px] text-fg-subtle mt-0.5 leading-normal">
-                        {opt.description}
-                      </div>
-                    )}
-                  </div>
-                </button>
-              );
-            })}
-          </div>
-        )}
-
-        {/* Free text custom answer */}
-        <div className="flex items-center gap-2 pt-1 border-t border-border-muted/50">
-          <input
-            type="text"
-            value={customAnswer}
-            onChange={(e) => setCustomAnswer(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter') handleSubmitAnswer();
-            }}
-            placeholder="Type custom answer or additional notes..."
-            className="flex-1 bg-surface-2 px-2.5 py-1.5 rounded border border-border-default text-fg-editor placeholder-fg-subtle text-[11px] outline-none focus:border-primary"
-          />
+        <div className="flex justify-end pt-2.5 mt-2.5 border-t border-border-muted/50">
           <button
             type="button"
             onClick={handleSubmitAnswer}
-            disabled={selectedOptions.length === 0 && !customAnswer.trim()}
+            disabled={!anyAnswered}
             className="flex items-center gap-1.5 px-3 py-1.5 rounded bg-primary hover:bg-primary/90 text-fg-editor font-medium text-[11px] disabled:opacity-40 disabled:cursor-not-allowed transition cursor-pointer shadow-xs"
           >
             <span>Submit</span>

@@ -1,5 +1,6 @@
 import { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import { daemonClient } from '@/api/daemon_client';
+import { confirmDialog } from '@/components/common/ConfirmModal';
 import { useAgentSurfaceSync } from '@/components/common/HumanAgentGuide';
 import type {
   ExecutionWorkspace,
@@ -346,7 +347,13 @@ export function useFilesChangesData({
 
   const handleDiscardCurrent = async () => {
     if (!selectedWorkspaceId || !selectedPath || dataLoadError || fileDiffError) return;
-    if (!window.confirm(`Permanently discard all local changes in "${selectedPath}"?`)) return;
+    const ok = await confirmDialog({
+      title: 'Discard local changes',
+      message: `Permanently discard all local changes in "${selectedPath}"?`,
+      confirmLabel: 'Discard',
+      danger: true,
+    });
+    if (!ok) return;
     const generation = treeGeneration.current;
     setActionInProgress('discard');
     try {

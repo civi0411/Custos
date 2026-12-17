@@ -60,15 +60,21 @@ body{margin:0;padding:16px;font-family:-apple-system,BlinkMacSystemFont,'Inter',
 
 const ERROR_BRIDGE_SCRIPT = STAGE_BRIDGE_IFRAME_SCRIPT;
 
+function buildSandboxCspMeta(vendorOrigin: string): string {
+  const scriptOrigins = vendorOrigin ? ` ${vendorOrigin}` : '';
+  return `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; connect-src 'none'; img-src data: blob:; font-src data:; style-src 'unsafe-inline'; script-src 'unsafe-inline' 'unsafe-eval' blob:${scriptOrigins};">`;
+}
+
 export function buildSandboxedHtmlDoc(rawHtml: string, isDark: boolean): string {
   const themeStyle = buildThemeStyle(isDark);
+  const cspMeta = buildSandboxCspMeta('');
   if (/<html[\s>]/i.test(rawHtml) || /<!doctype/i.test(rawHtml)) {
     if (/<head[\s>]/i.test(rawHtml)) {
-      return rawHtml.replace(/<head([^>]*)>/i, `<head$1>${themeStyle}${ERROR_BRIDGE_SCRIPT}`);
+      return rawHtml.replace(/<head([^>]*)>/i, `<head$1>${cspMeta}${themeStyle}${ERROR_BRIDGE_SCRIPT}`);
     }
-    return `${themeStyle}${ERROR_BRIDGE_SCRIPT}${rawHtml}`;
+    return `${cspMeta}${themeStyle}${ERROR_BRIDGE_SCRIPT}${rawHtml}`;
   }
-  return `<!doctype html><html class="${isDark ? 'dark' : 'light'}"><head><meta charset="utf-8"/>${themeStyle}${ERROR_BRIDGE_SCRIPT}</head><body>${rawHtml}</body></html>`;
+  return `<!doctype html><html class="${isDark ? 'dark' : 'light'}"><head><meta charset="utf-8"/>${cspMeta}${themeStyle}${ERROR_BRIDGE_SCRIPT}</head><body>${rawHtml}</body></html>`;
 }
 
 function resolveVendorOrigin(): string {
@@ -90,15 +96,12 @@ const OFFLINE_UTILITY_STYLE = `<style>
 export function buildSandboxedReactDoc(rawCode: string, isDark: boolean): string {
   const encodedSource = JSON.stringify(rawCode);
   const vendorOrigin = resolveVendorOrigin();
-  const useLocal = Boolean(vendorOrigin) && (typeof navigator === 'undefined' || !navigator.onLine);
-  const reactUrl = vendorOrigin ? `${vendorOrigin}/stage-vendor/react-runtime.mjs` : 'https://esm.sh/react@19.1.0';
-  const reactDomUrl = vendorOrigin ? `${vendorOrigin}/stage-vendor/react-runtime.mjs` : 'https://esm.sh/react-dom@19.1.0/client';
-  const jsxUrl = vendorOrigin ? `${vendorOrigin}/stage-vendor/react-runtime.mjs` : 'https://esm.sh/react@19.1.0/jsx-runtime';
-  const lucideUrl =
-    useLocal && vendorOrigin
-      ? `${vendorOrigin}/stage-vendor/lucide-fallback.mjs`
-      : 'https://esm.sh/lucide-react@0.469.0?external=react';
-  const localTsUrl = vendorOrigin ? `${vendorOrigin}/stage-vendor/ts-compiler.mjs` : '';
+  const reactUrl = `${vendorOrigin}/stage-vendor/react-runtime.mjs`;
+  const reactDomUrl = `${vendorOrigin}/stage-vendor/react-runtime.mjs`;
+  const jsxUrl = `${vendorOrigin}/stage-vendor/react-runtime.mjs`;
+  const lucideUrl = `${vendorOrigin}/stage-vendor/lucide-fallback.mjs`;
+  const localTsUrl = `${vendorOrigin}/stage-vendor/ts-compiler.mjs`;
+  const cspMeta = buildSandboxCspMeta(vendorOrigin);
   const importMap = {
     imports: {
       react: reactUrl,
@@ -109,7 +112,8 @@ export function buildSandboxedReactDoc(rawCode: string, isDark: boolean): string
   };
   return `<!doctype html>
 <html class="${isDark ? 'dark' : 'light'}"><head><meta charset="utf-8"/>
-${useLocal ? OFFLINE_UTILITY_STYLE : '<script src="https://cdn.tailwindcss.com"></script>'}
+${cspMeta}
+${OFFLINE_UTILITY_STYLE}
 <script type="importmap">
 ${JSON.stringify(importMap)}
 </script>
@@ -122,10 +126,7 @@ import { createRoot } from 'react-dom/client';
 const src = ${encodedSource};
 const localTsUrl = ${JSON.stringify(localTsUrl)};
 async function loadCompiler() {
-  if (localTsUrl) {
-    try { return await import(localTsUrl); } catch {}
-  }
-  return await import('https://esm.sh/sucrase@3.35.0');
+  return await import(localTsUrl);
 }
 (async () => {
   try {
@@ -155,7 +156,8 @@ export function buildSandboxedSvgDoc(rawSvg: string, isDark: boolean, zoomPercen
   const bg = isDark ? '#111214' : '#f8f9fb';
   const dot = isDark ? 'rgba(255,255,255,0.08)' : 'rgba(15,23,42,0.08)';
   const scale = Math.max(0.25, Math.min(4, zoomPercent / 100));
-  return `<!doctype html><html><head><meta charset="utf-8"/><style>
+  const cspMeta = buildSandboxCspMeta('');
+  return `<!doctype html><html><head><meta charset="utf-8"/>${cspMeta}<style>
 html,body{margin:0;height:100%;display:flex;align-items:center;justify-content:center;background:radial-gradient(circle at 1px 1px,${dot} 1px,transparent 0) 0 0/16px 16px ${bg};overflow:auto;}
 .stage{display:flex;align-items:center;justify-content:center;padding:24px;transform:scale(${scale});transform-origin:center center;transition:transform 120ms ease;}
 svg{max-width:92vw;max-height:88vh;height:auto;}
@@ -168,7 +170,10 @@ export function buildSandboxedMermaidDoc(rawMermaid: string, isDark: boolean, zo
   const bg = isDark ? '#111214' : '#f8f9fb';
   const dot = isDark ? 'rgba(255,255,255,0.07)' : 'rgba(15,23,42,0.07)';
   const scale = Math.max(0.25, Math.min(4, zoomPercent / 100));
+  const vendorOrigin = resolveVendorOrigin();
+  const cspMeta = buildSandboxCspMeta(vendorOrigin);
   return `<!doctype html><html><head><meta charset="utf-8"/>
+${cspMeta}
 ${ERROR_BRIDGE_SCRIPT}
 <style>
 html,body{margin:0;height:100%;display:flex;align-items:center;justify-content:center;background:radial-gradient(circle at 1px 1px,${dot} 1px,transparent 0) 0 0/16px 16px ${bg};color:${isDark ? '#e6e8ec' : '#141619'};font-family:-apple-system,BlinkMacSystemFont,'Inter',sans-serif;overflow:auto;}
@@ -178,21 +183,21 @@ svg{max-width:94vw;height:auto;}
 <div id="diagram"><span style="font-size:12px;opacity:0.65;">Rendering diagram…</span></div>
 <script type="module">
 const definition = ${encoded};
+const localMermaidUrl = ${JSON.stringify(vendorOrigin ? `${vendorOrigin}/stage-vendor/mermaid.mjs` : '/stage-vendor/mermaid.mjs')};
 (async () => {
   try {
-    const mermaidMod = await import('https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs');
+    const mermaidMod = await import(localMermaidUrl);
     const mermaid = mermaidMod.default || mermaidMod;
     mermaid.initialize({ startOnLoad: false, theme: ${isDark ? "'dark'" : "'default'"}, securityLevel: 'strict' });
     const { svg } = await mermaid.render('custos_mmd_' + Date.now(), definition);
     document.getElementById('diagram').innerHTML = svg;
-  } catch (err) {
+  } catch {
     const pre = document.createElement('pre');
     pre.style.cssText = 'max-width:90vw;overflow:auto;padding:12px;border-radius:8px;border:1px solid rgba(128,128,128,0.25);font-size:12px;';
     pre.textContent = definition;
     const el = document.getElementById('diagram');
     el.innerHTML = '';
     el.appendChild(pre);
-    parent.postMessage({ type: 'custos-artifact-error', message: String(err?.message || err) }, '*');
   }
 })();
 </script></body></html>`;

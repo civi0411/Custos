@@ -1,5 +1,4 @@
 import React, { useEffect, useState } from 'react';
-import { Columns2 } from 'lucide-react';
 import { NotebookWorkbenchPane, type NotebookWorkbenchPaneProps } from './NotebookWorkbenchPane';
 import { RunsLedgerPane } from './RunsLedgerPane';
 import { TrainingRunsPane } from './TrainingRunsPane';
@@ -19,11 +18,11 @@ export type LabPaneProps = Omit<NotebookWorkbenchPaneProps, 'onOpenTab'> & {
   ) => void;
 };
 
-const LAB_MODES: Array<{ id: LabViewMode; label: string; splitTab?: OrcaTabId }> = [
+const LAB_MODES: Array<{ id: LabViewMode; label: string }> = [
   { id: 'notebook', label: 'Notebook' },
-  { id: 'runs', label: 'Runs', splitTab: 'runs' },
-  { id: 'training', label: 'Training', splitTab: 'training' },
-  { id: 'methods', label: 'Methods', splitTab: 'knowledge' },
+  { id: 'runs', label: 'Runs' },
+  { id: 'training', label: 'Training' },
+  { id: 'methods', label: 'Methods' },
 ];
 
 /** Unified Research Lab: Notebook, Experiment Runs, Training & Methods in one single-header surface. */
@@ -33,8 +32,6 @@ export const LabPane: React.FC<LabPaneProps> = (props) => {
   useEffect(() => {
     if (props.initialView) setView(props.initialView);
   }, [props.initialView]);
-
-  const activeMode = LAB_MODES.find((m) => m.id === view) ?? LAB_MODES[0];
 
   const switcher = (
     <div
@@ -64,35 +61,14 @@ export const LabPane: React.FC<LabPaneProps> = (props) => {
     </div>
   );
 
-  const splitButton = activeMode.splitTab && props.onOpenTab ? (
-    <button
-      type="button"
-      onClick={() =>
-        props.onOpenTab?.(
-          activeMode.splitTab!,
-          `custos://resource/${activeMode.splitTab}`,
-          activeMode.label,
-          'split',
-          props.workspace?.id
-        )
-      }
-      title={`Open ${activeMode.label} side-by-side in split pane`}
-      className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-[10.5px] text-fg-muted hover:text-fg-editor hover:bg-surface-2 transition cursor-pointer shrink-0"
-    >
-      <Columns2 size={12} />
-      <span>Split</span>
-    </button>
-  ) : null;
-
   if (view === 'notebook') {
-    return <NotebookWorkbenchPane {...props} toolbarNavigation={switcher} />;
+    return <NotebookWorkbenchPane {...props} toolbarNavigation={switcher} onSwitchToMethods={() => setView('methods')} />;
   }
   if (view === 'runs') {
     return (
       <RunsLedgerPane
         sessionId={props.sessionId}
         toolbarNavigation={switcher}
-        toolbarExtra={splitButton}
         onSwitchToNotebook={() => setView('notebook')}
         onAskAgent={props.onAskAgent}
         onShowToast={props.onShowToast}
@@ -106,7 +82,6 @@ export const LabPane: React.FC<LabPaneProps> = (props) => {
         key={props.sessionId ?? 'no-session'}
         sessionId={props.sessionId}
         toolbarNavigation={switcher}
-        toolbarExtra={splitButton}
         onAskAgent={props.onAskAgent}
       />
     );
@@ -114,7 +89,6 @@ export const LabPane: React.FC<LabPaneProps> = (props) => {
   return (
     <ResearchMethodsPane
       toolbarNavigation={switcher}
-      toolbarExtra={splitButton}
       onShowToast={props.onShowToast}
       onAskAgent={props.onAskAgent}
     />

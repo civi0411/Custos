@@ -14,32 +14,16 @@ const EvidenceWorkbenchPane = React.lazy(() =>
   import('./EvidenceWorkbenchPane').then((module) => ({ default: module.EvidenceWorkbenchPane }))
 );
 
-export function renderCodingPane(ctx: DomainPaneContext): React.ReactNode | null {
-  const {
-    tab,
-    tabType,
-    session,
-    activeWorkspaceId,
-    initialAgentWorkspaceId,
-    initialFilesWorkspaceId,
-    initialTerminalWorkspaceId,
-    isResourceActive,
-    resourceTabs,
-    frameTabResource,
-    onShowToast,
-    onAskAgent,
-    onOpenTab,
-    onSelectWorkspace,
-  } = ctx;
+type CodingPaneRenderer = (ctx: DomainPaneContext) => React.ReactNode;
 
-  if (tabType === 'files' || tabType === 'changes') {
+const CODING_PANES: Record<string, CodingPaneRenderer> = {
+  files: ({ tab, session, activeWorkspaceId, initialFilesWorkspaceId, resourceTabs, frameTabResource, onShowToast, onOpenTab, onSelectWorkspace }) => {
     const isDiffExplicit = Boolean(tab.url && tab.url.startsWith('custos://diff?path='));
     const isFileExplicit = Boolean(tab.url && tab.url.startsWith('custos://file?path='));
     let filePathFromUrl: string | undefined;
     if (tab.url && (tab.url.startsWith('custos://file?') || tab.url.startsWith('custos://diff?'))) {
       try {
-        const qs = tab.url.slice(tab.url.indexOf('?') + 1);
-        filePathFromUrl = new URLSearchParams(qs).get('path') || undefined;
+        filePathFromUrl = new URLSearchParams(tab.url.slice(tab.url.indexOf('?') + 1)).get('path') || undefined;
       } catch {
         filePathFromUrl = undefined;
       }
@@ -58,18 +42,15 @@ export function renderCodingPane(ctx: DomainPaneContext): React.ReactNode | null
           const shortTitle = filePath.split('/').pop() || filePath;
           const nextUrl = `custos://${isDiff ? 'diff' : 'file'}?path=${encodeURIComponent(filePath)}`;
           resourceTabs.setTabs((prev) =>
-            prev.map((item) =>
-              item.id === tab.id ? { ...item, title: shortTitle, url: nextUrl, isPreview: false } : item
-            )
+            prev.map((item) => (item.id === tab.id ? { ...item, title: shortTitle, url: nextUrl, isPreview: false } : item))
           );
         }}
         onShowToast={onShowToast}
         onOpenTab={onOpenTab}
       />
     );
-  }
-
-  if (tabType === 'evidence') {
+  },
+  evidence: ({ tab, frameTabResource, onShowToast, onAskAgent }) => {
     let reviewParam: string | undefined;
     if (tab.url) {
       try {
@@ -86,9 +67,8 @@ export function renderCodingPane(ctx: DomainPaneContext): React.ReactNode | null
         onAskAgent={onAskAgent}
       />
     );
-  }
-
-  if (tabType === 'agents') {
+  },
+  agents: ({ tab, session, activeWorkspaceId, initialAgentWorkspaceId, isResourceActive, resourceTabs, frameTabResource, onShowToast, onOpenTab, onSelectWorkspace }) => {
     const effectiveWorkspaceId = tab.workspaceId || activeWorkspaceId || initialAgentWorkspaceId;
     return frameTabResource(
       <AgentsWorkbenchPane
@@ -100,11 +80,7 @@ export function renderCodingPane(ctx: DomainPaneContext): React.ReactNode | null
         isActive={isResourceActive}
         onRunStarted={(sessionId, run) =>
           resourceTabs.setTabs((previous) =>
-            previous.map((item) =>
-              item.id === tab.id
-                ? { ...item, sessionId, taskId: run.task_id, runId: run.run_id }
-                : item
-            )
+            previous.map((item) => (item.id === tab.id ? { ...item, sessionId, taskId: run.task_id, runId: run.run_id } : item))
           )
         }
         initialWorkspaceId={effectiveWorkspaceId}
@@ -114,9 +90,8 @@ export function renderCodingPane(ctx: DomainPaneContext): React.ReactNode | null
         onOpenTab={onOpenTab}
       />
     );
-  }
-
-  if (tabType === 'terminal') {
+  },
+  terminal: ({ tab, activeWorkspaceId, initialTerminalWorkspaceId, isResourceActive, frameTabResource, onAskAgent, onOpenTab, onSelectWorkspace }) => {
     const effectiveWorkspaceId = tab.workspaceId || activeWorkspaceId || initialTerminalWorkspaceId;
     return frameTabResource(
       <TerminalWorkbenchPane
@@ -130,9 +105,12 @@ export function renderCodingPane(ctx: DomainPaneContext): React.ReactNode | null
         onOpenTab={onOpenTab}
       />
     );
-  }
+  },
+};
+CODING_PANES.changes = CODING_PANES.files;
 
-  return null;
+export function renderCodingPane(ctx: DomainPaneContext): React.ReactNode | null {
+  return CODING_PANES[ctx.tabType]?.(ctx) ?? null;
 }
 
 export const renderEngineeringPane = renderCodingPane;

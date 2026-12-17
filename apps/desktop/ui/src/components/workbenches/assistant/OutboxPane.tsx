@@ -11,6 +11,7 @@ import type { OutboxActionItem } from '@/types/domain';
 import type { OrcaTabId } from '../OrcaTabbedContainer';
 import { contextMenuService } from '@/components/common/context-menu/ContextMenuService';
 
+import { emitAppEvent } from '@/lib/appEvents';
 export interface OutboxPaneProps {
   taskId?: string;
   initialActionId?: string;
@@ -224,7 +225,7 @@ export function OutboxPane({ taskId, initialActionId, supportedOperations = [], 
         },
       })
     );
-    window.dispatchEvent(new CustomEvent('custos:workspace-mutated'));
+    emitAppEvent('custos:workspace-mutated');
     void refreshTasks?.();
     if (resumedRunId || resumedSessionId) {
       setResumedBanner({ actionId: actionItem.id, runId: resumedRunId, sessionId: resumedSessionId });

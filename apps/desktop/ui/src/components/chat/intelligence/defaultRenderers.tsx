@@ -66,6 +66,7 @@ export function ensureDefaultChatIntelligenceRenderers(): void {
           <AgentActionCard
             activity={{ kind: item.kind, payload: item.payload }}
             mode={callbacks.mode}
+            borderless
             onOpenTab={callbacks.onOpenTab}
             onApproveAction={
               callbacks.onApproveAction
@@ -106,6 +107,7 @@ export function ensureDefaultChatIntelligenceRenderers(): void {
           <AgentActionCard
             activity={{ kind: item.kind, payload: item.payload }}
             mode={callbacks.mode}
+            borderless
             onOpenTab={callbacks.onOpenTab}
             onSendAnswer={callbacks.onSendAnswer}
           />

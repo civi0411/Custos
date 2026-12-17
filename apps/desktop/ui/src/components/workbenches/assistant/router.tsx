@@ -11,18 +11,10 @@ const AutomationsPane = React.lazy(() =>
   import('./AutomationsPane').then((module) => ({ default: module.AutomationsPane }))
 );
 
-export function renderAssistantPane(ctx: DomainPaneContext): React.ReactNode | null {
-  const {
-    tab,
-    tabType,
-    tabResource,
-    frameTabResource,
-    onShowToast,
-    onAskAgent,
-    onOpenTab,
-  } = ctx;
+type AssistantPaneRenderer = (ctx: DomainPaneContext) => React.ReactNode;
 
-  if (tabType === 'drafts') {
+const ASSISTANT_PANES: Record<string, AssistantPaneRenderer> = {
+  drafts: ({ tab, frameTabResource, onShowToast, onAskAgent, onOpenTab }) => {
     const initialDraftId =
       tab.url && tab.url.includes('?')
         ? new URLSearchParams(tab.url.slice(tab.url.indexOf('?') + 1)).get('draft') || undefined
@@ -35,12 +27,12 @@ export function renderAssistantPane(ctx: DomainPaneContext): React.ReactNode | n
         onOpenTab={onOpenTab}
       />
     );
-  }
-
-  if (tabType === 'outbox') {
+  },
+  outbox: ({ tab, tabResource, frameTabResource, onShowToast, onAskAgent, onOpenTab }) => {
     const params = tab.url.includes('?') ? new URLSearchParams(tab.url.slice(tab.url.indexOf('?') + 1)) : new URLSearchParams();
     return frameTabResource(
       <OutboxPane
+        taskId={params.get('task') || undefined}
         initialActionId={params.get('action') || undefined}
         supportedOperations={tabResource?.supportedOperations || []}
         onShowToast={onShowToast}
@@ -48,15 +40,14 @@ export function renderAssistantPane(ctx: DomainPaneContext): React.ReactNode | n
         onOpenTab={onOpenTab}
       />
     );
-  }
+  },
+  automations: ({ frameTabResource, onShowToast, onAskAgent }) =>
+    frameTabResource(<AutomationsPane onShowToast={onShowToast} onAskAgent={onAskAgent} />),
+};
+ASSISTANT_PANES.calendar = ASSISTANT_PANES.automations;
 
-  if (tabType === 'automations' || tabType === 'calendar') {
-    return frameTabResource(
-      <AutomationsPane onShowToast={onShowToast} onAskAgent={onAskAgent} />
-    );
-  }
-
-  return null;
+export function renderAssistantPane(ctx: DomainPaneContext): React.ReactNode | null {
+  return ASSISTANT_PANES[ctx.tabType]?.(ctx) ?? null;
 }
 
 export const renderCopilotPane = renderAssistantPane;

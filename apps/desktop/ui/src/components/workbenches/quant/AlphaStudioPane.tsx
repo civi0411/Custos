@@ -9,6 +9,7 @@ import { quantSelectionStore, useQuantSelection } from './quantSelectionStore';
 import { VERIFIED_HISTORICAL_BENCHMARK_BARS } from './quantBenchmarkData';
 import { parseMarketBarsFile } from './marketCsvParser';
 import { AlphaSweepPanel } from './AlphaSweepPanel';
+import { QuantPipelineBar } from './QuantPipelineBar';
 import { stripParamComments } from './quantParamParser';
 import type { OrcaTabId } from '../workbenchResources';
 
@@ -366,6 +367,7 @@ export function AlphaStudioPane({ taskId, scopeKey, onEnsureTask, onShowToast, o
         />
       ) : (
         <div className="flex h-full min-h-0 flex-col bg-canvas text-fg-editor">
+          <QuantPipelineBar activeStage="alpha" onOpenTab={onOpenTab} />
           <div className="wb-split flex flex-1 min-h-0">
           <div className="wb-master flex flex-col overflow-y-auto p-3 space-y-2">
             <div className="flex items-center justify-between pb-2 border-b border-[var(--color-border-subtle)]">

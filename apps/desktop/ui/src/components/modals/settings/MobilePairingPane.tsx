@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { Copy, ExternalLink, QrCode, Smartphone, Trash2, Wifi, WifiOff } from 'lucide-react';
 import { daemonClient } from '@/api/daemon_client';
+import { Bip39RecoveryCard } from './Bip39RecoveryCard';
 
 type PairedDevice = {
   device_id: string;
@@ -348,6 +349,8 @@ export const MobilePairingPane: React.FC = () => {
           ))
         )}
       </div>
+
+      <Bip39RecoveryCard />
     </div>
   );
 };

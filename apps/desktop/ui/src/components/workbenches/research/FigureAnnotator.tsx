@@ -20,6 +20,7 @@ interface FigureAnnotatorProps {
   initialAnnotations?: AnnotationRecord[];
   onSaveAnnotation?: (annotation: AnnotationRecord) => Promise<void>;
   onStartSideChat?: (annotation: AnnotationRecord, prompt: string) => void;
+  onAskWhy?: (annotation: AnnotationRecord) => void;
   onSubmitBatch?: (annotations: AnnotationRecord[]) => void;
   onDeleteAnnotation?: (id: string) => void;
 }
@@ -31,6 +32,7 @@ export const FigureAnnotator: React.FC<FigureAnnotatorProps> = ({
   initialAnnotations = [],
   onSaveAnnotation,
   onStartSideChat,
+  onAskWhy,
   onSubmitBatch,
   onDeleteAnnotation,
 }) => {
@@ -238,6 +240,19 @@ export const FigureAnnotator: React.FC<FigureAnnotatorProps> = ({
                       </button>
                     </div>
                     <p className="text-xs text-[var(--color-editor-fg)] leading-relaxed select-text">{ann.note}</p>
+                    {(onAskWhy || onStartSideChat) && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (onAskWhy) onAskWhy(ann);
+                          else onStartSideChat?.(ann, ann.note || 'Explain this figure region');
+                        }}
+                        className="mt-2 inline-flex items-center gap-1 rounded border border-workbench-accent/40 bg-workbench-accent/10 px-2 py-0.5 text-[10px] font-medium text-workbench-accent hover:bg-workbench-accent/20 cursor-pointer"
+                      >
+                        <Sparkles size={10} />
+                        Ask Why
+                      </button>
+                    )}
                     {ann.sideChatSessionId && (
                       <div className="mt-2 text-[10px] text-task-done flex items-center gap-1 font-mono">
                         <Split size={10} /> Side-Chat Active

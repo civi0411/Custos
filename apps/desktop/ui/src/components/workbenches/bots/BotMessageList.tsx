@@ -14,11 +14,15 @@ import {
   type ProofReceiptSummary,
 } from './BossIntelligenceStrip';
 import { BotDelegationCluster, extractPairedDelegations } from './BotDelegationCluster';
-import { DelegationDeliverablesMatrix, normalizeDeliverableRows } from './DelegationDeliverablesMatrix';
 import type { BotProposalData } from './BotDelegationRow';
 import { BotRoomEmptyState } from './BotRoomEmptyState';
 import { BotTurnActionBar } from './BotTurnActionBar';
 import { TurnNavigatorRail } from '@/components/common/TurnNavigatorRail';
+import { useAppContext } from '@/context/AppContext';
+import { useOptionalStage } from '@/components/stage/StageContext';
+import type { SubthreadPeekTarget } from '@/components/common/SubthreadPeekDrawer';
+import { useSubthreadHost } from '@/components/common/SubthreadHostContext';
+import type { GroundedTokenHost } from '@/components/chat/tokens/GroundedTokenRegistry';
 
 export interface ActiveBotStream {
   runId: string;
@@ -42,7 +46,7 @@ export interface BotMessageListProps {
   artifactsByTurn?: Record<string, ArtifactRecord[]>;
   activeArtifactKey?: string | null;
   onOpenArtifact?: (artifact: ArtifactRecord) => void;
-  onOpenTab?: (type: OrcaTabId, url?: string, title?: string) => void;
+  onOpenTab?: (type: OrcaTabId, url?: string, title?: string, targetPane?: 'primary' | 'split') => void;
   onOpenLogs: (target: { runId: string; taskId?: string; sessionId?: string; status?: string }) => void;
   onSend: (text: string) => Promise<void>;
   onPrefillPrompt: (text: string) => void;
@@ -143,6 +147,21 @@ export const BotMessageList: React.FC<BotMessageListProps> = ({
   const scrollRef = useRef<HTMLDivElement>(null);
   const stickyBottomRef = useRef(true);
   const [showJumpBottom, setShowJumpBottom] = useState(false);
+  const { openSubthread: setPeekTarget } = useSubthreadHost();
+  const { activeWorkspaceId, activeSessionId, workspaces } = useAppContext();
+  const stage = useOptionalStage();
+  const botWorkspaceRoot = workspaces.find((w) => w.id === activeWorkspaceId)?.path;
+  const botTokenHost: GroundedTokenHost = {
+    openStageArtifact: (id, version) => void stage?.open({ source: 'version', id, version }),
+    openTab: onOpenTab ? (id, url, title, targetPane) => onOpenTab(id, url, title, targetPane) : undefined,
+    askWhyAnchor: (anchor, title) =>
+      setPeekTarget({
+        anchor: anchor as unknown as SubthreadPeekTarget['anchor'],
+        sessionId: target?.active_session_id || activeSessionId,
+        workspaceRoot: botWorkspaceRoot,
+        initialPrompt: `Verify & explain: ${title}`,
+      }),
+  };
 
   const handleScroll = () => {
     const el = scrollRef.current;
@@ -214,6 +233,7 @@ export const BotMessageList: React.FC<BotMessageListProps> = ({
               : [];
             const persistedProofs = normalizeProofs(meta?.proofs);
             const persistedSurfaces = Array.isArray(meta?.ui_surfaces) ? meta.ui_surfaces : [];
+            const persistedActivities = Array.isArray(meta?.activities) ? meta.activities : [];
             const turnExplain = mapExplain(meta?.oi_explain);
             const turnDualLedger = mapDualLedger(
               meta?.dual_ledger ?? meta?.mission_ledger,
@@ -221,10 +241,6 @@ export const BotMessageList: React.FC<BotMessageListProps> = ({
               persistedDelegations,
               turnExplain?.selected_topology,
             );
-            const persistedDeliverables = normalizeDeliverableRows(meta?.deliverables).map((d) => ({
-              ...d,
-              personaId: senderId,
-            }));
 
             return (
               <div key={m.id ?? idx} data-turn-id={String(m.id ?? idx)} className={`group flex gap-2.5 ${isOwner ? 'justify-end' : 'justify-start'}`}>
@@ -275,17 +291,9 @@ export const BotMessageList: React.FC<BotMessageListProps> = ({
                     />
                   )}
 
-                  {!isOwner && persistedDeliverables.length > 0 && (
-                    <DelegationDeliverablesMatrix
-                      items={persistedDelegations}
-                      deliverables={persistedDeliverables}
-                      onOpenTab={onOpenTab}
-                      onJumpToBot={(pid) => onSelectTarget?.('persona', pid)}
-                    />
-                  )}
-
-                  {!isOwner && persistedSurfaces.length > 0 && (
+                  {!isOwner && (persistedSurfaces.length > 0 || persistedActivities.length > 0) && (
                     <IntelligenceTurnView
+                      activities={persistedActivities}
                       uiSurfaces={persistedSurfaces}
                       runId={m.run_id ?? undefined}
                       runStatus="completed"
@@ -326,7 +334,7 @@ export const BotMessageList: React.FC<BotMessageListProps> = ({
                     </div>
                   ) : (
                     <div className="conversation-markdown text-fg-editor break-words [overflow-wrap:anywhere]">
-                      <ConversationMarkdown text={rawContent} />
+                      <ConversationMarkdown text={rawContent} workspaceRoot={botWorkspaceRoot} tokenHost={botTokenHost} />
                     </div>
                   )}
 
@@ -468,7 +476,7 @@ export const BotMessageList: React.FC<BotMessageListProps> = ({
 
                   {snap.text ? (
                     <div className="conversation-markdown text-fg-editor break-words [overflow-wrap:anywhere]">
-                      <ConversationMarkdown text={snap.text} isStreaming />
+                      <ConversationMarkdown text={snap.text} isStreaming workspaceRoot={botWorkspaceRoot} tokenHost={botTokenHost} />
                     </div>
                   ) : (
                     <span className="text-[11px] text-fg-muted">Working on your request…</span>

@@ -13,30 +13,31 @@ import {
 import type { ChatMessage, Session } from '@/types';
 import type { ActiveWorkbench } from '@/types/workbench';
 import { useGovernance } from '@/context/GovernanceContext';
-import { AgentWorkingStatus } from './AgentWorkingStatus';
+import { useAppContext } from '@/context/AppContext';
 import { ComposerPlusMenu } from './ComposerPlusMenu';
 import { ModelSelector } from './ModelSelector';
 import { PromptQueueStack, type QueuedPromptItem } from './PromptQueueStack';
 import { LocalVoiceDictationBar } from './LocalVoiceDictationBar';
 import { inspectVisionAttachmentState } from './attachmentEncoder';
 
-export type AutonomyTier = 'supervised' | 'balanced' | 'auto';
+export type AutonomyTier = 'supervised' | 'auto';
 
 interface SlashItem {
   cmd: string;
   label: string;
   description: string;
+  workbenches?: ActiveWorkbench[];
 }
 
 const SLASH_COMMANDS: SlashItem[] = [
   { cmd: '/plan ', label: '/plan <goal>', description: 'Preview steps & estimated cost before running' },
-  { cmd: '/draft ', label: '/draft', description: 'Open Copilot Drafts or draft an external message' },
-  { cmd: '/note ', label: '/note', description: 'Open personal Markdown Notes' },
-  { cmd: '/automate', label: '/automate', description: 'Open Automations & schedules' },
+  { cmd: '/draft ', label: '/draft', description: 'Open Copilot Drafts or draft an external message', workbenches: ['copilot'] },
+  { cmd: '/note ', label: '/note', description: 'Open personal Markdown Notes', workbenches: ['copilot'] },
+  { cmd: '/automate', label: '/automate', description: 'Open Automations & schedules', workbenches: ['copilot'] },
   { cmd: '/promote ', label: '/promote', description: 'Turn this chat into a Task' },
-  { cmd: '/coding', label: '/coding', description: 'Handoff to Coding Workbench' },
-  { cmd: '/research', label: '/research', description: 'Handoff to Research Workbench' },
-  { cmd: '/quant', label: '/quant', description: 'Handoff to Quant Workbench' },
+  { cmd: '/coding', label: '/coding', description: 'Handoff to Coding Workbench', workbenches: ['copilot', 'research', 'quant'] },
+  { cmd: '/research', label: '/research', description: 'Handoff to Research Workbench', workbenches: ['copilot', 'engineering', 'quant'] },
+  { cmd: '/quant', label: '/quant', description: 'Handoff to Quant Workbench', workbenches: ['copilot', 'engineering', 'research'] },
 ];
 
 export interface UnifiedComposerProps {
@@ -52,8 +53,6 @@ export interface UnifiedComposerProps {
   isPlusMenuOpen: boolean;
   setIsPlusMenuOpen: React.Dispatch<React.SetStateAction<boolean>>;
   onTriggerFileInput: () => void;
-  onOpenSkills: () => void;
-  onOpenPlugins: () => void;
   textareaRef: React.RefObject<HTMLTextAreaElement | null>;
   onSelectModel: (modelId: string, effort?: string, accountId?: string) => void;
   isSubmitting: boolean;
@@ -81,8 +80,6 @@ export const UnifiedComposer: React.FC<UnifiedComposerProps> = ({
   isPlusMenuOpen,
   setIsPlusMenuOpen,
   onTriggerFileInput,
-  onOpenSkills,
-  onOpenPlugins,
   textareaRef,
   onSelectModel,
   isSubmitting,
@@ -97,7 +94,19 @@ export const UnifiedComposer: React.FC<UnifiedComposerProps> = ({
   onDropQueuedPrompt,
 }) => {
   const { personas } = useGovernance();
+  const { activeWorkspace } = useAppContext();
   const [menuIndex, setMenuIndex] = useState(0);
+  const [agentSkills, setAgentSkills] = useState<Array<{ id: string; name: string; description: string; enabled: boolean }>>([]);
+
+  useEffect(() => {
+    let active = true;
+    import('@/api/daemon_client').then(({ daemonClient }) =>
+      daemonClient.gateway.listAgentSkills(activeWorkspace?.path).then((rows) => {
+        if (active) setAgentSkills(rows.filter((s) => s.enabled));
+      }).catch(() => {})
+    );
+    return () => { active = false; };
+  }, [activeWorkspace?.path]);
 
   // Auto-resize textarea height cleanly between 1 and 8 lines
   useEffect(() => {
@@ -111,7 +120,7 @@ export const UnifiedComposer: React.FC<UnifiedComposerProps> = ({
 
   // Detect @persona mention query at end of input or active token
   const mentionMatch = inputText.match(/(?:^|\s)@([a-zA-Z0-9_-]*)$/);
-  const slashMatch = inputText.match(/^\/([a-zA-Z0-9_-]*)$/);
+  const slashMatch = inputText.match(/(?:^|\s)\/([a-zA-Z0-9_-]*)$/);
 
   const mentionItems = useMemo(() => {
     if (!mentionMatch) return [];
@@ -125,8 +134,14 @@ export const UnifiedComposer: React.FC<UnifiedComposerProps> = ({
   const slashItems = useMemo(() => {
     if (!slashMatch) return [];
     const q = slashMatch[1].toLowerCase();
-    return SLASH_COMMANDS.filter((item) => !q || item.cmd.slice(1).toLowerCase().startsWith(q));
-  }, [slashMatch]);
+    const skillItems: SlashItem[] = agentSkills.map((s) => ({
+      cmd: `/${s.id} `,
+      label: `/${s.id}`,
+      description: s.description || s.name,
+    }));
+    const scopedCommands = SLASH_COMMANDS.filter((item) => !item.workbenches || item.workbenches.includes(mode));
+    return [...scopedCommands, ...skillItems].filter((item) => !q || item.cmd.slice(1).toLowerCase().startsWith(q));
+  }, [slashMatch, mode, agentSkills]);
 
   const showMentions = Boolean(mentionMatch && mentionItems.length > 0);
   const showSlash = Boolean(!showMentions && slashMatch && slashItems.length > 0);
@@ -144,7 +159,10 @@ export const UnifiedComposer: React.FC<UnifiedComposerProps> = ({
   };
 
   const applySlash = (cmd: string) => {
-    setInputText(cmd);
+    const replaced = inputText.replace(/(?:^|\s)\/([a-zA-Z0-9_-]*)$/, (full) =>
+      full.startsWith(' ') ? ` ${cmd}` : cmd
+    );
+    setInputText(replaced);
     textareaRef.current?.focus();
   };
 
@@ -187,7 +205,7 @@ export const UnifiedComposer: React.FC<UnifiedComposerProps> = ({
   const displayModel = selectedModel || session?.model;
   const canSteer = Boolean(liveMessage && session.nativeHarnessId);
   const nextAutonomy = () =>
-    onChangeAutonomyTier(autonomyTier === 'supervised' ? 'balanced' : autonomyTier === 'balanced' ? 'auto' : 'supervised');
+    onChangeAutonomyTier(autonomyTier === 'supervised' ? 'auto' : 'supervised');
 
   const contextBudget = useMemo(() => {
     const m = (displayModel || '').toLowerCase();
@@ -313,7 +331,20 @@ export const UnifiedComposer: React.FC<UnifiedComposerProps> = ({
             <LocalVoiceDictationBar
               onTranscript={(spoken) => setInputText(inputText.trim() ? `${inputText.trim()} ${spoken}` : spoken)}
             />
-            <ComposerPlusMenu isOpen={isPlusMenuOpen} onClose={() => setIsPlusMenuOpen(false)} onAddFilesOrPhotos={onTriggerFileInput} onOpenSkills={onOpenSkills} onAddPlugins={onOpenPlugins} position="top" />
+            <ComposerPlusMenu
+              isOpen={isPlusMenuOpen}
+              onClose={() => setIsPlusMenuOpen(false)}
+              onAddFilesOrPhotos={onTriggerFileInput}
+              onInsertSkill={() => {
+                setInputText(inputText.trim() ? `${inputText.trimEnd()} /` : '/');
+                textareaRef.current?.focus();
+              }}
+              onInsertPlan={() => {
+                setInputText(inputText.trimStart().startsWith('/plan') ? inputText : `/plan ${inputText}`);
+                textareaRef.current?.focus();
+              }}
+              position="top"
+            />
           </div>
 
           <div className="flex items-center gap-1.5">
@@ -321,11 +352,11 @@ export const UnifiedComposer: React.FC<UnifiedComposerProps> = ({
               <button
                 type="button"
                 onClick={nextAutonomy}
-                title={`Bot dispatch risk tier: ${autonomyTier} (click to cycle)`}
-                className="inline-flex items-center gap-1 rounded-full border border-border-subtle bg-surface-2/70 px-2 py-0.5 text-[10.5px] font-medium text-fg-muted hover:text-fg-editor cursor-pointer capitalize"
+                title={`Bot dispatch risk tier: ${autonomyTier === 'auto' ? 'Auto (medium)' : 'Ask (low)'}`}
+                className="inline-flex items-center gap-1 rounded-full border border-border-subtle bg-surface-2/70 px-2 py-0.5 text-[10.5px] font-medium text-fg-muted hover:text-fg-editor cursor-pointer"
               >
                 <Shield className="size-3 text-workbench-accent" />
-                {autonomyTier}
+                {autonomyTier === 'auto' ? 'Auto' : 'Ask'}
               </button>
             )}
             {contextBudget.usedTokens > 0 && (
@@ -401,23 +432,6 @@ export const UnifiedComposer: React.FC<UnifiedComposerProps> = ({
 
   return (
     <div className="shrink-0 bg-gradient-to-t from-canvas via-canvas/95 to-transparent px-4 pt-3 pb-3.5">
-      {liveMessage && (
-        <div className="max-w-[740px] mx-auto mb-2">
-          <AgentWorkingStatus
-            status={liveMessage.runStatus}
-            runId={liveMessage.runId}
-            harnessName={
-              mode === 'research' ? 'Research Copilot'
-                : mode === 'quant' ? 'Quant Strategist'
-                : mode === 'copilot' ? 'Personal Copilot'
-                : 'Coding Assistant'
-            }
-            currentActivity={liveMessage.activities?.[liveMessage.activities.length - 1]}
-            onStop={() => liveMessage.runId && onStopClick(liveMessage.runId)}
-            onFocusSteer={canSteer ? () => textareaRef.current?.focus() : undefined}
-          />
-        </div>
-      )}
       <div className="max-w-[740px] mx-auto">
         {queuedPrompts.length > 0 && onEditQueuedPrompt && onDropQueuedPrompt && (
           <PromptQueueStack

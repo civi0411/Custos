@@ -37,16 +37,36 @@ export const quantSelectionStore = {
   },
   update(patch: Partial<Omit<QuantSelectionState, 'revision'>>, bumpRevision = false, scopeKey = 'global') {
     const current = this.getSnapshot(scopeKey);
-    states.set(scopeKey, {
+    const next: QuantSelectionState = {
       ...current,
       ...patch,
       revision: bumpRevision ? current.revision + 1 : current.revision,
-    });
+    };
+    states.set(scopeKey, next);
+    if (scopeKey !== 'global') {
+      const globalCurr = this.getSnapshot('global');
+      states.set('global', {
+        ...globalCurr,
+        ...patch,
+        revision: bumpRevision ? globalCurr.revision + 1 : globalCurr.revision,
+      });
+    }
+    emit();
+  },
+  focusScope(scopeKey: string) {
+    if (scopeKey === 'global') return;
+    const scoped = states.get(scopeKey);
+    if (!scoped) return;
+    states.set('global', { ...scoped });
     emit();
   },
   notifyMutation(scopeKey = 'global') {
     const current = this.getSnapshot(scopeKey);
     states.set(scopeKey, { ...current, revision: current.revision + 1 });
+    if (scopeKey !== 'global') {
+      const globalCurr = this.getSnapshot('global');
+      states.set('global', { ...globalCurr, revision: globalCurr.revision + 1 });
+    }
     emit();
   },
 };

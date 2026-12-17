@@ -77,7 +77,7 @@ export interface OrcaTabbedContainerProps {
   onAskAgent?: (draft: string, sessionId?: string, opts?: { placement?: 'primary' | 'split'; directSteer?: boolean }) => void;
   onHandoffToCoding?: (claims: unknown[], result: import('@/types/domain').HandoffToCodingResult) => void;
   splitPercent?: number;
-  onOpenTab?: (id: OrcaTabId, customUrl?: string, customTitle?: string, targetPane?: 'primary' | 'split', targetWorkspaceId?: string) => void;
+  onOpenTab?: (id: OrcaTabId, customUrl?: string, customTitle?: string, targetPane?: 'primary' | 'split', targetWorkspaceId?: string, splitRatio?: number) => void;
   onOpenResourcePicker?: (targetPane?: 'primary' | 'split', anchor?: { top: number; left: number }) => void;
   activeWorkspaceId?: string;
   onSelectWorkspace?: (id: string) => void;
@@ -97,6 +97,9 @@ export interface OrcaTabbedContainerProps {
   onAttachWorkspace?: (taskId: string, workspaceId: string) => Promise<void>;
   onDeleteTask?: (taskId: string) => Promise<void>;
   onRefreshTasks?: () => Promise<import('@/types/domain').Task[]>;
+  onCloseTab?: (tabId: string) => void;
+  onToggleZoom?: () => void;
+  onCanvasLayoutChange?: (info: { groupCount: number; hasActiveStageTab: boolean }) => void;
 }
 
 const UnavailableResource = ({ resource, onRetry }: { resource: ResourceDefinition; onRetry?: () => void }) => <WorkbenchEmptyState title={resource.title + ' is unavailable'} description={resource.reason || resource.description} action={onRetry ? <button type="button" className="canvas-open-button" onClick={onRetry}>Retry connection</button> : undefined} />;
@@ -115,6 +118,7 @@ export const ResourceContent: React.FC<OrcaTabbedContainerProps> = ({
   onAskAgent,
   onHandoffToCoding,
   onOpenTab,
+  onToggleZoom,
   activeWorkspaceId,
   onSelectWorkspace,
   activeWorkspace: _activeWorkspace,
@@ -133,6 +137,7 @@ export const ResourceContent: React.FC<OrcaTabbedContainerProps> = ({
   onAttachWorkspace,
   onDeleteTask,
   onRefreshTasks,
+  onCloseTab,
 }) => {
   const { installedWorkbenches, workbenchStates, activateWorkbench } = useAppContext();
   const { resources, retry } = useResourceCatalog(catalog);
@@ -355,7 +360,12 @@ export const ResourceContent: React.FC<OrcaTabbedContainerProps> = ({
     if (tabType === 'stage') {
       return frameTabResource(
         <React.Suspense fallback={<div className="flex h-full items-center justify-center text-xs text-fg-muted">Loading Sovereign Stage…</div>}>
-          <SovereignStagePanel variant="canvas" initialUrl={tab.url} />
+          <SovereignStagePanel
+            variant="canvas"
+            initialUrl={tab.url}
+            onClose={onCloseTab ? () => onCloseTab(tab.id) : undefined}
+            onToggleZoom={onToggleZoom}
+          />
         </React.Suspense>,
       );
     }

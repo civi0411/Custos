@@ -2,11 +2,13 @@ import React from 'react';
 import { RefreshCw, FileCode } from 'lucide-react';
 import { useAppContext } from '@/context/AppContext';
 import { daemonClient } from '@/api/daemon_client';
+import { steerSession } from '@/api/git_projection_client';
 import { CompanionFileViewer } from '@/components/viewer';
 import type { FilesChangesPaneProps } from './types';
 import { DiffViewerCanvas, formatDiffAnnotationBatch } from './DiffViewerCanvas';
 import { EmptyCanvasView } from './EmptyCanvasView';
 import { FilesCommitBar } from './FilesCommitBar';
+import { TurnReviewLensBar } from './TurnReviewLensBar';
 import { buildAnchorSignature, reanchorAnnotations } from './reanchorComments';
 import { useFilesChangesData } from './useFilesChangesData';
 
@@ -21,7 +23,7 @@ export const FilesChangesView: React.FC<FilesChangesPaneProps> = ({
   onShowToast,
   onOpenTab,
 }) => {
-  const { handleOpenFolderDirect, activeWorkspaceId: ctxActiveWorkspaceId, workspaces: ctxWorkspaces, openInspectorTab } = useAppContext();
+  const { handleOpenFolderDirect, activeWorkspaceId: ctxActiveWorkspaceId, activeSessionId, workspaces: ctxWorkspaces, openInspectorTab, activeWorkbench } = useAppContext();
   const activeWorkspaceId = propActiveWorkspaceId ?? ctxActiveWorkspaceId;
 
   const {
@@ -42,10 +44,25 @@ export const FilesChangesView: React.FC<FilesChangesPaneProps> = ({
     onShowToast,
   });
 
+  const [isEditingFile, setIsEditingFile] = React.useState(false);
+  const [editedContent, setEditedContent] = React.useState<string | null>(null);
+
   React.useEffect(() => {
-    if (!fileContent?.content || diffAnnotations.length === 0) return;
-    setDiffAnnotations((prev) => reanchorAnnotations(prev, fileContent.content));
-  }, [fileContent?.content]);
+    setIsEditingFile(false);
+    setEditedContent(null);
+  }, [selectedPath, fileContent?.content]);
+
+  React.useEffect(() => {
+    if (!selectedPath || !fileContent?.content || diffAnnotations.length === 0) return;
+    const content = fileContent.content;
+    setDiffAnnotations((prev) => {
+      const target = prev.filter((a) => a.filePath === selectedPath);
+      if (target.length === 0) return prev;
+      const updated = reanchorAnnotations(target, content);
+      let idx = 0;
+      return prev.map((a) => (a.filePath === selectedPath ? updated[idx++] : a));
+    });
+  }, [selectedPath, fileContent?.content]);
 
   return (
     <div className="flex h-full bg-[var(--color-canvas)] text-[var(--color-editor-fg)]">
@@ -76,6 +93,15 @@ export const FilesChangesView: React.FC<FilesChangesPaneProps> = ({
               <span className="min-w-0 text-[var(--color-fg-muted)]">Could not load this file’s diff: {fileDiffError}</span>
               <button type="button" className="canvas-open-button shrink-0" onClick={() => void loadData()}>Retry</button>
             </div>
+          )}
+          {selectedWorkspaceId && (selectedPath || changedFileList.length > 0) && (
+            <TurnReviewLensBar
+              sessionId={activeSessionId || undefined}
+              workspaceId={selectedWorkspaceId}
+              workspaceRoot={workspaces.find((w) => w.id === selectedWorkspaceId)?.path}
+              onShowToast={onShowToast}
+              onReloadDiff={() => void loadData()}
+            />
           )}
           {selectedPath ? (
             loadingContent ? (
@@ -114,6 +140,11 @@ export const FilesChangesView: React.FC<FilesChangesPaneProps> = ({
                 onRemoveAnnotation={(id) =>
                   setDiffAnnotations((prev) => prev.filter((a) => a.id !== id))
                 }
+                onResolveAnnotation={(id) =>
+                  setDiffAnnotations((prev) =>
+                    prev.map((a) => (a.id === id ? { ...a, status: 'human_resolved' } : a))
+                  )
+                }
                 onClearAnnotations={() => setDiffAnnotations([])}
                 sendingAnnotations={sendingAnnotations}
                 workspaceRoot={workspaces.find((w) => w.id === selectedWorkspaceId)?.path}
@@ -122,11 +153,15 @@ export const FilesChangesView: React.FC<FilesChangesPaneProps> = ({
                   if (!selectedWorkspaceId || diffAnnotations.length === 0) return;
                   try {
                     setSendingAnnotations(true);
-                    await daemonClient.steerWorkspaceAgent(
-                      selectedWorkspaceId,
-                      formatDiffAnnotationBatch(diffAnnotations)
+                    const batchMsg = formatDiffAnnotationBatch(diffAnnotations);
+                    if (activeSessionId) {
+                      await steerSession(activeSessionId, batchMsg);
+                    } else {
+                      await daemonClient.steerWorkspaceAgent(selectedWorkspaceId, batchMsg);
+                    }
+                    setDiffAnnotations((prev) =>
+                      prev.map((a) => ({ ...a, status: 'sent_to_agent' }))
                     );
-                    setDiffAnnotations([]);
                     onShowToast?.('Sent inline diff review batch to workspace agent');
                   } catch (err) {
                     onShowToast?.(`Failed to steer agent: ${String(err)}`);
@@ -138,12 +173,23 @@ export const FilesChangesView: React.FC<FilesChangesPaneProps> = ({
             ) : fileContent ? (
               <CompanionFileViewer
                 path={selectedPath}
-                content={fileContent.content}
+                content={isEditingFile && editedContent !== null ? editedContent : fileContent.content}
                 isBinary={fileContent.is_binary}
                 truncated={fileContent.truncated}
                 sizeBytes={fileContent.size_bytes}
                 lineCount={fileContent.lineCount ?? (fileContent as any).line_count}
-                isReadOnly={true}
+                isReadOnly={!isEditingFile}
+                onChangeText={isEditingFile ? (txt) => setEditedContent(txt) : undefined}
+                onSave={isEditingFile && selectedWorkspaceId ? async () => {
+                  try {
+                    await daemonClient.writeWorkspaceFile(selectedWorkspaceId, selectedPath, editedContent ?? fileContent.content);
+                    setIsEditingFile(false);
+                    onShowToast?.(`Saved ${selectedPath}`);
+                    await loadData();
+                  } catch (err) {
+                    onShowToast?.(`Save failed: ${err instanceof Error ? err.message : String(err)}`);
+                  }
+                } : undefined}
                 onOpenInBrowser={(url) => {
                   const fileName = selectedPath.split('/').pop() || 'Web Preview';
                   onOpenTab?.('browser', url, `${fileName} - Browser`);
@@ -151,6 +197,22 @@ export const FilesChangesView: React.FC<FilesChangesPaneProps> = ({
                 }}
                 extraHeaderActions={
                   <div className="flex items-center gap-1.5">
+                    {!fileContent.is_binary && !fileContent.truncated && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (!isEditingFile) setEditedContent(fileContent.content);
+                          setIsEditingFile((v) => !v);
+                        }}
+                        className={`px-2 py-0.5 rounded text-[10px] font-medium border transition cursor-pointer ${
+                          isEditingFile
+                            ? 'border-workbench-accent/50 bg-workbench-accent/15 text-fg-editor'
+                            : 'border-[var(--color-border-subtle)] bg-[var(--color-surface-2)] text-[var(--color-fg-muted)] hover:text-fg-editor'
+                        }`}
+                      >
+                        {isEditingFile ? 'Editing' : 'Edit'}
+                      </button>
+                    )}
                     {fileDiff && (
                       <div className="flex items-center rounded bg-[var(--color-surface-2)] p-0.5 border border-[var(--color-border-subtle)] text-[10px]">
                         <button
@@ -224,7 +286,11 @@ export const FilesChangesView: React.FC<FilesChangesPaneProps> = ({
           ) : (
             <EmptyCanvasView
               type="no-file-selected"
-              onOpenExplorer={() => openInspectorTab('files')}
+              onOpenExplorer={() => {
+                if (activeWorkbench === 'engineering' || activeWorkbench === 'research') {
+                  openInspectorTab('files');
+                }
+              }}
               onOpenTab={onOpenTab}
               changedFileList={changedFileList}
               workspaceFiles={workspaceFiles}
@@ -232,11 +298,10 @@ export const FilesChangesView: React.FC<FilesChangesPaneProps> = ({
               workspaceId={selectedWorkspaceId}
             />
           )}
-          {selectedWorkspaceId && (
+          {selectedWorkspaceId && activeWorkbench === 'engineering' && (
             <FilesCommitBar
-              workspaceId={selectedWorkspaceId}
               changedCount={changedFileList.length}
-              onCommitted={loadData}
+              workspaceRoot={workspaces.find((w) => w.id === selectedWorkspaceId)?.path}
               onShowToast={onShowToast}
             />
           )}

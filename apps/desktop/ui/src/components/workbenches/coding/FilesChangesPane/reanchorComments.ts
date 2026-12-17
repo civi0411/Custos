@@ -1,10 +1,18 @@
 import type { DiffLineAnnotation } from './DiffViewerCanvas';
 
+export type ReviewAnnotationStatus =
+  | 'draft'
+  | 'sent_to_agent'
+  | 'updated_verify'
+  | 'pending'
+  | 'human_resolved';
+
 export interface AnchoredDiffAnnotation extends DiffLineAnnotation {
   lineHash?: string;
   prev2Hash?: string;
   next2Hash?: string;
   orphanedAtTurn?: string;
+  status?: ReviewAnnotationStatus;
 }
 
 function hashText(s: string): string {
@@ -54,11 +62,18 @@ export function reanchorAnnotations(
     const bestLine = exactMatch ?? matches.reduce((best, cur) =>
       Math.abs(cur - ann.startLine) < Math.abs(best - ann.startLine) ? cur : best, matches[0]);
     const span = Math.max(0, ann.endLine - ann.startLine);
+    const nextStatus: ReviewAnnotationStatus | undefined =
+      ann.status === 'sent_to_agent'
+        ? bestLine !== ann.startLine || ann.orphanedAtTurn
+          ? 'updated_verify'
+          : 'pending'
+        : ann.status;
     return {
       ...ann,
       startLine: bestLine,
       endLine: bestLine + span,
       orphanedAtTurn: undefined,
+      status: nextStatus,
     };
   });
 }

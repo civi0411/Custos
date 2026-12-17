@@ -20,6 +20,7 @@ import { getErrorMessage } from '@/lib/utils';
 import type { WorkspaceDiffSummary } from '@/types/domain';
 import { BotAvatar } from './BotAvatar';
 
+import { emitAppEvent } from '@/lib/appEvents';
 export interface BotProposalData {
   id: string;
   name: string;
@@ -67,13 +68,13 @@ function diffLineClass(line: string): string {
     return 'bg-surface-2/70 text-fg-editor font-semibold';
   }
   if (line.startsWith('@@')) {
-    return 'bg-sky-500/10 text-sky-600 dark:text-sky-400';
+    return 'bg-state-info/10 text-state-info';
   }
   if (line.startsWith('+')) {
-    return 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-300';
+    return 'bg-task-active/10 text-task-active';
   }
   if (line.startsWith('-')) {
-    return 'bg-rose-500/10 text-rose-700 dark:text-rose-300';
+    return 'bg-task-failed/10 text-task-failed';
   }
   return 'text-fg-muted';
 }
@@ -218,7 +219,7 @@ export const BotDelegationRow: React.FC<{
             res.merge_detail ||
             `Merged ${res.winner_branch || item.branch} into ${res.target_branch || item.targetBranch || 'target'}`,
         });
-        window.dispatchEvent(new CustomEvent('custos:workspace-mutated'));
+        emitAppEvent('custos:workspace-mutated');
       } else {
         setMergeState({
           status: 'failed',

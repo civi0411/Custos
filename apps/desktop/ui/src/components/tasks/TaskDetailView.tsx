@@ -48,13 +48,16 @@ export const TaskDetailView: React.FC<TaskDetailViewProps> = ({
 }) => {
   const bucket = getTaskBucket(task.status);
   const packInfo = getPackInfo(task.contract?.pack_id || task.metadata?.pack_id);
-  const criteria = task.contract?.criteria || [];
+  const criteria = task.contract?.criteria || (task as any).active_contract_revision?.criteria || [];
   const taskSessions = sessions.filter((s) => (s.task_id || s.taskId) === task.id);
 
   const { updateTask } = useAppContext();
   const [isUpdatingStatus, setIsUpdatingStatus] = useState(false);
   const [isEditingTitle, setIsEditingTitle] = useState(false);
   const [titleDraft, setTitleDraft] = useState(task.title || '');
+  const [isEditingDesc, setIsEditingDesc] = useState(false);
+  const [descDraft, setDescDraft] = useState(task.contract?.description || '');
+  const [newCriterion, setNewCriterion] = useState('');
   const [selectedWorkspaceId, setSelectedWorkspaceId] = useState<string>(
     task.metadata?.workspace_id || ''
   );
@@ -63,7 +66,10 @@ export const TaskDetailView: React.FC<TaskDetailViewProps> = ({
     setSelectedWorkspaceId(task.metadata?.workspace_id || '');
     setTitleDraft(task.title || '');
     setIsEditingTitle(false);
-  }, [task.id, task.title, task.metadata?.workspace_id]);
+    setDescDraft(task.contract?.description || '');
+    setIsEditingDesc(false);
+    setNewCriterion('');
+  }, [task.id, task.metadata?.workspace_id, task.title, task.contract?.description]);
 
   const commitTitleRename = async () => {
     const trimmed = titleDraft.trim();
@@ -238,17 +244,56 @@ export const TaskDetailView: React.FC<TaskDetailViewProps> = ({
               </div>
             )}
 
-            {task.contract?.description &&
-            !/^(?:engineering|assistant|coding|copilot|research|quant)\s+conversation\s+task$/i.test(
-              task.contract.description.trim(),
-            ) ? (
-              <div className="mt-4 text-xs leading-relaxed text-fg-muted whitespace-pre-wrap">
-                {task.contract.description}
+            {isEditingDesc ? (
+              <div className="mt-3 space-y-2">
+                <textarea
+                  value={descDraft}
+                  onChange={(e) => setDescDraft(e.target.value)}
+                  rows={3}
+                  placeholder="Describe task goal & constraints…"
+                  className="w-full rounded-lg border border-border-default bg-canvas px-2.5 py-1.5 text-xs text-fg-editor focus:outline-none focus:border-border-focus"
+                />
+                <div className="flex gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      void updateTask(task.id, { description: descDraft });
+                      setIsEditingDesc(false);
+                    }}
+                    className="rounded bg-workbench-accent px-2.5 py-1 text-[11px] font-medium text-on-accent cursor-pointer"
+                  >
+                    Save
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => { setDescDraft(task.contract?.description || ''); setIsEditingDesc(false); }}
+                    className="rounded px-2 py-1 text-[11px] text-fg-muted hover:bg-surface-2 cursor-pointer"
+                  >
+                    Cancel
+                  </button>
+                </div>
               </div>
             ) : (
-              <p className="mt-3 text-xs italic text-fg-muted/60">
-                No description.
-              </p>
+              <div className="group/desc mt-3 flex items-start justify-between gap-2">
+                {task.contract?.description &&
+                !/^(?:engineering|assistant|coding|copilot|research|quant)\s+conversation\s+task$/i.test(
+                  task.contract.description.trim(),
+                ) ? (
+                  <div className="text-xs leading-relaxed text-fg-muted whitespace-pre-wrap">
+                    {task.contract.description}
+                  </div>
+                ) : (
+                  <p className="text-xs italic text-fg-muted/60">No description.</p>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setIsEditingDesc(true)}
+                  className="opacity-0 group-hover/desc:opacity-100 rounded p-1 text-fg-muted hover:text-fg-editor hover:bg-surface-2 transition cursor-pointer shrink-0"
+                  title="Edit description"
+                >
+                  <Pencil className="size-3" />
+                </button>
+              </div>
             )}
           </div>
 
@@ -274,7 +319,7 @@ export const TaskDetailView: React.FC<TaskDetailViewProps> = ({
               </p>
             ) : (
               <ul className="divide-y divide-border-muted/30 pt-1">
-                {criteria.map((c, i) => (
+                {criteria.map((c: any, i: number) => (
                   <li
                     key={`${c.name}-${i}`}
                     className="flex items-start justify-between gap-3 py-3 text-xs"
@@ -288,7 +333,7 @@ export const TaskDetailView: React.FC<TaskDetailViewProps> = ({
                         )}
                       </div>
                       <div className="space-y-0.5">
-                        <div className="font-medium text-fg-editor">{c.name}</div>
+                        <div className="font-medium text-fg-editor">{c.name || (c as any).rubric || (c as any).criterion_id}</div>
                         {c.description && (
                           <div className="text-[11px] text-fg-muted">{c.description}</div>
                         )}
@@ -308,6 +353,39 @@ export const TaskDetailView: React.FC<TaskDetailViewProps> = ({
                 ))}
               </ul>
             )}
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                const rubric = newCriterion.trim();
+                if (!rubric) return;
+                const next = [
+                  ...criteria.map((c: any) => ({
+                    criterion_id: c.criterion_id,
+                    rubric: c.rubric || c.name,
+                    pack: c.pack || task.contract?.pack_id || 'assistant',
+                  })),
+                  { rubric, pack: task.contract?.pack_id || 'assistant' },
+                ];
+                void updateTask(task.id, { criteria: next });
+                setNewCriterion('');
+              }}
+              className="mt-3 flex items-center gap-2 pt-3 border-t border-border-muted/40"
+            >
+              <input
+                type="text"
+                value={newCriterion}
+                onChange={(e) => setNewCriterion(e.target.value)}
+                placeholder="Add acceptance criterion…"
+                className="min-w-0 flex-1 rounded-lg border border-border-subtle bg-canvas px-2.5 py-1.5 text-xs text-fg-editor focus:outline-none focus:border-border-focus"
+              />
+              <button
+                type="submit"
+                disabled={!newCriterion.trim()}
+                className="shrink-0 rounded-lg border border-border-muted bg-surface-2 px-2.5 py-1.5 text-[11px] font-medium text-fg-editor hover:bg-surface-3 disabled:opacity-40 cursor-pointer"
+              >
+                Add
+              </button>
+            </form>
           </div>
 
           <TaskDeliverables taskId={task.id} />

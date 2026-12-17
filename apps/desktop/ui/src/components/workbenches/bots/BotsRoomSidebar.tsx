@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ChevronDown, ChevronRight, Crown, Plus, Search, ShieldAlert, X } from 'lucide-react';
 import { CollapsibleSection } from '@/components/common/CollapsibleSection';
+import { confirmDialog } from '@/components/common/ConfirmModal';
 import { daemonClient } from '@/api/daemon_client';
 import type { PersonaThreadSummary } from '@/api/personas_client';
 import { contextMenuService } from '@/components/common/context-menu/ContextMenuService';
@@ -17,6 +18,7 @@ import type { BossRoomTarget } from '@/architecture/bossNavigation';
 import { BotAvatar, BotGroupFaces } from './BotAvatar';
 import { BotSidebarThreadList } from './BotSidebarThreadList';
 
+import { emitAppEvent } from '@/lib/appEvents';
 export interface BotsRoomSidebarProps {
   activeTarget: BossRoomTarget;
   onSelectTarget: (target: BossRoomTarget) => void;
@@ -171,7 +173,7 @@ export const BotsRoomSidebar: React.FC<BotsRoomSidebarProps> = ({
     separatorBefore: true,
     execute: () =>
       daemonClient.personas.clearPersonaRoom(roomId).then(() => {
-        window.dispatchEvent(new CustomEvent('custos:workspace-mutated'));
+        emitAppEvent('custos:workspace-mutated');
         void loadThreadsAndWork();
       }).catch(() => {}),
   });
@@ -225,7 +227,7 @@ export const BotsRoomSidebar: React.FC<BotsRoomSidebarProps> = ({
                       daemonClient.personas
                         .setPersonaEnabled(p.id, !p.enabled)
                         .then(() => {
-                          window.dispatchEvent(new CustomEvent('custos:workspace-mutated'));
+                          emitAppEvent('custos:workspace-mutated');
                           return refresh();
                         })
                         .catch(() => {}),
@@ -236,13 +238,19 @@ export const BotsRoomSidebar: React.FC<BotsRoomSidebarProps> = ({
                     label: 'Delete Bot',
                     danger: true,
                     separatorBefore: true,
-                    execute: () => {
-                      if (!window.confirm(`Delete bot @${p.id}?`)) return Promise.resolve();
-                      return daemonClient.personas
+                    execute: async () => {
+                      const ok = await confirmDialog({
+                        title: 'Delete bot',
+                        message: `Delete bot @${p.id}?`,
+                        confirmLabel: 'Delete',
+                        danger: true,
+                      });
+                      if (!ok) return;
+                      await daemonClient.personas
                         .deletePersona(p.id)
                         .then(async () => {
                           if (selected) onSelectTarget({ personaId: bossPersona?.id || 'boss' });
-                          window.dispatchEvent(new CustomEvent('custos:workspace-mutated'));
+                          emitAppEvent('custos:workspace-mutated');
                           await refresh();
                         })
                         .catch(() => {});

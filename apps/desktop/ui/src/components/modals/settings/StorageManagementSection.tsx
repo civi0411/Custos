@@ -4,7 +4,9 @@ import { daemonClient } from '@/api/daemon_client';
 import type { StorageQuotaPolicy } from '@/api/shared_capabilities_client';
 import { useAppContext } from '@/context/AppContext';
 import { WorkbenchStoragePanel } from './WorkbenchStoragePanel';
+import { confirmDialog } from '@/components/common/ConfirmModal';
 
+import { emitAppEvent } from '@/lib/appEvents';
 interface StorageStats {
   db_bytes: number;
   freelist_bytes: number;
@@ -130,7 +132,7 @@ export const StorageManagementSection: React.FC = () => {
           ? `Cleaned ${parts.join(', ') || 'storage'} (${formatBytes(freed)} freed).`
           : 'Storage is already optimized.',
       );
-      window.dispatchEvent(new CustomEvent('custos:workspace-mutated'));
+      emitAppEvent('custos:workspace-mutated');
       await loadStats();
     } catch (err) {
       showToast?.(`Storage cleanup failed: ${err instanceof Error ? err.message : String(err)}`);
@@ -363,8 +365,14 @@ export const StorageManagementSection: React.FC = () => {
           <button
             type="button"
             disabled={Boolean(busyAction)}
-            onClick={() => {
-              if (!window.confirm('Delete completed tasks and inactive sessions older than 30 days?')) return;
+            onClick={async () => {
+              const ok = await confirmDialog({
+                title: 'Prune old data',
+                message: 'Delete completed tasks and inactive sessions older than 30 days?',
+                confirmLabel: 'Prune 30d+',
+                danger: true,
+              });
+              if (!ok) return;
               void runPrune('prune30', {
                 prune_expired_commands: true,
                 prune_outbox_messages: true,

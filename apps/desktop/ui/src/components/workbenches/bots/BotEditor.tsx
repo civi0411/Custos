@@ -90,7 +90,6 @@ export function BotEditor({ templates, initialPersona, compact = false, onSave, 
     if (!pm) return '';
     return pa ? `${pa}::${pm}` : `::${pm}`;
   });
-  const [allowMobile, setAllowMobile] = useState<boolean>(initialPersona?.acts_for?.allow_mobile_dispatch ?? true);
   const [requireBiometric, setRequireBiometric] = useState<boolean>(
     initialPersona?.acts_for?.require_biometric_for_mutations ?? true,
   );
@@ -222,7 +221,6 @@ export function BotEditor({ templates, initialPersona, compact = false, onSave, 
           allowed_capabilities: capabilities.length > 0 ? capabilities : ['fs_read'],
           max_autonomous_risk: maxRisk,
           require_biometric_for_mutations: requireBiometric,
-          allow_mobile_dispatch: allowMobile,
         },
         sovereign_instructions: instructions,
         look_around_job_id: initialPersona?.look_around_job_id ?? null,
@@ -501,10 +499,6 @@ export function BotEditor({ templates, initialPersona, compact = false, onSave, 
           <label className="flex items-center gap-2 text-xs text-fg-editor cursor-pointer">
             <input type="checkbox" checked={requireBiometric} onChange={(e) => setRequireBiometric(e.target.checked)} />
             <span>Require Approval for Mutations</span>
-          </label>
-          <label className="flex items-center gap-2 text-xs text-fg-editor cursor-pointer">
-            <input type="checkbox" checked={allowMobile} onChange={(e) => setAllowMobile(e.target.checked)} />
-            <span>Allow Mobile Dispatch</span>
           </label>
           <label className="flex items-center gap-2 text-xs text-fg-editor cursor-pointer">
             <input type="checkbox" checked={enabled} onChange={(e) => setEnabled(e.target.checked)} />

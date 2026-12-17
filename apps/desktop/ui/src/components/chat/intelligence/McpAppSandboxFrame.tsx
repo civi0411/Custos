@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { ExternalLink, Loader2, Shield } from 'lucide-react';
+import { Loader2, Shield } from 'lucide-react';
 import { daemonClient } from '@/api/daemon_client';
 import { useAppContext } from '@/context/AppContext';
 import { useOptionalStage } from '@/components/stage/StageContext';
@@ -118,7 +118,6 @@ export const McpAppSandboxFrame: React.FC<McpAppSandboxFrameProps> = ({
           <span className="truncate font-medium text-fg-editor">{title}</span>
           <span className="truncate font-mono text-[9.5px] text-fg-subtle">{resourceUri}</span>
         </span>
-        <ExternalLink className="size-3 shrink-0 text-fg-subtle" />
       </div>
       {loading ? (
         <div className="flex h-24 items-center justify-center gap-2 text-xs text-fg-muted">

@@ -56,7 +56,7 @@ export const DecisionVerdictCard: React.FC<DecisionVerdictCardProps> = ({
             {typeof entry.noul === 'number' && (
               <div className="space-y-1">
                 <div className="flex justify-between font-mono text-[10px] text-fg-muted">
-                  <span>Confidence</span>
+                  <span>NOUL</span>
                   <strong className="text-fg-editor">{(entry.noul * 100).toFixed(1)}%</strong>
                 </div>
                 <div className="h-1.5 rounded-full bg-surface-2 overflow-hidden">
@@ -79,6 +79,20 @@ export const DecisionVerdictCard: React.FC<DecisionVerdictCardProps> = ({
               <div className="flex items-center justify-between font-mono text-[10.5px] text-fg-muted">
                 <span>Expected Rubric Score</span>
                 <strong className="text-fg-editor">{entry.score.toFixed(2)}</strong>
+              </div>
+            )}
+
+            {entry.probabilities && Object.keys(entry.probabilities).length > 0 && (
+              <div className="flex flex-wrap gap-1.5 pt-0.5">
+                {Object.entries(entry.probabilities).map(([label, prob]) => (
+                  <span
+                    key={label}
+                    className="inline-flex items-center gap-1 rounded bg-surface-2 px-1.5 py-0.5 font-mono text-[9.5px] text-fg-muted"
+                  >
+                    <span>{label}</span>
+                    <strong className="text-fg-editor">{(Number(prob) * 100).toFixed(0)}%</strong>
+                  </span>
+                ))}
               </div>
             )}
           </div>

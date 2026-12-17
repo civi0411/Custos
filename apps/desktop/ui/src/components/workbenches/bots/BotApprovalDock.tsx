@@ -3,6 +3,7 @@ import { Check, Loader2, ShieldAlert, X } from 'lucide-react';
 import { daemonClient } from '@/api/daemon_client';
 import { SecuritySurface } from '@/components/common/SecuritySurface';
 
+import { emitAppEvent } from '@/lib/appEvents';
 export interface BotApprovalDockProps {
   pendingItems: any[];
   isBoss: boolean;
@@ -102,7 +103,7 @@ export const BotApprovalDock: React.FC<BotApprovalDockProps> = ({
     try {
       const res = await daemonClient.personas.batchResolvePersonaItems(resolutions);
       await onBatchResolved?.(res);
-      window.dispatchEvent(new CustomEvent('custos:workspace-mutated'));
+      emitAppEvent('custos:workspace-mutated');
     } finally {
       setBatching(false);
     }

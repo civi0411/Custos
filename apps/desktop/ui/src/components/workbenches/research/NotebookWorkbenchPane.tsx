@@ -20,6 +20,7 @@ export interface NotebookWorkbenchPaneProps {
   onAskAgent?: (draftText: string) => void;
   onShowToast?: (msg: string) => void;
   onOpenTab?: (id: OrcaTabId) => void;
+  onSwitchToMethods?: () => void;
 }
 // Presentation buffers only. Executed output and saved cells remain daemon-owned.
 const notebookEdits = new Map<string, NotebookCell[]>();
@@ -61,7 +62,7 @@ export function importNotebookCells(parsed: unknown, sessionId: string): Noteboo
       wall_ms: null,
     }));
 }
-export const NotebookWorkbenchPane: React.FC<NotebookWorkbenchPaneProps> = ({ sessionId, notebookId, workspace, onAskAgent, onShowToast, onOpenTab, toolbarNavigation }) => {
+export const NotebookWorkbenchPane: React.FC<NotebookWorkbenchPaneProps> = ({ sessionId, notebookId, workspace, onAskAgent, onShowToast, onOpenTab, onSwitchToMethods, toolbarNavigation }) => {
   const navigate = useNavigate();
   const mutationSnap = useAgentMutationStore();
   const notebookActor = mutationSnap.mutations['research:notebook']?.actor;
@@ -442,7 +443,8 @@ export const NotebookWorkbenchPane: React.FC<NotebookWorkbenchPaneProps> = ({ se
                       createdAt: new Date().toISOString(),
                     });
                     onShowToast?.(`Promoted cell ${index + 1} to Methods Recipe.`);
-                    onOpenTab?.('knowledge');
+                    if (onSwitchToMethods) onSwitchToMethods();
+                    else onOpenTab?.('lab');
                   } catch (err) {
                     onShowToast?.(`Promote failed: ${String(err)}`);
                   }

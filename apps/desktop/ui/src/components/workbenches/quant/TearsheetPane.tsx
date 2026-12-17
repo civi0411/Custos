@@ -6,6 +6,10 @@ import { HumanAgentGuide, useAgentSurfaceSync } from '@/components/common/HumanA
 import { daemonClient } from '@/api/daemon_client';
 import { quantSelectionStore, useQuantSelection } from './quantSelectionStore';
 import type { OrcaTabId } from '../workbenchResources';
+import { QuantPipelineBar } from './QuantPipelineBar';
+import { useSubthreadHost } from '@/components/common/SubthreadHostContext';
+import { quantBrushSelectionAdapter } from '@/architecture/spatialSelection';
+import { useAppContext } from '@/context/AppContext';
 
 interface TearsheetPaneProps {
   taskId?: string;
@@ -46,6 +50,7 @@ function fmtDate(ts: number | null): string {
 }
 
 export function TearsheetPane({ taskId, scopeKey, initialStrategyId, onEnsureTask, onShowToast, onAskAgent, onOpenTab }: TearsheetPaneProps) {
+  const { activeSessionId } = useAppContext();
   const selection = useQuantSelection(scopeKey);
   const [metrics, setMetrics] = useState<TearsheetView | null>(null);
   const [loading, setLoading] = useState<boolean>(true);
@@ -54,6 +59,7 @@ export function TearsheetPane({ taskId, scopeKey, initialStrategyId, onEnsureTas
   const [hoverIdx, setHoverIdx] = useState<number | null>(null);
   const [brushStart, setBrushStart] = useState<number | null>(null);
   const [brushEnd, setBrushEnd] = useState<number | null>(null);
+  const { openSubthread: setPeekTarget } = useSubthreadHost();
   const [isBrushing, setIsBrushing] = useState<boolean>(false);
   useAgentSurfaceSync(() => setSyncNonce((v) => v + 1));
 
@@ -225,6 +231,7 @@ export function TearsheetPane({ taskId, scopeKey, initialStrategyId, onEnsureTas
         />
       ) : (
         <div className="flex h-full min-h-0 flex-col overflow-y-auto p-4 space-y-4 bg-canvas text-fg-editor">
+          <QuantPipelineBar activeStage="tearsheet" onOpenTab={onOpenTab} />
           <ArtifactAgentBar
             title="Tearsheet Review"
             sourceTabId="tearsheet"
@@ -308,9 +315,35 @@ export function TearsheetPane({ taskId, scopeKey, initialStrategyId, onEnsureTas
                       <span>Range: ${equityPointsSvg.minEq.toFixed(0)} – ${equityPointsSvg.maxEq.toFixed(0)} (drag to brush)</span>
                     )}
                     {brush && (
-                      <button type="button" onClick={() => { setBrushStart(null); setBrushEnd(null); }} className="text-workbench-accent hover:underline cursor-pointer">
-                        Reset
-                      </button>
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (!metrics) return;
+                            const summary = `Bars ${brush.lo}..${brush.hi}: return ${(brush.sliceReturn * 100).toFixed(2)}%, maxDD -${(brush.sliceMaxDd * 100).toFixed(2)}%`;
+                            setPeekTarget({
+                              anchor: quantBrushSelectionAdapter.toAnchorSelector({
+                                strategyId: metrics.strategyId,
+                                tearsheetId: metrics.strategyId,
+                                metricKey: 'drawdown',
+                                sliceRange: [brush.lo, brush.hi],
+                                summary,
+                              }),
+                              sessionId: activeSessionId,
+                              initialPrompt: quantBrushSelectionAdapter.toPrompt(
+                                { strategyId: metrics.strategyId, tearsheetId: metrics.strategyId, metricKey: 'drawdown', sliceRange: [brush.lo, brush.hi], summary },
+                                'diagnose',
+                              ),
+                            });
+                          }}
+                          className="rounded border border-workbench-accent/40 bg-workbench-accent/15 px-1.5 py-0.5 text-[10px] font-medium text-workbench-accent hover:bg-workbench-accent/25 cursor-pointer"
+                        >
+                          Ask Why (Peek)
+                        </button>
+                        <button type="button" onClick={() => { setBrushStart(null); setBrushEnd(null); }} className="text-workbench-accent hover:underline cursor-pointer">
+                          Reset
+                        </button>
+                      </>
                     )}
                   </div>
                 </div>

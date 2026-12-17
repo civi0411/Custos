@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { Check, Download, Loader2, Search, Sparkles, X } from 'lucide-react';
 import { daemonClient } from '@/api/daemon_client';
 
+import { emitAppEvent } from '@/lib/appEvents';
 interface HfRepo {
   repo_id: string;
   downloads: number;
@@ -106,7 +107,7 @@ export const ModelHubDiscoverPane: React.FC<{ onCompleted?: () => void }> = ({ o
     try {
       const job = await daemonClient.startHfDownload(repoId, fileName, mmproj);
       setDownloads((prev) => [job, ...prev.filter((d) => d.download_id !== job.download_id)]);
-      window.dispatchEvent(new CustomEvent('custos:hf-download-updated'));
+      emitAppEvent('custos:hf-download-updated');
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     }
@@ -182,7 +183,7 @@ export const ModelHubDiscoverPane: React.FC<{ onCompleted?: () => void }> = ({ o
                       onClick={() =>
                         void daemonClient
                           .cancelHfDownload(dl.download_id)
-                          .then(() => window.dispatchEvent(new CustomEvent('custos:hf-download-updated')))
+                          .then(() => emitAppEvent('custos:hf-download-updated'))
                       }
                       className="text-fg-subtle hover:text-task-failed cursor-pointer"
                     >

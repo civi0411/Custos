@@ -11,9 +11,16 @@ import type { IntelligenceItem, UiSurfaceEnvelope } from '@/architecture/chatInt
 import { ConversationMarkdown } from './ConversationMarkdown';
 import { MessageTimingPill } from './MessageTimingPill';
 import { ArtifactChipCard, type ArtifactRecord } from './artifacts';
+import { useOptionalStage } from '@/components/stage/StageContext';
 import { WorkbenchOwlIcon } from '@/components/workbenches/WorkbenchMascotIcon';
+import { SpatialPinPopover } from '@/components/common/SpatialPinPopover';
+import { useSpatialSelection } from '@/components/common/useSpatialSelection';
+import type { SubthreadPeekTarget } from '@/components/common/SubthreadPeekDrawer';
+import { useSubthreadHost } from '@/components/common/SubthreadHostContext';
+import { stageSelectionAdapter } from '@/architecture/spatialSelection';
 import { contextMenuService } from '@/components/common/context-menu/ContextMenuService';
 
+import { emitAppEvent } from '@/lib/appEvents';
 interface ConversationMessageRowProps {
   msg: ChatMessage;
   index: number;
@@ -28,7 +35,8 @@ interface ConversationMessageRowProps {
   onOpenArtifact?: (artifact: ArtifactRecord) => void;
   liveError?: string;
   activeLiveRunId?: string;
-  onOpenTab?: (id: OrcaTabId, url?: string, title?: string) => void;
+  workspaceRoot?: string;
+  onOpenTab?: (id: OrcaTabId, url?: string, title?: string, targetPane?: 'primary' | 'split') => void;
   onShowToast?: (msg: string) => void;
   onForwardAnswer: (answer: string) => void;
 }
@@ -47,11 +55,16 @@ export const ConversationMessageRow: React.FC<ConversationMessageRowProps> = Rea
   onOpenArtifact,
   liveError,
   activeLiveRunId,
+  workspaceRoot,
   onOpenTab,
   onShowToast,
   onForwardAnswer,
 }) => {
+  const stage = useOptionalStage();
   const [copied, setCopied] = useState(false);
+  const bodyRef = React.useRef<HTMLDivElement>(null);
+  const { pinAnchor, setPinAnchor, captureDomSelection } = useSpatialSelection(6);
+  const { openSubthread: setPeekTarget } = useSubthreadHost();
   const isUser = msg.role === 'user';
   const isStreaming = Boolean(
     msg.runId && !['completed', 'failed', 'cancelled', 'interrupted'].includes(runStatus || ''),
@@ -67,7 +80,7 @@ export const ConversationMessageRow: React.FC<ConversationMessageRowProps> = Rea
     return reqPromise
       .then(() => {
         onShowToast?.('Action approved');
-        window.dispatchEvent(new CustomEvent('custos:workspace-mutated'));
+        emitAppEvent('custos:workspace-mutated');
       })
       .catch((err) => {
         onShowToast?.(String(err));
@@ -85,7 +98,7 @@ export const ConversationMessageRow: React.FC<ConversationMessageRowProps> = Rea
     return reqPromise
       .then(() => {
         onShowToast?.('Action rejected');
-        window.dispatchEvent(new CustomEvent('custos:workspace-mutated'));
+        emitAppEvent('custos:workspace-mutated');
       })
       .catch((err: unknown) => {
         onShowToast?.(String(err));
@@ -148,6 +161,7 @@ export const ConversationMessageRow: React.FC<ConversationMessageRowProps> = Rea
 
         {((activities && activities.length > 0) || (uiSurfaces && uiSurfaces.length > 0)) && (
           <IntelligenceTurnView
+            slot="pre"
             activities={activities}
             uiSurfaces={uiSurfaces}
             runId={msg.runId || String(index)}
@@ -174,8 +188,30 @@ export const ConversationMessageRow: React.FC<ConversationMessageRowProps> = Rea
           />
         )}
 
-        <div className="conversation-markdown text-[14.5px] leading-[1.72] text-fg-editor space-y-3 min-w-0 break-words [overflow-wrap:anywhere]">
-          {text && <ConversationMarkdown text={text} isStreaming={isStreaming} />}
+        <div
+          ref={bodyRef}
+          onMouseUp={() => captureDomSelection(bodyRef.current, 'Assistant Reply')}
+          className="conversation-markdown text-[14.5px] leading-[1.72] text-fg-editor space-y-3 min-w-0 break-words [overflow-wrap:anywhere]"
+        >
+          {text && (
+            <ConversationMarkdown
+              text={text}
+              isStreaming={isStreaming}
+              workspaceRoot={workspaceRoot}
+              tokenHost={{
+                openStageArtifact: (id, version) => void stage?.open({ source: 'version', id, version }),
+                openTab: onOpenTab ? (id, url, title, targetPane) => onOpenTab(id, url, title, targetPane) : undefined,
+                askWhyAnchor: (anchor, title) =>
+                  setPeekTarget({
+                    anchor: anchor as unknown as SubthreadPeekTarget['anchor'],
+                    sessionId: session.id,
+                    workspaceRoot,
+                    parentTurnId: msg.id ? String(msg.id) : undefined,
+                    initialPrompt: `Verify & explain: ${title}`,
+                  }),
+              }}
+            />
+          )}
           {!text && isStreaming && <AgentThinkingPulse runStatus={runStatus} />}
           {onOpenArtifact && artifacts && artifacts.length > 0 && (
             <div className="space-y-1.5 pt-1">
@@ -195,6 +231,35 @@ export const ConversationMessageRow: React.FC<ConversationMessageRowProps> = Rea
             </p>
           )}
         </div>
+
+        <IntelligenceTurnView
+          slot="post"
+          activities={activities}
+          uiSurfaces={uiSurfaces}
+          runId={msg.runId || String(index)}
+          runStatus={runStatus}
+          sessionId={session.id}
+          turnId={msg.id ? String(msg.id) : undefined}
+          callbacks={{
+            mode,
+            onOpenTab,
+            onApproveAction: handleApprove,
+            onRejectAction: handleReject,
+            onHandoffToCoding: (claimId, statement) =>
+              daemonClient.handoffClaimToCoding(claimId, statement)
+                .then(() => onShowToast?.('Scientific claim handed off to Coding'))
+                .catch((err) => onShowToast?.(String(err))),
+            onSendAnswer: (answer) => {
+              if (activeLiveRunId && session.nativeHarnessId) {
+                daemonClient.steerHarness(session.nativeHarnessId, activeLiveRunId, answer)
+                  .then(() => onShowToast?.('Answer forwarded to Agent'))
+                  .catch((err) => onShowToast?.(`Failed to forward answer to Agent: ${err?.message || err}`));
+              } else {
+                onForwardAnswer(answer);
+              }
+            },
+          }}
+        />
 
         {text && (
           <div className="flex items-center gap-0.5 pt-0.5 text-fg-subtle opacity-45 group-hover:opacity-100 focus-within:opacity-100 transition-opacity">
@@ -250,6 +315,25 @@ export const ConversationMessageRow: React.FC<ConversationMessageRowProps> = Rea
             </button>
           </div>
         )}
+        <SpatialPinPopover
+          anchor={pinAnchor}
+          contextBase={{ workbench: mode === 'engineering' ? 'coding' : mode, sourceTitle: session.title || 'Conversation', resourceId: session.id, targetTab: 'conversation' }}
+          onAskSplit={(draft) => onForwardAnswer(draft)}
+          onAskWhy={(ctx) => {
+            setPeekTarget({
+              anchor: stageSelectionAdapter.toAnchorSelector({
+                artifactId: activeArtifactKey || session.id || 'chat',
+                version: 1,
+                exactText: ctx.quote,
+              }),
+              sessionId: session.id,
+              parentTurnId: String(msg.id || index),
+              initialPrompt: `Explain this point in detail:\n"${ctx.quote}"`,
+            });
+          }}
+          onShowToast={onShowToast}
+          onClose={() => setPinAnchor(null)}
+        />
       </div>
     </div>
   );

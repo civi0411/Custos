@@ -4,6 +4,7 @@ import { buildBossRoomRoute } from '@/architecture/bossNavigation';
 import { Bot } from 'lucide-react';
 import { ConversationWelcomeHero } from './ConversationWelcomeHero';
 import { SubthreadResolutionStrip } from './SubthreadResolutionStrip';
+import { TurnChangesCard } from './TurnChangesCard';
 import type { Session, ChatMessage } from '@/types';
 import type { ActiveWorkbench } from '@/types/workbench';
 import type { Task, ExecutionWorkspace } from '@/types/domain';
@@ -87,8 +88,6 @@ export function ConversationPane({
     selectedReasoningEffort,
     handleSelectModel,
     handleStopRun,
-    openSkills,
-    openPlugins,
     openSetup,
     setActiveWorkbench,
     setIsInspectorOpen,
@@ -99,7 +98,7 @@ export function ConversationPane({
   };
   const { personas, refresh: refreshGovernance } = useGovernance();
   const [llmConfigured, setLlmConfigured] = useState<boolean | null>(null);
-  const [autonomyTier, setAutonomyTier] = useState<AutonomyTier>('balanced');
+  const [autonomyTier, setAutonomyTier] = useState<AutonomyTier>('supervised');
   const [planPreview, setPlanPreview] = useState<PlanPreviewData | null>(null);
   const [botDispatchNotice, setBotDispatchNotice] = useState<{ personaId: string; status: string; taskId: string; summary: string } | null>(null);
   const isPinnedToBottomRef = useRef(true);
@@ -382,8 +381,6 @@ export function ConversationPane({
             isPlusMenuOpen={isPlusMenuOpen}
             setIsPlusMenuOpen={setIsPlusMenuOpen}
             onTriggerFileInput={handleTriggerFileInput}
-            openSkills={openSkills}
-            openPlugins={openPlugins}
             textareaRef={textareaRef}
             onSelectModel={handleSelectModel}
             isSubmitting={isSubmitting}
@@ -400,6 +397,10 @@ export function ConversationPane({
         ) : (
           <div className="space-y-7 max-w-[740px] mx-auto w-full pb-4">
             <SubthreadResolutionStrip sessionId={session.id} />
+            <TurnChangesCard
+              sessionId={session.id}
+              onOpenDiff={() => onOpenTab?.('changes', 'custos://resource/changes', 'Changes', 'split')}
+            />
             {session.messages.map((msg, i) => {
               const isLive = Boolean(liveMessage?.runId && msg.runId === liveMessage.runId);
               const text = isLive && liveSnapshot?.text !== undefined ? liveSnapshot.text : msg.text;
@@ -423,6 +424,7 @@ export function ConversationPane({
                   onOpenArtifact={artifactPane.openArtifact}
                   liveError={liveError}
                   activeLiveRunId={liveMessage?.runId}
+                  workspaceRoot={boundWorkspace?.path}
                   onOpenTab={onOpenTab}
                   onShowToast={onShowToast}
                   onForwardAnswer={(answer) => { void handleSend(answer); }}
@@ -508,8 +510,6 @@ export function ConversationPane({
           isPlusMenuOpen={isPlusMenuOpen}
           setIsPlusMenuOpen={setIsPlusMenuOpen}
           onTriggerFileInput={handleTriggerFileInput}
-          onOpenSkills={openSkills}
-          onOpenPlugins={openPlugins}
           textareaRef={textareaRef}
           onSelectModel={handleSelectModel}
           isSubmitting={isSubmitting}

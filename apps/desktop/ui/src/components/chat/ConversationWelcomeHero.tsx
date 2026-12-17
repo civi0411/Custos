@@ -22,8 +22,6 @@ interface ConversationWelcomeHeroProps {
   isPlusMenuOpen: boolean;
   setIsPlusMenuOpen: React.Dispatch<React.SetStateAction<boolean>>;
   onTriggerFileInput: () => void;
-  openSkills: () => void;
-  openPlugins: () => void;
   textareaRef: React.RefObject<HTMLTextAreaElement | null>;
   onSelectModel: (id: string, accountId?: string, effort?: string) => void;
   isSubmitting: boolean;
@@ -52,8 +50,6 @@ export const ConversationWelcomeHero: React.FC<ConversationWelcomeHeroProps> = (
   isPlusMenuOpen,
   setIsPlusMenuOpen,
   onTriggerFileInput,
-  openSkills,
-  openPlugins,
   textareaRef,
   onSelectModel,
   isSubmitting,
@@ -91,7 +87,7 @@ export const ConversationWelcomeHero: React.FC<ConversationWelcomeHeroProps> = (
           </div>
           <button
             type="button"
-            onClick={() => openSetup('models')}
+            onClick={() => openSetup('ai-accounts')}
             className="shrink-0 inline-flex items-center gap-1.5 rounded-md bg-task-blocked/20 hover:bg-task-blocked/30 border border-task-blocked/30 px-2.5 py-1 text-[11px] font-medium text-task-blocked transition cursor-pointer"
           >
             <Settings2 className="size-3" />
@@ -113,8 +109,6 @@ export const ConversationWelcomeHero: React.FC<ConversationWelcomeHeroProps> = (
         isPlusMenuOpen={isPlusMenuOpen}
         setIsPlusMenuOpen={setIsPlusMenuOpen}
         onTriggerFileInput={onTriggerFileInput}
-        onOpenSkills={openSkills}
-        onOpenPlugins={openPlugins}
         textareaRef={textareaRef}
         onSelectModel={onSelectModel}
         isSubmitting={isSubmitting}
