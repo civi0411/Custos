@@ -9,6 +9,8 @@ use custos_sdk::profile::{ensure_daemon_client_async, ProfileResolver};
 use serde_json::{json, Value};
 
 pub mod commands;
+pub mod continuity;
+pub mod sovereign;
 pub mod start;
 use commands::{
     execute_automation_command, execute_browser_command, execute_mcp_command,
@@ -107,6 +109,42 @@ pub enum CliCommand {
         #[arg(long, default_value = "cli-request")]
         id: String,
     },
+    /// Launch a governed coding agent in the current workspace
+    Code {
+        #[arg(long, default_value = "claude")]
+        with: String,
+        #[arg(long)]
+        model: Option<String>,
+    },
+    /// Seal and launch an experiment or compute recipe
+    Run {
+        recipe: String,
+        #[arg(long)]
+        collection_id: Option<String>,
+    },
+    /// List or resolve pending Permit / Outbox / Escalation items
+    Inbox {
+        #[arg(long)]
+        approve: Option<String>,
+        #[arg(long)]
+        reject: Option<String>,
+    },
+    /// Share or inspect Git-anchored review state (`refs/custos/*`)
+    Share {
+        #[arg(long, default_value_t = false)]
+        git_only: bool,
+    },
+    /// Ship verified changes with cryptographic Custos-Evidence-Digest trailer
+    Ship {
+        #[arg(long)]
+        workspace_id: String,
+        #[arg(long)]
+        message: String,
+    },
+    /// Verify Custos-Evidence-Digest trailer on a Git commit (default HEAD)
+    VerifyCommit { #[arg(default_value = "HEAD")] rev: String },
+    /// Continuity encrypted capsule export, inspect & resume
+    Continuity { #[command(subcommand)] action: continuity::ContinuityCommand },
 }
 
 #[derive(Debug, Subcommand)]
@@ -249,6 +287,19 @@ pub async fn execute_with_client(
                 .map_err(|e| format!("Invalid JSON for --params: {e}"))?;
             send_rpc(client, &id, &method, parsed_params).await
         }
+        CliCommand::Code { with, model } => sovereign::run_code_command(client, with, model).await,
+        CliCommand::Run { recipe, collection_id } => {
+            sovereign::run_experiment_command(client, recipe, collection_id).await
+        }
+        CliCommand::Inbox { approve, reject } => {
+            sovereign::run_inbox_command(client, approve, reject).await
+        }
+        CliCommand::Share { git_only } => sovereign::run_share_command(client, git_only).await,
+        CliCommand::Ship { workspace_id, message } => {
+            sovereign::run_ship_command(client, workspace_id, message).await
+        }
+        CliCommand::VerifyCommit { rev } => sovereign::run_verify_commit_command(&rev),
+        CliCommand::Continuity { action } => continuity::execute_continuity(Some(client), action).await,
     }
 }
 
@@ -329,6 +380,10 @@ async fn execute_supervision_command(
 
 pub async fn run_async(args: CliArgs) -> Result<Value, String> {
     let profile = resolve_profile(args.profile.as_deref());
+    if let CliCommand::Continuity { action } = args.command {
+        let client = ensure_daemon_client_async(&profile).await.ok();
+        return continuity::execute_continuity(client.as_ref().map(|v| &**v), action).await;
+    }
     let client = ensure_daemon_client_async(&profile).await?;
     execute_with_client(&client, args.command).await
 }

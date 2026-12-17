@@ -72,37 +72,45 @@ impl ZeroPiiPushAdapter for EnvConfiguredPushAdapter {
         let endpoint = self.endpoint.as_deref().ok_or_else(|| {
             "Push upstream is not configured (set CUSTOS_PUSH_UPSTREAM_URL).".to_string()
         })?;
-        let parsed_endpoint = reqwest::Url::parse(endpoint)
-            .map_err(|error| format!("Invalid push upstream URL: {error}"))?;
-        let host = parsed_endpoint.host_str().unwrap_or_default();
-        let is_loopback_http = parsed_endpoint.scheme() == "http"
-            && matches!(host, "localhost" | "127.0.0.1" | "[::1]");
-        if parsed_endpoint.scheme() != "https" && !is_loopback_http {
-            return Err("Push upstream must use HTTPS (HTTP is allowed only on loopback).".into());
+        #[cfg(not(feature = "push-http"))]
+        {
+            let _ = (&registered, endpoint, cmd);
+            return Err("push-http feature disabled in pure relay mode".into());
         }
-        let body = serde_json::json!({
-            "device_id": registered.device_id,
-            "platform": registered.platform,
-            "push_token": registered.push_token,
-            "category": cmd.category,
-            "badge_count": cmd.badge_count,
-        });
-        let response = reqwest::Client::new()
-            .post(endpoint)
-            .json(&body)
-            .send()
-            .await
-            .map_err(|error| format!("Push upstream request failed: {error}"))?;
-        if !response.status().is_success() {
-            return Err(format!("Push upstream returned {}.", response.status()));
+        #[cfg(feature = "push-http")]
+        {
+            let parsed_endpoint = reqwest::Url::parse(endpoint)
+                .map_err(|error| format!("Invalid push upstream URL: {error}"))?;
+            let host = parsed_endpoint.host_str().unwrap_or_default();
+            let is_loopback_http = parsed_endpoint.scheme() == "http"
+                && matches!(host, "localhost" | "127.0.0.1" | "[::1]");
+            if parsed_endpoint.scheme() != "https" && !is_loopback_http {
+                return Err("Push upstream must use HTTPS (HTTP is allowed only on loopback).".into());
+            }
+            let body = serde_json::json!({
+                "device_id": registered.device_id,
+                "platform": registered.platform,
+                "push_token": registered.push_token,
+                "category": cmd.category,
+                "badge_count": cmd.badge_count,
+            });
+            let response = reqwest::Client::new()
+                .post(endpoint)
+                .json(&body)
+                .send()
+                .await
+                .map_err(|error| format!("Push upstream request failed: {error}"))?;
+            if !response.status().is_success() {
+                return Err(format!("Push upstream returned {}.", response.status()));
+            }
+            tracing::info!(
+                device_id = %cmd.device_id,
+                category = ?cmd.category,
+                badge_count = cmd.badge_count,
+                "Push upstream accepted notification"
+            );
+            Ok(())
         }
-        tracing::info!(
-            device_id = %cmd.device_id,
-            category = ?cmd.category,
-            badge_count = cmd.badge_count,
-            "Push upstream accepted notification"
-        );
-        Ok(())
     }
 }
 
@@ -142,6 +150,7 @@ mod tests {
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
     use tokio::net::TcpListener;
 
+    #[cfg(feature = "push-http")]
     #[tokio::test]
     async fn configured_push_posts_registered_token_and_reports_acceptance() {
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -217,6 +226,7 @@ mod tests {
         assert!(error.contains("not configured"));
     }
 
+    #[cfg(feature = "push-http")]
     #[tokio::test]
     async fn push_refuses_to_send_tokens_over_external_http() {
         let reg = Arc::new(PushDeviceRegistry::default());

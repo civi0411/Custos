@@ -74,6 +74,9 @@ async fn custos_request(
         method,
         params,
     };
+    if lifecycle.get_state().await == DaemonLifecycleState::Connecting {
+        let _bootstrap_wait = daemon_bootstrap_lock().lock().await;
+    }
     let current_client = client_state.read().await.clone();
     let resp = match current_client.send_request(req.clone()).await {
         Ok(r) => {
@@ -93,12 +96,7 @@ async fn custos_request(
             };
             if let Ok(new_client) = recovered_client {
                 *client_state.write().await = new_client.clone();
-                let is_safe_retry = req.method.contains(".list")
-                    || req.method.contains(".get")
-                    || req.method.contains(".status")
-                    || req.method.contains(".health")
-                    || req.method.contains(".inspect")
-                    || req.method.contains(".history")
+                let is_safe_retry = custos_protocol::local_api::is_retry_safe_rpc(&req.method)
                     || req.params.get("command_id").is_some();
                 if !is_safe_retry {
                     lifecycle.set_state(DaemonLifecycleState::Ready).await;
