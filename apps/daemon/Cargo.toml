@@ -57,6 +57,7 @@ roaming = [
 
 [dependencies]
 custos-contracts = { workspace = true }
+custos-continuity-core = { workspace = true }
 custos-storage = { workspace = true }
 custos-integrations = { workspace = true }
 custos-engine = { workspace = true }
@@ -80,7 +81,10 @@ thiserror = { workspace = true }
 reqwest = { workspace = true }
 base64 = { workspace = true }
 blake3 = { workspace = true }
+ed25519-dalek = { workspace = true }
+keyring = { workspace = true }
 sha2 = { workspace = true }
+similar = { workspace = true }
 anyhow = { workspace = true, optional = true }
 futures = { workspace = true, optional = true }
 

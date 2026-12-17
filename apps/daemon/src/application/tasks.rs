@@ -270,6 +270,58 @@ impl LocalApiDispatcher {
                                 task.title = title.trim().to_string();
                             }
                         }
+                        if let Some(desc) = params.get("description").and_then(|v| v.as_str()) {
+                            let d = desc.trim().to_string();
+                            if let Some(c) = task.contract.as_mut() {
+                                c.description = d.clone();
+                            } else {
+                                task.contract = Some(custos_contracts::TaskContract {
+                                    pack_id: "assistant".to_string(),
+                                    name: task.title.clone(),
+                                    description: d.clone(),
+                                    required_capabilities: Vec::new(),
+                                    evidence_requirements: Vec::new(),
+                                });
+                            }
+                            if let Some(rev) = task.active_contract_revision.as_mut() {
+                                rev.description = d;
+                            }
+                        }
+                        if let Some(criteria_val) = params.get("criteria").and_then(|v| v.as_array()) {
+                            let pack = task
+                                .contract
+                                .as_ref()
+                                .map(|c| c.pack_id.clone())
+                                .unwrap_or_else(|| "assistant".to_string());
+                            let parsed: Vec<custos_contracts::CriterionSpec> = criteria_val
+                                .iter()
+                                .filter_map(|item| {
+                                    let rubric = item.get("rubric").or_else(|| item.get("name")).and_then(|v| v.as_str())?.trim();
+                                    if rubric.is_empty() {
+                                        return None;
+                                    }
+                                    let cid = item
+                                        .get("criterion_id")
+                                        .and_then(|v| v.as_str())
+                                        .filter(|s| !s.trim().is_empty())
+                                        .map(str::to_string)
+                                        .unwrap_or_else(|| format!("crit_{}", uuid::Uuid::new_v4().simple()));
+                                    Some(custos_contracts::CriterionSpec {
+                                        criterion_id: cid,
+                                        pack: item.get("pack").and_then(|v| v.as_str()).unwrap_or(&pack).to_string(),
+                                        rubric: rubric.to_string(),
+                                        required_evidence: Vec::new(),
+                                    })
+                                })
+                                .collect();
+                            if let Some(rev) = task.active_contract_revision.as_mut() {
+                                rev.criteria = parsed;
+                            } else if let Some(c) = task.contract.as_ref() {
+                                let mut rev = c.to_revision(1);
+                                rev.criteria = parsed;
+                                task.active_contract_revision = Some(rev);
+                            }
+                        }
                         if let Some(ws_val) = params.get("workspace_id") {
                             if !task.metadata.is_object() {
                                 task.metadata = serde_json::json!({});

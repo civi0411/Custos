@@ -3,11 +3,71 @@
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
 
-pub fn check_synthesis_report_grounding(
-    report_body: &str,
+pub fn build_grounding_ledger_from_store(
+    store: Option<&custos_storage::SqliteTaskStore>,
+    #[cfg(feature = "custos-workbench-research")]
+    research_repo: Option<&custos_workbench_research::ResearchRepository>,
+    source_ids: &[String],
+    claim_texts: &[String],
+) -> custos_contracts::GroundingLedger {
+    let mut ledger = custos_contracts::GroundingLedger::default();
+    for sid in source_ids {
+        ledger.known_entities.insert(sid.clone());
+    }
+    for text in claim_texts {
+        ledger.push_global_text(text);
+    }
+    #[cfg(feature = "custos-workbench-research")]
+    if let Some(repo) = research_repo {
+        if let Ok(claims) = repo.list_claims() {
+            for claim in &claims {
+                ledger.known_entities.insert(claim.id.clone());
+                ledger.push_entity_text(&claim.id, &claim.statement);
+                for link in &claim.evidence_links {
+                    ledger.known_entities.insert(link.passage_anchor_id.clone());
+                    if let Some(ref exact) = link.exact_text {
+                        ledger.push_entity_text(&link.passage_anchor_id, exact);
+                    }
+                }
+            }
+        }
+        if let Ok(sources) = repo.list_sources() {
+            for src in &sources {
+                ledger.known_entities.insert(src.id.clone());
+                if let Some(ref lp) = src.local_path {
+                    ledger.known_entities.insert(lp.clone());
+                }
+            }
+        }
+    }
+    let Some(store) = store else {
+        return ledger;
+    };
+    if let Ok(attempts) = store.experiment_attempts().list_all_attempts() {
+        for att in &attempts {
+            ledger.known_entities.insert(att.id.clone());
+            if let Ok(json_text) = serde_json::to_string(att) {
+                ledger.push_entity_text(&att.id, &json_text);
+            }
+        }
+    }
+    ledger
+}
+
+pub async fn verify_report_with_updater(
+    _previous: Option<&str>,
+    candidate: &str,
     ledger: &custos_contracts::GroundingLedger,
-) -> Vec<custos_contracts::GroundingViolation> {
-    custos_contracts::KernelGroundingChecker::check(report_body, ledger)
+) -> custos_engine::evidence::grounded_report::GroundedReportOutcome {
+    let violations = custos_contracts::KernelGroundingChecker::check(candidate, ledger);
+    if violations.is_empty() {
+        custos_engine::evidence::grounded_report::GroundedReportOutcome::Accepted {
+            body: candidate.to_string(),
+            corrected_once: false,
+        }
+    } else {
+        custos_engine::evidence::grounded_report::GroundedReportOutcome::Rejected { violations }
+    }
 }
 
 pub const OCR_MIN_INTERIOR_CHARS: usize = 16;

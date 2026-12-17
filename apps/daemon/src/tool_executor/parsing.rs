@@ -229,6 +229,22 @@ pub(crate) fn parse_tool_with_registry(
                     tgt.to_string(),
                 ))
             }
+            "custos_blame_resolve" => {
+                let tgt = params
+                    .get("rel_path")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("workspace");
+                Ok((
+                    "custos_blame_resolve".to_string(),
+                    custos_contracts::RiskLevel::Low,
+                    tgt.to_string(),
+                ))
+            }
+            "custos_list_failed_attempts" => Ok((
+                "custos_list_failed_attempts".to_string(),
+                custos_contracts::RiskLevel::Low,
+                "experiment_attempts".to_string(),
+            )),
             domain_tool => {
                 // Check if domain_tool is declared by an enabled pack in registry
                 if let Some(reg) = registry {
@@ -271,5 +287,31 @@ pub(crate) fn parse_tool_with_registry(
                 )))
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::tool_executor::DaemonGovernedToolExecutor;
+
+    #[test]
+    fn blame_and_failed_attempts_parse_as_low_risk_readonly() {
+        let (name, risk, _) = DaemonGovernedToolExecutor::parse_tool_with_registry(
+            "custos_blame_resolve",
+            &serde_json::json!({ "rel_path": "src/lib.rs" }),
+            None,
+        )
+        .unwrap();
+        assert_eq!(name, "custos_blame_resolve");
+        assert_eq!(risk, custos_contracts::RiskLevel::Low);
+
+        let (name2, risk2, _) = DaemonGovernedToolExecutor::parse_tool_with_registry(
+            "custos_list_failed_attempts",
+            &serde_json::json!({}),
+            None,
+        )
+        .unwrap();
+        assert_eq!(name2, "custos_list_failed_attempts");
+        assert_eq!(risk2, custos_contracts::RiskLevel::Low);
     }
 }

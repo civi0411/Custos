@@ -7,6 +7,39 @@ use custos_engine::contracts::notebook::{CellExecutionStatus, NotebookCell, Note
 
 use super::DaemonGovernedToolExecutor;
 
+pub(crate) fn core_evidence_tool_schemas() -> Vec<serde_json::Value> {
+    vec![
+        serde_json::json!({
+            "type": "function",
+            "function": {
+                "name": "custos_blame_resolve",
+                "description": "Read-only causal blame lookup for a workspace file (and optional line number). Returns turn ID, author, and original intent summary (<= 400 tokens).",
+                "parameters": {
+                    "type": "object",
+                    "properties": {
+                        "rel_path": { "type": "string", "description": "Relative file path inside workspace" },
+                        "line": { "type": "integer", "description": "Optional 1-based line number filter" }
+                    },
+                    "required": ["rel_path"]
+                }
+            }
+        }),
+        serde_json::json!({
+            "type": "function",
+            "function": {
+                "name": "custos_list_failed_attempts",
+                "description": "Read-only lookup of failed or pruned experiment attempts so agents avoid repeating dead-end hypotheses.",
+                "parameters": {
+                    "type": "object",
+                    "properties": {
+                        "limit": { "type": "integer", "description": "Max failed attempts to return (default 10, max 25)" }
+                    }
+                }
+            }
+        }),
+    ]
+}
+
 pub(crate) fn workbench_extra_tool_schemas() -> Vec<serde_json::Value> {
     vec![
         serde_json::json!({
@@ -137,6 +170,95 @@ impl DaemonGovernedToolExecutor {
                 "Assistant workbench cluster is not compiled in this daemon profile".into(),
             ))
         }
+    }
+
+    pub(crate) fn execute_custos_blame_resolve_tool(
+        &self,
+        params: &serde_json::Value,
+    ) -> Result<serde_json::Value, DomainError> {
+        let store = self
+            .sqlite_store
+            .as_ref()
+            .ok_or_else(|| DomainError::Validation("SQLite store unavailable".into()))?;
+        let rel_path = params
+            .get("rel_path")
+            .and_then(|v| v.as_str())
+            .map(str::trim)
+            .filter(|s| {
+                !s.is_empty()
+                    && !s.contains("..")
+                    && !s.starts_with('/')
+                    && !s.contains('\\')
+            })
+            .ok_or_else(|| DomainError::Validation("Invalid or unsafe 'rel_path'".into()))?;
+        if let Some(ws_root) = params.get("workspace_root").and_then(|v| v.as_str()) {
+            crate::application::review_anchor::resolve_sandboxed_path(
+                std::path::Path::new(ws_root),
+                rel_path,
+            )
+            .map_err(DomainError::Unauthorized)?;
+        }
+        let line = params
+            .get("line")
+            .and_then(|v| v.as_u64())
+            .map(|n| n as u32);
+        let chain = store
+            .file_snapshots()
+            .list_blame_chain_for_path(rel_path)?;
+        let items: Vec<serde_json::Value> = chain
+            .into_iter()
+            .filter(|h| line.is_none_or(|ln| ln >= h.start_line && ln <= h.end_line))
+            .take(4)
+            .map(|h| {
+                serde_json::json!({
+                    "id": h.id,
+                    "turn_id": h.turn_id,
+                    "author_model": h.author_model,
+                    "author_persona_id": h.author_persona_id,
+                    "lines": format!("{}-{}", h.start_line, h.end_line),
+                    "intent": h.prompt_snippet.chars().take(120).collect::<String>(),
+                })
+            })
+            .collect();
+        Ok(serde_json::json!({ "rel_path": rel_path, "hunks": items }))
+    }
+
+    pub(crate) fn execute_custos_list_failed_attempts_tool(
+        &self,
+        params: &serde_json::Value,
+    ) -> Result<serde_json::Value, DomainError> {
+        let store = self
+            .sqlite_store
+            .as_ref()
+            .ok_or_else(|| DomainError::Validation("SQLite store unavailable".into()))?;
+        let limit = params
+            .get("limit")
+            .and_then(|v| v.as_u64())
+            .unwrap_or(10)
+            .clamp(1, 25) as usize;
+        let attempts = store.experiment_attempts().list_all_attempts()?;
+        let failed: Vec<serde_json::Value> = attempts
+            .into_iter()
+            .filter(|a| {
+                let s = format!("{:?}", a.exec_state);
+                a.exec_state == custos_contracts::ExecState::Failed
+                    || s.contains("Cancel")
+                    || s.contains("Abort")
+                    || s.contains("Lost")
+            })
+            .take(limit)
+            .map(|a| {
+                serde_json::json!({
+                    "id": a.id,
+                    "experiment_id": a.experiment_id,
+                    "recipe_id": a.recipe_id,
+                    "parent_checkpoint_id": a.parent_checkpoint_id,
+                    "exec_state": format!("{:?}", a.exec_state),
+                    "source_digest": a.source_digest,
+                })
+            })
+            .collect();
+        Ok(serde_json::json!({ "failed_attempts": failed }))
     }
 
     pub(crate) fn execute_workbench_notebook_tool(

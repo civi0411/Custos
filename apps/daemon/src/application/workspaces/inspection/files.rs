@@ -97,15 +97,51 @@ impl LocalApiDispatcher {
                     Err(resp) => return resp,
                 };
 
+                let rel_path = path.to_string();
+                let ws_root = std::path::PathBuf::from(&ws.path);
+                let _write_guard = crate::application::workspace_write_lock::WorkspaceWriteCoordinator::global()
+                    .lock_exclusive(&ws_root, "human_file_save")
+                    .await;
+                let before_text = self
+                    .env
+                    .files
+                    .read_file(&ws, &rel_path, Some(512 * 1024))
+                    .await
+                    .ok()
+                    .map(|r| r.content)
+                    .unwrap_or_default();
+                let after_text = content.to_string();
+
                 let mut params = WriteWorkspaceFileParams::new(ws.id.clone(), path, content);
                 params.create_parents = create_parents;
                 params.overwrite = overwrite;
 
                 match self.env.files.write_file(&ws, params).await {
-                    Ok(res) => match serde_json::to_value(&res) {
-                        Ok(val) => ApiResponse::success(req.id, val),
-                        Err(e) => ApiResponse::error(req.id, e.to_string()),
-                    },
+                    Ok(res) => {
+                        if let Some(store) = self.kernel.sqlite_store.as_ref() {
+                            let turn_id = format!("human:{}", chrono::Utc::now().timestamp_millis());
+                            let _ = crate::application::blame_ingestor::ingest_file_blame(
+                                store,
+                                &crate::application::blame_ingestor::BlameIngestRequest {
+                                    session_id: ws.id.as_str(),
+                                    turn_id: &turn_id,
+                                    tool_call_id: None,
+                                    actor_kind: crate::application::blame_ingestor::BlameActorKind::HumanEdit,
+                                    permit_id: None,
+                                    author_model: None,
+                                    author_persona_id: None,
+                                    rel_path: &rel_path,
+                                    before_text: &before_text,
+                                    after_text: &after_text,
+                                    prompt_snippet: "Human editor save",
+                                },
+                            );
+                        }
+                        match serde_json::to_value(&res) {
+                            Ok(val) => ApiResponse::success(req.id, val),
+                            Err(e) => ApiResponse::error(req.id, e.to_string()),
+                        }
+                    }
                     Err(e) => ApiResponse::error(req.id, e.to_string()),
                 }
             }

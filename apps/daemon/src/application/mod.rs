@@ -4,16 +4,24 @@ mod authority;
 pub(crate) mod archive_sealer;
 pub mod blocks;
 pub(crate) mod blame_ingestor;
+pub(crate) mod file_history_diff;
+pub(crate) mod git_projection;
+pub(crate) mod git_rebuild;
+pub(crate) mod project_manifest;
+pub(crate) mod turn_committer;
 pub mod capabilities;
 mod compute;
+pub(crate) mod continuity;
 mod experiment_closure;
 pub(crate) mod signal_folder;
 mod dataset_curator;
 mod environment;
+pub(crate) mod evidence_resolver;
 mod execution;
 mod gateway_keys;
 mod governance;
 mod integrations;
+pub(crate) mod manifest;
 pub mod mcp_registry;
 pub mod mobile_bundle;
 mod oi;
@@ -24,13 +32,17 @@ pub mod pairing_qr;
 pub(crate) mod personas;
 mod pipeline;
 mod providers;
+pub(crate) mod pty_blame;
 #[cfg(feature = "custos-workbench-quant")]
 mod quant;
 #[cfg(feature = "custos-workbench-research")]
 mod research;
+pub(crate) mod review_anchor;
+mod review_anchor_resolvers;
 pub(crate) mod review_subthread;
 pub(crate) mod review_subthread_apply;
 pub(crate) mod session_rewind;
+pub(crate) mod workspace_write_lock;
 mod sessions;
 mod shared_capabilities;
 pub mod skills;
@@ -58,9 +70,14 @@ impl LocalApiDispatcher {
         }
         if matches!(
             req.method.as_str(),
-            "v1.sessions.file_history.list" | "v1.sessions.rewind"
+            "v1.sessions.file_history.list"
+                | "v1.sessions.file_history.diff"
+                | "v1.sessions.rewind"
         ) {
             return self.handle_session_file_history(req).await;
+        }
+        if req.method == "v1.evidence.resolve_batch" {
+            return self.handle_evidence_resolve_batch(req).await;
         }
         if req.method.starts_with("v1.review.") {
             return self.handle_review_and_subthread(req).await;
@@ -95,6 +112,8 @@ impl LocalApiDispatcher {
 
             // Group: Workspaces & Git — Workspace filesystem, worktree leasing, git changes, github integration
             "workspaces" | "workspace" | "github" => self.handle_workspaces(req).await,
+            "continuity" => self.handle_continuity(req).await,
+            "git" => self.handle_git_projection(req).await,
 
             // Group: Environment — Sovereign Agent Execution Environment (AEE)
             "environment" => self.handle_environment(req).await,

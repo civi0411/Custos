@@ -276,7 +276,7 @@ impl DaemonGovernedToolExecutor {
         actor: &str,
         mut tools: Vec<serde_json::Value>,
     ) -> Vec<serde_json::Value> {
-        if actor.starts_with("look_around:") {
+        if actor.starts_with("look_around:") || actor == "review_subthread_readonly" {
             tools.retain(|tool| {
                 let name = tool_fn_name(tool);
                 if name.contains("__") {
@@ -293,6 +293,8 @@ impl DaemonGovernedToolExecutor {
                         | "search_conversation"
                         | "mcp_search_tools"
                         | "mcp_call_tool"
+                        | "custos_blame_resolve"
+                        | "custos_list_failed_attempts"
                         | "quant_bars_read"
                         | "quant_positions_read"
                 )

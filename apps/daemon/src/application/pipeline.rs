@@ -18,7 +18,7 @@ impl LocalApiDispatcher {
                             "gold": { "status": "point_in_time", "invariant_checks": "enforced" },
                         },
                         "modalities": {
-                            "code": { "status": "active", "ast_validation": "tree_sitter_verified" },
+                            "code": { "status": "active", "ast_validation": "not_configured" },
                             "science": { "status": "active", "evidence_grounding": "strictly_anchored" },
                             "agent": { "status": "active", "outbox_governance": "fenced_idempotent" },
                             "market": { "status": "active", "lookahead_prevention": "closed_bar_invariant" },

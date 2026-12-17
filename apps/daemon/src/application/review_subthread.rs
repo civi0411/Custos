@@ -4,9 +4,9 @@
 //! - `v1.review.subthread.fork` / `apply` / `discard` (isolated detached git worktrees)
 
 use crate::api::{ApiRequest, ApiResponse, LocalApiDispatcher};
-use custos_contracts::{new_id, resolve_line_blame, DomainError};
+use custos_contracts::{new_id, resolve_line_blame, DomainError, ShadowGitPort};
+use custos_integrations::filesystem::workspace::LocalShadowGitAdapter;
 use std::path::{Component, Path, PathBuf};
-use std::process::Command;
 
 impl LocalApiDispatcher {
     pub(crate) async fn handle_review_and_subthread(&self, req: ApiRequest) -> ApiResponse {
@@ -14,7 +14,9 @@ impl LocalApiDispatcher {
             "v1.review.blame.resolve" => self.handle_blame_resolve(req).await,
             "v1.review.units.list" => self.handle_review_units_list(req).await,
             "v1.review.subthread.create" => self.handle_subthread_create(req).await,
+            "v1.review.subthread.ask" => self.handle_subthread_ask(req).await,
             "v1.review.subthread.promote" => self.handle_subthread_promote(req).await,
+            "v1.review.subthread.resolve" => self.handle_subthread_resolve(req).await,
             "v1.review.subthread.list" => self.handle_subthread_list(req).await,
             "v1.review.subthread.fork" => self.handle_subthread_fork(req).await,
             "v1.review.subthread.apply" => self.handle_subthread_apply(req).await,
@@ -51,7 +53,7 @@ impl LocalApiDispatcher {
                 let Some(root) = req.params.get("workspace_root").and_then(|v| v.as_str()) else {
                     return ApiResponse::error(req.id, "Either 'content' or 'workspace_root' is required");
                 };
-                match resolve_safe_workspace_file(Path::new(root), rel_path)
+                match super::review_anchor::resolve_sandboxed_path(Path::new(root), rel_path)
                     .and_then(|safe_path| std::fs::read_to_string(safe_path).map_err(|e| format!("Failed reading file: {e}")))
                 {
                     Ok(c) => c,
@@ -98,7 +100,7 @@ impl LocalApiDispatcher {
                         "Either 'unified_diff' or 'workspace_root' is required",
                     );
                 };
-                match run_git(Path::new(root), &["diff", "HEAD"]) {
+                match LocalShadowGitAdapter::new().diff_head(Path::new(root)) {
                     Ok(out) => out,
                     Err(e) => return ApiResponse::error(req.id, e.to_string()),
                 }
@@ -117,15 +119,32 @@ impl LocalApiDispatcher {
     }
 
     async fn handle_subthread_create(&self, req: ApiRequest) -> ApiResponse {
-        let Some(root) = req
+        let mode = req
+            .params
+            .get("mode")
+            .and_then(|v| v.as_str())
+            .filter(|m| *m == "writable_fork" || *m == "virtual_peek")
+            .unwrap_or("virtual_peek");
+        let root_opt: Option<PathBuf> = req
             .params
             .get("workspace_root")
             .and_then(|v| v.as_str())
             .map(str::trim)
             .filter(|s| !s.is_empty())
-        else {
-            return ApiResponse::error(req.id, "'workspace_root' is required");
+            .map(PathBuf::from);
+        if mode == "writable_fork" && root_opt.is_none() {
+            return ApiResponse::error(req.id, "'workspace_root' is required for writable_fork");
+        }
+        let anchor_val = req
+            .params
+            .get("anchor")
+            .cloned()
+            .unwrap_or_else(|| serde_json::json!({}));
+        let selector = match super::review_anchor::parse_anchor_selector_strict(&anchor_val) {
+            Ok(s) => s,
+            Err(e) => return ApiResponse::error(req.id, e),
         };
+        let anchor_json = serde_json::to_string(&selector).unwrap_or_else(|_| "{}".to_string());
         let session_id = req
             .params
             .get("session_id")
@@ -133,12 +152,6 @@ impl LocalApiDispatcher {
             .map(str::trim)
             .filter(|s| !s.is_empty())
             .unwrap_or("default");
-        let mode = req
-            .params
-            .get("mode")
-            .and_then(|v| v.as_str())
-            .filter(|m| *m == "writable_fork" || *m == "virtual_peek")
-            .unwrap_or("virtual_peek");
         let sub_id = req
             .params
             .get("subthread_id")
@@ -147,34 +160,44 @@ impl LocalApiDispatcher {
             .filter(|s| !s.is_empty())
             .map(str::to_string)
             .unwrap_or_else(|| new_id("sub"));
-        let anchor_json = req
-            .params
-            .get("anchor")
-            .cloned()
-            .unwrap_or_else(|| serde_json::json!({}))
-            .to_string();
         let sub_path = if mode == "writable_fork" {
-            match fork_subthread_worktree(Path::new(root), &sub_id) {
+            let Some(root) = root_opt.as_deref() else {
+                return ApiResponse::error(req.id, "'workspace_root' is required for writable_fork");
+            };
+            match fork_subthread_worktree(root, &sub_id) {
                 Ok(p) => Some(p.to_string_lossy().to_string()),
                 Err(e) => return ApiResponse::error(req.id, e.to_string()),
             }
         } else {
             None
         };
+        let git = LocalShadowGitAdapter::new();
+        let base_snapshot_oid = root_opt
+            .as_deref()
+            .and_then(|r| git.rev_parse(r, "HEAD").ok());
         let now = chrono::Utc::now().timestamp();
         let rec = custos_storage::ReviewSubthreadRecord {
             subthread_id: sub_id.clone(),
             parent_session_id: session_id.to_string(),
             parent_turn_id: req.params.get("parent_turn_id").and_then(|v| v.as_str()).map(str::to_string),
-            parent_root: root.to_string(),
+            parent_root: root_opt.clone(),
             anchor_json,
             mode: mode.to_string(),
-            base_snapshot_oid: run_git(Path::new(root), &["rev-parse", "HEAD"]).ok().map(|s| s.trim().to_string()),
+            base_snapshot_oid,
             subthread_path: sub_path.clone(),
             status: "open".to_string(),
             resolution_summary_md: None,
             created_at: now,
             last_active_at: now,
+        };
+        let resolved_ctx = if let Some(store) = self.kernel.sqlite_store.as_ref() {
+            let resolver_ctx = self.resolver_context(store);
+            super::review_anchor::AnchorResolverRegistry::default()
+                .resolve(&resolver_ctx, rec.parent_root.as_deref(), &selector)
+                .await
+                .ok()
+        } else {
+            None
         };
         if let Some(store) = self.kernel.sqlite_store.as_ref() {
             if let Err(e) = store.review_subthreads().upsert(&rec) {
@@ -182,7 +205,11 @@ impl LocalApiDispatcher {
             }
             super::review_subthread_apply::emit_subthread_event(Some(self.event_bus()), &rec);
         }
-        ApiResponse::success(req.id, serde_json::to_value(&rec).unwrap_or_default())
+        let mut payload = serde_json::to_value(&rec).unwrap_or_default();
+        if let (Some(obj), Some(ctx)) = (payload.as_object_mut(), resolved_ctx) {
+            obj.insert("context".into(), serde_json::to_value(ctx).unwrap_or_default());
+        }
+        ApiResponse::success(req.id, payload)
     }
 
     async fn handle_subthread_promote(&self, req: ApiRequest) -> ApiResponse {
@@ -197,8 +224,14 @@ impl LocalApiDispatcher {
             Ok(None) => return ApiResponse::error(req.id, format!("Subthread '{sub_id}' not found")),
             Err(e) => return ApiResponse::error(req.id, e.to_string()),
         };
+        if rec.status != "open" {
+            return ApiResponse::error(req.id, format!("Cannot promote subthread in status '{}'", rec.status));
+        }
         if rec.mode != "writable_fork" || rec.subthread_path.is_none() {
-            match fork_subthread_worktree(Path::new(&rec.parent_root), &rec.subthread_id) {
+            let Some(parent_root) = rec.parent_root.as_deref() else {
+                return ApiResponse::error(req.id, "Cannot promote non-Git subthread without workspace_root");
+            };
+            match fork_subthread_worktree(parent_root, &rec.subthread_id) {
                 Ok(p) => {
                     rec.mode = "writable_fork".to_string();
                     rec.subthread_path = Some(p.to_string_lossy().to_string());
@@ -260,10 +293,12 @@ impl LocalApiDispatcher {
                         subthread_id: sub_id.clone(),
                         parent_session_id: session_id.to_string(),
                         parent_turn_id: None,
-                        parent_root: root.to_string(),
+                        parent_root: Some(PathBuf::from(root)),
                         anchor_json: "{}".to_string(),
                         mode: "writable_fork".to_string(),
-                        base_snapshot_oid: run_git(Path::new(root), &["rev-parse", "HEAD"]).ok().map(|s| s.trim().to_string()),
+                        base_snapshot_oid: LocalShadowGitAdapter::new()
+                            .rev_parse(Path::new(root), "HEAD")
+                            .ok(),
                         subthread_path: Some(sub_path.to_string_lossy().to_string()),
                         status: "open".to_string(),
                         resolution_summary_md: None,
@@ -294,6 +329,16 @@ impl LocalApiDispatcher {
             return ApiResponse::error(req.id, "'subthread_path' is required");
         };
         let sub_id = req.params.get("subthread_id").and_then(|v| v.as_str());
+        if let (Some(store), Some(sid)) = (self.kernel.sqlite_store.as_ref(), sub_id) {
+            if let Ok(Some(rec)) = store.review_subthreads().get(sid) {
+                if rec.mode != "writable_fork" || rec.status != "open" {
+                    return ApiResponse::error(
+                        req.id,
+                        format!("Cannot apply subthread '{}' (mode={}, status={})", sid, rec.mode, rec.status),
+                    );
+                }
+            }
+        }
         match super::review_subthread_apply::apply_with_three_way_check(
             Path::new(parent),
             Path::new(sub),
@@ -346,24 +391,6 @@ fn validate_safe_id(id: &str) -> Result<&str, DomainError> {
     }
 }
 
-fn run_git(cwd: &Path, args: &[&str]) -> Result<String, DomainError> {
-    let out = Command::new("git")
-        .args(args)
-        .current_dir(cwd)
-        .output()
-        .map_err(|e| DomainError::Validation(format!("git {args:?} failed: {e}")))?;
-    if !out.status.success() {
-        let stderr = String::from_utf8_lossy(&out.stderr);
-        return Err(DomainError::Validation(format!(
-            "git {} exited {}: {}",
-            args.join(" "),
-            out.status,
-            stderr.trim()
-        )));
-    }
-    Ok(String::from_utf8_lossy(&out.stdout).to_string())
-}
-
 pub(crate) fn fork_subthread_worktree(
     parent_root: &Path,
     subthread_id: &str,
@@ -379,15 +406,14 @@ pub(crate) fn fork_subthread_worktree(
             sub_path.display()
         )));
     }
-    let sub_str = sub_path.to_string_lossy().to_string();
-    run_git(parent_root, &["worktree", "add", "--detach", &sub_str, "HEAD"])?;
+    let git = LocalShadowGitAdapter::new();
+    git.worktree_add_detach(parent_root, &sub_path, "HEAD")?;
 
-    let dirty_patch = run_git(parent_root, &["diff", "HEAD"])?;
+    let dirty_patch = git.diff_head(parent_root)?;
     if !dirty_patch.trim().is_empty() {
         let patch_file = sub_path.join(".custos_parent.patch");
         if std::fs::write(&patch_file, dirty_patch.as_bytes()).is_ok() {
-            let patch_arg = patch_file.to_string_lossy().to_string();
-            let _ = run_git(&sub_path, &["apply", "--whitespace=nowarn", &patch_arg]);
+            let _ = git.apply_patch_file(&sub_path, &patch_file, false, false);
             let _ = std::fs::remove_file(&patch_file);
         }
     }
@@ -399,21 +425,12 @@ pub(crate) fn apply_subthread_worktree(
     parent_root: &Path,
     sub_path: &Path,
 ) -> Result<usize, DomainError> {
-    let patch = run_git(sub_path, &["diff", "HEAD"])?;
+    let git = LocalShadowGitAdapter::new();
+    let patch = git.diff_head(sub_path)?;
     let bytes = patch.len();
     if !patch.trim().is_empty() {
-        let tmp_patch = parent_root.join(".git").join("custos_subthread_apply.patch");
-        std::fs::write(&tmp_patch, patch.as_bytes())
-            .map_err(|e| DomainError::Validation(format!("Failed staging subthread patch: {e}")))?;
-        let arg = tmp_patch.to_string_lossy().to_string();
-        let check = run_git(parent_root, &["apply", "--check", "--3way", &arg]);
-        if let Err(err) = check {
-            let _ = std::fs::remove_file(&tmp_patch);
-            return Err(err);
-        }
-        let apply = run_git(parent_root, &["apply", "--3way", &arg]);
-        let _ = std::fs::remove_file(&tmp_patch);
-        apply?;
+        git.apply_patch_check_3way(parent_root, &patch)?;
+        git.apply_patch_3way(parent_root, &patch)?;
     }
     let _ = discard_subthread_worktree(parent_root, sub_path);
     Ok(bytes)
@@ -423,9 +440,7 @@ pub(crate) fn discard_subthread_worktree(
     parent_root: &Path,
     sub_path: &Path,
 ) -> Result<(), DomainError> {
-    let sub_str = sub_path.to_string_lossy().to_string();
-    run_git(parent_root, &["worktree", "remove", "--force", &sub_str])?;
-    Ok(())
+    LocalShadowGitAdapter::new().worktree_remove_force(parent_root, sub_path)
 }
 
 #[cfg(test)]
@@ -438,12 +453,9 @@ mod tests {
         std::env::set_var("CUSTOS_HOME", tmp.path().join("custos_home"));
         let repo = tmp.path().join("repo");
         std::fs::create_dir_all(&repo).unwrap();
-        run_git(&repo, &["init"]).unwrap();
-        run_git(&repo, &["config", "user.email", "test@custos.local"]).unwrap();
-        run_git(&repo, &["config", "user.name", "Custos Test"]).unwrap();
+        LocalShadowGitAdapter::init_test_repo(&repo).unwrap();
         std::fs::write(repo.join("lib.rs"), "pub fn v() -> i32 { 1 }\n").unwrap();
-        run_git(&repo, &["add", "."]).unwrap();
-        run_git(&repo, &["commit", "-m", "init"]).unwrap();
+        LocalShadowGitAdapter::new().create_clean_commit(&repo, "init").unwrap();
 
         let sub = fork_subthread_worktree(&repo, "sub_isolate_1").unwrap();
         assert!(sub.is_dir());
@@ -467,27 +479,19 @@ mod tests {
         let ws = tmp.path().join("ws");
         std::fs::create_dir_all(&ws).unwrap();
         std::fs::write(ws.join("ok.txt"), "ok").unwrap();
-        assert!(resolve_safe_workspace_file(&ws, "ok.txt").is_ok());
-        assert!(resolve_safe_workspace_file(&ws, "../secret.txt").is_err());
-        assert!(resolve_safe_workspace_file(&ws, "/etc/passwd").is_err());
+        assert!(super::super::review_anchor::resolve_sandboxed_path(&ws, "ok.txt").is_ok());
+        assert!(super::super::review_anchor::resolve_sandboxed_path(&ws, "../secret.txt").is_err());
+        assert!(super::super::review_anchor::resolve_sandboxed_path(&ws, "/etc/passwd").is_err());
     }
-}
 
-fn resolve_safe_workspace_file(root: &Path, rel_path: &str) -> Result<PathBuf, String> {
-    let rel = Path::new(rel_path);
-    if rel.is_absolute()
-        || rel
-            .components()
-            .any(|c| matches!(c, Component::ParentDir | Component::RootDir | Component::Prefix(_)))
-    {
-        return Err("Path traversal rejected: rel_path escapes workspace_root".to_string());
+    #[test]
+    fn polymorphic_anchor_parse_and_legacy_fallback() {
+        let legacy: custos_contracts::StoredAnchor = serde_json::from_str(r#"{"foo":"bar"}"#).unwrap();
+        assert!(legacy.as_typed().is_none());
+        let valid = serde_json::json!({ "kind": "quant_metric", "strategy_id": "s1", "tearsheet_id": "t1", "metric_key": "sharpe", "slice_range": [2, 8] });
+        let parsed = super::super::review_anchor::parse_anchor_selector_strict(&valid).unwrap();
+        assert_eq!(parsed.pod_id(), custos_contracts::CanonicalPodId::Quant);
+        assert!(!parsed.requires_git_worktree());
+        assert!(super::super::review_anchor::parse_anchor_selector_strict(&serde_json::json!({"bad": 1})).is_err());
     }
-    let root_canon = std::fs::canonicalize(root)
-        .map_err(|e| format!("Invalid workspace_root: {e}"))?;
-    let target_canon = std::fs::canonicalize(root_canon.join(rel))
-        .map_err(|e| format!("Failed resolving file: {e}"))?;
-    if !target_canon.starts_with(&root_canon) {
-        return Err("Path traversal rejected: resolved path escapes workspace_root".to_string());
-    }
-    Ok(target_canon)
 }
