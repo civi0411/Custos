@@ -2,6 +2,8 @@ export type StagePlacement = 'dock' | 'canvas' | 'zen';
 
 export interface StagePlacementInput {
   viewportWidth: number;
+  availableCenterWidth?: number;
+  leftSidebarOpen?: boolean;
   splitOpen: boolean;
   canvasGroupCount: number;
   activeStageTabInCanvas?: boolean;
@@ -9,19 +11,22 @@ export interface StagePlacementInput {
 
 /**
  * Computes optimal placement for Sovereign Stage without ever adding a 5th shell column:
- * - Compact/tight split viewports -> Zen fullscreen overlay
- * - Split canvas (>= 2 groups) or explicit Canvas Stage tab -> Canvas tab
- * - Default single-pane Desktop/Wide -> Right Dock 'stage' tab
+ * - Only falls back to Zen when viewportWidth < 1024 (or center < 820 even with sidebar collapsed)
+ * - Default Desktop/Wide (including 1280px MacBooks) -> Center split Canvas tab
  */
 export function resolveStagePlacement(input: StagePlacementInput): StagePlacement {
-  const { viewportWidth, splitOpen, canvasGroupCount, activeStageTabInCanvas } = input;
-  if (viewportWidth < 1120 || (viewportWidth < 1400 && splitOpen)) {
+  const { viewportWidth, availableCenterWidth, leftSidebarOpen } = input;
+  if (viewportWidth < 1024) {
     return 'zen';
   }
-  if (activeStageTabInCanvas || canvasGroupCount >= 2) {
-    return 'canvas';
+  if (availableCenterWidth !== undefined && availableCenterWidth < 820 && !leftSidebarOpen) {
+    return 'zen';
   }
-  return 'dock';
+  return 'canvas';
+}
+
+export function shouldAutoCollapseSidebarForStageSplit(availableCenterWidth: number): boolean {
+  return availableCenterWidth > 0 && availableCenterWidth < 960;
 }
 
 export function pickStageCanvasGroupId<T extends { id: string; tabs: Array<{ id?: string; type: string }>; activeTabId?: string }>(

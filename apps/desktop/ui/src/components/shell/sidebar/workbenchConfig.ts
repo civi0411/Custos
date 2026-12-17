@@ -1,4 +1,4 @@
-import { FlaskConical, FolderGit2, Sparkles, TrendingUp } from 'lucide-react';
+import { Code2, FlaskConical, Sparkles, TrendingUp } from 'lucide-react';
 import type { ProjectGroupItem } from './types';
 
 export interface WorkbenchSidebarConfig {
@@ -28,11 +28,15 @@ export function buildWorkbenchSidebarConfig(params: {
         title: 'Research',
         icon: FlaskConical,
         iconColor: 'text-workbench-accent',
-        searchPlaceholder: 'Search studies & claims…',
+        searchPlaceholder: 'Search studies…',
         allLabel: 'All Studies',
         allCount: studiesCount,
         activeLabel: 'Active',
-        activeCount: studiesCount,
+        activeCount: tasks.filter(
+          (t) =>
+            (t.contract?.pack_id === 'research' || t.metadata?.pack_id === 'research' || t.pack === 'research') &&
+            ['running', 'active'].includes(String(t.status).toLowerCase())
+        ).length,
       };
     }
     case 'copilot':
@@ -58,10 +62,6 @@ export function buildWorkbenchSidebarConfig(params: {
           t.metadata?.pack === 'quant' ||
           t.pack === 'quant'
       );
-      const liveQuant = quantTasks.filter((t) => {
-        const s = String(t.status).toLowerCase();
-        return s === 'running' || s === 'active';
-      }).length;
       return {
         title: 'Quant',
         icon: TrendingUp,
@@ -70,7 +70,9 @@ export function buildWorkbenchSidebarConfig(params: {
         allLabel: 'All',
         allCount: quantTasks.length,
         activeLabel: 'Live',
-        activeCount: liveQuant,
+        activeCount: quantTasks.filter((t) =>
+          ['running', 'active'].includes(String(t.status).toLowerCase())
+        ).length,
       };
     }
     case 'engineering':
@@ -90,7 +92,7 @@ export function buildWorkbenchSidebarConfig(params: {
       );
       return {
         title: 'Coding',
-        icon: FolderGit2,
+        icon: Code2,
         iconColor: 'text-workbench-accent',
         searchPlaceholder: 'Search workspaces…',
         allLabel: 'All',
@@ -100,24 +102,4 @@ export function buildWorkbenchSidebarConfig(params: {
       };
     }
   }
-}
-
-export function hasActiveRecentActivity(allSessions: any[], tasks: any[]): boolean {
-  return (
-    allSessions.some(
-      (s) =>
-        s.taskStatus === 'running' ||
-        s.taskStatus === 'blocked' ||
-        s.messages?.some((m: any) => m.runStatus === 'running' || m.runStatus === 'blocked')
-    ) ||
-    tasks.some(
-      (t) =>
-        t.status === 'running' ||
-        t.status === 'Active' ||
-        t.status === 'Blocked' ||
-        String(t.status).toLowerCase() === 'running' ||
-        String(t.status).toLowerCase() === 'blocked' ||
-        t.metadata?.approval_required === 'true'
-    )
-  );
 }

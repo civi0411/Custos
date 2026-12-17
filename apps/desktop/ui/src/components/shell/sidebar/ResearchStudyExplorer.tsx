@@ -1,7 +1,6 @@
 import React from 'react';
 import { useNavigate } from 'react-router-dom';
 import { FlaskConical, FolderPlus, X } from 'lucide-react';
-import { ResearchOwlIcon } from '@/components/workbenches/WorkbenchMascotIcon';
 import { buildBossRoomRoute } from '@/architecture/bossNavigation';
 import { CollapsibleSection } from '@/components/common/CollapsibleSection';
 import { contextMenuService } from '@/components/common/context-menu/ContextMenuService';
@@ -37,22 +36,17 @@ export const ResearchStudyExplorer: React.FC<ResearchStudyExplorerProps> = ({
 
   if (studies.length === 0) {
     return (
-      <div className="p-4 text-center space-y-3 rounded-2xl border border-border-subtle/80 bg-surface-1/70 my-1">
-        <div className="mx-auto flex items-center justify-center">
-          <ResearchOwlIcon className="size-12 drop-shadow-xs" />
-        </div>
-        <div className="space-y-1">
-          <div className="text-fg-editor font-semibold text-xs">No research study opened</div>
-          <div className="text-fg-subtle text-[11px] leading-relaxed">
-            Open a study folder, scientific dataset, or experiment notebook.
-          </div>
+      <div className="p-3 text-center space-y-2 rounded-xl border border-border-subtle/70 bg-surface-1/60 my-1">
+        <div className="text-fg-editor font-medium text-[11.5px]">No research study opened</div>
+        <div className="text-fg-subtle text-[10.5px] leading-relaxed">
+          Open a study folder, dataset, or experiment notebook.
         </div>
         <button
           type="button"
           onClick={handleOpenStudyFolder}
-          className="px-3 py-1.5 bg-workbench-accent text-on-accent text-xs rounded-lg transition font-medium cursor-pointer hover:opacity-90 flex items-center gap-1.5 mx-auto"
+          className="px-2.5 py-1 bg-workbench-accent text-on-accent text-[11px] rounded-lg transition font-medium cursor-pointer hover:opacity-90 inline-flex items-center gap-1.5 mx-auto"
         >
-          <FolderPlus className="size-3.5" />
+          <FolderPlus className="size-3" />
           <span>Open Study Folder</span>
         </button>
       </div>
@@ -195,16 +189,6 @@ export const ResearchStudyExplorer: React.FC<ResearchStudyExplorerProps> = ({
                     className="text-[10px] font-medium text-workbench-accent hover:underline cursor-pointer"
                   >
                     Hand to Boss…
-                  </button>
-                  <button
-                    type="button"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      void handleOpenStudyFolder();
-                    }}
-                    className="text-[10px] text-fg-muted hover:text-fg-editor transition cursor-pointer"
-                  >
-                    + Add study
                   </button>
                 </div>
               )}

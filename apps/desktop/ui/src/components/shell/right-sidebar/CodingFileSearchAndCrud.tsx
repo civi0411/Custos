@@ -16,6 +16,7 @@ import { getErrorMessage } from '@/lib/utils';
 import type { DockOpenTabFn } from '../RightSidebarDockPanels';
 import { DockCard as Card } from './DockPrimitives';
 
+import { emitAppEvent } from '@/lib/appEvents';
 export type FilesTabMode = 'tree' | 'search';
 
 export type FileCrudAction =
@@ -142,7 +143,7 @@ export const CodingFileCrudInlinePrompt: React.FC<{
       setBusy(true);
       try {
         await daemonClient.deleteWorkspaceFile(workspaceId, action.targetPath);
-        window.dispatchEvent(new CustomEvent('custos:workspace-mutated'));
+        emitAppEvent('custos:workspace-mutated');
         await onCompleted({ wasDir: action.isDir });
       } catch (error) {
         setErr(getErrorMessage(error, 'Failed to delete path'));
@@ -168,15 +169,15 @@ export const CodingFileCrudInlinePrompt: React.FC<{
           overwrite: false,
           createParents: true,
         });
-        window.dispatchEvent(new CustomEvent('custos:workspace-mutated'));
+        emitAppEvent('custos:workspace-mutated');
         await onCompleted({ createdFilePath: trimmed });
       } else if (action.kind === 'new_folder') {
         await daemonClient.createWorkspaceDirectory(workspaceId, trimmed);
-        window.dispatchEvent(new CustomEvent('custos:workspace-mutated'));
+        emitAppEvent('custos:workspace-mutated');
         await onCompleted({ wasDir: true });
       } else if (action.kind === 'rename') {
         await daemonClient.renameWorkspaceFile(workspaceId, action.targetPath, trimmed);
-        window.dispatchEvent(new CustomEvent('custos:workspace-mutated'));
+        emitAppEvent('custos:workspace-mutated');
         await onCompleted({ renamedToPath: trimmed, wasDir: action.isDir });
       }
     } catch (error) {

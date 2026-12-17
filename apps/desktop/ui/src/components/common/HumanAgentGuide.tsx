@@ -38,10 +38,12 @@ export function useAgentSurfaceSync(onRefresh: () => void, enabled: boolean = tr
     });
 
     window.addEventListener('custos:workspace-mutated', schedule);
+    window.addEventListener('custos:agent-surface-sync', schedule);
     return () => {
       if (timer !== null) window.clearTimeout(timer);
       unsub();
       window.removeEventListener('custos:workspace-mutated', schedule);
+      window.removeEventListener('custos:agent-surface-sync', schedule);
     };
   }, [enabled]);
 }

@@ -4,6 +4,7 @@ import { Download, X } from 'lucide-react';
 import { daemonClient } from '@/api/daemon_client';
 import { SPRING_POP, TRANSITION_DISMISS } from '@/lib/motion';
 
+import { emitAppEvent } from '@/lib/appEvents';
 interface ActiveDl {
   download_id: string;
   file_name: string;
@@ -95,7 +96,7 @@ export const FloatingDownloadPill: React.FC = () => {
                   <span className="truncate text-fg-editor">{dl.file_name}</span>
                   <button
                     type="button"
-                    onClick={() => void daemonClient.cancelHfDownload(dl.download_id).then(() => window.dispatchEvent(new CustomEvent('custos:hf-download-updated')))}
+                    onClick={() => void daemonClient.cancelHfDownload(dl.download_id).then(() => emitAppEvent('custos:hf-download-updated'))}
                     className="inline-flex size-6 items-center justify-center rounded text-fg-subtle hover:text-task-failed cursor-pointer shrink-0"
                     title="Cancel download"
                     aria-label={`Cancel download ${dl.file_name}`}

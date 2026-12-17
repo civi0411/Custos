@@ -7,7 +7,7 @@ import {
   type OrcaTabId,
   type ResourceTabsState,
 } from '@/components/workbenches/OrcaTabbedContainer';
-import { workbenchRegistry } from '@/architecture/workbenchRegistry';
+import { workbenchRegistry, SESSION_INDEPENDENT_TAB_TYPES } from '@/architecture/workbenchRegistry';
 import type { ActiveWorkbench } from '@/types/workbench';
 import type { HarnessDescriptor } from '@/types/domain';
 import type { Session } from '@/types';
@@ -26,17 +26,6 @@ interface UseWorkspaceTabRouterOptions {
 }
 
 const MULTI_INSTANCE_RUNTIMES = new Set<OrcaTabId>(['terminal', 'browser', 'emulator', 'agents']);
-const SESSION_INDEPENDENT_TABS = new Set<OrcaTabId>([
-  'tasks',
-  'fleet',
-  'drafts',
-  'outbox',
-  'automations',
-  'connections',
-  'contacts',
-  'calendar',
-  'notes',
-]);
 
 interface PendingCrossRoute {
   owner: ActiveWorkbench;
@@ -45,6 +34,7 @@ interface PendingCrossRoute {
   title?: string;
   targetPane: 'primary' | 'split';
   workspaceId?: string;
+  splitRatio?: number;
 }
 
 export function useWorkspaceTabRouter({
@@ -61,9 +51,9 @@ export function useWorkspaceTabRouter({
 }: UseWorkspaceTabRouterOptions) {
   const pendingRouteRef = useRef<PendingCrossRoute | null>(null);
 
-  const focusTab = useCallback((tabId: string, targetPane: 'primary' | 'split') => {
+  const focusTab = useCallback((tabId: string, targetPane: 'primary' | 'split', splitRatio?: number) => {
     if (!isWebTabOpen) onToggleWebTab();
-    if (targetPane === 'split') resourceTabs.requestSplitTab?.(tabId);
+    if (targetPane === 'split') resourceTabs.requestSplitTab?.(tabId, splitRatio);
     else resourceTabs.setActiveTabId(tabId);
   }, [isWebTabOpen, onToggleWebTab, resourceTabs]);
 
@@ -75,12 +65,13 @@ export function useWorkspaceTabRouter({
     workspaceId?: string,
     targetPane: 'primary' | 'split' = 'primary',
     targetSessionId?: string,
+    splitRatio?: number,
   ) => {
     const id = canonicalTabType(rawId);
     const owner = workbenchRegistry.resolveOwnerForTab(id);
     const currentWorkbench = workbenchRegistry.resolve(mode).id;
     if (owner && owner !== currentWorkbench && onSwitchMode) {
-      pendingRouteRef.current = { owner, id, url, title, targetPane, workspaceId };
+      pendingRouteRef.current = { owner, id, url, title, targetPane, workspaceId, splitRatio };
       onSwitchMode(owner);
       return;
     }
@@ -90,7 +81,7 @@ export function useWorkspaceTabRouter({
     const urlSessionId = urlParams?.get('session') || undefined;
     const urlTaskId = urlParams?.get('task') || undefined;
     const activeTab = resourceTabs.tabs.find((t) => t.id === resourceTabs.activeTabId);
-    const isSessionIndependent = SESSION_INDEPENDENT_TABS.has(id);
+    const isSessionIndependent = SESSION_INDEPENDENT_TAB_TYPES.has(id);
     const resolvedWorkspaceId = workspaceId || (mode === 'engineering' ? activeWorkspaceId : undefined) || undefined;
     const resolvedSessionId = isSessionIndependent ? undefined : (targetSessionId || urlSessionId || activeSession.id || undefined);
     const resolvedTaskId = isSessionIndependent ? undefined : (urlTaskId || selectedTaskId || activeSession.taskId || undefined);
@@ -106,7 +97,7 @@ export function useWorkspaceTabRouter({
             prev.map((t) => (t.id === existingFile.id ? { ...t, isPreview: false } : t))
           );
         }
-        focusTab(existingFile.id, targetPane);
+        focusTab(existingFile.id, targetPane, splitRatio);
         return;
       }
       // VS Code / Orca single-slot preview replacement: reuse the single unpinned file/diff preview tab
@@ -126,14 +117,14 @@ export function useWorkspaceTabRouter({
               : t
           )
         );
-        focusTab(existingPreview.id, targetPane);
+        focusTab(existingPreview.id, targetPane, splitRatio);
         return;
       }
     } else if (id === 'conversation') {
       const existingChat = resolvedSessionId
         ? resourceTabs.tabs.find((t) => canonicalTabType(getTabType(t)) === 'conversation' && t.sessionId === resolvedSessionId)
         : resourceTabs.tabs.find((t) => canonicalTabType(getTabType(t)) === 'conversation' && !t.sessionId);
-      if (existingChat) { focusTab(existingChat.id, targetPane); return; }
+      if (existingChat) { focusTab(existingChat.id, targetPane, splitRatio); return; }
     } else if (!MULTI_INSTANCE_RUNTIMES.has(id)) {
       const existing = resourceTabs.tabs.find((t) => {
         if (canonicalTabType(getTabType(t)) !== id) return false;
@@ -154,7 +145,7 @@ export function useWorkspaceTabRouter({
               : t
           )
         );
-        focusTab(existing.id, targetPane);
+        focusTab(existing.id, targetPane, splitRatio);
         return;
       }
     }
@@ -177,7 +168,7 @@ export function useWorkspaceTabRouter({
     } else {
       resourceTabs.setTabs((prev) => [...prev, newTab]);
     }
-    focusTab(newTabId, targetPane);
+    focusTab(newTabId, targetPane, splitRatio);
   }, [mode, onSwitchMode, isWebTabOpen, onToggleWebTab, resourceTabs, activeWorkspaceId, activeSession.id, activeSession.taskId, selectedTaskId, focusTab]);
 
   const handleOpenTab = useCallback((
@@ -186,6 +177,7 @@ export function useWorkspaceTabRouter({
     customTitle?: string,
     targetPane: 'primary' | 'split' = 'primary',
     targetWorkspaceId?: string,
+    splitRatio?: number,
   ) => {
     const id = canonicalTabType(rawId);
     const owner = workbenchRegistry.resolveOwnerForTab(id);
@@ -193,7 +185,7 @@ export function useWorkspaceTabRouter({
     const targetOwner = owner || currentWorkbench;
     const effectiveWsId = targetWorkspaceId || (targetOwner === 'engineering' ? activeWorkspaceId : undefined);
     if (owner && owner !== currentWorkbench && onSwitchMode) {
-      pendingRouteRef.current = { owner, id, url: customUrl, title: customTitle, targetPane, workspaceId: effectiveWsId };
+      pendingRouteRef.current = { owner, id, url: customUrl, title: customTitle, targetPane, workspaceId: effectiveWsId, splitRatio };
       onSwitchMode(owner);
       return;
     }
@@ -206,7 +198,7 @@ export function useWorkspaceTabRouter({
         filePath = new URLSearchParams(qs).get('path') || '';
       } catch { filePath = ''; }
       const parsedTitle = customTitle || filePath.split('/').pop() || 'File';
-      openTab('files', parsedTitle, customUrl, undefined, effectiveWsId, targetPane);
+      openTab('files', parsedTitle, customUrl, undefined, effectiveWsId, targetPane, undefined, splitRatio);
       return;
     }
 
@@ -214,14 +206,14 @@ export function useWorkspaceTabRouter({
     if (id === 'conversation') {
       const title = customTitle || activeSession?.title || 'Chat';
       const url = customUrl || (activeSession?.id ? `custos://chat/${activeSession.id}` : 'custos://chat');
-      openTab('conversation', title, url, undefined, effectiveWsId, targetPane, activeSession?.id || undefined);
+      openTab('conversation', title, url, undefined, effectiveWsId, targetPane, activeSession?.id || undefined, splitRatio);
       return;
     }
 
     if (id === 'stage') {
       const qs = customUrl && customUrl.includes('?') ? customUrl.slice(customUrl.indexOf('?') + 1) : '';
       const artId = qs ? new URLSearchParams(qs).get('artifact') || undefined : undefined;
-      openTab('stage', customTitle || 'Sovereign Stage', customUrl || (artId ? `custos://stage?artifact=${encodeURIComponent(artId)}` : 'custos://resource/stage'), undefined, effectiveWsId, targetPane);
+      openTab('stage', customTitle || 'Sovereign Stage', customUrl || (artId ? `custos://stage?artifact=${encodeURIComponent(artId)}` : 'custos://resource/stage'), undefined, effectiveWsId, targetPane, undefined, splitRatio);
       return;
     }
 
@@ -235,7 +227,7 @@ export function useWorkspaceTabRouter({
         : 'Coding Agents';
       const title = customTitle || (count > 1 ? `${baseTitle} ${count}` : baseTitle);
       const url = customUrl || `custos://${id === 'agents' ? `agent/session-${count}` : `${id}/${count}`}`;
-      openTab(id, title, url, undefined, effectiveWsId, targetPane);
+      openTab(id, title, url, undefined, effectiveWsId, targetPane, undefined, splitRatio);
       return;
     }
 
@@ -248,6 +240,8 @@ export function useWorkspaceTabRouter({
       undefined,
       effectiveWsId,
       targetPane,
+      undefined,
+      splitRatio,
     );
   }, [mode, onSwitchMode, resourceTabs.tabs, openTab, activeWorkspaceId, activeSession?.id, activeSession?.title]);
 
@@ -257,7 +251,7 @@ export function useWorkspaceTabRouter({
     if (!pending) return;
     if (workbenchRegistry.resolve(mode).id !== pending.owner) return;
     pendingRouteRef.current = null;
-    handleOpenTab(pending.id, pending.url, pending.title, pending.targetPane, pending.workspaceId);
+    handleOpenTab(pending.id, pending.url, pending.title, pending.targetPane, pending.workspaceId, pending.splitRatio);
   }, [mode, handleOpenTab]);
 
   const handleLaunchAgentTab = useCallback((harness: HarnessDescriptor, targetPane: 'primary' | 'split' = 'primary') => {

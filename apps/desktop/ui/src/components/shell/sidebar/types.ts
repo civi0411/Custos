@@ -78,8 +78,6 @@ export interface ProjectGroupItem {
 
 export interface WorkspaceSidebarProps {
   currentProject: string;
-  projectNames: string[];
-  onSelectProject: (name: string) => void;
   sessions?: Session[];
   allSessions?: Session[];
   activeSessionId?: string;
@@ -87,42 +85,11 @@ export interface WorkspaceSidebarProps {
   tasks?: Task[];
   selectedTaskId?: string | null;
   onSelectTask?: (id: string) => void;
-  onClearTask?: () => void;
-  listMode?: 'chats' | 'tasks';
-  onChangeListMode?: (mode: 'chats' | 'tasks') => void;
-  onOpenFullChatIn?: (mode: any, sessionId?: string) => void;
-  onOpenSessionHere?: (id: string) => void;
   onDeleteSession?: (id: string) => void | Promise<void>;
-
-  // Workbench
   activeWorkbench?: 'engineering' | 'research' | 'copilot' | 'quant' | string;
-  onSwitchWorkbench?: (wb: any) => void;
-  onSwitchMode?: (mode: any) => void;
-
-  // Header button
-  newTaskLabel?: string;
-  newTaskIcon?: React.ElementType;
-  newTaskIconColor?: string;
   onNewSession?: () => void;
   onRequestCreateTask?: () => void;
-
-  // Nav Tools (optional)
-  tools?: SidebarTool[];
-
-  // Lists
-  sessionsTitle?: string;
-  emptySessionsMessage?: string;
-  projectActiveColor?: string;
-
-  // Footer Avatar
-  avatarColor?: string;
-  avatarText?: string;
-  avatarTextColor?: string;
-
-  // Callbacks
   onShowToast?: (msg: string) => void;
-  onOpenSettings?: (tab?: string) => void;
-  onOpenAppGrid?: () => void;
   isSidebarCollapsed?: boolean;
   workspaces?: ExecutionWorkspace[];
   activeWorkspaceId?: string;

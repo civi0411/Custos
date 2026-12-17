@@ -212,6 +212,7 @@ export function useProjectGroups({
 
     workspaces.forEach((ws) => {
       if (ws.status === 'archived') return;
+      if ((ws as { metadata?: { pack?: string } }).metadata?.pack === 'research') return;
       const wsPath = ws.path || (ws.kind?.type === 'folder' ? ws.kind.path : ws.kind?.type === 'git' ? ws.kind.repo_path : '') || '';
       const wsNorm = normPath(wsPath);
       const repoNorm = ws.kind?.type === 'git' && ws.kind.repo_path ? normPath(ws.kind.repo_path) : '';

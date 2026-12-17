@@ -1,9 +1,8 @@
 import React, { useState, useRef, useEffect, useCallback } from 'react';
-import { Plus } from 'lucide-react';
 import { appendConversationDraft, readConversationDraft } from '@/components/chat/ConversationPane';
 import { Session } from '@/types';
 import { OrcaTabbedContainer, canonicalTabType, getTabType, type OrcaTabId, type ResourceTabsState } from '@/components/workbenches/OrcaTabbedContainer';
-import { WorkspaceSidebar, type SidebarTool } from '@/components/shell/WorkspaceSidebar';
+import { WorkspaceSidebar } from '@/components/shell/WorkspaceSidebar';
 import type { ActiveWorkbench } from '@/types/workbench';
 import { RightSidebar } from '@/components/shell/RightSidebar';
 import { useStageCanvasBridge } from '@/components/stage/useStageCanvasBridge';
@@ -11,7 +10,6 @@ import { useGovernance } from '@/context/GovernanceContext';
 import { workbenchRegistry } from '@/architecture/workbenchRegistry';
 import { useShellState } from './useShellState';
 import { TabQuickLaunchMenu } from '@/components/workbenches/TabQuickLaunchMenu';
-import { LENS_METADATA } from '@/components/shell/lensConfig';
 import { useWorkspaceTabRouter } from '@/components/shell/useWorkspaceTabRouter';
 import { ShellModals, type CreateTaskPrefill } from '@/components/shell/ShellModals';
 import { useResourcePicker } from '@/components/shell/useResourcePicker';
@@ -74,17 +72,16 @@ export interface AppWorkspaceShellProps {
 export const AppWorkspaceShell: React.FC<AppWorkspaceShellProps> = (props) => {
   const {
     mode, onSwitchMode, sessions, allSessions, activeSessionId, onSelectSession,
-    selectedTaskId, onSelectTask, onClearTask, sidebarView, onChangeSidebarView,
-    onOpenFullChatIn, onOpenSessionHere, onNewSession, onEnsureSession, onNewSessionForTask,
+    selectedTaskId, onSelectTask, onClearTask, onChangeSidebarView, onNewSession, onEnsureSession, onNewSessionForTask,
     onSendMessage, onDeleteConversation, onAcceptAndRun, onRejectDiff, onCopyDiff,
   } = props;
   const {
     ctx, workspaces, activeWorkspaceId, setActiveWorkspaceId, activeWorkspace, refreshWorkspaces,
-    tasks, currentProject, projectNames, onSelectProject, isSidebarCollapsed, onShowToast,
+    tasks, currentProject, isSidebarCollapsed, onShowToast,
     isWebTabOpen, isWebTabExpanded, resourceTabs, onToggleWebTab, onToggleExpandWebTab,
   } = useShellState(props);
   const {
-    openSettings, setIsSidebarCollapsed: ctxSetIsSidebarCollapsed, createTask, updateTask, advanceTask,
+    setIsSidebarCollapsed: ctxSetIsSidebarCollapsed, createTask, updateTask, advanceTask,
     completeTask, cancelTask, deleteTask, refreshTasks, setProjectData, isResourcePickerOpen,
     setIsResourcePickerOpen, splitPercent, savedWorkError, retrySavedWork, isInspectorOpen,
     setIsInspectorOpen,
@@ -157,20 +154,35 @@ export const AppWorkspaceShell: React.FC<AppWorkspaceShellProps> = (props) => {
     setIsResourcePickerOpen,
   });
 
+  const [canvasLayoutInfo, setCanvasLayoutInfo] = React.useState<{ groupCount: number; hasActiveStageTab: boolean }>({
+    groupCount: 1,
+    hasActiveStageTab: false,
+  });
+
   useStageCanvasBridge({
     workbenchId: mode,
-    workspaceId: boundWorkspace?.id || activeWorkspaceId || undefined,
+    workspaceId: workbenchRegistry.resolve(mode).requiresWorkspace ? (boundWorkspace?.id || activeWorkspaceId || undefined) : (boundWorkspace?.id || undefined),
     taskId: boundTask?.id || selectedTaskId || undefined,
     sessionId: activeSession.id || undefined,
-    canvasGroupCount: screenResourceTabs.splitTabId ? 2 : 1,
-    splitOpen: Boolean(screenResourceTabs.splitTabId),
-    activeStageTabInCanvas: screenResourceTabs.tabs.some(
-      (t) =>
-        (t.type === 'stage' || getTabType(t) === 'stage') &&
-        (t.id === screenResourceTabs.activeTabId || t.id === screenResourceTabs.splitTabId),
-    ),
+    canvasGroupCount: canvasLayoutInfo.groupCount,
+    splitOpen: canvasLayoutInfo.groupCount > 1,
+    activeStageTabInCanvas: canvasLayoutInfo.hasActiveStageTab,
     handleOpenTab,
   });
+
+  const splitTabIdRef = React.useRef(screenResourceTabs.splitTabId);
+  splitTabIdRef.current = screenResourceTabs.splitTabId;
+  const setSplitTabIdRef = React.useRef(screenResourceTabs.setSplitTabId);
+  setSplitTabIdRef.current = screenResourceTabs.setSplitTabId;
+
+  const handleCanvasLayoutChange = React.useCallback((info: { groupCount: number; hasActiveStageTab: boolean }) => {
+    setCanvasLayoutInfo((prev) =>
+      prev.groupCount === info.groupCount && prev.hasActiveStageTab === info.hasActiveStageTab ? prev : info,
+    );
+    if (info.groupCount <= 1 && splitTabIdRef.current) {
+      setSplitTabIdRef.current?.(null);
+    }
+  }, []);
 
   const { selectRun } = useDownSidebar();
 
@@ -272,23 +284,9 @@ export const AppWorkspaceShell: React.FC<AppWorkspaceShellProps> = (props) => {
     handleOpenTab('tasks', `custos://resource/tasks?task=${encodeURIComponent(id)}`, 'Tasks');
   }, [mode, onSelectTask, screenResourceTabs, handleOpenTab]);
 
-  const handleChangeSidebarViewWithScreen = useCallback((view: 'chats' | 'tasks') => {
-    onChangeSidebarView(view);
-    if (view === 'tasks') {
-      handleOpenTab('tasks', 'custos://resource/tasks', 'Tasks');
-    } else {
-      const existing = screenResourceTabs.tabs.find((t) => t.type === 'conversation' || t.type === 'chat');
-      if (existing) {
-        screenResourceTabs.setActiveTabId(existing.id);
-      }
-    }
-  }, [onChangeSidebarView, screenResourceTabs, handleOpenTab]);
-
   const handleNewSession = useCallback(() => {
     onNewSession();
   }, [onNewSession]);
-
-  const lensMeta = LENS_METADATA[mode];
 
   const workbenchTasks = tasks.filter(task => {
     if (
@@ -299,10 +297,10 @@ export const AppWorkspaceShell: React.FC<AppWorkspaceShellProps> = (props) => {
     ) return false;
     const pack = String(task.contract?.pack_id || task.metadata?.pack_id || '').toLowerCase();
     if (!pack) return true;
-    return mode === 'engineering' ? ['engineering', 'coding', 'code'].includes(pack)
-      : mode === 'research' ? pack === 'research'
-      : mode === 'quant' ? pack === 'quant'
-      : ['assistant', 'copilot'].includes(pack);
+    const expectedPack = workbenchRegistry.resolve(mode).taskPackId;
+    if (expectedPack === 'code') return ['engineering', 'coding', 'code'].includes(pack);
+    if (expectedPack === 'copilot') return ['assistant', 'copilot'].includes(pack);
+    return pack === expectedPack;
   });
   const researchStudy = useResearchStudySelection();
   const quantSelection = useQuantSelection();
@@ -350,8 +348,6 @@ export const AppWorkspaceShell: React.FC<AppWorkspaceShellProps> = (props) => {
     });
   }, [activeSession.id, activeSession.sessionId, activeSession.taskId, activeSession.messages, selectRun]);
 
-  const sidebarTools: SidebarTool[] = [];
-
   return (
     <div className="custos-workspace flex flex-col h-full w-full font-sans overflow-hidden select-none" data-workbench={mode}>
       {savedWorkError && (
@@ -367,10 +363,7 @@ export const AppWorkspaceShell: React.FC<AppWorkspaceShellProps> = (props) => {
         {/* Shared Sidebar */}
         <WorkspaceSidebar
           activeWorkbench={mode}
-          onSwitchWorkbench={onSwitchMode}
           currentProject={currentProject}
-          projectNames={projectNames}
-          onSelectProject={onSelectProject}
           sessions={sessions}
           allSessions={allSessions}
           activeSessionId={activeSessionId}
@@ -378,36 +371,17 @@ export const AppWorkspaceShell: React.FC<AppWorkspaceShellProps> = (props) => {
           tasks={workbenchTasks}
           selectedTaskId={selectedTaskId}
           onSelectTask={handleSelectTaskWithScreen}
-          onClearTask={() => {
-            onClearTask();
-          }}
-          listMode={sidebarView}
-          onChangeListMode={handleChangeSidebarViewWithScreen}
-          onOpenFullChatIn={onOpenFullChatIn}
-          onOpenSessionHere={onOpenSessionHere}
           onDeleteSession={onDeleteConversation}
-          newTaskLabel={lensMeta.taskLabel}
-          newTaskIcon={Plus}
-          newTaskIconColor={lensMeta.iconColor}
           onNewSession={handleNewSession}
           onRequestCreateTask={() => {
             setCreateTaskPrefill({
-              workspaceId: activeWorkspaceId,
+              workspaceId: mode === 'copilot' ? undefined : activeWorkspaceId,
               packId: workbenchRegistry.resolve(mode).taskPackId,
             });
             setIsGlobalCreateTaskOpen(true);
           }}
-          tools={sidebarTools}
-          sessionsTitle={lensMeta.title}
-          emptySessionsMessage="No sessions yet"
-          projectActiveColor={lensMeta.activeColor}
-          avatarColor={lensMeta.avatarBg}
-          avatarText={lensMeta.avatarText}
-          avatarTextColor={lensMeta.avatarColor}
           onShowToast={onShowToast}
-          onOpenSettings={(tab?: string) => openSettings(tab || 'general')}
           onOpenTab={handleOpenTab}
-          onSwitchMode={onSwitchMode}
           isSidebarCollapsed={isSidebarCollapsed}
           workspaces={workspaces}
           activeWorkspaceId={activeWorkspaceId}
@@ -458,6 +432,7 @@ export const AppWorkspaceShell: React.FC<AppWorkspaceShellProps> = (props) => {
               mode={mode}
               splitPercent={splitPercent}
               onOpenTab={handleOpenTab}
+              onCanvasLayoutChange={handleCanvasLayoutChange}
               onOpenResourcePicker={handleOpenResourcePicker}
               onNewConversation={handleNewSession}
               onAskAgent={handleResourceAskAgent}
@@ -552,14 +527,14 @@ export const AppWorkspaceShell: React.FC<AppWorkspaceShellProps> = (props) => {
               handleLaunchAgentTab(harness, pickerTargetPane);
               setPickerAnchor(null);
             }}
-            activeWorkspaceTitle={activeWorkspace?.name || activeWorkspace?.id}
+            activeWorkspaceTitle={mode === 'engineering' ? (activeWorkspace?.name || activeWorkspace?.id) : undefined}
             mode={mode}
           />
         </div>
         <RightSidebar
           isOpen={isInspectorOpen}
           onClose={() => setIsInspectorOpen(false)}
-          activeWorkspace={mode === 'engineering' ? (inspectedWorkspace || activeWorkspace) : inspectedWorkspace}
+          activeWorkspace={inspectedWorkspace}
           activeSession={inspectedSession}
           activeTask={inspectedTask}
           activeTab={inspectedTab}

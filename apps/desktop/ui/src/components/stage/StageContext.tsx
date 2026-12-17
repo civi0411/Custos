@@ -1,7 +1,9 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { daemonClient } from '@/api/daemon_client';
 import { captureLiveRevision, isStaleFetch, markLiveRevision } from '@/api/live_revision';
+import { emitAppEvent } from '@/lib/appEvents';
 import { useAppContext } from '@/context/AppContext';
+import { workbenchRegistry } from '@/architecture/workbenchRegistry';
 import { appendConversationDraft } from '@/components/chat/conversationDrafts';
 import type { ArtifactKind, ArtifactRecord } from '@/components/chat/artifacts/artifactTypes';
 import type {
@@ -12,22 +14,9 @@ import type {
 } from '@/types/stage';
 import { resolveStagePlacement, type StagePlacement } from './placement';
 import { turnRecordToStageArtifact, wireToStageArtifact } from './stageMappers';
+import { hydratePersistedStageArtifact, mapStageDomainToBlackboardKind } from './stageShelfHelpers';
 
 export { turnRecordToStageArtifact };
-
-function mapStageDomainToBlackboardKind(domain?: string | null, artKind?: string | null): string {
-  const norm = (domain || '').trim().toLowerCase();
-  if (norm === 'coding.patch' || artKind === 'diff') return 'code_patch';
-  if (norm === 'coding.contract') return 'interface_contract';
-  if (norm.startsWith('coding.') || norm.startsWith('assistant.') || norm.startsWith('copilot.')) {
-    return 'plan_spec';
-  }
-  if (norm === 'quant.backtest_csv' || norm === 'quant.formula') return 'dataset_handle';
-  if (norm.startsWith('quant.')) return 'test_verdict';
-  if (norm.startsWith('research.')) return 'research_evidence';
-  if (norm && !norm.includes('.')) return norm;
-  return 'research_evidence';
-}
 
 export interface StageScopeBridge {
   workbenchId?: string;
@@ -44,7 +33,6 @@ export interface StageScopeBridge {
   openWorkbenchTab?: StageHost['openTab'];
   onHandoffToBoss?: (artifact: StageArtifact, prompt?: string) => void;
   onActivateBotsStage?: () => void;
-  onSelectDockStage?: () => void;
   canApproveDeliverable?: (artifact: StageArtifact) => boolean;
   onApproveDeliverable?: (artifact: StageArtifact) => Promise<void>;
 }
@@ -73,6 +61,8 @@ export interface StageContextValue {
   refreshShelf: () => Promise<void>;
   markStageViewed: () => void;
   closeStage: () => void;
+  notifyCanvasClosed: () => void;
+  openStageShelf: () => void;
   canApproveCurrentDeliverable: boolean;
   approveCurrentDeliverable: () => Promise<void>;
 }
@@ -84,7 +74,6 @@ export const StageProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     activeWorkbench,
     activeWorkspaceId,
     activeSessionId,
-    openInspectorTab,
     isInspectorOpen,
     setIsInspectorOpen,
     createTask,
@@ -157,22 +146,55 @@ export const StageProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     setShelfLoading(true);
     const rev = captureLiveRevision('stage:shelf');
     try {
-      const wsId = bridge.workspaceId ?? (activeWorkspaceId || undefined);
-      const rows = await daemonClient.shared.listScopedArtifacts({
-        workspace_id: wsId,
-        task_id: bridge.taskId,
-        room_id: bridge.roomId,
-        limit: 60,
-      });
+      const wsId = bridge.workspaceId ?? (workbenchRegistry.resolve(activeWorkbench).requiresWorkspace ? (activeWorkspaceId || undefined) : undefined);
+      const [scopedRes, blackboardRes] = await Promise.allSettled([
+        daemonClient.shared.listScopedArtifacts({
+          workspace_id: wsId,
+          task_id: bridge.taskId,
+          room_id: bridge.roomId,
+          limit: 60,
+        }),
+        daemonClient.shared.listBlackboardArtifacts({
+          task_id: bridge.taskId,
+          room_id: bridge.roomId,
+          limit: 30,
+        }),
+      ]);
       if (isStaleFetch('stage:shelf', rev)) return;
-      setShelf(rows.map((r) => wireToStageArtifact(r)));
+      const scopedRows = scopedRes.status === 'fulfilled' ? scopedRes.value : [];
+      const bbRows = blackboardRes.status === 'fulfilled' ? blackboardRes.value.artifacts : [];
+      const merged = new Map<string, StageArtifact>();
+      for (const r of scopedRows) {
+        const art = wireToStageArtifact(r);
+        merged.set(art.artifactId, art);
+      }
+      for (const b of bbRows as any[]) {
+        const artId = String(b.artifact_id || b.id || '');
+        if (!artId || merged.has(artId)) continue;
+        merged.set(
+          artId,
+          wireToStageArtifact({
+            artifact_id: artId,
+            title: b.title,
+            kind: b.kind || 'markdown',
+            domain: 'blackboard',
+            task_id: b.task_id ?? undefined,
+            room_id: b.room_id ?? undefined,
+            author: 'agent',
+            version: 1,
+            content: b.content,
+            summary: b.summary,
+          } as any),
+        );
+      }
+      setShelf(Array.from(merged.values()));
     } catch {
       /* daemon may be booting or offline */
     } finally {
       refreshInFlightRef.current = false;
       setShelfLoading(false);
     }
-  }, [activeWorkspaceId, shelfScopeKey, getMergedBridge]);
+  }, [activeWorkspaceId, activeWorkbench, shelfScopeKey, getMergedBridge]);
 
   useEffect(() => {
     void refreshShelf();
@@ -180,7 +202,10 @@ export const StageProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
   useEffect(() => {
     return daemonClient.subscribeGlobalEvents((ev) => {
-      if (ev.type === 'domain_data_updated' || ev.type === 'blackboard_updated') {
+      const relevantDomainEvent =
+        ev.type === 'domain_data_updated' &&
+        ['stage', 'artifacts', 'synthesis', 'research', 'experiments', 'workspace_mutated'].includes(ev.topic);
+      if (relevantDomainEvent || ev.type === 'blackboard_updated' || ev.type === 'lagged') {
         markLiveRevision('stage:shelf');
         void refreshShelf();
         const bridge = getMergedBridge();
@@ -209,27 +234,11 @@ export const StageProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       } else if (bridge.onActivateBotsStage) {
         bridge.onActivateBotsStage();
       } else {
-        openInspectorTab('stage');
+        setZenOpen(true);
       }
       setUnreadUpdate(false);
     },
-    [getMergedBridge, openInspectorTab],
-  );
-
-  const hydratePersistedArtifact = useCallback(
-    async (id: string, version?: number): Promise<{ item: StageArtifact; history: StageArtifact[] }> => {
-      const res: any = await daemonClient.shared.getArtifactById(id, version);
-      const rawItem = res?.artifact ?? res;
-      const content = typeof res?.content === 'string' ? res.content : String(rawItem?.content ?? '');
-      const item = wireToStageArtifact({ ...rawItem, artifact_id: rawItem?.artifact_id || id, version: res?.version ?? rawItem?.version ?? version ?? 1 }, content);
-      const history = Array.isArray(res?.versions)
-        ? res.versions.map((v: any) =>
-            wireToStageArtifact(v, v.version === item.version ? item.content : undefined),
-          )
-        : [item];
-      return { item, history };
-    },
-    [],
+    [getMergedBridge],
   );
 
   const open = useCallback(
@@ -253,7 +262,7 @@ export const StageProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         if (!target.content && target.artifactId) {
           setLoading(true);
           try {
-            const { item, history } = await hydratePersistedArtifact(target.artifactId, target.version);
+            const { item, history } = await hydratePersistedStageArtifact(target.artifactId, target.version);
             setArtifact(item);
             setVersions(history);
             placeStageSurface(item, opts?.forcePlacement);
@@ -271,18 +280,17 @@ export const StageProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       setActiveRef(target);
       setLoading(true);
       try {
-        const { item, history } = await hydratePersistedArtifact(target.id, target.version);
+        const { item, history } = await hydratePersistedStageArtifact(target.id, target.version);
         setArtifact(item);
         setVersions(history);
         placeStageSurface(item, opts?.forcePlacement);
       } catch (e) {
         setError(e instanceof Error ? e.message : String(e));
-        openInspectorTab('stage');
       } finally {
         setLoading(false);
       }
     },
-    [hydratePersistedArtifact, openInspectorTab, placeStageSurface],
+    [placeStageSurface],
   );
 
   const openFromTurn = useCallback(
@@ -307,7 +315,7 @@ export const StageProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       placeStageSurface(stageArt);
       if (!stageArt.content || (!stageArt.streaming && hist.length <= 1 && (stageArt.casSha256 || stageArt.source === 'tool'))) {
         if (!stageArt.content) setLoading(true);
-        void hydratePersistedArtifact(stageArt.artifactId, stageArt.content ? undefined : stageArt.version)
+        void hydratePersistedStageArtifact(stageArt.artifactId, stageArt.content ? undefined : stageArt.version)
           .then(({ item, history }) => {
             if (!stageArt.content) setArtifact(item);
             if (history.length > hist.length) setVersions(history);
@@ -316,7 +324,7 @@ export const StageProvider: React.FC<{ children: React.ReactNode }> = ({ childre
           .finally(() => { if (!stageArt.content) setLoading(false); });
       }
     },
-    [hydratePersistedArtifact, placeStageSurface],
+    [placeStageSurface],
   );
 
   const refreshShelfRef = useRef<() => Promise<void>>(async () => {});
@@ -359,7 +367,7 @@ export const StageProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       }
       setLoading(true);
       try {
-        const { item, history } = await hydratePersistedArtifact(artifact.artifactId, ver);
+        const { item, history } = await hydratePersistedStageArtifact(artifact.artifactId, ver);
         setArtifact(item);
         setVersions(history);
       } catch (e) {
@@ -368,7 +376,7 @@ export const StageProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         setLoading(false);
       }
     },
-    [artifact, hydratePersistedArtifact, versions],
+    [artifact, versions],
   );
 
   const saveHumanEdit = useCallback(
@@ -415,17 +423,13 @@ export const StageProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         if (bridge.openWorkbenchTab) {
           bridge.openWorkbenchTab(workbench, tab, opts);
         } else {
-          window.dispatchEvent(new CustomEvent('custos:switch-workbench', { detail: workbench }));
-          window.dispatchEvent(
-            new CustomEvent('custos:open-resource-tab', {
-              detail: {
-                id: tab,
-                title: opts?.title || tab,
-                url: opts?.url,
-                workspaceId: opts?.workspaceId,
-              },
-            }),
-          );
+          emitAppEvent('custos:switch-workbench', { mode: workbench });
+          emitAppEvent('custos:open-resource-tab', {
+            id: tab,
+            title: opts?.title || tab,
+            url: opts?.url,
+            workspaceId: opts?.workspaceId,
+          });
           if (typeof window !== 'undefined' && !window.location.hash.startsWith('#/studio')) {
             window.location.hash = '#/studio';
           }
@@ -469,7 +473,7 @@ export const StageProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         } else {
           const text = (prompt || `Review artifact: ${art.title}`).trim();
           if (typeof window !== 'undefined') {
-            window.location.hash = `#/bots?personaId=boss&prompt=${encodeURIComponent(text)}`;
+            window.location.hash = `#/bots?persona=boss&prompt=${encodeURIComponent(text)}`;
           }
           showToast('Opened Boss handoff for artifact');
         }
@@ -506,6 +510,32 @@ export const StageProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     setIsInspectorOpen(false);
   }, [setIsInspectorOpen]);
 
+  const notifyCanvasClosed = useCallback(() => {
+    setActiveRef(null);
+    setZenOpen(false);
+    setUnreadUpdate(false);
+  }, []);
+
+  const openStageShelf = useCallback(() => {
+    const bridge = getMergedBridge();
+    if (artifactRef.current) {
+      placeStageSurface(artifactRef.current);
+      return;
+    }
+    if (bridge.openWorkbenchTab) {
+      bridge.openWorkbenchTab(activeWorkbench, 'stage', {
+        title: 'Sovereign Stage',
+        url: 'custos://stage',
+        workspaceId: bridge.workspaceId,
+      });
+      setUnreadUpdate(false);
+    } else if (bridge.onActivateBotsStage) {
+      bridge.onActivateBotsStage();
+    } else {
+      setZenOpen(true);
+    }
+  }, [activeWorkbench, getMergedBridge, placeStageSurface]);
+
   const canApproveCurrentDeliverable = canApproveBridge;
   const approveCurrentDeliverable = useCallback(async () => {
     const bridge = getMergedBridge();
@@ -538,34 +568,16 @@ export const StageProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       refreshShelf,
       markStageViewed,
       closeStage,
+      notifyCanvasClosed,
+      openStageShelf,
       canApproveCurrentDeliverable,
       approveCurrentDeliverable,
     }),
     [
-      activeRef,
-      announceLiveArtifact,
-      approveCurrentDeliverable,
-      artifact,
-      canApproveCurrentDeliverable,
-      closeStage,
-      confirmRequest,
-      error,
-      host,
-      loading,
-      markStageViewed,
-      open,
-      openFromTurn,
-      refreshShelf,
-      registerScopeBridge,
-      resolveConfirm,
-      saveHumanEdit,
-      selectVersion,
-      shelf,
-      shelfLoading,
-      toggleZen,
-      unreadUpdate,
-      versions,
-      zenOpen,
+      activeRef, announceLiveArtifact, approveCurrentDeliverable, artifact, canApproveCurrentDeliverable,
+      closeStage, notifyCanvasClosed, openStageShelf, confirmRequest, error, host, loading, markStageViewed, open, openFromTurn,
+      refreshShelf, registerScopeBridge, resolveConfirm, saveHumanEdit, selectVersion, shelf,
+      shelfLoading, toggleZen, unreadUpdate, versions, zenOpen,
     ],
   );
 

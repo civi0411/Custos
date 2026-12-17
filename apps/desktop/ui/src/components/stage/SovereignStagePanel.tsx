@@ -1,22 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import {
-  Check,
-  ChevronLeft,
-  ChevronRight,
-  Copy,
-  Crosshair,
-  Download,
-  Maximize2,
-  Minimize2,
-  Monitor,
-  Smartphone,
-  Sparkles,
-  Tablet,
-  X,
-} from 'lucide-react';
+import { Sparkles } from 'lucide-react';
 import { useAppContext } from '@/context/AppContext';
 import { ArtifactDiffView } from '@/components/chat/artifacts/ArtifactCodeAndDiffView';
-import { artifactKindIcon } from '@/components/chat/artifacts/ArtifactChipCard';
 import {
   buildSandboxedHtmlDoc,
   buildSandboxedMermaidDoc,
@@ -31,32 +16,21 @@ import { CsvTableChart } from '@/components/common/CsvTableChart';
 import { dispatchStageBridgeMessage, parseStageBridgeMessage } from './stageBridge';
 import { StageInteractiveTextView } from './StageCodeViewWithEdit';
 import { StageFooterBar } from './StageFooterBar';
+import { StageHeaderBar, type StageViewMode, type ViewportPreset } from './StageHeaderBar';
 import { stageRegistry } from './StageRegistry';
 import { StageErrorBoundary } from './StageErrorBoundary';
 import { useStage } from './StageContext';
 import { StageLineageTab } from './StageLineageTab';
-import { StageShelfMenu } from './StageShelfMenu';
-import type { StageArtifact } from '@/types/stage';
+import { buildStageArtifactDownloadName } from './stageShelfHelpers';
 
-export type StageViewMode = 'preview' | 'code' | 'diff' | 'lineage';
-type ViewportPreset = 'desktop' | 'tablet' | 'mobile';
-
-function downloadExtension(artifact: StageArtifact): string {
-  if (artifact.kind === 'html') return 'html';
-  if (artifact.kind === 'react') return artifact.language === 'jsx' ? 'jsx' : 'tsx';
-  if (artifact.kind === 'svg') return 'svg';
-  if (artifact.kind === 'mermaid') return 'mmd';
-  if (artifact.kind === 'csv') return 'csv';
-  if (artifact.kind === 'diff') return 'diff';
-  if (artifact.kind === 'markdown') return 'md';
-  return artifact.language || 'txt';
-}
+export type { StageViewMode };
 
 export const SovereignStagePanel: React.FC<{
   variant?: 'dock' | 'canvas' | 'zen';
   initialUrl?: string;
   onClose?: () => void;
-}> = ({ variant = 'dock', initialUrl, onClose }) => {
+  onToggleZoom?: () => void;
+}> = ({ variant = 'dock', initialUrl, onClose, onToggleZoom }) => {
   const { installedWorkbenches, activeWorkbench, activeSessionId, resolvedTheme } = useAppContext();
   const {
     artifact,
@@ -80,6 +54,7 @@ export const SovereignStagePanel: React.FC<{
   } = useStage();
 
   const iframeRef = useRef<HTMLIFrameElement>(null);
+  const headerRef = useRef<HTMLDivElement>(null);
   const prevArtifactIdRef = useRef<string | undefined>(undefined);
   const [mode, setMode] = useState<StageViewMode>('preview');
   const [viewport, setViewport] = useState<ViewportPreset>('desktop');
@@ -179,8 +154,6 @@ export const SovereignStagePanel: React.FC<{
   );
   const primaryActionId = artifact ? stageRegistry.resolvePrimaryActionId(artifact) : undefined;
 
-  const KindIcon = artifact ? artifactKindIcon(artifact.kind) : Sparkles;
-
   const handleCopy = async () => {
     if (!artifact) return;
     await navigator.clipboard?.writeText(artifact.content);
@@ -194,7 +167,7 @@ export const SovereignStagePanel: React.FC<{
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `${artifact.artifactId}-v${artifact.version}.${downloadExtension(artifact)}`;
+    a.download = buildStageArtifactDownloadName(artifact).filename;
     a.click();
     URL.revokeObjectURL(url);
   };
@@ -300,158 +273,39 @@ export const SovereignStagePanel: React.FC<{
 
   return (
     <div className="flex h-full w-full flex-col overflow-hidden bg-surface-0 text-fg-default" data-testid="sovereign-stage-panel">
-      {/* Header (36px compact bar) */}
-      <div className="flex h-9 shrink-0 items-center justify-between gap-2 border-b border-border-subtle bg-surface-1/90 px-2.5">
-        <div className="flex min-w-0 items-center gap-1.5">
-          <StageShelfMenu
-            shelf={shelf}
-            activeArtifactId={artifact?.artifactId}
-            activeTaskId={artifact?.taskId}
-            activeSessionId={activeSessionId}
-            loading={shelfLoading}
-            onSelect={(item) => void open(item, { forcePlacement: variant })}
-            onRefresh={() => void refreshShelf()}
-          />
-          {artifact && (
-            <>
-              <KindIcon className="ml-1 size-3.5 shrink-0 text-workbench-accent" />
-              <span className="truncate text-[12px] font-semibold text-fg-editor" title={artifact.title}>
-                {artifact.title}
-              </span>
-              {resolvedDomain?.descriptor.badge?.(artifact) && (
-                <span className="rounded bg-workbench-accent/15 px-1.5 py-0.5 font-mono text-[10px] text-workbench-accent shrink-0">
-                  {resolvedDomain.descriptor.badge(artifact)}
-                </span>
-              )}
-              <div className="ml-1 flex items-center rounded border border-border-subtle bg-surface-0 text-[10.5px] font-mono">
-                <button
-                  type="button"
-                  disabled={currentIdx <= 0}
-                  onClick={() => previousArtifact && void selectVersion(previousArtifact.version)}
-                  className="px-1 py-0.5 text-fg-muted hover:text-fg-editor disabled:opacity-30 cursor-pointer"
-                  title="Previous version"
-                >
-                  <ChevronLeft className="size-3" />
-                </button>
-                <span className="px-1 text-fg-editor">
-                  v{artifact.version}/{Math.max(sortedVersions.length, 1)}
-                </span>
-                <button
-                  type="button"
-                  disabled={currentIdx < 0 || currentIdx >= sortedVersions.length - 1}
-                  onClick={() => {
-                    const next = sortedVersions[currentIdx + 1];
-                    if (next) void selectVersion(next.version);
-                  }}
-                  className="px-1 py-0.5 text-fg-muted hover:text-fg-editor disabled:opacity-30 cursor-pointer"
-                  title="Next version"
-                >
-                  <ChevronRight className="size-3" />
-                </button>
-              </div>
-            </>
-          )}
-        </div>
-
-        <div className="flex shrink-0 items-center gap-1">
-          {artifact && (
-            <div className="mr-1 flex rounded border border-border-subtle bg-surface-0 p-0.5 text-[10.5px]">
-              {(['preview', 'code', 'diff', 'lineage'] as StageViewMode[]).map((tabMode) => {
-                if (tabMode === 'diff' && !hasDiff) return null;
-                return (
-                  <button
-                    key={tabMode}
-                    type="button"
-                    onClick={() => setMode(tabMode)}
-                    className={`rounded px-1.5 py-0.5 capitalize transition cursor-pointer ${
-                      mode === tabMode
-                        ? 'bg-workbench-accent/20 font-medium text-workbench-accent'
-                        : 'text-fg-muted hover:text-fg-editor'
-                    }`}
-                  >
-                    {tabMode}
-                  </button>
-                );
-              })}
-            </div>
-          )}
-
-          {artifact && mode === 'preview' && (artifact.kind === 'html' || artifact.kind === 'react') && (
-            <div className="hidden sm:flex items-center gap-0.5 rounded border border-border-subtle bg-surface-0 p-0.5 mr-1">
-              <button
-                type="button"
-                onClick={togglePicker}
-                title="Point & Steer: click an element in preview to edit it"
-                aria-pressed={pickerOn}
-                className={`rounded p-1 cursor-pointer ${
-                  pickerOn ? 'bg-workbench-accent text-white' : 'text-fg-muted hover:text-fg-editor'
-                }`}
-              >
-                <Crosshair className="size-3" />
-              </button>
-              <span className="mx-0.5 h-3 w-px bg-border-subtle" />
-              {(
-                [
-                  { id: 'mobile', Icon: Smartphone, label: 'Mobile (375px)' },
-                  { id: 'tablet', Icon: Tablet, label: 'Tablet (768px)' },
-                  { id: 'desktop', Icon: Monitor, label: 'Desktop (100%)' },
-                ] as const
-              ).map(({ id, Icon, label }) => (
-                <button
-                  key={id}
-                  type="button"
-                  onClick={() => setViewport(id)}
-                  title={label}
-                  className={`rounded p-1 cursor-pointer ${
-                    viewport === id ? 'bg-surface-2 text-workbench-accent' : 'text-fg-muted hover:text-fg-editor'
-                  }`}
-                >
-                  <Icon className="size-3" />
-                </button>
-              ))}
-            </div>
-          )}
-
-          {artifact && (
-            <>
-              <button
-                type="button"
-                onClick={() => void handleCopy()}
-                className="rounded p-1 text-fg-muted hover:bg-surface-2 hover:text-fg-editor cursor-pointer"
-                title="Copy content"
-              >
-                {copied ? <Check className="size-3.5 text-emerald-500" /> : <Copy className="size-3.5" />}
-              </button>
-              <button
-                type="button"
-                onClick={handleDownload}
-                className="rounded p-1 text-fg-muted hover:bg-surface-2 hover:text-fg-editor cursor-pointer"
-                title="Download artifact"
-              >
-                <Download className="size-3.5" />
-              </button>
-            </>
-          )}
-
-          <button
-            type="button"
-            onClick={() => setZenOpen(!zenOpen)}
-            className="rounded p-1 text-fg-muted hover:bg-surface-2 hover:text-fg-editor cursor-pointer"
-            title={zenOpen ? 'Exit Zen Stage (Esc)' : 'Open Zen Stage (Cmd+Shift+M)'}
-          >
-            {zenOpen ? <Minimize2 className="size-3.5" /> : <Maximize2 className="size-3.5" />}
-          </button>
-          <button
-            type="button"
-            onClick={onClose ?? closeStage}
-            className="rounded p-1 text-fg-muted hover:bg-surface-2 hover:text-fg-editor cursor-pointer"
-            aria-label="Close Stage"
-            title="Close Stage"
-          >
-            <X className="size-3.5" />
-          </button>
-        </div>
-      </div>
+      <StageHeaderBar
+        variant={variant}
+        shelf={shelf}
+        shelfLoading={shelfLoading}
+        artifact={artifact}
+        sortedVersions={sortedVersions}
+        hasDiff={hasDiff}
+        activeSessionId={activeSessionId}
+        mode={mode}
+        setMode={setMode}
+        viewport={viewport}
+        setViewport={setViewport}
+        pickerOn={pickerOn}
+        togglePicker={togglePicker}
+        copied={copied}
+        zenOpen={zenOpen}
+        resolvedDomain={resolvedDomain}
+        onSelectArtifact={(item) => void open(item, { forcePlacement: variant })}
+        onRefreshShelf={() => void refreshShelf()}
+        onSelectVersion={(ver) => void selectVersion(ver)}
+        onCopy={() => void handleCopy()}
+        onDownload={handleDownload}
+        onToggleExpand={() => {
+          if (variant === 'canvas' && onToggleZoom) {
+            onToggleZoom();
+            headerRef.current?.focus();
+          } else {
+            setZenOpen(!zenOpen);
+          }
+        }}
+        onClose={onClose ?? closeStage}
+        headerRef={headerRef}
+      />
 
       {/* Main Viewport */}
       <div className="relative flex-1 overflow-hidden">

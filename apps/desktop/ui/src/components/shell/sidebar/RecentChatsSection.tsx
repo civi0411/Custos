@@ -29,12 +29,13 @@ export const RecentChatsSection: React.FC<RecentChatsSectionProps> = ({
   const [draftTitle, setDraftTitle] = useState('');
   const [showAll, setShowAll] = useState(false);
 
+  const visibleSessions = allSessions.filter((s) => !s.id.startsWith('subthread:'));
   const q = filterQuery.trim().toLowerCase();
   const filtered = q
-    ? allSessions.filter((s) => (s.title || '').toLowerCase().includes(q))
-    : allSessions;
+    ? visibleSessions.filter((s) => (s.title || '').toLowerCase().includes(q))
+    : visibleSessions;
 
-  const emptyCount = allSessions.filter(
+  const emptyCount = visibleSessions.filter(
     (s) => !s.taskId && (s.messages?.length ?? 0) === 0 && (!s.title || s.title === 'New chat' || s.title === 'Untitled chat')
   ).length;
 

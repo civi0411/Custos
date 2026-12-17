@@ -1,6 +1,5 @@
 import React from 'react';
 import { FolderPlus } from 'lucide-react';
-import { CodingOwlIcon } from '@/components/workbenches/WorkbenchMascotIcon';
 
 export interface EngineeringTreeEmptyStateProps {
   hasActiveFilter: boolean;
@@ -55,23 +54,18 @@ export const EngineeringTreeEmptyState: React.FC<EngineeringTreeEmptyStateProps>
     );
   }
   return (
-    <div className="p-4 text-center space-y-3 rounded-2xl border border-border-subtle/80 bg-surface-1/70 my-1">
-      <div className="mx-auto flex items-center justify-center">
-        <CodingOwlIcon className="size-12 drop-shadow-xs" />
-      </div>
-      <div className="space-y-1">
-        <div className="text-fg-editor font-semibold text-xs">No projects open yet</div>
-        <div className="text-fg-subtle text-[11px] leading-relaxed">
-          Open a Git repository or folder to manage worktrees and agent runs.
-        </div>
+    <div className="p-3 text-center space-y-2 rounded-xl border border-border-subtle/70 bg-surface-1/60 my-1">
+      <div className="text-fg-editor font-medium text-[11.5px]">No project folder open</div>
+      <div className="text-fg-subtle text-[10.5px] leading-relaxed">
+        Use the welcome canvas to open or clone a repository.
       </div>
       <button
         type="button"
         onClick={onOpenFolder}
-        className="px-3 py-1.5 bg-workbench-accent text-on-accent text-xs rounded-lg transition font-medium cursor-pointer hover:opacity-90 inline-flex items-center gap-1.5"
+        className="px-2.5 py-1 border border-border-muted bg-surface-2 hover:bg-surface-3 text-fg-editor text-[11px] rounded-lg transition font-medium cursor-pointer inline-flex items-center gap-1.5"
       >
-        <FolderPlus className="size-3.5" />
-        <span>Open Project Folder</span>
+        <FolderPlus className="size-3" />
+        <span>Open Folder</span>
       </button>
     </div>
   );

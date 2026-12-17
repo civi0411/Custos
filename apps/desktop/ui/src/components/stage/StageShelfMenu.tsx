@@ -24,6 +24,7 @@ export const StageShelfMenu: React.FC<StageShelfMenuProps> = ({
 }) => {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState('');
+  const [sourceTab, setSourceTab] = useState<'all' | 'thread' | 'workspace' | 'blackboard'>('all');
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -40,15 +41,22 @@ export const StageShelfMenu: React.FC<StageShelfMenuProps> = ({
   const grouped = useMemo(() => {
     const inScope: StageArtifact[] = [];
     const workspaceLib: StageArtifact[] = [];
+    const blackboard: StageArtifact[] = [];
     for (const item of filtered) {
-      if ((activeTaskId && item.taskId === activeTaskId) || (activeSessionId && item.sessionId === activeSessionId)) {
+      if (item.domain === 'blackboard') {
+        blackboard.push(item);
+      } else if ((activeTaskId && item.taskId === activeTaskId) || (activeSessionId && item.sessionId === activeSessionId)) {
         inScope.push(item);
       } else {
         workspaceLib.push(item);
       }
     }
-    return { inScope, workspaceLib };
+    return { inScope, workspaceLib, blackboard };
   }, [activeSessionId, activeTaskId, filtered]);
+
+  const showThread = sourceTab === 'all' || sourceTab === 'thread';
+  const showWorkspace = sourceTab === 'all' || sourceTab === 'workspace';
+  const showBlackboard = sourceTab === 'all' || sourceTab === 'blackboard';
 
   return (
     <div className="relative">
@@ -67,7 +75,6 @@ export const StageShelfMenu: React.FC<StageShelfMenuProps> = ({
       {open && (
         <div
           className="absolute left-0 top-full z-40 mt-1 w-72 overflow-hidden rounded-lg border border-border-emphasis bg-surface-1 shadow-xl"
-          onMouseLeave={() => setOpen(false)}
         >
           <div className="flex items-center gap-1.5 border-b border-border-subtle px-2.5 py-1.5">
             <Search className="size-3.5 text-fg-subtle shrink-0" />
@@ -88,6 +95,33 @@ export const StageShelfMenu: React.FC<StageShelfMenuProps> = ({
             </button>
           </div>
 
+          <div className="flex items-center gap-1 border-b border-border-subtle px-2 py-1 text-[10px]">
+            {(
+              [
+                ['all', 'All'],
+                ['thread', 'This Thread'],
+                ['workspace', 'Workspace/Study'],
+                ['blackboard', 'Blackboard'],
+              ] as const
+            ).map(([id, label]) => (
+              <button
+                key={id}
+                type="button"
+                onClick={() => {
+                  setSourceTab(id);
+                  if (id === 'blackboard') onRefresh();
+                }}
+                className={`rounded px-1.5 py-0.5 font-medium transition cursor-pointer ${
+                  sourceTab === id
+                    ? 'bg-workbench-accent/15 text-workbench-accent'
+                    : 'text-fg-muted hover:bg-surface-2 hover:text-fg-editor'
+                }`}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+
           <div className="max-h-72 overflow-y-auto p-1">
             {filtered.length === 0 ? (
               <div className="px-2.5 py-4 text-center text-[11px] text-fg-muted">
@@ -95,12 +129,12 @@ export const StageShelfMenu: React.FC<StageShelfMenuProps> = ({
               </div>
             ) : (
               <>
-                {grouped.inScope.length > 0 && (
+                {showThread && grouped.inScope.length > 0 && (
                   <div className="px-2 py-1 text-[10px] font-semibold uppercase tracking-wider text-fg-subtle">
-                    Active Scope
+                    This Thread
                   </div>
                 )}
-                {grouped.inScope.map((item) => (
+                {showThread && grouped.inScope.map((item) => (
                   <ShelfRow
                     key={item.key}
                     item={item}
@@ -111,12 +145,28 @@ export const StageShelfMenu: React.FC<StageShelfMenuProps> = ({
                     }}
                   />
                 ))}
-                {grouped.workspaceLib.length > 0 && (
+                {showWorkspace && grouped.workspaceLib.length > 0 && (
                   <div className="mt-1 px-2 py-1 text-[10px] font-semibold uppercase tracking-wider text-fg-subtle">
-                    Workspace Library
+                    Workspace / Study
                   </div>
                 )}
-                {grouped.workspaceLib.map((item) => (
+                {showWorkspace && grouped.workspaceLib.map((item) => (
+                  <ShelfRow
+                    key={item.key}
+                    item={item}
+                    active={item.artifactId === activeArtifactId}
+                    onClick={() => {
+                      onSelect(item);
+                      setOpen(false);
+                    }}
+                  />
+                ))}
+                {showBlackboard && grouped.blackboard.length > 0 && (
+                  <div className="mt-1 px-2 py-1 text-[10px] font-semibold uppercase tracking-wider text-fg-subtle">
+                    Blackboard
+                  </div>
+                )}
+                {showBlackboard && grouped.blackboard.map((item) => (
                   <ShelfRow
                     key={item.key}
                     item={item}

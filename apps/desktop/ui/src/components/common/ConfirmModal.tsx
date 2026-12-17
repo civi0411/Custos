@@ -43,3 +43,58 @@ export const ConfirmModal: React.FC<ConfirmModalProps> = ({
     </div>
   </ModalDialog>
 );
+
+export interface PendingConfirm {
+  title: string;
+  message: string;
+  confirmLabel?: string;
+  cancelLabel?: string;
+  danger?: boolean;
+  onConfirm: () => void | Promise<void>;
+}
+
+interface QueuedConfirm {
+  opts: Omit<PendingConfirm, 'onConfirm'>;
+  resolve: (accepted: boolean) => void;
+}
+
+const confirmListeners = new Set<(item: QueuedConfirm | null) => void>();
+
+export function confirmDialog(opts: Omit<PendingConfirm, 'onConfirm'>): Promise<boolean> {
+  if (typeof document === 'undefined') return Promise.resolve(false);
+  return new Promise((resolve) => {
+    const item: QueuedConfirm = { opts, resolve };
+    if (confirmListeners.size === 0) {
+      resolve(false);
+      return;
+    }
+    for (const listener of confirmListeners) listener(item);
+  });
+}
+
+export const ConfirmModalHost: React.FC = () => {
+  const [active, setActive] = React.useState<QueuedConfirm | null>(null);
+  React.useEffect(() => {
+    const handler = (item: QueuedConfirm | null) => setActive(item);
+    confirmListeners.add(handler);
+    return () => { confirmListeners.delete(handler); };
+  }, []);
+  if (!active) return null;
+  const finish = (ok: boolean) => {
+    const { resolve } = active;
+    setActive(null);
+    resolve(ok);
+  };
+  return (
+    <ConfirmModal
+      isOpen
+      title={active.opts.title}
+      message={active.opts.message}
+      confirmLabel={active.opts.confirmLabel}
+      cancelLabel={active.opts.cancelLabel}
+      danger={active.opts.danger}
+      onConfirm={() => finish(true)}
+      onCancel={() => finish(false)}
+    />
+  );
+};

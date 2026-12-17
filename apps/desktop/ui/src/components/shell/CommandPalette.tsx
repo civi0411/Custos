@@ -11,7 +11,6 @@ import {
   ShieldCheck,
   BookOpen,
   FlaskConical,
-  MessageSquare,
   Code2,
   Settings2,
   Plus,
@@ -33,7 +32,9 @@ import { formatKeyCombo } from '@/lib/utils';
 import { buildBossRoomRoute } from '@/architecture/bossNavigation';
 import { useAppContext } from '@/context/AppContext';
 import { useGovernance } from '@/context/GovernanceContext';
+import { useOptionalStage } from '@/components/stage/StageContext';
 
+import { emitAppEvent } from '@/lib/appEvents';
 export interface CommandPaletteProps {
   isOpen: boolean;
   onClose: () => void;
@@ -69,6 +70,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
 }) => {
   const { workspaces, setActiveWorkspaceId, activeWorkspaceId, installedWorkbenches, workbenchStates, setIsInspectorOpen, setIsOpenProjectOpen, openSetup, openAccount } = useAppContext();
   const { personas } = useGovernance();
+  const stage = useOptionalStage();
   const activeIds = new Set(getActiveContributions(installedWorkbenches).map((c) => c.canonicalId));
   const hasCoding = activeIds.has('coding');
   const hasResearch = activeIds.has('research');
@@ -122,7 +124,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
       category: 'modes',
       title: 'Switch to Copilot Workbench',
       subtitle: 'Tasks, drafts, notes, outbox & automations',
-      icon: MessageSquare,
+      icon: Sparkles,
       iconColor: 'text-copilot',
       badge: currentMode === 'copilot' ? 'Current' : undefined,
       shortcut: `${formatKeyCombo({ alt: true, key: '1' })}`,
@@ -163,26 +165,36 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
     }] : [openLibraryItem('quant', 'quant', 'Quant', 'Alpha studio, tearsheet, risk audit & execution', TrendingUp, 'text-task-blocked', '4')]),
 
     // Copilot & Project Surfaces
-    {
+    ...(currentMode === 'engineering' ? [{
       id: 'open-project-folder',
-      category: 'actions',
+      category: 'actions' as const,
       title: 'Open or Switch Project Folder…',
       subtitle: 'Open local Git repository, folder, or clone from GitHub',
       icon: FolderTree,
       iconColor: 'text-workbench-accent',
       shortcut: `${formatKeyCombo({ ctrlOrCmd: true, key: 'O' })}`,
       action: () => { setIsOpenProjectOpen(true); onClose(); }
-    },
+    }] : []),
     {
       id: 'copilot-inbox',
       category: 'actions',
-      title: 'Open Action Inbox (Right Sidebar)',
-      subtitle: 'Review pending approvals, messages, and notes',
+      title: 'Toggle Right Inspector',
+      subtitle: 'Inspect context, changes, study, or live risk for this workbench',
       icon: Inbox,
       iconColor: 'text-task-blocked',
       shortcut: `${formatKeyCombo({ alt: true, key: 'I' })}`,
-      action: () => { setIsInspectorOpen(true); onClose(); }
+      action: () => { setIsInspectorOpen((prev) => !prev); onClose(); }
     },
+    ...(stage ? [{
+      id: 'open-sovereign-stage',
+      category: 'actions' as const,
+      title: 'Open Sovereign Stage',
+      subtitle: 'Inspect generated artifacts, previews, diffs, and deliverable shelf',
+      icon: Sparkles,
+      iconColor: 'text-workbench-accent',
+      shortcut: `${formatKeyCombo({ ctrlOrCmd: true, shift: true, key: 'M' })}`,
+      action: () => { stage.openStageShelf(); onClose(); }
+    }] : []),
     {
       id: 'ask-boss',
       category: 'actions',
@@ -192,7 +204,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
       iconColor: 'text-emerald-500 dark:text-amber-400',
       action: () => { navigate(buildBossRoomRoute({ personaId: 'boss' })); onClose(); }
     },
-    ...(activeWorkspaceId ? [{
+    ...(currentMode === 'engineering' && activeWorkspaceId ? [{
       id: 'hand-workspace-boss',
       category: 'actions' as const,
       title: 'Hand Active Workspace to Boss…',
@@ -219,54 +231,68 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
           onClose();
         },
       })),
-    {
-      id: 'tab-notes',
-      category: 'tabs',
-      title: 'Open Personal Notes',
-      subtitle: 'Markdown scratchpad and versioned notes',
-      icon: FileText,
-      iconColor: 'text-workbench-accent',
-      action: () => { onOpenTab('notes', 'Notes', 'custos://resource/notes'); onClose(); }
-    },
-    {
-      id: 'tab-drafts',
-      category: 'tabs',
-      title: 'Open Drafts & Outbox',
-      subtitle: 'Draft and send messages',
-      icon: Send,
-      iconColor: 'text-workbench-accent',
-      action: () => { onOpenTab('drafts', 'Drafts', 'custos://resource/drafts'); onClose(); }
-    },
-    {
-      id: 'tab-outbox',
-      category: 'tabs',
-      title: 'Open Outbox Approvals',
-      subtitle: 'Review and send pending actions',
-      icon: ShieldCheck,
-      iconColor: 'text-task-blocked',
-      action: () => { onOpenTab('outbox', 'Outbox', 'custos://resource/outbox'); onClose(); }
-    },
-    {
-      id: 'tab-automations',
-      category: 'tabs',
-      title: 'Open Automations',
-      subtitle: 'Scheduled tasks and triggers',
-      icon: Clock,
-      iconColor: 'text-fg-muted',
-      action: () => { onOpenTab('automations', 'Automations', 'custos://resource/automations'); onClose(); }
-    },
+    ...(currentMode === 'copilot' ? [
+      {
+        id: 'tab-notes',
+        category: 'tabs' as const,
+        title: 'Open Personal Notes',
+        subtitle: 'Markdown scratchpad and versioned notes',
+        icon: FileText,
+        iconColor: 'text-workbench-accent',
+        action: () => { onOpenTab('notes', 'Notes', 'custos://resource/notes'); onClose(); }
+      },
+      {
+        id: 'tab-drafts',
+        category: 'tabs' as const,
+        title: 'Open Drafts',
+        subtitle: 'Draft and lock outbound messages before queuing to Outbox',
+        icon: Send,
+        iconColor: 'text-workbench-accent',
+        action: () => { onOpenTab('drafts', 'Drafts', 'custos://resource/drafts'); onClose(); }
+      },
+      {
+        id: 'tab-outbox',
+        category: 'tabs' as const,
+        title: 'Open Outbox Approvals',
+        subtitle: 'Review and send pending actions',
+        icon: ShieldCheck,
+        iconColor: 'text-task-blocked',
+        action: () => { onOpenTab('outbox', 'Outbox', 'custos://resource/outbox'); onClose(); }
+      },
+      {
+        id: 'tab-automations',
+        category: 'tabs' as const,
+        title: 'Open Automations',
+        subtitle: 'Scheduled tasks and triggers',
+        icon: Clock,
+        iconColor: 'text-fg-muted',
+        action: () => { onOpenTab('automations', 'Automations', 'custos://resource/automations'); onClose(); }
+      },
+    ] : []),
     {
       id: 'tab-connections',
       category: 'actions',
-      title: 'Open MCP Tools & Paired Devices',
-      subtitle: 'Configure MCP servers, CLI agents, and mobile pairing',
+      title: 'Open MCP Tools & Skills',
+      subtitle: 'Configure MCP servers, prompt skills (SKILL.md), and capabilities',
       icon: Plug,
       iconColor: 'text-fg-muted',
-      action: () => { openSetup('overview'); onClose(); }
+      action: () => { openSetup('extensions'); onClose(); }
+    },
+    {
+      id: 'continuity-handoff', category: 'actions', title: 'Hand Off / Export Capsule…',
+      subtitle: 'Seal encrypted .cstb bundle (Airgap, My Devices, or Teammate)',
+      icon: ShieldCheck, iconColor: 'text-workbench-accent',
+      action: () => { emitAppEvent('custos:open-continuity-handoff'); onClose(); }
+    },
+    {
+      id: 'continuity-resume', category: 'actions', title: 'Resume .cstb Capsule…',
+      subtitle: 'Inspect & hydrate an encrypted bundle into an isolated worktree',
+      icon: GitBranch, iconColor: 'text-task-active',
+      action: () => { emitAppEvent('custos:open-continuity-resume'); onClose(); }
     },
 
-    // Workbench Tabs
-    ...(hasCoding ? [
+    // Workbench Tabs (strictly scoped to currentMode)
+    ...(hasCoding && currentMode === 'engineering' ? [
       {
         id: 'tab-terminal',
         category: 'tabs' as const,
@@ -286,7 +312,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
         action: () => { onOpenTab('files', 'Code Editor', 'custos://resource/files'); onClose(); }
       },
     ] : []),
-    ...(hasResearch ? [
+    ...(hasResearch && currentMode === 'research' ? [
       {
         id: 'tab-lab',
         category: 'tabs' as const,
@@ -315,15 +341,42 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
         action: () => { onOpenTab('findings', 'Findings', 'custos://resource/findings'); onClose(); }
       },
     ] : []),
-    ...(hasQuant ? [
+    ...(hasQuant && currentMode === 'quant' ? [
       {
         id: 'tab-alpha',
         category: 'tabs' as const,
         title: 'Open Alpha Studio',
-        subtitle: 'Formula synthesis, point-in-time backtest & strategy verification',
+        subtitle: 'Formula synthesis, point-in-time backtest & strategy discovery',
         icon: TrendingUp,
         iconColor: 'text-task-blocked',
         action: () => { onOpenTab('alpha', 'Alpha Studio', 'custos://resource/alpha'); onClose(); }
+      },
+      {
+        id: 'tab-tearsheet',
+        category: 'tabs' as const,
+        title: 'Open Tearsheet',
+        subtitle: 'Vectorized backtest equity curve & performance analytics',
+        icon: TrendingUp,
+        iconColor: 'text-task-active',
+        action: () => { onOpenTab('tearsheet', 'Tearsheet', 'custos://resource/tearsheet'); onClose(); }
+      },
+      {
+        id: 'tab-risk-audit',
+        category: 'tabs' as const,
+        title: 'Open Risk Audit',
+        subtitle: 'Deflated Sharpe ratio, PBO & lookahead bias audit',
+        icon: ShieldCheck,
+        iconColor: 'text-task-blocked',
+        action: () => { onOpenTab('risk_audit', 'Risk Audit', 'custos://resource/risk_audit'); onClose(); }
+      },
+      {
+        id: 'tab-execution',
+        category: 'tabs' as const,
+        title: 'Open Execution Desk',
+        subtitle: 'Paper execution, order tickets & risk circuit breakers',
+        icon: Terminal,
+        iconColor: 'text-task-done',
+        action: () => { onOpenTab('execution', 'Execution', 'custos://resource/execution'); onClose(); }
       },
     ] : []),
     {
@@ -337,7 +390,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
     },
 
     // Worktrees
-    ...(hasCoding ? [
+    ...(hasCoding && currentMode === 'engineering' ? [
       {
         id: 'worktree-manager',
         category: 'worktrees' as const,
@@ -381,7 +434,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
       icon: Settings2,
       iconColor: 'text-workbench-accent',
       shortcut: `${formatKeyCombo({ ctrlOrCmd: true, shift: true, key: ',' })}`,
-      action: () => { openSetup('overview'); onClose(); }
+      action: () => { openSetup('extensions'); onClose(); }
     },
     {
       id: 'action-account-profile',
@@ -422,6 +475,13 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
       item.category.toLowerCase().includes(q)
     );
   });
+
+  const listRef = React.useRef<HTMLDivElement>(null);
+
+  React.useEffect(() => {
+    const selectedEl = listRef.current?.querySelector<HTMLElement>('[data-selected="true"]');
+    selectedEl?.scrollIntoView({ block: 'nearest' });
+  }, [selectedIndex, isOpen]);
 
   const handleKeyDown = (e: React.KeyboardEvent) => {
     if (e.key === 'ArrowDown') {
@@ -481,7 +541,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
         </div>
 
         {/* Results List */}
-        <div className="flex-1 overflow-y-auto p-2 space-y-1">
+        <div ref={listRef} role="listbox" aria-label="Command palette results" className="flex-1 overflow-y-auto p-2 space-y-1">
           {filteredItems.length === 0 ? (
             <div className="py-12 text-center text-sm text-fg-muted">
               No matching commands or worktrees found for "{query}"
@@ -490,42 +550,32 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
             filteredItems.map((item, index) => {
               const isSelected = index === selectedIndex;
               const Icon = item.icon;
+              const prevCategory = index > 0 ? filteredItems[index - 1]?.category : null;
+              const showSection = item.category !== prevCategory;
               return (
-                <div
-                  key={item.id}
-                  onClick={item.action}
-                  onMouseEnter={() => setSelectedIndex(index)}
-                  className={`flex items-center justify-between px-3 py-2.5 rounded-xl cursor-pointer transition ${isSelected ? 'bg-surface-2 text-fg-editor font-medium' : 'text-fg-muted hover:text-fg-editor hover:bg-surface-2/60'
-                    }`}
-                >
-                  <div className="flex items-center gap-3 min-w-0">
-                    <div className={`p-1.5 rounded-lg bg-surface-2 border border-border-default ${item.iconColor || 'text-fg-muted'}`}>
-                      <Icon className="w-4 h-4" />
-                    </div>
-                    <div className="min-w-0">
-                      <div className="text-xs font-medium text-fg-editor flex items-center gap-2">
-                        <span className="truncate">{item.title}</span>
-                        {item.badge && (
-                          <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-surface-3 text-fg-muted border border-border-default">
-                            {item.badge}
-                          </span>
-                        )}
+                <React.Fragment key={item.id}>
+                  {showSection && <div className="px-3 pt-2 pb-1 text-[10px] font-semibold uppercase tracking-wider text-fg-subtle">{item.category}</div>}
+                  <div
+                    role="option" aria-selected={isSelected} data-selected={isSelected ? 'true' : 'false'}
+                    onClick={item.action} onMouseEnter={() => setSelectedIndex(index)}
+                    className={`flex items-center justify-between px-3 py-2.5 rounded-xl cursor-pointer transition ${isSelected ? 'bg-surface-2 text-fg-editor font-medium' : 'text-fg-muted hover:text-fg-editor hover:bg-surface-2/60'}`}
+                  >
+                    <div className="flex items-center gap-3 min-w-0">
+                      <div className={`p-1.5 rounded-lg bg-surface-2 border border-border-default ${item.iconColor || 'text-fg-muted'}`}><Icon className="w-4 h-4" /></div>
+                      <div className="min-w-0">
+                        <div className="text-xs font-medium text-fg-editor flex items-center gap-2">
+                          <span className="truncate">{item.title}</span>
+                          {item.badge && <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-surface-3 text-fg-muted border border-border-default">{item.badge}</span>}
+                        </div>
+                        {item.subtitle && <div className="text-[11px] text-fg-muted truncate">{item.subtitle}</div>}
                       </div>
-                      {item.subtitle && (
-                        <div className="text-[11px] text-fg-muted truncate">{item.subtitle}</div>
-                      )}
+                    </div>
+                    <div className="flex items-center gap-2 shrink-0 ml-3">
+                      {item.shortcut && <kbd className="px-1.5 py-0.5 text-[10px] font-mono text-fg-muted bg-surface-2 border border-border-default rounded">{item.shortcut}</kbd>}
+                      {isSelected && <ArrowRight className="w-3.5 h-3.5 text-workbench-accent" />}
                     </div>
                   </div>
-
-                  <div className="flex items-center gap-2 shrink-0 ml-3">
-                    {item.shortcut && (
-                      <kbd className="px-1.5 py-0.5 text-[10px] font-mono text-fg-muted bg-surface-2 border border-border-default rounded">
-                        {item.shortcut}
-                      </kbd>
-                    )}
-                    {isSelected && <ArrowRight className="w-3.5 h-3.5 text-workbench-accent" />}
-                  </div>
-                </div>
+                </React.Fragment>
               );
             })
           )}

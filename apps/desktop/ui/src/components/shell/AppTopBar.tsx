@@ -9,8 +9,6 @@ import {
   X,
 } from 'lucide-react';
 import {
-  PanelBottomClosedIcon,
-  PanelBottomOpenIcon,
   PanelLeftClosedIcon as PanelLeft,
   PanelLeftOpenIcon as PanelLeftClose,
   PanelRightClosedIcon,
@@ -20,12 +18,12 @@ import { isMacOS, formatKeyCombo } from '@/lib/utils';
 import { useLocation } from 'react-router-dom';
 import { useAppContext } from '@/context/AppContext';
 import { ActionIcon } from '@/components/common/ActionIcon';
-import { useDownSidebar } from '@/components/shell/DownSidebar';
 import { getActiveContributions, BUILTIN_CONTRIBUTIONS } from '@/components/workbenches/registry';
 import { NotificationInbox } from '@/components/shell/NotificationInbox';
 import { useGovernance } from '@/context/GovernanceContext';
 import { useResearchStudySelection } from '@/components/shell/useWorkbenchBoundSelection';
 import { useQuantSelection } from '@/components/workbenches/quant/quantSelectionStore';
+import { emitAppEvent } from '@/lib/appEvents';
 
 export const AppTopBar: React.FC = () => {
   const isMac = isMacOS();
@@ -38,14 +36,12 @@ export const AppTopBar: React.FC = () => {
     isInspectorOpen,
     toggleInspector,
     activeWorkbench,
-    setActiveWorkbench,
     installedWorkbenches,
     workbenchStates,
     currentProject,
     workspaces,
     activeWorkspace,
     activeDetection,
-    setIsOpenProjectOpen: _setIsOpenProjectOpen,
     isSettingsOpen,
     setIsSettingsOpen,
     isAiSetupOpen,
@@ -53,10 +49,12 @@ export const AppTopBar: React.FC = () => {
     isAccountOpen,
     setIsAccountOpen,
     resourceTabs,
+    tasks,
+    activeSession,
   } = useAppContext();
+  const activeTask = tasks?.find((t) => t.id === activeSession?.taskId) ?? null;
 
   const location = useLocation();
-  const { isOpen: isDownSidebarOpen, toggle: toggleDownSidebar } = useDownSidebar();
   const { pendingCount } = useGovernance();
   const isStudioRoute = location.pathname === '/' || location.pathname.startsWith('/studio');
   const isManagementOpen = isSettingsOpen || isAiSetupOpen || isAccountOpen;
@@ -120,7 +118,7 @@ export const AppTopBar: React.FC = () => {
   };
 
   const handleOpenGlobalSearch = () => {
-    window.dispatchEvent(new CustomEvent('custos:open-command-palette'));
+    emitAppEvent('custos:open-command-palette');
   };
 
   return (
@@ -177,11 +175,7 @@ export const AppTopBar: React.FC = () => {
                   type="button"
                   onClick={(e) => {
                     e.stopPropagation();
-                    if (isStudioView) {
-                      window.dispatchEvent(new CustomEvent('custos:switch-workbench', { detail: { mode: m.id } }));
-                    } else {
-                      setActiveWorkbench(m.id as any);
-                    }
+                    emitAppEvent('custos:switch-workbench', { mode: m.id });
                   }}
                   style={{ '--wb-pill-accent': m.color } as React.CSSProperties}
                   className={`workbench-switcher-pill flex items-center justify-center h-6 rounded-full text-[11px] whitespace-nowrap cursor-pointer select-none ${
@@ -229,8 +223,8 @@ export const AppTopBar: React.FC = () => {
                       : activeWorkbench === 'research'
                         ? (researchStudy.name || 'Research')
                         : activeWorkbench === 'quant'
-                          ? (quantSelection.strategyId ? (quantSelection.symbol || 'Quant') : 'Quant')
-                          : 'Copilot'}
+                          ? (quantSelection.strategyId ? `${quantSelection.symbol || 'Quant'} · ${quantSelection.strategyId}` : 'Quant')
+                          : (activeTask?.title || 'Personal')}
             </span>
             {isStudioView && (() => {
               const hasOpenRepo = Boolean(activeWorkspace || activeDetection || workspaces.length > 0);
@@ -239,8 +233,8 @@ export const AppTopBar: React.FC = () => {
                 : activeWorkbench === 'research'
                   ? (researchStudy.name || 'Research')
                   : activeWorkbench === 'quant'
-                    ? (quantSelection.strategyId ? (quantSelection.symbol || 'Quant') : 'Quant')
-                    : 'Copilot';
+                    ? (quantSelection.strategyId ? `${quantSelection.symbol || 'Quant'} · ${quantSelection.strategyId}` : 'Quant')
+                    : (activeTask?.title || 'Personal');
               const subLabel =
                 activeWorkbench === 'engineering' && !hasOpenRepo
                   ? 'Open Folder…'
@@ -268,7 +262,6 @@ export const AppTopBar: React.FC = () => {
           showNativeWindowControls ? 'pr-0' : 'pr-2.5'
         }`}
       >
-
         {/* Unified Layout Panel Toggles (Left · Bottom · Right) grouped together on the right */}
         <div className="flex items-center gap-0.5" role="group" aria-label="Toggle layout panels">
           {hasRightInspector && (
@@ -287,29 +280,17 @@ export const AppTopBar: React.FC = () => {
             />
           )}
 
-          <ActionIcon
-            icon={isDownSidebarOpen ? PanelBottomOpenIcon : PanelBottomClosedIcon}
-            tooltip={`${isDownSidebarOpen ? 'Close' : 'Open'} Run Logs (${formatKeyCombo({ ctrlOrCmd: true, key: 'J' })})`}
-            ariaLabel={`${isDownSidebarOpen ? 'Close' : 'Open'} Down Sidebar`}
-            ariaPressed={isDownSidebarOpen}
-            active={isDownSidebarOpen}
-            preventFocusSteal
-            size="sm"
-            onClick={(e) => {
-              e.stopPropagation();
-              toggleDownSidebar();
-            }}
-          />
-
-          {hasRightInspector && (
+          {hasRightInspector && (() => {
+            const showInboxBadge = (isBotsView || activeWorkbench === 'copilot') && pendingCount > 0;
+            return (
             <ActionIcon
               icon={isInspectorOpen ? PanelRightOpenIcon : PanelRightClosedIcon}
-              tooltip={`Toggle Right Sidebar (${formatKeyCombo({ alt: true, key: 'I' })})${pendingCount > 0 ? ` · ${pendingCount} awaiting review` : ''}`}
+              tooltip={`Toggle Right Sidebar (${formatKeyCombo({ alt: true, key: 'I' })})${showInboxBadge ? ` · ${pendingCount} awaiting review` : ''}`}
               ariaLabel="Toggle Right Sidebar"
               ariaPressed={isInspectorOpen}
               active={isInspectorOpen}
               preventFocusSteal
-              badge={!isInspectorOpen && pendingCount > 0 ? (pendingCount > 99 ? '99+' : pendingCount) : undefined}
+              badge={!isInspectorOpen && showInboxBadge ? (pendingCount > 99 ? '99+' : pendingCount) : undefined}
               badgeColor="bg-task-blocked text-canvas"
               size="sm"
               onClick={(e) => {
@@ -317,7 +298,8 @@ export const AppTopBar: React.FC = () => {
                 toggleInspector();
               }}
             />
-          )}
+            );
+          })()}
         </div>
 
         <NotificationInbox onOpen={() => {

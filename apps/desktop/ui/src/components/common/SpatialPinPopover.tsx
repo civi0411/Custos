@@ -1,7 +1,7 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { AnimatePresence, motion } from 'framer-motion';
-import { Bot, BookmarkPlus, MessageSquarePlus, Pin } from 'lucide-react';
+import { Bot, BookmarkPlus, MessageSquarePlus, Pin, Sparkles } from 'lucide-react';
 import { daemonClient } from '@/api/daemon_client';
 import { SPRING_POP, TRANSITION_DISMISS } from '@/lib/motion';
 import {
@@ -14,6 +14,7 @@ export interface SpatialPinPopoverProps {
   anchor: { top: number; left: number; quote: string; sectionLabel?: string } | null;
   contextBase: Omit<SpatialAnchorContext, 'quote' | 'sectionLabel'>;
   onAskSplit: (draft: string, ctx: SpatialAnchorContext) => void;
+  onAskWhy?: (ctx: SpatialAnchorContext) => void;
   onDelegateBot?: (draft: string, ctx: SpatialAnchorContext) => void;
   onPinBlackboard?: (ctx: SpatialAnchorContext) => void;
   extraAction?: {
@@ -28,6 +29,7 @@ export const SpatialPinPopover: React.FC<SpatialPinPopoverProps> = ({
   anchor,
   contextBase,
   onAskSplit,
+  onAskWhy,
   onDelegateBot,
   onPinBlackboard,
   extraAction,
@@ -125,6 +127,18 @@ export const SpatialPinPopover: React.FC<SpatialPinPopoverProps> = ({
       >
         <MessageSquarePlus className="size-3" /> Ask Split
       </button>
+      {onAskWhy && (
+        <button
+          type="button"
+          onClick={() => {
+            onAskWhy(fullCtx);
+            onClose();
+          }}
+          className="inline-flex items-center gap-1 rounded-md border border-workbench-accent/35 bg-surface-2/80 px-2 py-1 text-[10.5px] font-medium text-workbench-accent hover:bg-surface-2 cursor-pointer"
+        >
+          <Sparkles className="size-3" /> Ask Why
+        </button>
+      )}
       {onDelegateBot && (
         <button
           type="button"

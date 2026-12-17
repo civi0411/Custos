@@ -1,9 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { buildBossRoomRoute } from '@/architecture/bossNavigation';
-import { ShieldCheck, Activity, BarChart2 } from 'lucide-react';
-import { QuantOwlIcon } from '@/components/workbenches/WorkbenchMascotIcon';
-import { Tooltip } from '@/components/common';
 import { CollapsibleSection } from '@/components/common/CollapsibleSection';
 import { contextMenuService } from '@/components/common/context-menu/ContextMenuService';
 import { daemonClient } from '@/api/daemon_client';
@@ -151,21 +148,8 @@ export const QuantStrategyExplorer: React.FC<QuantStrategyExplorerProps> = ({
         bodyClassName="space-y-1.5"
       >
         {allStrategies.length === 0 ? (
-          <div className="p-4 text-center rounded-2xl border border-border-subtle/80 bg-surface-1/70 text-fg-muted text-[11px] space-y-2.5">
-            <div className="mx-auto flex items-center justify-center">
-              <QuantOwlIcon className="size-12 drop-shadow-xs" />
-            </div>
-            <div className="space-y-1">
-              <div className="text-fg-editor font-semibold text-xs">No quantitative strategies yet</div>
-              <p className="text-fg-subtle text-[11px]">Discover alphas or run a backtest in Alpha Studio.</p>
-            </div>
-            <button
-              type="button"
-              onClick={() => (onOpenTab ? onOpenTab('alpha') : onShowToast?.('Opening Alpha Studio...'))}
-              className="px-3 py-1.5 text-xs bg-workbench-accent text-on-accent rounded-lg font-medium hover:opacity-90 transition cursor-pointer"
-            >
-              Open Alpha Studio
-            </button>
+          <div className="px-2 py-2 text-[11px] text-fg-subtle">
+            No strategies yet.
           </div>
         ) : strategies.length === 0 ? (
           <div className="p-3 text-center space-y-2 rounded-xl border border-border-subtle/70 bg-surface-1/60 text-[11px] text-fg-muted">
@@ -236,41 +220,6 @@ export const QuantStrategyExplorer: React.FC<QuantStrategyExplorerProps> = ({
           })
         )}
       </CollapsibleSection>
-
-      <div className="pt-2 border-t border-border-subtle flex items-center justify-around text-xs text-fg-muted">
-        <Tooltip content="Open Alpha Factor Studio">
-          <button
-            type="button"
-            onClick={() => (onOpenTab ? onOpenTab('alpha') : onShowToast?.('Opening Alpha Studio in main canvas...'))}
-            className="flex items-center gap-1 hover:text-fg-editor transition py-1 text-[11px]"
-          >
-            <Activity className="size-3 text-workbench-accent" />
-            <span>Alphas</span>
-          </button>
-        </Tooltip>
-        <span className="text-fg-subtle">|</span>
-        <Tooltip content="Open Performance Tearsheet">
-          <button
-            type="button"
-            onClick={() => (onOpenTab ? onOpenTab('tearsheet') : onShowToast?.('Opening Tearsheet in main canvas...'))}
-            className="flex items-center gap-1 hover:text-fg-editor transition py-1 text-[11px]"
-          >
-            <BarChart2 className="size-3 text-task-active" />
-            <span>Tearsheet</span>
-          </button>
-        </Tooltip>
-        <span className="text-fg-subtle">|</span>
-        <Tooltip content="Open Risk & Lookahead Bias Audit">
-          <button
-            type="button"
-            onClick={() => (onOpenTab ? onOpenTab('risk_audit') : onShowToast?.('Opening Risk Audit in main canvas...'))}
-            className="flex items-center gap-1 hover:text-fg-editor transition py-1 text-[11px]"
-          >
-            <ShieldCheck className="size-3 text-task-blocked" />
-            <span>Risk</span>
-          </button>
-        </Tooltip>
-      </div>
     </div>
   );
 };

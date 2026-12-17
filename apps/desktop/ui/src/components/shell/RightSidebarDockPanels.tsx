@@ -38,6 +38,7 @@ import type {
 } from '@/types/domain';
 import type { Session } from '@/types';
 
+import { emitAppEvent } from '@/lib/appEvents';
 export interface DockOpenTabFn {
   (
     id: OrcaTabId,
@@ -114,8 +115,6 @@ export const RightSidebarDockPanels: React.FC<DockProps> = ({
 
   // Copilot
   const [outbox, setOutbox] = useState<OutboxActionItem[]>([]);
-  const [notes, setNotes] = useState<Array<{ id: string; title: string }>>([]);
-  const [drafts, setDrafts] = useState<Array<{ id: string; title: string; kind?: string }>>([]);
   const [pendingHooks, setPendingHooks] = useState<Array<{ request_id: string; tool_name: string; tool_input?: Record<string, unknown>; cwd?: string | null }>>([]);
   const [memoryProposals, setMemoryProposals] = useState<Array<{ proposal_id: string; subject: string; predicate: string; object: string; confidence: number; status: string }>>([]);
   const [memoryFacts, setMemoryFacts] = useState<Array<{ id: string; subject: string; predicate: string; object: string; confidence: number }>>([]);
@@ -160,7 +159,7 @@ export const RightSidebarDockPanels: React.FC<DockProps> = ({
           isCurrentRequest,
           setters: {
             setDiffFiles, setDiffBranch, setDiffStats, setFileEntries, setFileTreeTruncated,
-            setReviews, setSources, setClaims, setOutbox, setNotes, setDrafts,
+            setReviews, setSources, setClaims, setOutbox,
             setPendingHooks, setMemoryProposals, setMemoryFacts, setAuthorityGrants,
             setPositions, setOrders, setBotItems,
           },
@@ -184,8 +183,6 @@ export const RightSidebarDockPanels: React.FC<DockProps> = ({
     setSources([]);
     setClaims([]);
     setOutbox([]);
-    setNotes([]);
-    setDrafts([]);
     setPendingHooks([]);
     setMemoryProposals([]);
     setMemoryFacts([]);
@@ -269,7 +266,6 @@ export const RightSidebarDockPanels: React.FC<DockProps> = ({
     try {
       await action();
       await refresh();
-      window.dispatchEvent(new CustomEvent('custos:workspace-mutated'));
     } catch (reason) {
       if (currentScopeKey.current === actionScopeKey) {
         setError(reason instanceof Error ? reason.message : String(reason));
@@ -284,10 +280,10 @@ export const RightSidebarDockPanels: React.FC<DockProps> = ({
   const rejectOutbox = useCallback((id: string) => { void runDockAction(() => daemonClient.rejectOutbox(id)); }, [runDockAction]);
   const dispatchOutbox = useCallback((id: string) => { void runDockAction(() => daemonClient.dispatchOutbox(id)); }, [runDockAction]);
   const approveQuantOrder = useCallback((orderId: string, permitId: string, orderTaskId?: string) => {
-    const tid = orderTaskId || activeTask?.id;
-    if (!tid) { setError('Select the Task that owns this order before approving it.'); return; }
+    const tid = orderTaskId || activeTask?.id || tasks.find((t) => String(t.contract?.pack_id || t.metadata?.pack_id || '').toLowerCase().includes('quant'))?.id;
+    if (!tid) { setError('Open Alpha Studio or create a Quant task before approving this order.'); return; }
     void runDockAction(() => daemonClient.approveQuantOrder({ order_id: orderId, permit_id: permitId, task_id: tid }));
-  }, [activeTask?.id, runDockAction]);
+  }, [activeTask?.id, tasks, runDockAction]);
   const triggerQuantKillSwitch = useCallback(() => {
     void runDockAction(() => daemonClient.triggerQuantKillSwitch({ reason: 'Manual Kill-Switch from Live Risk Inspector' }));
   }, [runDockAction]);
@@ -335,7 +331,7 @@ export const RightSidebarDockPanels: React.FC<DockProps> = ({
         await daemonClient.stageWorkspaceFile(activeWorkspace.id, file.path);
       }
       await refresh();
-      window.dispatchEvent(new CustomEvent('custos:workspace-mutated'));
+      emitAppEvent('custos:workspace-mutated');
     } catch (err) {
       if (currentScopeKey.current === actionScopeKey) setError(err instanceof Error ? err.message : String(err));
     } finally {
@@ -354,7 +350,7 @@ export const RightSidebarDockPanels: React.FC<DockProps> = ({
       await daemonClient.commitWorkspace(workspaceId, message);
       if (currentScopeKey.current === actionScopeKey) setCommitMsg('');
       await refresh();
-      window.dispatchEvent(new CustomEvent('custos:workspace-mutated'));
+      emitAppEvent('custos:workspace-mutated');
     } catch (err) {
       if (currentScopeKey.current === actionScopeKey) setError(err instanceof Error ? err.message : String(err));
     } finally {
@@ -474,8 +470,6 @@ export const RightSidebarDockPanels: React.FC<DockProps> = ({
           hasCurrentData={dataIsCurrent}
           refresh={refresh}
           outbox={dataIsCurrent ? outbox : []}
-          notes={dataIsCurrent ? notes : []}
-          drafts={dataIsCurrent ? drafts : []}
           pendingHooks={dataIsCurrent ? pendingHooks : []}
           memoryProposals={dataIsCurrent ? memoryProposals : []}
           memoryFacts={dataIsCurrent ? memoryFacts : []}

@@ -6,15 +6,13 @@ import { GovernanceProvider } from './context/GovernanceContext';
 import { JobRegistryProvider } from './context/JobRegistryContext';
 import { RootLayout } from './app/layout';
 import { ErrorBoundary } from './components/common/ErrorBoundary';
+import { ConfirmModalHost } from './components/common/ConfirmModal';
 
 // Sovereign Studio Canvas & Core Management Views (secondary rooms lazy-split)
 import { StudioPage } from './app/studio/page';
 
 const BotsRoomPage = React.lazy(() =>
   import('./app/bots/page').then((m) => ({ default: m.BotsRoomPage })),
-);
-const HistoryPage = React.lazy(() =>
-  import('./app/history/page').then((m) => ({ default: m.HistoryPage })),
 );
 const DashboardPage = React.lazy(() =>
   import('./app/dashboard/page').then((m) => ({ default: m.DashboardPage })),
@@ -50,8 +48,6 @@ export const App: React.FC = () => {
 
                     {/* Operational Supervision & Cross-Workbench History: Room 3 (Observer) */}
                     <Route path="dashboard" element={<DashboardPage />} />
-                    <Route path="conversations" element={<HistoryPage kind="conversations" />} />
-                    <Route path="tasks" element={<HistoryPage kind="tasks" />} />
 
                     {/* Catch-all fallback directly to Studio */}
                     <Route path="*" element={<Navigate to="/" replace />} />
@@ -59,6 +55,7 @@ export const App: React.FC = () => {
                 </Routes>
               </React.Suspense>
             </HashRouter>
+            <ConfirmModalHost />
             </GovernanceProvider>
           </AppearanceMotionConfig>
         </AppProvider>

@@ -254,6 +254,16 @@ export const DashboardPage: React.FC = () => {
     [items, blockedTasks]
   );
 
+  React.useEffect(() => {
+    if (searchParams.get('bucket')) return;
+    if (bucket === 'attention' && counts.attention === 0) {
+      if (counts.running > 0) setBucket('running');
+      else if (counts.review > 0) setBucket('review');
+      else if (counts.history > 0) setBucket('history');
+      else if (scope === 'project') setScope('all');
+    }
+  }, [bucket, counts, scope, searchParams]);
+
   const filteredItems = useMemo(() => {
     return items.filter((item) => {
       if (workbenchFilter !== 'all') {
@@ -500,6 +510,7 @@ export const DashboardPage: React.FC = () => {
           ) : selectedTask ? (
             <DashboardTaskDetail
               task={selectedTask}
+              onDeleted={() => setSelectedTask(null)}
               onOpenTask={(taskId) => {
                 const owner = indexed.find((entry) => entry.session.taskId === taskId);
                 if (owner) app.setCurrentProject(owner.project);

@@ -10,6 +10,7 @@ import type { OrcaTabId } from '@/components/workbenches/OrcaTabbedContainer';
 import { useGovernance } from '@/context/GovernanceContext';
 import { DockCard as Card, DockHeaderBar as HeaderBar, copyValue, openMenuFromKeyboard } from './DockPrimitives';
 
+import { emitAppEvent } from '@/lib/appEvents';
 interface BotItem {
   id: string;
   kind?: string;
@@ -114,7 +115,7 @@ export const BotCompanionPanel: React.FC<{
             onSave={async (profile) => {
               await daemonClient.personas.upsertPersona(profile);
               setSettingsOpen(false);
-              window.dispatchEvent(new CustomEvent('custos:workspace-mutated'));
+              emitAppEvent('custos:workspace-mutated');
               await refreshGov();
             }}
             onCancel={() => setSettingsOpen(false)}
@@ -417,7 +418,7 @@ export const BotCompanionPanel: React.FC<{
                     onClick={() => {
                       void daemonClient.deleteMemoryFact(fact.id).then(() => {
                         setPersonaFacts((prev) => prev.filter((f) => f.id !== fact.id));
-                        window.dispatchEvent(new CustomEvent('custos:workspace-mutated'));
+                        emitAppEvent('custos:workspace-mutated');
                       });
                     }}
                     className="inline-flex size-6 items-center justify-center rounded text-fg-subtle opacity-0 group-hover:opacity-100 focus-visible:opacity-100 hover:text-task-failed hover:bg-surface-2 cursor-pointer shrink-0 transition"
