@@ -37,14 +37,14 @@ export const DashboardKpiStrip: React.FC<DashboardKpiStripProps> = ({
       <div className="rounded-lg border border-border-subtle bg-surface-1/60 p-2">
         <div className="flex items-center justify-between text-[10px] text-fg-muted">
           <span>Active Runs</span>
-          <Zap size={12} className={overview?.active_runs ? 'text-task-blocked animate-pulse' : 'text-fg-subtle'} />
+          <Zap size={12} className={overview?.active_runs ? 'text-task-blocked motion-safe:animate-pulse' : 'text-fg-subtle'} />
         </div>
         <div className="mt-1 flex items-baseline gap-1.5">
           <span className="font-mono text-base font-semibold text-fg-editor">
             {counts.running}
           </span>
           {overview?.active_runs ? (
-            <span className="h-1.5 w-1.5 rounded-full bg-task-blocked animate-ping" />
+            <span className="h-1.5 w-1.5 rounded-full bg-task-blocked motion-safe:animate-ping" />
           ) : null}
         </div>
       </div>

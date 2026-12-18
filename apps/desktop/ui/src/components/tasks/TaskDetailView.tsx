@@ -4,6 +4,7 @@ import { Session } from '@/types';
 import { getPackInfo, getTaskBucket } from './types';
 import { TaskDeliverables } from './TaskDeliverables';
 import { useAppContext } from '@/context/AppContext';
+import { confirmDialog } from '@/components/common/ConfirmModal';
 import {
   ArrowLeft,
   Check,
@@ -570,7 +571,15 @@ export const TaskDetailView: React.FC<TaskDetailViewProps> = ({
             {onDeleteTask && (
               <button
                 type="button"
-                onClick={() => void onDeleteTask(task.id)}
+                onClick={async () => {
+                  const confirmed = await confirmDialog({
+                    title: 'Delete Task',
+                    message: `Delete task "${task.title || task.id}"? This cannot be undone.`,
+                    confirmLabel: 'Delete',
+                    danger: true,
+                  });
+                  if (confirmed) void onDeleteTask(task.id);
+                }}
                 className="w-full inline-flex items-center justify-center gap-1.5 rounded-lg border border-task-failed/20 bg-task-failed/5 px-3 py-2 text-xs font-medium text-task-failed hover:bg-task-failed/10 hover:border-task-failed/30 transition-colors cursor-pointer"
               >
                 <Trash2 className="size-3.5" />

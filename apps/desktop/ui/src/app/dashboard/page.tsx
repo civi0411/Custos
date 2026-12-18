@@ -455,6 +455,11 @@ export const DashboardPage: React.FC = () => {
             />
           ))}
 
+          {loading && filteredItems.length === 0 && (
+            <div role="status" className="p-6 text-center text-xs text-fg-subtle">
+              Loading activity queue…
+            </div>
+          )}
           {!loading && !error && filteredItems.length === 0 && (bucket !== 'attention' || blockedTasks.length === 0) && (
             <div className="p-6 text-center text-xs text-fg-subtle">
               {failures.length

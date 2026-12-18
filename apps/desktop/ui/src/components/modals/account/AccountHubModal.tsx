@@ -3,6 +3,7 @@ import { Coins, Copy, KeyRound, Plus, ShieldCheck, Trash2, UserRound } from 'luc
 import { daemonClient } from '@/api/daemon_client';
 import type { GatewayApiKeySummary } from '@/api/gateway_client';
 import { useAppContext } from '@/context/AppContext';
+import { confirmDialog } from '@/components/common/ConfirmModal';
 import { ManagementHubShell } from '../ManagementHubShell';
 import { CostQuotasPane } from '../ai-setup/CostQuotasPane';
 import { GitHubSetupPane } from '../setup/GitHubSetupPane';
@@ -105,6 +106,13 @@ export const AccountHubModal: React.FC<AccountHubModalProps> = ({
   };
 
   const handleRevokeGatewayKey = async (id: string) => {
+    const confirmed = await confirmDialog({
+      title: 'Revoke Gateway API Key',
+      message: 'Revoke this Gateway API key immediately? Any clients using it will stop working.',
+      confirmLabel: 'Revoke Key',
+      danger: true,
+    });
+    if (!confirmed) return;
     try {
       await daemonClient.gateway.revokeGatewayKey(id);
       setGwKeys((prev) => prev.filter((k) => k.id !== id));
@@ -115,6 +123,13 @@ export const AccountHubModal: React.FC<AccountHubModalProps> = ({
   };
 
   const handleRevokeGrant = async (id: string) => {
+    const confirmed = await confirmDialog({
+      title: 'Revoke Capability Grant',
+      message: 'Revoke this capability grant immediately?',
+      confirmLabel: 'Revoke',
+      danger: true,
+    });
+    if (!confirmed) return;
     try {
       await daemonClient.revokeAuthorityGrant(id);
       setGrants((prev) => prev.filter((g) => g.id !== id));
@@ -128,6 +143,7 @@ export const AccountHubModal: React.FC<AccountHubModalProps> = ({
 
   return (
     <ManagementHubShell
+      activeHub="account"
       title="Account & Profile"
       badge={
         userProfile?.isAuthenticated && userProfile.githubUsername ? (
