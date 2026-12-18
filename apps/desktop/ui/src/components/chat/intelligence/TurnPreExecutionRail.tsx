@@ -49,8 +49,9 @@ export const TurnPreExecutionRail: React.FC<TurnPreExecutionRailProps> = ({
   activities,
   callbacks,
 }) => {
-  const [expanded, setExpanded] = useState(false);
+  const [userExpanded, setUserExpanded] = useState<boolean | null>(null);
   const { isRunning, thoughtSteps, pairedTools, otherTraceSteps, proofs, delegations, touchedFiles, hasReasoning, toolCount, totalTraceCount, lastSummary } = model;
+  const expanded = userExpanded ?? isRunning;
 
   const delivChips = useMemo(() => {
     return activities
@@ -93,7 +94,7 @@ export const TurnPreExecutionRail: React.FC<TurnPreExecutionRailProps> = ({
           <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-1.5">
             <button
               type="button"
-              onClick={() => setExpanded((v) => !v)}
+              onClick={() => setUserExpanded(!(userExpanded ?? isRunning))}
               className="flex items-center gap-2 text-[11.5px] text-fg-muted hover:text-fg-editor transition cursor-pointer min-w-0"
             >
               {isRunning ? (

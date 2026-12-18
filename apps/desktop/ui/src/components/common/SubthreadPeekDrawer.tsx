@@ -1,9 +1,11 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { motion } from 'framer-motion';
 import { GitBranch, Loader2, Send, Sparkles, X } from 'lucide-react';
 import { daemonClient } from '@/api/daemon_client';
 import { useAppContext } from '@/context/AppContext';
 import { ConversationMarkdown } from '@/components/chat/ConversationMarkdown';
 import type { CausalAnchorPayload } from '@/architecture/spatialSelection';
+import { SPRING_POP } from '@/lib/motion';
 
 export interface SubthreadPeekTarget {
   anchor: CausalAnchorPayload;
@@ -132,7 +134,7 @@ export const SubthreadPeekDrawer: React.FC<SubthreadPeekDrawerProps> = ({
       watchAbortRef.current?.abort();
       const ctrl = new AbortController();
       watchAbortRef.current = ctrl;
-      void daemonClient
+      daemonClient
         .watchRun(
           childSessionId,
           runId,
@@ -162,10 +164,14 @@ export const SubthreadPeekDrawer: React.FC<SubthreadPeekDrawerProps> = ({
                 : t,
             ),
           );
+        })
+        .finally(() => {
+          if (watchAbortRef.current === ctrl) {
+            setBusy(false);
+          }
         });
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
-    } finally {
       setBusy(false);
     }
   };
@@ -205,6 +211,7 @@ export const SubthreadPeekDrawer: React.FC<SubthreadPeekDrawerProps> = ({
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         e.preventDefault();
+        e.stopImmediatePropagation();
         onClose();
       }
     };
@@ -213,10 +220,13 @@ export const SubthreadPeekDrawer: React.FC<SubthreadPeekDrawerProps> = ({
   }, [onClose]);
 
   return (
-    <div
+    <motion.div
       role="dialog"
       aria-label="Isolated Review Subthread"
-      className="fixed bottom-4 right-4 z-50 flex max-h-[75vh] w-[420px] max-w-[92vw] flex-col overflow-hidden rounded-xl border border-border-default bg-surface-1 shadow-2xl"
+      initial={{ opacity: 0, y: 12, scale: 0.98 }}
+      animate={{ opacity: 1, y: 0, scale: 1 }}
+      transition={SPRING_POP}
+      className="fixed bottom-4 right-4 z-50 flex max-h-[75vh] w-[420px] max-w-[92vw] flex-col overflow-hidden rounded-xl border border-border-default bg-surface-overlay/95 backdrop-blur-md shadow-2xl ring-1 ring-inset ring-white/[0.05]"
     >
       <div className="flex items-center justify-between border-b border-border-subtle px-3 py-2">
         <div className="flex min-w-0 items-center gap-1.5">
@@ -312,6 +322,6 @@ export const SubthreadPeekDrawer: React.FC<SubthreadPeekDrawerProps> = ({
           </button>
         </div>
       </form>
-    </div>
+    </motion.div>
   );
 };

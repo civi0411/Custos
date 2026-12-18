@@ -2,8 +2,10 @@ import { daemonClient } from './daemon_client';
 
 export interface ShipProjectionParams {
   workspace_root: string;
-  message: string;
+  subject: string;
+  body?: string;
   session_id?: string;
+  evidence_digest?: string;
   study_id?: string;
   actor_summary?: string;
 }

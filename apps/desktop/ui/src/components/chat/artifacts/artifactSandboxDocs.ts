@@ -191,7 +191,10 @@ const localMermaidUrl = ${JSON.stringify(vendorOrigin ? `${vendorOrigin}/stage-v
     mermaid.initialize({ startOnLoad: false, theme: ${isDark ? "'dark'" : "'default'"}, securityLevel: 'strict' });
     const { svg } = await mermaid.render('custos_mmd_' + Date.now(), definition);
     document.getElementById('diagram').innerHTML = svg;
-  } catch {
+  } catch (err) {
+    try {
+      window.parent?.postMessage({ type: 'custos-artifact-error', error: String(err && err.message ? err.message : err) }, '*');
+    } catch {}
     const pre = document.createElement('pre');
     pre.style.cssText = 'max-width:90vw;overflow:auto;padding:12px;border-radius:8px;border:1px solid rgba(128,128,128,0.25);font-size:12px;';
     pre.textContent = definition;

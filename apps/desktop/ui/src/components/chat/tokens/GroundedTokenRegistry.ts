@@ -64,7 +64,10 @@ export const groundedTokenRegistry = new GroundedTokenRegistry()
     kind: 'run',
     icon: FlaskConical,
     open: (t, s, host) => host.openTab?.('lab', s?.linked_url || `custos://resource/lab?attempt=${encodeURIComponent(t.id)}`, s?.title || t.id, 'split'),
-    toAnchor: (t) => ({ kind: 'research_claim', claim_id: t.id, source_hash: '', start_byte: 0, end_byte: 0 }),
+    toAnchor: (t) =>
+      t.id.startsWith('art_')
+        ? { kind: 'artifact_span', artifact_id: t.id, version: t.version || 1, start_offset: 0, end_offset: 0, exact_text: t.label || t.id }
+        : { kind: 'research_claim', claim_id: t.id, source_hash: '', start_byte: 0, end_byte: 0 },
   })
   .register({
     kind: 'artifact',
@@ -79,7 +82,10 @@ export const groundedTokenRegistry = new GroundedTokenRegistry()
     kind: 'claim',
     icon: ShieldCheck,
     open: (t, s, host) => host.openTab?.('findings', s?.linked_url || `custos://resource/findings?claim=${encodeURIComponent(t.id)}`, s?.title || 'Claims', 'split'),
-    toAnchor: (t) => ({ kind: 'research_claim', claim_id: t.id, source_hash: '', start_byte: 0, end_byte: 0 }),
+    toAnchor: (t) =>
+      t.id.startsWith('art_')
+        ? { kind: 'artifact_span', artifact_id: t.id, version: t.version || 1, start_offset: 0, end_offset: 0, exact_text: t.label || t.id }
+        : { kind: 'research_claim', claim_id: t.id, source_hash: '', start_byte: 0, end_byte: 0 },
   })
   .register({
     kind: 'file',
@@ -114,7 +120,10 @@ export const groundedTokenRegistry = new GroundedTokenRegistry()
         host.openTab?.('findings', uri || 'custos://resource/findings', s?.title || t.id, 'split');
       }
     },
-    toAnchor: (t) => ({ kind: 'research_claim', claim_id: t.id, source_hash: '', start_byte: 0, end_byte: 0 }),
+    toAnchor: (t) =>
+      t.id.startsWith('art_')
+        ? { kind: 'artifact_span', artifact_id: t.id, version: t.version || 1, start_offset: 0, end_offset: 0, exact_text: t.label || t.id }
+        : { kind: 'research_claim', claim_id: t.id, source_hash: '', start_byte: 0, end_byte: 0 },
   });
 
 export type { StageArtifact };

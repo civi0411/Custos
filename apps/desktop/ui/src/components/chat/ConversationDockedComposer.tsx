@@ -32,6 +32,7 @@ interface ConversationDockedComposerProps {
   onEnqueuePrompt?: (text: string) => void;
   onEditQueuedPrompt?: (id: string) => void;
   onDropQueuedPrompt?: (id: string) => void;
+  onSteerQueuedPrompt?: (id: string) => void;
 }
 
 export const ConversationDockedComposer: React.FC<ConversationDockedComposerProps> = ({

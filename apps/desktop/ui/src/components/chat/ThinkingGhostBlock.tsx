@@ -7,24 +7,41 @@ export interface SplitThinkingResult {
   answer: string;
 }
 
-/** Splits inline `<think>...</think>` blocks (including active unclosed streams) from visible text. */
+/** Splits all inline `<think>...</think>` blocks (including active unclosed streams) from visible text. */
 export function splitInlineThinking(raw: string): SplitThinkingResult {
   if (!raw) return { thinking: null, isThinkingOpen: false, answer: '' };
-  const openIdx = raw.indexOf('<think>');
-  if (openIdx === -1) return { thinking: null, isThinkingOpen: false, answer: raw };
+  if (!raw.includes('<think>')) return { thinking: null, isThinkingOpen: false, answer: raw };
 
-  const afterOpen = raw.slice(openIdx + '<think>'.length);
-  const closeIdx = afterOpen.indexOf('</think>');
-  if (closeIdx === -1) {
-    return {
-      thinking: afterOpen.trim(),
-      isThinkingOpen: true,
-      answer: raw.slice(0, openIdx).trim(),
-    };
+  const thoughts: string[] = [];
+  const answerParts: string[] = [];
+  let cursor = 0;
+  let isThinkingOpen = false;
+
+  while (cursor < raw.length) {
+    const openIdx = raw.indexOf('<think>', cursor);
+    if (openIdx === -1) {
+      answerParts.push(raw.slice(cursor));
+      break;
+    }
+    answerParts.push(raw.slice(cursor, openIdx));
+    const afterOpen = openIdx + '<think>'.length;
+    const closeIdx = raw.indexOf('</think>', afterOpen);
+    if (closeIdx === -1) {
+      const rest = raw.slice(afterOpen).trim();
+      if (rest) thoughts.push(rest);
+      isThinkingOpen = true;
+      break;
+    }
+    const block = raw.slice(afterOpen, closeIdx).trim();
+    if (block) thoughts.push(block);
+    cursor = closeIdx + '</think>'.length;
   }
-  const thinking = afterOpen.slice(0, closeIdx).trim();
-  const answer = `${raw.slice(0, openIdx)}${afterOpen.slice(closeIdx + '</think>'.length)}`.trim();
-  return { thinking: thinking || null, isThinkingOpen: false, answer };
+
+  return {
+    thinking: thoughts.length > 0 ? thoughts.join('\n\n') : null,
+    isThinkingOpen,
+    answer: answerParts.join('').trim(),
+  };
 }
 
 export const ThinkingGhostBlock: React.FC<{

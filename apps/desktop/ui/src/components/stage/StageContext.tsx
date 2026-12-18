@@ -507,8 +507,10 @@ export const StageProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const closeStage = useCallback(() => {
     setZenOpen(false);
     setConfirmRequest(null);
-    setIsInspectorOpen(false);
-  }, [setIsInspectorOpen]);
+    if (getMergedBridge().isDockStageActive) {
+      setIsInspectorOpen(false);
+    }
+  }, [getMergedBridge, setIsInspectorOpen]);
 
   const notifyCanvasClosed = useCallback(() => {
     setActiveRef(null);

@@ -1,5 +1,5 @@
 import React, { useEffect, useRef } from 'react';
-import { Paperclip, Sparkles, Compass } from 'lucide-react';
+import { Paperclip, Sparkles, Compass, Plug } from 'lucide-react';
 
 export interface ComposerPlusMenuProps {
   isOpen: boolean;
@@ -7,6 +7,7 @@ export interface ComposerPlusMenuProps {
   onAddFilesOrPhotos: () => void;
   onInsertSkill?: () => void;
   onInsertPlan?: () => void;
+  onOpenSkillsSetup?: () => void;
   position?: 'top' | 'bottom';
 }
 
@@ -16,6 +17,7 @@ export const ComposerPlusMenu: React.FC<ComposerPlusMenuProps> = ({
   onAddFilesOrPhotos,
   onInsertSkill,
   onInsertPlan,
+  onOpenSkillsSetup,
   position = 'top',
 }) => {
   const menuRef = useRef<HTMLDivElement>(null);
@@ -109,6 +111,27 @@ export const ComposerPlusMenu: React.FC<ComposerPlusMenuProps> = ({
           </div>
           <code className="font-mono text-[10px] text-fg-subtle">/plan</code>
         </button>
+      )}
+      {onOpenSkillsSetup && (
+        <>
+          <div className="my-1 mx-1.5 h-px bg-surface-2" />
+          <button
+            type="button"
+            onClick={() => {
+              onOpenSkillsSetup();
+              onClose();
+            }}
+            className="w-full flex items-center justify-between px-3 py-2.5 rounded-xl hover:bg-surface-2 transition-colors text-left cursor-pointer group"
+            role="menuitem"
+          >
+            <div className="flex items-center gap-2.5">
+              <Plug className="size-4 text-fg-muted group-hover:text-fg-editor transition-colors" />
+              <span className="text-[13px] font-medium text-fg-editor">
+                Skills, Plugins &amp; MCP…
+              </span>
+            </div>
+          </button>
+        </>
       )}
     </div>
   );

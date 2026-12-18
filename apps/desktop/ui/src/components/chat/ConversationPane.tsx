@@ -20,6 +20,7 @@ import { encodeComposerAttachments } from './attachmentEncoder';
 import { TaskAnchorBanner } from '@/components/shell/TaskAnchorBanner';
 import { daemonClient } from '@/api/daemon_client';
 import { useAppContext } from '@/context/AppContext';
+import { workbenchRegistry } from '@/architecture/workbenchRegistry';
 import { useGovernance } from '@/context/GovernanceContext';
 import { useLiveRunSnapshot } from '@/context/app/scopedLiveRun';
 import { TurnNavigatorRail } from '@/components/common/TurnNavigatorRail';
@@ -182,7 +183,7 @@ export function ConversationPane({
     const res = await daemonClient.personas.askPersona({
       persona_id: personaId,
       prompt,
-      workbench: targetWorkbench || (mode === 'copilot' ? 'assistant' : mode === 'engineering' ? 'coding' : mode),
+      workbench: targetWorkbench || workbenchRegistry.resolvePodId(mode),
       workspace_id: boundWorkspace?.id || activeWorkspaceId || undefined,
       requested_risk: autonomyTier === 'auto' ? 'medium' : 'low',
       model: routedModel,
@@ -214,8 +215,8 @@ export function ConversationPane({
     const text = submitted.trim();
     if (!text && attachedFiles.length === 0) return;
 
-    // 1. Handle Slash Commands directly
-    if (text.startsWith('/') && attachedFiles.length === 0) {
+    // 1. Handle Slash Commands directly (works even with attached files)
+    if (text.startsWith('/')) {
       const [cmdRaw, ...restParts] = text.split(/\s+/);
       const cmd = cmdRaw.toLowerCase();
       const rest = restParts.join(' ').trim();
@@ -236,7 +237,7 @@ export function ConversationPane({
       }
       if (cmd === '/coding' || cmd === '/research' || cmd === '/quant') {
         const nextLens = cmd === '/coding' ? 'engineering' : cmd === '/research' ? 'research' : 'quant';
-        const apiLens = cmd === '/coding' ? 'coding' : cmd === '/research' ? 'research' : 'quant';
+        const apiLens = workbenchRegistry.resolvePodId(nextLens);
         clearAcceptedConversationDraft(sessionId, submitted, overrideText === undefined);
         if (openWorkbenchSafely(nextLens) && (session.sessionId || session.id)) {
           void daemonClient.openSessionInLens(session.sessionId || session.id, apiLens).catch(() => {});
@@ -250,7 +251,7 @@ export function ConversationPane({
         }
         try {
           const title = rest || session.title || 'Promoted task';
-          const pack_id = mode === 'engineering' ? 'coding' : mode === 'copilot' ? 'assistant' : mode;
+          const pack_id = workbenchRegistry.resolvePodId(mode);
           await daemonClient.promoteSession(session.sessionId || session.id, {
             pack_id, name: title, description: title, required_capabilities: [], evidence_requirements: [],
           });
@@ -295,7 +296,7 @@ export function ConversationPane({
             return hit ? { id: hit, prompt: text.replace(new RegExp(`@${hit}\\b`, 'i'), '').trim() || text } : null;
           })();
       const matchedPersona = anyMention ? personas.find((p) => p.id.toLowerCase() === anyMention.id.toLowerCase()) : null;
-      if (matchedPersona && anyMention && attachedFiles.length === 0) {
+      if (matchedPersona && anyMention) {
         const sid = session.sessionId || session.id;
         if (sid) void daemonClient.appendSessionMessage(sid, 'user', text).catch(() => {});
         await dispatchAskPersona(matchedPersona.id, anyMention.prompt, matchedPersona.default_workbench);
@@ -522,6 +523,10 @@ export function ConversationPane({
           onEnqueuePrompt={(t) => { promptQueue.enqueue(t); clearAcceptedConversationDraft(draftSessionId, inputText, true); }}
           onEditQueuedPrompt={(id) => { const t = promptQueue.popText(id); if (t) setInputText(t); }}
           onDropQueuedPrompt={promptQueue.drop}
+          onSteerQueuedPrompt={(id) => {
+            const t = promptQueue.popText(id);
+            if (t) void handleSend(t);
+          }}
         />
       )}
       </div>

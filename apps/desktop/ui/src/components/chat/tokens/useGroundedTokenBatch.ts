@@ -30,15 +30,18 @@ export function useGroundedTokenBatch(
     let cancelled = false;
     const fetchMissing = async () => {
       try {
-        const res = await daemonClient.gateway.resolveEvidenceBatch({
-          tokens: tokens.slice(0, 32),
-          workspaceRoot: opts?.workspaceRoot,
-        });
-        if (cancelled) return;
-        for (const item of res.results || []) {
-          const orig = tokens.find((t) => t.kind === item.kind && (t.id === item.id || `${t.strategy || t.id}:${t.key || 'sharpe'}` === item.id));
-          const k = tokenCacheKey(item.kind, orig?.id || item.id, orig?.key, orig?.version, orig?.line);
-          sessionTokenCache.set(k, item as GroundedTokenSummary);
+        for (let i = 0; i < tokens.length; i += 32) {
+          const chunk = tokens.slice(i, i + 32);
+          const res = await daemonClient.gateway.resolveEvidenceBatch({
+            tokens: chunk,
+            workspaceRoot: opts?.workspaceRoot,
+          });
+          if (cancelled) return;
+          for (const item of res.results || []) {
+            const orig = chunk.find((t) => t.kind === item.kind && (t.id === item.id || `${t.strategy || t.id}:${t.key || 'sharpe'}` === item.id));
+            const k = tokenCacheKey(item.kind, orig?.id || item.id, orig?.key, orig?.version, orig?.line);
+            sessionTokenCache.set(k, item as GroundedTokenSummary);
+          }
         }
         setRev((r) => r + 1);
       } catch {
@@ -51,26 +54,28 @@ export function useGroundedTokenBatch(
     };
   }, [enabled, sig, opts?.workspaceRoot]);
 
-  // Topic-filtered SSE refresh (never re-fetch static claims/metrics on run ticks)
+  // Topic-filtered SSE refresh across all 6 token kinds
   useEffect(() => {
     if (!enabled || tokens.length === 0) return;
     return daemonClient.subscribeGlobalEvents((ev) => {
-      let targetKind: GroundedTokenKind | null = null;
+      let targetKinds: GroundedTokenKind[] | null = null;
       if (ev.type === 'run_updated' || (ev.type === 'domain_data_updated' && ['experiment_signal_folded', 'experiments', 'research'].includes(ev.topic))) {
-        targetKind = 'run';
+        targetKinds = ['run', 'claim', 'entity'];
       } else if (ev.type === 'blackboard_updated' || (ev.type === 'domain_data_updated' && ['stage', 'artifacts'].includes(ev.topic))) {
-        targetKind = 'artifact';
+        targetKinds = ['artifact', 'entity'];
       } else if (ev.type === 'domain_data_updated' && ev.topic === 'workspace_mutated') {
-        targetKind = 'file';
+        targetKinds = ['file'];
+      } else if (ev.type === 'domain_data_updated' && ev.workbench_id === 'quant') {
+        targetKinds = ['metric', 'entity'];
       }
-      if (!targetKind) return;
-      const subset = tokens.filter((t) => t.kind === targetKind);
+      if (!targetKinds) return;
+      const subset = tokens.filter((t) => targetKinds.includes(t.kind));
       if (subset.length === 0) return;
       void daemonClient.gateway
         .resolveEvidenceBatch({ tokens: subset.slice(0, 32), workspaceRoot: opts?.workspaceRoot })
         .then((res) => {
           for (const item of res.results || []) {
-            const orig = subset.find((t) => t.id === item.id);
+            const orig = subset.find((t) => t.kind === item.kind && (t.id === item.id || `${t.strategy || t.id}:${t.key || 'sharpe'}` === item.id));
             sessionTokenCache.set(tokenCacheKey(item.kind, orig?.id || item.id, orig?.key, orig?.version, orig?.line), item as GroundedTokenSummary);
           }
           setRev((r) => r + 1);
