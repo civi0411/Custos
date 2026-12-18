@@ -3,7 +3,7 @@ import type { QueuedPromptItem } from './PromptQueueStack';
 
 export function usePromptQueue(
   isStreaming: boolean,
-  onDispatch: (text: string) => Promise<void> | void,
+  onDispatch: (text: string) => Promise<boolean | void> | boolean | void,
 ) {
   const [queue, setQueue] = useState<QueuedPromptItem[]>([]);
   const wasStreamingRef = useRef(false);
@@ -41,10 +41,18 @@ export function usePromptQueue(
       wasStreamingRef.current = false;
       dispatchingRef.current = true;
       const next = queue[0];
-      setQueue((prev) => prev.slice(1));
-      Promise.resolve(onDispatch(next.text)).finally(() => {
-        dispatchingRef.current = false;
-      });
+      Promise.resolve(onDispatch(next.text))
+        .then((res) => {
+          if (res !== false) {
+            setQueue((prev) => prev.filter((item) => item.id !== next.id));
+          }
+        })
+        .catch(() => {
+          // Keep item in queue on dispatch error so user never loses prompt text
+        })
+        .finally(() => {
+          dispatchingRef.current = false;
+        });
     } else if (!isStreaming && queue.length === 0) {
       wasStreamingRef.current = false;
     }

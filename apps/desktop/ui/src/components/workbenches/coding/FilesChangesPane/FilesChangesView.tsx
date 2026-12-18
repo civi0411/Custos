@@ -21,9 +21,10 @@ export const FilesChangesView: React.FC<FilesChangesPaneProps> = ({
   onSelectWorkspace: _propOnSelectWorkspace,
   onFileSelected,
   onShowToast,
+  onAskAgent,
   onOpenTab,
 }) => {
-  const { handleOpenFolderDirect, activeWorkspaceId: ctxActiveWorkspaceId, activeSessionId, workspaces: ctxWorkspaces, openInspectorTab, activeWorkbench } = useAppContext();
+  const { handleOpenFolderDirect, activeWorkspaceId: ctxActiveWorkspaceId, activeSession, activeSessionId, workspaces: ctxWorkspaces, openInspectorTab, activeWorkbench } = useAppContext();
   const activeWorkspaceId = propActiveWorkspaceId ?? ctxActiveWorkspaceId;
 
   const {
@@ -154,8 +155,8 @@ export const FilesChangesView: React.FC<FilesChangesPaneProps> = ({
                   try {
                     setSendingAnnotations(true);
                     const batchMsg = formatDiffAnnotationBatch(diffAnnotations);
-                    if (activeSessionId) {
-                      await steerSession(activeSessionId, batchMsg);
+                    if (activeSessionId && activeSession?.taskId) {
+                      await steerSession(activeSessionId, batchMsg, activeSession.taskId);
                     } else {
                       await daemonClient.steerWorkspaceAgent(selectedWorkspaceId, batchMsg);
                     }
@@ -179,11 +180,13 @@ export const FilesChangesView: React.FC<FilesChangesPaneProps> = ({
                 sizeBytes={fileContent.size_bytes}
                 lineCount={fileContent.lineCount ?? (fileContent as any).line_count}
                 isReadOnly={!isEditingFile}
+                isDirty={Boolean(isEditingFile && editedContent !== null && editedContent !== fileContent.content)}
                 onChangeText={isEditingFile ? (txt) => setEditedContent(txt) : undefined}
                 onSave={isEditingFile && selectedWorkspaceId ? async () => {
                   try {
                     await daemonClient.writeWorkspaceFile(selectedWorkspaceId, selectedPath, editedContent ?? fileContent.content);
                     setIsEditingFile(false);
+                    setEditedContent(null);
                     onShowToast?.(`Saved ${selectedPath}`);
                     await loadData();
                   } catch (err) {
@@ -301,7 +304,19 @@ export const FilesChangesView: React.FC<FilesChangesPaneProps> = ({
           {selectedWorkspaceId && activeWorkbench === 'engineering' && (
             <FilesCommitBar
               changedCount={changedFileList.length}
+              workspaceId={selectedWorkspaceId}
               workspaceRoot={workspaces.find((w) => w.id === selectedWorkspaceId)?.path}
+              onAskAgentReview={
+                onAskAgent
+                  ? () => {
+                      const sample = changedFileList.slice(0, 6).map((f) => f.path).join(', ');
+                      onAskAgent(
+                        `Review the ${changedFileList.length} uncommitted change(s) (${sample}) for regressions, edge cases, and test coverage before shipping to Git.`,
+                      );
+                    }
+                  : undefined
+              }
+              onShipped={loadData}
               onShowToast={onShowToast}
             />
           )}

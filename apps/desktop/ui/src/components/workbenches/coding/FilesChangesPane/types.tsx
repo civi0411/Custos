@@ -12,6 +12,7 @@ export interface FilesChangesPaneProps {
   onSelectWorkspace?: (id: string) => void;
   onFileSelected?: (path: string, isDiff?: boolean) => void;
   onShowToast?: (msg: string) => void;
+  onAskAgent?: (draft: string) => void;
   onOpenTab?: (
     id: OrcaTabId,
     customUrl?: string,

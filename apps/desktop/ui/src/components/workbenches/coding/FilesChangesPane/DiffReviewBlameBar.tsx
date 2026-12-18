@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { GitBranch, History, Layers, ShieldAlert, Sparkles, X } from 'lucide-react';
 import { daemonClient } from '@/api/daemon_client';
+import { emitAppEvent } from '@/lib/appEvents';
 import { SPRING_POP, TRANSITION_DISMISS } from '@/lib/motion';
 import { useSubthreadHost } from '@/components/common/SubthreadHostContext';
 import { codingSelectionAdapter } from '@/architecture/spatialSelection';
@@ -161,6 +162,7 @@ export const DiffReviewBlameBar: React.FC<{
         subthread.subthread_id,
       );
       setSubthread(null);
+      emitAppEvent('custos:workspace-mutated');
       onShowToast?.(`Applied subthread patch (${res.patch_bytes} bytes) to main`);
     } catch (err) {
       onShowToast?.(`Apply failed: ${String(err)}`);
@@ -179,6 +181,7 @@ export const DiffReviewBlameBar: React.FC<{
         subthread.subthread_id,
       );
       setSubthread(null);
+      emitAppEvent('custos:workspace-mutated');
       onShowToast?.('Discarded isolated subthread worktree');
     } catch (err) {
       onShowToast?.(`Discard failed: ${String(err)}`);

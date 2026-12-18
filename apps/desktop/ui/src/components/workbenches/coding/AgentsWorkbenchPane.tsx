@@ -28,7 +28,7 @@ export interface AgentsWorkbenchPaneProps {
 const terminalRunStatuses = new Set(['completed', 'failed', 'cancelled', 'interrupted', 'suspended']);
 
 export function AgentsWorkbenchPane({ sessionId, runId, tabId = 'agents', initialHarnessId, initialWorkspaceId, activeWorkspaceId, isActive = true, onRunStarted, onOpenTab }: AgentsWorkbenchPaneProps) {
-  const { workspaces, startNativeConversation } = useAppContext();
+  const { workspaces, startNativeConversation, openSetup, setIsOpenProjectOpen } = useAppContext();
   const workspaceId = initialWorkspaceId || activeWorkspaceId || '';
   const workspace = workspaces.find(item => item.id === workspaceId);
   const [harnesses, setHarnesses] = useState<HarnessDescriptor[]>([]);
@@ -253,7 +253,21 @@ export function AgentsWorkbenchPane({ sessionId, runId, tabId = 'agents', initia
             title={loading ? 'Finding installed agents…' : terminal.busy ? 'Connecting to agent…' : harness?.name || 'Choose a coding agent'}
             busy={loading || terminal.busy}
             description={unavailable || <>Start an interactive session in <code>{workspace?.path}</code>.</>}
-            action={!unavailable && !terminal.busy && !loading ? <button type="button" className="canvas-open-button" onClick={() => void terminal.start()}><Play size={13} />Start {harness?.name}</button> : undefined}
+            action={
+              !workspace ? (
+                <button type="button" className="canvas-open-button" onClick={() => setIsOpenProjectOpen(true)}>
+                  Open Project Folder
+                </button>
+              ) : !harness?.is_available && !loading ? (
+                <button type="button" className="canvas-open-button" onClick={() => openSetup('runtimes')}>
+                  Open AI &amp; Runtimes Setup
+                </button>
+              ) : !unavailable && !terminal.busy && !loading ? (
+                <button type="button" className="canvas-open-button" onClick={() => void terminal.start()}>
+                  <Play size={13} />Start {harness?.name}
+                </button>
+              ) : undefined
+            }
           />
         )
       ) : hasChatStream ? (
@@ -265,6 +279,25 @@ export function AgentsWorkbenchPane({ sessionId, runId, tabId = 'agents', initia
               {snapshot.activities.map((activity, index) => <pre key={index} className="wb-code-block">{activity.kind}{'\n'}{JSON.stringify(activity.payload, null, 2)}</pre>)}
             </details>}
             {snapshot?.error && <WorkbenchError message={snapshot.error} />}
+            {snapshot?.status === 'completed' && onOpenTab && (
+              <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-border-subtle pt-3">
+                <span className="text-[11px] font-medium text-fg-muted">Next step:</span>
+                <button
+                  type="button"
+                  onClick={() => onOpenTab('files', undefined, 'Files & Changes', 'split', workspaceId)}
+                  className="rounded-md border border-border-default bg-surface-1 px-2.5 py-1 text-[11px] font-medium text-fg-editor hover:bg-surface-2 transition cursor-pointer"
+                >
+                  Inspect Diffs &amp; Ship
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onOpenTab('evidence', undefined, 'Evidence', 'split', workspaceId)}
+                  className="rounded-md border border-border-subtle bg-surface-2 px-2.5 py-1 text-[11px] text-fg-muted hover:text-fg-editor transition cursor-pointer"
+                >
+                  Open Evidence Ledger
+                </button>
+              </div>
+            )}
           </div>
           {composerForm}
         </>

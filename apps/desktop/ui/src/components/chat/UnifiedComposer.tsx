@@ -18,6 +18,7 @@ import { ComposerPlusMenu } from './ComposerPlusMenu';
 import { ModelSelector } from './ModelSelector';
 import { PromptQueueStack, type QueuedPromptItem } from './PromptQueueStack';
 import { LocalVoiceDictationBar } from './LocalVoiceDictationBar';
+import { AgentWorkingStatus } from './AgentWorkingStatus';
 import { inspectVisionAttachmentState } from './attachmentEncoder';
 
 export type AutonomyTier = 'supervised' | 'auto';
@@ -65,6 +66,7 @@ export interface UnifiedComposerProps {
   onEnqueuePrompt?: (text: string) => void;
   onEditQueuedPrompt?: (id: string) => void;
   onDropQueuedPrompt?: (id: string) => void;
+  onSteerQueuedPrompt?: (id: string) => void;
 }
 
 export const UnifiedComposer: React.FC<UnifiedComposerProps> = ({
@@ -92,11 +94,14 @@ export const UnifiedComposer: React.FC<UnifiedComposerProps> = ({
   onEnqueuePrompt,
   onEditQueuedPrompt,
   onDropQueuedPrompt,
+  onSteerQueuedPrompt,
 }) => {
   const { personas } = useGovernance();
-  const { activeWorkspace } = useAppContext();
+  const { activeWorkspace, openSetup } = useAppContext();
   const [menuIndex, setMenuIndex] = useState(0);
   const [agentSkills, setAgentSkills] = useState<Array<{ id: string; name: string; description: string; enabled: boolean }>>([]);
+  const [cursorPos, setCursorPos] = useState(0);
+  const [menuDismissed, setMenuDismissed] = useState(false);
 
   useEffect(() => {
     let active = true;
@@ -118,9 +123,10 @@ export const UnifiedComposer: React.FC<UnifiedComposerProps> = ({
     el.style.height = `${Math.max(minPx, Math.min(maxPx, el.scrollHeight))}px`;
   }, [inputText, variant, textareaRef]);
 
-  // Detect @persona mention query at end of input or active token
-  const mentionMatch = inputText.match(/(?:^|\s)@([a-zA-Z0-9_-]*)$/);
-  const slashMatch = inputText.match(/(?:^|\s)\/([a-zA-Z0-9_-]*)$/);
+  // Detect @persona mention or /slash query at current cursor position
+  const cursorPrefix = inputText.slice(0, Math.min(cursorPos, inputText.length));
+  const mentionMatch = cursorPrefix.match(/(?:^|\s)@([a-zA-Z0-9_-]*)$/);
+  const slashMatch = cursorPrefix.match(/(?:^|\s)\/([a-zA-Z0-9_-]*)$/);
 
   const mentionItems = useMemo(() => {
     if (!mentionMatch) return [];
@@ -143,31 +149,40 @@ export const UnifiedComposer: React.FC<UnifiedComposerProps> = ({
     return [...scopedCommands, ...skillItems].filter((item) => !q || item.cmd.slice(1).toLowerCase().startsWith(q));
   }, [slashMatch, mode, agentSkills]);
 
-  const showMentions = Boolean(mentionMatch && mentionItems.length > 0);
-  const showSlash = Boolean(!showMentions && slashMatch && slashItems.length > 0);
+  const showMentions = Boolean(!menuDismissed && mentionMatch && mentionItems.length > 0);
+  const showSlash = Boolean(!menuDismissed && !showMentions && slashMatch && slashItems.length > 0);
 
   useEffect(() => {
     setMenuIndex(0);
   }, [showMentions, showSlash, inputText]);
 
   const applyMention = (personaId: string) => {
-    const replaced = inputText.replace(/(?:^|\s)@([a-zA-Z0-9_-]*)$/, (full) =>
+    const replacedPrefix = cursorPrefix.replace(/(?:^|\s)@([a-zA-Z0-9_-]*)$/, (full) =>
       full.startsWith(' ') ? ` @${personaId} ` : `@${personaId} `
     );
-    setInputText(replaced);
+    setInputText(replacedPrefix + inputText.slice(Math.min(cursorPos, inputText.length)));
+    setCursorPos(replacedPrefix.length);
+    setMenuDismissed(false);
     textareaRef.current?.focus();
   };
 
   const applySlash = (cmd: string) => {
-    const replaced = inputText.replace(/(?:^|\s)\/([a-zA-Z0-9_-]*)$/, (full) =>
+    const replacedPrefix = cursorPrefix.replace(/(?:^|\s)\/([a-zA-Z0-9_-]*)$/, (full) =>
       full.startsWith(' ') ? ` ${cmd}` : cmd
     );
-    setInputText(replaced);
+    setInputText(replacedPrefix + inputText.slice(Math.min(cursorPos, inputText.length)));
+    setCursorPos(replacedPrefix.length);
+    setMenuDismissed(false);
     textareaRef.current?.focus();
   };
 
   const handleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
     if (e.nativeEvent.isComposing || e.keyCode === 229) return;
+    if (e.key === 'Escape' && (showMentions || showSlash)) {
+      e.preventDefault();
+      setMenuDismissed(true);
+      return;
+    }
     if (e.key === 'Escape' && liveMessage?.runId) {
       e.preventDefault();
       onStopClick(liveMessage.runId);
@@ -307,7 +322,14 @@ export const UnifiedComposer: React.FC<UnifiedComposerProps> = ({
           ref={textareaRef}
           rows={variant === 'welcome' ? 3 : 1}
           value={inputText}
-          onChange={(e) => setInputText(e.target.value)}
+          onChange={(e) => {
+            setInputText(e.target.value);
+            setCursorPos(e.target.selectionStart ?? e.target.value.length);
+            setMenuDismissed(false);
+          }}
+          onSelect={(e) => setCursorPos(e.currentTarget.selectionStart ?? inputText.length)}
+          onClick={(e) => setCursorPos(e.currentTarget.selectionStart ?? inputText.length)}
+          onKeyUp={(e) => setCursorPos(e.currentTarget.selectionStart ?? inputText.length)}
           onKeyDown={handleKeyDown}
           autoFocus={variant === 'welcome'}
           placeholder={
@@ -343,12 +365,13 @@ export const UnifiedComposer: React.FC<UnifiedComposerProps> = ({
                 setInputText(inputText.trimStart().startsWith('/plan') ? inputText : `/plan ${inputText}`);
                 textareaRef.current?.focus();
               }}
+              onOpenSkillsSetup={() => openSetup('extensions')}
               position="top"
             />
           </div>
 
           <div className="flex items-center gap-1.5">
-            {mode === 'copilot' && inputText.trimStart().startsWith('@') && (
+            {/(^|\s)@[a-zA-Z0-9_-]+/.test(inputText) && (
               <button
                 type="button"
                 onClick={nextAutonomy}
@@ -432,6 +455,23 @@ export const UnifiedComposer: React.FC<UnifiedComposerProps> = ({
 
   return (
     <div className="shrink-0 bg-gradient-to-t from-canvas via-canvas/95 to-transparent px-4 pt-3 pb-3.5">
+      {liveMessage && (
+        <div className="max-w-[740px] mx-auto mb-2">
+          <AgentWorkingStatus
+            status={liveMessage.runStatus}
+            runId={liveMessage.runId}
+            harnessName={
+              mode === 'research' ? 'Research Copilot'
+                : mode === 'quant' ? 'Quant Strategist'
+                : mode === 'copilot' ? 'Personal Copilot'
+                : 'Coding Assistant'
+            }
+            currentActivity={liveMessage.activities?.[liveMessage.activities.length - 1]}
+            onStop={() => liveMessage.runId && onStopClick(liveMessage.runId)}
+            onFocusSteer={canSteer ? () => textareaRef.current?.focus() : undefined}
+          />
+        </div>
+      )}
       <div className="max-w-[740px] mx-auto">
         {queuedPrompts.length > 0 && onEditQueuedPrompt && onDropQueuedPrompt && (
           <PromptQueueStack
@@ -439,6 +479,7 @@ export const UnifiedComposer: React.FC<UnifiedComposerProps> = ({
             canSteer={canSteer}
             onEdit={onEditQueuedPrompt}
             onDrop={onDropQueuedPrompt}
+            onSteerNow={onSteerQueuedPrompt}
           />
         )}
         {box}

@@ -28,7 +28,7 @@ export function parseUnifiedDiff(diff: string): ParsedDiffLine[] {
       oldCursor = Number(hunkMatch[1]);
       newCursor = Number(hunkMatch[2]);
       inHunk = true;
-      out.push({ idx, raw, kind: 'hunk', oldLine: null, newLine: null, fileLine: newCursor });
+      out.push({ idx, raw, kind: 'hunk', oldLine: null, newLine: null, fileLine: null });
       continue;
     }
 

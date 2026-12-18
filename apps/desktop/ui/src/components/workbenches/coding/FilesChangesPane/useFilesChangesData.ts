@@ -178,7 +178,16 @@ export function useFilesChangesData({
       const files: WorkspaceFileEntry[] = (tree && Array.isArray(tree.entries)) ? tree.entries : [];
       setWorkspaceFiles(files.filter((file) => !checkIsDir(file)).map((file) => file.path));
       setDiffSummary(diff || null);
-      setSelectedPath((previous) => previous || initialFilePath || null);
+      const firstChanged = diff?.files?.[0]?.path || null;
+      setSelectedPath((previous) => {
+        if (previous) return previous;
+        if (initialFilePath) return initialFilePath;
+        if (firstChanged) {
+          if (!initialViewMode && !userToggledModeRef.current) setFileViewMode('diff');
+          return firstChanged;
+        }
+        return null;
+      });
     } catch (error) {
       if (generation !== treeGeneration.current) return;
       setDataLoadError(error instanceof Error ? error.message : String(error));

@@ -100,6 +100,7 @@ export const DiffViewerCanvas: React.FC<DiffViewerCanvasProps> = ({
   const [selectedLine, setSelectedLine] = useState<number | null>(null);
   const parsedLines = useMemo(() => parseUnifiedDiff(fileDiff.diff || ''), [fileDiff.diff]);
   const [draftComment, setDraftComment] = useState('');
+  const containerRef = React.useRef<HTMLDivElement>(null);
   const fileAnnotations = annotations.filter((a) => a.filePath === selectedPath);
   return (
     <>
@@ -249,19 +250,19 @@ export const DiffViewerCanvas: React.FC<DiffViewerCanvasProps> = ({
         onClearQueuedNotes={onClearAnnotations}
         onJumpToLine={(line) => {
           setSelectedLine(line);
-          const el = document.querySelector(`[data-diff-line="${line}"]`);
+          const el = containerRef.current?.querySelector(`[data-diff-line="${line}"]`);
           el?.scrollIntoView({ behavior: 'smooth', block: 'center' });
         }}
         onShowToast={onShowToast}
       />
 
       {/* Diff Viewer Body */}
-      <div className="flex-1 overflow-auto p-3 font-mono text-xs">
+      <div ref={containerRef} className="flex-1 overflow-auto p-3 font-mono text-xs">
         <div className="space-y-0.5">
           {parsedLines.length > 0 ? (
             parsedLines.map(({ idx, raw: line, kind, fileLine }) => {
               const lineNum = fileLine;
-              const lineNotes = lineNum != null ? fileAnnotations.filter((a) => a.startLine === lineNum) : [];
+              const lineNotes = lineNum != null && kind !== 'del' ? fileAnnotations.filter((a) => a.startLine === lineNum) : [];
 
               let lineClass = 'text-[var(--color-fg-muted)]';
               let bgClass = '';

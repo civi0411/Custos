@@ -17,7 +17,7 @@ const EvidenceWorkbenchPane = React.lazy(() =>
 type CodingPaneRenderer = (ctx: DomainPaneContext) => React.ReactNode;
 
 const CODING_PANES: Record<string, CodingPaneRenderer> = {
-  files: ({ tab, session, activeWorkspaceId, initialFilesWorkspaceId, resourceTabs, frameTabResource, onShowToast, onOpenTab, onSelectWorkspace }) => {
+  files: ({ tab, session, activeWorkspaceId, initialFilesWorkspaceId, resourceTabs, frameTabResource, onShowToast, onOpenTab, onAskAgent, onSelectWorkspace }) => {
     const isDiffExplicit = Boolean(tab.url && tab.url.startsWith('custos://diff?path='));
     const isFileExplicit = Boolean(tab.url && tab.url.startsWith('custos://file?path='));
     let filePathFromUrl: string | undefined;
@@ -38,6 +38,7 @@ const CODING_PANES: Record<string, CodingPaneRenderer> = {
         initialViewMode={isDiffExplicit ? 'diff' : isFileExplicit ? 'content' : undefined}
         activeWorkspaceId={effectiveWorkspaceId}
         onSelectWorkspace={onSelectWorkspace}
+        onAskAgent={onAskAgent}
         onFileSelected={(filePath, isDiff) => {
           const shortTitle = filePath.split('/').pop() || filePath;
           const nextUrl = `custos://${isDiff ? 'diff' : 'file'}?path=${encodeURIComponent(filePath)}`;

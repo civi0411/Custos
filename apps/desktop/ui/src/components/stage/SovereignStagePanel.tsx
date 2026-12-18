@@ -145,6 +145,10 @@ export const SovereignStagePanel: React.FC<{
   const previousArtifact = currentIdx > 0 ? sortedVersions[currentIdx - 1] : null;
   const hasDiff = Boolean(previousArtifact) || artifact?.kind === 'diff';
 
+  useEffect(() => {
+    if (!hasDiff && mode === 'diff') setMode('preview');
+  }, [hasDiff, mode]);
+
   const resolvedDomain = artifact
     ? stageRegistry.resolveDomain(artifact.domain, installedWorkbenches)
     : null;
@@ -247,9 +251,9 @@ export const SovereignStagePanel: React.FC<{
     if (artifact.kind === 'diff') {
       return (
         <ArtifactDiffView
-          previousVersion={Math.max(1, artifact.version - 1)}
+          previousVersion={previousArtifact?.version ?? Math.max(1, artifact.version - 1)}
           currentVersion={artifact.version}
-          previousContent=""
+          previousContent={previousArtifact?.content ?? ''}
           currentContent={artifact.content}
         />
       );
