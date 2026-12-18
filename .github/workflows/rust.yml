@@ -37,6 +37,7 @@ jobs:
 
       - name: Verify Architecture Boundaries
         run: |
+          cargo fetch --locked
           bash xtask/scripts/check_deps.sh
           bash xtask/scripts/check_layering.sh
           bash xtask/scripts/check_naming.sh

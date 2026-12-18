@@ -522,17 +522,17 @@ export class GatewayAndSkillsClient {
     return this.transport.request('v1.continuity.recovery.words', {});
   }
 
-  async createContinuityPairingOffer(lanEndpoint?: string): Promise<Record<string, unknown>> {
-    return this.transport.request('v1.continuity.pairing.offer', lanEndpoint ? { lan_endpoint: lanEndpoint } : {});
+  async createContinuityPairingOffer(endpointHint?: string): Promise<Record<string, unknown>> {
+    return this.transport.request('v1.continuity.pairing.offer', endpointHint ? { endpoint_hint: endpointHint } : {});
   }
 
   async confirmContinuityPairing(params: {
-    deviceId: string;
-    deviceName: string;
-    ed25519PkHex: string;
-    x25519PkHex: string;
-    x25519BindingSigHex: string;
-    sasCode: string;
+    workspace_id?: string;
+    label?: string;
+    holds_wrk_backup?: boolean;
+    pk_ed_mobile: string;
+    pk_x_mobile: string;
+    x25519_binding_sig: string;
   }): Promise<Record<string, unknown>> {
     return this.transport.request('v1.continuity.pairing.confirm', params);
   }
