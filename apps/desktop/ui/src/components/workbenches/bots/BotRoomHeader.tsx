@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { Check, Edit3, MessageSquarePlus, RotateCcw, ShieldAlert, Square, Trash2, X } from 'lucide-react';
 import { PaneHeader } from '@/components/common/PaneHeader';
+import { workbenchRegistry } from '@/architecture/workbenchRegistry';
 import { BotAvatar } from './BotAvatar';
 
 export interface BotRoomHeaderProps {
@@ -115,11 +116,7 @@ export const BotRoomHeader: React.FC<BotRoomHeaderProps> = ({
           </button>
           {!isBoss && target.default_workbench && (
             <span className="hidden sm:inline-block shrink-0 rounded bg-surface-2 px-1.5 py-0.5 font-mono text-[10px] text-fg-muted capitalize">
-              {target.default_workbench === 'engineering' || target.default_workbench === 'coding'
-                ? 'Coding'
-                : target.default_workbench === 'assistant' || target.default_workbench === 'copilot'
-                  ? 'Copilot'
-                  : target.default_workbench}
+              {workbenchRegistry.resolve(target.default_workbench).label}
             </span>
           )}
           {isTopicThread || isNewThreadDraft ? (

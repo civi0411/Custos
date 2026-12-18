@@ -56,10 +56,14 @@ export function BotsWorkbenchPane({
   const selectedRef = useRef<{ type: 'persona' | 'room'; id: string | null; threadId?: string }>({ type: 'persona', id: null });
   selectedRef.current = { type: selectedType, id: selectedId, threadId: activeThreadId };
 
-  const { urlWorkspaceId, urlPrompt } = useMemo(() => {
-    if (!targetUrl || !targetUrl.includes('?')) return { urlWorkspaceId: null, urlPrompt: null };
+  const { urlWorkspaceId, urlPrompt, urlEdit } = useMemo(() => {
+    if (!targetUrl || !targetUrl.includes('?')) return { urlWorkspaceId: null, urlPrompt: null, urlEdit: false };
     const params = new URLSearchParams(targetUrl.slice(targetUrl.indexOf('?') + 1));
-    return { urlWorkspaceId: params.get('workspace') || null, urlPrompt: params.get('prompt') || null };
+    return {
+      urlWorkspaceId: params.get('workspace') || null,
+      urlPrompt: params.get('prompt') || null,
+      urlEdit: params.get('edit') === '1',
+    };
   }, [targetUrl]);
 
   const loadConversation = useCallback(async (type: 'persona' | 'room', id: string, threadId?: string) => {
@@ -211,11 +215,12 @@ export function BotsWorkbenchPane({
     const roomId = params.get('room');
     const threadParam = params.get('thread') || undefined;
     const assignModel = params.get('assignModel');
+    const wantEdit = params.get('edit') === '1';
     if (personaId) {
       setSelectedType('persona');
       setSelectedId(personaId);
       setActiveThreadId(threadParam);
-      setEditing(false);
+      if (!wantEdit) setEditing(false);
     } else if (roomId) {
       setSelectedType('room');
       setSelectedId(roomId);
@@ -226,6 +231,15 @@ export function BotsWorkbenchPane({
       setEditing(true);
     }
   }, [targetUrl]);
+
+  useEffect(() => {
+    if (!urlEdit || selectedType !== 'persona' || !selectedId) return;
+    const match = personas.find((p) => p.id === selectedId);
+    if (match) {
+      setEditingTarget(match);
+      setEditing(true);
+    }
+  }, [urlEdit, selectedType, selectedId, personas]);
 
   useEffect(() => {
     if (!selectedId) return;

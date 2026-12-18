@@ -59,6 +59,7 @@ export const ResearchSynthesisView: React.FC<ResearchSynthesisPaneProps> = ({
   const [saving, setSaving] = useState<boolean>(false);
   const [executing, setExecuting] = useState<boolean>(false);
   const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [auditReport, setAuditReport] = useState<{ accepted: number; dropped: number; violations: number } | null>(null);
 
   // Filters & Studio state
   const [searchQuery, setSearchQuery] = useState<string>('');
@@ -313,7 +314,7 @@ export const ResearchSynthesisView: React.FC<ResearchSynthesisPaneProps> = ({
             {isSidebarOpen ? <PanelLeftClose size={14} /> : <PanelLeft size={14} />}
           </button>
           <Layers size={14} className="text-workbench-accent shrink-0" />
-          <span className="font-medium text-fg-editor truncate">Handoff</span>
+          <span className="font-medium text-fg-editor truncate">Synthesis &amp; Handoff</span>
           <span className="px-1.5 py-0.5 rounded text-[10px] font-mono border border-border-subtle text-fg-muted bg-surface-2 shrink-0">
             {proposals.length} proposals
           </span>
@@ -325,8 +326,14 @@ export const ResearchSynthesisView: React.FC<ResearchSynthesisPaneProps> = ({
             onClick={async () => {
               try {
                 const payload = claims.slice(0, 20).map((c) => ({ id: c.id, claim_text: c.statement }));
-                await auditResearchSynthesis({ claims: payload, proposal_id: selectedProposalId || undefined });
-                onShowToast?.(`Audited ${payload.length} synthesis claim(s)`);
+                const res = await auditResearchSynthesis({ claims: payload, proposal_id: selectedProposalId || undefined });
+                const accepted = Array.isArray(res?.accepted_claims) ? res.accepted_claims.length : 0;
+                const dropped = typeof res?.dropped_ungrounded_count === 'number' ? res.dropped_ungrounded_count : 0;
+                const violations = Array.isArray(res?.grounding_violations) ? res.grounding_violations.length : 0;
+                setAuditReport({ accepted, dropped, violations });
+                onShowToast?.(
+                  `Audit: ${accepted} grounded, ${dropped} ungrounded dropped, ${violations} violation(s)`,
+                );
               } catch (err) {
                 onShowToast?.(`Audit failed: ${String(err)}`);
               }
@@ -360,6 +367,12 @@ export const ResearchSynthesisView: React.FC<ResearchSynthesisPaneProps> = ({
       {loadError && (
         <div role="alert" className="border-b border-task-failed/30 px-4 py-2 text-xs text-task-failed">
           Research data unavailable: {loadError}
+        </div>
+      )}
+      {auditReport && (
+        <div role="status" className="flex items-center justify-between gap-2 border-b border-border-subtle bg-surface-1 px-4 py-1.5 text-[11px] text-fg-editor">
+          <span>Synthesis Audit: <strong>{auditReport.accepted}</strong> grounded · <strong>{auditReport.dropped}</strong> ungrounded dropped · <strong>{auditReport.violations}</strong> violation(s)</span>
+          <button type="button" onClick={() => setAuditReport(null)} className="text-fg-muted hover:text-fg-editor cursor-pointer">Dismiss</button>
         </div>
       )}
 

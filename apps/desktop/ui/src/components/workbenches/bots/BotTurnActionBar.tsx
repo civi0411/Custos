@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { ArrowUpRight, Check, Copy, FolderGit2, Terminal } from 'lucide-react';
+import { ArrowUpRight, Check, Copy, FolderGit2, GitBranch, Terminal } from 'lucide-react';
 
 export interface BotTurnActionBarProps {
   content: string;
@@ -7,6 +7,7 @@ export interface BotTurnActionBarProps {
   taskId?: string | null;
   isBoss: boolean;
   onInspectRun?: (runId: string, taskId?: string) => void;
+  onAskWhy?: () => void;
   onOpenWorkspace?: () => void;
   onEscalateToBoss?: (summary: string) => void;
 }
@@ -17,6 +18,7 @@ export const BotTurnActionBar: React.FC<BotTurnActionBarProps> = ({
   taskId,
   isBoss,
   onInspectRun,
+  onAskWhy,
   onOpenWorkspace,
   onEscalateToBoss,
 }) => {
@@ -54,6 +56,18 @@ export const BotTurnActionBar: React.FC<BotTurnActionBarProps> = ({
         >
           <Terminal className="size-3" />
           <span>Inspect Run</span>
+        </button>
+      )}
+      {onAskWhy && content.trim().length > 0 && (
+        <button
+          type="button"
+          onClick={onAskWhy}
+          title="Open isolated Ask Why subthread on this turn"
+          aria-label="Ask why on this turn"
+          className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[10.5px] text-fg-muted hover:bg-surface-2 hover:text-fg-editor cursor-pointer"
+        >
+          <GitBranch className="size-3" />
+          <span>Ask Why</span>
         </button>
       )}
       {onOpenWorkspace && (

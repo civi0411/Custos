@@ -1,5 +1,6 @@
 import { useState, useEffect, useMemo, useCallback, useRef } from 'react';
-import { RotateCw, Play, Sparkles } from 'lucide-react';
+import { RotateCw, Play, Shield, Sparkles } from 'lucide-react';
+import { confirmDialog } from '@/components/common/ConfirmModal';
 import { EXECUTION_CIRCUIT_BREAKERS, ExecutionGuardsSection } from './ExecutionGuardsSection';
 import { WorkbenchPane } from '@/components/common/WorkbenchPane';
 import { useAgentSurfaceSync } from '@/components/common/HumanAgentGuide';
@@ -401,6 +402,29 @@ export function ExecutionView({ taskId, scopeKey, onEnsureTask, onShowToast, onA
     }
   };
 
+  const handleKillSwitch = async () => {
+    const ok = await confirmDialog({
+      title: 'Trigger Emergency Kill-Switch',
+      message: 'Immediately cancel all draft and pending orders for this session?',
+      confirmLabel: 'Trigger Kill-Switch',
+      danger: true,
+    });
+    if (!ok) return;
+    try {
+      const res = await daemonClient.triggerQuantKillSwitch({
+        reason: 'Operator Emergency Kill-Switch Triggered via Execution Pane',
+      });
+      await fetchOrdersAndPositions();
+      quantSelectionStore.notifyMutation(scopeKey);
+      onShowToast?.(
+        `Local stop: cancelled ${res.cancelled_orders_count} draft orders; ${res.dispatchable_orders_unchanged} approved/routed orders unchanged.`
+      );
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : String(err);
+      onShowToast?.(`Emergency kill-switch failed: ${msg}`);
+    }
+  };
+
   const circuitBreakers = EXECUTION_CIRCUIT_BREAKERS;
 
   const [activeSection, setActiveSection] = useState<'trade' | 'positions' | 'guards'>('trade');
@@ -430,7 +454,6 @@ export function ExecutionView({ taskId, scopeKey, onEnsureTask, onShowToast, onA
                   type="button"
                   role="tab"
                   aria-selected={activeSection === key}
-                  aria-pressed={activeSection === key}
                   onClick={() => setActiveSection(key)}
                 >
                   {label}
@@ -456,6 +479,15 @@ export function ExecutionView({ taskId, scopeKey, onEnsureTask, onShowToast, onA
               title="Open Live Risk inspector (orders, positions & emergency kill-switch)"
             >
               Live Risk →
+            </button>
+            <button
+              type="button"
+              onClick={() => void handleKillSwitch()}
+              className="inline-flex items-center gap-1 px-2 py-1 rounded-md border border-task-failed/40 text-task-failed text-[11px] font-semibold hover:bg-task-failed/15 cursor-pointer"
+              title="Cancel all draft and pending orders immediately"
+            >
+              <Shield size={12} />
+              <span>Kill-Switch</span>
             </button>
           </div>
         </div>

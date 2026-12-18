@@ -205,6 +205,18 @@ export const FindingsPane: React.FC<FindingsPaneProps> = ({
     c.statement.toLowerCase().includes(searchQuery.toLowerCase())
   );
 
+  useEffect(() => {
+    if (!reviewClaim && !isNewClaimOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      e.preventDefault();
+      if (isNewClaimOpen) setIsNewClaimOpen(false);
+      else if (reviewClaim) setReviewClaim(null);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [reviewClaim, isNewClaimOpen]);
+
   return (
     <div className="flex h-full w-full flex-col bg-[var(--color-canvas)] text-[var(--color-editor-fg)] overflow-hidden font-sans">
       {reviewClaim && createPortal(<div className="fixed inset-0 z-[90] flex items-center justify-center bg-overlay-backdrop p-6" role="dialog" aria-modal="true" aria-label="Claim review records">
@@ -235,6 +247,21 @@ export const FindingsPane: React.FC<FindingsPaneProps> = ({
         </div>
 
         <div className="flex items-center gap-1.5 shrink-0">
+          {onAskAgent && claims.some((c) => c.level === 'L0_UNGROUNDED') && (
+            <button
+              type="button"
+              onClick={() => {
+                const l0Count = claims.filter((c) => c.level === 'L0_UNGROUNDED').length;
+                onAskAgent(
+                  `Inspect the ${l0Count} ungrounded (L0) research claim(s) and bind verified source passages or experiment runs to upgrade their grounding level.`,
+                );
+              }}
+              className="inline-flex items-center gap-1 rounded-md border border-task-blocked/35 bg-task-blocked/10 px-2 py-1 text-[11px] font-medium text-task-blocked hover:bg-task-blocked/20 transition cursor-pointer"
+              title="Ask Research Agent to ground L0 claims with sources"
+            >
+              <span>Ground {claims.filter((c) => c.level === 'L0_UNGROUNDED').length} L0</span>
+            </button>
+          )}
           <button
             type="button"
             onClick={() => setIsNewClaimOpen(true)}
