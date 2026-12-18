@@ -214,15 +214,27 @@ impl LocalApiDispatcher {
             }
 
             "v1.quant.risk_audit" => {
-                let strategy_id = req.params.get("strategy_id").and_then(|v| v.as_str()).map(str::to_string);
-                let profile = req.params.get("profile").and_then(|v| v.as_str()).unwrap_or("alpha").to_string();
+                let strategy_id = req
+                    .params
+                    .get("strategy_id")
+                    .and_then(|v| v.as_str())
+                    .map(str::to_string);
+                let profile = req
+                    .params
+                    .get("profile")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("alpha")
+                    .to_string();
                 let strategies = quant.list_strategies().await.unwrap_or_default();
                 let target = strategy_id
                     .as_deref()
                     .and_then(|id| strategies.iter().find(|s| s.id == id))
                     .or_else(|| strategies.first());
                 let positions = quant.list_positions(None, None).await.unwrap_or_default();
-                let fills = quant.list_fills(None, None, None, 100).await.unwrap_or_default();
+                let fills = quant
+                    .list_fills(None, None, None, 100)
+                    .await
+                    .unwrap_or_default();
                 let (passed, summary) = match target {
                     Some(s) => (
                         true,

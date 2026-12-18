@@ -3,6 +3,7 @@ import { Check, Monitor, Moon, Palette, RotateCcw, Sun } from 'lucide-react';
 import { NativeSelect } from '@/components/common/NativeSelect';
 import { THEME_PRESETS, type AppearancePreferences } from '@/lib/appearance';
 import { SettingRow } from './SettingsGeneralPrivacyPanes';
+import { ThemeColorSpectrumControl } from './ThemeColorSpectrumControl';
 
 export interface AppearanceSettingsSectionProps {
   appearance: AppearancePreferences;
@@ -26,6 +27,7 @@ export const AppearanceSettingsSection: React.FC<AppearanceSettingsSectionProps>
     appearance.preset !== 'graphite' ||
     appearance.density !== 'comfortable' ||
     appearance.reduceMotion ||
+    appearance.accentHue !== null ||
     uiScale !== 100;
 
   return (
@@ -41,7 +43,14 @@ export const AppearanceSettingsSection: React.FC<AppearanceSettingsSectionProps>
           <button
             type="button"
             onClick={() => {
-              updateAppearance({ theme: 'system', preset: 'graphite', density: 'comfortable', reduceMotion: false });
+              updateAppearance({
+                theme: 'system',
+                preset: 'graphite',
+                density: 'comfortable',
+                reduceMotion: false,
+                accentHue: null,
+                surfaceTint: 16,
+              });
               handleSetUiScale(100);
               onShowToast('Reset appearance to defaults');
             }}
@@ -118,7 +127,7 @@ export const AppearanceSettingsSection: React.FC<AppearanceSettingsSectionProps>
                   type="button"
                   role="radio"
                   aria-checked={isActive}
-                  onClick={() => updateAppearance({ preset: preset.id })}
+                  onClick={() => updateAppearance({ preset: preset.id, accentHue: null })}
                   className={`flex flex-col gap-2 rounded-lg border p-3 text-left transition cursor-pointer ${
                     isActive
                       ? 'border-accent bg-accent-subtle shadow-xs'
@@ -146,6 +155,12 @@ export const AppearanceSettingsSection: React.FC<AppearanceSettingsSectionProps>
               );
             })}
           </div>
+
+          <ThemeColorSpectrumControl
+            appearance={appearance}
+            resolvedTheme={resolvedTheme}
+            updateAppearance={updateAppearance}
+          />
         </div>
 
         <SettingRow title="Interface scale" description="Saved locally for this device display.">
