@@ -215,16 +215,12 @@ export function OutboxPane({ taskId, initialActionId, supportedOperations = [], 
   const notifyDispatchOutcome = (actionItem: OutboxActionItem, dispatchRes: any, chained: boolean) => {
     const resumedRunId = dispatchRes?.resumed_run_id ?? dispatchRes?.resumedRunId ?? null;
     const resumedSessionId = dispatchRes?.resumed_session_id ?? dispatchRes?.resumedSessionId ?? null;
-    window.dispatchEvent(
-      new CustomEvent('custos:agent-surface-sync', {
-        detail: {
-          action_id: actionItem.id,
-          task_id: actionItem.task_id,
-          resumed_run_id: resumedRunId,
-          resumed_session_id: resumedSessionId,
-        },
-      })
-    );
+    emitAppEvent('custos:agent-surface-sync', {
+      action_id: actionItem.id,
+      task_id: actionItem.task_id,
+      resumed_run_id: resumedRunId,
+      resumed_session_id: resumedSessionId,
+    });
     emitAppEvent('custos:workspace-mutated');
     void refreshTasks?.();
     if (resumedRunId || resumedSessionId) {
@@ -247,11 +243,11 @@ export function OutboxPane({ taskId, initialActionId, supportedOperations = [], 
       } else if (kind === 'approve') {
         await daemonClient.approveOutbox(active.id, active.payload_digest);
         onShowToast?.('Approval recorded.');
-        window.dispatchEvent(new CustomEvent('custos:agent-surface-sync', { detail: { action_id: active.id, task_id: active.task_id } }));
+        emitAppEvent('custos:agent-surface-sync', { action_id: active.id, task_id: active.task_id });
       } else if (kind === 'reject') {
         await daemonClient.rejectOutbox(active.id);
         onShowToast?.('Action rejected.');
-        window.dispatchEvent(new CustomEvent('custos:agent-surface-sync', { detail: { action_id: active.id, task_id: active.task_id } }));
+        emitAppEvent('custos:agent-surface-sync', { action_id: active.id, task_id: active.task_id });
       } else {
         const dispatchRes = await daemonClient.dispatchOutbox(active.id);
         notifyDispatchOutcome(active, dispatchRes, false);

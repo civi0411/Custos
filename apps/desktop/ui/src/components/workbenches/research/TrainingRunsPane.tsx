@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Bot, RefreshCw, Search, SplitSquareHorizontal } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
+import { buildBossRoomRoute } from '@/architecture/bossNavigation';
 import { daemonClient } from '@/api/daemon_client';
 import type { CheckpointResumeAssessment, ResearchExecutionRecord } from '@/types/research';
 import { contextMenuService } from '@/components/common/context-menu/ContextMenuService';
@@ -185,7 +186,7 @@ export function TrainingRunsPane({
                 type="button"
                 onClick={() => {
                   const target = selected.outputNamespace || selected.checkpoint?.checkpointId || '';
-                  navigate(target ? `/studio?wb=bots&assignModel=${encodeURIComponent(target)}` : '/studio?wb=bots');
+                  navigate(buildBossRoomRoute(target ? { assignModel: target } : { createNew: true }));
                 }}
                 className="inline-flex items-center gap-1.5 rounded-md border border-border-default bg-surface-2 px-2.5 py-1 text-[11px] font-medium text-fg-editor hover:bg-surface-3 cursor-pointer"
               >

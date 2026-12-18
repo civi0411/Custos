@@ -5,6 +5,7 @@ import { daemonClient } from '@/api/daemon_client';
 import { buildBossRoomRoute } from '@/architecture/bossNavigation';
 import { agentMutationStore, useAgentMutationStore } from '@/context/app/agentMutationStore';
 import { useAppContext } from '@/context/AppContext';
+import { confirmDialog } from '@/components/common/ConfirmModal';
 import { useMasterListVisibility } from '@/hooks/useSpatialLayout';
 import type { AssistantDraft } from '@/types/domain';
 import type { OrcaTabId } from '@/components/workbenches/OrcaTabbedContainer';
@@ -262,6 +263,13 @@ export const DraftsPane: React.FC<DraftsPaneProps> = ({
 
   const handleDeleteDraft = async () => {
     if (!activeDraft || saving || loading) return;
+    const confirmed = await confirmDialog({
+      title: 'Delete Draft',
+      message: `Delete "${activeDraft.title || 'Untitled draft'}"? This cannot be undone.`,
+      confirmLabel: 'Delete',
+      danger: true,
+    });
+    if (!confirmed) return;
     setSaving(true);
     try {
       await daemonClient.deleteDraft(activeDraft.id);
@@ -368,6 +376,18 @@ export const DraftsPane: React.FC<DraftsPaneProps> = ({
                 onAskAgent={onAskAgent}
                 onNavigate={onOpenTab}
                 onShowToast={onShowToast}
+                extraActions={
+                  onOpenTab ? (
+                    <button
+                      type="button"
+                      onClick={() => onOpenTab('automations')}
+                      className="inline-flex items-center gap-1 rounded-md border border-border-subtle bg-surface-2 px-2 py-0.5 text-[11px] text-fg-muted hover:text-fg-editor transition cursor-pointer"
+                      title="Open Automations to schedule this draft"
+                    >
+                      <span>Automate</span>
+                    </button>
+                  ) : undefined
+                }
                 jobActions={[
                   {
                     jobId: 'assistant__inbox_triage',

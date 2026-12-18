@@ -206,6 +206,7 @@ export function TearsheetPane({ taskId, scopeKey, initialStrategyId, onEnsureTas
         </div>
       }
     >
+      <QuantPipelineBar activeStage="tearsheet" onOpenTab={onOpenTab} />
       <WorkbenchError message={error} />
       {!metrics ? (
         <HumanAgentGuide
@@ -231,7 +232,6 @@ export function TearsheetPane({ taskId, scopeKey, initialStrategyId, onEnsureTas
         />
       ) : (
         <div className="flex h-full min-h-0 flex-col overflow-y-auto p-4 space-y-4 bg-canvas text-fg-editor">
-          <QuantPipelineBar activeStage="tearsheet" onOpenTab={onOpenTab} />
           <ArtifactAgentBar
             title="Tearsheet Review"
             sourceTabId="tearsheet"

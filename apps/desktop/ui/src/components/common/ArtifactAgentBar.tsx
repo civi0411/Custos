@@ -40,6 +40,7 @@ export interface ArtifactAgentBarProps {
   delegatePersonaId?: string;
   delegatePrompt?: string;
   pinSummary?: { kind?: string; title: string; content: string };
+  extraActions?: React.ReactNode;
   className?: string;
 }
 
@@ -60,6 +61,7 @@ export const ArtifactAgentBar: React.FC<ArtifactAgentBarProps> = ({
   delegatePersonaId = 'boss',
   delegatePrompt,
   pinSummary,
+  extraActions,
   className = '',
 }) => {
   const navigate = useNavigate();
@@ -168,6 +170,7 @@ export const ArtifactAgentBar: React.FC<ArtifactAgentBarProps> = ({
           <span>Pin</span>
         </button>
       )}
+      {extraActions}
     </div>
   );
 };

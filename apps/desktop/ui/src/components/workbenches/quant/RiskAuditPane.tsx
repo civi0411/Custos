@@ -4,6 +4,7 @@ import { WorkbenchPane } from '@/components/common/WorkbenchPane';
 import { ArtifactAgentBar } from '@/components/common/ArtifactAgentBar';
 import { HumanAgentGuide, useAgentSurfaceSync } from '@/components/common/HumanAgentGuide';
 import { daemonClient } from '@/api/daemon_client';
+import { runQuantRiskAudit } from '@/api/audit_client';
 import { quantSelectionStore, useQuantSelection } from './quantSelectionStore';
 import { CohortAttributionCharts } from './CohortAttributionCharts';
 import type { OrcaTabId } from '../workbenchResources';
@@ -295,12 +296,21 @@ export function RiskAuditPane({ taskId, scopeKey, onEnsureTask, onShowToast, onA
                 ['execution', 'Execution (POV/Slip)'],
                 ['econometrics', 'Econometrics (ADF)'],
               ].map(([id, label]) => (
-                <span
+                <button
                   key={id}
-                  className="rounded-md border border-border-subtle bg-surface-1 px-2 py-0.5 font-mono text-fg-muted"
+                  type="button"
+                  onClick={async () => {
+                    try {
+                      const res = await runQuantRiskAudit({ strategy_id: selection.strategyId || undefined, profile: id });
+                      onShowToast?.(typeof res?.summary === 'string' ? res.summary : `Ran ${id} risk audit`);
+                    } catch (err) {
+                      onShowToast?.(`Audit failed: ${err instanceof Error ? err.message : String(err)}`);
+                    }
+                  }}
+                  className="rounded-md border border-border-subtle bg-surface-1 px-2 py-0.5 font-mono text-fg-muted hover:border-border-emphasis hover:text-fg-editor transition cursor-pointer"
                 >
                   {label}
-                </span>
+                </button>
               ))}
             </div>
             <ArtifactAgentBar

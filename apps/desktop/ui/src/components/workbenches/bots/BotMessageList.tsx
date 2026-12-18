@@ -22,6 +22,7 @@ import { useAppContext } from '@/context/AppContext';
 import { useOptionalStage } from '@/components/stage/StageContext';
 import type { SubthreadPeekTarget } from '@/components/common/SubthreadPeekDrawer';
 import { useSubthreadHost } from '@/components/common/SubthreadHostContext';
+import { stageSelectionAdapter } from '@/architecture/spatialSelection';
 import type { GroundedTokenHost } from '@/components/chat/tokens/GroundedTokenRegistry';
 
 export interface ActiveBotStream {
@@ -293,8 +294,20 @@ export const BotMessageList: React.FC<BotMessageListProps> = ({
 
                   {!isOwner && (persistedSurfaces.length > 0 || persistedActivities.length > 0) && (
                     <IntelligenceTurnView
-                      activities={persistedActivities}
+                      activities={persistedActivities.filter((a: any) => {
+                        if (a.type === 'proof_receipt') return false;
+                        if (a.type !== 'tool_call') return true;
+                        const name = String(a.tool_name || '').toLowerCase();
+                        return ![
+                          'delegate_to_bot',
+                          'spawn_worker',
+                          'propose_specialist_bot',
+                          'publish_artifact',
+                          'run_verifier',
+                        ].some((k) => name.includes(k));
+                      })}
                       uiSurfaces={persistedSurfaces}
+                      turnId={m.id}
                       runId={m.run_id ?? undefined}
                       runStatus="completed"
                       callbacks={{
@@ -359,6 +372,19 @@ export const BotMessageList: React.FC<BotMessageListProps> = ({
                       isBoss={senderIsBoss}
                       onInspectRun={(runId, taskId) =>
                         onOpenLogs({ runId, taskId, status: 'completed' })
+                      }
+                      onAskWhy={() =>
+                        setPeekTarget({
+                          anchor: stageSelectionAdapter.toAnchorSelector({
+                            artifactId: String(m.run_id || m.id || `turn-${idx}`),
+                            version: 1,
+                            exactText: rawContent.slice(0, 600),
+                          }),
+                          sessionId: target?.active_session_id || activeSessionId,
+                          workspaceRoot: botWorkspaceRoot,
+                          parentTurnId: m.id ? String(m.id) : undefined,
+                          initialPrompt: `Explain reasoning and verify claims for:\n${rawContent.slice(0, 220)}`,
+                        })
                       }
                       onOpenWorkspace={onOpenWorkspace}
                       onEscalateToBoss={onEscalateToBoss}

@@ -309,6 +309,7 @@ export function AlphaStudioPane({ taskId, scopeKey, onEnsureTask, onShowToast, o
         </div>
       }
     >
+      <QuantPipelineBar activeStage="alpha" onOpenTab={onOpenTab} />
       <WorkbenchError message={error} onRetry={() => void handleDiscover()} />
       {candidates.length === 0 ? (
         <HumanAgentGuide

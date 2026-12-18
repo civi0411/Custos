@@ -347,7 +347,7 @@ export const BotsRoomSidebar: React.FC<BotsRoomSidebarProps> = ({
             onChange={(e) => setQuery(e.target.value)}
             placeholder="Filter bots or topics…"
             aria-label="Filter bots or topics"
-            className="w-full rounded-lg border border-border-subtle bg-surface-1/80 py-1 pl-6 pr-6 text-[11px] text-fg-editor placeholder:text-fg-subtle focus:border-border-emphasis focus:outline-none"
+            className="w-full rounded-lg border border-border-subtle bg-surface-1/80 py-1 pl-6 pr-6 text-[11px] text-fg-editor placeholder:text-fg-subtle focus:border-border-emphasis focus:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
           />
           {query && (
             <button

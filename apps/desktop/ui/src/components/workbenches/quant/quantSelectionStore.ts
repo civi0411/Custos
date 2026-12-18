@@ -6,6 +6,7 @@ export interface QuantSelectionState {
   market: string;
   timeframe: string;
   formula: string;
+  gatePassed?: boolean | null;
   revision: number;
 }
 
@@ -15,6 +16,7 @@ const initialState: QuantSelectionState = {
   market: 'USStock',
   timeframe: '1d',
   formula: 'close / delay(close, 5) - 1.0',
+  gatePassed: null,
   revision: 0,
 };
 const states = new Map<string, QuantSelectionState>([['global', initialState]]);

@@ -41,7 +41,15 @@ const RESEARCH_PANES: Record<string, ResearchPaneRenderer> = {
   },
   lab: ({ tab, session, workspaces, frameTabResource, onShowToast, onAskAgent, onOpenTab }, effectiveWorkspaceId) => {
     const resolvedWorkspace = workspaces?.find((w) => w.id === effectiveWorkspaceId) || null;
-    const labView = tab.url && tab.url.includes('view=methods') ? 'methods' : 'notebook';
+    const rawKind = tab.type || tab.id;
+    const labView =
+      rawKind === 'runs' || tab.url?.includes('view=runs')
+        ? 'runs'
+        : rawKind === 'training' || tab.url?.includes('view=training')
+          ? 'training'
+          : rawKind === 'knowledge' || tab.url?.includes('view=methods')
+            ? 'methods'
+            : 'notebook';
     return frameTabResource(
       <LabPane workspace={resolvedWorkspace} sessionId={session?.id} initialView={labView} onAskAgent={onAskAgent} onShowToast={onShowToast} onOpenTab={onOpenTab} />
     );
