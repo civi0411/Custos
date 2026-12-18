@@ -94,14 +94,8 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({
   const asideRef = useRef<HTMLElement>(null);
 
   useEffect(() => {
-    return stage.registerScopeBridge({ isDockStageActive: renderedTabId === 'stage' });
-  }, [stage.registerScopeBridge, renderedTabId]);
-
-  useEffect(() => {
-    if (isOpen && renderedTabId === 'stage') {
-      stage.markStageViewed();
-    }
-  }, [isOpen, renderedTabId, stage.markStageViewed]);
+    return stage.registerScopeBridge({ isDockStageActive: false });
+  }, [stage.registerScopeBridge]);
 
   useEffect(() => {
     try {
@@ -116,7 +110,6 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({
 
   const selectTab = useCallback((tab: RightSidebarTab) => {
     setActiveTabId(tab);
-    if (tab === 'stage') stage.markStageViewed();
     try { localStorage.setItem(tabStorageKey, tab); } catch {}
   }, [stage.markStageViewed, tabStorageKey]);
 
@@ -254,12 +247,6 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({
               >
                 <Icon aria-hidden="true" className={`size-3 shrink-0 ${selected ? 'text-fg-editor' : 'text-fg-subtle'}`} />
                 <span className="truncate">{tab.label}</span>
-                {tab.id === 'stage' && stage.unreadUpdate && !selected && (
-                  <span
-                    className="size-1.5 shrink-0 rounded-full bg-workbench-accent"
-                    title="New artifact ready on Stage"
-                  />
-                )}
                 {countBadge > 0 && (
                   <span className={`rounded-full px-1 min-w-[16px] text-center font-mono text-[9px] font-semibold tabular-nums shrink-0 ${
                     tab.id === 'inbox' ? 'bg-task-blocked/20 text-task-blocked' : 'bg-surface-1 border border-border-subtle text-fg-muted'

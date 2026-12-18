@@ -163,7 +163,7 @@ export const RecentChatsSection: React.FC<RecentChatsSectionProps> = ({
                         }
                       }}
                       onBlur={() => void commitRename(s.id)}
-                      className="min-w-0 flex-1 rounded border border-border-default bg-canvas px-1.5 py-0.5 text-[11px] text-fg-editor outline-none"
+                      className="min-w-0 flex-1 rounded border border-border-default bg-canvas px-1.5 py-0.5 text-[11px] text-fg-editor outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
                     />
                     <button
                       type="button"

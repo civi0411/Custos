@@ -1,5 +1,6 @@
-import { useState, useCallback, useEffect, useMemo } from 'react';
+import { useState, useCallback, useMemo } from 'react';
 import { daemonClient } from '@/api/daemon_client';
+import { useAppEvent } from '@/lib/appEvents';
 import type { Task, TaskStatus, CreateTaskParams } from '@/types/domain';
 
 export interface TasksSlice {
@@ -23,11 +24,12 @@ export function useTasksSlice(showToast: (msg: string) => void): TasksSlice {
     return fetchedTasks;
   }, []);
 
-  useEffect(() => {
-    const onMutated = () => { void refreshTasks().catch(() => {}); };
-    window.addEventListener('custos:workspace-mutated', onMutated);
-    return () => window.removeEventListener('custos:workspace-mutated', onMutated);
-  }, [refreshTasks]);
+  useAppEvent(
+    'custos:workspace-mutated',
+    useCallback(() => {
+      void refreshTasks().catch(() => {});
+    }, [refreshTasks]),
+  );
 
   const refreshAfterTaskMutation = useCallback(
     async (successMessage: string) => {

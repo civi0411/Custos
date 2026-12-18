@@ -2,6 +2,7 @@ import { useRef, useCallback } from 'react';
 import type { Session, ProjectData } from '@/types';
 import type { Task, ExecutionWorkspace } from '@/types/domain';
 import { daemonClient } from '@/api/daemon_client';
+import { emitAppEvent } from '@/lib/appEvents';
 
 export function resolveSessionProjectName(
   session: Pick<Session, 'workspaceId'>,
@@ -125,7 +126,7 @@ export function useSessionsLifecycle({
     if (activeSessionId === sessionId) {
       setActiveSessionId(fallbackId);
     }
-    window.dispatchEvent(new CustomEvent('custos:session-deleted', { detail: { sessionId } }));
+    emitAppEvent('custos:session-deleted', { sessionId });
     showToast('Chat deleted.');
   }, [activeSessionId, projectData, setActiveSessionId, setProjectData, showToast]);
 

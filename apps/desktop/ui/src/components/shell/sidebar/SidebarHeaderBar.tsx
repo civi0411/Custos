@@ -1,5 +1,6 @@
 import React from 'react';
-import { FolderPlus, MoreHorizontal, Plus, Search, X } from 'lucide-react';
+import { useNavigate } from 'react-router-dom';
+import { Clock, FolderPlus, MoreHorizontal, Plus, Search, X } from 'lucide-react';
 import { Tooltip } from '@/components/common';
 import { contextMenuService } from '@/components/common/context-menu/ContextMenuService';
 import { formatKeyCombo } from '@/lib/utils';
@@ -39,6 +40,7 @@ export const SidebarHeaderBar: React.FC<SidebarHeaderBarProps> = ({
   onRefresh,
   onShowAllHidden,
 }) => {
+  const navigate = useNavigate();
   const Icon = config.icon;
   const openKey = formatKeyCombo({ ctrlOrCmd: true, key: 'O' });
   const primaryTooltip =
@@ -121,6 +123,20 @@ export const SidebarHeaderBar: React.FC<SidebarHeaderBarProps> = ({
             </button>
           </Tooltip>
 
+          <Tooltip content="Recent Activity & Supervision" position="bottom">
+            <button
+              type="button"
+              onClick={() => navigate('/dashboard')}
+              className="p-1 hover:text-fg-editor hover:bg-surface-2 rounded-md transition cursor-pointer relative"
+              aria-label="Recent activity"
+            >
+              <Clock className="size-3.5" />
+              {config.activeCount > 0 && (
+                <span className="absolute top-0.5 right-0.5 size-1.5 rounded-full bg-task-active" />
+              )}
+            </button>
+          </Tooltip>
+
           <Tooltip content="More sidebar options" position="bottom" align="end">
             <button
               type="button"
@@ -143,7 +159,7 @@ export const SidebarHeaderBar: React.FC<SidebarHeaderBarProps> = ({
             value={filterQuery}
             onChange={(e) => setFilterQuery(e.target.value)}
             placeholder={config.searchPlaceholder}
-            className="w-full bg-surface-1/80 hover:bg-surface-2/70 focus:bg-surface-2 border border-border-subtle/80 focus:border-border-emphasis rounded-full pl-7 pr-6 py-1 text-[11px] text-fg-editor placeholder-fg-subtle outline-none transition font-sans"
+            className="w-full bg-surface-1/80 hover:bg-surface-2/70 focus:bg-surface-2 border border-border-subtle/80 focus:border-border-emphasis rounded-full pl-7 pr-6 py-1 text-[11px] text-fg-editor placeholder-fg-subtle outline-none focus-visible:ring-2 focus-visible:ring-focus-ring transition font-sans"
           />
           {filterQuery && (
             <button

@@ -68,12 +68,12 @@ export const OrcaTabbedContainer = React.memo(function OrcaTabbedContainer(props
       return next;
     });
 
-    // TabResidencyPolicy: hibernate hidden heavy tabs (browser/emulator/stage/terminal) after 20s idle.
+    // TabResidencyPolicy: hibernate hidden heavy tabs (browser/emulator/terminal) after 20s idle; preserve Stage iframe state.
     const heavyHiddenIds = resourceTabs.tabs
       .filter((t) => {
         if (activeVisible.includes(t.id)) return false;
         const kind = getTabType(t);
-        return kind === 'browser' || kind === 'emulator' || kind === 'stage' || kind === 'terminal';
+        return kind === 'browser' || kind === 'emulator' || kind === 'terminal';
       })
       .map((t) => t.id);
     if (heavyHiddenIds.length === 0) return;
@@ -121,7 +121,7 @@ export const OrcaTabbedContainer = React.memo(function OrcaTabbedContainer(props
     if (axis === 'horizontal' && widthPx > 0) {
       const nextCols = currentGroups.length + 1;
       const estimatedPanePx = widthPx / Math.min(nextCols, 4);
-      if (estimatedPanePx < 360 || currentGroups.length >= 3 && widthPx < 1440) {
+      if (widthPx < 900 || estimatedPanePx < 360 || (currentGroups.length >= 3 && widthPx < 1440)) {
         // Ask parent shell to collapse Right Dock if open, otherwise notify user cleanly.
         const gainedRoom = props.onRequestSplitRoom?.() ?? false;
         if (!gainedRoom && widthPx < 720) {
@@ -319,7 +319,6 @@ export const OrcaTabbedContainer = React.memo(function OrcaTabbedContainer(props
         {leaves.map(({ group, rect }) => {
           const activeTabObj = resourceTabs.tabs.find((item) => item.id === group.activeTabId);
           const activeTabType = activeTabObj ? getTabType(activeTabObj) : null;
-          const isCalmThread = groups.length === 1 && group.tabIds.length === 1 && (activeTabType === 'conversation' || activeTabType === 'chat');
           const isSingleStagePane = group.tabIds.length === 1 && activeTabType === 'stage';
           return (
           <section key={group.id} data-group-id={group.id} className={`canvas-group absolute flex flex-col overflow-hidden ${state.focusedGroupId === group.id ? 'is-focused' : ''}`}
@@ -337,14 +336,7 @@ export const OrcaTabbedContainer = React.memo(function OrcaTabbedContainer(props
               else dispatch({ type: 'move', tabId: id, groupId: group.id });
               resourceTabs.setActiveTabId(id);
             }}>
-            {isCalmThread && props.onOpenResourcePicker && (
-              <button type="button" aria-label="Open resource in group" title="Open tool in workspace"
-                onClick={(e) => { focus(group); const r = e.currentTarget.getBoundingClientRect(); props.onOpenResourcePicker?.('primary', { top: r.bottom + 4, left: Math.max(12, Math.min(r.left, window.innerWidth - 316)) }); }}
-                className="absolute top-2 right-12 z-20 inline-flex items-center gap-1 rounded-full border border-border-subtle bg-surface-1/90 px-2.5 py-1 text-[11px] font-medium text-fg-muted hover:text-fg-editor hover:bg-surface-2 shadow-sm transition cursor-pointer">
-                <Plus className="size-3" /><span>Open tool</span>
-              </button>
-            )}
-            <header className={`canvas-tabbar flex shrink-0 items-center gap-1 px-1 ${isCalmThread ? 'hidden' : ''}`}>
+            <header className="canvas-tabbar flex shrink-0 items-center gap-1 px-1">
               <div
                 role="tablist"
                 aria-label="Resources"
@@ -494,7 +486,7 @@ export const OrcaTabbedContainer = React.memo(function OrcaTabbedContainer(props
               </button>
 
               <div className="flex items-center gap-0.5 shrink-0 pl-1.5">
-                {(groups.length > 1 || group.tabIds.length > 1) && (
+                {!isSingleStagePane && (
                   <ActionIcon icon={Columns2} tooltip="Split right (⌘\)" size="xs" onClick={() => split(group, 'horizontal')} ariaLabel="Split group right" />
                 )}
                 {groups.length > 1 && !isSingleStagePane && (
@@ -524,11 +516,9 @@ export const OrcaTabbedContainer = React.memo(function OrcaTabbedContainer(props
         })}
         {resourceTabs.tabs.filter(tab => visited.has(tab.id) || leaves.some(({ group }) => group.activeTabId === tab.id)).map(tab => {
           const leaf = leaves.find(({ group }) => group.activeTabId === tab.id);
-          const tabType = getTabType(tab);
-          const isCalmLeaf = Boolean(leaf && groups.length === 1 && leaf.group.tabIds.length === 1 && (tabType === 'conversation' || tabType === 'chat'));
           return <div key={`${scope}:${tab.id}`} id={`resource-${tab.id}`} role="tabpanel" aria-labelledby={`tab-${tab.id}`}
             className="workbench-resource absolute overflow-hidden" hidden={!leaf}
-            style={leaf ? { left: `${leaf.rect.x}%`, top: isCalmLeaf ? `${leaf.rect.y}%` : `calc(${leaf.rect.y}% + 36px)`, width: `${leaf.rect.w}%`, height: isCalmLeaf ? `${leaf.rect.h}%` : `calc(${leaf.rect.h}% - 36px)` } : { display: 'none' }}
+            style={leaf ? { left: `${leaf.rect.x}%`, top: `calc(${leaf.rect.y}% + 36px)`, width: `${leaf.rect.w}%`, height: `calc(${leaf.rect.h}% - 36px)` } : { display: 'none' }}
             onPointerDown={() => { if (leaf) focus(leaf.group); }}
             onDragOver={event => { if (leaf && event.dataTransfer.types.includes('application/custos-tab-id')) { event.preventDefault(); setDragTarget(leaf.group.id); } }}
             onDragLeave={event => { if (!event.currentTarget.contains(event.relatedTarget as Node)) setDragTarget(null); }}

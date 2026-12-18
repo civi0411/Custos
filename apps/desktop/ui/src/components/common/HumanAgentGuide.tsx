@@ -1,6 +1,7 @@
-import React, { useEffect, useRef } from 'react';
+import React, { useCallback, useEffect, useRef } from 'react';
 import { Bot, Sparkles, UserCheck } from 'lucide-react';
 import { daemonClient } from '@/api/daemon_client';
+import { useAppEvent } from '@/lib/appEvents';
 
 /**
  * Automatically refreshes a workbench pane when an Agent run finishes,
@@ -9,18 +10,22 @@ import { daemonClient } from '@/api/daemon_client';
 export function useAgentSurfaceSync(onRefresh: () => void, enabled: boolean = true) {
   const refreshRef = useRef(onRefresh);
   refreshRef.current = onRefresh;
+  const timerRef = useRef<number | null>(null);
+
+  const schedule = useCallback(() => {
+    if (!enabled) return;
+    if (timerRef.current !== null) window.clearTimeout(timerRef.current);
+    timerRef.current = window.setTimeout(() => {
+      timerRef.current = null;
+      if (!document.hidden) refreshRef.current();
+    }, 380);
+  }, [enabled]);
+
+  useAppEvent('custos:workspace-mutated', schedule);
+  useAppEvent('custos:agent-surface-sync', schedule);
 
   useEffect(() => {
     if (!enabled) return;
-    let timer: number | null = null;
-    const schedule = () => {
-      if (timer !== null) window.clearTimeout(timer);
-      timer = window.setTimeout(() => {
-        timer = null;
-        if (!document.hidden) refreshRef.current();
-      }, 380);
-    };
-
     const unsub = daemonClient.subscribeGlobalEvents((ev) => {
       const t = String(ev?.type || '').toLowerCase();
       if (
@@ -37,15 +42,14 @@ export function useAgentSurfaceSync(onRefresh: () => void, enabled: boolean = tr
       }
     });
 
-    window.addEventListener('custos:workspace-mutated', schedule);
-    window.addEventListener('custos:agent-surface-sync', schedule);
     return () => {
-      if (timer !== null) window.clearTimeout(timer);
+      if (timerRef.current !== null) {
+        window.clearTimeout(timerRef.current);
+        timerRef.current = null;
+      }
       unsub();
-      window.removeEventListener('custos:workspace-mutated', schedule);
-      window.removeEventListener('custos:agent-surface-sync', schedule);
     };
-  }, [enabled]);
+  }, [enabled, schedule]);
 }
 
 export interface HumanAgentGuideProps {

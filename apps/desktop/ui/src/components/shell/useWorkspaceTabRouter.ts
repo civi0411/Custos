@@ -7,7 +7,7 @@ import {
   type OrcaTabId,
   type ResourceTabsState,
 } from '@/components/workbenches/OrcaTabbedContainer';
-import { workbenchRegistry, SESSION_INDEPENDENT_TAB_TYPES } from '@/architecture/workbenchRegistry';
+import { MULTI_INSTANCE_TAB_TYPES, workbenchRegistry, SESSION_INDEPENDENT_TAB_TYPES } from '@/architecture/workbenchRegistry';
 import type { ActiveWorkbench } from '@/types/workbench';
 import type { HarnessDescriptor } from '@/types/domain';
 import type { Session } from '@/types';
@@ -25,13 +25,13 @@ interface UseWorkspaceTabRouterOptions {
   setIsResourcePickerOpen: (open: boolean) => void;
 }
 
-const MULTI_INSTANCE_RUNTIMES = new Set<OrcaTabId>(['terminal', 'browser', 'emulator', 'agents']);
-
 interface PendingCrossRoute {
   owner: ActiveWorkbench;
   id: OrcaTabId;
   url?: string;
   title?: string;
+  agentId?: string;
+  targetSessionId?: string;
   targetPane: 'primary' | 'split';
   workspaceId?: string;
   splitRatio?: number;
@@ -71,7 +71,7 @@ export function useWorkspaceTabRouter({
     const owner = workbenchRegistry.resolveOwnerForTab(id);
     const currentWorkbench = workbenchRegistry.resolve(mode).id;
     if (owner && owner !== currentWorkbench && onSwitchMode) {
-      pendingRouteRef.current = { owner, id, url, title, targetPane, workspaceId, splitRatio };
+      pendingRouteRef.current = { owner, id, url, title, agentId, targetSessionId, targetPane, workspaceId, splitRatio };
       onSwitchMode(owner);
       return;
     }
@@ -125,7 +125,7 @@ export function useWorkspaceTabRouter({
         ? resourceTabs.tabs.find((t) => canonicalTabType(getTabType(t)) === 'conversation' && t.sessionId === resolvedSessionId)
         : resourceTabs.tabs.find((t) => canonicalTabType(getTabType(t)) === 'conversation' && !t.sessionId);
       if (existingChat) { focusTab(existingChat.id, targetPane, splitRatio); return; }
-    } else if (!MULTI_INSTANCE_RUNTIMES.has(id)) {
+    } else if (!MULTI_INSTANCE_TAB_TYPES.has(id)) {
       const existing = resourceTabs.tabs.find((t) => {
         if (canonicalTabType(getTabType(t)) !== id) return false;
         if (id === 'files' && (t.url?.startsWith('custos://file?') || t.url?.startsWith('custos://diff?'))) return false;
@@ -218,7 +218,7 @@ export function useWorkspaceTabRouter({
     }
 
     // True multi-instance runtimes (Terminal, Browser, Phone Simulator, Coding Agents)
-    if (MULTI_INSTANCE_RUNTIMES.has(id)) {
+    if (MULTI_INSTANCE_TAB_TYPES.has(id)) {
       const existingCount = resourceTabs.tabs.filter((t) => canonicalTabType(getTabType(t)) === id).length;
       const count = existingCount + 1;
       const baseTitle = id === 'terminal' ? 'Terminal'
@@ -251,8 +251,17 @@ export function useWorkspaceTabRouter({
     if (!pending) return;
     if (workbenchRegistry.resolve(mode).id !== pending.owner) return;
     pendingRouteRef.current = null;
-    handleOpenTab(pending.id, pending.url, pending.title, pending.targetPane, pending.workspaceId, pending.splitRatio);
-  }, [mode, handleOpenTab]);
+    openTab(
+      pending.id,
+      pending.title || pending.id,
+      pending.url || '',
+      pending.agentId,
+      pending.workspaceId,
+      pending.targetPane,
+      pending.targetSessionId,
+      pending.splitRatio,
+    );
+  }, [mode, openTab]);
 
   const handleLaunchAgentTab = useCallback((harness: HarnessDescriptor, targetPane: 'primary' | 'split' = 'primary') => {
     const existingAgentTabs = resourceTabs.tabs.filter((t) => t.type === 'agents' || t.agentId);

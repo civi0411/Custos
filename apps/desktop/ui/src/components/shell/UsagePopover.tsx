@@ -1,23 +1,17 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { AlertTriangle, ChevronRight, Clock, Coins, Cpu, Plug, RotateCw } from 'lucide-react';
+import { AlertTriangle, ChevronRight, Clock, Coins, Plug, RotateCw } from 'lucide-react';
 import { GaugeMaxIcon, GitHubMarkIcon, UsageMiniBar } from '@/components/common/ChromeIcons';
-import {
-  AntigravityIcon,
-  ClaudeIcon,
-  GeminiIcon,
-  OpenAIIcon,
-  ProviderBrandIcon,
-} from '@/components/common/AgentIcons';
 import { useAppContext } from '@/context/AppContext';
-import type { ConnectedAccount } from '@/types';
 import type { ProviderQuotaSnapshot, UsageRecord } from '@/types/provider_types';
 import { QuotaDiagnostics, summarizeQuotaStatus } from './QuotaStatus';
-
 import { emitAppEvent } from '@/lib/appEvents';
-const CopilotBadgeIcon: React.FC<{ className?: string }> = ({ className }) => (
-  <ProviderBrandIcon provider="copilot" className={className} />
-);
+import {
+  DISPLAY_KEY,
+  formatResetDuration,
+  formatTokensCompact,
+  resolveAccountMeta,
+} from './usagePopoverHelpers';
 
 export interface GitHubRateSummary {
   login: string;
@@ -43,94 +37,6 @@ export interface UsagePopoverProps {
   costUsd?: number | null;
   position?: 'top' | 'bottom';
   align?: 'left' | 'right' | 'center';
-}
-
-const DISPLAY_KEY = 'custos.usage.display.v1';
-
-function formatTokensCompact(tokens: number): string {
-  if (tokens >= 1_000_000) return `${(tokens / 1_000_000).toFixed(2)}M`;
-  if (tokens >= 1_000) return `${(tokens / 1_000).toFixed(1)}k`;
-  return String(tokens);
-}
-
-function formatResetDuration(reset: string | number | null | undefined): string | null {
-  if (!reset) return null;
-  try {
-    const resetDate =
-      typeof reset === 'number'
-        ? new Date(reset < 10_000_000_000 ? reset * 1000 : reset)
-        : new Date(reset);
-    const diffMs = resetDate.getTime() - Date.now();
-    if (!Number.isFinite(diffMs) || diffMs <= 0) return 'Resetting soon';
-    const mins = Math.floor(diffMs / 60000);
-    const hrs = Math.floor(mins / 60);
-    const days = Math.floor(hrs / 24);
-    if (days > 0) return `${days}d ${hrs % 24}h left`;
-    if (hrs > 0) return `${hrs}h ${mins % 60}m left`;
-    return `${mins}m left`;
-  } catch {
-    return null;
-  }
-}
-
-function resolveAccountMeta(
-  accountId: string,
-  connectedAccounts: ConnectedAccount[]
-): { providerKey: string; name: string; subtitle: string; icon: React.ElementType } {
-  const acc = connectedAccounts.find((a) => a.id === accountId);
-  const raw = (acc?.providerId || accountId || '').toLowerCase();
-  const cleanEmailOrLabel = acc?.oauthEmail || acc?.accountName || '';
-
-  if (raw.includes('local') || raw.includes('ollama') || raw.includes('lmstudio') || raw.includes('gguf')) {
-    return { providerKey: 'local', name: acc?.providerName || 'Local AI', subtitle: cleanEmailOrLabel || 'On-Device Runtime', icon: Cpu };
-  }
-  if (raw.includes('antigravity')) {
-    return {
-      providerKey: 'antigravity',
-      name: acc?.providerName || 'Antigravity',
-      subtitle: cleanEmailOrLabel || 'OAuth Pool',
-      icon: AntigravityIcon,
-    };
-  }
-  if (raw.includes('copilot')) {
-    return {
-      providerKey: 'copilot',
-      name: acc?.providerName || 'GitHub Copilot',
-      subtitle: cleanEmailOrLabel || 'Copilot Device OAuth',
-      icon: CopilotBadgeIcon,
-    };
-  }
-  if (raw.includes('openai') || raw.includes('codex')) {
-    return {
-      providerKey: 'openai',
-      name: acc?.providerName || 'OpenAI',
-      subtitle: cleanEmailOrLabel || 'API / Codex',
-      icon: OpenAIIcon,
-    };
-  }
-  if (raw.includes('claude') || raw.includes('anthropic')) {
-    return {
-      providerKey: 'anthropic',
-      name: acc?.providerName || 'Anthropic Claude',
-      subtitle: cleanEmailOrLabel || 'Claude API / OAuth',
-      icon: ClaudeIcon,
-    };
-  }
-  if (raw.includes('gemini') || raw.includes('google')) {
-    return {
-      providerKey: 'gemini',
-      name: acc?.providerName || 'Google Gemini',
-      subtitle: cleanEmailOrLabel || 'Gemini API / OAuth',
-      icon: GeminiIcon,
-    };
-  }
-  const fallback = accountId.replace(/-[0-9a-f]{8}-[0-9a-f-]{12,}$/i, '').replace(/^p_/, '');
-  return {
-    providerKey: fallback || 'provider',
-    name: acc?.providerName || (fallback ? fallback[0].toUpperCase() + fallback.slice(1) : 'AI Provider'),
-    subtitle: cleanEmailOrLabel || 'Connected account',
-    icon: OpenAIIcon,
-  };
 }
 
 export const UsagePopover: React.FC<UsagePopoverProps> = ({

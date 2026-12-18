@@ -1,10 +1,10 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { Download, X } from 'lucide-react';
 import { daemonClient } from '@/api/daemon_client';
 import { SPRING_POP, TRANSITION_DISMISS } from '@/lib/motion';
 
-import { emitAppEvent } from '@/lib/appEvents';
+import { emitAppEvent, useAppEvent } from '@/lib/appEvents';
 interface ActiveDl {
   download_id: string;
   file_name: string;
@@ -23,26 +23,25 @@ export const FloatingDownloadPill: React.FC = () => {
   const activeList = downloads.filter((d) => d.status === 'downloading' || d.status === 'queued');
   const active = activeList[0] ?? null;
 
+  const pollDownloads = useCallback(() => {
+    if (typeof document !== 'undefined' && document.hidden) return;
+    daemonClient
+      .listHfDownloads()
+      .then((res) => {
+        setDownloads((res.downloads || []) as ActiveDl[]);
+      })
+      .catch(() => {});
+  }, []);
+
+  useAppEvent('custos:hf-download-updated', pollDownloads);
+
   useEffect(() => {
-    let mounted = true;
-    const poll = () => {
-      if (typeof document !== 'undefined' && document.hidden) return;
-      daemonClient
-        .listHfDownloads()
-        .then((res) => {
-          if (mounted) setDownloads((res.downloads || []) as ActiveDl[]);
-        })
-        .catch(() => {});
-    };
-    window.addEventListener('custos:hf-download-updated', poll);
-    poll();
-    const timer = active ? window.setInterval(poll, 1500) : null;
+    pollDownloads();
+    const timer = active ? window.setInterval(pollDownloads, 1500) : null;
     return () => {
-      mounted = false;
-      window.removeEventListener('custos:hf-download-updated', poll);
       if (timer !== null) window.clearInterval(timer);
     };
-  }, [Boolean(active)]);
+  }, [Boolean(active), pollDownloads]);
 
   useEffect(() => {
     if (!open) return;

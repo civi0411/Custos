@@ -18,6 +18,8 @@ import { useSpatialLayout } from '@/hooks/useSpatialLayout';
 import { isPrimaryMod, isTerminalTarget } from '@/lib/utils';
 import { useResearchStudySelection, resolveBoundWorkspace } from '@/components/shell/useWorkbenchBoundSelection';
 import { useQuantSelection } from '@/components/workbenches/quant/quantSelectionStore';
+import { PanelSkeleton } from '@/components/common/PanelSkeleton';
+import { useAppEvent } from '@/lib/appEvents';
 const CodingWelcomeStage = React.lazy(() =>
   import('@/components/workbenches/coding/CodingWelcomeStage').then((m) => ({
     default: m.CodingWelcomeStage,
@@ -199,19 +201,26 @@ export const AppWorkspaceShell: React.FC<AppWorkspaceShellProps> = (props) => {
         onNewSession();
       }
     };
-    const onOpenResource = (ev: Event) => {
-      const detail = (ev as CustomEvent<{ id?: OrcaTabId; title?: string; url?: string; placement?: 'primary' | 'split'; workspaceId?: string }>).detail;
-      if (detail?.id) {
-        handleOpenTab(detail.id, detail.url, detail.title, detail.placement, detail.workspaceId);
-      }
-    };
     window.addEventListener('keydown', onKeyDown);
-    window.addEventListener('custos:open-resource-tab', onOpenResource);
     return () => {
       window.removeEventListener('keydown', onKeyDown);
-      window.removeEventListener('custos:open-resource-tab', onOpenResource);
     };
   }, [handleOpenTab, onNewSession]);
+
+  useAppEvent(
+    'custos:open-resource-tab',
+    useCallback((detail) => {
+      if (detail?.id) {
+        handleOpenTab(
+          detail.id as OrcaTabId,
+          detail.url,
+          detail.title,
+          detail.targetPane as 'primary' | 'split' | undefined,
+          detail.workspaceId,
+        );
+      }
+    }, [handleOpenTab]),
+  );
 
   const handleResourceAskAgent = useCallback((
     draft: string,
@@ -393,7 +402,7 @@ export const AppWorkspaceShell: React.FC<AppWorkspaceShellProps> = (props) => {
         <div ref={containerRef} className="flex-1 flex flex-col overflow-hidden min-w-0 relative bg-canvas">
           <div className="flex-1 min-h-0 overflow-hidden relative">
             {mode === 'engineering' && workspaces.length === 0 && !ctx.activeDetection ? (
-              <React.Suspense fallback={null}>
+              <React.Suspense fallback={<PanelSkeleton label="Loading welcome stage…" />}>
                 <CodingWelcomeStage
                   onOpenFolderDirect={ctx.handleOpenFolderDirect}
                   onOpenProjectModal={() => ctx.setIsOpenProjectOpen(true)}

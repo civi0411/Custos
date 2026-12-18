@@ -7,7 +7,6 @@ import {
   FolderTree,
   ShieldAlert,
   ShieldCheck,
-  Sparkles,
 } from 'lucide-react';
 import type { ActiveWorkbench } from '@/types/workbench';
 import type { OrcaTabId } from '@/components/workbenches/workbenchResources';
@@ -65,7 +64,6 @@ export interface WorkbenchModuleDescriptor {
 
 const BOT_INSPECTOR_TABS: readonly InspectorTabDescriptor[] = [
   { id: 'bot_activity', label: 'Command', icon: Activity, title: 'Needs you, active items & triage' },
-  { id: 'stage', label: 'Stage', icon: Sparkles, title: 'Sovereign Stage (Artifacts & Deliverables)' },
   { id: 'bot_scope', label: 'Scope', icon: ShieldCheck, title: 'Capabilities, proofs & isolated memory' },
 ];
 
@@ -223,7 +221,7 @@ export const workbenchRegistry = new WorkbenchRegistry()
     defaultDeskResources: ['terminal', 'files'],
     primaryTabTypes: ['conversation', 'terminal', 'files', 'browser'],
     toolTabTypes: ['emulator', 'notes'],
-    ownedTabTypes: ['changes', 'checks', 'agents', 'evidence'],
+    ownedTabTypes: ['changes', 'agents', 'evidence'],
     masterListTabTypes: [],
     inspectorTabs: [
       { id: 'changes', label: 'Changes', icon: FileDiff, title: 'Staged, working changes & commit' },

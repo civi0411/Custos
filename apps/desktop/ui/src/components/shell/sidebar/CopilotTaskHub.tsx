@@ -250,7 +250,7 @@ export const CopilotTaskHub: React.FC<CopilotTaskHubProps> = ({
                         : task.contract?.pack_id || 'Task'}
                   </span>
                   <span className="flex items-center gap-1 text-task-active text-[10px] font-mono">
-                    <span className="size-1.5 rounded-full bg-task-active animate-pulse" />
+                    <span className="size-1.5 rounded-full bg-task-active motion-safe:animate-pulse" />
                     {String(task.status).toLowerCase()}
                   </span>
                 </div>

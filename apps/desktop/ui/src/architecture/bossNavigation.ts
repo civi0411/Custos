@@ -8,20 +8,27 @@ export interface BossRoomTarget {
   threadId?: string;
   roomId?: string;
   workspaceId?: string;
+  assignModel?: string;
   prompt?: string;
   createNew?: boolean;
+  edit?: boolean;
 }
 
 export function buildBossRoomRoute(target: BossRoomTarget = {}): string {
   const params = new URLSearchParams();
   if (target.createNew) {
     params.set('new', '1');
+  } else if (target.assignModel) {
+    params.set('assignModel', target.assignModel);
   } else if (target.roomId) {
     params.set('room', target.roomId);
   } else if (target.personaId) {
     params.set('persona', target.personaId);
     if (target.threadId) {
       params.set('thread', target.threadId);
+    }
+    if (target.edit) {
+      params.set('edit', '1');
     }
   }
   if (target.workspaceId) {
@@ -41,8 +48,10 @@ export function parseBossRoomSearch(search: string): BossRoomTarget {
     threadId: params.get('thread') || undefined,
     roomId: params.get('room') || undefined,
     workspaceId: params.get('workspace') || undefined,
+    assignModel: params.get('assignModel') || undefined,
     prompt: params.get('prompt') || undefined,
     createNew: params.get('new') === '1',
+    edit: params.get('edit') === '1',
   };
 }
 

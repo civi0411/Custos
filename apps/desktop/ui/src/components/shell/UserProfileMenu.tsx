@@ -74,9 +74,11 @@ export const UserProfileMenu: React.FC<UserProfileMenuProps> = ({
         >
           {/* User Profile Header Card */}
           {userProfile?.isAuthenticated ? (
-            <div
+            <button
+              type="button"
+              role="menuitem"
               onClick={handleProfileHeaderClick}
-              className="flex items-center gap-3 px-3 py-2.5 rounded-xl hover:bg-surface-2 cursor-pointer transition"
+              className="flex w-full items-center gap-3 px-3 py-2.5 rounded-xl hover:bg-surface-2 cursor-pointer transition text-left"
               title="Manage GitHub Account"
             >
               {userProfile?.avatarUrl ? (
@@ -101,11 +103,13 @@ export const UserProfileMenu: React.FC<UserProfileMenuProps> = ({
                 </div>
               </div>
               <ChevronRight className="size-3.5 text-fg-muted shrink-0" />
-            </div>
+            </button>
           ) : (
-            <div
+            <button
+              type="button"
+              role="menuitem"
               onClick={handleProfileHeaderClick}
-              className="flex items-center gap-3 px-3 py-2.5 rounded-xl hover:bg-surface-2 cursor-pointer transition group"
+              className="flex w-full items-center gap-3 px-3 py-2.5 rounded-xl hover:bg-surface-2 cursor-pointer transition group text-left"
               title="Sign in with GitHub"
             >
               <div className="flex size-9 shrink-0 items-center justify-center rounded-full bg-surface-2 text-fg-muted group-hover:text-fg-editor border border-border-muted transition-colors">
@@ -122,7 +126,7 @@ export const UserProfileMenu: React.FC<UserProfileMenuProps> = ({
                 </div>
               </div>
               <ChevronRight className="size-3.5 text-fg-muted shrink-0" />
-            </div>
+            </button>
           )}
 
           {/* Divider */}
