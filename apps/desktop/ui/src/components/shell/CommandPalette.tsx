@@ -201,7 +201,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
       title: 'Ask Boss (Chief of Staff)',
       subtitle: `Open Team (${formatKeyCombo({ ctrl: true, key: '2' })}) · delegate across workbenches`,
       icon: Sparkles,
-      iconColor: 'text-emerald-500 dark:text-amber-400',
+      iconColor: 'text-state-success',
       action: () => { navigate(buildBossRoomRoute({ personaId: 'boss' })); onClose(); }
     },
     ...(currentMode === 'engineering' && activeWorkspaceId ? [{
@@ -533,7 +533,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
             }}
             onKeyDown={handleKeyDown}
             placeholder="Type a command, search tabs, worktrees, or switch lens..."
-            className="flex-1 bg-transparent border-none outline-none text-fg-editor placeholder-fg-subtle text-sm"
+            className="flex-1 bg-transparent border-none outline-none focus-visible:ring-1 focus-visible:ring-focus-ring rounded px-1 text-fg-editor placeholder-fg-subtle text-sm"
           />
           <kbd className="hidden sm:inline-flex items-center gap-0.5 px-2 py-0.5 text-[11px] font-mono text-fg-muted bg-surface-2 border border-border-default rounded">
             ESC

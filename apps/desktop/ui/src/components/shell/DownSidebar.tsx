@@ -161,7 +161,7 @@ export const DownSidebar: React.FC = () => {
           exit={{ opacity: 0, height: 0, transition: TRANSITION_COLLAPSE }}
           onKeyDown={(e) => { if (e.key === 'Escape') { e.preventDefault(); close(); } }}
           aria-label="Down Sidebar: Run Logs"
-          className="relative flex min-h-36 shrink-0 flex-col overflow-hidden border-t border-border-subtle bg-canvas text-fg-editor outline-none"
+          className="relative flex shrink-0 flex-col overflow-hidden border-t border-border-subtle bg-canvas text-fg-editor outline-none"
         >
       <div
         role="separator"
@@ -198,7 +198,7 @@ export const DownSidebar: React.FC = () => {
                   });
                 }
               }}
-              className="max-w-[220px] truncate rounded-md border border-border-subtle bg-surface-1 px-2 py-0.5 font-mono text-[10.5px] text-fg-editor outline-none focus:border-border-emphasis"
+              className="max-w-[220px] truncate rounded-md border border-border-subtle bg-surface-1 px-2 py-0.5 font-mono text-[10.5px] text-fg-editor outline-none focus:border-border-emphasis focus-visible:ring-2 focus-visible:ring-focus-ring"
             >
               {!target && <option value="">Select run…</option>}
               {target && !recentRuns.some((r) => r.run_id === target.runId) && (

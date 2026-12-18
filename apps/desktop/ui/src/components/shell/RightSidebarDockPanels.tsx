@@ -13,9 +13,6 @@ const OperationalDockPanels = React.lazy(() =>
 const BotScopeMemoryPanel = React.lazy(() =>
   import('./right-sidebar/BotScopeMemoryPanel').then((m) => ({ default: m.BotScopeMemoryPanel })),
 );
-const SovereignStagePanel = React.lazy(() =>
-  import('@/components/stage/SovereignStagePanel').then((m) => ({ default: m.SovereignStagePanel })),
-);
 
 const dockLazyFallback = (
   <div role="status" className="px-3 py-3 text-[11px] text-fg-muted">
@@ -361,14 +358,6 @@ export const RightSidebarDockPanels: React.FC<DockProps> = ({
   const HeaderBar = ({ title, subtitle }: { title: string; subtitle?: string }) => (
     <DockHeaderBar title={title} subtitle={subtitle} loading={loading} onRefresh={() => { void refresh(); }} />
   );
-
-  if (tabId === 'stage') {
-    return (
-      <React.Suspense fallback={dockLazyFallback}>
-        <SovereignStagePanel variant="dock" />
-      </React.Suspense>
-    );
-  }
 
   if (error) {
     const errorMessage = tabId === 'library' && error.startsWith('pack_disabled:')

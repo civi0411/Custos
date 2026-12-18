@@ -7,6 +7,7 @@ import { JobRegistryProvider } from './context/JobRegistryContext';
 import { RootLayout } from './app/layout';
 import { ErrorBoundary } from './components/common/ErrorBoundary';
 import { ConfirmModalHost } from './components/common/ConfirmModal';
+import { PanelSkeleton } from './components/common/PanelSkeleton';
 
 // Sovereign Studio Canvas & Core Management Views (secondary rooms lazy-split)
 import { StudioPage } from './app/studio/page';
@@ -35,7 +36,7 @@ export const App: React.FC = () => {
           <AppearanceMotionConfig>
             <GovernanceProvider>
             <HashRouter>
-              <React.Suspense fallback={null}>
+              <React.Suspense fallback={<PanelSkeleton label="Loading workspace…" />}>
                 <Routes>
                   <Route path="/" element={<RootLayout />}>
                     {/* Sovereign Studio Canvas: Room 1 (Maker / Workspaces) */}

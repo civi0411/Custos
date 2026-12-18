@@ -15,10 +15,13 @@ import type { AppContextType, WorkbenchPackageState } from './app/types';
 import { agentMutationStore } from './app/agentMutationStore';
 import { useDaemonReconnect } from './app/useDaemonReconnect';
 import { isPrimaryMod, isTerminalTarget } from '../lib/utils';
+import { workbenchRegistry } from '../architecture/workbenchRegistry';
 
 export type { ActiveWorkbench, AppContextType };
 
 const AppContext = createContext<AppContextType | null>(null);
+
+const EMPTY_SESSIONS: Session[] = [];
 
 export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   // Projects & Sessions state
@@ -214,7 +217,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   });
 
   // Active session object
-  const currentSessions = projectData[currentProject] || [];
+  const currentSessions = projectData[currentProject] || EMPTY_SESSIONS;
   const activeSession: Session | null =
     currentSessions.find((s) => s.id === activeSessionId) || null;
 
@@ -521,10 +524,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [uiScale, modalsSlice, handleSetUiScale, handleStepUiScale]);
+  }, [modalsSlice, handleSetUiScale, handleStepUiScale]);
 
   const activateWorkbench = useCallback(async (rawId: string) => {
-    const id = rawId === 'engineering' ? 'coding' : rawId === 'copilot' ? 'assistant' : rawId;
+    const id = workbenchRegistry.resolvePodId(rawId);
     if (id === 'assistant') return;
     const state = workbenchStates[id] ?? 'not_installed';
     const installRes = state === 'not_installed' ? await daemonClient.installPackage(id) : null;

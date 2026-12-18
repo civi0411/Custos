@@ -1,6 +1,6 @@
 import React, { useEffect, useState, useCallback, useMemo, useRef } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
-import { BarChart3, Check, Cpu } from 'lucide-react';
+import { BarChart3, Check, Coffee, Cpu, Plug, SlidersHorizontal } from 'lucide-react';
 import { contextMenuService } from '@/components/common/context-menu/ContextMenuService';
 import { useAppContext } from '@/context/AppContext';
 import { daemonClient } from '@/api/daemon_client';
@@ -14,6 +14,15 @@ import { ResourceUsagePopover } from './ResourceUsagePopover';
 import { FloatingDownloadPill } from './FloatingDownloadPill';
 import type { ProviderQuotaSnapshot, UsageRecord } from '@/types/provider_types';
 import { formatCompactMemoryMb, normalizeHostCpuPercent, type SystemMetricsSnapshot } from '@/api/system_metrics';
+import { emitAppEvent, useAppEvent } from '@/lib/appEvents';
+import {
+  DISPLAY_MODE_KEY,
+  ITEMS_STORAGE_KEY,
+  formatShortTokens,
+  inferProviderKey,
+  readSavedItems,
+  type StatusBarItemId,
+} from './statusBarHelpers';
 
 interface SessionMetrics {
   total_tokens: number | null;
@@ -21,37 +30,7 @@ interface SessionMetrics {
   active_runs: number;
 }
 
-type StatusBarItemId = 'usage' | 'tokens' | 'resources';
-
-const ITEMS_STORAGE_KEY = 'custos.statusbar.items.v1';
-const DISPLAY_MODE_KEY = 'custos.usage.display.v1';
-const DEFAULT_ITEMS: StatusBarItemId[] = ['usage'];
-
-function readSavedItems(): StatusBarItemId[] {
-  try {
-    const parsed = JSON.parse(window.localStorage.getItem(ITEMS_STORAGE_KEY) || '');
-    if (Array.isArray(parsed)) return parsed as StatusBarItemId[];
-  } catch {}
-  return DEFAULT_ITEMS;
-}
-
-function formatShortTokens(tokens: number): string {
-  if (tokens >= 1_000_000) return `${(tokens / 1_000_000).toFixed(1)}M`;
-  return tokens >= 1_000 ? `${(tokens / 1_000).toFixed(1)}k` : String(tokens);
-}
-
-function inferProviderKey(accountId: string): string {
-  const lower = accountId.toLowerCase();
-  if (lower.includes('local') || lower.includes('ollama') || lower.includes('lmstudio') || lower.includes('gguf') || lower.includes('native:')) return 'local';
-  if (lower.includes('antigravity')) return 'antigravity';
-  if (lower.includes('copilot') || lower.includes('github')) return 'copilot';
-  if (lower.includes('claude') || lower.includes('anthropic')) return 'anthropic';
-  if (lower.includes('openai') || lower.includes('codex')) return 'openai';
-  if (lower.includes('gemini') || lower.includes('google')) return 'gemini';
-  if (lower.includes('deepseek')) return 'deepseek';
-  if (lower.includes('kimi') || lower.includes('moonshot')) return 'kimi';
-  return lower.includes('minimax') ? 'minimax' : 'openai';
-}
+const DEFAULT_ITEMS: StatusBarItemId[] = ['usage', 'tokens', 'ports', 'resources'];
 
 export const AppStatusBar: React.FC = () => {
   const navigate = useNavigate();
@@ -73,7 +52,7 @@ export const AppStatusBar: React.FC = () => {
   const [isResourceOpen, setIsResourceOpen] = useState(false);
   const [quotaLoadState, setQuotaLoadState] = useState<'loading' | 'available' | 'unavailable'>('loading');
   const [quotaError, setQuotaError] = useState<string | null>(null);
-  const [visibleItems, setVisibleItems] = useState<StatusBarItemId[]>(readSavedItems);
+  const [visibleItems, setVisibleItems] = useState<StatusBarItemId[]>(() => readSavedItems(DEFAULT_ITEMS));
   const [displayMode, setDisplayMode] = useState<'remaining' | 'used'>(() => {
     try {
       return window.localStorage.getItem(DISPLAY_MODE_KEY) === 'used' ? 'used' : 'remaining';
@@ -89,14 +68,13 @@ export const AppStatusBar: React.FC = () => {
   const sessionScopeRef = useRef(sessionScope);
   sessionScopeRef.current = sessionScope;
 
-  useEffect(() => {
-    const onMode = (e: Event) => {
-      const detail = (e as CustomEvent<'remaining' | 'used'>).detail;
-      if (detail === 'remaining' || detail === 'used') setDisplayMode(detail);
-    };
-    window.addEventListener('custos:usage-display-mode', onMode);
-    return () => window.removeEventListener('custos:usage-display-mode', onMode);
-  }, []);
+  useAppEvent(
+    'custos:usage-display-mode',
+    useCallback((detail) => {
+      const mode = typeof detail === 'string' ? detail : detail?.mode;
+      if (mode === 'remaining' || mode === 'used') setDisplayMode(mode);
+    }, []),
+  );
 
   const toggleBarItem = (id: StatusBarItemId) => {
     setVisibleItems((prev) => {
@@ -276,6 +254,41 @@ export const AppStatusBar: React.FC = () => {
   const totalTokens = sessionMetrics?.total_tokens ?? null;
   const costUsd = sessionMetrics?.estimated_cost_usd ?? null;
   const isCaffeinated = Boolean(systemMetrics?.caffeinate?.active);
+  const caffeinateMode = systemMetrics?.caffeinate?.mode ?? 'off';
+  const portCount = systemMetrics?.listening_ports?.length ?? 0;
+
+  const cycleKeepAwake = async (e: React.MouseEvent) => {
+    e.stopPropagation();
+    const next = caffeinateMode === 'off' ? 'agent' : caffeinateMode === 'agent' ? 'always' : 'off';
+    try {
+      await daemonClient.setCaffeinate(next);
+      void fetchStatus();
+    } catch {}
+  };
+
+  const openStatusBarMenu = (x: number, y: number, targetEl: HTMLElement) => {
+    setIsUsageOpen(false);
+    setIsResourceOpen(false);
+    const items: { id: StatusBarItemId; label: string }[] = [
+      { id: 'usage', label: 'AI Usage & Quotas' },
+      { id: 'tokens', label: 'Session Tokens' },
+      { id: 'awake', label: 'Keep Awake (Coffee)' },
+      { id: 'ports', label: 'Listening Ports' },
+      { id: 'resources', label: 'CPU · RAM · GPU' },
+    ];
+    contextMenuService.open(
+      x,
+      y,
+      items.map((item) => ({
+        id: `statusbar.${item.id}`,
+        label: item.label,
+        icon: visibleItems.includes(item.id) ? Check : undefined,
+        execute: () => toggleBarItem(item.id),
+      })),
+      null,
+      targetEl
+    );
+  };
 
   const cpuIconTone =
     memoryMb === null
@@ -293,25 +306,7 @@ export const AppStatusBar: React.FC = () => {
       onContextMenu={(event) => {
         if ((event.target as HTMLElement | null)?.closest('[role="dialog"]')) return;
         event.preventDefault();
-        setIsUsageOpen(false);
-        setIsResourceOpen(false);
-        const items: { id: StatusBarItemId; label: string }[] = [
-          { id: 'usage', label: 'AI Usage & Quotas' },
-          { id: 'tokens', label: 'Session Tokens' },
-          { id: 'resources', label: 'CPU · RAM · GPU' },
-        ];
-        contextMenuService.open(
-          event.clientX,
-          event.clientY,
-          items.map((item) => ({
-            id: `statusbar.${item.id}`,
-            label: item.label,
-            icon: visibleItems.includes(item.id) ? Check : undefined,
-            execute: () => toggleBarItem(item.id),
-          })),
-          null,
-          event.currentTarget
-        );
+        openStatusBarMenu(event.clientX, event.clientY, event.currentTarget);
       }}
     >
       {/* ── LEFT: Orca-style Usage Chips / Provider Stack, Active Runs & Tokens ── */}
@@ -441,6 +436,44 @@ export const AppStatusBar: React.FC = () => {
         }}
         className="flex shrink-0 items-center gap-2 overflow-x-auto no-scrollbar"
       >
+        {(isCaffeinated || caffeinateMode !== 'off' || visibleItems.includes('awake')) && (
+          <button
+            type="button"
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={cycleKeepAwake}
+            className="inline-flex h-6 items-center gap-1 rounded px-1.5 text-[10.5px] text-fg-muted hover:bg-surface-2 hover:text-fg-editor transition cursor-pointer"
+            title={`Keep Computer Awake: ${caffeinateMode === 'always' ? 'Always' : caffeinateMode === 'agent' ? 'While Running' : 'Off'} (Click to cycle)`}
+            aria-label="Cycle Keep Computer Awake mode"
+          >
+            <Coffee className={`size-3 shrink-0 ${isCaffeinated ? 'text-task-blocked' : 'text-fg-subtle'}`} />
+            <span className="font-sans font-medium text-fg-editor">
+              {caffeinateMode === 'always' ? 'On' : caffeinateMode === 'agent' ? 'Auto' : 'Off'}
+            </span>
+            <span
+              aria-hidden="true"
+              className={`size-1.5 rounded-full ${isCaffeinated ? 'bg-task-blocked' : 'bg-fg-subtle/40'}`}
+            />
+          </button>
+        )}
+
+        {visibleItems.includes('ports') && portCount > 0 && (
+          <button
+            type="button"
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={(e) => {
+              e.stopPropagation();
+              setIsResourceOpen((prev) => !prev);
+              setIsUsageOpen(false);
+            }}
+            className="inline-flex h-6 items-center gap-1 rounded px-1.5 text-[10.5px] text-fg-muted hover:bg-surface-2 hover:text-fg-editor transition cursor-pointer tabular-nums"
+            title={`${portCount} local ports listening (${(systemMetrics?.listening_ports || []).map((p) => `:${p.port}`).join(', ')})`}
+            aria-label={`Listening ports: ${portCount}`}
+          >
+            <Plug className="size-3 text-fg-subtle shrink-0" />
+            <span>{portCount}</span>
+          </button>
+        )}
+
         {visibleItems.includes('resources') && (
           <div className="relative">
             <button
@@ -496,15 +529,30 @@ export const AppStatusBar: React.FC = () => {
           caffeinateMode={systemMetrics?.caffeinate?.mode}
           onPreviewPort={(port) => {
             if (!isStudioRoute) navigate('/studio');
-            window.dispatchEvent(
-              new CustomEvent('custos:open-resource-tab', {
-                detail: { id: 'browser', title: `localhost:${port}`, url: `http://localhost:${port}` },
-              })
-            );
+            emitAppEvent('custos:open-resource-tab', {
+              id: 'browser',
+              title: `localhost:${port}`,
+              url: `http://localhost:${port}`,
+            });
           }}
           position="top"
           align="right"
         />
+
+        <button
+          type="button"
+          onMouseDown={(e) => e.preventDefault()}
+          onClick={(e) => {
+            e.stopPropagation();
+            const r = e.currentTarget.getBoundingClientRect();
+            openStatusBarMenu(r.left, r.top - 4, e.currentTarget);
+          }}
+          title="Customize Status Bar items"
+          aria-label="Customize Status Bar"
+          className="flex h-6 w-6 items-center justify-center rounded text-fg-subtle hover:bg-surface-2 hover:text-fg-editor transition cursor-pointer"
+        >
+          <SlidersHorizontal className="size-3" />
+        </button>
       </div>
     </footer>
   );

@@ -6,6 +6,7 @@ import { ConversationPane } from '@/components/chat/ConversationPane';
 import type { Session } from '@/types';
 import type { ActiveWorkbench } from '@/types/workbench';
 import { useAppContext } from '@/context/AppContext';
+import { daemonClient } from '@/api/daemon_client';
 import {
   getWorkbenchForTabType,
   canonicalWorkbenchId,
@@ -350,6 +351,21 @@ export const ResourceContent: React.FC<OrcaTabbedContainerProps> = ({
           onOpenTab={onOpenTab}
           onSelectTask={onSelectTask}
           onClearTask={onSelectTask ? () => onSelectTask(null) : undefined}
+          onPromoteToTask={
+            conversationSession?.id
+              ? async () => {
+                  const title = conversationSession.title || 'Promoted task';
+                  await daemonClient.promoteSession(conversationSession.sessionId || conversationSession.id, {
+                    pack_id: workbenchRegistry.resolvePodId((mode as ActiveWorkbench) || 'engineering'),
+                    name: title,
+                    description: title,
+                    required_capabilities: [],
+                    evidence_requirements: [],
+                  });
+                  onShowToast?.('Conversation promoted to a governed Task.');
+                }
+              : undefined
+          }
           onShowToast={onShowToast}
           isCompact={false}
           isResourceActive={isResourceActive}

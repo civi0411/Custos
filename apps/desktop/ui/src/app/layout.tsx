@@ -1,6 +1,8 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { useAppContext } from '@/context/AppContext';
+import { PanelSkeleton } from '@/components/common/PanelSkeleton';
+import { emitAppEvent, useAppEvent } from '@/lib/appEvents';
 import { type ActiveWorkbench, Toast, ActivityRail, AppTopBar, AppStatusBar, CommandPalette } from '@/components/shell';
 import { ContextMenuHost } from '@/components/common/context-menu/ContextMenuHost';
 import { DownSidebar, DownSidebarProvider, useDownSidebar } from '@/components/shell/DownSidebar';
@@ -89,10 +91,7 @@ const GlobalShellShortcuts: React.FC<{ onTogglePalette: () => void }> = ({ onTog
         return;
       }
       if (isPrimaryMod(e) && !e.shiftKey && !e.altKey) {
-        if (key === 'k' || key === 'p') {
-          e.preventDefault();
-          onTogglePalette();
-        } else if (key === 'b') {
+        if (key === 'b' && !location.pathname.startsWith('/dashboard')) {
           e.preventDefault();
           toggleSidebar();
         } else if (key === 'j') {
@@ -129,7 +128,7 @@ const GlobalShellShortcuts: React.FC<{ onTogglePalette: () => void }> = ({ onTog
         if (targetWb) {
           e.preventDefault();
           if (location.pathname === '/' || location.pathname.startsWith('/studio')) {
-            window.dispatchEvent(new CustomEvent('custos:switch-workbench', { detail: { mode: targetWb } }));
+            emitAppEvent('custos:switch-workbench', { mode: targetWb });
           } else {
             setActiveWorkbench(targetWb);
             navigate('/studio');
@@ -137,12 +136,9 @@ const GlobalShellShortcuts: React.FC<{ onTogglePalette: () => void }> = ({ onTog
         }
       }
     };
-    const onOpenPalette = () => onTogglePalette();
     window.addEventListener('keydown', onKeyDown);
-    window.addEventListener('custos:open-command-palette', onOpenPalette);
     return () => {
       window.removeEventListener('keydown', onKeyDown);
-      window.removeEventListener('custos:open-command-palette', onOpenPalette);
     };
   }, [
     isSidebarCollapsed,
@@ -159,6 +155,8 @@ const GlobalShellShortcuts: React.FC<{ onTogglePalette: () => void }> = ({ onTog
     navigate,
     location.pathname,
   ]);
+
+  useAppEvent('custos:open-command-palette', onTogglePalette);
 
   return null;
 };
@@ -200,15 +198,21 @@ export const RootLayout: React.FC = () => {
   const [continuityHandoff, setContinuityHandoff] = useState<{ open: boolean; sessionId?: string }>({ open: false });
   const [continuityResume, setContinuityResume] = useState<{ open: boolean; fileName?: string; bundleBytesBase64?: string }>({ open: false });
 
-  useEffect(() => {
-    const onHandoff = (e: Event) => {
-      const detail = (e as CustomEvent<{ sessionId?: string } | undefined>).detail;
+  useAppEvent(
+    'custos:open-continuity-handoff',
+    useCallback((detail) => {
       setContinuityHandoff({ open: true, sessionId: detail?.sessionId });
-    };
-    const onResume = (e: Event) => {
-      const detail = (e as CustomEvent<{ fileName?: string; bundleBytesBase64?: string } | undefined>).detail;
+    }, []),
+  );
+
+  useAppEvent(
+    'custos:open-continuity-resume',
+    useCallback((detail) => {
       setContinuityResume({ open: true, fileName: detail?.fileName, bundleBytesBase64: detail?.bundleBytesBase64 });
-    };
+    }, []),
+  );
+
+  useEffect(() => {
     const onDragOver = (e: DragEvent) => {
       if (e.dataTransfer?.types?.includes('Files')) e.preventDefault();
     };
@@ -221,13 +225,9 @@ export const RootLayout: React.FC = () => {
       for (let i = 0; i < buf.length; i += 1) bin += String.fromCharCode(buf[i]);
       setContinuityResume({ open: true, fileName: file.name, bundleBytesBase64: btoa(bin) });
     };
-    window.addEventListener('custos:open-continuity-handoff', onHandoff);
-    window.addEventListener('custos:open-continuity-resume', onResume);
     window.addEventListener('dragover', onDragOver);
     window.addEventListener('drop', onDrop);
     return () => {
-      window.removeEventListener('custos:open-continuity-handoff', onHandoff);
-      window.removeEventListener('custos:open-continuity-resume', onResume);
       window.removeEventListener('dragover', onDragOver);
       window.removeEventListener('drop', onDrop);
     };
@@ -269,17 +269,17 @@ export const RootLayout: React.FC = () => {
           </div>
           {!isStudioRoute && <DownSidebar />}
           {isSettingsOpen && (
-            <React.Suspense fallback={null}>
+            <React.Suspense fallback={<PanelSkeleton label="Loading settings…" />}>
               <SettingsModal embedded isOpen initialTab={settingsTab} onClose={() => setIsSettingsOpen(false)} onShowToast={showToast} />
             </React.Suspense>
           )}
           {isSetupOpen && (
-            <React.Suspense fallback={null}>
+            <React.Suspense fallback={<PanelSkeleton label="Loading setup…" />}>
               <SetupHubModal embedded isOpen initialTab={setupTab} onClose={() => setIsSetupOpen(false)} onShowToast={showToast} />
             </React.Suspense>
           )}
           {isAccountOpen && (
-            <React.Suspense fallback={null}>
+            <React.Suspense fallback={<PanelSkeleton label="Loading account…" />}>
               <AccountHubModal embedded isOpen initialTab={accountTab} onClose={() => setIsAccountOpen(false)} onShowToast={showToast} />
             </React.Suspense>
           )}
@@ -299,7 +299,7 @@ export const RootLayout: React.FC = () => {
         }}
         onOpenTab={(id, title, url) => {
           if (location.pathname !== '/' && !location.pathname.startsWith('/studio')) navigate('/studio');
-          window.dispatchEvent(new CustomEvent('custos:open-resource-tab', { detail: { id, title, url } }));
+          emitAppEvent('custos:open-resource-tab', { id, title, url });
         }}
         onNewSession={() => setIsNewSessionOpen(true)}
         onOpenSettings={() => openSettings('general')}

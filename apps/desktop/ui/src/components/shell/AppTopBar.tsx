@@ -11,12 +11,15 @@ import {
 import {
   PanelLeftClosedIcon as PanelLeft,
   PanelLeftOpenIcon as PanelLeftClose,
+  PanelBottomClosedIcon,
+  PanelBottomOpenIcon,
   PanelRightClosedIcon,
   PanelRightOpenIcon,
 } from '@/components/common/ChromeIcons';
 import { isMacOS, formatKeyCombo } from '@/lib/utils';
 import { useLocation } from 'react-router-dom';
 import { useAppContext } from '@/context/AppContext';
+import { useDownSidebar } from '@/components/shell/DownSidebar';
 import { ActionIcon } from '@/components/common/ActionIcon';
 import { getActiveContributions, BUILTIN_CONTRIBUTIONS } from '@/components/workbenches/registry';
 import { NotificationInbox } from '@/components/shell/NotificationInbox';
@@ -56,6 +59,7 @@ export const AppTopBar: React.FC = () => {
 
   const location = useLocation();
   const { pendingCount } = useGovernance();
+  const { isOpen: isDownSidebarOpen, toggle: toggleDownSidebar } = useDownSidebar();
   const isStudioRoute = location.pathname === '/' || location.pathname.startsWith('/studio');
   const isManagementOpen = isSettingsOpen || isAiSetupOpen || isAccountOpen;
   const isStudioView = isStudioRoute && !isManagementOpen;
@@ -215,9 +219,9 @@ export const AppTopBar: React.FC = () => {
               {isManagementOpen
                 ? (isAccountOpen ? 'Account & Profile' : isSettingsOpen ? 'Settings' : 'Setup & Environment')
                 : isBotsView
-                  ? 'Team'
+                  ? 'Boss & Bots'
                   : isSupervisionView
-                    ? 'Activity'
+                    ? 'Dashboard'
                     : activeWorkbench === 'engineering'
                       ? (activeWorkspace?.name || activeDetection?.name || (workspaces.length > 0 && currentProject !== 'Workspace' ? currentProject : 'Coding'))
                       : activeWorkbench === 'research'
@@ -279,6 +283,20 @@ export const AppTopBar: React.FC = () => {
               }}
             />
           )}
+
+          <ActionIcon
+            icon={isDownSidebarOpen ? PanelBottomOpenIcon : PanelBottomClosedIcon}
+            tooltip={`${isDownSidebarOpen ? 'Close' : 'Open'} Run Logs (${formatKeyCombo({ ctrlOrCmd: true, key: 'J' })})`}
+            ariaLabel={isDownSidebarOpen ? 'Close Down Sidebar' : 'Open Down Sidebar'}
+            ariaPressed={isDownSidebarOpen}
+            active={isDownSidebarOpen}
+            preventFocusSteal
+            size="sm"
+            onClick={(e) => {
+              e.stopPropagation();
+              toggleDownSidebar();
+            }}
+          />
 
           {hasRightInspector && (() => {
             const showInboxBadge = (isBotsView || activeWorkbench === 'copilot') && pendingCount > 0;

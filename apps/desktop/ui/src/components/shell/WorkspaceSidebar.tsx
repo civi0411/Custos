@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import { useAppContext } from '@/context/AppContext';
+import { confirmDialog } from '@/components/common/ConfirmModal';
 import {
   LEFT_SIDEBAR_DEFAULT,
   LEFT_SIDEBAR_MAX,
@@ -378,7 +379,14 @@ export const WorkspaceSidebar: React.FC<WorkspaceSidebarProps> = ({
                 void cancelTask(id).then(() => onShowToast?.('Archived task.'));
               }}
               onDeleteTask={(id) => {
-                void deleteTask(id).then(() => onShowToast?.('Deleted task.'));
+                void confirmDialog({
+                  title: 'Delete Task',
+                  message: 'Delete this task? This cannot be undone.',
+                  confirmLabel: 'Delete',
+                  danger: true,
+                }).then((confirmed) => {
+                  if (confirmed) void deleteTask(id).then(() => onShowToast?.('Deleted task.'));
+                });
               }}
               filterActiveOnly={filterActiveOnly}
               filterQuery={filterQuery}
@@ -494,6 +502,13 @@ export const WorkspaceSidebar: React.FC<WorkspaceSidebarProps> = ({
           });
         }}
         onShowAll={() => lifecycle.setHiddenRepos({})}
+        canRevealCurrent={Boolean(activeWorkspaceId || selectedTaskId || lifecycle.researchPath || activeSessionId)}
+        onRevealCurrent={() => {
+          const activeEl = bodyRef.current?.querySelector('[data-sidebar-active="true"]');
+          if (activeEl && 'scrollIntoView' in activeEl) {
+            (activeEl as HTMLElement).scrollIntoView({ behavior: 'smooth', block: 'center' });
+          }
+        }}
       />
 
       <WorkspaceLifecycleModal

@@ -2484,10 +2484,10 @@ test('Unified SpatialSelectionAdapter, SubthreadPeekDrawer & 4-Workbench Ask Why
   assert.match(readUi('components/chat/SubthreadResolutionStrip.tsx'), /ConversationMarkdown/);
 });
 
-test('Chrome Budget & Noise Reduction: 2-toggle TopBar, clean StatusBar defaults, and progressive disclosure', () => {
+test('Chrome Budget & Telemetry Visibility: 3-toggle TopBar (Left/Bottom/Right) and full StatusBar defaults', () => {
   const topBarActionCount = (appTopBarSource.match(/<ActionIcon\b/g) || []).length;
-  assert.equal(topBarActionCount, 2, `AppTopBar must keep <= 2 layout toggle ActionIcons (got ${topBarActionCount})`);
-  assert.match(appStatusBarSource, /const DEFAULT_ITEMS: StatusBarItemId\[\] = \['usage'\];/);
+  assert.equal(topBarActionCount, 3, `AppTopBar must keep 3 layout toggle ActionIcons (got ${topBarActionCount})`);
+  assert.match(appStatusBarSource, /const DEFAULT_ITEMS: StatusBarItemId\[\] = \['usage', 'tokens', 'ports', 'resources'\];/);
   const quantSidebarSrc = fs.readFileSync(new URL('../../apps/desktop/ui/src/components/shell/sidebar/QuantStrategyExplorer.tsx', import.meta.url), 'utf8');
   assert.doesNotMatch(quantSidebarSrc, /No quantitative strategies yet/);
   const riskAuditSrc = fs.readFileSync(new URL('../../apps/desktop/ui/src/components/workbenches/quant/RiskAuditPane.tsx', import.meta.url), 'utf8');

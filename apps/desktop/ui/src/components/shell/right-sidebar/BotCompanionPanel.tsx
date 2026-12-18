@@ -1,13 +1,13 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Brain, Check, ChevronLeft, FolderGit2, GitBranch, Loader2, Settings, Trash2, X } from 'lucide-react';
+import { Brain, Check, FolderGit2, GitBranch, Loader2, Settings, Trash2, X } from 'lucide-react';
 import { daemonClient } from '@/api/daemon_client';
 import { buildBossRoomRoute, toBotsPaneUrl } from '@/architecture/bossNavigation';
 import { contextMenuService } from '@/components/common/context-menu/ContextMenuService';
 import { BotAvatar } from '@/components/workbenches/bots/BotAvatar';
-import { BotEditor } from '@/components/workbenches/bots/BotEditor';
 import type { OrcaTabId } from '@/components/workbenches/OrcaTabbedContainer';
 import { useGovernance } from '@/context/GovernanceContext';
+import { workbenchRegistry } from '@/architecture/workbenchRegistry';
 import { DockCard as Card, DockHeaderBar as HeaderBar, copyValue, openMenuFromKeyboard } from './DockPrimitives';
 
 import { emitAppEvent } from '@/lib/appEvents';
@@ -36,11 +36,11 @@ export const BotCompanionPanel: React.FC<{
   onRefresh: () => void;
   onResolveBotItem: (itemId: string, decision: 'accept' | 'dismiss' | 'start' | 'answer', selectedOptions?: string[]) => void;
   onOpenWorkspaceInStudio?: (workspaceId?: string) => void;
+  onEditBot?: (personaId: string) => void;
   onOpenTab?: (id: OrcaTabId, customUrl?: string, customTitle?: string, placement?: 'primary' | 'split') => void;
-}> = ({ inspectedTabUrl, botItems, isWaitingForScope, loading, onRefresh, onResolveBotItem, onOpenWorkspaceInStudio, onOpenTab }) => {
+}> = ({ inspectedTabUrl, botItems, isWaitingForScope, loading, onRefresh, onResolveBotItem, onOpenWorkspaceInStudio, onEditBot, onOpenTab }) => {
   const navigate = useNavigate();
-  const { personas, refresh: refreshGov } = useGovernance();
-  const [settingsOpen, setSettingsOpen] = useState(false);
+  const { personas } = useGovernance();
   const [personaFacts, setPersonaFacts] = useState<Array<{ id: string; subject: string; predicate: string; object: string }>>([]);
 
   const { activePersonaId, isCreateNew } = useMemo(() => {
@@ -75,10 +75,6 @@ export const BotCompanionPanel: React.FC<{
   );
 
   useEffect(() => {
-    setSettingsOpen(false);
-  }, [activePersonaId]);
-
-  useEffect(() => {
     if (!activePersonaId) {
       setPersonaFacts([]);
       return;
@@ -95,35 +91,6 @@ export const BotCompanionPanel: React.FC<{
       });
     return () => { cancelled = true; };
   }, [activePersonaId, activePersona?.memory_scope]);
-
-  if (settingsOpen && activePersona) {
-    return (
-      <div className="space-y-2">
-        <button
-          type="button"
-          onClick={() => setSettingsOpen(false)}
-          className="inline-flex items-center gap-1 text-[11px] text-fg-muted hover:text-fg-editor cursor-pointer"
-        >
-          <ChevronLeft className="size-3.5" />
-          <span>Back to {activePersona.name}</span>
-        </button>
-        <div className="rounded-lg border border-border-subtle bg-surface-1 overflow-hidden">
-          <BotEditor
-            templates={[]}
-            initialPersona={activePersona}
-            compact
-            onSave={async (profile) => {
-              await daemonClient.personas.upsertPersona(profile);
-              setSettingsOpen(false);
-              emitAppEvent('custos:workspace-mutated');
-              await refreshGov();
-            }}
-            onCancel={() => setSettingsOpen(false)}
-          />
-        </div>
-      </div>
-    );
-  }
 
   if (isCreateNew) {
     return (
@@ -269,13 +236,7 @@ export const BotCompanionPanel: React.FC<{
               <div className="truncate text-[10px] text-fg-muted">
                 {isBoss
                   ? `Chief of Staff · ${Math.max(0, personas.length - 1)} Bots`
-                  : `@${activePersona.id} · ${
-                      activePersona.default_workbench === 'engineering' || activePersona.default_workbench === 'coding'
-                        ? 'Coding'
-                        : activePersona.default_workbench === 'assistant' || activePersona.default_workbench === 'copilot'
-                          ? 'Copilot'
-                          : activePersona.default_workbench
-                    }`}
+                  : `@${activePersona.id} · ${workbenchRegistry.resolve(activePersona.default_workbench).label}`}
               </div>
             </div>
           </div>
@@ -292,7 +253,13 @@ export const BotCompanionPanel: React.FC<{
             )}
             <button
               type="button"
-              onClick={() => setSettingsOpen(true)}
+              onClick={() => {
+                if (onEditBot) {
+                  onEditBot(activePersona.id);
+                } else {
+                  navigate(buildBossRoomRoute({ personaId: activePersona.id, edit: true }));
+                }
+              }}
               title={isBoss ? 'Boss Settings' : 'Bot Settings'}
               aria-label={isBoss ? 'Open Boss Settings' : 'Open Bot Settings'}
               className="rounded-md p-1.5 text-fg-muted hover:bg-surface-2 hover:text-fg-editor cursor-pointer shrink-0"

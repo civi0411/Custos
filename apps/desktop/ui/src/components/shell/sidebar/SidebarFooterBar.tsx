@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
-import { ChevronDown, ChevronRight, Eye, EyeOff, FolderGit2 } from 'lucide-react';
+import { ChevronDown, ChevronRight, Crosshair, Eye, EyeOff, FolderGit2 } from 'lucide-react';
+import { Tooltip } from '@/components/common';
 
 export interface HiddenProjectEntry {
   key: string;
@@ -10,16 +11,20 @@ export interface SidebarFooterBarProps {
   hiddenItems: HiddenProjectEntry[];
   onShowItem: (key: string) => void;
   onShowAll: () => void;
+  onRevealCurrent?: () => void;
+  canRevealCurrent?: boolean;
 }
 
 export const SidebarFooterBar: React.FC<SidebarFooterBarProps> = ({
   hiddenItems,
   onShowItem,
   onShowAll,
+  onRevealCurrent,
+  canRevealCurrent = false,
 }) => {
   const [drawerOpen, setDrawerOpen] = useState(false);
 
-  if (hiddenItems.length === 0) return null;
+  if (hiddenItems.length === 0 && !canRevealCurrent) return null;
 
   return (
     <div className="shrink-0 border-t border-border-subtle/70 bg-canvas-subtle">
@@ -58,15 +63,38 @@ export const SidebarFooterBar: React.FC<SidebarFooterBarProps> = ({
       )}
 
       <div className="flex h-7 items-center justify-between gap-2 px-2.5 text-[10.5px] text-fg-muted">
-        <button
-          type="button"
-          onClick={() => setDrawerOpen((prev) => !prev)}
-          className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10.5px] text-fg-muted hover:text-fg-editor hover:bg-surface-2 transition cursor-pointer"
-        >
-          {drawerOpen ? <ChevronDown className="size-3" /> : <ChevronRight className="size-3" />}
-          <EyeOff className="size-3 text-fg-subtle" />
-          <span>Hidden ({hiddenItems.length})</span>
-        </button>
+        {hiddenItems.length > 0 ? (
+          <button
+            type="button"
+            onClick={() => setDrawerOpen((prev) => !prev)}
+            className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10.5px] text-fg-muted hover:text-fg-editor hover:bg-surface-2 transition cursor-pointer"
+          >
+            {drawerOpen ? <ChevronDown className="size-3" /> : <ChevronRight className="size-3" />}
+            <EyeOff className="size-3 text-fg-subtle" />
+            <span>Hidden ({hiddenItems.length})</span>
+          </button>
+        ) : (
+          <span />
+        )}
+
+        {onRevealCurrent && (
+          <Tooltip
+            content={canRevealCurrent ? 'Reveal active item in sidebar' : 'No active item to reveal'}
+            position="top"
+            align="end"
+          >
+            <button
+              type="button"
+              disabled={!canRevealCurrent}
+              onClick={onRevealCurrent}
+              aria-label="Reveal current workspace"
+              className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10.5px] text-fg-muted hover:text-fg-editor hover:bg-surface-2 disabled:opacity-40 disabled:cursor-not-allowed transition cursor-pointer"
+            >
+              <Crosshair className="size-3" />
+              <span>Locate</span>
+            </button>
+          </Tooltip>
+        )}
       </div>
     </div>
   );

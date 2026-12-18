@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useRef, useCallback } from 'react';
 import { useLocation, useParams } from 'react-router-dom';
 import { useAppContext } from '@/context/AppContext';
 import { studioHandoffRouter, type StudioHandoffTarget } from '@/architecture/studioHandoff';
@@ -8,6 +8,7 @@ import { type ActiveWorkbench, AppWorkspaceShell } from '@/components/shell';
 import { canonicalWorkbenchId, WorkbenchNotInstalledPlaceholder } from '@/components/workbenches/registry';
 import type { Session } from '@/types';
 import { daemonClient } from '@/api/daemon_client';
+import { emitAppEvent, useAppEvent } from '@/lib/appEvents';
 
 const MODE_STORAGE_KEY = 'custos.workspace.mode.v2';
 const LAST_SESSION_KEY = 'custos.workspace.last_session_by_lens.v1';
@@ -235,14 +236,13 @@ export function StudioPage() {
   // Listen for global Alt+1..4 workbench switch requests from RootLayout
   const switchModeRef = useRef(switchMode);
   switchModeRef.current = switchMode;
-  useEffect(() => {
-    const onSwitchWorkbench = (ev: Event) => {
-      const targetMode = (ev as CustomEvent<{ mode?: ActiveWorkbench }>).detail?.mode;
+  useAppEvent(
+    'custos:switch-workbench',
+    useCallback((detail) => {
+      const targetMode = detail?.mode as ActiveWorkbench | undefined;
       if (targetMode) switchModeRef.current(targetMode);
-    };
-    window.addEventListener('custos:switch-workbench', onSwitchWorkbench);
-    return () => window.removeEventListener('custos:switch-workbench', onSwitchWorkbench);
-  }, []);
+    }, []),
+  );
 
   // Typed StudioHandoffRouter consumer (from /bots, /dashboard, and cross-workbench Synthesis)
   const handoffRefs = useRef({
@@ -285,17 +285,13 @@ export function StudioPage() {
             }).url
           : undefined);
       window.setTimeout(() => {
-        window.dispatchEvent(
-          new CustomEvent('custos:open-resource-tab', {
-            detail: {
-              id: target.tab,
-              title: target.title,
-              url,
-              placement: target.placement || 'primary',
-              workspaceId: target.workspaceId,
-            },
-          }),
-        );
+        emitAppEvent('custos:open-resource-tab', {
+          id: target.tab,
+          title: target.title,
+          url,
+          placement: target.placement || 'primary',
+          workspaceId: target.workspaceId,
+        });
         if (target.askDraft) {
           const lens =
             target.workbench === 'engineering'

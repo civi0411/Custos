@@ -141,7 +141,7 @@ export const TabQuickLaunchMenu: React.FC<TabQuickLaunchMenuProps> = ({
         section3Title: 'Workspace Tools',
         section1Resources: [] as ResourceDefinition[], // Harnesses render in Section 1
         section2Resources: pick(descriptor.primaryTabTypes),
-        section3Resources: pick(descriptor.toolTabTypes),
+        section3Resources: pick([...descriptor.toolTabTypes, 'evidence']),
       };
     }
 

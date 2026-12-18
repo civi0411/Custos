@@ -1,4 +1,4 @@
-import React, { useRef, useMemo } from 'react';
+import React, { useCallback, useRef, useMemo } from 'react';
 import type { Session, ProjectData, ConnectedAccount } from '@/types';
 import type { Task, ExecutionWorkspace } from '@/types/domain';
 import type { AppearancePreferences } from '@/lib/appearance';
@@ -483,7 +483,7 @@ export function useSessionsSlice({
     handleOpenFolderDirect,
   });
 
-  return useMemo(() => ({
+  const latestActionsRef = useRef({
     followLiveRun,
     handleStopRun,
     startNativeConversation,
@@ -498,11 +498,59 @@ export function useSessionsSlice({
     handleCreateNewSession,
     handleCreateChatSession,
     handleNewProjectPrompt,
-  }), [
-    followLiveRun, handleStopRun, startNativeConversation, handleSendMessage,
-    handleClearHistory, handleDeleteConversation, handleRenameConversation,
-    handleClearEmptyConversations, handleAcceptAndRun, handleRejectDiff,
-    handleCopyDiff, handleCreateNewSession, handleCreateChatSession,
+  });
+  latestActionsRef.current = {
+    followLiveRun,
+    handleStopRun,
+    startNativeConversation,
+    handleSendMessage,
+    handleClearHistory,
+    handleDeleteConversation,
+    handleRenameConversation,
+    handleClearEmptyConversations,
+    handleAcceptAndRun,
+    handleRejectDiff,
+    handleCopyDiff,
+    handleCreateNewSession,
+    handleCreateChatSession,
     handleNewProjectPrompt,
+  };
+
+  const stableFollowLiveRun = useCallback<typeof followLiveRun>((...a) => latestActionsRef.current.followLiveRun(...a), []);
+  const stableHandleStopRun = useCallback<typeof handleStopRun>((...a) => latestActionsRef.current.handleStopRun(...a), []);
+  const stableStartNativeConversation = useCallback<typeof startNativeConversation>((...a) => latestActionsRef.current.startNativeConversation(...a), []);
+  const stableHandleSendMessage = useCallback<typeof handleSendMessage>((...a) => latestActionsRef.current.handleSendMessage(...a), []);
+  const stableHandleClearHistory = useCallback<typeof handleClearHistory>((...a) => latestActionsRef.current.handleClearHistory(...a), []);
+  const stableHandleDeleteConversation = useCallback<typeof handleDeleteConversation>((...a) => latestActionsRef.current.handleDeleteConversation(...a), []);
+  const stableHandleRenameConversation = useCallback<typeof handleRenameConversation>((...a) => latestActionsRef.current.handleRenameConversation(...a), []);
+  const stableHandleClearEmptyConversations = useCallback<typeof handleClearEmptyConversations>((...a) => latestActionsRef.current.handleClearEmptyConversations(...a), []);
+  const stableHandleAcceptAndRun = useCallback<typeof handleAcceptAndRun>((...a) => latestActionsRef.current.handleAcceptAndRun(...a), []);
+  const stableHandleRejectDiff = useCallback<typeof handleRejectDiff>((...a) => latestActionsRef.current.handleRejectDiff(...a), []);
+  const stableHandleCopyDiff = useCallback<typeof handleCopyDiff>((...a) => latestActionsRef.current.handleCopyDiff(...a), []);
+  const stableHandleCreateNewSession = useCallback<typeof handleCreateNewSession>((...a) => latestActionsRef.current.handleCreateNewSession(...a), []);
+  const stableHandleCreateChatSession = useCallback<typeof handleCreateChatSession>((...a) => latestActionsRef.current.handleCreateChatSession(...a), []);
+  const stableHandleNewProjectPrompt = useCallback<typeof handleNewProjectPrompt>((...a) => latestActionsRef.current.handleNewProjectPrompt(...a), []);
+
+  return useMemo(() => ({
+    followLiveRun: stableFollowLiveRun,
+    handleStopRun: stableHandleStopRun,
+    startNativeConversation: stableStartNativeConversation,
+    handleSendMessage: stableHandleSendMessage,
+    handleClearHistory: stableHandleClearHistory,
+    handleDeleteConversation: stableHandleDeleteConversation,
+    handleRenameConversation: stableHandleRenameConversation,
+    handleClearEmptyConversations: stableHandleClearEmptyConversations,
+    handleAcceptAndRun: stableHandleAcceptAndRun,
+    handleRejectDiff: stableHandleRejectDiff,
+    handleCopyDiff: stableHandleCopyDiff,
+    handleCreateNewSession: stableHandleCreateNewSession,
+    handleCreateChatSession: stableHandleCreateChatSession,
+    handleNewProjectPrompt: stableHandleNewProjectPrompt,
+  }), [
+    stableFollowLiveRun, stableHandleStopRun, stableStartNativeConversation, stableHandleSendMessage,
+    stableHandleClearHistory, stableHandleDeleteConversation, stableHandleRenameConversation,
+    stableHandleClearEmptyConversations, stableHandleAcceptAndRun, stableHandleRejectDiff,
+    stableHandleCopyDiff, stableHandleCreateNewSession, stableHandleCreateChatSession,
+    stableHandleNewProjectPrompt,
   ]);
 }

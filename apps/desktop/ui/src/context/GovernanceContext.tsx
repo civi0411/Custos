@@ -1,6 +1,7 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { daemonClient } from '@/api/daemon_client';
 import { captureLiveRevision, isStaleFetch, markLiveRevision } from '@/api/live_revision';
+import { useAppEvent } from '@/lib/appEvents';
 import type { PersonaInboxItem } from '@/api/personas_client';
 import type { OutboxActionItem } from '@/types/domain/harness';
 import type { HeadlessAutomationJob } from '@/types/domain/fleet';
@@ -221,11 +222,9 @@ export const GovernanceProvider: React.FC<React.PropsWithChildren> = ({ children
         scheduleRefresh();
       }
     });
-    const onMutated = () => scheduleRefresh();
     const onVisible = () => {
       if (!document.hidden) scheduleRefresh();
     };
-    window.addEventListener('custos:workspace-mutated', onMutated);
     document.addEventListener('visibilitychange', onVisible);
     const reconciliationTimer = window.setInterval(() => {
       if (!document.hidden) void refresh();
@@ -233,11 +232,12 @@ export const GovernanceProvider: React.FC<React.PropsWithChildren> = ({ children
     return () => {
       if (debounceTimer !== null) window.clearTimeout(debounceTimer);
       unsubscribeGlobal();
-      window.removeEventListener('custos:workspace-mutated', onMutated);
       document.removeEventListener('visibilitychange', onVisible);
       window.clearInterval(reconciliationTimer);
     };
   }, [refresh]);
+
+  useAppEvent('custos:workspace-mutated', refresh);
 
   const withResolving = useCallback(async (key: string, fn: () => Promise<void>) => {
     setResolvingIds((prev) => ({ ...prev, [key]: true }));

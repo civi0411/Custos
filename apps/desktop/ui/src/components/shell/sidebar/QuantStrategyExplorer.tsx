@@ -1,9 +1,10 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { buildBossRoomRoute } from '@/architecture/bossNavigation';
 import { CollapsibleSection } from '@/components/common/CollapsibleSection';
 import { contextMenuService } from '@/components/common/context-menu/ContextMenuService';
 import { daemonClient } from '@/api/daemon_client';
+import { useAppEvent } from '@/lib/appEvents';
 import { quantSelectionStore, useQuantSelection } from '@/components/workbenches/quant/quantSelectionStore';
 import type { OrcaTabId } from '@/components/workbenches/workbenchResources';
 
@@ -55,11 +56,19 @@ export const QuantStrategyExplorer: React.FC<QuantStrategyExplorerProps> = ({
         : 'global';
   const selection = useQuantSelection(scopeKey);
   const [loadedStrategies, setLoadedStrategies] = useState<StrategyItem[]>([]);
+  const [loadingStrategies, setLoadingStrategies] = useState(!propStrategies);
+  const [refreshTick, setRefreshTick] = useState(0);
+
+  useAppEvent(
+    'custos:workspace-mutated',
+    useCallback(() => setRefreshTick((tick) => tick + 1), []),
+  );
 
   useEffect(() => {
     if (propStrategies) return;
     let active = true;
     const load = () => {
+      setLoadingStrategies(true);
       daemonClient
         .listQuantStrategies()
         .then((res) => {
@@ -79,6 +88,9 @@ export const QuantStrategyExplorer: React.FC<QuantStrategyExplorerProps> = ({
         })
         .catch(() => {
           if (active) setLoadedStrategies([]);
+        })
+        .finally(() => {
+          if (active) setLoadingStrategies(false);
         });
     };
     load();
@@ -90,13 +102,11 @@ export const QuantStrategyExplorer: React.FC<QuantStrategyExplorerProps> = ({
         load();
       }
     });
-    window.addEventListener('custos:workspace-mutated', load);
     return () => {
       active = false;
       unsub();
-      window.removeEventListener('custos:workspace-mutated', load);
     };
-  }, [propStrategies, scopeKey]);
+  }, [propStrategies, scopeKey, refreshTick]);
 
   const allStrategies = propStrategies ?? loadedStrategies;
   const q = filterQuery.trim().toLowerCase();
@@ -147,7 +157,11 @@ export const QuantStrategyExplorer: React.FC<QuantStrategyExplorerProps> = ({
         storageKey="custos.quant.strategies"
         bodyClassName="space-y-1.5"
       >
-        {allStrategies.length === 0 ? (
+        {loadingStrategies && allStrategies.length === 0 ? (
+          <div className="px-2 py-2 text-[11px] text-fg-subtle">
+            Loading strategies…
+          </div>
+        ) : allStrategies.length === 0 ? (
           <div className="px-2 py-2 text-[11px] text-fg-subtle">
             No strategies yet.
           </div>

@@ -18,7 +18,7 @@ export const Toast: React.FC<ToastProps> = ({ message }) => {
           transition={SPRING_TOAST}
           className="fixed bottom-10 right-4 z-[var(--z-toast)] flex items-center gap-2 bg-surface-2 border border-border-default text-fg-editor text-xs px-3.5 py-2.5 rounded-xl shadow-2xl"
         >
-          <div className="w-2 h-2 rounded-full workbench-accent-bg animate-pulse" />
+          <div className="w-2 h-2 rounded-full workbench-accent-bg motion-safe:animate-pulse" />
           <span className="font-medium">{message}</span>
         </motion.div>
       )}

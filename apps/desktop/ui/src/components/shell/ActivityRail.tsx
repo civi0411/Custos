@@ -114,7 +114,7 @@ export const ActivityRail: React.FC = () => {
       <nav aria-label="Work" className="flex flex-col items-center gap-1.5">
         {button(`Workspaces (${formatKeyCombo({ ctrl: true, key: '1' })})`, FolderTree, handleOpenExplorer, studio && !managementOpen)}
         <div className="relative">
-          {button(`Team (${formatKeyCombo({ ctrl: true, key: '2' })})`, Crown, handleOpenBoss, activeBossTab, botEscalations.length > 0)}
+          {button(`Boss & Bots (${formatKeyCombo({ ctrl: true, key: '2' })})`, Crown, handleOpenBoss, activeBossTab, botEscalations.length > 0)}
           {botEscalations.length > 0 && (
             <span
               aria-hidden="true"
@@ -122,7 +122,7 @@ export const ActivityRail: React.FC = () => {
             />
           )}
         </div>
-        {button(`Activity (${formatKeyCombo({ ctrl: true, key: '3' })})`, Activity, handleOpenSupervision, location.pathname.startsWith('/dashboard') && !managementOpen)}
+        {button(`Dashboard (${formatKeyCombo({ ctrl: true, key: '3' })})`, Activity, handleOpenSupervision, location.pathname.startsWith('/dashboard') && !managementOpen)}
       </nav>
       <nav aria-label="Application preferences and account" className="flex flex-col items-center gap-1.5">
         {button(

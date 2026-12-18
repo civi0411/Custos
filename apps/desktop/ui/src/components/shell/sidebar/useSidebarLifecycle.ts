@@ -1,6 +1,7 @@
 import { useState, useEffect, useMemo } from 'react';
 import { daemonClient } from '@/api/daemon_client';
 import { addRemovedProjectPaths, readRemovedProjectPaths } from '@/context/app/workspaces';
+import { emitAppEvent, useAppEvent } from '@/lib/appEvents';
 import type { ExecutionWorkspace, WorkspaceDetectionResult } from '@/types/domain';
 import { normPath, type WorktreeItem } from './types';
 import type { ResearchStudyItem } from './ResearchStudyExplorer';
@@ -56,15 +57,9 @@ export function useSidebarLifecycle(params: {
     return readRemovedProjectPaths();
   }, [removedPathsVersion, workspaces.length]);
 
-  useEffect(() => {
-    const syncRemoved = () => setRemovedPathsVersion((v) => v + 1);
-    window.addEventListener('custos:project-opened', syncRemoved);
-    window.addEventListener('custos:projects-removed', syncRemoved);
-    return () => {
-      window.removeEventListener('custos:project-opened', syncRemoved);
-      window.removeEventListener('custos:projects-removed', syncRemoved);
-    };
-  }, []);
+  const syncRemoved = useMemo(() => () => setRemovedPathsVersion((v) => v + 1), []);
+  useAppEvent('custos:project-opened', syncRemoved);
+  useAppEvent('custos:projects-removed', syncRemoved);
 
   const [hiddenRepos, setHiddenRepos] = useState<Record<string, string>>(() => {
     try { return JSON.parse(localStorage.getItem('custos.sidebar.hidden-repos') || '{}'); }
@@ -113,7 +108,7 @@ export function useSidebarLifecycle(params: {
       const studyName = det?.name || chosen.split('/').filter(Boolean).pop() || 'Study';
       localStorage.setItem('custos_project_research_path', chosen);
       localStorage.setItem('custos_project_research_name', studyName);
-      window.dispatchEvent(new CustomEvent('custos:research-study-changed', { detail: { path: chosen, name: studyName } }));
+      emitAppEvent('custos:research-study-changed', { path: chosen, name: studyName });
       setResearchPath(chosen);
       setResearchDetection(det);
       setResearchStudies((prev) =>
@@ -140,7 +135,7 @@ export function useSidebarLifecycle(params: {
       localStorage.setItem('custos_project_research_path', path);
       if (item?.name) localStorage.setItem('custos_project_research_name', item.name);
     } catch {}
-    window.dispatchEvent(new CustomEvent('custos:research-study-changed', { detail: { path, name: item?.name ?? null } }));
+    emitAppEvent('custos:research-study-changed', { path, name: item?.name ?? null });
     const ws = workspaces.find((w) => normPath(w.path) === normPath(path));
     if (ws?.id) onSelectWorkspace(ws.id);
   };
@@ -164,7 +159,7 @@ export function useSidebarLifecycle(params: {
           localStorage.removeItem('custos_project_research_name');
         }
       } catch {}
-      window.dispatchEvent(new CustomEvent('custos:research-study-changed', { detail: { path: successor?.path ?? null, name: successor?.name ?? null } }));
+      emitAppEvent('custos:research-study-changed', { path: successor?.path ?? null, name: successor?.name ?? null });
     }
     onShowToast?.('Closed research study from sidebar.');
   };
@@ -187,7 +182,7 @@ export function useSidebarLifecycle(params: {
       return next;
     });
     if (willSleep) {
-      window.dispatchEvent(new CustomEvent('custos:sleep-workspace', { detail: { workspaceId: wt.id } }));
+      emitAppEvent('custos:sleep-workspace', { workspaceId: wt.id });
       onShowToast?.(`Put "${wt.branch || wt.name}" to sleep — live tabs closed.`);
     } else {
       void onSelectWorkspaceItem(wt.id, wt.path);
@@ -248,13 +243,12 @@ export function useSidebarLifecycle(params: {
     });
 
     // Close open tabs and terminate PTY sessions belonging to the removed project/worktrees
-    window.dispatchEvent(
-      new CustomEvent('custos:projects-removed', {
-        detail: { workspaceIds: allKnownIds, paths: Array.from(collectedPaths) },
-      })
-    );
+    emitAppEvent('custos:projects-removed', {
+      workspaceIds: allKnownIds,
+      paths: Array.from(collectedPaths),
+    });
     for (const wsId of allKnownIds) {
-      window.dispatchEvent(new CustomEvent('custos:sleep-workspace', { detail: { workspaceId: wsId } }));
+      emitAppEvent('custos:sleep-workspace', { workspaceId: wsId });
     }
 
     if (realIds.length > 0) {
@@ -317,13 +311,12 @@ export function useSidebarLifecycle(params: {
       await daemonClient.archiveWorkspace(targetId, true, force);
     }
     const closedIds = Array.from(new Set([id, targetId]));
-    window.dispatchEvent(
-      new CustomEvent('custos:projects-removed', {
-        detail: { workspaceIds: closedIds, paths: wtPath ? [normPath(wtPath)] : [] },
-      })
-    );
+    emitAppEvent('custos:projects-removed', {
+      workspaceIds: closedIds,
+      paths: wtPath ? [normPath(wtPath)] : [],
+    });
     for (const cid of closedIds) {
-      window.dispatchEvent(new CustomEvent('custos:sleep-workspace', { detail: { workspaceId: cid } }));
+      emitAppEvent('custos:sleep-workspace', { workspaceId: cid });
     }
     const [updated] = await Promise.all([
       refreshWorkspaces(),

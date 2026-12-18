@@ -309,15 +309,6 @@ export const DEFAULT_RESOURCES: ResourceDefinition[] = [
     group: 'Copilot',
     status: 'available',
   },
-  {
-    id: 'fleet',
-    title: 'Remote Fleet',
-    description: 'Distributed compute hosts.',
-    icon: Server,
-    group: 'Shared',
-    status: 'available',
-    supportedOperations: ['hosts.list', 'hosts.register', 'hosts.ping', 'fleet.exec'],
-  },
   // Quant Workbench
   {
     id: 'alpha',
@@ -360,9 +351,9 @@ export function workbenchResourceIds(mode: string, includeShared = true): OrcaTa
       ? mode
       : 'copilot';
   const sets: Record<'engineering' | 'research' | 'quant' | 'copilot', { domain: OrcaTabId[]; shared: OrcaTabId[] }> = {
-    engineering: { domain: ['files', 'terminal', 'agents'], shared: ['conversation', 'browser', 'emulator'] },
-    research: { domain: ['literature', 'findings', 'lab', 'artifacts', 'synthesis', 'terminal', 'files'], shared: ['conversation'] },
-    quant: { domain: ['alpha', 'tearsheet', 'risk_audit', 'execution', 'terminal', 'files'], shared: ['conversation'] },
+    engineering: { domain: ['files', 'terminal', 'agents', 'evidence'], shared: ['conversation', 'browser', 'emulator', 'notes'] },
+    research: { domain: ['literature', 'findings', 'lab', 'artifacts', 'synthesis', 'terminal', 'files'], shared: ['conversation', 'notes'] },
+    quant: { domain: ['alpha', 'tearsheet', 'risk_audit', 'execution', 'terminal', 'files'], shared: ['conversation', 'notes'] },
     copilot: { domain: ['drafts', 'outbox', 'automations'], shared: ['conversation', 'tasks', 'notes'] },
   };
   const spec = sets[key];
