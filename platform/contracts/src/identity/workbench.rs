@@ -60,8 +60,14 @@ mod tests {
 
     #[test]
     fn parses_legacy_and_canonical_aliases() {
-        assert_eq!("assistant".parse::<CanonicalWorkbenchId>(), Ok(CanonicalWorkbenchId::Copilot));
-        assert_eq!("coding".parse::<CanonicalWorkbenchId>(), Ok(CanonicalWorkbenchId::Engineering));
+        assert_eq!(
+            "assistant".parse::<CanonicalWorkbenchId>(),
+            Ok(CanonicalWorkbenchId::Copilot)
+        );
+        assert_eq!(
+            "coding".parse::<CanonicalWorkbenchId>(),
+            Ok(CanonicalWorkbenchId::Engineering)
+        );
         assert_eq!(CanonicalWorkbenchId::Engineering.as_pod_id(), "coding");
         assert_eq!(CanonicalWorkbenchId::Copilot.as_str(), "copilot");
         let parsed: CanonicalWorkbenchId = serde_json::from_str("\"coding\"").unwrap();
