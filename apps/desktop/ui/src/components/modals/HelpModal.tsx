@@ -1,5 +1,4 @@
 import React, { useEffect, useState } from 'react';
-import { motion, AnimatePresence } from 'framer-motion';
 import {
   CircleHelp,
   X,
@@ -10,7 +9,7 @@ import {
 import { daemonClient } from '@/api/daemon_client';
 import { formatKeyCombo } from '@/lib/utils';
 import { CUSTOS_SHORTCUTS } from '@/lib/shortcuts';
-import { SPRING_DIALOG, TRANSITION_DISMISS } from '@/lib/motion';
+import { ModalDialog } from '@/components/common/ModalDialog';
 
 export interface HelpModalProps {
   isOpen: boolean;
@@ -34,33 +33,14 @@ export const HelpModal: React.FC<HelpModalProps> = ({ isOpen, onClose }) => {
   }));
 
   return (
-    <AnimatePresence>
-      {isOpen && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-label="Help and Shortcuts"
-          onKeyDown={(e) => { if (e.key === 'Escape') onClose(); }}
-          className="relative flex flex-col"
-        >
-        <div className="fixed inset-0 z-[80] flex items-center justify-center p-4">
-          <motion.div
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            onClick={onClose}
-            className="absolute inset-0 bg-overlay-backdrop backdrop-blur-sm"
-          />
-
-          <motion.div
-            initial={{ scale: 0.95, opacity: 0, y: 10 }}
-            animate={{ scale: 1, opacity: 1, y: 0 }}
-            exit={{ scale: 0.95, opacity: 0, y: 8, transition: TRANSITION_DISMISS }}
-            transition={SPRING_DIALOG}
-            className="relative flex flex-col h-[600px] w-full max-w-xl overflow-hidden rounded-2xl border border-border-default/60 bg-surface-1 text-editor-fg shadow-2xl z-10"
-          >
-            {/* Modal Header */}
-            <div className="flex items-center justify-between border-b border-border-default/40 px-6 py-4">
+    <ModalDialog
+      isOpen={isOpen}
+      onClose={onClose}
+      ariaLabel="Help and Shortcuts"
+      className="flex flex-col h-[600px] w-full max-w-xl overflow-hidden rounded-2xl border border-border-default/60 bg-surface-1 text-editor-fg shadow-2xl"
+    >
+      {/* Modal Header */}
+      <div className="flex items-center justify-between border-b border-border-default/40 px-6 py-4">
               <div className="flex items-center gap-3">
                 <div className="flex size-9 items-center justify-center rounded-xl bg-task-done/10 text-task-done">
                   <CircleHelp className="size-5" />
@@ -128,10 +108,6 @@ export const HelpModal: React.FC<HelpModalProps> = ({ isOpen, onClose }) => {
                 Done
               </button>
             </div>
-          </motion.div>
-        </div>
-        </div>
-      )}
-    </AnimatePresence>
+    </ModalDialog>
   );
 };

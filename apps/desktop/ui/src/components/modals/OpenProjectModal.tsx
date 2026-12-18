@@ -1,4 +1,6 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
+import { confirmDialog } from '@/components/common/ConfirmModal';
+import { emitAppEvent } from '@/lib/appEvents';
 import {
   FolderGit2,
   Folder,
@@ -336,17 +338,20 @@ export const OpenProjectModal: React.FC<OpenProjectModalProps> = ({
                         type="button"
                         title={`Remove ${ws.label} from Custos (keeps files on disk)`}
                         aria-label={`Remove ${ws.label} from Custos`}
-                        onClick={(e) => {
+                        onClick={async (e) => {
                           e.stopPropagation();
+                          const confirmed = await confirmDialog({
+                            title: 'Remove Workspace from Custos',
+                            message: `Remove "${ws.label}" from Custos? Files on disk will not be deleted.`,
+                            confirmLabel: 'Remove',
+                            danger: true,
+                          });
+                          if (!confirmed) return;
                           removeRecentProject(ws.path);
                           addRemovedProjectPaths([ws.path]);
                           setRecentWorkspaces((prev) => prev.filter((item) => item.path !== ws.path));
                           if (ws.id) {
-                            window.dispatchEvent(
-                              new CustomEvent('custos:projects-removed', {
-                                detail: { workspaceIds: [ws.id], paths: [ws.path] },
-                              })
-                            );
+                            emitAppEvent('custos:projects-removed', { workspaceIds: [ws.id], paths: [ws.path] });
                             void daemonClient.deleteWorkspace(ws.id, false, false).then(() => refreshWorkspaces()).catch(() => {});
                           }
                         }}

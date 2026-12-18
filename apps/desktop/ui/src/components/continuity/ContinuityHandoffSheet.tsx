@@ -1,7 +1,9 @@
 import React, { useEffect, useState } from 'react';
+import { motion } from 'framer-motion';
 import { X, ShieldAlert, Lock, Smartphone, Users, FileArchive, CheckCircle2 } from 'lucide-react';
 import { daemonClient } from '@/api/daemon_client';
 import { useAppContext } from '@/context/AppContext';
+import { SPRING_POP, TRANSITION_MENU } from '@/lib/motion';
 
 export interface ContinuityHandoffSheetProps {
   isOpen: boolean;
@@ -97,16 +99,24 @@ export const ContinuityHandoffSheet: React.FC<ContinuityHandoffSheetProps> = ({
   };
 
   return (
-    <div
+    <motion.div
       role="dialog"
       aria-modal="true"
       aria-label="Hand Off Continuity Capsule"
+      initial={{ opacity: 0 }}
+      animate={{ opacity: 1 }}
+      transition={TRANSITION_MENU}
       onMouseDown={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
-      className="fixed inset-0 z-[140] flex items-center justify-center bg-black/50 p-4 backdrop-blur-xs"
+      className="fixed inset-0 z-[140] flex items-center justify-center bg-[var(--color-overlay-backdrop)] p-4 backdrop-blur-xs"
     >
-      <div className="w-full max-w-lg rounded-2xl border border-border-default bg-surface-1 shadow-2xl">
+      <motion.div
+        initial={{ opacity: 0, scale: 0.97, y: 6 }}
+        animate={{ opacity: 1, scale: 1, y: 0 }}
+        transition={SPRING_POP}
+        className="w-full max-w-lg rounded-2xl border border-border-default bg-surface-overlay/95 shadow-2xl ring-1 ring-inset ring-white/[0.05]"
+      >
         <div className="flex items-center justify-between border-b border-border-subtle px-5 py-3.5">
           <div className="flex items-center gap-2">
             <Lock className="size-4 text-workbench-accent" />
@@ -274,12 +284,12 @@ export const ContinuityHandoffSheet: React.FC<ContinuityHandoffSheetProps> = ({
             type="button"
             disabled={busy}
             onClick={() => void runExport('exclude')}
-            className="rounded-lg bg-workbench-accent px-4 py-1.5 text-xs font-semibold text-on-accent hover:opacity-90 disabled:opacity-50"
+            className="rounded-lg bg-workbench-accent px-4 py-1.5 text-xs font-semibold text-on-accent hover:opacity-90 active:scale-[0.98] transition disabled:opacity-50 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-border-focus)]"
           >
             {busy ? 'Sealing…' : 'Seal & Export'}
           </button>
         </div>
-      </div>
-    </div>
+      </motion.div>
+    </motion.div>
   );
 };

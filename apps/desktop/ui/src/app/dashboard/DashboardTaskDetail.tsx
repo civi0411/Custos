@@ -2,6 +2,7 @@ import React from 'react';
 import { ExternalLink, Trash2 } from 'lucide-react';
 import type { Task } from '@/types/domain';
 import { useAppContext } from '@/context/AppContext';
+import { confirmDialog } from '@/components/common/ConfirmModal';
 
 export interface DashboardTaskDetailProps {
   task: Task;
@@ -29,7 +30,15 @@ export const DashboardTaskDetail: React.FC<DashboardTaskDetailProps> = ({ task, 
           </button>
           <button
             type="button"
-            onClick={() => void deleteTask(task.id).then(() => onDeleted?.())}
+            onClick={async () => {
+              const confirmed = await confirmDialog({
+                title: 'Delete Task',
+                message: `Delete task "${task.title || task.id}"? This cannot be undone.`,
+                confirmLabel: 'Delete',
+                danger: true,
+              });
+              if (confirmed) void deleteTask(task.id).then(() => onDeleted?.());
+            }}
             className="inline-flex items-center gap-1.5 rounded-lg border border-task-failed/25 bg-task-failed/10 px-2.5 py-1.5 text-xs font-medium text-task-failed hover:bg-task-failed/20 cursor-pointer"
             title="Delete task"
           >

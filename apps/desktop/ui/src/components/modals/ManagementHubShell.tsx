@@ -1,5 +1,6 @@
 import React from 'react';
 import { Search, X } from 'lucide-react';
+import { useAppContext } from '@/context/AppContext';
 
 export interface HubNavItem {
   id: string;
@@ -13,6 +14,7 @@ export interface HubNavGroup {
 }
 
 export interface ManagementHubShellProps {
+  activeHub?: 'settings' | 'setup' | 'account';
   title: string;
   badge?: React.ReactNode;
   embedded?: boolean;
@@ -33,6 +35,7 @@ export interface ManagementHubShellProps {
 
 /** Shared single-owner chrome for Setup, Settings, and Account hubs. */
 export const ManagementHubShell: React.FC<ManagementHubShellProps> = ({
+  activeHub,
   title,
   badge,
   embedded = false,
@@ -44,7 +47,16 @@ export const ManagementHubShell: React.FC<ManagementHubShellProps> = ({
   onSelect,
   search,
   children,
-}) => (
+}) => {
+  const { openSettings, openSetup, openAccount } = useAppContext();
+
+  const handleSwitchHub = (key: 'settings' | 'setup' | 'account') => {
+    if (key === 'settings') openSettings();
+    else if (key === 'setup') openSetup();
+    else openAccount();
+  };
+
+  return (
   <div
     role="dialog"
     aria-modal="true"
@@ -68,16 +80,17 @@ export const ManagementHubShell: React.FC<ManagementHubShellProps> = ({
           {badge}
           <nav aria-label="Management hubs" className="hidden sm:flex items-center gap-1 rounded-md border border-border-subtle bg-surface-0 p-0.5 text-[11px]">
             {[
-              { key: 'settings', label: 'Settings', hash: '#/settings' },
-              { key: 'setup', label: 'Setup', hash: '#/setup' },
-              { key: 'account', label: 'Account', hash: '#/account' },
+              { key: 'settings' as const, label: 'Settings' },
+              { key: 'setup' as const, label: 'Setup' },
+              { key: 'account' as const, label: 'Account' },
             ].map((hub) => {
-              const active = title.toLowerCase().includes(hub.key);
+              const active = activeHub ? activeHub === hub.key : title.toLowerCase().includes(hub.key);
               return (
                 <button
                   key={hub.key}
                   type="button"
-                  onClick={() => { if (!active) window.location.hash = hub.hash; }}
+                  aria-current={active ? 'page' : undefined}
+                  onClick={() => { if (!active) handleSwitchHub(hub.key); }}
                   className={`rounded px-2 py-0.5 transition cursor-pointer ${
                     active ? 'bg-surface-2 font-medium text-fg-editor' : 'text-fg-muted hover:text-fg-editor'
                   }`}
@@ -165,4 +178,5 @@ export const ManagementHubShell: React.FC<ManagementHubShellProps> = ({
       </div>
     </div>
   </div>
-);
+  );
+};
