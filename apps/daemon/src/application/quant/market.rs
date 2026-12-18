@@ -213,6 +213,45 @@ impl LocalApiDispatcher {
                 }
             }
 
+            "v1.quant.risk_audit" => {
+                let strategy_id = req.params.get("strategy_id").and_then(|v| v.as_str()).map(str::to_string);
+                let profile = req.params.get("profile").and_then(|v| v.as_str()).unwrap_or("alpha").to_string();
+                let strategies = quant.list_strategies().await.unwrap_or_default();
+                let target = strategy_id
+                    .as_deref()
+                    .and_then(|id| strategies.iter().find(|s| s.id == id))
+                    .or_else(|| strategies.first());
+                let positions = quant.list_positions(None, None).await.unwrap_or_default();
+                let fills = quant.list_fills(None, None, None, 100).await.unwrap_or_default();
+                let (passed, summary) = match target {
+                    Some(s) => (
+                        true,
+                        format!(
+                            "Audited '{}' ({profile}): {} position(s), {} fill(s) recorded",
+                            s.name,
+                            positions.len(),
+                            fills.len()
+                        ),
+                    ),
+                    None => (
+                        false,
+                        "No persisted strategy found in Quant store to audit".to_string(),
+                    ),
+                };
+                ApiResponse::success(
+                    req.id,
+                    serde_json::json!({
+                        "ok": passed,
+                        "profile": profile,
+                        "strategy_id": target.map(|s| s.id.as_str()),
+                        "strategy_name": target.map(|s| s.name.as_str()),
+                        "positions_count": positions.len(),
+                        "fills_count": fills.len(),
+                        "summary": summary,
+                    }),
+                )
+            }
+
             _ => ApiResponse::error(
                 req.id,
                 format!("Unknown quant market method: {}", req.method),

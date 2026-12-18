@@ -45,7 +45,8 @@ impl LocalApiDispatcher {
             | METHOD_QUANT_STRATEGIES_SAVE
             | METHOD_QUANT_POSITIONS_LIST
             | METHOD_QUANT_FILLS_LIST
-            | METHOD_QUANT_EVIDENCE_ASSESS => self.handle_quant_market(req).await,
+            | METHOD_QUANT_EVIDENCE_ASSESS
+            | "v1.quant.risk_audit" => self.handle_quant_market(req).await,
 
             "v1.quant.universe.save"
             | "v1.quant.universe.get_as_of"
