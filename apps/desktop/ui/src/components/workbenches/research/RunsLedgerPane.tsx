@@ -133,9 +133,26 @@ export const RunsLedgerPane: React.FC<RunsLedgerPaneProps> = ({
         </div>
       </div>
 
-      {/* Filter Bar (only shown when runs exist) */}
-      {runs.length > 0 && (
+      {/* View Switcher & Filter Bar (Tree stays reachable even when legacy runs ledger is empty) */}
       <div className="px-3 py-2 border-b border-border-subtle bg-canvas flex flex-wrap items-center gap-2 text-xs z-10">
+        <div className="flex items-center rounded-lg border border-[var(--color-border-muted)] bg-[var(--color-surface-0)] p-0.5 text-[11px] shrink-0">
+          <button
+            type="button"
+            onClick={() => setViewMode('ledger')}
+            className={`px-2 py-0.5 rounded-md transition cursor-pointer ${viewMode === 'ledger' ? 'bg-surface-2 text-fg-editor font-medium' : 'text-fg-muted'}`}
+          >
+            Ledger
+          </button>
+          <button
+            type="button"
+            onClick={() => setViewMode('tree')}
+            className={`px-2 py-0.5 rounded-md transition cursor-pointer ${viewMode === 'tree' ? 'bg-surface-2 text-fg-editor font-medium' : 'text-fg-muted'}`}
+          >
+            Tree
+          </button>
+        </div>
+        {runs.length > 0 && (
+        <>
         {/* Search */}
         <div className="relative min-w-[240px] flex-1">
           <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-[var(--color-fg-subtle)]" />
@@ -150,22 +167,6 @@ export const RunsLedgerPane: React.FC<RunsLedgerPaneProps> = ({
 
         {/* Facet Chips */}
         <div className="flex items-center gap-1.5">
-          <div className="flex items-center rounded-lg border border-[var(--color-border-muted)] bg-[var(--color-surface-0)] p-0.5 text-[11px]">
-            <button
-              type="button"
-              onClick={() => setViewMode('ledger')}
-              className={`px-2 py-0.5 rounded-md transition cursor-pointer ${viewMode === 'ledger' ? 'bg-surface-2 text-fg-editor font-medium' : 'text-fg-muted'}`}
-            >
-              Ledger
-            </button>
-            <button
-              type="button"
-              onClick={() => setViewMode('tree')}
-              className={`px-2 py-0.5 rounded-md transition cursor-pointer ${viewMode === 'tree' ? 'bg-surface-2 text-fg-editor font-medium' : 'text-fg-muted'}`}
-            >
-              Tree
-            </button>
-          </div>
           <button
             onClick={() => setStatusFilter(statusFilter === 'ok' ? 'all' : 'ok')}
             className={`flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-xs font-medium transition ${
@@ -190,8 +191,9 @@ export const RunsLedgerPane: React.FC<RunsLedgerPaneProps> = ({
             <span>Failed</span>
           </button>
         </div>
+        </>
+        )}
       </div>
-      )}
 
       {/* Runs List Scroll Area */}
       {viewMode === 'tree' ? (

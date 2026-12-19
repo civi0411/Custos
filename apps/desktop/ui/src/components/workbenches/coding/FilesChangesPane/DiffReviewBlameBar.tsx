@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { GitBranch, History, Layers, ShieldAlert, Sparkles, X } from 'lucide-react';
 import { daemonClient } from '@/api/daemon_client';
@@ -80,20 +80,6 @@ export const DiffReviewBlameBar: React.FC<{
       setBusy(false);
     }
   };
-
-  useEffect(() => {
-    if (!unifiedDiff && !workspaceRoot) return;
-    let alive = true;
-    daemonClient.gateway
-      .listReviewUnits(unifiedDiff ? { unifiedDiff } : { workspaceRoot })
-      .then((res) => {
-        if (alive) setUnits(res.units || []);
-      })
-      .catch(() => {});
-    return () => {
-      alive = false;
-    };
-  }, [selectedPath, unifiedDiff, workspaceRoot]);
 
   const handleBlameLine = async () => {
     const line = activeLine ?? 1;
@@ -298,7 +284,7 @@ export const DiffReviewBlameBar: React.FC<{
                 {blame.hunk.permit_id && <span>permit:{blame.hunk.permit_id}</span>}
                 {blame.hunk.author_model && <span>model:{blame.hunk.author_model}</span>}
                 {blameHistoryDepth > 1 && <span>chain:{blameHistoryDepth}</span>}
-                {!subthread && workspaceRoot && (
+                {workspaceRoot && (
                   <button
                     type="button"
                     disabled={busy}

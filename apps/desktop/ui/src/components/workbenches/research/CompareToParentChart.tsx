@@ -39,9 +39,16 @@ export const CompareToParentChart: React.FC<CompareToParentChartProps> = ({ node
       <div className="flex items-center justify-between gap-2">
         <span className="inline-flex items-center gap-1.5 font-semibold text-fg-editor">
           <GitBranch className="h-3.5 w-3.5 text-workbench-accent" />
-          Compare to Parent
+          Seal &amp; Lineage vs. Parent
         </span>
-        <span className="font-mono text-[10px] text-fg-muted">gen {node.generation}</span>
+        <span className="font-mono text-[10px] text-fg-muted">
+          gen {node.generation}
+          {parentNode && node.source_digest && parentNode.source_digest
+            ? node.source_digest === parentNode.source_digest
+              ? ' · same code'
+              : ' · code changed'
+            : ''}
+        </span>
       </div>
 
       <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-2 rounded bg-surface-2 px-2.5 py-2 text-[11px]">

@@ -36,7 +36,12 @@ impl SynthesisService {
         let all_recipes = research.list_recipes()?;
         let recipes = collect_recipe_summaries(&params.recipe_ids, &all_recipes);
 
-        let corpus = build_grounding_corpus(&all_claims, &params.claim_ids, &all_recipes, &params.recipe_ids);
+        let corpus = build_grounding_corpus(
+            &all_claims,
+            &params.claim_ids,
+            &all_recipes,
+            &params.recipe_ids,
+        );
         let ungrounded = Self::find_ungrounded_numbers(&params.summary, &corpus);
         if !ungrounded.is_empty() {
             tracing::warn!(

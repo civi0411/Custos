@@ -31,11 +31,7 @@ fn extract_symbol_from_hunk_header(header: &str, rel_path: &str) -> String {
             }
         }
     }
-    rel_path
-        .rsplit('/')
-        .next()
-        .unwrap_or(rel_path)
-        .to_string()
+    rel_path.rsplit('/').next().unwrap_or(rel_path).to_string()
 }
 
 fn parse_hunk_start_line(header: &str) -> u32 {
@@ -57,45 +53,43 @@ pub fn build_semantic_review_units(unified_diff: &str) -> Vec<SemanticReviewUnit
     let mut current_header = String::new();
     let mut current_body = Vec::<&str>::new();
 
-    let flush = |units: &mut Vec<SemanticReviewUnit>,
-                 rel_path: &str,
-                 header: &str,
-                 body: &[&str]| {
-        if rel_path.is_empty() || body.is_empty() {
-            return;
-        }
-        let excerpt = body.join("\n");
-        let tampering = detect_test_tampering(&excerpt);
-        let has_unsafe_or_allow = body.iter().any(|l| {
-            l.starts_with('+') && (l.contains("unsafe ") || l.contains("#[allow("))
-        });
-        let priority = if is_trust_boundary_path(rel_path) || has_unsafe_or_allow {
-            ReviewUnitPriority::TrustAndAuthority
-        } else if !tampering.is_empty() || is_test_path(rel_path) {
-            ReviewUnitPriority::TestIntegrity
-        } else if body
-            .iter()
-            .filter(|l| l.starts_with('+') || l.starts_with('-'))
-            .all(|l| l[1..].trim().is_empty())
-        {
-            ReviewUnitPriority::RefactorAndFormatting
-        } else {
-            ReviewUnitPriority::BehaviorChange
+    let flush =
+        |units: &mut Vec<SemanticReviewUnit>, rel_path: &str, header: &str, body: &[&str]| {
+            if rel_path.is_empty() || body.is_empty() {
+                return;
+            }
+            let excerpt = body.join("\n");
+            let tampering = detect_test_tampering(&excerpt);
+            let has_unsafe_or_allow = body
+                .iter()
+                .any(|l| l.starts_with('+') && (l.contains("unsafe ") || l.contains("#[allow(")));
+            let priority = if is_trust_boundary_path(rel_path) || has_unsafe_or_allow {
+                ReviewUnitPriority::TrustAndAuthority
+            } else if !tampering.is_empty() || is_test_path(rel_path) {
+                ReviewUnitPriority::TestIntegrity
+            } else if body
+                .iter()
+                .filter(|l| l.starts_with('+') || l.starts_with('-'))
+                .all(|l| l[1..].trim().is_empty())
+            {
+                ReviewUnitPriority::RefactorAndFormatting
+            } else {
+                ReviewUnitPriority::BehaviorChange
+            };
+            let start_line = parse_hunk_start_line(header);
+            let added_count = body.iter().filter(|l| l.starts_with('+')).count() as u32;
+            units.push(SemanticReviewUnit {
+                id: new_id("ru"),
+                rel_path: rel_path.to_string(),
+                symbol_name: extract_symbol_from_hunk_header(header, rel_path),
+                priority,
+                start_line,
+                end_line: start_line.saturating_add(added_count.max(1) - 1),
+                tampering_flags: tampering,
+                blame_turn_id: None,
+                diff_excerpt: excerpt.chars().take(1500).collect(),
+            });
         };
-        let start_line = parse_hunk_start_line(header);
-        let added_count = body.iter().filter(|l| l.starts_with('+')).count() as u32;
-        units.push(SemanticReviewUnit {
-            id: new_id("ru"),
-            rel_path: rel_path.to_string(),
-            symbol_name: extract_symbol_from_hunk_header(header, rel_path),
-            priority,
-            start_line,
-            end_line: start_line.saturating_add(added_count.max(1) - 1),
-            tampering_flags: tampering,
-            blame_turn_id: None,
-            diff_excerpt: excerpt.chars().take(1500).collect(),
-        });
-    };
 
     for line in unified_diff.lines() {
         if let Some(path) = line.strip_prefix("+++ b/") {
@@ -107,7 +101,10 @@ pub fn build_semantic_review_units(unified_diff: &str) -> Vec<SemanticReviewUnit
             flush(&mut units, &current_path, &current_header, &current_body);
             current_body.clear();
             current_header = line.to_string();
-        } else if !current_header.is_empty() && !line.starts_with("--- ") && !line.starts_with("diff --git") {
+        } else if !current_header.is_empty()
+            && !line.starts_with("--- ")
+            && !line.starts_with("diff --git")
+        {
             current_body.push(line);
         }
     }

@@ -183,9 +183,21 @@ export const ArtifactsWorkbenchPane: React.FC<ArtifactsWorkbenchPaneProps> = ({
       <div className="pane-bar flex h-9 shrink-0 items-center justify-between gap-2 border-b border-border-subtle bg-canvas-subtle px-3 text-xs">
         <div className="flex items-center gap-2 min-w-0">
           <FileCode className="h-3.5 w-3.5 text-fg-muted shrink-0" />
-          <span className="wb-meta">
+          <span className="wb-meta shrink-0">
             {artifacts.length} {artifacts.length === 1 ? 'artifact' : 'artifacts'}
           </span>
+          {artifacts.length > 0 && (
+            <div className="relative ml-1 hidden sm:block w-44">
+              <Search className="pointer-events-none absolute left-2 top-1.5 h-3 w-3 text-[var(--color-fg-muted)]" />
+              <input
+                type="text"
+                placeholder="Search artifacts…"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                className="w-full rounded border border-[var(--color-border-default)] bg-[var(--color-canvas)] py-0.5 pl-6 pr-2 text-[11px] text-[var(--color-editor-fg)] placeholder:text-[var(--color-fg-subtle)] focus:border-border-subtle focus:outline-none"
+              />
+            </div>
+          )}
         </div>
 
         <div className="flex items-center gap-1.5 shrink-0">
@@ -266,20 +278,7 @@ export const ArtifactsWorkbenchPane: React.FC<ArtifactsWorkbenchPaneProps> = ({
       <div className="wb-split flex flex-1 overflow-hidden">
         {/* Left Sidebar: Artifacts Ledger */}
         <div className="wb-master flex w-64 flex-shrink-0 flex-col border-r border-[var(--color-border-default)] bg-[var(--color-surface-1)]">
-          <div className="border-b border-[var(--color-border-muted)] p-2.5">
-            <div className="relative">
-              <Search className="absolute left-2.5 top-2 h-3.5 w-3.5 text-[var(--color-fg-muted)]" />
-              <input
-                type="text"
-                placeholder="Search artifacts..."
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                className="w-full rounded-md border border-[var(--color-border-default)] bg-[var(--color-canvas)] py-1 pl-8 pr-2.5 text-xs text-[var(--color-editor-fg)] placeholder:text-[var(--color-fg-subtle)] focus:border-border-subtle focus:outline-none"
-              />
-            </div>
-          </div>
-
-          <div className="flex-1 overflow-y-auto p-2 space-y-1">
+          <div className="flex-1 overflow-y-auto divide-y divide-border-subtle/40">
             {listError && (
               <div className="m-2 rounded-lg border border-border-subtle bg-surface-2 p-2.5 text-xs text-fg-muted">
                 <AlertCircle className="mb-1 h-3.5 w-3.5 inline mr-1" />
@@ -301,7 +300,6 @@ export const ArtifactsWorkbenchPane: React.FC<ArtifactsWorkbenchPaneProps> = ({
               const path = art.artifact_path || art.artifactPath || '';
               const isSelected = selectedPath === path;
               const version = art.latest_version || art.latestVersion || 1;
-              const count = art.versions_count || art.versionsCount || 1;
               const isNote = path.startsWith('notes/');
 
               return (
@@ -357,20 +355,9 @@ export const ArtifactsWorkbenchPane: React.FC<ArtifactsWorkbenchPaneProps> = ({
                   <div className="mt-1 text-[10px] text-[var(--color-fg-subtle)] truncate font-mono">
                     {path}
                   </div>
-
-                  <div className="mt-2 text-[9px] text-[var(--color-fg-muted)]">
-                    <span>
-                      {count} {count === 1 ? 'version' : 'versions'}
-                    </span>
-                  </div>
                 </button>
               );
             })}
-          </div>
-
-          <div className="border-t border-[var(--color-border-muted)] px-3 py-2 text-[10px] text-[var(--color-fg-subtle)] flex items-center justify-between">
-            <span>Artifacts: {artifacts.length}</span>
-            <span>Versioned</span>
           </div>
         </div>
 

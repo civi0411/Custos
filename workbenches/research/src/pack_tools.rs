@@ -238,10 +238,12 @@ pub(crate) async fn execute_tool(
             ) {
                 use custos_contracts::pipeline::DataInvariant as _;
 
-                let source = repo.get_source(src_id)?.ok_or_else(|| DomainError::NotFound {
-                    kind: "research_source".into(),
-                    id: src_id.to_string(),
-                })?;
+                let source = repo
+                    .get_source(src_id)?
+                    .ok_or_else(|| DomainError::NotFound {
+                        kind: "research_source".into(),
+                        id: src_id.to_string(),
+                    })?;
                 let full_text = source
                     .full_text
                     .as_deref()

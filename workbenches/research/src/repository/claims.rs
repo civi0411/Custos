@@ -116,7 +116,8 @@ impl ResearchRepository {
             )
             .optional()
             .map_err(|e| DomainError::Validation(e.to_string()))?;
-        let Some((id, statement, level_str, conf, inv_json, sealed_proof_uri, created_at)) = row else {
+        let Some((id, statement, level_str, conf, inv_json, sealed_proof_uri, created_at)) = row
+        else {
             return Ok(None);
         };
         let level = match level_str.as_str() {

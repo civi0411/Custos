@@ -51,7 +51,7 @@ export const FilesChangesView: React.FC<FilesChangesPaneProps> = ({
   React.useEffect(() => {
     setIsEditingFile(false);
     setEditedContent(null);
-  }, [selectedPath, fileContent?.content]);
+  }, [selectedPath]);
 
   React.useEffect(() => {
     if (!selectedPath || !fileContent?.content || diffAnnotations.length === 0) return;

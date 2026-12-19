@@ -149,9 +149,9 @@ export const RunWaterfallInspector: React.FC<RunWaterfallInspectorProps> = ({
               </span>
               <span
                 className={`rounded-full px-2 py-0.5 font-mono text-[9px] uppercase font-semibold border ${
-                  detail?.run.status === 'running'
+                  ['running', 'active', 'queued', 'pending'].includes((detail?.run.status ?? '').toLowerCase())
                     ? 'border-task-blocked/30 bg-task-blocked/15 text-task-blocked animate-pulse'
-                    : detail?.run.status === 'success'
+                    : ['success', 'succeeded', 'completed'].includes((detail?.run.status ?? '').toLowerCase())
                     ? 'border-task-active/30 bg-task-active/15 text-task-active'
                     : 'border-task-failed/30 bg-task-failed/15 text-task-failed'
                 }`}

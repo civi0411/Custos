@@ -99,9 +99,14 @@ mod tests {
                 .with_source_text(source);
         assert!(valid_claim.verify().is_ok());
 
-        let mismatched_quote =
-            EvidenceGroundingInvariant::new("paper_42", "sha256_abcd1234", "fabricated quote", 0, 16)
-                .with_source_text(source);
+        let mismatched_quote = EvidenceGroundingInvariant::new(
+            "paper_42",
+            "sha256_abcd1234",
+            "fabricated quote",
+            0,
+            16,
+        )
+        .with_source_text(source);
         assert!(mismatched_quote.verify().is_err());
 
         let out_of_bounds =

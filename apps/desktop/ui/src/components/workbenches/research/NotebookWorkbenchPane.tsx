@@ -11,6 +11,7 @@ import { RedlineDiffView } from '@/components/common/RedlineDiffView';
 import { WorkflowStarters } from './WorkflowStarters';
 import { WorkbenchEmptyState } from '@/components/common/WorkbenchPane';
 import { useAgentSurfaceSync } from '@/components/common/HumanAgentGuide';
+import { confirmDialog } from '@/components/common/ConfirmModal';
 
 export interface NotebookWorkbenchPaneProps {
   sessionId?: string;
@@ -247,6 +248,15 @@ export const NotebookWorkbenchPane: React.FC<NotebookWorkbenchPaneProps> = ({ se
       const parsed = JSON.parse(await file.text());
       if (epoch !== generation.current || busy.current || saveInFlight.current) return;
       const imported = importNotebookCells(parsed, sessionId);
+      if (cells.length > 0) {
+        const ok = await confirmDialog({
+          title: 'Replace Notebook Cells?',
+          message: `Importing "${file.name}" (${imported.length} cells) will replace all ${cells.length} existing cell(s).`,
+          confirmLabel: 'Replace Cells',
+          danger: true,
+        });
+        if (!ok || epoch !== generation.current) return;
+      }
       change(imported);
       onShowToast?.(`Imported ${imported.length} cell(s) from ${file.name}`);
     } catch (reason) {
@@ -525,7 +535,7 @@ export const NotebookWorkbenchPane: React.FC<NotebookWorkbenchPaneProps> = ({ se
               <>
                 <textarea aria-label={`Cell ${index+1} source`} value={cell.source} disabled={disabled} spellCheck={false} rows={Math.max(2, Math.min(18, cell.source.split('\n').length))} onChange={event => change(cells.map(item => item.id === cell.id ? editNotebookCell(item, event.target.value) : item))} onKeyDown={event => { if ((event.shiftKey || event.metaKey || event.ctrlKey) && event.key === 'Enter') { event.preventDefault(); if (!disabled && workspace && cell.source.trim()) requestRunCell(cell.id); } else if (event.key === 'Tab') { event.preventDefault(); const el = event.currentTarget; const start = el.selectionStart; const end = el.selectionEnd; const next = `${cell.source.slice(0, start)}  ${cell.source.slice(end)}`; change(cells.map(item => item.id === cell.id ? editNotebookCell(item, next) : item)); requestAnimationFrame(() => { el.selectionStart = el.selectionEnd = start + 2; }); } }} className="w-full resize-y p-3 text-xs font-mono bg-transparent outline-none select-text" />
                 {(cell.stdout || cell.stderr || cell.output_image) && <div className="border-t border-border-subtle bg-canvas-inset p-3 text-xs select-text space-y-2 relative group/out">
-                  <button type="button" onClick={() => setCells(prev => prev.map(item => item.id === cell.id ? { ...item, stdout: null, stderr: null, output_image: null, execution_count: null, wall_ms: null } : item))} className="absolute top-2 right-2 min-h-6 px-2 py-0.5 rounded text-[10px] text-fg-muted hover:text-fg-editor hover:bg-surface-3 opacity-65 group-hover/out:opacity-100 focus-visible:opacity-100 transition-opacity" aria-label={`Clear output of cell ${index + 1}`} title="Clear output">Clear</button>
+                  <button type="button" onClick={() => change(cells.map(item => item.id === cell.id ? { ...item, stdout: null, stderr: null, output_image: null, execution_count: null, wall_ms: null } : item))} className="absolute top-2 right-2 min-h-6 px-2 py-0.5 rounded text-[10px] text-fg-muted hover:text-fg-editor hover:bg-surface-3 opacity-65 group-hover/out:opacity-100 focus-visible:opacity-100 transition-opacity" aria-label={`Clear output of cell ${index + 1}`} title="Clear output">Clear</button>
                   {cell.stdout && <pre className="whitespace-pre-wrap break-words">{cell.stdout}</pre>}{cell.stderr && <pre className="text-task-failed whitespace-pre-wrap break-words">{cell.stderr}</pre>}
                   {cell.output_image && <img src={cell.output_image} alt={`Output of cell ${index+1}`} className="max-h-96 max-w-full object-contain" />}
                   {cell.epoch !== kernel?.epoch && <p className="text-fg-muted">Output belongs to a previous worker epoch.</p>}

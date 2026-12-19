@@ -110,6 +110,13 @@ export const ExperimentTreeCanvas: React.FC<ExperimentTreeCanvasProps> = ({
           const isSelected = node.id === selectedId;
           const isWinner = node.id === winnerId;
           const canReproduce = Boolean(node.source_digest && node.env_receipt?.lockfile_digest);
+          const isFrozen = ['completed', 'collected', 'done', 'succeeded', 'failed'].includes(
+            (node.exec_state || '').toLowerCase(),
+          );
+          const srcShort = node.source_digest ? node.source_digest.replace(/^sha256:/, '').slice(0, 8) : null;
+          const envShort = node.env_receipt?.lockfile_digest
+            ? node.env_receipt.lockfile_digest.replace(/^sha256:/, '').slice(0, 8)
+            : null;
           return (
             <div
               key={node.id}
@@ -154,6 +161,16 @@ export const ExperimentTreeCanvas: React.FC<ExperimentTreeCanvasProps> = ({
                   <span className="rounded bg-surface-3 px-1.5 py-0.5 font-mono text-[10px] text-fg-muted">
                     {node.exec_state}
                   </span>
+                  <span
+                    className={`rounded px-1.5 py-0.5 font-mono text-[10px] font-medium ${
+                      isFrozen
+                        ? 'bg-workbench-accent/15 text-workbench-accent'
+                        : 'bg-surface-3/70 text-fg-subtle'
+                    }`}
+                    title={isFrozen ? 'Immutable Frozen attempt — fork a child attempt to iterate' : 'Provisional attempt — eligible for infra retry'}
+                  >
+                    {isFrozen ? 'Frozen' : 'Provisional'}
+                  </span>
                   {isWinner && (
                     <span className="inline-flex items-center gap-1 rounded bg-task-active/15 px-1.5 py-0.5 text-[10px] font-semibold text-task-active">
                       <Award className="h-3 w-3" /> Winner
@@ -189,11 +206,16 @@ export const ExperimentTreeCanvas: React.FC<ExperimentTreeCanvasProps> = ({
                   </button>
                 </div>
               </div>
-              {node.parent_checkpoint_id && (
-                <div className="mt-1 font-mono text-[10px] text-fg-subtle">
-                  parent: {node.parent_checkpoint_id}
-                </div>
-              )}
+              <div className="mt-1.5 flex flex-wrap items-center gap-2 font-mono text-[10px] text-fg-subtle">
+                {node.parent_checkpoint_id && <span>parent: {node.parent_checkpoint_id}</span>}
+                {srcShort && <span className="rounded bg-surface-3/60 px-1.5 py-0.5 text-fg-muted">src:{srcShort}</span>}
+                {envShort && <span className="rounded bg-surface-3/60 px-1.5 py-0.5 text-fg-muted">env:{envShort}</span>}
+                {!canReproduce && (
+                  <span className="rounded bg-task-blocked/10 px-1.5 py-0.5 text-task-blocked">
+                    Unsealed (missing {!srcShort ? 'source_digest' : 'env_receipt'})
+                  </span>
+                )}
+              </div>
             </div>
           );
         })}
