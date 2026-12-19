@@ -38,3 +38,13 @@ export async function getGitManifest(workspaceRoot: string): Promise<Record<stri
     workspace_root: workspaceRoot,
   });
 }
+
+export async function rebuildGitIndex(
+  workspaceRoot: string,
+  workspaceId?: string,
+): Promise<Record<string, unknown>> {
+  return daemonClient.request<Record<string, unknown>>('v1.git.rebuild', {
+    workspace_root: workspaceRoot,
+    ...(workspaceId ? { workspace_id: workspaceId } : {}),
+  });
+}

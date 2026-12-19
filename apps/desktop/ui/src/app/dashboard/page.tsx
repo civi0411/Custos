@@ -6,6 +6,8 @@ import {
 } from 'lucide-react';
 import { daemonClient } from '@/api/daemon_client';
 import { useAppContext } from '@/context/AppContext';
+import { useGovernance } from '@/context/GovernanceContext';
+import { buildBossRoomRoute } from '@/architecture/bossNavigation';
 import { RunWaterfallInspector } from '@/components/workbenches/shared/run-inspector/RunWaterfallInspector';
 import { studioHandoffRouter } from '@/architecture/studioHandoff';
 import { DashboardHeader } from './DashboardHeader';
@@ -60,6 +62,7 @@ export const DashboardPage: React.FC = () => {
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const app = useAppContext();
+  const { botEscalations, refresh: refreshGovernance } = useGovernance();
 
   const [scope, setScope] = useState<'project' | 'all'>(() => searchParams.get('scope') === 'all' ? 'all' : 'project');
   const [workbenchFilter, setWorkbenchFilter] = useState<string>('all');
@@ -132,6 +135,7 @@ export const DashboardPage: React.FC = () => {
     const unsub = daemonClient.subscribeGlobalEvents((ev) => {
       if ((ev.type === 'run_updated' || ev.type === 'domain_data_updated' || ev.type === 'persona_item_updated' || ev.type === 'lagged') && !document.hidden) {
         void refresh();
+        if (ev.type === 'persona_item_updated' || ev.type === 'lagged') void refreshGovernance();
       }
     });
     const timer = window.setInterval(() => {
@@ -142,7 +146,7 @@ export const DashboardPage: React.FC = () => {
       unsub();
       window.clearInterval(timer);
     };
-  }, [refresh]);
+  }, [refresh, refreshGovernance]);
 
   useEffect(() => {
     setSelectedRun(null);
@@ -246,12 +250,13 @@ export const DashboardPage: React.FC = () => {
           const b = supervisionBucket(item.status);
           return b === 'attention' || (b === 'running' && item.findings && item.findings.length > 0);
         }).length +
-        blockedTasks.length,
+        blockedTasks.length +
+        botEscalations.length,
       running: items.filter((item) => supervisionBucket(item.status) === 'running').length,
       review: items.filter((item) => supervisionBucket(item.status) === 'review').length,
       history: items.filter((item) => supervisionBucket(item.status) === 'history').length,
     }),
-    [items, blockedTasks]
+    [items, blockedTasks, botEscalations.length]
   );
 
   React.useEffect(() => {
@@ -291,8 +296,8 @@ export const DashboardPage: React.FC = () => {
 
   useEffect(() => {
     const requestedScope = searchParams.get('scope') === 'all' || searchParams.has('runId') || searchParams.has('taskId') ? 'all' : 'project';
-    if (requestedScope !== scope) setScope(requestedScope);
-  }, [scope, searchParams]);
+    setScope(requestedScope);
+  }, [searchParams]);
 
   const appliedUrlRef = useRef<string | null>(null);
   useEffect(() => {
@@ -412,6 +417,24 @@ export const DashboardPage: React.FC = () => {
           aria-label="Supervised work and runs"
           className={`${selectedRun || selectedTask ? 'hidden lg:flex' : 'flex'} min-h-0 flex-col overflow-y-auto border-r border-border-subtle bg-surface-0 p-3 space-y-2`}
         >
+          {bucket === 'attention' &&
+            botEscalations
+              .filter((e) => !search.trim() || `${e.title || ''} ${e.persona_id || ''}`.toLowerCase().includes(search.toLowerCase()))
+              .map((e) => (
+                <button
+                  type="button"
+                  key={`bot-${e.id}`}
+                  onClick={() => navigate(buildBossRoomRoute({ personaId: e.persona_id || 'boss' }))}
+                  className="w-full rounded-xl border border-workbench-accent/30 bg-surface-1 px-3 py-2 text-left text-xs hover:bg-surface-2 transition cursor-pointer"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="truncate font-medium text-fg-editor">{e.title || 'Bot escalation'}</span>
+                    <span className="shrink-0 rounded bg-workbench-accent/15 px-1.5 py-0.5 text-[10px] font-medium text-workbench-accent">
+                      @{e.persona_id || 'boss'}
+                    </span>
+                  </div>
+                </button>
+              ))}
           {bucket === 'attention' &&
             blockedTasks
               .filter((t) => t.title.toLowerCase().includes(search.toLowerCase()))

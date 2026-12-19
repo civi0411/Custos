@@ -75,7 +75,12 @@ export function confirmDialog(opts: Omit<PendingConfirm, 'onConfirm'>): Promise<
 export const ConfirmModalHost: React.FC = () => {
   const [active, setActive] = React.useState<QueuedConfirm | null>(null);
   React.useEffect(() => {
-    const handler = (item: QueuedConfirm | null) => setActive(item);
+    const handler = (item: QueuedConfirm | null) => {
+      setActive((prev) => {
+        if (prev && prev !== item) prev.resolve(false);
+        return item;
+      });
+    };
     confirmListeners.add(handler);
     return () => { confirmListeners.delete(handler); };
   }, []);

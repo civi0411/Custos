@@ -229,6 +229,14 @@ export const DEFAULT_RESOURCES: ResourceDefinition[] = [
     group: 'Shared',
     status: 'available',
   },
+  {
+    id: 'evidence',
+    title: 'Evidence & Blame',
+    description: 'Causal lineage, grounded claims, and verification receipts.',
+    icon: ShieldCheck,
+    group: 'Engineering',
+    status: 'available',
+  },
 
   // Research Workbench
   {

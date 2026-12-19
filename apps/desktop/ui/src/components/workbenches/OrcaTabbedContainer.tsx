@@ -270,7 +270,7 @@ export const OrcaTabbedContainer = React.memo(function OrcaTabbedContainer(props
   React.useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if (!rootRef.current || rootRef.current.offsetParent === null) return;
-      const modalOpen = Boolean(document.querySelector('[role="dialog"][aria-modal="true"]'));
+      const modalOpen = Boolean(document.querySelector('[aria-modal="true"]'));
       if (event.key === 'Escape' && !modalOpen && stateRef.current.zoomedGroupId) {
         event.preventDefault();
         dispatch({ type: 'zoom', groupId: stateRef.current.zoomedGroupId });

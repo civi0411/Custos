@@ -522,6 +522,16 @@ export class GatewayAndSkillsClient {
     return this.transport.request('v1.continuity.recovery.words', {});
   }
 
+  async restoreContinuityRecoveryWords(
+    words: string[],
+    workspaceId?: string,
+  ): Promise<Record<string, unknown>> {
+    return this.transport.request('v1.continuity.recovery.restore', {
+      words,
+      ...(workspaceId ? { workspace_id: workspaceId } : {}),
+    });
+  }
+
   async createContinuityPairingOffer(endpointHint?: string): Promise<Record<string, unknown>> {
     return this.transport.request('v1.continuity.pairing.offer', endpointHint ? { endpoint_hint: endpointHint } : {});
   }

@@ -1,8 +1,10 @@
 import React, { useEffect, useState } from 'react';
 import { motion } from 'framer-motion';
 import { X, GitBranch, ShieldCheck, FolderInput } from 'lucide-react';
+import { useNavigate } from 'react-router-dom';
 import { daemonClient } from '@/api/daemon_client';
 import { useAppContext } from '@/context/AppContext';
+import { emitAppEvent } from '@/lib/appEvents';
 import { SPRING_POP, TRANSITION_MENU } from '@/lib/motion';
 
 export interface ContinuityResumeSheetProps {
@@ -26,6 +28,7 @@ export const ContinuityResumeSheet: React.FC<ContinuityResumeSheetProps> = ({
   bundleBytesBase64,
   onClose,
 }) => {
+  const navigate = useNavigate();
   const { activeWorkspaceId, workspaces } = useAppContext();
   const activeWs = workspaces.find((w) => w.id === activeWorkspaceId);
 
@@ -89,6 +92,10 @@ export const ContinuityResumeSheet: React.FC<ContinuityResumeSheetProps> = ({
   };
 
   const handleResume = async () => {
+    if (!bundleBytesBase64 && !bundlePath.trim()) {
+      setError('Drop a .cstb file or enter a bundle path.');
+      return;
+    }
     setBusy(true);
     setError(null);
     try {
@@ -102,6 +109,7 @@ export const ContinuityResumeSheet: React.FC<ContinuityResumeSheetProps> = ({
       setResumedWorktree(
         typeof res.worktree_path === 'string' ? res.worktree_path : 'Isolated CoW worktree ready',
       );
+      emitAppEvent('custos:workspace-mutated', activeWorkspaceId ? { workspaceId: activeWorkspaceId } : undefined);
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     } finally {
@@ -189,9 +197,21 @@ export const ContinuityResumeSheet: React.FC<ContinuityResumeSheetProps> = ({
           )}
 
           {resumedWorktree && (
-            <div className="flex items-center gap-2 rounded-lg border border-task-active/35 bg-task-active/10 px-3 py-2 text-xs text-task-active">
-              <GitBranch className="size-4 shrink-0" />
-              <span className="truncate font-mono">{resumedWorktree}</span>
+            <div className="flex items-center justify-between gap-2 rounded-lg border border-task-active/35 bg-task-active/10 px-3 py-2 text-xs text-task-active">
+              <div className="flex items-center gap-2 min-w-0">
+                <GitBranch className="size-4 shrink-0" />
+                <span className="truncate font-mono">{resumedWorktree}</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  onClose();
+                  navigate('/studio');
+                }}
+                className="shrink-0 rounded-md bg-task-active px-2 py-1 text-[11px] font-medium text-on-accent hover:opacity-90 cursor-pointer"
+              >
+                Open in Studio
+              </button>
             </div>
           )}
         </div>

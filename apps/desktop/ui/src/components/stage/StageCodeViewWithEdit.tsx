@@ -47,25 +47,25 @@ export const StageInteractiveTextView: React.FC<StageBodyInteractiveProps> = ({
 
   return (
     <div className="relative flex h-full w-full flex-col overflow-hidden">
-      <div className="flex shrink-0 items-center justify-between gap-2 border-b border-border-subtle/70 bg-surface-1/60 px-3 py-1 text-[11px]">
-        <div className="flex items-center gap-2">
-          {selectedSnippet && !editing && (
-            <button
-              type="button"
-              onClick={() => {
-                onAskSelection(selectedSnippet);
-                setSelectedSnippet('');
-              }}
-              className="inline-flex items-center gap-1 rounded bg-workbench-accent px-2 py-0.5 text-[10.5px] font-medium text-white hover:opacity-90 cursor-pointer"
-            >
-              <Send className="size-2.5" />
-              Edit Selection
-            </button>
-          )}
-        </div>
-        <div className="flex items-center gap-1.5">
-          {editing ? (
-            <>
+      {(editing || selectedSnippet) ? (
+        <div className="flex shrink-0 items-center justify-between gap-2 border-b border-border-subtle/70 bg-surface-1/60 px-3 py-1 text-[11px]">
+          <div className="flex items-center gap-2">
+            {selectedSnippet && !editing && (
+              <button
+                type="button"
+                onClick={() => {
+                  onAskSelection(selectedSnippet);
+                  setSelectedSnippet('');
+                }}
+                className="inline-flex items-center gap-1 rounded bg-workbench-accent px-2 py-0.5 text-[10.5px] font-medium text-on-accent hover:opacity-90 cursor-pointer"
+              >
+                <Send className="size-2.5" />
+                Edit Selection
+              </button>
+            )}
+          </div>
+          {editing && (
+            <div className="flex items-center gap-1.5">
               <button
                 type="button"
                 onClick={() => {
@@ -81,25 +81,25 @@ export const StageInteractiveTextView: React.FC<StageBodyInteractiveProps> = ({
                 type="button"
                 disabled={saving || draft === artifact.content}
                 onClick={() => void handleSave()}
-                className="inline-flex items-center gap-1 rounded bg-workbench-accent px-2.5 py-0.5 text-[10.5px] font-medium text-white hover:opacity-90 disabled:opacity-45 cursor-pointer"
+                className="inline-flex items-center gap-1 rounded bg-workbench-accent px-2.5 py-0.5 text-[10.5px] font-medium text-on-accent hover:opacity-90 disabled:opacity-45 cursor-pointer"
               >
                 <Save className="size-3" />
                 {saving ? 'Saving…' : `Save v${artifact.version + 1}`}
               </button>
-            </>
-          ) : (
-            <button
-              type="button"
-              onClick={() => setEditing(true)}
-              className="inline-flex items-center gap-1 rounded border border-border-subtle bg-surface-0 px-2 py-0.5 text-[10.5px] text-fg-default hover:bg-surface-2 cursor-pointer"
-              title="Edit artifact inline and save as human revision"
-            >
-              <Pencil className="size-2.5" />
-              Quick Edit
-            </button>
+            </div>
           )}
         </div>
-      </div>
+      ) : (
+        <button
+          type="button"
+          onClick={() => setEditing(true)}
+          className="absolute right-2.5 top-2 z-10 inline-flex items-center gap-1 rounded border border-border-subtle bg-surface-1/90 px-2 py-0.5 text-[10.5px] text-fg-default shadow-xs backdrop-blur-xs hover:bg-surface-2 cursor-pointer"
+          title="Edit artifact inline and save as human revision"
+        >
+          <Pencil className="size-2.5" />
+          Edit
+        </button>
+      )}
 
       {editing ? (
         <textarea

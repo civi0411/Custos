@@ -3,7 +3,6 @@ import { useNavigate } from 'react-router-dom';
 import { buildBossRoomRoute } from '@/architecture/bossNavigation';
 import { Bot } from 'lucide-react';
 import { ConversationWelcomeHero } from './ConversationWelcomeHero';
-import { SubthreadResolutionStrip } from './SubthreadResolutionStrip';
 import { TurnChangesCard } from './TurnChangesCard';
 import type { Session, ChatMessage } from '@/types';
 import type { ActiveWorkbench } from '@/types/workbench';
@@ -314,8 +313,8 @@ export function ConversationPane({
     finally { submitting.current = false; setIsSubmitting(false); }
   };
 
-  const handleSteer = async () => {
-    const submitted = inputText;
+  const handleSteer = async (overrideText?: string) => {
+    const submitted = overrideText !== undefined ? overrideText : inputText;
     const text = submitted.trim();
     const sessionId = draftSessionId;
     if (!text || !liveMessage?.runId || submitting.current) return;
@@ -326,7 +325,7 @@ export function ConversationPane({
     submitting.current = true; setIsSubmitting(true);
     try {
       await daemonClient.steerHarness(session.nativeHarnessId, liveMessage.runId, text);
-      clearAcceptedConversationDraft(sessionId, submitted, true);
+      if (overrideText === undefined) clearAcceptedConversationDraft(sessionId, submitted, true);
       onShowToast?.('Additional guidance accepted by the agent.');
     } catch (error) { onShowToast?.(`Guidance was not accepted: ${String(error)}`); }
     finally { submitting.current = false; setIsSubmitting(false); }
@@ -397,11 +396,6 @@ export function ConversationPane({
           />
         ) : (
           <div className="space-y-7 max-w-[740px] mx-auto w-full pb-4">
-            <SubthreadResolutionStrip sessionId={session.id} />
-            <TurnChangesCard
-              sessionId={session.id}
-              onOpenDiff={() => onOpenTab?.('changes', 'custos://resource/changes', 'Changes', 'split')}
-            />
             {session.messages.map((msg, i) => {
               const isLive = Boolean(liveMessage?.runId && msg.runId === liveMessage.runId);
               const text = isLive && liveSnapshot?.text !== undefined ? liveSnapshot.text : msg.text;
@@ -447,6 +441,17 @@ export function ConversationPane({
                 onDismiss={() => setPlanPreview(null)}
               />
             )}
+            <TurnChangesCard
+              sessionId={session.id}
+              onOpenDiff={(turnId) =>
+                onOpenTab?.(
+                  'changes',
+                  turnId ? `custos://resource/changes?turn=${encodeURIComponent(turnId)}` : 'custos://resource/changes',
+                  'Changes',
+                  'split',
+                )
+              }
+            />
           </div>
         )}
         {botDispatchNotice && (
@@ -465,17 +470,6 @@ export function ConversationPane({
         <>
           <div aria-hidden="true" className={`conversation-scroll-blur conversation-scroll-blur-top ${scrollEdges.top ? 'is-visible' : ''}`} />
           <div className="conversation-turn-rail absolute right-2.5 top-1/2 -translate-y-1/2 z-10 flex flex-col items-end gap-2">
-            <button
-              type="button"
-              onClick={() => {
-                const tail = session.messages.slice(-4).map((m) => `${m.role}: ${(m.text || '').slice(0, 240)}`).join('\n');
-                navigate(buildBossRoomRoute({ personaId: 'boss', workspaceId: boundWorkspace?.id || activeWorkspaceId || undefined, prompt: `Hand-off from ${mode} (${session.title}):\n${tail}` }));
-              }}
-              title="Hand off session summary to @Boss"
-              className="rounded-full border border-border-subtle bg-surface-1/90 px-2 py-1 text-[10px] font-medium text-workbench-accent shadow-sm hover:bg-surface-2 cursor-pointer"
-            >
-              @Boss ↗
-            </button>
             <TurnNavigatorRail
               turns={session.messages.map((m, idx) => ({ id: String(m.id || idx), role: m.role === 'user' ? 'user' : 'assistant', label: m.role === 'user' ? 'You' : 'Agent' }))}
               onSelectTurn={(id) => scrollRef.current?.querySelector<HTMLElement>(`[data-turn-id="${id}"]`)?.scrollIntoView({ behavior: 'smooth', block: 'start' })}
@@ -525,7 +519,9 @@ export function ConversationPane({
           onDropQueuedPrompt={promptQueue.drop}
           onSteerQueuedPrompt={(id) => {
             const t = promptQueue.popText(id);
-            if (t) void handleSend(t);
+            if (!t) return;
+            if (liveMessage?.runId && session.nativeHarnessId) void handleSteer(t);
+            else void handleSend(t);
           }}
         />
       )}

@@ -49,7 +49,6 @@ export interface ArtifactAgentBarProps {
  * directly to populated workbench artifacts (Human points at artifact -> Agent deepens).
  */
 export const ArtifactAgentBar: React.FC<ArtifactAgentBarProps> = ({
-  title = 'Co-create with Agent',
   sessionId,
   workspaceId,
   sourceTabId,
@@ -70,12 +69,8 @@ export const ArtifactAgentBar: React.FC<ArtifactAgentBarProps> = ({
 
   return (
     <div
-      className={`flex flex-wrap items-center gap-1.5 rounded-lg border border-border-subtle bg-surface-1/80 px-2.5 py-1.5 text-xs ${className}`}
+      className={`flex flex-wrap items-center gap-1.5 border-b border-border-subtle/40 px-2 py-1 text-xs ${className}`}
     >
-      <span className="inline-flex items-center gap-1 text-[10px] font-mono uppercase tracking-wider text-fg-subtle mr-1">
-        <Sparkles className="h-3 w-3 text-workbench-accent shrink-0" />
-        {title}
-      </span>
 
       {jobActions.map((job) => (
         <JobActionButton

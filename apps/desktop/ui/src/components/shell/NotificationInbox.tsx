@@ -234,7 +234,7 @@ export function NotificationInbox({ onOpen }: { onOpen: () => void }) {
               </button>
             )}
           </div>
-          <div className="min-h-0 flex-1 overflow-y-auto p-2">
+          <div className="min-h-0 flex-1 overflow-y-auto">
             {shownNotifications.length === 0 ? (
               <div className="px-4 py-8 text-center">
                 <CircleCheck className="mx-auto size-5 text-task-done" />
@@ -249,7 +249,7 @@ export function NotificationInbox({ onOpen }: { onOpen: () => void }) {
                   if (item.runId) navigate(`/dashboard?scope=all&bucket=${item.bucket}&runId=${encodeURIComponent(item.runId)}`);
                   else if (item.taskId) navigate(`/dashboard?scope=all&bucket=attention&taskId=${encodeURIComponent(item.taskId)}`);
                   else { setActiveWorkbench('copilot'); openInspectorTab('inbox'); navigate('/studio'); }
-                }} className="group flex w-full items-start gap-3 rounded-lg px-3 py-2.5 text-left transition hover:bg-surface-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent">
+                }} className="group flex w-full items-start gap-3 border-b border-border-subtle/40 px-3 py-2 text-left transition hover:bg-surface-2/60 focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent">
                   <span className={`mt-0.5 flex size-7 shrink-0 items-center justify-center rounded-full ${item.succeeded ? 'bg-task-done/10 text-task-done' : 'bg-task-blocked/10 text-task-blocked'}`}>
                     {item.succeeded ? <CircleCheck size={15} /> : <AlertCircle size={15} />}
                   </span>

@@ -62,7 +62,6 @@ export const StageHeaderBar: React.FC<StageHeaderBarProps> = ({
   togglePicker,
   copied,
   zenOpen,
-  resolvedDomain,
   onSelectArtifact,
   onRefreshShelf,
   onSelectVersion,
@@ -99,11 +98,7 @@ export const StageHeaderBar: React.FC<StageHeaderBarProps> = ({
             <span className="truncate text-[12px] font-semibold text-fg-editor" title={artifact.title}>
               {artifact.title}
             </span>
-            {resolvedDomain?.descriptor.badge?.(artifact) && (
-              <span className="rounded bg-workbench-accent/15 px-1.5 py-0.5 font-mono text-[10px] text-workbench-accent shrink-0">
-                {resolvedDomain.descriptor.badge(artifact)}
-              </span>
-            )}
+            {sortedVersions.length > 1 && (
             <div className="ml-1 flex items-center rounded border border-border-subtle bg-surface-0 text-[10.5px] font-mono">
               <button
                 type="button"
@@ -115,7 +110,7 @@ export const StageHeaderBar: React.FC<StageHeaderBarProps> = ({
                 <ChevronLeft className="size-3" />
               </button>
               <span className="px-1 text-fg-editor">
-                v{artifact.version}/{Math.max(sortedVersions.length, 1)}
+                v{artifact.version}/{sortedVersions.length}
               </span>
               <button
                 type="button"
@@ -130,6 +125,7 @@ export const StageHeaderBar: React.FC<StageHeaderBarProps> = ({
                 <ChevronRight className="size-3" />
               </button>
             </div>
+            )}
           </>
         )}
       </div>
@@ -165,7 +161,7 @@ export const StageHeaderBar: React.FC<StageHeaderBarProps> = ({
               title="Point & Steer: click an element in preview to edit it"
               aria-pressed={pickerOn}
               className={`rounded p-1 cursor-pointer ${
-                pickerOn ? 'bg-workbench-accent text-white' : 'text-fg-muted hover:text-fg-editor'
+                pickerOn ? 'bg-workbench-accent text-on-accent' : 'text-fg-muted hover:text-fg-editor'
               }`}
             >
               <Crosshair className="size-3" />

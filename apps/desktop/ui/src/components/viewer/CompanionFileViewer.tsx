@@ -1,4 +1,4 @@
-import React, { useMemo } from 'react';
+import React, { useMemo, useState } from 'react';
 import {
   FileText,
   FileCode,
@@ -152,7 +152,6 @@ export const CompanionFileViewer: React.FC<CompanionFileViewerProps> = ({
   isBinary = false,
   truncated = false,
   sizeBytes = 0,
-  lineCount = 0,
   isDirty = false,
   isReadOnly = false,
   onChangeText,
@@ -163,45 +162,32 @@ export const CompanionFileViewer: React.FC<CompanionFileViewerProps> = ({
   className = '',
 }) => {
   const { type, label, icon: TypeIcon } = useMemo(() => detectFileType(path, isBinary), [path, isBinary]);
+  const [headerSlot, setHeaderSlot] = useState<HTMLDivElement | null>(null);
 
   return (
     <div className={`flex flex-col h-full bg-canvas text-fg-editor overflow-hidden ${className}`}>
-      {/* Top Header Bar (matches DiffViewerCanvas min-h-9 px-3 for zero height jump) */}
-      <div className="flex min-h-9 shrink-0 flex-wrap items-center justify-between gap-2 px-3 py-1.5 border-b border-border-subtle bg-canvas-subtle">
-        {/* Left: Path, Type Badge & Dirty State */}
+      {/* Single unified h-9 header bar hosting active viewer controls via portal */}
+      <div className="flex h-9 shrink-0 items-center justify-between gap-2 px-3 border-b border-border-subtle bg-canvas-subtle overflow-x-auto">
         <div className="flex items-center gap-2 min-w-0 flex-1">
           <TypeIcon className="h-3.5 w-3.5 text-fg-muted shrink-0" />
-          <span className="font-mono text-xs font-medium text-fg-editor truncate max-w-sm">
+          <span className="font-mono text-xs font-medium text-fg-editor truncate max-w-sm" title={path}>
             {path}
           </span>
           {isDirty && (
             <span className="h-2 w-2 rounded-full bg-task-blocked shrink-0" title="Unsaved changes" />
           )}
-
-          <span className="text-[10px] font-mono font-medium px-1.5 py-0.5 rounded bg-surface-2 text-fg-muted border border-border-subtle shrink-0">
-            {label}
-          </span>
-          {lineCount > 0 && (
-            <span className="text-[10px] text-fg-subtle hidden sm:inline">
-              {lineCount.toLocaleString()} lines
-            </span>
-          )}
         </div>
 
-        {/* Right: Actions & Save Button */}
-        <div className="flex flex-wrap items-center gap-2 shrink-0">
+        <div className="flex items-center gap-1.5 shrink-0">
+          <div ref={setHeaderSlot} className="flex items-center gap-1.5 shrink-0" />
           {extraHeaderActions}
 
-          {onSave && !isReadOnly && type !== 'pdf' && type !== 'binary' && (
+          {onSave && !isReadOnly && isDirty && type !== 'pdf' && type !== 'binary' && (
             <button
               type="button"
               onClick={onSave}
-              disabled={saving || !isDirty}
-              className={`flex items-center gap-1.5 rounded px-2.5 py-1 text-xs font-medium transition ${
-                isDirty
-                  ? 'bg-task-active text-on-accent hover:opacity-90 shadow-sm'
-                  : 'border border-[var(--color-border-subtle)] bg-[var(--color-surface-2)] text-[var(--color-fg-muted)] opacity-50 cursor-not-allowed'
-              }`}
+              disabled={saving}
+              className="flex items-center gap-1 rounded px-2 py-0.5 text-[11px] font-medium bg-task-active text-on-accent hover:opacity-90 shadow-sm transition cursor-pointer"
             >
               <Save className="h-3 w-3" />
               <span>{saving ? 'Saving...' : `Save ${formatKeyCombo({ ctrlOrCmd: true, key: 'S' })}`}</span>
@@ -218,12 +204,14 @@ export const CompanionFileViewer: React.FC<CompanionFileViewerProps> = ({
             content={content}
             sizeBytes={sizeBytes}
             onOpenInBrowser={onOpenInBrowser}
+            headerSlot={headerSlot}
           />
         ) : type === 'markdown' ? (
           <MarkdownViewer
             content={content}
             isReadOnly={isReadOnly}
             onChangeText={onChangeText}
+            headerSlot={headerSlot}
           />
         ) : type === 'csv' || type === 'tsv' ? (
           <TabularDataViewer
@@ -231,6 +219,7 @@ export const CompanionFileViewer: React.FC<CompanionFileViewerProps> = ({
             isTsv={type === 'tsv'}
             isReadOnly={isReadOnly}
             onChangeText={onChangeText}
+            headerSlot={headerSlot}
           />
         ) : type === 'json' ? (
           <StructuredDataViewer
@@ -238,6 +227,7 @@ export const CompanionFileViewer: React.FC<CompanionFileViewerProps> = ({
             format={type}
             isReadOnly={isReadOnly}
             onChangeText={onChangeText}
+            headerSlot={headerSlot}
           />
         ) : type === 'svg' || type === 'image' ? (
           <VisualMediaViewer
@@ -246,6 +236,7 @@ export const CompanionFileViewer: React.FC<CompanionFileViewerProps> = ({
             sizeBytes={sizeBytes}
             isReadOnly={isReadOnly}
             onChangeText={onChangeText}
+            headerSlot={headerSlot}
           />
         ) : type === 'html' ? (
           <WebPreviewViewer
@@ -254,17 +245,20 @@ export const CompanionFileViewer: React.FC<CompanionFileViewerProps> = ({
             isReadOnly={isReadOnly}
             onChangeText={onChangeText}
             onOpenInBrowser={onOpenInBrowser}
+            headerSlot={headerSlot}
           />
         ) : type === 'genome' ? (
           <GenomeView
             filename={path}
             text={content}
+            headerSlot={headerSlot}
           />
         ) : type === 'binary' ? (
           <HexInspector
             path={path}
             content={content}
             sizeBytes={sizeBytes}
+            headerSlot={headerSlot}
           />
         ) : (
           <CodeTextViewer
@@ -273,6 +267,7 @@ export const CompanionFileViewer: React.FC<CompanionFileViewerProps> = ({
             isReadOnly={isReadOnly}
             onChangeText={onChangeText}
             language={label.split(' ')[0].toLowerCase()}
+            headerSlot={headerSlot}
           />
         )}
       </div>

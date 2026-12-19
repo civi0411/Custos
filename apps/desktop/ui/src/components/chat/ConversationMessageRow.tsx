@@ -74,12 +74,22 @@ export const ConversationMessageRow: React.FC<ConversationMessageRowProps> = Rea
     const reqId = (item.payload as any)?.request_id;
     const isHook = Boolean(reqId) || actionId.startsWith('hookperm');
     const resolvedId = String(reqId || actionId);
+    const expectedDigest =
+      typeof (item.payload as any)?.payload_digest === 'string'
+        ? ((item.payload as any).payload_digest as string)
+        : undefined;
     const reqPromise = isHook
       ? daemonClient.resolveHookPermission(resolvedId, true)
-      : daemonClient.approveOutbox(resolvedId).then(() => daemonClient.dispatchOutbox(resolvedId));
+      : daemonClient.approveOutbox(resolvedId, expectedDigest);
     return reqPromise
       .then(() => {
-        onShowToast?.('Action approved');
+        onShowToast?.(
+          isHook
+            ? 'Permission approved'
+            : expectedDigest
+              ? 'Action approved (digest-pinned) — dispatch from Outbox when ready'
+              : 'Action approved — dispatch from Outbox when ready',
+        );
         emitAppEvent('custos:workspace-mutated');
       })
       .catch((err) => {

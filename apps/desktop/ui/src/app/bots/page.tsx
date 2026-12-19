@@ -291,7 +291,8 @@ export const BotsRoomPage: React.FC = () => {
             onDoubleClick={resetCompanionWidth}
             onPointerDown={(e) => startCompanionResize(e, companionAsideRef.current)}
           />
-          <header role="tablist" className="flex h-9 shrink-0 items-stretch gap-1 border-b border-border-subtle bg-canvas-subtle px-2">
+          <div className="flex h-9 shrink-0 items-stretch gap-1 border-b border-border-subtle bg-canvas-subtle px-2">
+            <div role="tablist" className="flex flex-1 items-stretch gap-1">
             <button
               type="button"
               role="tab"
@@ -340,7 +341,8 @@ export const BotsRoomPage: React.FC = () => {
               <ShieldCheck className={`size-3.5 ${companionTab === 'scope' ? 'text-fg-editor' : 'text-fg-subtle'}`} />
               <span>Scope</span>
             </button>
-          </header>
+            </div>
+          </div>
           <div className="flex-1 min-h-0 overflow-y-auto p-2">
             {companionTab === 'command' ? (
               <BotCompanionPanel

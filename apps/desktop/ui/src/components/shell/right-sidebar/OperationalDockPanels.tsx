@@ -88,16 +88,13 @@ export const OperationalDockPanels: React.FC<OperationalDockPanelsProps> = (prop
         ) : totalCount === 0 ? (
           <Card><p>All caught up — no pending approvals or actions.</p></Card>
         ) : (
-          <div className="space-y-2.5">
+          <div className="space-y-2">
             {pendingHooks.length > 0 && (
-              <div className="space-y-1.5">
-                <div className="px-1 text-[10px] font-semibold uppercase tracking-wider text-task-blocked">
-                  Held Tool Permissions ({pendingHooks.length})
-                </div>
+              <DockSection title="Held Tool Permissions" count={pendingHooks.length}>
                 {pendingHooks.map((hk) => {
                   const isHookExpanded = expandedHookId === hk.request_id;
                   return (
-                  <div key={hk.request_id} className="rounded-md border border-task-blocked/30 bg-task-blocked/10 p-2 text-[11px] space-y-1.5">
+                  <div key={hk.request_id} className="border-b border-border-subtle/40 border-l-2 border-l-task-blocked bg-task-blocked/5 px-2.5 py-2 text-[11px] space-y-1.5">
                     <div className="flex items-center justify-between gap-2">
                       <span className="font-mono font-semibold text-fg-editor truncate">{hk.tool_name}</span>
                       {hk.tool_input && (
@@ -154,18 +151,15 @@ export const OperationalDockPanels: React.FC<OperationalDockPanelsProps> = (prop
                   </div>
                   );
                 })}
-              </div>
+              </DockSection>
             )}
 
             {uniqueBotItems.length > 0 && (
-              <div className="space-y-1.5">
-                <div className="px-1 text-[10px] font-semibold uppercase tracking-wider text-workbench-accent">
-                  Bot Escalations ({uniqueBotItems.length})
-                </div>
+              <DockSection title="Bot Escalations" count={uniqueBotItems.length}>
                 {uniqueBotItems.slice(0, 6).map((item) => {
                   const askQ = item.ask_questions?.[0];
                   return (
-                    <div key={item.id} className="rounded-md border border-border-subtle bg-surface-2/30 p-2 text-[11px] space-y-1.5">
+                    <div key={item.id} className="border-b border-border-subtle/40 px-2.5 py-2 text-[11px] space-y-1.5 hover:bg-surface-2/60">
                       <div className="font-medium text-fg-editor line-clamp-2">{item.title || item.summary || item.id}</div>
                       {item.persona_id && <div className="font-mono text-[9.5px] text-fg-subtle">@{item.persona_id}</div>}
                       {askQ ? (
@@ -208,16 +202,13 @@ export const OperationalDockPanels: React.FC<OperationalDockPanelsProps> = (prop
                     </div>
                   );
                 })}
-              </div>
+              </DockSection>
             )}
 
             {memoryProposals.length > 0 && (
-              <div className="space-y-1.5">
-                <div className="px-1 text-[10px] font-semibold uppercase tracking-wider text-fg-subtle">
-                  Memory Proposals ({memoryProposals.length})
-                </div>
+              <DockSection title="Memory Proposals" count={memoryProposals.length}>
                 {memoryProposals.slice(0, 6).map((prop) => (
-                  <div key={prop.proposal_id} className="rounded-md border border-border-subtle bg-surface-2/30 p-2 text-[11px] space-y-1.5">
+                  <div key={prop.proposal_id} className="border-b border-border-subtle/40 px-2.5 py-2 text-[11px] space-y-1.5 hover:bg-surface-2/60">
                     <div className="text-fg-editor">
                       <span className="font-mono text-[10px] text-fg-muted">{prop.subject}</span> · {prop.predicate} → <strong>{prop.object}</strong>
                     </div>
@@ -241,14 +232,11 @@ export const OperationalDockPanels: React.FC<OperationalDockPanelsProps> = (prop
                     </div>
                   </div>
                 ))}
-              </div>
+              </DockSection>
             )}
 
             {actionableOutbox.length > 0 && (
-              <div className="space-y-1.5">
-                <div className="px-1 text-[10px] font-semibold uppercase tracking-wider text-fg-subtle">
-                  Outbox Actions ({actionableOutbox.length})
-                </div>
+              <DockSection title="Outbox Actions" count={actionableOutbox.length}>
                 {actionableOutbox.slice(0, 8).map((item) => {
                   const cleanTitle = (item.title || '').replace(/^Outbox:\s*act_[a-zA-Z0-9_-]+$/i, 'External action') || 'External action';
                   return (
@@ -267,7 +255,7 @@ export const OperationalDockPanels: React.FC<OperationalDockPanelsProps> = (prop
                         { id: 'copy-action-id', label: 'Copy Action ID', execute: copyValue(item.id) },
                       ], item, event.currentTarget);
                     }}
-                    className="rounded-md border border-border-subtle bg-surface-2/30 p-2 text-[11px] space-y-1.5"
+                    className="border-b border-border-subtle/40 px-2.5 py-2 text-[11px] space-y-1.5 hover:bg-surface-2/60"
                   >
                     <div className="flex items-center justify-between gap-2">
                       <span className="truncate font-medium text-fg-editor">{cleanTitle}</span>
@@ -307,7 +295,7 @@ export const OperationalDockPanels: React.FC<OperationalDockPanelsProps> = (prop
                   </div>
                   );
                 })}
-              </div>
+              </DockSection>
             )}
           </div>
         )}

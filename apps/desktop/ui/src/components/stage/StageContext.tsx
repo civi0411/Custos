@@ -405,7 +405,10 @@ export const StageProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
   const requestConfirm = useCallback((req: StageConfirmRequest): Promise<boolean> => {
     return new Promise((resolve) => {
-      setConfirmRequest({ ...req, resolve });
+      setConfirmRequest((prev) => {
+        if (prev) prev.resolve(false);
+        return { ...req, resolve };
+      });
     });
   }, []);
 

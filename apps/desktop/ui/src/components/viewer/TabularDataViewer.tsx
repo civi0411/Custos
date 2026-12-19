@@ -1,4 +1,5 @@
 import React, { useState, useMemo } from 'react';
+import { createPortal } from 'react-dom';
 import { Search, ArrowUpDown, ArrowUp, ArrowDown, Copy, Check, Table as TableIcon, FileText } from 'lucide-react';
 
 interface TabularDataViewerProps {
@@ -7,6 +8,7 @@ interface TabularDataViewerProps {
   onChangeText?: (text: string) => void;
   className?: string;
   isTsv?: boolean;
+  headerSlot?: HTMLElement | null;
 }
 
 function parseDelimited(text: string, delimiter: string = ','): { headers: string[]; rows: string[][] } {
@@ -64,6 +66,7 @@ export const TabularDataViewer: React.FC<TabularDataViewerProps> = ({
   onChangeText,
   className = '',
   isTsv = false,
+  headerSlot,
 }) => {
   const [viewMode, setViewMode] = useState<'grid' | 'raw'>('grid');
   const [searchQuery, setSearchQuery] = useState('');
@@ -124,89 +127,87 @@ export const TabularDataViewer: React.FC<TabularDataViewerProps> = ({
     setTimeout(() => setCopied(false), 1500);
   };
 
-  return (
-    <div className={`flex flex-col h-full bg-[var(--color-canvas)] text-[var(--color-editor-fg)] ${className}`}>
-      {/* Sub-Header Toolbar */}
-      <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-2 border-b border-[var(--color-border-subtle)] bg-[var(--color-surface-1)] text-xs select-none">
-        <div className="flex items-center gap-2">
-          {/* Mode Switcher */}
-          <div className="flex items-center gap-1 bg-[var(--color-surface-2)] p-0.5 rounded-lg border border-[var(--color-border-subtle)]">
-            <button
-              type="button"
-              onClick={() => setViewMode('grid')}
-              className={`flex items-center gap-1 px-2.5 py-1 rounded text-xs font-medium transition ${
-                viewMode === 'grid'
-                  ? 'bg-[var(--color-surface-3)] text-[var(--color-editor-fg)] shadow-sm'
-                  : 'text-[var(--color-fg-muted)] hover:text-[var(--color-editor-fg)]'
-              }`}
-            >
-              <TableIcon className="h-3 w-3" />
-              <span>Table Grid</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setViewMode('raw')}
-              className={`flex items-center gap-1 px-2.5 py-1 rounded text-xs font-medium transition ${
-                viewMode === 'raw'
-                  ? 'bg-[var(--color-surface-3)] text-[var(--color-editor-fg)] shadow-sm'
-                  : 'text-[var(--color-fg-muted)] hover:text-[var(--color-editor-fg)]'
-              }`}
-            >
-              <FileText className="h-3 w-3" />
-              <span>Raw Text</span>
-            </button>
-          </div>
-
-          {/* Dimension Badges */}
-          <span className="text-[11px] font-mono text-[var(--color-fg-muted)] px-2 py-0.5 rounded bg-[var(--color-surface-2)] border border-[var(--color-border-subtle)]">
-            {rows.length.toLocaleString()} rows • {headers.length} columns
-          </span>
-        </div>
-
-        {/* Search & Actions */}
-        {viewMode === 'grid' && (
-          <div className="flex items-center gap-2">
-            <div className="relative">
-              <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-[var(--color-fg-muted)]" />
-              <input
-                type="text"
-                placeholder="Filter rows..."
-                value={searchQuery}
-                onChange={(e) => {
-                  setSearchQuery(e.target.value);
-                  setCurrentPage(1);
-                }}
-                className="pl-8 pr-3 py-1 bg-[var(--color-surface-2)] border border-[var(--color-border-subtle)] rounded text-xs text-[var(--color-editor-fg)] focus:outline-none focus:border-task-done w-44"
-              />
-            </div>
-
-            {/* Page Size Selector */}
-            <select
-              value={pageSize}
+  const toolbarControls = (
+    <div className="flex items-center gap-1.5 shrink-0">
+      <div className="flex items-center gap-0.5 bg-[var(--color-surface-2)] p-0.5 rounded-md border border-[var(--color-border-subtle)]">
+        <button
+          type="button"
+          onClick={() => setViewMode('grid')}
+          className={`flex h-5 items-center gap-1 px-2 rounded text-[11px] font-medium transition cursor-pointer ${
+            viewMode === 'grid'
+              ? 'bg-[var(--color-surface-3)] text-[var(--color-editor-fg)] shadow-sm'
+              : 'text-[var(--color-fg-muted)] hover:text-[var(--color-editor-fg)]'
+          }`}
+        >
+          <TableIcon className="h-3 w-3" />
+          <span>Grid</span>
+        </button>
+        <button
+          type="button"
+          onClick={() => setViewMode('raw')}
+          className={`flex h-5 items-center gap-1 px-2 rounded text-[11px] font-medium transition cursor-pointer ${
+            viewMode === 'raw'
+              ? 'bg-[var(--color-surface-3)] text-[var(--color-editor-fg)] shadow-sm'
+              : 'text-[var(--color-fg-muted)] hover:text-[var(--color-editor-fg)]'
+          }`}
+        >
+          <FileText className="h-3 w-3" />
+          <span>Raw</span>
+        </button>
+      </div>
+      <span className="hidden xl:inline text-[10.5px] font-mono text-[var(--color-fg-subtle)]">
+        {rows.length.toLocaleString()}×{headers.length}
+      </span>
+      {viewMode === 'grid' && (
+        <>
+          <div className="relative">
+            <Search className="absolute left-2 top-1/2 -translate-y-1/2 h-3 w-3 text-[var(--color-fg-muted)]" />
+            <input
+              type="text"
+              placeholder="Filter…"
+              value={searchQuery}
               onChange={(e) => {
-                setPageSize(Number(e.target.value));
+                setSearchQuery(e.target.value);
                 setCurrentPage(1);
               }}
-              className="bg-[var(--color-surface-2)] border border-[var(--color-border-subtle)] rounded px-2 py-1 text-xs text-[var(--color-editor-fg)] focus:outline-none"
-            >
-              <option value={50}>50 / page</option>
-              <option value={100}>100 / page</option>
-              <option value={250}>250 / page</option>
-              <option value={100000}>All rows</option>
-            </select>
-
-            <button
-              type="button"
-              onClick={handleCopy}
-              className="flex items-center gap-1 px-2 py-1 rounded text-xs text-[var(--color-fg-muted)] hover:text-[var(--color-editor-fg)] hover:bg-[var(--color-surface-2)] transition"
-              title="Copy table content"
-            >
-              {copied ? <Check className="h-3.5 w-3.5 text-task-active" /> : <Copy className="h-3.5 w-3.5" />}
-              <span>{copied ? 'Copied' : 'Copy'}</span>
-            </button>
+              className="h-6 pl-6 pr-2 bg-[var(--color-surface-2)] border border-[var(--color-border-subtle)] rounded text-[11px] text-[var(--color-editor-fg)] focus:outline-none focus:border-task-done w-28"
+            />
           </div>
-        )}
-      </div>
+          <select
+            value={pageSize}
+            onChange={(e) => {
+              setPageSize(Number(e.target.value));
+              setCurrentPage(1);
+            }}
+            className="hidden xl:inline-block h-6 bg-[var(--color-surface-2)] border border-[var(--color-border-subtle)] rounded px-1.5 text-[11px] text-[var(--color-editor-fg)] focus:outline-none"
+          >
+            <option value={50}>50/p</option>
+            <option value={100}>100/p</option>
+            <option value={250}>250/p</option>
+            <option value={100000}>All</option>
+          </select>
+          <button
+            type="button"
+            onClick={handleCopy}
+            className="flex h-6 items-center px-1.5 rounded text-[11px] text-[var(--color-fg-muted)] hover:text-[var(--color-editor-fg)] hover:bg-[var(--color-surface-2)] transition cursor-pointer"
+            title="Copy table content"
+          >
+            {copied ? <Check className="h-3.5 w-3.5 text-task-active" /> : <Copy className="h-3.5 w-3.5" />}
+          </button>
+        </>
+      )}
+    </div>
+  );
+
+  return (
+    <div className={`flex flex-col h-full bg-[var(--color-canvas)] text-[var(--color-editor-fg)] ${className}`}>
+      {headerSlot ? (
+        createPortal(toolbarControls, headerSlot)
+      ) : headerSlot === undefined ? (
+        <div className="flex h-9 shrink-0 items-center justify-end px-3 border-b border-[var(--color-border-subtle)] bg-[var(--color-surface-1)] text-xs select-none">
+          {toolbarControls}
+        </div>
+      ) : null}
 
       {/* Main Content Area */}
       <div className="flex-1 overflow-auto">

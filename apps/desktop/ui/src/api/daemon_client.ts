@@ -85,15 +85,16 @@ export class DaemonClient {
   }
 
   public async resolveIpcToken(): Promise<string | null> {
-    if (this.ipcToken !== undefined) return this.ipcToken;
+    if (this.ipcToken) return this.ipcToken;
     if (!this.isTauri) return (this.ipcToken = null);
     try {
       const tok = await invoke<string | null>('custos_ipc_token');
-      this.ipcToken = tok && tok.trim() ? tok.trim() : null;
+      this.ipcToken = tok && tok.trim() ? tok.trim() : undefined;
+      return this.ipcToken ?? null;
     } catch {
-      this.ipcToken = null;
+      // Do not poison cache permanently on transient startup IPC failures.
+      return null;
     }
-    return this.ipcToken;
   }
 
   async watchRun(

@@ -43,7 +43,7 @@ export const SidebarFooterBar: React.FC<SidebarFooterBarProps> = ({
           {hiddenItems.map((item) => (
             <div
               key={item.key}
-              className="flex items-center justify-between gap-2 px-2 py-1 rounded-lg bg-surface-1/70 border border-border-subtle/70 text-[11px]"
+              className="flex items-center justify-between gap-2 border-b border-border-subtle/40 px-2 py-1 text-[11px] hover:bg-surface-2/60"
             >
               <span className="flex items-center gap-1.5 min-w-0 text-fg-muted">
                 <FolderGit2 className="size-3 shrink-0 text-fg-subtle" />
