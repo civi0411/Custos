@@ -155,7 +155,12 @@ impl GrantEnvelope {
             self.epoch,
             self.expires_at_ms,
         );
-        let bk = aead_open(wrap_key.as_bytes(), &self.wrap_nonce, &aad, &self.wrapped_bundle_key)?;
+        let bk = aead_open(
+            wrap_key.as_bytes(),
+            &self.wrap_nonce,
+            &aad,
+            &self.wrapped_bundle_key,
+        )?;
         let arr: [u8; 32] = bk
             .try_into()
             .map_err(|_| ContinuityError::Format("Unwrapped BK must be 32 bytes".into()))?;

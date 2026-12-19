@@ -3,7 +3,9 @@
 use super::header::{OuterHeader, OUTER_HEADER_LEN};
 use super::key_wrap::{KeyWrapEntry, WrapTarget, KEY_WRAP_ENTRY_LEN, MAX_KEY_WRAPS};
 use super::padding::{compress_and_pad, unpad_and_decompress, MAX_MANIFEST_BYTES};
-use crate::crypto::{aead_open, aead_seal, blake3_hash, ct_eq, ed25519_verify, random_bytes, Secret32};
+use crate::crypto::{
+    aead_open, aead_seal, blake3_hash, ct_eq, ed25519_verify, random_bytes, Secret32,
+};
 use crate::error::ContinuityError;
 use ed25519_dalek::{Signer, SigningKey};
 use serde::{de::DeserializeOwned, Serialize};
@@ -62,7 +64,8 @@ impl CstbBundle {
         let padded = compress_and_pad(&raw_msgpack)?;
         let body_nonce = random_bytes::<24>()?;
 
-        let mut wire = Vec::with_capacity(OUTER_HEADER_LEN + 2 + key_wraps.len() * KEY_WRAP_ENTRY_LEN + 32);
+        let mut wire =
+            Vec::with_capacity(OUTER_HEADER_LEN + 2 + key_wraps.len() * KEY_WRAP_ENTRY_LEN + 32);
         header.encode_into(&mut wire);
         wire.extend_from_slice(&(key_wraps.len() as u16).to_le_bytes());
         for kw in &key_wraps {
@@ -75,7 +78,9 @@ impl CstbBundle {
             .checked_add(16)
             .ok_or_else(|| ContinuityError::Format("Ciphertext len overflow".into()))?;
         if body_ct_len > MAX_BODY_CT_LEN {
-            return Err(ContinuityError::Format("Body ciphertext exceeds MAX_BODY_CT_LEN".into()));
+            return Err(ContinuityError::Format(
+                "Body ciphertext exceeds MAX_BODY_CT_LEN".into(),
+            ));
         }
         wire.extend_from_slice(&(body_ct_len as u64).to_le_bytes());
 
@@ -107,12 +112,17 @@ impl CstbBundle {
     pub fn decode(wire: &[u8]) -> Result<Self, ContinuityError> {
         let min_len = OUTER_HEADER_LEN + 2 + KEY_WRAP_ENTRY_LEN + 24 + 8 + 16 + TRAILER_LEN;
         if wire.len() < min_len {
-            return Err(ContinuityError::Format("CSTB bundle shorter than minimum wire length".into()));
+            return Err(ContinuityError::Format(
+                "CSTB bundle shorter than minimum wire length".into(),
+            ));
         }
         let header = OuterHeader::decode(&wire[..OUTER_HEADER_LEN])?;
-        let wrap_count = u16::from_le_bytes([wire[OUTER_HEADER_LEN], wire[OUTER_HEADER_LEN + 1]]) as usize;
+        let wrap_count =
+            u16::from_le_bytes([wire[OUTER_HEADER_LEN], wire[OUTER_HEADER_LEN + 1]]) as usize;
         if wrap_count == 0 || wrap_count > MAX_KEY_WRAPS {
-            return Err(ContinuityError::Format(format!("Invalid wrap_count {wrap_count}")));
+            return Err(ContinuityError::Format(format!(
+                "Invalid wrap_count {wrap_count}"
+            )));
         }
 
         let wraps_start = OUTER_HEADER_LEN + 2;
@@ -126,7 +136,9 @@ impl CstbBundle {
             .checked_add(32)
             .ok_or_else(|| ContinuityError::Format("body_hdr_end overflow".into()))?;
         if body_hdr_end > wire.len() {
-            return Err(ContinuityError::Format("Truncated key wraps or body header".into()));
+            return Err(ContinuityError::Format(
+                "Truncated key wraps or body header".into(),
+            ));
         }
 
         let mut key_wraps = Vec::with_capacity(wrap_count);
@@ -141,7 +153,9 @@ impl CstbBundle {
         let ct_len = usize::try_from(ct_len_u64)
             .map_err(|_| ContinuityError::Format("body_ct_len exceeds addressable usize".into()))?;
         if !(16..=MAX_BODY_CT_LEN).contains(&ct_len) {
-            return Err(ContinuityError::Format(format!("Invalid body_ct_len {ct_len}")));
+            return Err(ContinuityError::Format(format!(
+                "Invalid body_ct_len {ct_len}"
+            )));
         }
 
         let body_end = body_hdr_end

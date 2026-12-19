@@ -23,7 +23,10 @@ pub fn derive_stream_id_key(wrk: &Secret32) -> Result<Secret32, ContinuityError>
     hkdf_expand_32(None, wrk.as_bytes(), b"custos:stream-id:v1")
 }
 
-pub fn derive_opaque_stream_id(wrk: &Secret32, workspace_id: &str) -> Result<[u8; 32], ContinuityError> {
+pub fn derive_opaque_stream_id(
+    wrk: &Secret32,
+    workspace_id: &str,
+) -> Result<[u8; 32], ContinuityError> {
     let key = derive_stream_id_key(wrk)?;
     Ok(blake3_keyed(key.as_bytes(), workspace_id.as_bytes()))
 }
@@ -87,14 +90,17 @@ pub fn decode_wrk_recovery_words(words: &[String]) -> Result<Secret32, Continuit
     }
     let mut data = [0u8; 33];
     for (idx, w) in words.iter().enumerate() {
-        let num_str = w.trim().strip_prefix('w').ok_or_else(|| {
-            ContinuityError::Validation(format!("Invalid recovery token '{w}'"))
-        })?;
-        let val: u16 = num_str.parse().map_err(|_| {
-            ContinuityError::Validation(format!("Invalid recovery index in '{w}'"))
-        })?;
+        let num_str = w
+            .trim()
+            .strip_prefix('w')
+            .ok_or_else(|| ContinuityError::Validation(format!("Invalid recovery token '{w}'")))?;
+        let val: u16 = num_str
+            .parse()
+            .map_err(|_| ContinuityError::Validation(format!("Invalid recovery index in '{w}'")))?;
         if val >= 2048 {
-            return Err(ContinuityError::Validation("Recovery word out of 11-bit range".into()));
+            return Err(ContinuityError::Validation(
+                "Recovery word out of 11-bit range".into(),
+            ));
         }
         let bit_off = idx * 11;
         for b in 0..11 {
@@ -106,7 +112,9 @@ pub fn decode_wrk_recovery_words(words: &[String]) -> Result<Secret32, Continuit
     }
     let expected = Sha256::digest(&data[..32])[0];
     if data[32] != expected {
-        return Err(ContinuityError::Validation("Recovery phrase checksum mismatch".into()));
+        return Err(ContinuityError::Validation(
+            "Recovery phrase checksum mismatch".into(),
+        ));
     }
     let mut wrk = [0u8; 32];
     wrk.copy_from_slice(&data[..32]);

@@ -10,7 +10,9 @@ const STEP_ABOVE_16M: usize = 4 << 20;
 
 fn target_bucket_size(needed: usize) -> Result<usize, ContinuityError> {
     if needed > MAX_MANIFEST_BYTES {
-        return Err(ContinuityError::Format("Payload exceeds 256 MiB cap".into()));
+        return Err(ContinuityError::Format(
+            "Payload exceeds 256 MiB cap".into(),
+        ));
     }
     if needed <= POW2_CAP {
         let mut b = MIN_BUCKET;
@@ -30,7 +32,9 @@ fn target_bucket_size(needed: usize) -> Result<usize, ContinuityError> {
 
 pub fn compress_and_pad(raw_msgpack: &[u8]) -> Result<Vec<u8>, ContinuityError> {
     if raw_msgpack.len() > MAX_MANIFEST_BYTES {
-        return Err(ContinuityError::Format("Manifest exceeds 256 MiB cap".into()));
+        return Err(ContinuityError::Format(
+            "Manifest exceeds 256 MiB cap".into(),
+        ));
     }
     let compressed = zstd::stream::encode_all(raw_msgpack, 3)
         .map_err(|e| ContinuityError::Compression(format!("Zstd encode failed: {e}")))?;
@@ -55,10 +59,14 @@ pub fn unpad_and_decompress(padded: &[u8]) -> Result<Vec<u8>, ContinuityError> {
         .checked_add(comp_len)
         .ok_or_else(|| ContinuityError::Format("Compressed length overflow".into()))?;
     if comp_end > padded.len() {
-        return Err(ContinuityError::Format("Compressed length exceeds padded buffer".into()));
+        return Err(ContinuityError::Format(
+            "Compressed length exceeds padded buffer".into(),
+        ));
     }
     if padded[comp_end..].iter().any(|&b| b != 0) {
-        return Err(ContinuityError::Format("Non-zero padding byte detected".into()));
+        return Err(ContinuityError::Format(
+            "Non-zero padding byte detected".into(),
+        ));
     }
     let decoder = zstd::stream::Decoder::new(&padded[4..comp_end])
         .map_err(|e| ContinuityError::Compression(format!("Zstd decoder init failed: {e}")))?;

@@ -37,7 +37,9 @@ impl OuterHeader {
 
     pub fn decode(bytes: &[u8]) -> Result<Self, ContinuityError> {
         if bytes.len() < OUTER_HEADER_LEN {
-            return Err(ContinuityError::Format("Truncated CSTB outer header".into()));
+            return Err(ContinuityError::Format(
+                "Truncated CSTB outer header".into(),
+            ));
         }
         if &bytes[0..4] != CSTB_MAGIC {
             return Err(ContinuityError::Format("Invalid CSTB magic".into()));

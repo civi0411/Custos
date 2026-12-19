@@ -20,8 +20,14 @@ pub struct SecretFinding {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum SecretVerdict {
     Clean,
-    NeedsPermit { reason: PermitReason, findings: Vec<SecretFinding> },
-    Blocked { reason: BlockReason, findings: Vec<SecretFinding> },
+    NeedsPermit {
+        reason: PermitReason,
+        findings: Vec<SecretFinding>,
+    },
+    Blocked {
+        reason: BlockReason,
+        findings: Vec<SecretFinding>,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -57,7 +63,15 @@ const KNOWN_PREFIXES: &[&str] = &[
 ];
 
 const SENSITIVE_CTX: &[&str] = &[
-    "secret", "token", "api_key", "apikey", "password", "passwd", "auth", "bearer", "credential",
+    "secret",
+    "token",
+    "api_key",
+    "apikey",
+    "password",
+    "passwd",
+    "auth",
+    "bearer",
+    "credential",
 ];
 
 fn is_sensitive_filename(path: &str) -> bool {
@@ -122,9 +136,11 @@ impl SecretGate {
         }
         for line in text.lines() {
             let lower_line = line.to_ascii_lowercase();
-            let has_ctx = SENSITIVE_CTX.iter().any(|k| lower_line.contains(k))
-                || line.contains('=');
-            for raw_tok in line.split(|c: char| c.is_whitespace() || matches!(c, '=' | ':' | '"' | '\'' | ',' | ';')) {
+            let has_ctx =
+                SENSITIVE_CTX.iter().any(|k| lower_line.contains(k)) || line.contains('=');
+            for raw_tok in line.split(|c: char| {
+                c.is_whitespace() || matches!(c, '=' | ':' | '"' | '\'' | ',' | ';')
+            }) {
                 let tok = raw_tok.trim();
                 if tok.len() < 12 {
                     continue;

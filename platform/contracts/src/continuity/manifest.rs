@@ -2,7 +2,7 @@
 
 use super::ids::GitOid;
 use super::path::SafeRelPath;
-use crate::evidence::causal_blame::CanonicalWorkbenchId;
+use crate::evidence::causal_blame::CanonicalPodId;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
@@ -30,12 +30,27 @@ pub enum InferenceTier {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum GroundedTokenRef {
-    Run { id: String },
-    Artifact { id: String, version: Option<u32> },
-    Claim { id: String },
-    File { path: SafeRelPath, line: Option<u32> },
-    Metric { strategy_id: String, key: String },
-    Entity { id: String },
+    Run {
+        id: String,
+    },
+    Artifact {
+        id: String,
+        version: Option<u32>,
+    },
+    Claim {
+        id: String,
+    },
+    File {
+        path: SafeRelPath,
+        line: Option<u32>,
+    },
+    Metric {
+        strategy_id: String,
+        key: String,
+    },
+    Entity {
+        id: String,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -69,7 +84,7 @@ pub struct UncommittedDelta {
 pub struct ContinuityManifest {
     pub schema_version: u32,
     pub workspace_id: String,
-    pub workbench: CanonicalWorkbenchId,
+    pub workbench: CanonicalPodId,
     pub session_id: Option<String>,
     pub created_at_ms: i64,
     pub head_oid: Option<GitOid>,
