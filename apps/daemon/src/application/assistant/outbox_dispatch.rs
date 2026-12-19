@@ -213,12 +213,7 @@ pub(crate) async fn dispatch_sandbox_recipient(
     }
 
     if tool_name == "draft_review" {
-        return Ok(serde_json::json!({
-            "status": "reviewed",
-            "tool": "draft_review",
-            "entry_id": entry.id,
-            "approved_payload": args,
-        }));
+        return Err("sandbox://draft_review is not an executable tool; review drafts directly in Copilot Docs.".into());
     }
 
     let prefer_developer_sandbox = matches!(

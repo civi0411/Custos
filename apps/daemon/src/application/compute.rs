@@ -181,11 +181,10 @@ impl LocalApiDispatcher {
                 ))
             }
         };
-        let store = self
-            .kernel
-            .sqlite_store
-            .as_ref()
-            .ok_or_else(|| ApiResponse::error(req.id.clone(), "SqliteTaskStore not configured"))?;
+        let store =
+            self.kernel.sqlite_store.as_ref().ok_or_else(|| {
+                ApiResponse::error(req.id.clone(), "SqliteTaskStore not configured")
+            })?;
         let attempt = match store.experiment_attempts().get_attempt(attempt_id) {
             Ok(Some(a)) => a,
             Ok(None) => {
@@ -389,7 +388,10 @@ impl LocalApiDispatcher {
                     Ok(external_ref) => {
                         apply_exec_logged(&mut attempt, ExecEvent::PreflightOk);
                         apply_exec_logged(&mut attempt, ExecEvent::SubmitStarted);
-                        apply_exec_logged(&mut attempt, ExecEvent::SubmitAcked(external_ref.clone()));
+                        apply_exec_logged(
+                            &mut attempt,
+                            ExecEvent::SubmitAcked(external_ref.clone()),
+                        );
 
                         if let Some(ref store) = self.kernel.sqlite_store {
                             if let Err(err_resp) =
@@ -477,10 +479,7 @@ impl LocalApiDispatcher {
                     }
                     Err(e) => {
                         persist_attempt_fallback(store, &attempt);
-                        ApiResponse::error(
-                            req.id,
-                            format!("Failed to observe {}: {e}", attempt.id),
-                        )
+                        ApiResponse::error(req.id, format!("Failed to observe {}: {e}", attempt.id))
                     }
                 }
             }
@@ -577,7 +576,10 @@ impl LocalApiDispatcher {
                 let Some(store) = self.kernel.sqlite_store.as_ref() else {
                     return ApiResponse::error(req.id, "SqliteTaskStore not configured");
                 };
-                match store.experiment_attempts().settle_attention_flag(flag_id, decision) {
+                match store
+                    .experiment_attempts()
+                    .settle_attention_flag(flag_id, decision)
+                {
                     Ok(updated) => ApiResponse::success(
                         req.id,
                         serde_json::json!({ "settled": updated, "flag_id": flag_id, "decision": decision }),

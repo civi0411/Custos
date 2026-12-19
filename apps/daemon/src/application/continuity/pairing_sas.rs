@@ -29,7 +29,8 @@ pub(crate) fn create_compact_pairing_offer(
     channel_id: &str,
     endpoint_hint: Option<&str>,
 ) -> Result<(SasPairingOffer, Secret32, [u8; 32], Secret32, [u8; 16]), DomainError> {
-    let (sk_ed, pk_ed) = generate_ed25519_keypair().map_err(|e| DomainError::Validation(e.to_string()))?;
+    let (sk_ed, pk_ed) =
+        generate_ed25519_keypair().map_err(|e| DomainError::Validation(e.to_string()))?;
     let sk_x = Secret32::random().map_err(|e| DomainError::Validation(e.to_string()))?;
     let pk_x = x25519_public_from_secret(sk_x.as_bytes());
     let bind_sig = sign_x25519_binding(sk_ed.as_bytes(), &pk_x);

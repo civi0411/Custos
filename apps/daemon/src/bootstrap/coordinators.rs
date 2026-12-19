@@ -319,11 +319,13 @@ pub fn init_coordinators_and_api(
     );
     {
         let weak_api = Arc::downgrade(&local_api);
-        let _ = model_tool_executor.wake_workbench.set(Arc::new(move |wb_id: &str| {
-            if let Some(api) = weak_api.upgrade() {
-                api.ensure_workbench_awake(wb_id);
-            }
-        }));
+        let _ = model_tool_executor
+            .wake_workbench
+            .set(Arc::new(move |wb_id: &str| {
+                if let Some(api) = weak_api.upgrade() {
+                    api.ensure_workbench_awake(wb_id);
+                }
+            }));
     }
 
     if let Ok(rt_handle) = tokio::runtime::Handle::try_current() {

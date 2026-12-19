@@ -125,7 +125,9 @@ pub fn resolve_sandboxed_path(root: &Path, rel_path: &str) -> Result<std::path::
 /// Parses `anchor` strictly on write (`v1.review.subthread.create`), accepting either canonical
 /// `CausalAnchorSelector` JSON (`{ "kind": "code_range", ... }`) or the transitional
 /// `{ "CodingHunk": { "rel_path": ..., "line": ... } }` payload from DiffReviewBlameBar.
-pub fn parse_anchor_selector_strict(val: &serde_json::Value) -> Result<CausalAnchorSelector, String> {
+pub fn parse_anchor_selector_strict(
+    val: &serde_json::Value,
+) -> Result<CausalAnchorSelector, String> {
     if let Ok(sel) = serde_json::from_value::<CausalAnchorSelector>(val.clone()) {
         return Ok(sel);
     }
@@ -160,10 +162,22 @@ impl crate::api::LocalApiDispatcher {
         use crate::api::ApiResponse;
         use custos_contracts::{StartRunCommand, StoredAnchor};
 
-        let Some(sub_id) = req.params.get("subthread_id").and_then(|v| v.as_str()).map(str::trim).filter(|s| !s.is_empty()) else {
+        let Some(sub_id) = req
+            .params
+            .get("subthread_id")
+            .and_then(|v| v.as_str())
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        else {
             return ApiResponse::error(req.id, "'subthread_id' is required");
         };
-        let Some(prompt) = req.params.get("prompt").and_then(|v| v.as_str()).map(str::trim).filter(|s| !s.is_empty()) else {
+        let Some(prompt) = req
+            .params
+            .get("prompt")
+            .and_then(|v| v.as_str())
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        else {
             return ApiResponse::error(req.id, "'prompt' is required");
         };
         let Some(store) = self.kernel.sqlite_store.as_ref() else {
@@ -171,11 +185,19 @@ impl crate::api::LocalApiDispatcher {
         };
         let rec = match store.review_subthreads().get(sub_id) {
             Ok(Some(r)) => r,
-            Ok(None) => return ApiResponse::error(req.id, format!("Subthread '{sub_id}' not found")),
+            Ok(None) => {
+                return ApiResponse::error(req.id, format!("Subthread '{sub_id}' not found"))
+            }
             Err(e) => return ApiResponse::error(req.id, e.to_string()),
         };
         if rec.status != "open" && rec.status != "conflicted" {
-            return ApiResponse::error(req.id, format!("Subthread '{sub_id}' is '{}' and cannot accept new turns", rec.status));
+            return ApiResponse::error(
+                req.id,
+                format!(
+                    "Subthread '{sub_id}' is '{}' and cannot accept new turns",
+                    rec.status
+                ),
+            );
         }
 
         let resolver_ctx = self.resolver_context(store);
@@ -210,8 +232,7 @@ impl crate::api::LocalApiDispatcher {
                 if let Ok(Some(prev_run)) = store.runs().get_run(prev_run_id) {
                     if matches!(
                         prev_run.status,
-                        custos_contracts::RunStatus::Pending
-                            | custos_contracts::RunStatus::Active
+                        custos_contracts::RunStatus::Pending | custos_contracts::RunStatus::Active
                     ) {
                         return ApiResponse::error(
                             req.id,
@@ -248,7 +269,10 @@ impl crate::api::LocalApiDispatcher {
             .execute_create(custos_engine::CreateTask {
                 title: format!(
                     "Subthread: {}",
-                    resolved_ctx.as_ref().map(|c| c.title.as_str()).unwrap_or(sub_id)
+                    resolved_ctx
+                        .as_ref()
+                        .map(|c| c.title.as_str())
+                        .unwrap_or(sub_id)
                 ),
                 metadata: Some(serde_json::json!({
                     "kind": "review_subthread",
@@ -318,7 +342,13 @@ impl crate::api::LocalApiDispatcher {
         use crate::api::ApiResponse;
         use custos_contracts::StoredAnchor;
 
-        let Some(sub_id) = req.params.get("subthread_id").and_then(|v| v.as_str()).map(str::trim).filter(|s| !s.is_empty()) else {
+        let Some(sub_id) = req
+            .params
+            .get("subthread_id")
+            .and_then(|v| v.as_str())
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        else {
             return ApiResponse::error(req.id, "'subthread_id' is required");
         };
         let Some(store) = self.kernel.sqlite_store.as_ref() else {
@@ -326,13 +356,18 @@ impl crate::api::LocalApiDispatcher {
         };
         let mut rec = match store.review_subthreads().get(sub_id) {
             Ok(Some(r)) => r,
-            Ok(None) => return ApiResponse::error(req.id, format!("Subthread '{sub_id}' not found")),
+            Ok(None) => {
+                return ApiResponse::error(req.id, format!("Subthread '{sub_id}' not found"))
+            }
             Err(e) => return ApiResponse::error(req.id, e.to_string()),
         };
         if rec.status == "applied" || rec.status == "discarded" {
             return ApiResponse::error(
                 req.id,
-                format!("Subthread '{sub_id}' is '{}' and cannot transition to 'resolved'", rec.status),
+                format!(
+                    "Subthread '{sub_id}' is '{}' and cannot transition to 'resolved'",
+                    rec.status
+                ),
             );
         }
 
@@ -363,4 +398,3 @@ impl crate::api::LocalApiDispatcher {
         ApiResponse::success(req.id, serde_json::to_value(&rec).unwrap_or_default())
     }
 }
-

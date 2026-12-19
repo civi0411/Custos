@@ -319,7 +319,12 @@ impl EvidenceEntityResolver for MetricTokenResolver {
             kind: "metric".into(),
             id: format!("{strat_id}:{metric_key}"),
             verified: !label_mismatch,
-            status: if label_mismatch { "mismatch" } else { "verified" }.into(),
+            status: if label_mismatch {
+                "mismatch"
+            } else {
+                "verified"
+            }
+            .into(),
             badge: Some(db_display.clone()),
             title: db_display.clone(),
             db_display_value: Some(db_display),

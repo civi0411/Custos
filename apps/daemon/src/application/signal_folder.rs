@@ -53,7 +53,8 @@ impl SignalFolder {
                         }
                     }
                     if let Some(step) = sig.step {
-                        self.latest_step = Some(self.latest_step.map_or(step, |prev| prev.max(step)));
+                        self.latest_step =
+                            Some(self.latest_step.map_or(step, |prev| prev.max(step)));
                     }
                     // Monotonic `knows_less`: only update keys present in this signal.
                     for (k, v) in sig.m {

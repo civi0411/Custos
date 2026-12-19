@@ -6,7 +6,7 @@ use custos_contracts::continuity::{
     ContinuityManifest, GroundedTokenRef, InlineChunk, SafeRelPath, UncommittedDelta,
     MAX_INLINE_CHUNK_BYTES,
 };
-use custos_contracts::evidence::causal_blame::CanonicalWorkbenchId;
+use custos_contracts::evidence::causal_blame::CanonicalPodId;
 use custos_contracts::{DomainError, ShadowGitPort};
 use custos_integrations::filesystem::workspace::LocalShadowGitAdapter;
 use std::collections::BTreeMap;
@@ -14,7 +14,7 @@ use std::path::Path;
 
 pub(crate) fn build_workspace_manifest(
     workspace_id: &str,
-    workbench: CanonicalWorkbenchId,
+    workbench: CanonicalPodId,
     session_id: Option<&str>,
     workspace_root: Option<&Path>,
 ) -> Result<ContinuityManifest, DomainError> {
@@ -27,7 +27,7 @@ pub(crate) fn build_workspace_manifest(
         let changed = git.diff_names_head(root).unwrap_or_default();
         for rel in changed {
             // Hard boundary: Quant Blinded OOS Vault never leaves the host
-            if workbench == CanonicalWorkbenchId::Quant && rel.starts_with("oos_vault/") {
+            if workbench == CanonicalPodId::Quant && rel.starts_with("oos_vault/") {
                 continue;
             }
             let Ok(safe_rel) = SafeRelPath::try_new(&rel) else {

@@ -48,8 +48,10 @@ pub(crate) fn spawn_experiment_attempt_supervisor(
         interval.tick().await;
         let resolver = custos_integrations::compute::DefaultExecutionTargetResolver;
         let mut wake_breaker = super::experiment_wake::WakeCircuitBreaker::default();
-        let mut signal_folders: std::collections::HashMap<String, crate::application::signal_folder::SignalFolder> =
-            std::collections::HashMap::new();
+        let mut signal_folders: std::collections::HashMap<
+            String,
+            crate::application::signal_folder::SignalFolder,
+        > = std::collections::HashMap::new();
         let mut last_signal_sse: std::collections::HashMap<String, std::time::Instant> =
             std::collections::HashMap::new();
         loop {
@@ -76,16 +78,17 @@ pub(crate) fn spawn_experiment_attempt_supervisor(
                         | custos_contracts::ComputeBackendKind::VastAi
                 )
                 .then_some(ext_ref.job_id.as_str());
-                let adapter = custos_contracts::contracts::compute::ExecutionTargetResolver::resolve(
-                    &resolver,
-                    attempt.backend,
-                    &work_dir,
-                    Some(ext_ref.account_ref.as_str()),
-                    None,
-                    None,
-                    pod_id,
-                    None,
-                );
+                let adapter =
+                    custos_contracts::contracts::compute::ExecutionTargetResolver::resolve(
+                        &resolver,
+                        attempt.backend,
+                        &work_dir,
+                        Some(ext_ref.account_ref.as_str()),
+                        None,
+                        None,
+                        pod_id,
+                        None,
+                    );
                 let _ = custos_engine::resources::compute::observe_attempt_with_target(
                     adapter.as_ref(),
                     &mut attempt,
@@ -139,7 +142,9 @@ pub(crate) fn spawn_experiment_attempt_supervisor(
                                 let st_sig = store.clone();
                                 let exp_id = attempt.experiment_id.clone();
                                 let _ = tokio::task::spawn_blocking(move || {
-                                    if let Ok(Some(mut col)) = st_sig.attempt_collections().get(&exp_id, "ablation") {
+                                    if let Ok(Some(mut col)) =
+                                        st_sig.attempt_collections().get(&exp_id, "ablation")
+                                    {
                                         col.last_offset = col.last_offset.max(step_i64);
                                         let _ = st_sig.attempt_collections().upsert(&col);
                                     }
@@ -148,7 +153,8 @@ pub(crate) fn spawn_experiment_attempt_supervisor(
                                     .get(&attempt.id)
                                     .is_none_or(|t| t.elapsed() >= Duration::from_millis(750));
                                 if should_emit_sse {
-                                    last_signal_sse.insert(attempt.id.clone(), std::time::Instant::now());
+                                    last_signal_sse
+                                        .insert(attempt.id.clone(), std::time::Instant::now());
                                     if let Some(ref bus) = event_bus {
                                         let _ = bus.send(crate::api::contexts::DaemonBroadcastEvent::DomainDataUpdated {
                                             workbench_id: "research".into(),
@@ -200,13 +206,15 @@ pub(crate) fn spawn_experiment_attempt_supervisor(
                         } else {
                             "experiment_signal_folded"
                         };
-                        let _ = bus.send(crate::api::contexts::DaemonBroadcastEvent::DomainDataUpdated {
-                            workbench_id: "research".into(),
-                            topic: topic.into(),
-                            workspace_id: None,
-                            task_id: None,
-                            actor: Some(attempt.id.clone()),
-                        });
+                        let _ = bus.send(
+                            crate::api::contexts::DaemonBroadcastEvent::DomainDataUpdated {
+                                workbench_id: "research".into(),
+                                topic: topic.into(),
+                                workspace_id: None,
+                                task_id: None,
+                                actor: Some(attempt.id.clone()),
+                            },
+                        );
                     }
                     let st_save = store.clone();
                     let attempt_to_save = attempt.clone();
@@ -260,9 +268,8 @@ pub(crate) fn spawn_experiment_attempt_supervisor(
                     .list_pending_remind_flags(cutoff)
                 {
                     for flag in pending {
-                        if let Ok(true) = st_remind
-                            .experiment_attempts()
-                            .mark_flag_reminded(&flag.id)
+                        if let Ok(true) =
+                            st_remind.experiment_attempts().mark_flag_reminded(&flag.id)
                         {
                             let item = build_flag_item(
                                 &flag,

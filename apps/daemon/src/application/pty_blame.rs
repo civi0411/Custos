@@ -108,7 +108,11 @@ impl PtyTurnBoundaryTracker {
                 None,
                 BlameActorKind::Tier2CliTurn,
                 None,
-                if snippet.is_empty() { "Tier 2 CLI PTY turn" } else { &snippet },
+                if snippet.is_empty() {
+                    "Tier 2 CLI PTY turn"
+                } else {
+                    &snippet
+                },
             );
             let post_cache = capture_workspace_stat_cache(&root);
             if let Ok(mut guard) = tracker.sessions.lock() {

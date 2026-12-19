@@ -6,10 +6,18 @@ use std::path::Path;
 fn sanitize_ref_segment(raw: &str) -> Result<String, DomainError> {
     let cleaned: String = raw
         .chars()
-        .map(|c| if c.is_ascii_alphanumeric() || c == '-' || c == '_' { c } else { '_' })
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || c == '-' || c == '_' {
+                c
+            } else {
+                '_'
+            }
+        })
         .collect();
     if cleaned.is_empty() {
-        return Err(DomainError::Validation("Empty shadow ref identifier".into()));
+        return Err(DomainError::Validation(
+            "Empty shadow ref identifier".into(),
+        ));
     }
     Ok(cleaned)
 }
@@ -49,7 +57,12 @@ pub(crate) fn commit_turn_spine(
         "second_parent_oid": second_parent_oid,
         "recorded_at_ms": chrono::Utc::now().timestamp_millis(),
     });
-    let _ = git.write_note(repo_dir, "refs/notes/custos-turns", &commit_oid, &turn_projection.to_string());
+    let _ = git.write_note(
+        repo_dir,
+        "refs/notes/custos-turns",
+        &commit_oid,
+        &turn_projection.to_string(),
+    );
     Ok(commit_oid)
 }
 
@@ -108,7 +121,9 @@ mod tests {
     fn init_repo(dir: &Path) {
         LocalShadowGitAdapter::init_test_repo(dir).unwrap();
         std::fs::write(dir.join("README.md"), "hello\n").unwrap();
-        LocalShadowGitAdapter::new().create_clean_commit(dir, "init").unwrap();
+        LocalShadowGitAdapter::new()
+            .create_clean_commit(dir, "init")
+            .unwrap();
     }
 
     #[test]
@@ -127,7 +142,14 @@ mod tests {
         assert_ne!(study_oid, head_before);
         assert_eq!(git.rev_parse(tmp.path(), "HEAD").unwrap(), head_before);
 
-        let actor_oid = commit_actor_ref(&git, tmp.path(), "ed25519_abc", "journal", "actor checkpoint").unwrap();
+        let actor_oid = commit_actor_ref(
+            &git,
+            tmp.path(),
+            "ed25519_abc",
+            "journal",
+            "actor checkpoint",
+        )
+        .unwrap();
         assert_ne!(actor_oid, head_before);
         assert_eq!(git.rev_parse(tmp.path(), "HEAD").unwrap(), head_before);
     }

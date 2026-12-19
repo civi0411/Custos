@@ -158,7 +158,15 @@ pub fn is_authorized_ipc_client(
                 .or_else(|| custom_token_header.map(|s| s.trim()))
                 .or_else(|| query_token.map(|s| s.trim()));
 
-            return provided == Some(expected);
+            return provided.is_some_and(|p| {
+                let a = p.as_bytes();
+                let b = expected.as_bytes();
+                a.len() == b.len()
+                    && a.iter()
+                        .zip(b.iter())
+                        .fold(0u8, |acc, (x, y)| acc | (x ^ y))
+                        == 0
+            });
         }
     }
 

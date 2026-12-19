@@ -289,9 +289,7 @@ impl LocalApiDispatcher {
                 hibernated_clusters: Arc::new(std::sync::RwLock::new(
                     std::collections::HashSet::new(),
                 )),
-                last_touched_ms: Arc::new(std::sync::RwLock::new(
-                    std::collections::HashMap::new(),
-                )),
+                last_touched_ms: Arc::new(std::sync::RwLock::new(std::collections::HashMap::new())),
                 browser: None,
                 fleet_automation: None,
             },

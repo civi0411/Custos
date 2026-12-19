@@ -13,8 +13,9 @@ pub(crate) fn apply_with_three_way_check(
     store: Option<&SqliteTaskStore>,
     event_bus: Option<&GlobalEventBus>,
 ) -> Result<(usize, String), DomainError> {
-    let _write_guard = crate::application::workspace_write_lock::WorkspaceWriteCoordinator::global()
-        .try_lock_exclusive(parent_root, "review_subthread_apply")?;
+    let _write_guard =
+        crate::application::workspace_write_lock::WorkspaceWriteCoordinator::global()
+            .try_lock_exclusive(parent_root, "review_subthread_apply")?;
     let git = LocalShadowGitAdapter::new();
     let diff = git.diff_head(subthread_path)?;
     if diff.trim().is_empty() {
@@ -45,7 +46,9 @@ pub(crate) fn apply_with_three_way_check(
     if let Some(st) = store {
         let turn_id = subthread_id.unwrap_or("subthread");
         for rel in &changed_files {
-            let before = git.show_file_at(parent_root, &format!("HEAD:{rel}")).unwrap_or_default();
+            let before = git
+                .show_file_at(parent_root, &format!("HEAD:{rel}"))
+                .unwrap_or_default();
             let after = std::fs::read_to_string(parent_root.join(rel)).unwrap_or_default();
             let _ = crate::application::blame_ingestor::ingest_file_blame(
                 st,

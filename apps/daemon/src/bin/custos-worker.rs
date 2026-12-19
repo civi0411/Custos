@@ -25,8 +25,21 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         return worker_keeper::run_execute_recipe(std::path::Path::new(dir));
     }
     let start = Instant::now();
+    const MAX_WORKER_STDIN_BYTES: u64 = 16 * 1024 * 1024;
     let mut stdin_buf = Vec::new();
-    io::stdin().read_to_end(&mut stdin_buf)?;
+    io::stdin()
+        .take(MAX_WORKER_STDIN_BYTES + 1)
+        .read_to_end(&mut stdin_buf)?;
+    if stdin_buf.len() as u64 > MAX_WORKER_STDIN_BYTES {
+        let obs = WorkerObservation::failure(
+            "payload_too_large",
+            "Worker stdin exceeded 16 MiB limit",
+            0,
+        );
+        let out = serde_json::to_vec(&obs)?;
+        io::stdout().write_all(&out)?;
+        return Ok(());
+    }
 
     if stdin_buf.is_empty() {
         let obs = WorkerObservation::failure("empty", "No operation received on stdin", 0);

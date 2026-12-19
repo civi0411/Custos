@@ -246,17 +246,27 @@ Connection: close\r\n\r\n"
         None
     };
     let gateway_key_valid = gateway_principal.is_some();
-
-    if !paired_mobile_valid
-        && !gateway_key_valid
-        && !is_authorized_ipc_client(
-            peer_ip,
-            req_origin.as_deref(),
-            auth_header.as_deref(),
-            token_header.as_deref(),
-            query_token,
+    let is_desktop_authorized = is_authorized_ipc_client(
+        peer_ip,
+        req_origin.as_deref(),
+        auth_header.as_deref(),
+        token_header.as_deref(),
+        query_token,
+    );
+    let is_rpc_route =
+        method == "POST" && (path == "/api/request" || path == "/api/rpc" || path == "/rpc");
+    // Paired mobile tokens are strictly confined to /api/request|/api/rpc (where CallerScope::Mobile applies).
+    if paired_mobile_valid && !is_desktop_authorized && !is_rpc_route {
+        return write_json_response(
+            &mut stream,
+            "403 Forbidden",
+            &cors_origin_header,
+            r#"{"error":"Paired mobile tokens are restricted to scoped RPC endpoints"}"#,
         )
-    {
+        .await;
+    }
+
+    if !paired_mobile_valid && !gateway_key_valid && !is_desktop_authorized {
         if method == "POST" && (path == "/api/request" || path == "/api/rpc" || path == "/rpc") {
             let body_opt = read_request_body_capped(
                 &mut stream,

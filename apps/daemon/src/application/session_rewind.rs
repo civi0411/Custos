@@ -322,7 +322,13 @@ pub(crate) async fn execute_sandbox_with_snapshot(
 
     let is_bash = matches!(tool_name, "bash" | "developer__bash");
     let mut pending_meta: Option<PendingFileSnapshot> = None;
-    let mut bash_ctx: Option<(custos_storage::SqliteTaskStore, String, String, String, std::collections::HashMap<String, crate::application::blame_ingestor::CachedFileState>)> = None;
+    let mut bash_ctx: Option<(
+        custos_storage::SqliteTaskStore,
+        String,
+        String,
+        String,
+        std::collections::HashMap<String, crate::application::blame_ingestor::CachedFileState>,
+    )> = None;
     let mut resolved_ws_root: Option<String> = None;
 
     if let (true, Some(st)) = (tracked_rel.is_some() || is_bash, store) {
@@ -383,9 +389,22 @@ pub(crate) async fn execute_sandbox_with_snapshot(
                         before_hash,
                     });
                 } else if is_bash {
-                    let before_cache = crate::application::blame_ingestor::capture_workspace_stat_cache(Path::new(&ws_root));
-                    let cmd = params.get("command").and_then(|v| v.as_str()).unwrap_or("bash").to_string();
-                    bash_ctx = Some((st.clone(), ws_root, session_id, format!("{turn_id}:{cmd}"), before_cache));
+                    let before_cache =
+                        crate::application::blame_ingestor::capture_workspace_stat_cache(
+                            Path::new(&ws_root),
+                        );
+                    let cmd = params
+                        .get("command")
+                        .and_then(|v| v.as_str())
+                        .unwrap_or("bash")
+                        .to_string();
+                    bash_ctx = Some((
+                        st.clone(),
+                        ws_root,
+                        session_id,
+                        format!("{turn_id}:{cmd}"),
+                        before_cache,
+                    ));
                 }
             }
         }
@@ -394,7 +413,14 @@ pub(crate) async fn execute_sandbox_with_snapshot(
     let _ws_guard = match resolved_ws_root.as_deref() {
         Some(root) => Some(
             crate::application::workspace_write_lock::WorkspaceWriteCoordinator::global()
-                .lock_exclusive(Path::new(root), if is_bash { "bash_effect" } else { "system_two_tool" })
+                .lock_exclusive(
+                    Path::new(root),
+                    if is_bash {
+                        "bash_effect"
+                    } else {
+                        "system_two_tool"
+                    },
+                )
                 .await,
         ),
         None => None,
@@ -405,7 +431,9 @@ pub(crate) async fn execute_sandbox_with_snapshot(
             .await;
 
     if let (Ok(_), Some((st, ws_root, session_id, turn_and_cmd, before_cache))) = (&res, bash_ctx) {
-        let (turn_id, cmd) = turn_and_cmd.split_once(':').unwrap_or((&turn_and_cmd, "bash"));
+        let (turn_id, cmd) = turn_and_cmd
+            .split_once(':')
+            .unwrap_or((&turn_and_cmd, "bash"));
         let _ = crate::application::blame_ingestor::ingest_boundary_diff(
             &st,
             Path::new(&ws_root),

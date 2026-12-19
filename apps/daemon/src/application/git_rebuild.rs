@@ -34,12 +34,10 @@ pub(crate) fn rebuild_from_shadow_refs(repo_dir: &Path) -> Result<RebuiltGitInde
     let session_refs =
         LocalShadowGitAdapter::list_refs_with_prefix(repo_dir, "refs/custos/sessions/")
             .unwrap_or_default();
-    let study_refs =
-        LocalShadowGitAdapter::list_refs_with_prefix(repo_dir, "refs/custos/studies/")
-            .unwrap_or_default();
-    let actor_refs =
-        LocalShadowGitAdapter::list_refs_with_prefix(repo_dir, "refs/custos/actors/")
-            .unwrap_or_default();
+    let study_refs = LocalShadowGitAdapter::list_refs_with_prefix(repo_dir, "refs/custos/studies/")
+        .unwrap_or_default();
+    let actor_refs = LocalShadowGitAdapter::list_refs_with_prefix(repo_dir, "refs/custos/actors/")
+        .unwrap_or_default();
     let note_entries = read_json_notes(repo_dir, "refs/notes/custos");
     let turn_entries = read_json_notes(repo_dir, "refs/notes/custos-turns");
     Ok(RebuiltGitIndex {
@@ -65,12 +63,22 @@ pub(crate) fn rebuild_sqlite_scoped(
         .iter()
         .filter_map(|t| {
             let sid = t.get("session_id").and_then(|v| v.as_str())?.to_string();
-            let tid = t.get("turn_id").and_then(|v| v.as_str()).unwrap_or("turn").to_string();
-            let summary = t.get("summary").and_then(|v| v.as_str()).unwrap_or("").to_string();
+            let tid = t
+                .get("turn_id")
+                .and_then(|v| v.as_str())
+                .unwrap_or("turn")
+                .to_string();
+            let summary = t
+                .get("summary")
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .to_string();
             Some((sid, tid, summary))
         })
         .collect();
-    store.continuity().rebuild_workspace_turns(workspace_id, &entries)
+    store
+        .continuity()
+        .rebuild_workspace_turns(workspace_id, &entries)
 }
 
 #[cfg(test)]
@@ -89,7 +97,15 @@ mod tests {
         git.create_clean_commit(tmp.path(), "init").unwrap();
 
         std::fs::write(tmp.path().join("a.rs"), "pub fn x() {}\n").unwrap();
-        commit_turn_spine(&git, tmp.path(), "sess_r", "turn_1", "restored turn summary", None).unwrap();
+        commit_turn_spine(
+            &git,
+            tmp.path(),
+            "sess_r",
+            "turn_1",
+            "restored turn summary",
+            None,
+        )
+        .unwrap();
         seal_study_attempt(&git, tmp.path(), "col_r", "att_1", "sha_r").unwrap();
         ship_clean_commit(
             &git,

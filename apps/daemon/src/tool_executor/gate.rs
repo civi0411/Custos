@@ -377,7 +377,11 @@ impl custos_integrations::mcp::McpToolGate for DaemonGovernedToolExecutor {
             let verified = self
                 .sqlite_store
                 .as_ref()
-                .map(|store| store.authority().consume_mcp_permit(permit_id, arguments_digest))
+                .map(|store| {
+                    store
+                        .authority()
+                        .consume_mcp_permit(permit_id, arguments_digest)
+                })
                 .unwrap_or(false);
             if !verified {
                 return Err(DomainError::Unauthorized(format!(

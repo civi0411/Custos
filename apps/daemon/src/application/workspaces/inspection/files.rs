@@ -99,9 +99,10 @@ impl LocalApiDispatcher {
 
                 let rel_path = path.to_string();
                 let ws_root = std::path::PathBuf::from(&ws.path);
-                let _write_guard = crate::application::workspace_write_lock::WorkspaceWriteCoordinator::global()
-                    .lock_exclusive(&ws_root, "human_file_save")
-                    .await;
+                let _write_guard =
+                    crate::application::workspace_write_lock::WorkspaceWriteCoordinator::global()
+                        .lock_exclusive(&ws_root, "human_file_save")
+                        .await;
                 let before_text = self
                     .env
                     .files
@@ -119,7 +120,8 @@ impl LocalApiDispatcher {
                 match self.env.files.write_file(&ws, params).await {
                     Ok(res) => {
                         if let Some(store) = self.kernel.sqlite_store.as_ref() {
-                            let turn_id = format!("human:{}", chrono::Utc::now().timestamp_millis());
+                            let turn_id =
+                                format!("human:{}", chrono::Utc::now().timestamp_millis());
                             let _ = crate::application::blame_ingestor::ingest_file_blame(
                                 store,
                                 &crate::application::blame_ingestor::BlameIngestRequest {
