@@ -13,8 +13,8 @@ pub enum CanonicalPodId {
     Quant,
 }
 
-/// Canonical workbench identifier alias (SSOT).
-pub type CanonicalWorkbenchId = CanonicalPodId;
+/// Legacy alias kept internal to causal blame callers; prefer `crate::identity::CanonicalWorkbenchId`
+/// (`copilot | engineering | research | quant`) for new APIs and `CanonicalPodId` for pod-keyed storage.
 
 impl CanonicalPodId {
     pub const fn as_str(self) -> &'static str {
@@ -113,18 +113,36 @@ impl CausalAnchorSelector {
 
     pub fn canonical_label(&self) -> String {
         match self {
-            Self::CodeRange { rel_path, start_line, end_line, .. } => {
+            Self::CodeRange {
+                rel_path,
+                start_line,
+                end_line,
+                ..
+            } => {
                 format!("{rel_path}:{start_line}-{end_line}")
             }
             Self::ResearchClaim { claim_id, .. } => format!("claim:{claim_id}"),
-            Self::QuantMetric { strategy_id, metric_key, .. } => {
+            Self::QuantMetric {
+                strategy_id,
+                metric_key,
+                ..
+            } => {
                 format!("quant:{strategy_id}:{metric_key}")
             }
             Self::AssistantDraft { draft_id, .. } => format!("draft:{draft_id}"),
-            Self::ArtifactSpan { artifact_id, version, .. } => {
+            Self::ArtifactSpan {
+                artifact_id,
+                version,
+                ..
+            } => {
                 format!("artifact:{artifact_id}@v{version}")
             }
-            Self::FigurePin { artifact_id, version, x_ratio_milli, y_ratio_milli } => {
+            Self::FigurePin {
+                artifact_id,
+                version,
+                x_ratio_milli,
+                y_ratio_milli,
+            } => {
                 format!("figure:{artifact_id}@v{version}({x_ratio_milli},{y_ratio_milli})")
             }
         }
@@ -249,8 +267,10 @@ pub struct BlameExtractInput<'a> {
 pub fn extract_blame_hunks(input: &BlameExtractInput<'_>) -> Vec<CausalBlameHunk> {
     let before_lines: Vec<&str> = input.before_text.lines().collect();
     let after_lines: Vec<&str> = input.after_text.lines().collect();
-    let before_hashes: std::collections::HashSet<u64> =
-        before_lines.iter().map(|l| normalize_line_hash(l)).collect();
+    let before_hashes: std::collections::HashSet<u64> = before_lines
+        .iter()
+        .map(|l| normalize_line_hash(l))
+        .collect();
 
     let mut hunks = Vec::new();
     let mut i = 0usize;
@@ -316,10 +336,8 @@ pub fn resolve_line_blame(
     let target_line = *file_lines.get(idx)?;
     let target_hash = normalize_line_hash(target_line);
 
-    let candidates: Vec<&CausalBlameHunk> = hunks
-        .iter()
-        .filter(|h| h.rel_path == rel_path)
-        .collect();
+    let candidates: Vec<&CausalBlameHunk> =
+        hunks.iter().filter(|h| h.rel_path == rel_path).collect();
 
     // Tier 1: Exact position & line hash match (newest first)
     for h in candidates.iter().rev() {
@@ -373,7 +391,9 @@ pub fn resolve_line_blame(
             .iter()
             .filter(|wh| h.normalized_line_hashes.contains(wh))
             .count();
-        if overlap >= 2 || (h.normalized_line_hashes.len() == 1 && h.normalized_line_hashes[0] == target_hash) {
+        if overlap >= 2
+            || (h.normalized_line_hashes.len() == 1 && h.normalized_line_hashes[0] == target_hash)
+        {
             return Some(BlameResolution {
                 hunk: (*h).clone(),
                 match_tier: BlameMatchTier::FuzzyWindow,
@@ -409,7 +429,14 @@ mod tests {
 
         // Simulate git rebase shifting lines down by 40 lines + squash minor edit
         let mut rebased: Vec<&str> = vec!["// header"; 40];
-        rebased.extend(["fn a() {}", "fn new_logic() {", "    let x = 42;", "    compute_v2(x);", "}", "fn b() {}"]);
+        rebased.extend([
+            "fn a() {}",
+            "fn new_logic() {",
+            "    let x = 42;",
+            "    compute_v2(x);",
+            "}",
+            "fn b() {}",
+        ]);
         let resolved = resolve_line_blame("src/lib.rs", 43, &rebased, &hunks).unwrap();
         assert_eq!(resolved.hunk.turn_id, "turn_9");
         assert_eq!(resolved.match_tier, BlameMatchTier::ShiftedContext);

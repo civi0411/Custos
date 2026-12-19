@@ -14,6 +14,8 @@ pub struct BubblewrapSandbox {
     allow_network: bool,
     #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
     writable_state_dirs: Vec<String>,
+    #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+    denied_read_paths: Vec<String>,
 }
 
 impl BubblewrapSandbox {
@@ -22,11 +24,17 @@ impl BubblewrapSandbox {
             workspace_root: workspace_root.into(),
             allow_network,
             writable_state_dirs: Vec::new(),
+            denied_read_paths: Vec::new(),
         }
     }
 
     pub fn with_state_dirs(mut self, dirs: Vec<String>) -> Self {
         self.writable_state_dirs = dirs;
+        self
+    }
+
+    pub fn with_denied_read_paths(mut self, paths: Vec<String>) -> Self {
+        self.denied_read_paths = paths;
         self
     }
 
@@ -49,13 +57,35 @@ impl BubblewrapSandbox {
                     "/proc",
                     "--tmpfs",
                     "/tmp",
+                    "--unshare-pid",
+                    "--die-with-parent",
                 ]);
+                if let Some(home) = std::env::var_os("HOME").map(PathBuf::from) {
+                    for rel in [".ssh", ".aws", ".gnupg", ".kube", ".config/gcloud"] {
+                        let secret_dir = home.join(rel);
+                        if secret_dir.is_dir() {
+                            cmd.args(["--tmpfs", &secret_dir.to_string_lossy()]);
+                        }
+                    }
+                    let netrc = home.join(".netrc");
+                    if netrc.is_file() {
+                        cmd.args(["--ro-bind", "/dev/null", &netrc.to_string_lossy()]);
+                    }
+                }
                 let ws = self.workspace_root.to_string_lossy();
                 cmd.args(["--bind", &ws, &ws]);
                 for dir in super::resolve_safe_home_state_dirs(&self.writable_state_dirs) {
                     if dir.exists() {
                         let s = dir.to_string_lossy().to_string();
                         cmd.args(["--bind", &s, &s]);
+                    }
+                }
+                for denied in &self.denied_read_paths {
+                    let p = std::path::Path::new(denied);
+                    if p.is_dir() {
+                        cmd.args(["--tmpfs", denied]);
+                    } else if p.is_file() {
+                        cmd.args(["--ro-bind", "/dev/null", denied]);
                     }
                 }
                 if !self.allow_network {

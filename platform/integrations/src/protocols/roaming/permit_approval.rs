@@ -37,7 +37,8 @@ impl SignedPermitApproval {
         let permit_id = permit_id.into();
         let frontier_digest = frontier_digest.into();
         let arguments_digest = arguments_digest.into();
-        let msg = Self::canonical_payload(&permit_id, &frontier_digest, &arguments_digest, approved_at);
+        let msg =
+            Self::canonical_payload(&permit_id, &frontier_digest, &arguments_digest, approved_at);
         let sig = identity.secret_key().sign(&msg);
         let pub_bytes = *identity.public_key().as_bytes();
         Self {
@@ -68,8 +69,9 @@ impl SignedPermitApproval {
             &self.arguments_digest,
             self.approved_at,
         );
-        pk.verify(&msg, &sig)
-            .map_err(|e| RoamingError::Identity(format!("Permit approval signature invalid: {e}")))?;
+        pk.verify(&msg, &sig).map_err(|e| {
+            RoamingError::Identity(format!("Permit approval signature invalid: {e}"))
+        })?;
         Ok(pk)
     }
 }
@@ -104,7 +106,8 @@ mod tests {
     #[test]
     fn signed_permit_approval_verifies_and_rejects_tampering() {
         let id = RoamingIdentity::generate();
-        let mut approval = SignedPermitApproval::sign(&id, "perm_1", "front_abc", "args_xyz", 1700000000);
+        let mut approval =
+            SignedPermitApproval::sign(&id, "perm_1", "front_abc", "args_xyz", 1700000000);
         assert!(approval.verify().is_ok());
 
         approval.arguments_digest = "tampered".into();

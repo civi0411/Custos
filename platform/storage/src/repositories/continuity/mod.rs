@@ -23,7 +23,10 @@ impl ContinuityRepository {
         keys_epochs::upsert_workspace_key(&self.db, rec)
     }
 
-    pub fn get_workspace_key(&self, workspace_id: &str) -> Result<Option<WorkspaceKeyRecord>, DomainError> {
+    pub fn get_workspace_key(
+        &self,
+        workspace_id: &str,
+    ) -> Result<Option<WorkspaceKeyRecord>, DomainError> {
         keys_epochs::get_workspace_key(&self.db, workspace_id)
     }
 
@@ -31,11 +34,20 @@ impl ContinuityRepository {
         keys_epochs::put_epoch_key(&self.db, rec)
     }
 
-    pub fn get_epoch_key(&self, workspace_id: &str, epoch: u64) -> Result<Option<EpochKeyRecord>, DomainError> {
+    pub fn get_epoch_key(
+        &self,
+        workspace_id: &str,
+        epoch: u64,
+    ) -> Result<Option<EpochKeyRecord>, DomainError> {
         keys_epochs::get_epoch_key(&self.db, workspace_id, epoch)
     }
 
-    pub fn forget_epochs_below(&self, workspace_id: &str, min_epoch: u64, now: i64) -> Result<usize, DomainError> {
+    pub fn forget_epochs_below(
+        &self,
+        workspace_id: &str,
+        min_epoch: u64,
+        now: i64,
+    ) -> Result<usize, DomainError> {
         keys_epochs::forget_epochs_below(&self.db, workspace_id, min_epoch, now)
     }
 
@@ -43,11 +55,19 @@ impl ContinuityRepository {
         devices_cursors::upsert_device(&self.db, rec)
     }
 
-    pub fn list_devices(&self, workspace_id: &str) -> Result<Vec<ContinuityDeviceRecord>, DomainError> {
+    pub fn list_devices(
+        &self,
+        workspace_id: &str,
+    ) -> Result<Vec<ContinuityDeviceRecord>, DomainError> {
         devices_cursors::list_devices(&self.db, workspace_id)
     }
 
-    pub fn revoke_device(&self, workspace_id: &str, device_id: &str, now: i64) -> Result<bool, DomainError> {
+    pub fn revoke_device(
+        &self,
+        workspace_id: &str,
+        device_id: &str,
+        now: i64,
+    ) -> Result<bool, DomainError> {
         devices_cursors::revoke_device(&self.db, workspace_id, device_id, now)
     }
 
@@ -55,7 +75,12 @@ impl ContinuityRepository {
         devices_cursors::get_mailbox_cursor(&self.db, device_id)
     }
 
-    pub fn set_mailbox_cursor(&self, device_id: &str, seq: u64, now: i64) -> Result<(), DomainError> {
+    pub fn set_mailbox_cursor(
+        &self,
+        device_id: &str,
+        seq: u64,
+        now: i64,
+    ) -> Result<(), DomainError> {
         devices_cursors::set_mailbox_cursor(&self.db, device_id, seq, now)
     }
 
@@ -63,7 +88,10 @@ impl ContinuityRepository {
         bundles_grants::insert_bundle(&self.db, rec)
     }
 
-    pub fn list_bundles(&self, workspace_id: &str) -> Result<Vec<ContinuityBundleRecord>, DomainError> {
+    pub fn list_bundles(
+        &self,
+        workspace_id: &str,
+    ) -> Result<Vec<ContinuityBundleRecord>, DomainError> {
         bundles_grants::list_bundles(&self.db, workspace_id)
     }
 
@@ -91,7 +119,8 @@ impl ContinuityRepository {
             conn.execute(
                 "DELETE FROM sessions WHERE attached_to = ?1",
                 rusqlite::params![workspace_id],
-            ).map_err(map_sql)?;
+            )
+            .map_err(map_sql)?;
             let now = chrono::Utc::now().to_rfc3339();
             let mut restored = 0usize;
             for (sid, tid, summary) in turn_entries {

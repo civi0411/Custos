@@ -1,6 +1,6 @@
 pub mod artifact_versions;
-pub mod authority;
 pub mod attempt_collections;
+pub mod authority;
 pub mod browser;
 pub mod command_ledger;
 pub mod continuation;
@@ -31,8 +31,8 @@ pub mod task;
 pub mod workflow_revision;
 pub mod workspace;
 
-pub use authority::*;
 pub use attempt_collections::*;
+pub use authority::*;
 pub use browser::*;
 pub use command_ledger::*;
 pub use continuation::*;

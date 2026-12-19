@@ -23,8 +23,11 @@ pub trait ShadowGitPort: Send + Sync {
         worktree_path: &Path,
         rev: &str,
     ) -> Result<(), DomainError>;
-    fn worktree_remove_force(&self, repo_dir: &Path, worktree_path: &Path)
-        -> Result<(), DomainError>;
+    fn worktree_remove_force(
+        &self,
+        repo_dir: &Path,
+        worktree_path: &Path,
+    ) -> Result<(), DomainError>;
     fn apply_patch_check_3way(&self, repo_dir: &Path, patch: &str) -> Result<(), DomainError>;
     fn apply_patch_3way(&self, repo_dir: &Path, patch: &str) -> Result<(), DomainError>;
     fn apply_patch_file(

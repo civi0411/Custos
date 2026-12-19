@@ -268,7 +268,11 @@ impl ExecutionTargetPort for RentedGpuTargetAdapter {
         self.auth_failures
             .store(0, std::sync::atomic::Ordering::Relaxed);
         let pid_raw = String::from_utf8_lossy(&out.stdout).trim().to_string();
-        let version_id = if pid_raw.is_empty() { "remote_pid" } else { &pid_raw };
+        let version_id = if pid_raw.is_empty() {
+            "remote_pid"
+        } else {
+            &pid_raw
+        };
         ExternalJobRef::new(&self.host, &attempt.id, version_id)
     }
 

@@ -84,6 +84,7 @@ pub fn wrap_host_sandbox_command_with_spec(
     {
         BubblewrapSandbox::new(&spec.workspace_root, spec.allow_network)
             .with_state_dirs(spec.writable_state_dirs.clone())
+            .with_denied_read_paths(spec.denied_read_paths.clone())
             .wrap_command(program, args)
     }
     #[cfg(target_os = "windows")]

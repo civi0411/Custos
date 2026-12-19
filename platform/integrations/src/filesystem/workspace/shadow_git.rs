@@ -207,7 +207,9 @@ impl ShadowGitPort for LocalShadowGitAdapter {
                 .args(["write-tree"])
                 .output()
                 .map_err(|e| DomainError::Validation(format!("shadow write-tree failed: {e}")))?;
-            let tree_oid = Self::checked_stdout(tree_out, "write-tree")?.trim().to_string();
+            let tree_oid = Self::checked_stdout(tree_out, "write-tree")?
+                .trim()
+                .to_string();
 
             let mut commit_args = vec!["commit-tree".to_string(), tree_oid];
             for p in parent_oids {
@@ -220,7 +222,9 @@ impl ShadowGitPort for LocalShadowGitAdapter {
             commit_args.push("-".to_string());
 
             let arg_refs: Vec<&str> = commit_args.iter().map(String::as_str).collect();
-            let commit_oid = Self::run_stdin(repo_dir, &arg_refs, message)?.trim().to_string();
+            let commit_oid = Self::run_stdin(repo_dir, &arg_refs, message)?
+                .trim()
+                .to_string();
             Self::run(repo_dir, &["update-ref", shadow_ref, &commit_oid])?;
             Ok(commit_oid)
         })();
@@ -238,7 +242,13 @@ impl ShadowGitPort for LocalShadowGitAdapter {
     ) -> Result<ShadowMergeOutcome, DomainError> {
         let merge_base_arg = format!("--merge-base={base_oid}");
         let out = Self::git_cmd(repo_dir)
-            .args(["merge-tree", "--write-tree", &merge_base_arg, ours_oid, theirs_oid])
+            .args([
+                "merge-tree",
+                "--write-tree",
+                &merge_base_arg,
+                ours_oid,
+                theirs_oid,
+            ])
             .output()
             .map_err(|e| DomainError::Validation(format!("git merge-tree failed: {e}")))?;
 
@@ -262,7 +272,9 @@ impl ShadowGitPort for LocalShadowGitAdapter {
             clean: false,
             tree_oid: None,
             conflict_files,
-            detail: format!("{}\n{}", stdout.trim(), stderr.trim()).trim().to_string(),
+            detail: format!("{}\n{}", stdout.trim(), stderr.trim())
+                .trim()
+                .to_string(),
         })
     }
 

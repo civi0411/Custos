@@ -146,7 +146,7 @@ impl MaintenanceRepository {
                      status = 'running'
                      OR (
                          status = 'blocked'
-                         AND COALESCE(json_extract(metadata, '$.approval_required'), '') != 'true'
+                         AND COALESCE(json_extract(metadata, '$.approval_required'), 0) NOT IN (1, '1', 'true')
                          AND (title LIKE '[%]%' OR title LIKE 'Delegated to %' OR json_extract(metadata, '$.persona_id') IS NOT NULL)
                      )
                  )
@@ -235,7 +235,7 @@ impl MaintenanceRepository {
                     let cutoff_iso = (now - chrono::Duration::days(days as i64)).to_rfc3339();
                     legacy_msgs += conn
                         .execute(
-                            "DELETE FROM outbox_messages WHERE (typeof(created_at) = 'integer' AND created_at <= ?1) OR (typeof(created_at) = 'text' AND created_at <= ?2)",
+                            "DELETE FROM outbox_messages WHERE status NOT IN ('pending', 'approved', 'dispatching') AND ((typeof(created_at) = 'integer' AND created_at <= ?1) OR (typeof(created_at) = 'text' AND created_at <= ?2))",
                             params![cutoff_secs, cutoff_iso],
                         )
                         .unwrap_or(0);

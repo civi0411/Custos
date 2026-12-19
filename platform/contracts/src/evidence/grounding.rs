@@ -61,11 +61,7 @@ impl GroundingLedger {
         self.by_entity.entry(id).or_default().extend(nums);
     }
 
-    pub fn push_entity_metric(
-        &mut self,
-        entity_id: impl Into<String>,
-        value: f64,
-    ) {
+    pub fn push_entity_metric(&mut self, entity_id: impl Into<String>, value: f64) {
         if !value.is_finite() {
             return;
         }
@@ -85,7 +81,9 @@ impl GroundingLedger {
 
     /// Linearly interpolates `(step, value)` for `entity_id` and `metric_key` at exact `step`.
     pub fn parent_at(&self, entity_id: &str, metric_key: &str, step: f64) -> Option<f64> {
-        let pts = self.step_series.get(&(entity_id.to_string(), metric_key.to_string()))?;
+        let pts = self
+            .step_series
+            .get(&(entity_id.to_string(), metric_key.to_string()))?;
         if pts.is_empty() || !step.is_finite() {
             return None;
         }
@@ -400,9 +398,10 @@ mod tests {
     #[test]
     fn parent_at_interpolates_linearly() {
         let mut ledger = GroundingLedger::default();
-        ledger
-            .step_series
-            .insert(("parent".into(), "loss".into()), vec![(0.0, 2.0), (100.0, 1.0)]);
+        ledger.step_series.insert(
+            ("parent".into(), "loss".into()),
+            vec![(0.0, 2.0), (100.0, 1.0)],
+        );
         assert!((ledger.parent_at("parent", "loss", 25.0).unwrap() - 1.75).abs() < 1e-9);
         assert!(ledger.parent_at("parent", "loss", 150.0).is_none());
     }

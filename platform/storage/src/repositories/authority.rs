@@ -14,7 +14,10 @@ impl AuthorityRepository {
         Self { db }
     }
 
-    pub fn record_permit_issued(&self, permit: &custos_contracts::Permit) -> Result<(), DomainError> {
+    pub fn record_permit_issued(
+        &self,
+        permit: &custos_contracts::Permit,
+    ) -> Result<(), DomainError> {
         self.record_permit_issued_with_digest(permit, "")
     }
 
@@ -48,7 +51,10 @@ impl AuthorityRepository {
 
     pub fn record_permit_consumed(&self, permit_id: &str) -> Result<(), DomainError> {
         let conn = self.db.lock()?;
-        let _ = conn.execute("UPDATE permits SET used = 1 WHERE id = ?1", params![permit_id]);
+        let _ = conn.execute(
+            "UPDATE permits SET used = 1 WHERE id = ?1",
+            params![permit_id],
+        );
         Ok(())
     }
 
@@ -347,9 +353,15 @@ mod tests {
 
         // Fail-closed on empty incoming or stored digest, mismatched digest, and expired TTL.
         assert!(!store.authority().consume_mcp_permit("perm-1", ""));
-        assert!(!store.authority().consume_mcp_permit("perm-1", "sha256:wrong"));
-        assert!(!store.authority().consume_mcp_permit("perm-empty-digest", "sha256:any"));
-        assert!(!store.authority().consume_mcp_permit("perm-expired", "sha256:exp"));
+        assert!(!store
+            .authority()
+            .consume_mcp_permit("perm-1", "sha256:wrong"));
+        assert!(!store
+            .authority()
+            .consume_mcp_permit("perm-empty-digest", "sha256:any"));
+        assert!(!store
+            .authority()
+            .consume_mcp_permit("perm-expired", "sha256:exp"));
 
         // Single-use permit succeeds once with exact digest, then fails on replay.
         assert!(store.authority().consume_mcp_permit("perm-1", "sha256:p1"));
@@ -366,8 +378,14 @@ mod tests {
             .unwrap();
         assert_eq!(minted, "perm-ob");
         assert!(!store.authority().consume_mcp_permit("perm-ob", ""));
-        assert!(!store.authority().consume_mcp_permit("perm-ob", "sha256:wrong"));
-        assert!(store.authority().consume_mcp_permit("perm-ob", "sha256:abc"));
-        assert!(!store.authority().consume_mcp_permit("perm-ob", "sha256:abc"));
+        assert!(!store
+            .authority()
+            .consume_mcp_permit("perm-ob", "sha256:wrong"));
+        assert!(store
+            .authority()
+            .consume_mcp_permit("perm-ob", "sha256:abc"));
+        assert!(!store
+            .authority()
+            .consume_mcp_permit("perm-ob", "sha256:abc"));
     }
 }

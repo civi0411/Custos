@@ -381,7 +381,8 @@ mod overlay_tests {
     #[test]
     fn priority_budget_preserves_guardrails_over_8192_chars() {
         let skill = "SKILL ".repeat(2000);
-        let guardrail = "[ISOLATED_REVIEW_SUBTHREAD id=\"sub_1\"]\nGuardrail: READ-ONLY INVESTIGATION.";
+        let guardrail =
+            "[ISOLATED_REVIEW_SUBTHREAD id=\"sub_1\"]\nGuardrail: READ-ONLY INVESTIGATION.";
         let combined = format!("{skill}\n\n{guardrail}");
         let bounded = bound_domain_context_overlay(&combined, 8_192);
         assert!(bounded.starts_with("[ISOLATED_REVIEW_SUBTHREAD"));

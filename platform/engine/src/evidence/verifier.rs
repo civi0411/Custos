@@ -216,9 +216,9 @@ impl Verifier for CitationVerifier {
                 continue;
             };
 
-            // Reject inline fake content that contradicts acquired source
+            // Reject empty or mismatched inline citation content
             if let Some(inline_content) = cit.get("content").and_then(|v| v.as_str()) {
-                if !file_content.contains(inline_content) {
+                if inline_content.trim().is_empty() || !file_content.contains(inline_content) {
                     all_passed = false;
                     results.push(serde_json::json!({
                         "index": idx,
@@ -245,11 +245,7 @@ impl Verifier for CitationVerifier {
                 let s256 = hex::encode(hasher.finalize());
                 let s256_prefixed = format!("sha256:{}", s256);
 
-                if expected_rev != b3
-                    && expected_rev != s256
-                    && expected_rev != s256_prefixed
-                    && expected_rev != "v1"
-                {
+                if expected_rev != b3 && expected_rev != s256 && expected_rev != s256_prefixed {
                     all_passed = false;
                     results.push(serde_json::json!({
                         "index": idx,

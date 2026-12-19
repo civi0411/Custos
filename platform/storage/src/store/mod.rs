@@ -1,13 +1,13 @@
 use crate::connection::DbConnection;
 use crate::repositories::{
-    AuthorityRepository, AttemptCollectionsRepository, BrowserRepository, CommandLedgerRepository,
-    ContinuationRepository, ContinuityRepository, ConvArchiveRepository, DecisionRepository, ExperimentAttemptRepository, FileSnapshotRepository,
-    FleetAutomationRepository, GatewayKeysRepository, MaintenanceRepository, McpServerRepository,
-    MemoryRepository, MobilePairingRepository, OutboxRepository, PackageRepository,
-    PersonaRepository, ProviderRepository, ReplanRepository, ReviewSubthreadsRepository,
-    RunRepository, SessionRepository,
-    SharedCapabilitiesRepository, SovereignSpineRepository, SpanRepository, TaskRepository,
-    WorkflowRevisionRepository, WorkspaceRepository,
+    AttemptCollectionsRepository, AuthorityRepository, BrowserRepository, CommandLedgerRepository,
+    ContinuationRepository, ContinuityRepository, ConvArchiveRepository, DecisionRepository,
+    ExperimentAttemptRepository, FileSnapshotRepository, FleetAutomationRepository,
+    GatewayKeysRepository, MaintenanceRepository, McpServerRepository, MemoryRepository,
+    MobilePairingRepository, OutboxRepository, PackageRepository, PersonaRepository,
+    ProviderRepository, ReplanRepository, ReviewSubthreadsRepository, RunRepository,
+    SessionRepository, SharedCapabilitiesRepository, SovereignSpineRepository, SpanRepository,
+    TaskRepository, WorkflowRevisionRepository, WorkspaceRepository,
 };
 pub use custos_contracts::contracts::storage::{
     CommandAdmission, CommandLedgerEntry, CommandLedgerPort, DecisionPort, EffectLedgerPort,

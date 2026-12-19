@@ -288,12 +288,15 @@ mod tests {
         assert!(!cli_profile.contains("Library/Keychains"));
         assert!(cli_profile.contains("/data/quant/snapshots/s1/oos_vault"));
 
-        let dev_preset = SeatbeltSandbox::developer_bash("/Users/test/workspace").generate_profile();
+        let dev_preset =
+            SeatbeltSandbox::developer_bash("/Users/test/workspace").generate_profile();
         assert!(dev_preset.contains("Library/Keychains"));
         assert!(dev_preset.contains("/Users/test/workspace/oos_vault"));
         assert!(dev_preset.contains("(deny network*)"));
 
-        let cli_preset = SeatbeltSandbox::cli_harness("/Users/test/workspace", vec![".claude".into()], true).generate_profile();
+        let cli_preset =
+            SeatbeltSandbox::cli_harness("/Users/test/workspace", vec![".claude".into()], true)
+                .generate_profile();
         assert!(!cli_preset.contains("Library/Keychains"));
         assert!(cli_preset.contains("/Users/test/workspace/oos_vault"));
         assert!(cli_preset.contains("(allow network*)"));

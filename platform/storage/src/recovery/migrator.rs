@@ -428,14 +428,10 @@ pub fn run_migrations(conn: &Connection) -> Result<()> {
         }
     }
     if user_version < 70 {
-        conn.execute_batch(include_str!(
-            "../../migrations/0069_drop_legacy_tables.sql"
-        ))?;
+        conn.execute_batch(include_str!("../../migrations/0069_drop_legacy_tables.sql"))?;
     }
     if user_version < 71 {
-        conn.execute_batch(include_str!(
-            "../../migrations/0070_continuity.sql"
-        ))?;
+        conn.execute_batch(include_str!("../../migrations/0070_continuity.sql"))?;
     }
     conn.execute_batch("PRAGMA user_version = 71;")?;
     Ok(())
