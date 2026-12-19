@@ -5,7 +5,10 @@ use custos_contracts::EvidenceKind;
 use custos_engine::contracts::pack::{PackVerifier, VerificationContext, VerificationResult};
 
 fn num(ctx: &VerificationContext, key: &str) -> Option<f64> {
-    ctx.metadata.get(key).and_then(|v| v.as_f64()).filter(|n| n.is_finite())
+    ctx.metadata
+        .get(key)
+        .and_then(|v| v.as_f64())
+        .filter(|n| n.is_finite())
 }
 
 pub struct PricingNoArbitrageVerifier;
@@ -22,7 +25,11 @@ impl PackVerifier for PricingNoArbitrageVerifier {
         &[EvidenceKind::TestResult]
     }
     async fn verify(&self, ctx: &VerificationContext) -> VerificationResult {
-        let (Some(spot), Some(strike), Some(iv)) = (num(ctx, "spot"), num(ctx, "strike"), num(ctx, "implied_vol")) else {
+        let (Some(spot), Some(strike), Some(iv)) = (
+            num(ctx, "spot"),
+            num(ctx, "strike"),
+            num(ctx, "implied_vol"),
+        ) else {
             return VerificationResult::Fail {
                 reason: "Pricing audit requires finite spot, strike, and implied_vol".into(),
             };
@@ -65,7 +72,9 @@ impl PackVerifier for RiskTailVerifier {
         };
         if var_99 < 0.0 || es_99 < var_99 {
             return VerificationResult::Fail {
-                reason: format!("Tail monotonicity failed: es_99 ({es_99:.4}) < var_99 ({var_99:.4})"),
+                reason: format!(
+                    "Tail monotonicity failed: es_99 ({es_99:.4}) < var_99 ({var_99:.4})"
+                ),
             };
         }
         let dd = num(ctx, "max_drawdown").unwrap_or(0.0);
@@ -95,9 +104,12 @@ impl PackVerifier for ExecutionAlmgrenChrissVerifier {
         &[EvidenceKind::TestResult]
     }
     async fn verify(&self, ctx: &VerificationContext) -> VerificationResult {
-        let (Some(pov), Some(slippage_bps)) = (num(ctx, "participation_rate"), num(ctx, "slippage_bps")) else {
+        let (Some(pov), Some(slippage_bps)) =
+            (num(ctx, "participation_rate"), num(ctx, "slippage_bps"))
+        else {
             return VerificationResult::Fail {
-                reason: "Execution audit requires finite participation_rate and slippage_bps".into(),
+                reason: "Execution audit requires finite participation_rate and slippage_bps"
+                    .into(),
             };
         };
         let max_pov = num(ctx, "max_participation").unwrap_or(0.20);
@@ -166,15 +178,25 @@ mod tests {
             VerificationResult::Pass { .. }
         ));
         assert!(matches!(
-            RiskTailVerifier.verify(&ctx(json!({"var_99": 0.05, "es_99": 0.08, "max_drawdown": 0.12}))).await,
+            RiskTailVerifier
+                .verify(&ctx(
+                    json!({"var_99": 0.05, "es_99": 0.08, "max_drawdown": 0.12})
+                ))
+                .await,
             VerificationResult::Pass { .. }
         ));
         assert!(matches!(
-            ExecutionAlmgrenChrissVerifier.verify(&ctx(json!({"participation_rate": 0.1, "slippage_bps": 12.0}))).await,
+            ExecutionAlmgrenChrissVerifier
+                .verify(&ctx(
+                    json!({"participation_rate": 0.1, "slippage_bps": 12.0})
+                ))
+                .await,
             VerificationResult::Pass { .. }
         ));
         assert!(matches!(
-            EconometricsStationarityVerifier.verify(&ctx(json!({"adf_pvalue": 0.01, "n_obs": 120}))).await,
+            EconometricsStationarityVerifier
+                .verify(&ctx(json!({"adf_pvalue": 0.01, "n_obs": 120})))
+                .await,
             VerificationResult::Pass { .. }
         ));
     }

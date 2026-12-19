@@ -48,6 +48,11 @@ export class QuantClient {
     downside_deviation?: number;
     omega_ratio?: number;
     cvar_95?: number;
+    var_95?: number;
+    bull_beta?: number;
+    bear_beta?: number;
+    up_capture?: number;
+    down_capture?: number;
     lookahead_clean?: boolean;
     start_timestamp?: number | null;
     end_timestamp?: number | null;
@@ -74,6 +79,11 @@ export class QuantClient {
     downside_deviation?: number;
     omega_ratio?: number;
     cvar_95?: number;
+    var_95?: number;
+    bull_beta?: number;
+    bear_beta?: number;
+    up_capture?: number;
+    down_capture?: number;
     lookahead_clean?: boolean;
     start_timestamp?: number | null;
     end_timestamp?: number | null;

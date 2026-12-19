@@ -36,6 +36,11 @@ interface TearsheetView {
   downsideDeviation: number | null;
   omegaRatio: number | null;
   cvar95: number | null;
+  var95: number | null;
+  bullBeta: number | null;
+  bearBeta: number | null;
+  upCapture: number | null;
+  downCapture: number | null;
   lookaheadClean: boolean;
   startTimestamp: number | null;
   endTimestamp: number | null;
@@ -110,7 +115,12 @@ export function TearsheetPane({ taskId, scopeKey, initialStrategyId, onEnsureTas
             downsideDeviation: typeof sheet.downside_deviation === 'number' ? sheet.downside_deviation : null,
             omegaRatio: typeof sheet.omega_ratio === 'number' ? sheet.omega_ratio : null,
             cvar95: typeof sheet.cvar_95 === 'number' ? sheet.cvar_95 : null,
-            lookaheadClean: sheet.lookahead_clean !== false,
+            var95: typeof sheet.var_95 === 'number' ? sheet.var_95 : null,
+            bullBeta: typeof sheet.bull_beta === 'number' ? sheet.bull_beta : null,
+            bearBeta: typeof sheet.bear_beta === 'number' ? sheet.bear_beta : null,
+            upCapture: typeof sheet.up_capture === 'number' ? sheet.up_capture : null,
+            downCapture: typeof sheet.down_capture === 'number' ? sheet.down_capture : null,
+            lookaheadClean: sheet.lookahead_clean === true,
             startTimestamp: sheet.start_timestamp ?? null,
             endTimestamp: sheet.end_timestamp ?? null,
             barCount: sheet.bar_count ?? 0,
@@ -156,12 +166,14 @@ export function TearsheetPane({ taskId, scopeKey, initialStrategyId, onEnsureTas
     const lastDd = pts[pts.length - 1]?.drawdown ?? 0;
     const lo = brushStart != null && brushEnd != null ? Math.min(brushStart, brushEnd) : null;
     const hi = brushStart != null && brushEnd != null ? Math.max(brushStart, brushEnd) : null;
-    const brushSummary = lo != null && hi != null && hi > lo
+    const clampedLo = lo != null ? Math.min(lo, pts.length - 1) : null;
+    const clampedHi = hi != null ? Math.min(hi, pts.length - 1) : null;
+    const brushSummary = clampedLo != null && clampedHi != null && clampedHi > clampedLo && pts[clampedLo] && pts[clampedHi]
       ? {
-          lo,
-          hi,
-          sliceReturn: pts[lo].equity > 0 ? (pts[hi].equity - pts[lo].equity) / pts[lo].equity : 0,
-          sliceMaxDd: Math.max(...pts.slice(lo, hi + 1).map((p) => p.drawdown)),
+          lo: clampedLo,
+          hi: clampedHi,
+          sliceReturn: pts[clampedLo].equity > 0 ? (pts[clampedHi].equity - pts[clampedLo].equity) / pts[clampedLo].equity : 0,
+          sliceMaxDd: Math.max(...pts.slice(clampedLo, clampedHi + 1).map((p) => p.drawdown)),
         }
       : null;
     return { pts, poly, ddPoly, maxDdSpan, minEq, maxEq, maxStreak, inDrawdown: lastDd > 0.005, brushSummary };
@@ -443,6 +455,28 @@ export function TearsheetPane({ taskId, scopeKey, initialStrategyId, onEnsureTas
                 <span className="text-[var(--color-fg-muted)]">CVaR (95% Tail Risk):</span>
                 <span className="ml-2 font-mono font-medium text-task-blocked">
                   {metrics.cvar95 != null ? `${(metrics.cvar95 * 100).toFixed(2)}%` : '—'}
+                </span>
+              </div>
+              <div>
+                <span className="text-[var(--color-fg-muted)]">VaR (95%):</span>
+                <span className="ml-2 font-mono font-medium">
+                  {metrics.var95 != null ? `${(metrics.var95 * 100).toFixed(2)}%` : '—'}
+                </span>
+              </div>
+              <div>
+                <span className="text-[var(--color-fg-muted)]">Bull / Bear β:</span>
+                <span className="ml-2 font-mono font-medium">
+                  {metrics.bullBeta != null && metrics.bearBeta != null
+                    ? `${metrics.bullBeta.toFixed(2)} / ${metrics.bearBeta.toFixed(2)}`
+                    : '—'}
+                </span>
+              </div>
+              <div>
+                <span className="text-[var(--color-fg-muted)]">Up / Down Capture:</span>
+                <span className="ml-2 font-mono font-medium">
+                  {metrics.upCapture != null && metrics.downCapture != null
+                    ? `${(metrics.upCapture * 100).toFixed(0)}% / ${(metrics.downCapture * 100).toFixed(0)}%`
+                    : '—'}
                 </span>
               </div>
               <div>

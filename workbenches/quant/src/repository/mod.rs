@@ -185,7 +185,7 @@ impl QuantPort for QuantRepository {
                 tearsheet.max_drawdown,
                 tearsheet.calmar_ratio,
                 tearsheet.sortino_ratio,
-                tearsheet.cvar_95,
+                tearsheet.var_95,
                 lookahead_flag,
                 payload,
                 tearsheet.created_at,

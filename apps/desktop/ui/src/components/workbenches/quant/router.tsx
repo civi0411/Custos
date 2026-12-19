@@ -63,7 +63,7 @@ export function renderQuantPane(ctx: DomainPaneContext): React.ReactNode | null 
       } as any,
       metadata: workspaceId ? { workspace_id: workspaceId, pack_id: 'quant' } : { pack_id: 'quant' },
     });
-    ctx.onSelectTask?.(created.id);
+    // Keep user inside Quant Studio instead of calling onSelectTask (which switches to Copilot Tasks).
     return created.id;
   };
 

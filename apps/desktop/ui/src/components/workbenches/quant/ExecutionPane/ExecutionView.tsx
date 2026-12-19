@@ -2,6 +2,7 @@ import { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import { RotateCw, Play, Shield, Sparkles } from 'lucide-react';
 import { confirmDialog } from '@/components/common/ConfirmModal';
 import { EXECUTION_CIRCUIT_BREAKERS, ExecutionGuardsSection } from './ExecutionGuardsSection';
+import { TriggersPanel } from './TriggersPanel';
 import { WorkbenchPane } from '@/components/common/WorkbenchPane';
 import { useAgentSurfaceSync } from '@/components/common/HumanAgentGuide';
 import { daemonClient } from '@/api/daemon_client';
@@ -496,7 +497,7 @@ export function ExecutionView({ taskId, scopeKey, onEnsureTask, onShowToast, onA
       <div className="flex h-full min-h-0 flex-col overflow-y-auto p-4 space-y-4 bg-canvas text-fg-editor">
         <QuantPipelineBar activeStage="execution" onOpenTab={onOpenTab} />
         {!activeStrategyId && (
-          <div role="status" className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border-subtle bg-surface-1 px-3.5 py-2.5 text-xs text-fg-muted">
+          <div role="status" className="flex flex-wrap items-center justify-between gap-2 border-b border-border-subtle/50 pb-2.5 text-xs text-fg-muted">
             <span>
               <strong className="text-fg-editor">Step 4 · Paper Execution Desk:</strong> Select a backtested strategy in Alpha Studio first so orders attach to verified risk permits (Agent-drafted orders require your explicit Approve before fill).
             </span>
@@ -583,7 +584,12 @@ export function ExecutionView({ taskId, scopeKey, onEnsureTask, onShowToast, onA
           </>
         )}
 
-        {activeSection === 'guards' && <ExecutionGuardsSection />}
+        {activeSection === 'guards' && (
+          <div className="space-y-4">
+            <ExecutionGuardsSection gatePassed={selection.gatePassed ?? null} gateReason={gateVerdict} />
+            <TriggersPanel symbol={ticketSymbol} strategyId={activeStrategyId} onShowToast={onShowToast} />
+          </div>
+        )}
       </div>
     </WorkbenchPane>
   );
