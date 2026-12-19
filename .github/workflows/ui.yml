@@ -6,6 +6,7 @@ on:
     paths:
       - 'apps/desktop/ui/**'
       - 'apps/mobile/**'
+      - 'apps/website/**'
       - 'tests/desktop/**'
       - 'tests/mobile/**'
       - 'xtask/scripts/**'
@@ -15,6 +16,7 @@ on:
     paths:
       - 'apps/desktop/ui/**'
       - 'apps/mobile/**'
+      - 'apps/website/**'
       - 'tests/desktop/**'
       - 'tests/mobile/**'
       - 'xtask/scripts/**'
@@ -82,3 +84,26 @@ jobs:
 
       - name: Mobile Smoke Invariants
         run: node --test tests/mobile/mobile-smoke.mjs
+
+  website-check:
+    name: Typecheck, Build & Verify (Website)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: apps/website
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22.x'
+          cache: 'npm'
+          cache-dependency-path: apps/website/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build & Verify Website
+        run: npm run build

@@ -1141,6 +1141,7 @@ diagrams/generated/
 !tests/**
 !evaluation/datasets/**
 
-# Temporary local-only product website & mobile web build output
-apps/website/
+# Mobile web build output & website build artifacts
+apps/website/dist/
+apps/website/node_modules/
 apps/desktop/ui/dist-mobile-web/
