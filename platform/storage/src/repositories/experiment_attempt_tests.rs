@@ -1,5 +1,4 @@
 use super::*;
-use super::*;
 use custos_contracts::ComputeBackendKind;
 
 fn in_memory_repo() -> ExperimentAttemptRepository {
