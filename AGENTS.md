@@ -51,7 +51,7 @@ Every architectural fact exists in exactly three synchronized tiers:
 │                   THE DOCUMENTATION SYNCHRONIZATION TRIAD               │
 ├────────────────────────────────────────────────────────────────────────┤
 │ 1. Custos.md (Root Master Specification — Single Source of Truth)       │
-│    - Defines: WHY & WHAT (Philosophy, 10 Invariants, State Machines,   │
+│    - Defines: WHY & WHAT (Philosophy, 14 Invariants, State Machines,   │
 │      Trust Zones, Security Models, Protocol Contracts).                │
 │    - Audience: Human Architects & AI Agent System Designers.           │
 ├────────────────────────────────────────────────────────────────────────┤

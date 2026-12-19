@@ -313,7 +313,7 @@ flowchart TD
 
 ```text
 Custos/
-├── platform/        # Core layers: contracts, storage, integrations, engine
+├── platform/        # Core layers: contracts, continuity-core, storage, integrations, engine
 ├── workbenches/     # Domain modules: assistant (Copilot), coding, research, quant
 ├── sdk/             # JSON-RPC protocol & Rust client
 ├── apps/

@@ -41,7 +41,7 @@ Custos is structured as a **Topic-Driven Monorepo** organized into four concentr
 
 ---
 
-## 2. Monorepo Crate Registry (18 Workspace Packages)
+## 2. Monorepo Crate Registry (19 Workspace Packages)
 
 The workspace manifest (`Cargo.toml`) defines 18 canonical crates:
 
