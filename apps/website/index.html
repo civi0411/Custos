@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="en" data-theme="studio">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <link rel="icon" type="image/png" href="/mascots/favicon.png" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap"
+      rel="stylesheet"
+    />
+    <title>Custos — Local Home for Workbenches, Boss &amp; AI Agent Management</title>
+    <meta
+      name="description"
+      content="Local-first desktop and mobile workspace uniting 4 specialist Workbenches (Copilot, Coding, Research, Quant) with Snowy Owl Boss and governed AI agent supervision."
+    />
+    <meta property="og:type" content="website" />
+    <meta property="og:title" content="Custos — Sovereign Verified Execution Forge" />
+    <meta
+      property="og:description"
+      content="Local-first desktop, CLI, and mobile workspace with 4 Workbenches, Delta 3-Plane Review, Sovereign Stage, 45 CLI harnesses, and Continuity capsules."
+    />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="Custos — Sovereign Verified Execution Forge" />
+    <script>
+      try {
+        var savedTheme = window.localStorage.getItem('custos_website_theme');
+        var resolvedTheme =
+          savedTheme === 'day' || savedTheme === 'light'
+            ? 'day'
+            : 'studio';
+        document.documentElement.setAttribute('data-theme', resolvedTheme);
+        if (savedTheme === 'light') {
+          window.localStorage.setItem('custos_website_theme', 'day');
+        } else if (savedTheme === 'dark' || savedTheme === 'dusk') {
+          window.localStorage.setItem('custos_website_theme', 'studio');
+        }
+      } catch (_e) {}
+    </script>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

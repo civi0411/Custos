@@ -1,0 +1,98 @@
+{
+  "groups": [
+    {
+      "id": "ecosystem-foundations",
+      "title": "01. Ecosystem & SADE Foundations",
+      "items": [
+        { "slug": "ecosystem-overview-and-surfaces", "title": "Ecosystem Atlas & 5 Surfaces", "path": "architecture/ecosystem-overview-and-surfaces.md" },
+        { "slug": "sade-foundations", "title": "SADE Foundations", "path": "architecture/sade-foundations.md" },
+        { "slug": "sade-agent-system-design", "title": "SADE Agent System Design", "path": "architecture/sade-agent-system-design.md" },
+        { "slug": "sade-design-and-supervision", "title": "Design & Supervision", "path": "architecture/sade-design-and-supervision.md" },
+        { "slug": "sade-agent-lake-ecosystem", "title": "Agent Lake & Living Commons", "path": "architecture/sade-agent-lake-ecosystem.md" }
+      ]
+    },
+    {
+      "id": "spatial-rooms-ui",
+      "title": "02. Spatial Rooms, Desktop & Chat UI",
+      "items": [
+        { "slug": "desktop-core-interaction-map", "title": "3 Rooms & Interaction Map", "path": "architecture/desktop-core-interaction-map.md" },
+        { "slug": "chat-intelligence-ui", "title": "Chat Intelligence UI", "path": "architecture/chat-intelligence-ui.md" },
+        { "slug": "agent-workspace-and-ui", "title": "Desktop Workspace & UI", "path": "architecture/agent-workspace-and-ui.md" },
+        { "slug": "workbench-lenses", "title": "Workbench Lenses", "path": "architecture/workbench-lenses.md" }
+      ]
+    },
+    {
+      "id": "kernel-authority-proof",
+      "title": "03. Kernel, Authority & Proof Gates",
+      "items": [
+        { "slug": "kernel-and-task-lifecycle", "title": "Kernel & Task Lifecycle", "path": "architecture/kernel-and-task-lifecycle.md" },
+        { "slug": "run-lifecycle", "title": "Run Lifecycle & Recovery", "path": "architecture/run-lifecycle.md" },
+        { "slug": "governed-agent-loop", "title": "Governed Agent Loop", "path": "architecture/governed-agent-loop.md" },
+        { "slug": "authority-and-capability-gateway", "title": "Authority & Capability Gateway", "path": "architecture/authority-and-capability-gateway.md" },
+        { "slug": "security-and-threat-defense", "title": "Security & Threat Defense", "path": "architecture/security-and-threat-defense.md" },
+        { "slug": "evidence-and-completion-gate", "title": "Evidence & Completion Gate", "path": "architecture/evidence-and-completion-gate.md" },
+        { "slug": "command-ledger", "title": "Command Ledger & Idempotency", "path": "architecture/command-ledger.md" }
+      ]
+    },
+    {
+      "id": "workbenches",
+      "title": "04. Four On-Demand Workbenches",
+      "items": [
+        { "slug": "domain-packs-and-workflows", "title": "Domain Packs & Workflows", "path": "architecture/domain-packs-and-workflows.md" },
+        { "slug": "research-workbench-blueprint", "title": "Research Workbench Blueprint", "path": "architecture/research-workbench-blueprint.md" },
+        { "slug": "notebook-kernel-binding", "title": "Notebook Kernel Binding", "path": "architecture/notebook-kernel-binding.md" },
+        { "slug": "quant-workbench", "title": "Quant Workbench", "path": "architecture/quant-workbench.md" },
+        { "slug": "quant-pack", "title": "Quant Finance Pack", "path": "architecture/quant-pack.md" },
+        { "slug": "quant-domain-models", "title": "Quant Domain Models", "path": "architecture/quant-domain-models.md" }
+      ]
+    },
+    {
+      "id": "team-boss-bots-oi",
+      "title": "05. Team: Boss, Bots & OI Topologies",
+      "items": [
+        { "slug": "boss-and-bots-architecture", "title": "Boss, Bots & Group Rooms", "path": "architecture/boss-and-bots-architecture.md" },
+        { "slug": "measured-orchestration-intelligence", "title": "Measured Orchestration (OI)", "path": "architecture/measured-orchestration-intelligence.md" },
+        { "slug": "cognitive-fabric-and-orchestration", "title": "Cognitive Fabric & S1/S2", "path": "architecture/cognitive-fabric-and-orchestration.md" },
+        { "slug": "workspace-binding-rules", "title": "Workspace Binding Rules", "path": "architecture/workspace-binding-rules.md" }
+      ]
+    },
+    {
+      "id": "efficiency-marketplace-mobile",
+      "title": "06. Efficiency, Marketplace & Mobile",
+      "items": [
+        { "slug": "runtime-efficiency-and-hibernation", "title": "Runtime Efficiency & Hibernation", "path": "architecture/runtime-efficiency-and-hibernation.md" },
+        { "slug": "ecosystem-marketplace-and-distribution", "title": "Ecosystem Hub & Pack Distribution", "path": "architecture/ecosystem-marketplace-and-distribution.md" },
+        { "slug": "on-demand-packs", "title": "On-Demand Packs & Capabilities", "path": "architecture/on-demand-packs.md" },
+        { "slug": "mobile-oop-architecture", "title": "Mobile Spatial Companion", "path": "architecture/mobile-oop-architecture.md" },
+        { "slug": "protocol-and-connectivity-hubs", "title": "Protocol & Connectivity Hubs", "path": "architecture/protocol-and-connectivity-hubs.md" },
+        { "slug": "data-context-and-memory", "title": "Data, Context & Memory", "path": "architecture/data-context-and-memory.md" }
+      ]
+    },
+    {
+      "id": "gpu-remote-compute",
+      "title": "07. GPU Admission & Remote Compute",
+      "items": [
+        { "slug": "gpu-workload-admission-and-coordination", "title": "GPU Workload Admission", "path": "architecture/gpu-workload-admission-and-coordination.md" },
+        { "slug": "gpu-training-and-inference-coexistence", "title": "GPU Training & Inference Coexistence", "path": "architecture/gpu-training-and-inference-coexistence.md" },
+        { "slug": "compute-relay-and-heterogeneous-failover", "title": "Checkpoint Relay & Failover", "path": "architecture/compute-relay-and-heterogeneous-failover.md" },
+        { "slug": "remote-compute-colab-kaggle", "title": "Colab & Kaggle Integration", "path": "architecture/remote-compute-colab-kaggle.md" },
+        { "slug": "remote-compute-external-gpu", "title": "External GPU Fleet", "path": "architecture/remote-compute-external-gpu.md" },
+        { "slug": "training-studio-checkpoint-continuity", "title": "Training Checkpoint Continuity", "path": "architecture/training-studio-checkpoint-continuity.md" }
+      ]
+    },
+    {
+      "id": "developer-cli-reference",
+      "title": "08. Developer Manual, CLI/SDK & Reference",
+      "items": [
+        { "slug": "cli-sdk-and-mcp-guide", "title": "Headless CLI, Rust SDK & MCP", "path": "development/cli-sdk-and-mcp-guide.md" },
+        { "slug": "codebase-architecture", "title": "Monorepo Codebase Catalog", "path": "development/codebase-architecture.md" },
+        { "slug": "engineering-standards", "title": "Engineering Standards", "path": "development/engineering-standards.md" },
+        { "slug": "testing-and-verification", "title": "Testing & Verification Pyramid", "path": "development/testing-and-verification.md" },
+        { "slug": "showcase-media-and-clip-playbook", "title": "Showcase Media & Clip Playbook", "path": "development/showcase-media-and-clip-playbook.md" },
+        { "slug": "system-invariants", "title": "System Invariants (INV-01..14)", "path": "reference/system-invariants.md" },
+        { "slug": "schema-and-type-mapping", "title": "Schema & Type Mapping", "path": "reference/schema-and-type-mapping.md" },
+        { "slug": "glossary", "title": "Canonical Glossary", "path": "reference/glossary.md" }
+      ]
+    }
+  ]
+}
