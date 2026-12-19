@@ -26,7 +26,8 @@ pub fn verify_blake3_hash(bytes: &[u8], expected_hex: &str) -> Result<(), String
 pub fn verify_ed25519_sig(pk_hex: &str, msg: &[u8], sig_hex: &str) -> Result<(), String> {
     let pk_bytes = decode_hex::<32>(pk_hex)?;
     let sig_bytes = decode_hex::<64>(sig_hex)?;
-    let vk = VerifyingKey::from_bytes(&pk_bytes).map_err(|e| format!("invalid Ed25519 key: {e}"))?;
+    let vk =
+        VerifyingKey::from_bytes(&pk_bytes).map_err(|e| format!("invalid Ed25519 key: {e}"))?;
     let sig = Signature::from_bytes(&sig_bytes);
     vk.verify(msg, &sig)
         .map_err(|_| "Ed25519 signature verification failed".to_string())

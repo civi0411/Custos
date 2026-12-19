@@ -38,8 +38,14 @@ impl RelayVaultStore {
         now_ms: i64,
     ) -> Result<usize, String> {
         let len = ciphertext.len();
-        let mut total = self.total_bytes.lock().map_err(|_| "lock poisoned".to_string())?;
-        let mut map = self.bundles.lock().map_err(|_| "lock poisoned".to_string())?;
+        let mut total = self
+            .total_bytes
+            .lock()
+            .map_err(|_| "lock poisoned".to_string())?;
+        let mut map = self
+            .bundles
+            .lock()
+            .map_err(|_| "lock poisoned".to_string())?;
         if let Some(prev) = map.get(&hash_hex) {
             *total = total.saturating_sub(prev.ciphertext.len());
         }
@@ -66,7 +72,10 @@ impl RelayVaultStore {
         if item.expires_at_ms <= now_ms {
             return Err("Grant already expired".to_string());
         }
-        let mut boxes = self.mailboxes.lock().map_err(|_| "lock poisoned".to_string())?;
+        let mut boxes = self
+            .mailboxes
+            .lock()
+            .map_err(|_| "lock poisoned".to_string())?;
         let list = boxes.entry(item.recipient_key_id.clone()).or_default();
         list.retain(|existing| existing.expires_at_ms > now_ms);
         list.push(item);
@@ -96,7 +105,10 @@ mod tests {
             .put_bundle("abc".into(), vec![1, 2, 3, 4], "pk1".into(), 1000)
             .unwrap();
         assert_eq!(len, 4);
-        assert_eq!(vault.get_bundle("abc").unwrap().ciphertext, vec![1, 2, 3, 4]);
+        assert_eq!(
+            vault.get_bundle("abc").unwrap().ciphertext,
+            vec![1, 2, 3, 4]
+        );
 
         let expired = MailboxItem {
             grant_id: "g1".into(),

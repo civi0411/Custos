@@ -24,7 +24,7 @@ pub async fn run_experiment_command(
     send_rpc(
         client,
         "cli-run",
-        "v1.experiment.attempt.launch",
+        "v1.experiment.attempt.reproduce",
         json!({ "collection_id": cid, "recipe_ref": recipe, "target": "local" }),
     )
     .await
@@ -35,13 +35,23 @@ pub async fn run_inbox_command(
     approve: Option<String>,
     reject: Option<String>,
 ) -> Result<Value, String> {
-    if let Some(id) = approve {
-        return send_rpc(client, "cli-inbox-approve", "v1.outbox.approve", json!({ "id": id })).await;
+    if let Some(_id) = approve {
+        return Err(
+            "CLI outbox approval RPC is not wired yet; approve in Custos Desktop Outbox.".into(),
+        );
     }
-    if let Some(id) = reject {
-        return send_rpc(client, "cli-inbox-reject", "v1.outbox.reject", json!({ "id": id })).await;
+    if let Some(_id) = reject {
+        return Err(
+            "CLI outbox rejection RPC is not wired yet; reject in Custos Desktop Outbox.".into(),
+        );
     }
-    let outbox = send_rpc(client, "cli-inbox-list", "v1.outbox.list", json!({})).await?;
+    let outbox = send_rpc(
+        client,
+        "cli-inbox-list",
+        "v1.assistant.outbox.list",
+        json!({}),
+    )
+    .await?;
     let personas = send_rpc(
         client,
         "cli-inbox-personas",
@@ -56,12 +66,13 @@ pub async fn run_inbox_command(
     }))
 }
 
-pub async fn run_share_command(
-    client: &LocalApiClient,
-    git_only: bool,
-) -> Result<Value, String> {
+pub async fn run_share_command(client: &LocalApiClient, git_only: bool) -> Result<Value, String> {
     let out = Command::new("git")
-        .args(["for-each-ref", "--format=%(refname:short) %(objectname:short)", "refs/custos/"])
+        .args([
+            "for-each-ref",
+            "--format=%(refname:short) %(objectname:short)",
+            "refs/custos/",
+        ])
         .output();
     let refs: Vec<String> = out
         .ok()
@@ -90,28 +101,41 @@ pub async fn run_ship_command(
     send_rpc(
         client,
         "cli-ship",
-        "v1.workspaces.commit",
-        json!({ "workspace_id": workspace_id, "message": message.trim() }),
+        "v1.git.projection.ship",
+        json!({
+            "workspace_root": workspace_id,
+            "subject": message.trim(),
+        }),
     )
     .await
 }
 
 pub fn run_verify_commit_command(rev: &str) -> Result<Value, String> {
+    if rev.trim().is_empty() || rev.starts_with('-') {
+        return Err(format!("Invalid git revision '{rev}'"));
+    }
     let out = Command::new("git")
-        .args(["log", "-1", "--format=%B", rev])
+        .env("GIT_TERMINAL_PROMPT", "0")
+        .args([
+            "log",
+            "-1",
+            "--format=%(trailers:key=Custos-Evidence-Digest,valueonly)",
+            rev,
+            "--",
+        ])
         .output()
         .map_err(|e| e.to_string())?;
     if !out.status.success() {
         return Err(format!("Failed to inspect commit '{rev}'"));
     }
-    let body = String::from_utf8_lossy(&out.stdout);
-    let has_digest = body
-        .lines()
-        .any(|l| l.trim().starts_with("Custos-Evidence-Digest: sha256:"));
-    if !has_digest {
-        return Err(format!("Commit '{rev}' missing verified Custos-Evidence-Digest trailer"));
+    let digest = String::from_utf8_lossy(&out.stdout).trim().to_string();
+    let hex_part = digest.strip_prefix("sha256:").unwrap_or("");
+    if hex_part.len() != 64 || !hex_part.chars().all(|c| c.is_ascii_hexdigit()) {
+        return Err(format!(
+            "Commit '{rev}' missing valid Custos-Evidence-Digest: sha256:<64-hex> trailer"
+        ));
     }
-    Ok(json!({ "rev": rev, "verified": true }))
+    Ok(json!({ "rev": rev, "verified": true, "evidence_digest": digest }))
 }
 
 #[cfg(test)]

@@ -85,7 +85,9 @@ impl ZeroPiiPushAdapter for EnvConfiguredPushAdapter {
             let is_loopback_http = parsed_endpoint.scheme() == "http"
                 && matches!(host, "localhost" | "127.0.0.1" | "[::1]");
             if parsed_endpoint.scheme() != "https" && !is_loopback_http {
-                return Err("Push upstream must use HTTPS (HTTP is allowed only on loopback).".into());
+                return Err(
+                    "Push upstream must use HTTPS (HTTP is allowed only on loopback).".into(),
+                );
             }
             let body = serde_json::json!({
                 "device_id": registered.device_id,
