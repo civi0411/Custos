@@ -31,6 +31,7 @@ pub struct GrantEnvelope {
 }
 
 impl GrantEnvelope {
+    #[allow(clippy::too_many_arguments)]
     pub fn build_aad(
         grant_id: &str,
         bundle_hash: &[u8; 32],
@@ -55,6 +56,7 @@ impl GrantEnvelope {
         out
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub fn seal(
         grant_id: impl Into<String>,
         bundle_hash: [u8; 32],

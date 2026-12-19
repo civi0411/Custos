@@ -13,8 +13,8 @@ pub enum CanonicalPodId {
     Quant,
 }
 
-/// Legacy alias kept internal to causal blame callers; prefer `crate::identity::CanonicalWorkbenchId`
-/// (`copilot | engineering | research | quant`) for new APIs and `CanonicalPodId` for pod-keyed storage.
+// Legacy alias kept internal to causal blame callers; prefer `crate::identity::CanonicalWorkbenchId`
+// (`copilot | engineering | research | quant`) for new APIs and `CanonicalPodId` for pod-keyed storage.
 
 impl CanonicalPodId {
     pub const fn as_str(self) -> &'static str {
