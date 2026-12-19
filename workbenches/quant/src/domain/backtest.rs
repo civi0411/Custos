@@ -201,6 +201,22 @@ impl BacktestTearsheet {
         self
     }
 
+    pub fn with_institutional_suite(self, inst: &super::metrics::InstitutionalMetrics) -> Self {
+        self.with_institutional_metrics(
+            inst.sortino_ratio,
+            inst.downside_deviation,
+            inst.omega_ratio,
+            inst.cvar_95,
+        )
+        .with_tail_and_capture(
+            inst.var_95,
+            inst.bull_beta,
+            inst.bear_beta,
+            inst.up_capture,
+            inst.down_capture,
+        )
+    }
+
     pub fn is_passing_hurdle(&self, min_sharpe: f64, max_dd_limit: f64) -> bool {
         self.annualized_sharpe.is_finite()
             && self.max_drawdown.is_finite()

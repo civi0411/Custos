@@ -82,9 +82,14 @@ pub fn wrap_host_sandbox_command_with_spec(
     }
     #[cfg(target_os = "linux")]
     {
+        let denied_read = spec
+            .denied_read_paths
+            .iter()
+            .map(|p| p.to_string_lossy().into_owned())
+            .collect();
         BubblewrapSandbox::new(&spec.workspace_root, spec.allow_network)
             .with_state_dirs(spec.writable_state_dirs.clone())
-            .with_denied_read_paths(spec.denied_read_paths.clone())
+            .with_denied_read_paths(denied_read)
             .wrap_command(program, args)
     }
     #[cfg(target_os = "windows")]
