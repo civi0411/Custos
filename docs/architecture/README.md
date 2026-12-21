@@ -2,6 +2,8 @@
 
 > **Master Specification:** [`../../Custos.md`](../../Custos.md) · **Docs Hub:** [`../README.md`](../README.md) · **Developer Guide:** [`../development/README.md`](../development/README.md) · **Reference:** [`../reference/README.md`](../reference/README.md)
 
+[Kiến trúc hợp nhất Custos SADE](custos-unified-architecture.md) tổng hợp sơ đồ từ Kernel đến Studio, hiện trạng triển khai và thứ tự refactor.
+
 Every subsystem, invariant, and interaction contract in Custos is organized into **10 clear architecture areas**.
 
 ```mermaid
