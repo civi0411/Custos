@@ -141,14 +141,14 @@ pub(crate) fn spawn_experiment_attempt_supervisor(
                                 let step_i64 = folder.latest_step.unwrap_or(0) as i64;
                                 let st_sig = store.clone();
                                 let exp_id = attempt.experiment_id.clone();
-                                let _ = tokio::task::spawn_blocking(move || {
+                                drop(tokio::task::spawn_blocking(move || {
                                     if let Ok(Some(mut col)) =
                                         st_sig.attempt_collections().get(&exp_id, "ablation")
                                     {
                                         col.last_offset = col.last_offset.max(step_i64);
                                         let _ = st_sig.attempt_collections().upsert(&col);
                                     }
-                                });
+                                }));
                                 let should_emit_sse = last_signal_sse
                                     .get(&attempt.id)
                                     .is_none_or(|t| t.elapsed() >= Duration::from_millis(750));

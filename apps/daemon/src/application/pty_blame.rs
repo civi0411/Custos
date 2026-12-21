@@ -6,7 +6,8 @@
 //!    to ingest `Tier2CliTurn` blame hunks without cutting mid-edit.
 
 use crate::application::blame_ingestor::{
-    capture_workspace_stat_cache, ingest_boundary_diff, BlameActorKind, CachedFileState,
+    capture_workspace_stat_cache, ingest_boundary_diff, BlameActorKind, BoundaryDiffContext,
+    CachedFileState,
 };
 use custos_storage::SqliteTaskStore;
 use std::collections::HashMap;
@@ -69,12 +70,14 @@ impl PtyTurnBoundaryTracker {
             &store,
             &root,
             &prev_baseline,
-            session_id,
-            &turn_pre,
-            None,
-            BlameActorKind::HumanEdit,
-            None,
-            "External edit before PTY turn",
+            BoundaryDiffContext {
+                session_id,
+                turn_id: &turn_pre,
+                tool_call_id: None,
+                actor_kind: BlameActorKind::HumanEdit,
+                permit_id: None,
+                prompt_snippet: "External edit before PTY turn",
+            },
         );
 
         let pre_turn_cache = capture_workspace_stat_cache(&root);
@@ -103,15 +106,17 @@ impl PtyTurnBoundaryTracker {
                 &store,
                 &root,
                 &pre_turn_cache,
-                &sid,
-                &turn_id,
-                None,
-                BlameActorKind::Tier2CliTurn,
-                None,
-                if snippet.is_empty() {
-                    "Tier 2 CLI PTY turn"
-                } else {
-                    &snippet
+                BoundaryDiffContext {
+                    session_id: &sid,
+                    turn_id: &turn_id,
+                    tool_call_id: None,
+                    actor_kind: BlameActorKind::Tier2CliTurn,
+                    permit_id: None,
+                    prompt_snippet: if snippet.is_empty() {
+                        "Tier 2 CLI PTY turn"
+                    } else {
+                        &snippet
+                    },
                 },
             );
             let post_cache = capture_workspace_stat_cache(&root);

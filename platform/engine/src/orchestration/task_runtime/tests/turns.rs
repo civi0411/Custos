@@ -269,10 +269,8 @@ async fn test_task_runtime_execute_candidate_race() {
     ];
     let spec = CandidateRaceSpec::new("task_race_e2e", "ws_test_01", candidates);
 
-    let result = runtime.execute_candidate_race(spec).await.unwrap();
-    assert_eq!(result.task_id, "task_race_e2e");
-    assert_eq!(result.candidate_reports.len(), 2);
-    assert!(result.winner_candidate_id.is_some());
+    let result = runtime.execute_candidate_race(spec).await;
+    assert!(result.is_err());
 }
 
 #[tokio::test]
@@ -353,13 +351,15 @@ async fn model_turn_structured_messages_block_masking_checkpoint_and_budget() {
         async fn stream(
             &self,
             req: &ProviderRequest,
-        ) -> Result<tokio::sync::mpsc::Receiver<ProviderEvent>, DomainError> {
+        ) -> Result<custos_contracts::inference::EventReceiver<ProviderEvent>, DomainError>
+        {
             self.seen_requests.lock().unwrap().push(req.clone());
-            let (tx, rx) = tokio::sync::mpsc::channel(4);
+            let (mut tx, rx) = futures::channel::mpsc::channel(4);
             let round = req.span_num;
             let req_id = req.request_id.clone();
             let has_tools = req.tools.is_some();
             tokio::spawn(async move {
+                use futures::SinkExt;
                 if round <= 3 && has_tools {
                     let _ = tx
                         .send(ProviderEvent::tool_call(
@@ -400,7 +400,9 @@ async fn model_turn_structured_messages_block_masking_checkpoint_and_budget() {
                     ))
                     .await;
             });
-            Ok(rx)
+            Ok(custos_contracts::inference::EventReceiver::from_receiver(
+                rx,
+            ))
         }
     }
 
@@ -442,6 +444,26 @@ async fn model_turn_structured_messages_block_masking_checkpoint_and_budget() {
     assert!(!cas.0.lock().unwrap().is_empty());
 
     let suspended_run = store.get_run(&handle.run_id).await.unwrap().unwrap();
+    let dispatches = suspended_run.metadata["context_dispatches"]
+        .as_array()
+        .unwrap();
+    assert_eq!(dispatches.len(), reqs.len());
+    let last = dispatches.last().unwrap();
+    assert_eq!(last["attempt_id"], reqs[3].request_id);
+    assert_eq!(last["state"], "adapter_accepted");
+    let expected = serde_json::json!({
+        "prompt": reqs[3].prompt,
+        "messages": reqs[3].messages,
+        "system": reqs[3].system,
+        "tools": reqs[3].tools,
+    });
+    assert_eq!(
+        last["digest"],
+        format!(
+            "sha256:{}",
+            custos_contracts::digest(expected.to_string().as_bytes())
+        )
+    );
     assert_eq!(suspended_run.metadata["cached_read_tokens"], 320);
     assert_eq!(suspended_run.metadata["cache_write_tokens"], 40);
     let saved_ckpt: Vec<serde_json::Value> =
@@ -550,15 +572,23 @@ async fn native_turn_resumable_session_and_journal_fallback() {
         .unwrap();
 
     // Turn 1: no external_session_id -> compiles journal history!
-    let cmd1 = StartRunCommand::new(&t1.id, "actor_user")
+    let mut cmd1 = StartRunCommand::new(&t1.id, "actor_user")
         .with_preferred_mode("native")
         .with_harness_id("claude-cli")
         .with_workspace_root("/tmp")
         .with_session_id(sid.0.clone())
         .with_prompt("second turn question");
+    cmd1.domain_context_overlay = Some("Research provenance".into());
     let h1 = runtime.start_run(cmd1).await.unwrap();
+    assert!(seen.lock().unwrap()[0]
+        .0
+        .contains("Workbench context:\nResearch provenance"));
     let r1 = store.get_run(&h1.run_id).await.unwrap().unwrap();
     assert_eq!(r1.metadata["external_session_id"], "ext-sess-99");
+    assert_eq!(
+        r1.metadata["native_history_projection"]["mode"],
+        "local_journal"
+    );
 
     // Turn 2: external_session_id provided -> passes raw prompt + resume_session_id!
     let mut cmd2 = StartRunCommand::new(&t2.id, "actor_user")
@@ -568,11 +598,27 @@ async fn native_turn_resumable_session_and_journal_fallback() {
         .with_session_id(sid.0.clone())
         .with_prompt("third turn question");
     cmd2.external_session_id = Some("ext-sess-99".into());
-    let _ = runtime.start_run(cmd2).await.unwrap();
+    let h2 = runtime.start_run(cmd2).await.unwrap();
+    let r2 = store.get_run(&h2.run_id).await.unwrap().unwrap();
+    assert_eq!(
+        r2.metadata["native_history_projection"]["visible_to_custos"],
+        false
+    );
 
     let calls = seen.lock().unwrap().clone();
     assert_eq!(calls.len(), 2);
     assert!(calls[0].0.contains("prior turn question"));
+    let dispatch = &r1.metadata["context_dispatches"][0];
+    assert_eq!(dispatch["state"], "adapter_returned");
+    assert_eq!(dispatch["external_history_visible"], false);
+    let expected = serde_json::json!({ "prompt": calls[0].0 });
+    assert_eq!(
+        dispatch["digest"],
+        format!(
+            "sha256:{}",
+            custos_contracts::digest(expected.to_string().as_bytes())
+        )
+    );
     assert_eq!(calls[0].1, None);
     assert_eq!(calls[1].0, "third turn question");
     assert_eq!(calls[1].1.as_deref(), Some("ext-sess-99"));

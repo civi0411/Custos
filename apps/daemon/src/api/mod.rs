@@ -172,14 +172,6 @@ impl LocalApiDispatcher {
         }
     }
 
-    pub fn unregister_module(component_id: &str) {
-        let reg = custos_engine::ModuleRegistry::global();
-        let _ = reg.unregister(component_id);
-        if component_id == "coding" {
-            let _ = reg.unregister("engineering");
-        }
-    }
-
     pub fn hook_channel(&self) -> &Arc<custos_engine::authority::HeldPermissionHookChannel> {
         &self.kernel.hook_channel
     }
@@ -259,6 +251,8 @@ impl LocalApiDispatcher {
             providers: contexts::ProviderServices {
                 repo: None,
                 credentials: None,
+                quota_probe: Arc::new(crate::application::providers::usage::LiveUsageQuotaProbe),
+                usage_cache: Default::default(),
                 model: None,
                 model_availability: Default::default(),
                 model_catalog: custos_integrations::catalog::ModelCatalogService::new(),
@@ -303,7 +297,7 @@ impl LocalApiDispatcher {
         bridge_service: Arc<BridgeService>,
     ) -> Self {
         Self::ensure_default_modules_registered();
-        Self::with_dependencies(
+        let dispatcher = Self::with_dependencies(
             task_service,
             session_manager,
             bridge_service,
@@ -320,7 +314,24 @@ impl LocalApiDispatcher {
                 mcp_hub: Arc::new(custos_integrations::mcp::McpFederationHub::new()),
                 target_resolver: None,
             },
-        )
+        );
+        #[cfg(test)]
+        let dispatcher = {
+            let mut dispatcher = dispatcher;
+            let store = Arc::new(
+                custos_storage::SqliteTaskStore::new_in_memory()
+                    .expect("test dispatcher should create an in-memory command ledger"),
+            );
+            for component_id in ["assistant", "coding", "research", "quant"] {
+                store
+                    .packages()
+                    .commit_installed(component_id, "builtin", "test", None, "builtin://test")
+                    .expect("test dispatcher should seed the built-in workbench profile");
+            }
+            dispatcher.kernel.sqlite_store = Some(store);
+            dispatcher
+        };
+        dispatcher
     }
 
     pub fn with_target_resolver(

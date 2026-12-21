@@ -103,6 +103,9 @@ async fn test_quant_pack_dynamic_admission_after_disable_and_enable() {
         "Disabling quant must release in-memory quant repo"
     );
 
+    assert!(custos_engine::get_manifest_for_pack("quant").is_some());
+    assert!(custos_engine::create_default_pack_registry().has_pack("quant"));
+
     // 3. Subsequent execution call must be dynamically rejected without restart
     let resp2 = dispatcher.handle_request(backtest_req.clone()).await;
     assert!(!resp2.is_success());

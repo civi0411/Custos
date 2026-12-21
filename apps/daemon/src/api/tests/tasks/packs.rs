@@ -36,7 +36,7 @@ async fn test_packs_api_lifecycle() {
     let manifests: Vec<custos_engine::DomainPackManifest> =
         serde_json::from_value(man_res.result.unwrap()).unwrap();
     assert_eq!(manifests.len(), 4);
-    assert!(manifests.iter().any(|m| m.id == "engineering"));
+    assert!(manifests.iter().any(|m| m.id == "coding"));
     assert!(manifests.iter().any(|m| m.id == "research"));
     assert!(manifests.iter().any(|m| m.id == "assistant"));
     assert!(manifests.iter().any(|m| m.id == "quant"));
@@ -171,7 +171,7 @@ async fn test_packs_api_lifecycle() {
     let eng_roles_req = ApiRequest {
         id: "pack_4b".into(),
         method: METHOD_PACKS_ROLES_LIST.into(),
-        params: serde_json::json!({ "pack_id": "engineering" }),
+        params: serde_json::json!({ "pack_id": "coding" }),
     };
     let eng_roles_res = dispatcher.handle_request(eng_roles_req).await;
     let eng_roles: Vec<custos_engine::WorkerRole> =

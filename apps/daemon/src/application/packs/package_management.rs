@@ -466,12 +466,9 @@ impl LocalApiDispatcher {
                     return ApiResponse::error(req.id, e.to_string());
                 }
                 let canonical = super::package_reconcile::canonical_pack_id(component_id);
+                // The module catalog describes compiled capabilities. Disable only this runtime.
                 self.workbenches.pack_registry.unregister(canonical);
                 self.workbenches.pack_registry.unregister(component_id);
-                Self::unregister_module(canonical);
-                if canonical != component_id {
-                    Self::unregister_module(component_id);
-                }
                 self.release_workbench_resources(canonical).await;
                 if canonical != component_id {
                     self.release_workbench_resources(component_id).await;
@@ -522,12 +519,9 @@ impl LocalApiDispatcher {
                     .unwrap_or(false);
 
                 let canonical = super::package_reconcile::canonical_pack_id(component_id);
+                // The module catalog describes compiled capabilities. Disable only this runtime.
                 self.workbenches.pack_registry.unregister(canonical);
                 self.workbenches.pack_registry.unregister(component_id);
-                Self::unregister_module(canonical);
-                if canonical != component_id {
-                    Self::unregister_module(component_id);
-                }
                 self.release_workbench_resources(canonical).await;
                 if canonical != component_id {
                     self.release_workbench_resources(component_id).await;

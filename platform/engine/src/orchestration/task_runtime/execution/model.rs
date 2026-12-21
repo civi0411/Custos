@@ -246,7 +246,32 @@ impl TaskRuntime {
                     req.tools = Some(available_tools.clone());
                 }
 
-                let mut receiver = match model.stream(&req).await {
+                let mut dispatch = super::context_dispatch_record(
+                    target_model,
+                    &req.request_id,
+                    &serde_json::json!({
+                        "prompt": req.prompt,
+                        "messages": req.messages,
+                        "system": req.system,
+                        "tools": req.tools,
+                    }),
+                );
+                let result = model.stream(&req).await;
+                dispatch["state"] = serde_json::json!(if result.is_ok() {
+                    "adapter_accepted"
+                } else {
+                    "unknown"
+                });
+                let records = run.metadata.as_object_mut().and_then(|metadata| {
+                    metadata
+                        .entry("context_dispatches")
+                        .or_insert_with(|| serde_json::json!([]))
+                        .as_array_mut()
+                });
+                if let Some(records) = records {
+                    records.push(dispatch);
+                }
+                let mut receiver = match result {
                     Ok(rx) => {
                         if !launched_once {
                             launch.mark_launched("model", Some(target_model.to_string()))?;

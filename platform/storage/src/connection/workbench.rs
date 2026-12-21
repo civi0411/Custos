@@ -83,63 +83,110 @@ impl DbConnection {
         Ok(())
     }
 
-    /// Copies rows from legacy tables in `custos.db` into a newly created `wb_<id>.sqlite` once.
+    /// Copies and verifies legacy rows before allowing workbench writes.
     pub fn migrate_legacy_workbench_tables(
         &self,
         wb_conn: &Arc<Mutex<Connection>>,
         tables: &[&str],
-    ) {
-        let Some(main_path) = self.database_path() else {
-            return;
+    ) -> Result<(), DomainError> {
+        let Some(main_path) = self.database_path().filter(|path| path.exists()) else {
+            return Ok(());
         };
-        if !main_path.exists() {
-            return;
+        let error = |err: rusqlite::Error| {
+            DomainError::Validation(format!("Legacy workbench migration: {err}"))
+        };
+        let mut conn = wb_conn
+            .lock()
+            .map_err(|_| DomainError::Validation("Workbench SQLite mutex poisoned".into()))?;
+        // Domain databases currently have no user_version migrations. Version 1 records
+        // successful import in the same transaction as the copied rows.
+        let version: i64 = conn
+            .pragma_query_value(None, "user_version", |row| row.get(0))
+            .map_err(error)?;
+        if version >= 1 {
+            return Ok(());
         }
-        let Ok(conn) = wb_conn.lock() else {
-            return;
-        };
-        let Some(main_str) = main_path.to_str() else {
-            return;
-        };
-        if conn
-            .execute("ATTACH DATABASE ?1 AS legacy_main;", [main_str])
-            .is_err()
-        {
-            return;
-        }
-
-        let mut migrated_tables: Vec<&str> = Vec::new();
-        for &table in tables {
-            if !table.chars().all(|c| c.is_ascii_alphanumeric() || c == '_') {
-                continue;
-            }
-            let exists: i64 = conn
-                .query_row(
-                    "SELECT COUNT(*) FROM legacy_main.sqlite_master WHERE type = 'table' AND name = ?1",
-                    [table],
-                    |r| r.get(0),
+        let path = main_path
+            .to_str()
+            .ok_or_else(|| DomainError::Validation("Invalid legacy database path".into()))?;
+        conn.execute("ATTACH DATABASE ?1 AS legacy_main", [path])
+            .map_err(error)?;
+        let migration = (|| {
+            let tx = conn.transaction().map_err(error)?;
+            for &table in tables {
+                if table.is_empty()
+                    || !table
+                        .bytes()
+                        .all(|c| c.is_ascii_alphanumeric() || c == b'_')
+                {
+                    return Err(DomainError::Validation("Invalid legacy table name".into()));
+                }
+                let columns = |schema: &str| -> Result<Vec<String>, DomainError> {
+                    let mut stmt = tx
+                        .prepare(&format!("PRAGMA {schema}.table_info({table})"))
+                        .map_err(error)?;
+                    let rows = stmt
+                        .query_map([], |row| row.get::<_, String>(1))
+                        .map_err(error)?;
+                    rows.collect::<Result<Vec<_>, _>>().map_err(error)
+                };
+                let source = columns("legacy_main")?;
+                if source.is_empty() {
+                    continue;
+                }
+                let target = columns("main")?;
+                let mut projection = Vec::with_capacity(target.len());
+                let mut matched = 0;
+                for field in &target {
+                    if source.contains(field) {
+                        projection.push(quote_identifier(field));
+                        matched += 1;
+                    } else if table == "quant_positions" && field == "task_id" {
+                        projection.push("''".into());
+                    } else {
+                        return Err(DomainError::Validation(format!(
+                            "Unmapped legacy column: {table}.{field}"
+                        )));
+                    }
+                }
+                if matched != source.len() {
+                    return Err(DomainError::Validation(format!(
+                        "Unmapped source columns in {table}"
+                    )));
+                }
+                let target = target
+                    .iter()
+                    .map(|name| quote_identifier(name))
+                    .collect::<Vec<_>>()
+                    .join(", ");
+                let select = format!("SELECT {} FROM legacy_main.{table}", projection.join(", "));
+                tx.execute(
+                    &format!("INSERT OR IGNORE INTO main.{table} ({target}) {select}"),
+                    [],
                 )
-                .unwrap_or(0);
-            if exists > 0 {
-                let sql = format!(
-                    "INSERT OR IGNORE INTO main.{table} SELECT * FROM legacy_main.{table};"
-                );
-                if conn.execute_batch(&sql).is_ok() {
-                    migrated_tables.push(table);
+                .map_err(error)?;
+                let mismatch: bool = tx
+                    .query_row(
+                        &format!(
+                            "SELECT EXISTS ({select} EXCEPT SELECT {target} FROM main.{table})"
+                        ),
+                        [],
+                        |row| row.get(0),
+                    )
+                    .map_err(error)?;
+                if mismatch {
+                    return Err(DomainError::Validation(format!(
+                        "Legacy data conflict in {table}"
+                    )));
                 }
             }
-        }
-        let _ = conn.execute_batch("DETACH DATABASE legacy_main;");
-        drop(conn);
-
-        // Drop verified legacy workbench tables from custos.db so uninstalled/isolated data is not duplicated.
-        if !migrated_tables.is_empty() {
-            if let Ok(main_conn) = self.lock() {
-                for table in migrated_tables {
-                    let _ = main_conn.execute_batch(&format!("DROP TABLE IF EXISTS {table};"));
-                }
-            }
-        }
+            tx.pragma_update(None, "user_version", 1).map_err(error)?;
+            tx.commit().map_err(error)
+        })();
+        let detached = conn
+            .execute("DETACH DATABASE legacy_main", [])
+            .map_err(error);
+        migration.and(detached.map(|_| ()))
     }
 
     /// Returns 4-tier on-disk breakdown for `workbench_id` (`wb_<id>.sqlite` + `datasets/` + `indexes/`).
@@ -337,6 +384,10 @@ impl DbConnection {
     }
 }
 
+fn quote_identifier(name: &str) -> String {
+    format!("\"{}\"", name.replace('"', "\"\""))
+}
+
 fn sqlite_family_paths(base: &Path) -> [PathBuf; 3] {
     let base_str = base.to_string_lossy();
     [
@@ -344,4 +395,176 @@ fn sqlite_family_paths(base: &Path) -> [PathBuf; 3] {
         PathBuf::from(format!("{base_str}-wal")),
         PathBuf::from(format!("{base_str}-shm")),
     ]
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn snapshots_restore_core_and_workbench_after_import() {
+        let live = tempfile::tempdir().unwrap();
+        let backup = tempfile::tempdir().unwrap();
+        let live_path = live.path().join("custos.db");
+        let backup_path = backup.path().join("custos.db");
+        let db = DbConnection::open(live_path.to_str().unwrap()).unwrap();
+        let (writer, _) = db.open_workbench_writer("research").unwrap();
+        db.lock()
+            .unwrap()
+            .execute_batch(
+                "CREATE TABLE recovery_fixture (id INTEGER PRIMARY KEY, value TEXT);
+                 INSERT INTO recovery_fixture VALUES (1, 'source');",
+            )
+            .unwrap();
+        writer
+            .lock()
+            .unwrap()
+            .execute_batch("CREATE TABLE recovery_fixture (id INTEGER PRIMARY KEY, value TEXT);")
+            .unwrap();
+        db.migrate_legacy_workbench_tables(&writer, &["recovery_fixture"])
+            .unwrap();
+
+        // Snapshot both files with writes paused, including committed WAL pages.
+        let relative_workbench = db.workbench_db_path("research").unwrap();
+        let backup_workbench = backup
+            .path()
+            .join(relative_workbench.strip_prefix(live.path()).unwrap());
+        std::fs::create_dir_all(backup_workbench.parent().unwrap()).unwrap();
+        db.lock()
+            .unwrap()
+            .execute("VACUUM INTO ?1", [backup_path.to_str().unwrap()])
+            .unwrap();
+        writer
+            .lock()
+            .unwrap()
+            .execute("VACUUM INTO ?1", [backup_workbench.to_str().unwrap()])
+            .unwrap();
+        writer
+            .lock()
+            .unwrap()
+            .execute("UPDATE recovery_fixture SET value = 'new live data'", [])
+            .unwrap();
+
+        let restored = DbConnection::open(backup_path.to_str().unwrap()).unwrap();
+        let (restored_writer, is_new) = restored.open_workbench_writer("research").unwrap();
+        assert!(!is_new);
+        restored
+            .migrate_legacy_workbench_tables(&restored_writer, &["recovery_fixture"])
+            .unwrap();
+        for conn in [
+            &*restored.lock().unwrap(),
+            &*restored_writer.lock().unwrap(),
+        ] {
+            let integrity: String = conn
+                .query_row("PRAGMA integrity_check", [], |row| row.get(0))
+                .unwrap();
+            let value: String = conn
+                .query_row(
+                    "SELECT value FROM recovery_fixture WHERE id = 1",
+                    [],
+                    |row| row.get(0),
+                )
+                .unwrap();
+            assert_eq!(integrity, "ok");
+            assert_eq!(value, "source");
+        }
+    }
+
+    #[test]
+    fn legacy_quant_import_resumes_and_preserves_unassigned_positions() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("custos.db");
+        let db = DbConnection::open(path.to_str().unwrap()).unwrap();
+        db.lock()
+            .unwrap()
+            .execute_batch(
+                "DROP TABLE IF EXISTS quant_positions;
+             CREATE TABLE quant_positions (id TEXT PRIMARY KEY, quantity REAL);
+             INSERT INTO quant_positions VALUES ('position', 8);",
+            )
+            .unwrap();
+        let (writer, _) = db.open_workbench_writer("quant").unwrap();
+        writer.lock().unwrap().execute_batch(
+            "CREATE TABLE quant_positions (id TEXT PRIMARY KEY, task_id TEXT NOT NULL, quantity REAL);
+             INSERT INTO quant_positions VALUES ('position', '', 3);",
+        ).unwrap();
+        assert!(db
+            .migrate_legacy_workbench_tables(&writer, &["quant_positions"])
+            .is_err());
+        writer
+            .lock()
+            .unwrap()
+            .execute("DELETE FROM quant_positions", [])
+            .unwrap();
+        drop(writer);
+        let (writer, is_new) = db.open_workbench_writer("quant").unwrap();
+        assert!(!is_new);
+        db.migrate_legacy_workbench_tables(&writer, &["quant_positions"])
+            .unwrap();
+        let task_id: String = writer
+            .lock()
+            .unwrap()
+            .query_row(
+                "SELECT task_id FROM quant_positions WHERE id = 'position' AND quantity = 8",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert!(task_id.is_empty());
+        writer
+            .lock()
+            .unwrap()
+            .execute("UPDATE quant_positions SET quantity = 9", [])
+            .unwrap();
+        db.migrate_legacy_workbench_tables(&writer, &["quant_positions"])
+            .unwrap();
+    }
+
+    #[test]
+    fn legacy_copy_retains_conflicting_source_rows() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("custos.db");
+        let db = DbConnection::open(path.to_str().unwrap()).unwrap();
+        db.lock()
+            .unwrap()
+            .execute_batch(
+                "CREATE TABLE legacy_fixture (id INTEGER PRIMARY KEY, quantity INTEGER);
+                 INSERT INTO legacy_fixture VALUES (1, 8), (2, 5);",
+            )
+            .unwrap();
+        let (writer, _) = db.open_workbench_writer("quant").unwrap();
+        writer
+            .lock()
+            .unwrap()
+            .execute_batch(
+                "CREATE TABLE legacy_fixture (id INTEGER PRIMARY KEY, quantity INTEGER);
+                 INSERT INTO legacy_fixture VALUES (1, 3);",
+            )
+            .unwrap();
+
+        assert!(db
+            .migrate_legacy_workbench_tables(&writer, &["legacy_fixture"])
+            .is_err());
+
+        let source_quantity: i64 = db
+            .lock()
+            .unwrap()
+            .query_row(
+                "SELECT quantity FROM legacy_fixture WHERE id = 1",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        let copied_count: i64 = writer
+            .lock()
+            .unwrap()
+            .query_row(
+                "SELECT COUNT(*) FROM legacy_fixture WHERE id = 2",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(source_quantity, 8);
+        assert_eq!(copied_count, 0);
+    }
 }

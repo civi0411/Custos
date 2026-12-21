@@ -502,7 +502,7 @@ impl LocalApiDispatcher {
             cmd.workspace_id = resolved_ws_id;
             cmd.workspace_root = resolved_ws_root;
             crate::application::skills::prepend_skill_and_agents_overlay(
-                Some(&*store),
+                Some(store),
                 Some(params.prompt.as_str()),
                 cmd.workspace_root.as_deref(),
                 &mut cmd.domain_context_overlay,

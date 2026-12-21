@@ -5,8 +5,9 @@
 use crate::identity::error::DomainError;
 use crate::inference::events::ProviderEvent;
 use crate::inference::request::{ModelResponse, ProviderRequest};
+use crate::inference::stream::EventReceiver;
 use async_trait::async_trait;
-use tokio::sync::mpsc;
+use futures::channel::mpsc;
 
 #[async_trait]
 pub trait ModelProvider: Send + Sync {
@@ -20,8 +21,8 @@ pub trait ModelProvider: Send + Sync {
     async fn stream(
         &self,
         req: &ProviderRequest,
-    ) -> Result<mpsc::Receiver<ProviderEvent>, DomainError> {
-        let (tx, rx) = mpsc::channel(4);
+    ) -> Result<EventReceiver<ProviderEvent>, DomainError> {
+        let (mut tx, rx) = mpsc::channel(4);
         let resp = self.generate(req).await?;
         let mut event = ProviderEvent::completed(
             req.request_id.clone(),
@@ -35,7 +36,7 @@ pub trait ModelProvider: Send + Sync {
         event.model_id = Some(resp.model_id);
         event.tokens_used = Some(resp.tokens_used);
         let _ = tx.try_send(event);
-        Ok(rx)
+        Ok(EventReceiver::from_receiver(rx))
     }
 
     /// Structured Model Turn execution (supporting tools, reasoning, token delta streaming).
@@ -43,8 +44,8 @@ pub trait ModelProvider: Send + Sync {
     async fn execute_turn(
         &self,
         req: crate::inference::turn::ModelTurnRequest,
-    ) -> Result<mpsc::Receiver<crate::inference::turn::ModelTurnEvent>, DomainError> {
-        let (tx, rx) = mpsc::channel(16);
+    ) -> Result<EventReceiver<crate::inference::turn::ModelTurnEvent>, DomainError> {
+        let (mut tx, rx) = mpsc::channel(16);
         let attempt_id = req.attempt_id;
         let provider_id = self.provider_id().to_string();
         let requested_model = req.requested_model.clone();
@@ -138,7 +139,7 @@ pub trait ModelProvider: Send + Sync {
                 });
             }
         }
-        Ok(rx)
+        Ok(EventReceiver::from_receiver(rx))
     }
 }
 

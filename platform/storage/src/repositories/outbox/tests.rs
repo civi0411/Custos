@@ -206,3 +206,42 @@ async fn test_no_dispatch_before_approval_and_reconcile() {
         "No entries may remain dispatching without approval"
     );
 }
+
+#[tokio::test]
+async fn dispatching_outbox_is_uncertain_after_reopen_and_cannot_be_dispatched_twice() {
+    let root = tempfile::tempdir().unwrap();
+    let path = root.path().join("outbox-restart.sqlite");
+    let entry_id = "outbox-restart-entry";
+    {
+        let repo = OutboxRepository::new(DbConnection::open(path.to_str().unwrap()).unwrap());
+        repo.db
+            .lock()
+            .unwrap()
+            .execute(
+                "INSERT INTO tasks (id, title, status, created_at, updated_at)
+                 VALUES ('task-outbox-restart', 'Restart fixture', 'running', datetime('now'), datetime('now'))",
+                [],
+            )
+            .unwrap();
+        let entry = OutboxEntry::new(
+            entry_id,
+            "task-outbox-restart",
+            "action-outbox-restart",
+            "permit-outbox-restart",
+            "sha256:restart",
+            Some("idempotency-outbox-restart".into()),
+            OutboxStatus::Pending,
+            Utc::now(),
+        );
+        repo.enqueue(entry).await.unwrap();
+        repo.mark_approved(entry_id).await.unwrap();
+        repo.mark_dispatching(entry_id).await.unwrap();
+    }
+
+    let reopened = OutboxRepository::new(DbConnection::open(path.to_str().unwrap()).unwrap());
+    assert_eq!(reopened.reconcile_on_startup().unwrap(), 1);
+    let recovered = reopened.get(entry_id).await.unwrap().unwrap();
+    assert_eq!(recovered.status, OutboxStatus::Uncertain);
+    assert_eq!(reopened.reconcile_on_startup().unwrap(), 0);
+    assert!(reopened.mark_dispatching(entry_id).await.is_err());
+}

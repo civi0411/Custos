@@ -7,7 +7,9 @@ use super::key_manager::{
     ensure_workspace_continuity_keys, load_or_create_host_ed25519, recovery_words_for_workspace,
     rotate_epoch_on_revoke, wrk_recovery_wrap_key,
 };
-use super::pairing_sas::{complete_sas_pairing, create_compact_pairing_offer};
+use super::pairing_sas::{
+    complete_sas_pairing, create_compact_pairing_offer, SasPairingConfirmation,
+};
 use super::secret_gate_runtime::{evaluate_and_prepare_manifest, SecretGateResolution};
 use crate::api::{ApiRequest, ApiResponse, LocalApiDispatcher};
 use custos_continuity_core::{
@@ -461,21 +463,21 @@ impl LocalApiDispatcher {
                 let ch = format!("pair_{}", uuid::Uuid::new_v4().simple());
                 let ep = req.params.get("endpoint_hint").and_then(|v| v.as_str());
                 match create_compact_pairing_offer(&ch, ep) {
-                    Ok((offer, _, pk_ed_d, sk_x_d, nonce)) => {
+                    Ok(material) => {
                         let now = chrono::Utc::now().timestamp_millis();
                         if let Ok(mut guard) = pending_pairing_offers().lock() {
                             guard.retain(|_, v| now - v.created_at_ms < PAIRING_OFFER_TTL_MS);
                             guard.insert(
                                 ch,
                                 PendingPairingOffer {
-                                    pk_ed_d,
-                                    sk_x_d,
-                                    nonce,
+                                    pk_ed_d: material.desktop_ed25519_public_key,
+                                    sk_x_d: material.desktop_x25519_secret,
+                                    nonce: material.nonce,
                                     created_at_ms: now,
                                 },
                             );
                         }
-                        ApiResponse::success(req.id, serde_json::json!(offer))
+                        ApiResponse::success(req.id, serde_json::json!(material.offer))
                     }
                     Err(e) => ApiResponse::error(req.id, e.to_string()),
                 }
@@ -559,10 +561,19 @@ impl LocalApiDispatcher {
                         )
                     }
                 };
-                match complete_sas_pairing(
-                    store, ws_id, ep.epoch, &sk_x_d, &pk_ed_d, &nonce, &pk_ed_m, &pk_x_m, &sig_m,
-                    label, holds_wrk,
-                ) {
+                match complete_sas_pairing(SasPairingConfirmation {
+                    store,
+                    workspace_id: ws_id,
+                    current_epoch: ep.epoch,
+                    desktop_x25519_secret: &sk_x_d,
+                    desktop_ed25519_public_key: &pk_ed_d,
+                    pairing_nonce: &nonce,
+                    mobile_ed25519_public_key: &pk_ed_m,
+                    mobile_x25519_public_key: &pk_x_m,
+                    mobile_x25519_binding_signature: &sig_m,
+                    label,
+                    holds_wrk_backup: holds_wrk,
+                }) {
                     Ok(res) => ApiResponse::success(req.id, serde_json::json!(res)),
                     Err(e) => ApiResponse::error(req.id, e.to_string()),
                 }

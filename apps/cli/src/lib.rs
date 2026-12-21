@@ -392,7 +392,7 @@ pub async fn run_async(args: CliArgs) -> Result<Value, String> {
     let profile = resolve_profile(args.profile.as_deref());
     if let CliCommand::Continuity { action } = args.command {
         let client = ensure_daemon_client_async(&profile).await.ok();
-        return continuity::execute_continuity(client.as_ref().map(|v| &**v), action).await;
+        return continuity::execute_continuity(client.as_deref(), action).await;
     }
     let client = ensure_daemon_client_async(&profile).await?;
     execute_with_client(&client, args.command).await

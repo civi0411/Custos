@@ -3,7 +3,21 @@ use super::{ApiRequest, ApiResponse, LocalApiDispatcher};
 
 impl LocalApiDispatcher {
     pub async fn handle_request(&self, req: ApiRequest) -> ApiResponse {
+        self.handle_request_with_caller_scope(req, "owner").await
+    }
+
+    pub(crate) async fn handle_request_with_caller_scope(
+        &self,
+        req: ApiRequest,
+        caller_scope: &str,
+    ) -> ApiResponse {
         let method_kind = commands::classify_method(&req.method);
+        if method_kind == commands::MethodKind::Mutation && self.kernel.sqlite_store.is_none() {
+            return ApiResponse::error(
+                req.id,
+                "Durable mutation admission is unavailable because the command ledger is not configured",
+            );
+        }
         let command_id = req
             .params
             .get("command_id")
@@ -28,12 +42,31 @@ impl LocalApiDispatcher {
         ) {
             let now_ms = chrono::Utc::now().timestamp_millis();
             let ttl_ms = 7 * 24 * 60 * 60 * 1000; // 7 days
-            let scope = req.method.split('.').nth(1);
+            let workspace_scope = req
+                .params
+                .get("workspace_id")
+                .or_else(|| req.params.get("workspaceId"))
+                .or_else(|| req.params.get("project_id"))
+                .or_else(|| req.params.get("projectId"))
+                .and_then(|value| value.as_str())
+                .map(str::trim)
+                .filter(|value| !value.is_empty())
+                .unwrap_or("global");
+            let scope = format!(
+                "{}:{}:{}",
+                caller_scope,
+                req.method.split('.').nth(1).unwrap_or("unknown"),
+                workspace_scope
+            );
 
-            match store
-                .command_ledger()
-                .admit(cmd_id, &req.method, digest, scope, now_ms, ttl_ms)
-            {
+            match store.command_ledger().admit(
+                cmd_id,
+                &req.method,
+                digest,
+                Some(&scope),
+                now_ms,
+                ttl_ms,
+            ) {
                 Ok(custos_engine::contracts::storage::CommandAdmission::New) => {}
                 Ok(custos_engine::contracts::storage::CommandAdmission::Replay(result_json)) => {
                     let val: serde_json::Value = match serde_json::from_str(&result_json) {
@@ -42,7 +75,7 @@ impl LocalApiDispatcher {
                             return ApiResponse::error(
                                 req.id,
                                 format!("Stored command result is corrupt: {error}"),
-                            )
+                            );
                         }
                     };
                     if val.get("custos_command_response") == Some(&serde_json::json!(1)) {
@@ -98,7 +131,12 @@ impl LocalApiDispatcher {
             }
             if let Err(e) = settlement_res {
                 tracing::error!(command_id = %cmd_id, error = %e, "Command settlement failed after retries; admission remains fenced");
-                return ApiResponse::error(resp.id, format!("Command '{cmd_id}' may have taken effect, but its result could not be persisted: {e}. Do not retry with a new command ID; reconcile its state first."));
+                return ApiResponse::error(
+                    resp.id,
+                    format!(
+                        "Command '{cmd_id}' may have taken effect, but its result could not be persisted: {e}. Do not retry with a new command ID; reconcile its state first."
+                    ),
+                );
             }
         }
 

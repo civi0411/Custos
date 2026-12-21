@@ -32,24 +32,67 @@ impl TaskService {
         &self,
         cmd: CreateTask,
     ) -> Result<(Task, TaskCreated), DomainError> {
+        self.execute_create_with_id(cmd, new_id("task")).await
+    }
+
+    /// Creates a task under a caller-supplied stable ID, returning the prior task when an exact
+    /// retry races with an already committed creation. A reused ID with different content is
+    /// rejected so callers can safely use this at durable idempotency boundaries.
+    pub async fn execute_create_with_id(
+        &self,
+        cmd: CreateTask,
+        task_id: impl Into<String>,
+    ) -> Result<(Task, TaskCreated), DomainError> {
         TaskInvariants::assert_valid_title(&cmd.title)?;
 
-        let task_id = new_id("task");
+        let task_id = task_id.into();
+        if task_id.trim().is_empty() {
+            return Err(DomainError::Validation(
+                "Stable task ID cannot be empty".into(),
+            ));
+        }
         let now = Utc::now();
         let event = TaskCreated {
             task_id: task_id.clone(),
-            title: cmd.title,
-            contract: cmd.contract,
-            metadata: cmd.metadata.unwrap_or_else(|| serde_json::json!({})),
+            title: cmd.title.clone(),
+            contract: cmd.contract.clone(),
+            metadata: cmd
+                .metadata
+                .clone()
+                .unwrap_or_else(|| serde_json::json!({})),
             created_at: now,
         };
 
         let task = TaskReducer::from_created(&event);
 
-        self.store
+        match self
+            .store
             .commit_task_event(&TaskEvent::Created(event.clone()), &task)
-            .await?;
-        Ok((task, event))
+            .await
+        {
+            Ok(()) => Ok((task, event)),
+            Err(commit_error) => {
+                let Some(existing) = self.store.get_task(&task_id).await? else {
+                    return Err(commit_error);
+                };
+                if existing.title != event.title
+                    || existing.contract != event.contract
+                    || existing.metadata != event.metadata
+                {
+                    return Err(DomainError::Conflict(format!(
+                        "Task ID '{task_id}' is already bound to different content"
+                    )));
+                }
+                let replay = TaskCreated {
+                    task_id: existing.id.clone(),
+                    title: existing.title.clone(),
+                    contract: existing.contract.clone(),
+                    metadata: existing.metadata.clone(),
+                    created_at: existing.created_at,
+                };
+                Ok((existing, replay))
+            }
+        }
     }
 
     /// CQRS command: AdvanceTask
@@ -283,7 +326,15 @@ mod tests {
             _event: &TaskEvent,
             task: &Task,
         ) -> Result<(), DomainError> {
-            self.save_task(task).await
+            let mut guard = self.tasks.write().unwrap();
+            if matches!(_event, TaskEvent::Created(_)) && guard.contains_key(&task.id) {
+                return Err(DomainError::Conflict(format!(
+                    "Task '{}' already exists",
+                    task.id
+                )));
+            }
+            guard.insert(task.id.clone(), task.clone());
+            Ok(())
         }
         async fn get_task_events(&self, _task_id: &str) -> Result<Vec<TaskEvent>, DomainError> {
             Ok(Vec::new())
@@ -383,5 +434,44 @@ mod tests {
             })
             .await;
         assert!(err.is_err());
+    }
+
+    #[tokio::test]
+    async fn stable_create_replays_matching_task_and_rejects_content_reuse() {
+        let service = TaskService::new(Arc::new(MockTaskStore::default()));
+        let command = || CreateTask {
+            title: "Investigate source claim".into(),
+            metadata: Some(serde_json::json!({
+                "handoff_id": "handoff_1",
+                "handoff_item_id": "claim_1"
+            })),
+            contract: None,
+        };
+
+        let (created, _) = service
+            .execute_create_with_id(command(), "task_handoff_stable")
+            .await
+            .unwrap();
+        let (replayed, _) = service
+            .execute_create_with_id(command(), "task_handoff_stable")
+            .await
+            .unwrap();
+        assert_eq!(replayed.id, created.id);
+        assert_eq!(replayed.created_at, created.created_at);
+
+        let conflict = service
+            .execute_create_with_id(
+                CreateTask {
+                    title: "Different source claim".into(),
+                    metadata: Some(serde_json::json!({
+                        "handoff_id": "handoff_1",
+                        "handoff_item_id": "claim_1"
+                    })),
+                    contract: None,
+                },
+                "task_handoff_stable",
+            )
+            .await;
+        assert!(matches!(conflict, Err(DomainError::Conflict(_))));
     }
 }

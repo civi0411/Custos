@@ -48,13 +48,13 @@ mod domain_pack_specifications {
         );
 
         let repair_fix = engineering_repair_fixture();
-        assert_eq!(repair_fix.pack_id, "engineering");
+        assert_eq!(repair_fix.pack_id, "coding");
         assert!(repair_fix
             .required_capabilities
             .contains(&"fs.write".into()));
 
         let refactor_fix = engineering_refactor_fixture();
-        assert_eq!(refactor_fix.pack_id, "engineering");
+        assert_eq!(refactor_fix.pack_id, "coding");
         assert!(refactor_fix
             .required_capabilities
             .contains(&"ast.index".into()));

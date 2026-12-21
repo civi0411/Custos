@@ -125,7 +125,10 @@ impl custos_contracts::inference::ModelPort for FakeProvider {
     async fn stream(
         &self,
         req: &custos_contracts::inference::ProviderRequest,
-    ) -> Result<mpsc::Receiver<custos_contracts::inference::ProviderEvent>, DomainError> {
+    ) -> Result<
+        custos_contracts::inference::EventReceiver<custos_contracts::inference::ProviderEvent>,
+        DomainError,
+    > {
         let json_val =
             serde_json::to_value(req).map_err(|e| DomainError::Validation(e.to_string()))?;
         let internal_req: ProviderRequest =
@@ -144,7 +147,7 @@ impl custos_contracts::inference::ModelPort for FakeProvider {
                 }
             }
         });
-        Ok(rx)
+        Ok(crate::models::contracts::stream_bridge::from_tokio(rx))
     }
 }
 

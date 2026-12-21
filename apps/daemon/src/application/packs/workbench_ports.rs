@@ -316,7 +316,7 @@ impl LocalApiDispatcher {
                 ));
             }
             #[cfg(feature = "custos-workbench-coding")]
-            "coding" | "engineering" if self.workbenches.pack_registry.has_pack("engineering") => {
+            "coding" | "engineering" if self.workbenches.pack_registry.has_pack("coding") => {
                 let adapter = Arc::new(DaemonCodingInsightAdapter {
                     workspace: self.env.workspace.clone(),
                     files: Arc::clone(&self.env.files),

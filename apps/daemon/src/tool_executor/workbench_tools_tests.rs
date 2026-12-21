@@ -278,7 +278,7 @@ async fn test_four_pack_co_creation_ports_and_tools() {
     let coding_pack = dispatcher
         .workbenches
         .pack_registry
-        .get_pack("engineering")
+        .get_pack("coding")
         .unwrap();
     let ranked = coding_pack
         .execute_tool(

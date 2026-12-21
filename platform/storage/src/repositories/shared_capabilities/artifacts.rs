@@ -67,7 +67,8 @@ impl SharedCapabilitiesRepository {
             let rows = stmt
                 .query_map([], |row| row.get::<_, String>(0))
                 .map_err(|e| DomainError::Validation(e.to_string()))?;
-            Ok(rows.filter_map(Result::ok).collect())
+            rows.collect::<Result<std::collections::HashSet<_>, _>>()
+                .map_err(|e| DomainError::Validation(e.to_string()))
         })
     }
 

@@ -99,10 +99,13 @@ impl LocalApiDispatcher {
 
                 let rel_path = path.to_string();
                 let ws_root = std::path::PathBuf::from(&ws.path);
-                let _write_guard =
-                    crate::application::workspace_write_lock::WorkspaceWriteCoordinator::global()
-                        .lock_exclusive(&ws_root, "human_file_save")
-                        .await;
+                let _write_guard = match crate::application::workspace_write_lock::WorkspaceWriteCoordinator::global()
+                    .lock_exclusive(&ws_root, "human_file_save")
+                    .await
+                {
+                    Ok(guard) => guard,
+                    Err(error) => return ApiResponse::error(req.id, error.to_string()),
+                };
                 let before_text = self
                     .env
                     .files

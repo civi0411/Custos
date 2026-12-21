@@ -77,7 +77,7 @@ impl MaintenanceRepository {
         let now_iso = chrono::Utc::now().to_rfc3339();
         let command_ledger_expired = conn
             .query_row(
-                "SELECT COUNT(*) FROM command_ledger WHERE (expires_at_ms IS NOT NULL AND expires_at_ms <= ?1) OR expires_at <= ?2",
+                "SELECT COUNT(*) FROM command_ledger WHERE state = 'completed' AND ((expires_at_ms IS NOT NULL AND expires_at_ms <= ?1) OR expires_at <= ?2)",
                 params![now_ms, now_iso],
                 |r| r.get::<_, i64>(0),
             )
@@ -213,11 +213,10 @@ impl MaintenanceRepository {
             let now_iso = now.to_rfc3339();
 
             if opts.prune_expired_commands {
-                let cutoff_1d = (now - chrono::Duration::days(1)).to_rfc3339();
                 report.commands_deleted = conn
                     .execute(
-                        "DELETE FROM command_ledger WHERE (expires_at_ms IS NOT NULL AND expires_at_ms <= ?1) OR expires_at <= ?2 OR (state = 'completed' AND created_at <= ?3)",
-                        params![now_ms, now_iso, cutoff_1d],
+                        "DELETE FROM command_ledger WHERE state = 'completed' AND ((expires_at_ms IS NOT NULL AND expires_at_ms <= ?1) OR expires_at <= ?2)",
+                        params![now_ms, now_iso],
                     )
                     .unwrap_or(0);
             }

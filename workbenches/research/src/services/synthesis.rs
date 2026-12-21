@@ -218,10 +218,17 @@ impl SynthesisService {
         })
     }
 
-    pub fn mark_proposal_completed(research: &ResearchRepository, proposal_id: &str) {
-        if let Ok(Some(mut prop)) = research.get_synthesis_proposal(proposal_id) {
-            prop.mark_completed();
-            let _ = research.save_synthesis_proposal(&prop);
+    pub fn mark_proposal_completed_if_unchanged(
+        research: &ResearchRepository,
+        expected: &ResearchSynthesisProposal,
+    ) -> Result<(), DomainError> {
+        if research.complete_synthesis_proposal_if_unchanged(expected)? {
+            Ok(())
+        } else {
+            Err(DomainError::Validation(format!(
+                "Research handoff proposal '{}' changed while tasks were being created; review the proposal before retrying",
+                expected.id
+            )))
         }
     }
 
@@ -297,6 +304,41 @@ fn build_grounding_corpus(
 mod tests {
     use super::*;
     use crate::domain::claim::{ClaimGroundingLevel, ResearchClaim};
+    use crate::domain::synthesis::SynthesisProposalStatus;
+
+    #[test]
+    fn proposal_settlement_rejects_a_changed_revision_and_is_idempotent_for_current_revision() {
+        let conn = rusqlite::Connection::open_in_memory().unwrap();
+        let repo = ResearchRepository::from_raw(std::sync::Arc::new(std::sync::Mutex::new(conn)));
+        let original = ResearchSynthesisProposal::new(
+            "Stable proposal",
+            "Original summary",
+            vec![],
+            vec![],
+            vec![],
+            None,
+            None,
+        )
+        .unwrap();
+        repo.save_synthesis_proposal(&original).unwrap();
+
+        let mut changed = original.clone();
+        changed.summary = "Edited during handoff".into();
+        changed.updated_at += 1;
+        repo.save_synthesis_proposal(&changed).unwrap();
+        assert!(!repo
+            .complete_synthesis_proposal_if_unchanged(&original)
+            .unwrap());
+
+        assert!(repo
+            .complete_synthesis_proposal_if_unchanged(&changed)
+            .unwrap());
+        let completed = repo.get_synthesis_proposal(&changed.id).unwrap().unwrap();
+        assert_eq!(completed.status, SynthesisProposalStatus::HandoffCompleted);
+        assert!(repo
+            .complete_synthesis_proposal_if_unchanged(&completed)
+            .unwrap());
+    }
 
     #[test]
     fn test_synthesis_service_saves_proposal_and_enforces_handoff_gate() {

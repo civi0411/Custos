@@ -206,18 +206,18 @@ async fn test_candidate_race_end_to_end_trial() {
     let reports = race_result["candidate_reports"].as_array().unwrap();
     assert_eq!(reports.len(), 2);
 
-    // Candidate 1 passed tests (5 passed)
-    assert_eq!(reports[0]["test_passed"], true);
-    assert_eq!(reports[0]["tests_succeeded"], 5);
-    assert_eq!(reports[0]["tests_failed"], 0);
-
-    // Candidate 2 failed tests
-    assert_eq!(reports[1]["test_passed"], false);
-    assert_eq!(reports[1]["tests_failed"], 1);
+    // This fixture has no candidate harness, so the runs are not complete.
+    // Workspace contents alone must not be accepted as oracle evidence.
+    assert!(reports
+        .iter()
+        .all(|report| report["test_passed"] == serde_json::Value::Bool(false)));
+    assert!(reports.iter().all(|report| report["test_output"]
+        .as_str()
+        .unwrap_or_default()
+        .contains("oracle was not run")));
 
     // Winner MUST be candidate 1
-    let winner_id = race_result["winner_candidate_id"].as_str().unwrap();
-    assert_eq!(winner_id, reports[0]["candidate_id"].as_str().unwrap());
+    assert!(race_result["winner_candidate_id"].is_null());
 
     // 6. Integrate winner into main branch! (2-phase: preview then apply)
     let preview_resp = dispatcher

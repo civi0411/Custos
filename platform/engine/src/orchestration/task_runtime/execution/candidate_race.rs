@@ -21,54 +21,134 @@ impl TaskRuntime {
             )));
         }
 
+        let coordinator = self.workspace_coordinator.as_ref().ok_or_else(|| {
+            DomainError::Validation(
+                "Candidate race requires a workspace coordinator and isolated worktrees".into(),
+            )
+        })?;
+        let base_id = custos_contracts::WorkspaceId::new(&spec.base_workspace_id);
+        let base_workspace =
+            coordinator
+                .get_workspace(&base_id)
+                .await?
+                .ok_or_else(|| DomainError::NotFound {
+                    kind: "candidate race base workspace".into(),
+                    id: spec.base_workspace_id.clone(),
+                })?;
+        if !base_workspace.is_ready() {
+            return Err(DomainError::Validation(
+                "Candidate race base workspace is not ready".into(),
+            ));
+        }
+        let base_path = std::path::Path::new(&base_workspace.path)
+            .canonicalize()
+            .map_err(|error| {
+                DomainError::Validation(format!(
+                    "Cannot resolve candidate race base workspace '{}': {error}",
+                    base_workspace.path
+                ))
+            })?;
+
+        let mut seen_candidate_ids = std::collections::HashSet::new();
+        let mut seen_worktree_paths = std::collections::HashSet::new();
+        let mut prepared_candidates = Vec::with_capacity(candidates_count);
+        for candidate in spec.candidates {
+            if candidate.candidate_id.trim().is_empty()
+                || !seen_candidate_ids.insert(candidate.candidate_id.clone())
+            {
+                return Err(DomainError::Validation(
+                    "Candidate race requires distinct, non-empty candidate IDs".into(),
+                ));
+            }
+            let workspace_id = candidate.workspace_id.as_deref().ok_or_else(|| {
+                DomainError::Validation(format!(
+                    "Candidate '{}' is missing an isolated workspace binding",
+                    candidate.candidate_id
+                ))
+            })?;
+            let ws_id = custos_contracts::WorkspaceId::new(workspace_id);
+            let workspace =
+                coordinator
+                    .get_workspace(&ws_id)
+                    .await?
+                    .ok_or_else(|| DomainError::NotFound {
+                        kind: "candidate workspace".into(),
+                        id: workspace_id.into(),
+                    })?;
+            if !workspace.is_ready() {
+                return Err(DomainError::Validation(format!(
+                    "Candidate workspace '{}' is not ready",
+                    workspace_id
+                )));
+            }
+            let worktree_path = std::path::Path::new(&workspace.path)
+                .canonicalize()
+                .map_err(|error| {
+                    DomainError::Validation(format!(
+                        "Cannot resolve candidate workspace '{}': {error}",
+                        workspace.path
+                    ))
+                })?;
+            if worktree_path == base_path || !seen_worktree_paths.insert(worktree_path.clone()) {
+                return Err(DomainError::Validation(format!(
+                    "Candidate workspace '{}' must be physically distinct from the base and other candidates",
+                    workspace_id
+                )));
+            }
+            prepared_candidates.push((candidate, workspace.id.to_string(), worktree_path));
+        }
+
         let mut futures = Vec::new();
 
-        for candidate in spec.candidates {
+        for (candidate, workspace_id, worktree_path) in prepared_candidates {
             let runtime = self.clone();
             let task_id = task_id.clone();
-            let base_workspace_id = spec.base_workspace_id.clone();
             let test_command = spec.test_command.clone();
 
             futures.push(async move {
                 let start_time = std::time::Instant::now();
                 let node_id = format!("candidate:{}", candidate.candidate_id);
 
-                // 1. Resolve candidate workspace path if workspace_coordinator is available
-                let target_ws_id = candidate
-                    .workspace_id
-                    .as_deref()
-                    .unwrap_or(&base_workspace_id);
-                let (worktree_path, workspace_id) = if let Some(ref ws_coord) = runtime.workspace_coordinator {
-                    let ws_id = custos_contracts::WorkspaceId::new(target_ws_id);
-                    if let Ok(Some(ws)) = ws_coord.get_workspace(&ws_id).await {
-                        (ws.path.clone(), ws.id.to_string())
-                    } else {
-                        (".".to_string(), target_ws_id.to_string())
-                    }
-                } else {
-                    (".".to_string(), target_ws_id.to_string())
-                };
-
-                // 2. Dispatch the candidate run with scoped node_id
+                // Dispatch only after every candidate workspace passed preflight.
                 let cmd = custos_contracts::StartRunCommand::new(&task_id, &candidate.candidate_id)
                     .with_node_id(&node_id)
                     .with_model(&candidate.model_id)
                     .with_harness_id(&candidate.harness_id)
                     .with_workspace_id(&workspace_id);
 
-                let run_res = runtime.dispatch_run(cmd, false).await;
+                let run_result = runtime.dispatch_run(cmd, false).await;
+                let can_verify = matches!(&run_result, Ok(run)
+                    if candidate_run_can_be_verified(&run.status));
+                let ws_id = custos_contracts::WorkspaceId::new(&workspace_id);
 
-                // 3. Optional Test Oracle verification
-                let mut test_passed = run_res.is_ok();
-                let mut tests_succeeded = if test_passed { 1 } else { 0 };
-                let mut tests_failed = if test_passed { 0 } else { 1 };
-                let mut test_output = String::new();
+                // A failed, cancelled, or suspended candidate cannot supply oracle evidence.
+                let mut test_passed = false;
+                let mut tests_succeeded = 0;
+                let mut tests_failed = 0;
+                let mut test_output = match &run_result {
+                    Ok(run) if !can_verify => format!("Candidate run ended as {}; test oracle was not run.", run.status),
+                    Err(error) => format!("Candidate run failed; test oracle was not run: {error}"),
+                    Ok(_) => "Test oracle was not configured; candidate is not eligible to win.".to_string(),
+                };
 
-                if let Some(ref test_cmd) = test_command {
+                if let Some(test_cmd) = test_command.as_ref().filter(|_| can_verify) {
                     let test_timeout = std::time::Duration::from_secs(spec.timeout_seconds.max(5));
                     let timeout_ms = test_timeout.as_millis() as u64;
                     let exec_fut = async {
-                        if let Some(ref runner) = runtime.command_runner {
+                        let workspace = coordinator.get_workspace(&ws_id).await?;
+                        let current_path = workspace.filter(|workspace| workspace.is_ready())
+                            .and_then(|workspace| std::path::Path::new(&workspace.path).canonicalize().ok());
+                        if current_path.as_ref() != Some(&worktree_path) {
+                            return Err(DomainError::Conflict(
+                                "Candidate workspace binding changed before the oracle".into(),
+                            ));
+                        }
+                        let dirty_before = coordinator.inspect_dirty(&ws_id).await?;
+                        let snapshot_before = candidate_workspace_snapshot_digest(
+                            &worktree_path,
+                            &dirty_before,
+                        )?;
+                        let result = if let Some(ref runner) = runtime.command_runner {
                             let res = runner
                                 .run_shell(
                                     test_cmd,
@@ -89,7 +169,29 @@ impl TaskRuntime {
                                 "No CommandRunnerPort or harness '{}' configured for test command execution",
                                 candidate.harness_id
                             )))
+                        }?;
+                        let workspace_after = coordinator.get_workspace(&ws_id).await?;
+                        let current_path = workspace_after
+                            .filter(|workspace| workspace.is_ready())
+                            .and_then(|workspace| {
+                                std::path::Path::new(&workspace.path).canonicalize().ok()
+                            });
+                        if current_path.as_ref() != Some(&worktree_path) {
+                            return Err(DomainError::Conflict(
+                                "Candidate workspace binding changed while the oracle was running; result rejected".into(),
+                            ));
                         }
+                        let dirty_after = coordinator.inspect_dirty(&ws_id).await?;
+                        let snapshot_after = candidate_workspace_snapshot_digest(
+                            &worktree_path,
+                            &dirty_after,
+                        )?;
+                        if snapshot_before != snapshot_after {
+                            return Err(DomainError::Conflict(
+                                "Candidate workspace changed while the oracle was running; result rejected".into(),
+                            ));
+                        }
+                        Ok(result)
                     };
 
                     match tokio::time::timeout(test_timeout, exec_fut).await {
@@ -97,16 +199,8 @@ impl TaskRuntime {
                             test_passed = success;
                             test_output = stdout + "\n" + &stderr;
                             let (p, f) = parse_test_counts(&test_output);
-                            if p > 0 || f > 0 {
-                                tests_succeeded = p;
-                                tests_failed = f;
-                            } else if test_passed {
-                                tests_succeeded = 1;
-                                tests_failed = 0;
-                            } else {
-                                tests_succeeded = 0;
-                                tests_failed = 1;
-                            }
+                            tests_succeeded = p;
+                            tests_failed = f;
                         }
                         Ok(Err(e)) => {
                             test_passed = false;
@@ -123,18 +217,15 @@ impl TaskRuntime {
 
                 // 4. Collect modified files from workspace if workspace_coordinator is available
                 let mut modified_files = Vec::new();
-                if let Some(ref ws_coord) = runtime.workspace_coordinator {
-                    let ws_id = custos_contracts::WorkspaceId::new(&workspace_id);
-                    if let Ok(dirty) = ws_coord.inspect_dirty(&ws_id).await {
-                        modified_files = dirty.modified_files;
-                    }
+                if let Ok(dirty) = coordinator.inspect_dirty(&ws_id).await {
+                    modified_files = dirty.modified_files;
                 }
 
                 custos_contracts::CandidateExecutionReport {
                     candidate_id: candidate.candidate_id,
                     model_id: candidate.model_id,
                     workspace_id,
-                    worktree_path,
+                    worktree_path: worktree_path.to_string_lossy().into_owned(),
                     test_passed,
                     tests_succeeded,
                     tests_failed,
@@ -197,4 +288,116 @@ pub(super) fn parse_test_counts(output: &str) -> (u32, u32) {
         }
     }
     (passed, failed)
+}
+
+fn candidate_run_can_be_verified(status: &custos_contracts::RunStatus) -> bool {
+    *status == custos_contracts::RunStatus::Completed
+}
+
+fn candidate_workspace_snapshot_digest(
+    root: &std::path::Path,
+    manifest: &custos_contracts::DirtyManifest,
+) -> Result<String, DomainError> {
+    let mut paths = std::collections::BTreeSet::new();
+    paths.extend(manifest.modified_files.iter().map(String::as_str));
+    paths.extend(manifest.untracked_files.iter().map(String::as_str));
+    paths.extend(manifest.deleted_files.iter().map(String::as_str));
+
+    let mut snapshot = Vec::new();
+    let head = manifest.head_commit.as_deref().unwrap_or_default();
+    snapshot.extend_from_slice(&(head.len() as u64).to_be_bytes());
+    snapshot.extend_from_slice(head.as_bytes());
+
+    for relative in paths {
+        let relative_path = std::path::Path::new(relative);
+        if relative_path.is_absolute()
+            || relative_path.components().any(|part| {
+                matches!(
+                    part,
+                    std::path::Component::ParentDir
+                        | std::path::Component::RootDir
+                        | std::path::Component::Prefix(_)
+                )
+            })
+        {
+            return Err(DomainError::Validation(format!(
+                "Candidate dirty manifest contains an unsafe path: {relative}"
+            )));
+        }
+
+        let path_bytes = relative.as_bytes();
+        snapshot.extend_from_slice(&(path_bytes.len() as u64).to_be_bytes());
+        snapshot.extend_from_slice(path_bytes);
+        let path = root.join(relative_path);
+        match std::fs::symlink_metadata(&path) {
+            Ok(metadata) if metadata.file_type().is_file() => {
+                snapshot.push(1);
+                let contents = std::fs::read(&path).map_err(|error| {
+                    DomainError::Validation(format!(
+                        "Cannot snapshot candidate file '{}': {error}",
+                        path.display()
+                    ))
+                })?;
+                let digest = custos_contracts::digest(&contents);
+                snapshot.extend_from_slice(digest.as_bytes());
+            }
+            Ok(_) => {
+                return Err(DomainError::Validation(format!(
+                    "Candidate dirty manifest path is not a regular file: {}",
+                    path.display()
+                )));
+            }
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => snapshot.push(0),
+            Err(error) => {
+                return Err(DomainError::Validation(format!(
+                    "Cannot inspect candidate file '{}': {error}",
+                    path.display()
+                )));
+            }
+        }
+    }
+    Ok(custos_contracts::digest(&snapshot))
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn active_candidate_run_is_not_eligible_for_oracle_verification() {
+        assert!(!super::candidate_run_can_be_verified(
+            &custos_contracts::RunStatus::Active
+        ));
+        assert!(!super::candidate_run_can_be_verified(
+            &custos_contracts::RunStatus::Failed
+        ));
+        assert!(!super::candidate_run_can_be_verified(
+            &custos_contracts::RunStatus::Cancelled
+        ));
+        assert!(super::candidate_run_can_be_verified(
+            &custos_contracts::RunStatus::Completed
+        ));
+    }
+
+    #[test]
+    fn candidate_oracle_snapshot_rejects_changed_candidate_files() {
+        let root = tempfile::tempdir().unwrap();
+        let file = root.path().join("src/lib.rs");
+        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+        std::fs::write(&file, "candidate version one").unwrap();
+        let manifest = custos_contracts::DirtyManifest {
+            is_dirty: true,
+            modified_files: vec!["src/lib.rs".into()],
+            untracked_files: vec![],
+            deleted_files: vec![],
+            head_commit: Some("base-head".into()),
+            checked_at: 1,
+        };
+        let before = super::candidate_workspace_snapshot_digest(root.path(), &manifest).unwrap();
+        assert_eq!(
+            before,
+            super::candidate_workspace_snapshot_digest(root.path(), &manifest).unwrap()
+        );
+        std::fs::write(&file, "candidate version two").unwrap();
+        let after = super::candidate_workspace_snapshot_digest(root.path(), &manifest).unwrap();
+        assert_ne!(before, after);
+    }
 }

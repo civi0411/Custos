@@ -66,7 +66,7 @@ impl ModelPort for HealingModelProviderDecorator {
     async fn stream(
         &self,
         req: &ProviderRequest,
-    ) -> Result<mpsc::Receiver<ProviderEvent>, DomainError> {
+    ) -> Result<custos_contracts::inference::EventReceiver<ProviderEvent>, DomainError> {
         let mut inner_rx = self.inner.stream(req).await?;
         if !self.enabled {
             return Ok(inner_rx);
@@ -137,7 +137,7 @@ impl ModelPort for HealingModelProviderDecorator {
             }
         });
 
-        Ok(rx)
+        Ok(crate::models::contracts::stream_bridge::from_tokio(rx))
     }
 }
 
@@ -441,7 +441,8 @@ mod tests {
         async fn stream(
             &self,
             _req: &ProviderRequest,
-        ) -> Result<mpsc::Receiver<ProviderEvent>, DomainError> {
+        ) -> Result<custos_contracts::inference::EventReceiver<ProviderEvent>, DomainError>
+        {
             let (tx, rx) = mpsc::channel(8);
             let events = self.0.clone();
             tokio::spawn(async move {
@@ -449,7 +450,7 @@ mod tests {
                     let _ = tx.send(ev).await;
                 }
             });
-            Ok(rx)
+            Ok(crate::models::contracts::stream_bridge::from_tokio(rx))
         }
     }
 

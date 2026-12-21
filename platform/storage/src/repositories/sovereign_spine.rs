@@ -270,7 +270,10 @@ impl SovereignSpineRepository {
         let rows = stmt
             .query_map([], |r| r.get::<_, String>(0))
             .map_err(|e| DomainError::Validation(e.to_string()))?;
-        Ok(rows.filter_map(Result::ok).collect())
+        rows.collect::<Result<std::collections::HashSet<_>, _>>()
+            .map_err(|error| {
+                DomainError::Validation(format!("Failed reading pinned CAS hashes: {error}"))
+            })
     }
 
     pub fn record_lineage_edge(&self, edge: &ArtifactLineageEdgeRow) -> Result<(), DomainError> {

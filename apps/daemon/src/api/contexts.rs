@@ -126,6 +126,8 @@ pub(crate) struct EnvironmentServices {
 pub(crate) struct ProviderServices {
     pub(crate) repo: Option<Arc<ProviderRepository>>,
     pub(crate) credentials: Option<Arc<crate::credentials::ProviderCredentials>>,
+    pub(crate) quota_probe: Arc<dyn crate::application::providers::usage::UsageQuotaProbe>,
+    pub(crate) usage_cache: crate::application::providers::usage::ProviderUsageCache,
     pub(crate) model: Option<Arc<dyn custos_contracts::ModelPort>>,
     pub(crate) model_availability: custos_integrations::routing::availability::ModelAvailability,
     pub(crate) model_catalog: custos_integrations::catalog::ModelCatalogService,

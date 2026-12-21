@@ -185,12 +185,29 @@ mod tests {
                 method: METHOD_ARTIFACTS_SAVE_VERSION.into(),
                 params: serde_json::json!({
                     "artifact_id": "hero-card",
+                    "expected_version": 2,
                     "content": "export default function HeroCard() { return <div>v3-human</div>; }"
                 }),
             })
             .await;
         assert!(save_v3.error.is_none(), "{:?}", save_v3.error);
-        assert_eq!(save_v3.result.unwrap()["artifact"]["author"], "human");
+        assert_eq!(
+            save_v3.result.as_ref().unwrap()["artifact"]["author"],
+            "human"
+        );
+        assert_eq!(save_v3.result.as_ref().unwrap()["artifact"]["version"], 3);
+        let stale_save = dispatcher
+            .handle_request(ApiRequest {
+                id: "3".into(),
+                method: METHOD_ARTIFACTS_SAVE_VERSION.into(),
+                params: serde_json::json!({
+                    "artifact_id": "hero-card",
+                    "expected_version": 2,
+                    "content": "stale edit"
+                }),
+            })
+            .await;
+        assert!(stale_save.error.is_some());
 
         let scoped = dispatcher
             .handle_request(ApiRequest {
@@ -244,6 +261,32 @@ mod tests {
             .await;
         assert!(legacy_list.error.is_none(), "{:?}", legacy_list.error);
         assert!(!legacy_list.result.unwrap().as_array().unwrap().is_empty());
+
+        let mut second_task = Task::new("t-art-2".into(), "Second workspace".into());
+        second_task.metadata = serde_json::json!({"workspace_id": "ws_beta", "pack_id": "coding"});
+        store.tasks().save_task(&second_task).unwrap();
+        let second_ctx = InvocationContext {
+            task_id: second_task.id,
+            run_id: "run_coding_2".into(),
+            ..ctx.clone()
+        };
+        let second_publish = exec.execute_publish_artifact(&second_ctx, &serde_json::json!({
+            "artifact_id": "hero-card", "title": "Hero Card", "kind": "react",
+            "content": "export default function HeroCard() { return <div>workspace beta</div>; }",
+        })).await.unwrap();
+        assert_ne!(second_publish["artifact_id"], v1_out["artifact_id"]);
+        assert_eq!(second_publish["version"], 1);
+        assert_eq!(
+            store
+                .sovereign_spine()
+                .list_artifact_versions_scoped(&custos_contracts::ArtifactScopeFilter {
+                    workspace_id: Some("ws_beta".into()),
+                    ..Default::default()
+                })
+                .unwrap()
+                .len(),
+            1
+        );
 
         // 6. Scope deletion cleans artifact_versions & unpins artifact_lineage
         let deleted = store

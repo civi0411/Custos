@@ -29,7 +29,7 @@ pub mod pairing_qr;
 pub(crate) mod personas;
 mod pipeline;
 pub(crate) mod project_manifest;
-mod providers;
+pub(crate) mod providers;
 pub(crate) mod pty_blame;
 #[cfg(feature = "custos-workbench-quant")]
 mod quant;

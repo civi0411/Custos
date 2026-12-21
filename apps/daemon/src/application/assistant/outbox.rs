@@ -396,12 +396,12 @@ pub async fn handle_dispatch(dispatcher: &LocalApiDispatcher, req: ApiRequest) -
     // Execute outbound action with durable receipt verification
     let started = std::time::Instant::now();
     match super::outbox_dispatch::dispatch_outbox_recipient(dispatcher, &entry, payload_str).await {
-        super::outbox_dispatch::OutboxDispatchOutcome::Receipted(res_val) => {
+        super::outbox_dispatch::OutboxDispatchOutcome::Receipted(res_val, permit_id) => {
             let duration_ms = started.elapsed().as_millis() as u64;
             let out_str = res_val.to_string();
             let receipt = ExecutionReceipt {
                 receipt_id: new_id("rcpt"),
-                permit_id: entry.permit_id.clone(),
+                permit_id: permit_id.unwrap_or_else(|| entry.permit_id.clone()),
                 action_id: entry.action_id.clone(),
                 status: ReceiptStatus::Success,
                 output_digest: format!("sha256:{}", custos_contracts::digest(out_str.as_bytes())),
@@ -413,9 +413,10 @@ pub async fn handle_dispatch(dispatcher: &LocalApiDispatcher, req: ApiRequest) -
             };
 
             if let Err(e) = outbox.mark_receipted(entry_id, receipt.clone()).await {
+                tracing::error!(outbox_id = %entry_id, error = %e, "External effect completed but receipt settlement failed");
                 return ApiResponse::error(
                     req.id,
-                    format!("Failed to record receipt in outbox: {e}"),
+                    format!("External effect completed, but its receipt could not be persisted. The entry remains dispatching and is fenced against retry: {e}"),
                 );
             }
             let _ = dispatcher.kernel.event_bus.send(
@@ -440,7 +441,13 @@ pub async fn handle_dispatch(dispatcher: &LocalApiDispatcher, req: ApiRequest) -
             )
         }
         super::outbox_dispatch::OutboxDispatchOutcome::Uncertain(msg) => {
-            let _ = outbox.mark_uncertain(entry_id).await;
+            if let Err(error) = outbox.mark_uncertain(entry_id).await {
+                tracing::error!(outbox_id = %entry_id, error = %error, "Could not persist uncertain outbox outcome");
+                return ApiResponse::error(
+                    req.id,
+                    format!("Dispatch outcome is uncertain and the outbox could not persist that state. The entry remains dispatching and is fenced against retry: {error}"),
+                );
+            }
             let _ = dispatcher.kernel.event_bus.send(
                 crate::api::contexts::DaemonBroadcastEvent::OutboxUpdated {
                     id: entry_id.to_string(),
@@ -450,7 +457,13 @@ pub async fn handle_dispatch(dispatcher: &LocalApiDispatcher, req: ApiRequest) -
             ApiResponse::error(req.id, msg)
         }
         super::outbox_dispatch::OutboxDispatchOutcome::Failed(err_msg) => {
-            let _ = outbox.mark_failed(entry_id, &err_msg).await;
+            if let Err(error) = outbox.mark_failed(entry_id, &err_msg).await {
+                tracing::error!(outbox_id = %entry_id, error = %error, "Could not persist failed outbox outcome");
+                return ApiResponse::error(
+                    req.id,
+                    format!("Outbox dispatch failed and its status could not be persisted. The entry remains dispatching and is fenced against retry: {error}"),
+                );
+            }
             let _ = dispatcher.kernel.event_bus.send(
                 crate::api::contexts::DaemonBroadcastEvent::OutboxUpdated {
                     id: entry_id.to_string(),

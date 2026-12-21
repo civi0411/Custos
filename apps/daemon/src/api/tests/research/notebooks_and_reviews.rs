@@ -12,16 +12,34 @@ use crate::api::*;
 
 #[tokio::test]
 async fn test_synthesis_handoff_api_lifecycle() {
-    let store = Arc::new(custos_storage::SqliteTaskStore::new_in_memory().unwrap());
-    let task_service = Arc::new(TaskService::new(store.clone()));
-    let session_manager = Arc::new(SessionManager::new());
-    let bridge_service = Arc::new(BridgeService::new(
-        session_manager.clone(),
-        task_service.clone(),
-    ));
-    let mem_conn = custos_workbench_research::repository::DbConnection::open_in_memory()
-        .expect("open memory db");
-    let research_repo = Arc::new(custos_workbench_research::ResearchRepository::new(mem_conn));
+    let profile = tempfile::tempdir().unwrap();
+    let core_path = profile.path().join("core.sqlite");
+    let open_profile = || {
+        let store =
+            Arc::new(custos_storage::SqliteTaskStore::new(core_path.to_str().unwrap()).unwrap());
+        store
+            .packages()
+            .seed_preset(custos_contracts::packages::DistributionPreset::Research)
+            .unwrap();
+        let task_service = Arc::new(TaskService::new(store.clone()));
+        let session_manager = Arc::new(SessionManager::new());
+        let bridge_service = Arc::new(BridgeService::new(
+            session_manager.clone(),
+            task_service.clone(),
+        ));
+        let (research_writer, _) = store.db().open_workbench_writer("research").unwrap();
+        let db = custos_workbench_research::repository::DbConnection::new(research_writer);
+        let research_repo = Arc::new(custos_workbench_research::ResearchRepository::new(db));
+        let dispatcher =
+            LocalApiDispatcher::new(task_service.clone(), session_manager, bridge_service)
+                .with_pack_registry(Arc::new(
+                    custos_engine::create_pack_registry_from_inventory(&["assistant", "research"]),
+                ))
+                .with_sqlite_store(store.clone())
+                .with_research(research_repo.clone());
+        (store, task_service, research_repo, dispatcher)
+    };
+    let (store, task_service, research_repo, dispatcher) = open_profile();
 
     // Seed a verified claim (L2) and an ungrounded claim (L0)
     let verified_claim = ResearchClaim {
@@ -61,9 +79,6 @@ async fn test_synthesis_handoff_api_lifecycle() {
     );
     let recipe_id = recipe.id.clone();
     research_repo.save_recipe(&recipe).unwrap();
-
-    let dispatcher = LocalApiDispatcher::new(task_service.clone(), session_manager, bridge_service)
-        .with_research(research_repo.clone());
 
     // 1. Save synthesis proposal
     let save_req = ApiRequest {
@@ -153,16 +168,88 @@ async fn test_synthesis_handoff_api_lifecycle() {
             "enforce_verification": true,
         }),
     };
-    let exec_resp = dispatcher.handle_request(exec_req).await;
+    store
+        .db()
+        .lock()
+        .unwrap()
+        .execute_batch(
+            "CREATE TRIGGER fail_second_handoff_item BEFORE INSERT ON tasks
+             WHEN NEW.title LIKE '%[Recipe Reproduction]%'
+             BEGIN SELECT RAISE(ABORT, 'injected handoff batch failure'); END;",
+        )
+        .unwrap();
+    let partial = dispatcher.handle_request(exec_req.clone()).await;
+    assert!(partial
+        .error
+        .as_deref()
+        .is_some_and(|error| error.contains("injected handoff batch failure")));
+    store
+        .db()
+        .lock()
+        .unwrap()
+        .execute_batch("DROP TRIGGER fail_second_handoff_item;")
+        .unwrap();
+
+    drop(dispatcher);
+    drop(task_service);
+    drop(research_repo);
+    drop(store);
+    let (_store, task_service, _research_repo, dispatcher) = open_profile();
+
+    let mut changed = exec_req.clone();
+    changed.params["target_branch"] = serde_json::json!("perf/changed-after-partial");
+    let conflict = dispatcher.handle_request(changed).await;
+    assert!(conflict
+        .error
+        .unwrap()
+        .contains("already has tasks for handoff"));
+
+    let competing_req = ApiRequest {
+        id: "handoff_exec_competing".into(),
+        ..exec_req.clone()
+    };
+    let (exec_resp, concurrent_resp) = tokio::join!(
+        dispatcher.handle_request(exec_req),
+        dispatcher.handle_request(competing_req)
+    );
     assert!(
         exec_resp.is_success(),
         "Handoff execution failed: {:?}",
         exec_resp.error
     );
+    assert!(
+        concurrent_resp.is_success(),
+        "Concurrent handoff failed: {:?}",
+        concurrent_resp.error
+    );
     let handoff_res: HandoffToCodingResult =
         serde_json::from_value(exec_resp.result.unwrap()).unwrap();
+    let concurrent_handoff: HandoffToCodingResult =
+        serde_json::from_value(concurrent_resp.result.unwrap()).unwrap();
+    assert_eq!(concurrent_handoff.handoff_id, handoff_res.handoff_id);
+    assert_eq!(concurrent_handoff.task_ids, handoff_res.task_ids);
     assert_eq!(handoff_res.verified_claims_count, 1);
     assert_eq!(handoff_res.converted_recipes_count, 1);
+    let replay_resp = dispatcher
+        .handle_request(ApiRequest {
+            id: "handoff_exec_replay".into(),
+            method: METHOD_SYNTHESIS_HANDOFF_EXECUTE.into(),
+            params: serde_json::json!({
+                "proposal_id": prop.id,
+                "title": "Execute Attention Handoff",
+                "claim_ids": ["claim_v1"],
+                "recipe_ids": [recipe_id],
+                "workspace_id": "ws_bench",
+                "target_branch": "perf/attention-quad",
+                "enforce_verification": true,
+            }),
+        })
+        .await;
+    assert!(replay_resp.is_success(), "{:?}", replay_resp.error);
+    let replay: HandoffToCodingResult =
+        serde_json::from_value(replay_resp.result.unwrap()).unwrap();
+    assert_eq!(replay.handoff_id, handoff_res.handoff_id);
+    assert_eq!(replay.task_ids, handoff_res.task_ids);
     assert_eq!(handoff_res.task_ids.len(), 2);
 
     // 5. Verify created tasks exist in TaskService

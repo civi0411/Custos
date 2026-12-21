@@ -138,7 +138,7 @@ impl LocalApiDispatcher {
                 let mut child = ExecutionAttempt::new(
                     parent.experiment_id.clone(),
                     parent.recipe_id.clone(),
-                    parent.backend.clone(),
+                    parent.backend,
                     Some(parent.id.clone()),
                 );
                 child.source_digest = seal_receipt

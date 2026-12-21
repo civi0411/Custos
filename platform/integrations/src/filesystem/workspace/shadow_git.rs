@@ -303,4 +303,48 @@ impl ShadowGitPort for LocalShadowGitAdapter {
         Self::run_stdin(repo_dir, &["commit", "-F", "-"], message_with_trailers)?;
         self.rev_parse(repo_dir, "HEAD")
     }
+
+    fn find_clean_commit_by_intent(
+        &self,
+        repo_dir: &Path,
+        expected_parent_oid: &str,
+        intent_id: &str,
+    ) -> Result<Option<String>, DomainError> {
+        let excluded_base = format!("^{expected_parent_oid}");
+        let expected_trailer = format!("Custos-Ship-Intent: {intent_id}");
+        let output = Self::run(
+            repo_dir,
+            &[
+                "log",
+                "--all",
+                "--reflog",
+                "--format=%H %P",
+                "--fixed-strings",
+                "--grep",
+                &expected_trailer,
+                "HEAD",
+                &excluded_base,
+                "--",
+            ],
+        )?;
+        let mut matched = None;
+        for line in output.lines() {
+            let Some((oid, parents)) = line.trim().split_once(' ') else {
+                continue;
+            };
+            if parents != expected_parent_oid {
+                continue;
+            }
+            let message = Self::run(repo_dir, &["show", "-s", "--format=%B", oid])?;
+            if message.lines().any(|line| line.trim() == expected_trailer) {
+                if matched.as_deref().is_some_and(|previous| previous != oid) {
+                    return Err(DomainError::Conflict(format!(
+                        "Multiple Git commits match Ship intent {intent_id}"
+                    )));
+                }
+                matched = Some(oid.to_string());
+            }
+        }
+        Ok(matched)
+    }
 }

@@ -129,13 +129,25 @@ pub fn run_verify_commit_command(rev: &str) -> Result<Value, String> {
         return Err(format!("Failed to inspect commit '{rev}'"));
     }
     let digest = String::from_utf8_lossy(&out.stdout).trim().to_string();
+    verify_commit_trailer_format(rev, digest)
+}
+
+fn verify_commit_trailer_format(rev: &str, digest: String) -> Result<Value, String> {
     let hex_part = digest.strip_prefix("sha256:").unwrap_or("");
     if hex_part.len() != 64 || !hex_part.chars().all(|c| c.is_ascii_hexdigit()) {
         return Err(format!(
             "Commit '{rev}' missing valid Custos-Evidence-Digest: sha256:<64-hex> trailer"
         ));
     }
-    Ok(json!({ "rev": rev, "verified": true, "evidence_digest": digest }))
+    Ok(json!({
+        "rev": rev,
+        "verification_level": "trailer_format_only",
+        "trailer_format_valid": true,
+        "evidence_verified": false,
+        "verified": false,
+        "evidence_digest": digest,
+        "warnings": ["Only trailer syntax was checked. Commit signature and execution evidence were not verified."],
+    }))
 }
 
 #[cfg(test)]
@@ -145,5 +157,14 @@ mod tests {
     #[test]
     fn verify_commit_rejects_missing_trailer_on_invalid_rev() {
         assert!(run_verify_commit_command("nonexistent-rev-000000").is_err());
+    }
+
+    #[test]
+    fn verify_commit_does_not_claim_evidence_verification_from_trailer_alone() {
+        let report = verify_commit_trailer_format("HEAD", format!("sha256:{}", "a".repeat(64)))
+            .expect("trailer format accepted");
+        assert_eq!(report["trailer_format_valid"], true);
+        assert_eq!(report["evidence_verified"], false);
+        assert_eq!(report["verified"], false);
     }
 }

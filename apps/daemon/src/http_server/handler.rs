@@ -445,10 +445,21 @@ Connection: close\r\n\r\n"
             Ok(req) => {
                 let sanitized = super::caller_scope::CallerScopePolicy::sanitize_scoped_request(
                     req,
-                    scope,
+                    scope.clone(),
                     paired_mobile_valid,
                 );
-                api.handle_request(sanitized).await
+                let admission_scope = match &scope {
+                    super::caller_scope::CallerScope::Owner => "owner".to_string(),
+                    super::caller_scope::CallerScope::Mobile => "mobile".to_string(),
+                    super::caller_scope::CallerScope::RuntimePaired { .. } => {
+                        "runtime-paired".to_string()
+                    }
+                    super::caller_scope::CallerScope::Agent(principal) => {
+                        format!("agent:{}", principal.key_id)
+                    }
+                };
+                api.handle_request_with_caller_scope(sanitized, &admission_scope)
+                    .await
             }
             Err(err) => crate::custos_local_api::ApiResponse::error(
                 "",

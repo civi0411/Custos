@@ -8,6 +8,26 @@ use custos_storage::ExternalImportMark;
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
 
+fn validate_curation_selection(params: &serde_json::Value) -> Result<(), &'static str> {
+    if params
+        .get("consent_granted")
+        .and_then(serde_json::Value::as_bool)
+        != Some(true)
+    {
+        return Err(
+            "Dataset curation requires explicit consent_granted=true for the selected records",
+        );
+    }
+    if !params
+        .get("records")
+        .and_then(serde_json::Value::as_array)
+        .is_some_and(|records| !records.is_empty())
+    {
+        return Err("Dataset curation requires an explicit non-empty records array; Custos does not collect session history implicitly");
+    }
+    Ok(())
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ValidationRowResult {
     pub row_index: usize,
@@ -41,7 +61,16 @@ impl LocalApiDispatcher {
             .get("include_dpo_races")
             .and_then(|v| v.as_bool())
             .unwrap_or(true);
-        let mut samples = req
+        if let Err(error) = validate_curation_selection(&req.params) {
+            return ApiResponse::error(req.id, error);
+        }
+        if self.kernel.sqlite_store.is_none() {
+            return ApiResponse::error(
+                req.id,
+                "Dataset curation requires the durable SQLite store for consent provenance",
+            );
+        }
+        let samples = req
             .params
             .get("records")
             .and_then(|v| v.as_array())
@@ -57,38 +86,11 @@ impl LocalApiDispatcher {
             return denied;
         }
 
-        let mut source_session_ids: Vec<String> = Vec::new();
-        if samples.is_empty() {
-            if let Some(ref store) = self.kernel.sqlite_store {
-                if let Ok(sessions) = store.sessions().list_sessions() {
-                    for sess in sessions.into_iter().take(64) {
-                        let Ok(journal) = store.sessions().get_journal(&sess.id) else {
-                            continue;
-                        };
-                        let conv: Vec<serde_json::Value> = journal
-                            .iter()
-                            .filter_map(|j| {
-                                let from = match j.entry_type.as_str() {
-                                    "user_message" | "user" => "human",
-                                    "assistant_message" | "assistant" => "gpt",
-                                    _ => return None,
-                                };
-                                let txt = j.entry_data.trim();
-                                (!txt.is_empty())
-                                    .then(|| serde_json::json!({ "from": from, "value": txt }))
-                            })
-                            .collect();
-                        if conv.len() >= 2 {
-                            source_session_ids.push(sess.id.0.clone());
-                            samples.push(serde_json::json!({
-                                "session_id": sess.id.0,
-                                "conversations": conv,
-                            }));
-                        }
-                    }
-                }
-            }
-        }
+        let source_session_ids: Vec<String> = samples
+            .iter()
+            .filter_map(|sample| sample.get("session_id").and_then(|value| value.as_str()))
+            .map(str::to_string)
+            .collect();
 
         // 13-gram shingle deduplication + basic secret redaction
         let mut seen_shingles: HashSet<String> = HashSet::new();
@@ -110,54 +112,96 @@ impl LocalApiDispatcher {
             curated_lines.push(redacted);
         }
 
-        let mut sealed_urr: Option<String> = None;
-        let mut dataset_file_path = "./curated_dataset.jsonl".to_string();
-        if !curated_lines.is_empty() {
-            if let Ok(ds_store) = self.open_dataset_store_for(target_wb) {
-                let ds_id = req
-                    .params
-                    .get("dataset_id")
-                    .and_then(|v| v.as_str())
-                    .filter(|s| !s.trim().is_empty())
-                    .map(str::to_string)
-                    .unwrap_or_else(|| custos_contracts::new_id("sft"));
-                let payload = format!("{}\n", curated_lines.join("\n"));
-                if let Ok(handle) = ds_store.write_immutable_dataset(
-                    &ds_id,
-                    custos_contracts::pipeline::PipelineStage::Gold,
-                    custos_contracts::pipeline::DatasetFormat::ZstdJsonLines,
-                    Vec::new(),
-                    None,
-                    curated_lines.len() as u64,
-                    payload.as_bytes(),
+        if curated_lines.is_empty() {
+            return ApiResponse::error(
+                req.id,
+                "No usable records remain after curation; no dataset was published",
+            );
+        }
+        let ds_store = match self.open_dataset_store_for(target_wb) {
+            Ok(store) => store,
+            Err(error) => {
+                return ApiResponse::error(
+                    req.id,
+                    format!("Dataset store is unavailable; curation was not published: {error}"),
+                )
+            }
+        };
+        let ds_id = req
+            .params
+            .get("dataset_id")
+            .and_then(|value| value.as_str())
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
+            .map(str::to_string)
+            .unwrap_or_else(|| custos_contracts::new_id("sft"));
+        let payload = format!("{}\n", curated_lines.join("\n"));
+        let handle = match ds_store.write_immutable_dataset(
+            &ds_id,
+            custos_contracts::pipeline::PipelineStage::Gold,
+            custos_contracts::pipeline::DatasetFormat::ZstdJsonLines,
+            Vec::new(),
+            None,
+            curated_lines.len() as u64,
+            payload.as_bytes(),
+        ) {
+            Ok(handle) => handle,
+            Err(error) => {
+                return ApiResponse::error(req.id, format!("Dataset publication failed: {error}"))
+            }
+        };
+        let dataset_file_path = match ds_store.dataset_file_path(&handle.urr.id) {
+            Ok(Some(path)) => path.to_string_lossy().to_string(),
+            Ok(None) => {
+                return ApiResponse::error(
+                    req.id,
+                    "Dataset was sealed but its local payload path could not be resolved",
+                )
+            }
+            Err(error) => {
+                return ApiResponse::error(
+                    req.id,
+                    format!("Dataset was sealed but its payload path lookup failed: {error}"),
+                )
+            }
+        };
+        let sealed_urr = handle.urr.to_uri();
+        if let Some(store) = self.kernel.sqlite_store.as_ref() {
+            let mut parents = source_session_ids
+                .iter()
+                .map(|session_id| format!("urr://spine/session/{session_id}#journal"))
+                .collect::<Vec<_>>();
+            if parents.is_empty() {
+                parents.push(format!(
+                    "urr://spine/consented-records/{}#snapshot",
+                    custos_contracts::digest(payload.as_bytes())
+                ));
+            }
+            for parent_urr in parents {
+                let edge_id = custos_contracts::digest(
+                    format!("{}\0{}\0consented_training_dataset", sealed_urr, parent_urr)
+                        .as_bytes(),
+                );
+                if let Err(error) = store.sovereign_spine().record_lineage_edge(
+                    &custos_storage::ArtifactLineageEdgeRow {
+                        id: edge_id,
+                        child_urr: sealed_urr.clone(),
+                        parent_urr,
+                        run_id: None,
+                        workbench_id: Some(target_wb.to_string()),
+                        workspace_id: req
+                            .params
+                            .get("workspace_id")
+                            .and_then(|value| value.as_str())
+                            .map(str::to_string),
+                        edge_kind: "consented_training_dataset".into(),
+                        created_at: chrono::Utc::now().timestamp(),
+                    },
                 ) {
-                    if let Ok(Some(path)) = ds_store.dataset_file_path(&handle.urr.id) {
-                        dataset_file_path = path.to_string_lossy().to_string();
-                    }
-                    let urr_str = handle.urr.to_uri();
-                    if let Some(ref store) = self.kernel.sqlite_store {
-                        let parent = source_session_ids
-                            .first()
-                            .map(|sid| format!("urr://spine/session/{sid}#journal"))
-                            .unwrap_or_else(|| "urr://spine/runs/verified#batch".to_string());
-                        let _ = store.sovereign_spine().record_lineage_edge(
-                            &custos_storage::ArtifactLineageEdgeRow {
-                                id: custos_contracts::new_id("lin"),
-                                child_urr: urr_str.clone(),
-                                parent_urr: parent,
-                                run_id: None,
-                                workbench_id: Some(target_wb.to_string()),
-                                workspace_id: req
-                                    .params
-                                    .get("workspace_id")
-                                    .and_then(|v| v.as_str())
-                                    .map(str::to_string),
-                                edge_kind: "curated_training_dataset".into(),
-                                created_at: chrono::Utc::now().timestamp(),
-                            },
-                        );
-                    }
-                    sealed_urr = Some(urr_str);
+                    return ApiResponse::error(
+                        req.id,
+                        format!("Dataset sealed but provenance edge persistence failed: {error}"),
+                    );
                 }
             }
         }
@@ -390,6 +434,26 @@ fn redact_common_secrets(raw: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn curation_requires_explicit_consent_and_selected_records() {
+        assert!(validate_curation_selection(&serde_json::json!({})).is_err());
+        assert!(validate_curation_selection(&serde_json::json!({
+            "consent_granted": true,
+            "records": []
+        }))
+        .is_err());
+        assert!(validate_curation_selection(&serde_json::json!({
+            "consent_granted": false,
+            "records": [{"conversations": []}]
+        }))
+        .is_err());
+        assert!(validate_curation_selection(&serde_json::json!({
+            "consent_granted": true,
+            "records": [{"conversations": []}]
+        }))
+        .is_ok());
+    }
 
     #[test]
     fn validates_strict_json_and_unclosed_markdown_fences() {

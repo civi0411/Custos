@@ -1,16 +1,16 @@
 use rusqlite::{Connection, Result};
 
-pub const CURRENT_SCHEMA_VERSION: i32 = 71;
+pub const CURRENT_SCHEMA_VERSION: i32 = 74;
 
 pub fn run_migrations(conn: &Connection) -> Result<()> {
     let user_version: i32 = conn.query_row("PRAGMA user_version;", [], |row| row.get(0))?;
     if user_version == CURRENT_SCHEMA_VERSION {
         let sanity_tables: i64 = conn.query_row(
-            "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name IN ('tasks', 'persona_rooms', 'blackboard_artifacts', 'artifact_versions', 'artifact_kv_state')",
+            "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name IN ('tasks', 'persona_rooms', 'blackboard_artifacts', 'artifact_versions', 'artifact_kv_state', 'git_ship_intents', 'artifact_publication_receipts')",
             [],
             |row| row.get(0),
         )?;
-        if sanity_tables == 5 {
+        if sanity_tables == 7 {
             return Ok(());
         }
     }
@@ -433,7 +433,25 @@ pub fn run_migrations(conn: &Connection) -> Result<()> {
     if user_version < 71 {
         conn.execute_batch(include_str!("../../migrations/0070_continuity.sql"))?;
     }
-    conn.execute_batch("PRAGMA user_version = 71;")?;
+    if user_version < 72 {
+        conn.execute_batch(include_str!(
+            "../../migrations/0071_cas_publication_intents.sql"
+        ))?;
+    }
+    if user_version < 73 {
+        conn.execute_batch(include_str!("../../migrations/0072_git_ship_intents.sql"))?;
+    }
+    let has_artifact_publication_receipts: bool = conn.query_row(
+        "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'artifact_publication_receipts')",
+        [],
+        |row| row.get(0),
+    )?;
+    if user_version < 74 || !has_artifact_publication_receipts {
+        conn.execute_batch(include_str!(
+            "../../migrations/0073_artifact_publication_receipts.sql"
+        ))?;
+    }
+    conn.execute_batch("PRAGMA user_version = 74;")?;
     Ok(())
 }
 
@@ -455,6 +473,18 @@ mod tests {
         let t0 = std::time::Instant::now();
         run_migrations(&conn).unwrap();
         assert!(t0.elapsed() < std::time::Duration::from_millis(50));
+
+        conn.execute_batch("DROP TABLE artifact_publication_receipts;")
+            .unwrap();
+        run_migrations(&conn).unwrap();
+        let receipt_table_count: i64 = conn
+            .query_row(
+                "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'artifact_publication_receipts'",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(receipt_table_count, 1);
 
         // If user_version is spoofed on an empty DB without sanity tables, full migrations still run.
         let spoofed = Connection::open_in_memory().unwrap();

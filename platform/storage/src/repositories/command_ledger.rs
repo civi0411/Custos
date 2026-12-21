@@ -3,6 +3,8 @@ use custos_contracts::DomainError;
 use custos_contracts::{CommandAdmission, CommandLedgerEntry};
 use rusqlite::{params, Connection, OptionalExtension};
 
+type CommandAdmissionRow = (String, String, String, String, Option<String>, Option<i64>);
+
 #[derive(Clone)]
 pub struct CommandLedgerRepository {
     db: DbConnection,
@@ -60,16 +62,24 @@ impl CommandLedgerRepository {
             return Ok(CommandAdmission::New);
         }
 
-        let row_opt: Option<(String, String, String, String, Option<i64>)> = conn
+        let row_opt: Option<CommandAdmissionRow> = conn
             .query_row(
-                "SELECT method, payload_digest, state, result_json, expires_at_ms FROM command_ledger WHERE command_id = ?1",
+                "SELECT method, payload_digest, state, result_json, scope, expires_at_ms FROM command_ledger WHERE command_id = ?1",
                 params![command_id],
-                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)),
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?)),
             )
             .optional()
             .map_err(|e| DomainError::Validation(e.to_string()))?;
 
-        if let Some((stored_method, stored_digest, state, result_json, exp_ms)) = row_opt {
+        if let Some((stored_method, stored_digest, state, result_json, stored_scope, exp_ms)) =
+            row_opt
+        {
+            if state == "uncertain" {
+                return Ok(CommandAdmission::Conflict(format!(
+                    "Command ID '{command_id}' may already have taken effect. Reconcile its outcome before issuing another command."
+                )));
+            }
+
             if let Some(exp) = exp_ms {
                 if exp > 0 && exp <= now_ms {
                     return Ok(CommandAdmission::Conflict(format!(
@@ -81,6 +91,12 @@ impl CommandLedgerRepository {
             if stored_method != method || stored_digest != payload_digest {
                 return Ok(CommandAdmission::Conflict(format!(
                     "Command ID conflict: '{command_id}' already registered with different method or payload"
+                )));
+            }
+
+            if stored_scope.as_deref() != scope {
+                return Ok(CommandAdmission::Conflict(format!(
+                    "Command ID '{command_id}' is bound to a different caller scope"
                 )));
             }
 
@@ -132,12 +148,11 @@ impl CommandLedgerRepository {
             (chrono::Utc::now() - chrono::Duration::hours(max_age_hours as i64)).to_rfc3339();
         let cutoff_ms =
             chrono::Utc::now().timestamp_millis() - (max_age_hours as i64 * 3600 * 1000);
-        let deleted = conn.execute(
-            "DELETE FROM command_ledger WHERE state = 'pending' AND ((expires_at_ms IS NOT NULL AND expires_at_ms <= ?1) OR created_at <= ?2)",
+        conn.execute(
+            "UPDATE command_ledger SET state = 'uncertain' WHERE state = 'pending' AND ((expires_at_ms IS NOT NULL AND expires_at_ms <= ?1) OR created_at <= ?2)",
             params![cutoff_ms, cutoff_dt],
         )
-        .map_err(|e| DomainError::Validation(e.to_string()))?;
-        Ok(deleted)
+        .map_err(|e| DomainError::Validation(e.to_string()))
     }
 
     fn read_command(
@@ -316,12 +331,30 @@ mod tests {
         // 4. Complete command -> subsequent admit returns Replay
         repo.complete("cmd-1", r#"{"task_id":"task-xyz"}"#).unwrap();
         let res_replay = repo
-            .admit("cmd-1", "v1.tasks.create", "hash-a", None, t0 + 3000, ttl)
+            .admit(
+                "cmd-1",
+                "v1.tasks.create",
+                "hash-a",
+                Some("task"),
+                t0 + 3000,
+                ttl,
+            )
             .unwrap();
         assert_eq!(
             res_replay,
             CommandAdmission::Replay(r#"{"task_id":"task-xyz"}"#.to_string())
         );
+        let cross_scope = repo
+            .admit(
+                "cmd-1",
+                "v1.tasks.create",
+                "hash-a",
+                Some("other-caller:task"),
+                t0 + 3001,
+                ttl,
+            )
+            .unwrap();
+        assert!(matches!(cross_scope, CommandAdmission::Conflict(_)));
 
         // 5. Expiration check
         let res_expired = repo
@@ -329,7 +362,7 @@ mod tests {
                 "cmd-1",
                 "v1.tasks.create",
                 "hash-a",
-                None,
+                Some("task"),
                 t0 + ttl + 1,
                 ttl,
             )
@@ -350,12 +383,37 @@ mod tests {
             .admit("cmd-2", "v1.tasks.cancel", "hash-b", None, t0 + 500, ttl)
             .unwrap();
         assert_eq!(res_re_admit, CommandAdmission::New);
+
+        repo.admit(
+            "legacy-scope",
+            "v1.tasks.create",
+            "hash-legacy",
+            None,
+            t0,
+            ttl,
+        )
+        .unwrap();
+        repo.complete("legacy-scope", r#"{"task_id":"legacy"}"#)
+            .unwrap();
+        let legacy_replay = repo
+            .admit(
+                "legacy-scope",
+                "v1.tasks.create",
+                "hash-legacy",
+                Some("owner:tasks:workspace-a"),
+                t0 + 1,
+                ttl,
+            )
+            .unwrap();
+        assert!(matches!(legacy_replay, CommandAdmission::Conflict(_)));
     }
 
     #[test]
     fn test_reconcile_orphaned_inflight_commands() {
-        let db = DbConnection::open_in_memory().unwrap();
-        let repo = CommandLedgerRepository::new(db);
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("command-ledger.sqlite");
+        let store = crate::SqliteTaskStore::new(path.to_str().unwrap()).unwrap();
+        let repo = store.command_ledger();
 
         let t0 = 1_700_000_000_000i64;
         let ttl = 60_000i64;
@@ -363,8 +421,20 @@ mod tests {
         repo.admit("cmd-orphaned", "v1.tasks.create", "hash-o", None, t0, ttl)
             .unwrap();
 
+        drop(store);
+        let store = crate::SqliteTaskStore::new(path.to_str().unwrap()).unwrap();
+        let repo = store.command_ledger();
         let reconciled = repo.reconcile_orphaned_inflight_commands(0).unwrap();
         assert_eq!(reconciled, 1);
+
+        let report = store
+            .maintenance()
+            .prune_storage(&crate::repositories::maintenance::StoragePruneOptions {
+                prune_expired_commands: true,
+                ..Default::default()
+            })
+            .unwrap();
+        assert_eq!(report.commands_deleted, 0);
 
         let res = repo
             .admit(
@@ -376,6 +446,9 @@ mod tests {
                 ttl,
             )
             .unwrap();
-        assert_eq!(res, CommandAdmission::New);
+        assert!(
+            matches!(res, CommandAdmission::Conflict(message) if message.contains("may already have taken effect"))
+        );
+        assert_eq!(repo.reconcile_orphaned_inflight_commands(0).unwrap(), 0);
     }
 }

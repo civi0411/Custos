@@ -44,6 +44,25 @@ impl ContextPack {
             context_digest,
         }
     }
+
+    /// Computes the stable digest for the semantic contents sent in a pack.
+    /// Length prefixes avoid delimiter collisions, and trust/provenance metadata
+    /// is covered so a pack cannot retain its digest after its trust labels change.
+    pub fn digest_items(items: &[ContextItem]) -> String {
+        let mut payload = b"custos.context-pack.v2\0".to_vec();
+        for item in items {
+            for value in [
+                item.source.as_bytes(),
+                item.content.as_bytes(),
+                item.provenance_hash.as_deref().unwrap_or("").as_bytes(),
+            ] {
+                payload.extend_from_slice(&(value.len() as u64).to_be_bytes());
+                payload.extend_from_slice(value);
+            }
+            payload.push(u8::from(item.is_tainted));
+        }
+        format!("sha256:{}", crate::digest(&payload))
+    }
 }
 
 impl Default for ContextPack {
@@ -212,5 +231,33 @@ mod tests {
             assert_eq!(value.model_attempt_id.as_deref(), Some("attempt_1"));
             assert!(value.mark_blocked().is_err());
         }
+    }
+
+    #[test]
+    fn context_pack_digest_covers_boundaries_and_trust_metadata() {
+        let item = |source: &str, content: &str, is_tainted| ContextItem {
+            id: "ignored-nondeterministic-id".into(),
+            source: source.into(),
+            content: content.into(),
+            score: 0.0,
+            tokens: 0,
+            provenance_hash: Some("sha256:source".into()),
+            is_tainted,
+        };
+
+        let split_a = [item("a:b", "c", false)];
+        let split_b = [item("a", "b:c", false)];
+        assert_ne!(
+            ContextPack::digest_items(&split_a),
+            ContextPack::digest_items(&split_b)
+        );
+        assert_ne!(
+            ContextPack::digest_items(&split_a),
+            ContextPack::digest_items(&[item("a:b", "c", true)])
+        );
+        assert_eq!(
+            ContextPack::digest_items(&split_a),
+            ContextPack::digest_items(&split_a)
+        );
     }
 }

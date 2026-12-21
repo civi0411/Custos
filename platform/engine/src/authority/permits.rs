@@ -66,7 +66,7 @@ impl PermitIssuer {
         grant_id: Option<String>,
         risk_class: RiskClass,
         ttl_seconds: i64,
-    ) -> Permit {
+    ) -> Result<Permit, DomainError> {
         self.issue_permit_with_digest(
             task_id,
             action_id,
@@ -88,7 +88,7 @@ impl PermitIssuer {
         risk_class: RiskClass,
         argument_digest: String,
         ttl_seconds: i64,
-    ) -> Permit {
+    ) -> Result<Permit, DomainError> {
         let mut permit = Permit::new(
             task_id,
             action_id,
@@ -100,14 +100,17 @@ impl PermitIssuer {
         if !argument_digest.is_empty() {
             permit = permit.with_argument_digest(argument_digest);
         }
-        let mut guard = self.acquire_write();
-        guard.insert(permit.id.clone(), permit.clone());
         if let Some(ref store) = self.store {
-            if let Err(e) = store.record_issued(&permit) {
-                tracing::warn!(permit_id = %permit.id, "Failed to persist issued permit to durable store: {e}");
-            }
+            store.record_issued(&permit).map_err(|e| {
+                DomainError::Validation(format!(
+                    "Failed to persist issued permit {}: {e}",
+                    permit.id
+                ))
+            })?;
         }
-        permit
+        self.acquire_write()
+            .insert(permit.id.clone(), permit.clone());
+        Ok(permit)
     }
 
     pub fn verify_permit(&self, permit_id: &str) -> Result<Permit, DomainError> {
@@ -136,11 +139,15 @@ impl PermitIssuer {
                 id: permit_id.into(),
             })?;
 
+        let previous = permit.clone();
         permit.consume(expected_digest)?;
         let consumed = permit.clone();
         if let Some(ref store) = self.store {
             if let Err(e) = store.record_consumed(&consumed) {
-                tracing::warn!(permit_id = %consumed.id, "Failed to persist consumed permit state to durable store: {e}");
+                guard.insert(permit_id.to_string(), previous);
+                return Err(DomainError::Validation(format!(
+                    "Failed to persist consumed permit {permit_id}: {e}"
+                )));
             }
         }
         Ok(consumed)
@@ -156,15 +163,17 @@ mod tests {
         let issuer = PermitIssuer::new();
         let digest = "sha256:abc123expected";
 
-        let permit = issuer.issue_permit_with_digest(
-            "task_01".into(),
-            "act_01".into(),
-            "read_file".into(),
-            None,
-            RiskClass::Low,
-            digest.into(),
-            300,
-        );
+        let permit = issuer
+            .issue_permit_with_digest(
+                "task_01".into(),
+                "act_01".into(),
+                "read_file".into(),
+                None,
+                RiskClass::Low,
+                digest.into(),
+                300,
+            )
+            .expect("permit issuance is durable");
 
         // Mismatched digest fails
         let mismatch_res = issuer.consume_permit(&permit.id, "sha256:wrong_digest");
@@ -183,6 +192,58 @@ mod tests {
     struct MockPermitStore {
         issued: Arc<RwLock<Vec<String>>>,
         consumed: Arc<RwLock<Vec<String>>>,
+    }
+
+    struct FailingPermitStore;
+
+    impl PermitStore for FailingPermitStore {
+        fn record_issued(&self, _: &Permit) -> Result<(), DomainError> {
+            Err(DomainError::Validation(
+                "injected issue persistence failure".into(),
+            ))
+        }
+
+        fn record_consumed(&self, _: &Permit) -> Result<(), DomainError> {
+            Err(DomainError::Validation(
+                "injected consume persistence failure".into(),
+            ))
+        }
+    }
+
+    #[test]
+    fn persistence_failures_block_issue_and_restore_consumable_state() {
+        let store = Arc::new(FailingPermitStore);
+        let failing_issuer = PermitIssuer::new().with_store(store.clone());
+        assert!(failing_issuer
+            .issue_permit(
+                "task".into(),
+                "action".into(),
+                "read".into(),
+                None,
+                RiskClass::Low,
+                60
+            )
+            .is_err());
+
+        let issuer = PermitIssuer::new();
+        let permit = issuer
+            .issue_permit_with_digest(
+                "task".into(),
+                "action".into(),
+                "read".into(),
+                None,
+                RiskClass::Low,
+                "digest".into(),
+                60,
+            )
+            .expect("in-memory setup permit should issue");
+        let durable_issuer = PermitIssuer {
+            permits: issuer.permits.clone(),
+            store: Some(store),
+        };
+
+        assert!(durable_issuer.consume_permit(&permit.id, "digest").is_err());
+        assert!(durable_issuer.verify_permit(&permit.id).is_ok());
     }
 
     impl PermitStore for MockPermitStore {
@@ -206,15 +267,17 @@ mod tests {
         let issuer = PermitIssuer::new().with_store(store.clone());
         let digest = "sha256:durable_digest";
 
-        let permit = issuer.issue_permit_with_digest(
-            "t1".into(),
-            "a1".into(),
-            "fs_write".into(),
-            None,
-            RiskClass::High,
-            digest.into(),
-            60,
-        );
+        let permit = issuer
+            .issue_permit_with_digest(
+                "t1".into(),
+                "a1".into(),
+                "fs_write".into(),
+                None,
+                RiskClass::High,
+                digest.into(),
+                60,
+            )
+            .expect("permit issuance is durable");
 
         assert_eq!(store.issued.read().unwrap().len(), 1);
         assert_eq!(store.issued.read().unwrap()[0], permit.id);
@@ -223,15 +286,17 @@ mod tests {
         assert_eq!(store.consumed.read().unwrap().len(), 1);
         assert_eq!(store.consumed.read().unwrap()[0], consumed.id);
 
-        let permit2 = issuer.issue_permit_with_digest(
-            "t2".into(),
-            "a2".into(),
-            "fs_read".into(),
-            None,
-            RiskClass::Low,
-            "".into(),
-            60,
-        );
+        let permit2 = issuer
+            .issue_permit_with_digest(
+                "t2".into(),
+                "a2".into(),
+                "fs_read".into(),
+                None,
+                RiskClass::Low,
+                "".into(),
+                60,
+            )
+            .expect("permit issuance is durable");
 
         // Verify lock poison resilience: simulate a poisoned lock
         let permits_clone = issuer.permits.clone();
