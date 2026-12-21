@@ -101,6 +101,11 @@ export interface ProviderQuotaSnapshot {
   source?: 'provider' | 'provider_catalog' | 'provider_compatibility';
   windows: { name: string; used_percent: number; resets_at: string | number | null; is_unlimited?: boolean; window_kind?: 'five_hour' | 'weekly' | 'other'; model_group?: 'gemini' | 'claude_gpt' }[];
   fetched_at: string;
+  last_good?: {
+    windows: ProviderQuotaSnapshot['windows'];
+    fetched_at: string;
+    source?: ProviderQuotaSnapshot['source'];
+  };
   message?: string;
   error?: string;
 }
@@ -108,5 +113,6 @@ export interface ProviderQuotaSnapshot {
 export interface ProviderUsageReport {
   records: UsageRecord[];
   quotas: ProviderQuotaSnapshot[];
+  history?: { source_runs: number; limit: number; truncated: boolean };
   fetched_at: string;
 }

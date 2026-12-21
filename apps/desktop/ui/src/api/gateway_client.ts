@@ -326,10 +326,11 @@ export class GatewayAndSkillsClient {
   }
 
   async curateDatasetFromRuns(params: {
+    consentGranted: boolean;
     format?: 'sharegpt' | 'chatml' | 'dpo';
     baseModel?: string;
     includeDpoRaces?: boolean;
-    records?: unknown[];
+    records: unknown[];
   }): Promise<{
     format: string;
     record_count: number;
@@ -343,7 +344,8 @@ export class GatewayAndSkillsClient {
       format: params.format ?? 'sharegpt',
       base_model: params.baseModel,
       include_dpo_races: params.includeDpoRaces ?? true,
-      records: params.records ?? [],
+      records: params.records,
+      consent_granted: params.consentGranted,
     });
   }
 

@@ -85,6 +85,7 @@ export interface ErrorGroupSummary {
 
 export interface SupervisionRunRecord {
   run_id: string;
+  workspace_id?: string | null;
   workbench_id?: string | null;
   agent: string;
   status: 'running' | 'success' | 'error';

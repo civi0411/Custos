@@ -97,7 +97,13 @@ async fn custos_request(
             if let Ok(new_client) = recovered_client {
                 *client_state.write().await = new_client.clone();
                 let is_safe_retry = custos_protocol::local_api::is_retry_safe_rpc(&req.method)
-                    || req.params.get("command_id").is_some();
+                    || (custos_protocol::local_api::classify_rpc_access(&req.method)
+                        == custos_protocol::local_api::RpcAccessKind::Mutation
+                        && req
+                            .params
+                            .get("command_id")
+                            .and_then(serde_json::Value::as_str)
+                            .is_some_and(|id| !id.trim().is_empty()));
                 if !is_safe_retry {
                     lifecycle.set_state(DaemonLifecycleState::Ready).await;
                     return Err(format!(

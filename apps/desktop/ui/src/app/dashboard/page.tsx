@@ -528,6 +528,7 @@ export const DashboardPage: React.FC = () => {
               runId={selectedRun.run_id}
               sessionId={selectedRun.sessionId}
               taskId={selectedRun.taskId}
+              workspaceId={selectedRun.workspaceId}
               projectName={selectedRun.project}
               workspaceName={currentWorkspace?.name || selectedRun.workspaceId}
               worktreeBranch={currentWorkspace?.branch || 'main'}

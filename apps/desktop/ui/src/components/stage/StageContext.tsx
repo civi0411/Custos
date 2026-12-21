@@ -15,57 +15,10 @@ import type {
 import { resolveStagePlacement, type StagePlacement } from './placement';
 import { turnRecordToStageArtifact, wireToStageArtifact } from './stageMappers';
 import { hydratePersistedStageArtifact, mapStageDomainToBlackboardKind } from './stageShelfHelpers';
+import type { StageContextValue, StageScopeBridge } from './stageContextTypes';
 
 export { turnRecordToStageArtifact };
-
-export interface StageScopeBridge {
-  workbenchId?: string;
-  workspaceId?: string;
-  taskId?: string;
-  roomId?: string;
-  sessionId?: string;
-  canvasGroupCount?: number;
-  activeGroupId?: string;
-  splitOpen?: boolean;
-  activeStageTabInCanvas?: boolean;
-  isDockStageActive?: boolean;
-  openStageCanvasTab?: (artifact: StageArtifact, targetGroupId?: string) => void;
-  openWorkbenchTab?: StageHost['openTab'];
-  onHandoffToBoss?: (artifact: StageArtifact, prompt?: string) => void;
-  onActivateBotsStage?: () => void;
-  canApproveDeliverable?: (artifact: StageArtifact) => boolean;
-  onApproveDeliverable?: (artifact: StageArtifact) => Promise<void>;
-}
-
-export interface StageContextValue {
-  activeRef: ArtifactRef | null;
-  artifact: StageArtifact | null;
-  versions: StageArtifact[];
-  loading: boolean;
-  error: string | null;
-  shelf: StageArtifact[];
-  shelfLoading: boolean;
-  unreadUpdate: boolean;
-  zenOpen: boolean;
-  setZenOpen: (open: boolean) => void;
-  toggleZen: () => void;
-  confirmRequest: (StageConfirmRequest & { resolve: (ok: boolean) => void }) | null;
-  resolveConfirm: (ok: boolean) => void;
-  host: StageHost;
-  registerScopeBridge: (bridge: StageScopeBridge) => () => void;
-  open: (target: ArtifactRef | StageArtifact, opts?: { forcePlacement?: StagePlacement }) => Promise<void>;
-  openFromTurn: (rec: ArtifactRecord, allVersions?: ArtifactRecord[]) => void;
-  announceLiveArtifact: (rec: ArtifactRecord, allVersions?: ArtifactRecord[]) => void;
-  selectVersion: (version: number) => Promise<void>;
-  saveHumanEdit: (content: string) => Promise<StageArtifact | null>;
-  refreshShelf: () => Promise<void>;
-  markStageViewed: () => void;
-  closeStage: () => void;
-  notifyCanvasClosed: () => void;
-  openStageShelf: () => void;
-  canApproveCurrentDeliverable: boolean;
-  approveCurrentDeliverable: () => Promise<void>;
-}
+export type { StageContextValue, StageScopeBridge } from './stageContextTypes';
 
 const StageContext = createContext<StageContextValue | null>(null);
 
@@ -119,6 +72,8 @@ export const StageProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     [activeWorkbench, getMergedBridge],
   );
 
+  const selectionGeneration = useRef(0);
+  const followLiveArtifact = useRef(true);
   const artifactRef = useRef<StageArtifact | null>(null);
   artifactRef.current = artifact;
 
@@ -243,6 +198,10 @@ export const StageProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
   const open = useCallback(
     async (target: ArtifactRef | StageArtifact, opts?: { forcePlacement?: StagePlacement }) => {
+      followLiveArtifact.current = false;
+      const generation = ++selectionGeneration.current;
+      setLoading(false);
+      setVersions([]);
       setError(null);
       if ('artifactId' in target) {
         setActiveRef({
@@ -263,14 +222,16 @@ export const StageProvider: React.FC<{ children: React.ReactNode }> = ({ childre
           setLoading(true);
           try {
             const { item, history } = await hydratePersistedStageArtifact(target.artifactId, target.version);
+            if (generation !== selectionGeneration.current) return;
             setArtifact(item);
             setVersions(history);
             placeStageSurface(item, opts?.forcePlacement);
             return;
           } catch (e) {
+            if (generation !== selectionGeneration.current) return;
             setError(e instanceof Error ? e.message : String(e));
           } finally {
-            setLoading(false);
+            if (generation === selectionGeneration.current) setLoading(false);
           }
         }
         placeStageSurface(target, opts?.forcePlacement);
@@ -278,16 +239,18 @@ export const StageProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       }
 
       setActiveRef(target);
+      setArtifact(null);
       setLoading(true);
       try {
         const { item, history } = await hydratePersistedStageArtifact(target.id, target.version);
+        if (generation !== selectionGeneration.current) return;
         setArtifact(item);
         setVersions(history);
         placeStageSurface(item, opts?.forcePlacement);
       } catch (e) {
-        setError(e instanceof Error ? e.message : String(e));
+        if (generation === selectionGeneration.current) setError(e instanceof Error ? e.message : String(e));
       } finally {
-        setLoading(false);
+        if (generation === selectionGeneration.current) setLoading(false);
       }
     },
     [placeStageSurface],
@@ -295,6 +258,9 @@ export const StageProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
   const openFromTurn = useCallback(
     (rec: ArtifactRecord, allVersions?: ArtifactRecord[]) => {
+      followLiveArtifact.current = true;
+      const generation = ++selectionGeneration.current;
+      setLoading(false);
       const stageArt = turnRecordToStageArtifact(rec);
       const hist = (allVersions && allVersions.length > 0 ? allVersions : [rec]).map(turnRecordToStageArtifact);
       setActiveRef({
@@ -317,11 +283,12 @@ export const StageProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         if (!stageArt.content) setLoading(true);
         void hydratePersistedStageArtifact(stageArt.artifactId, stageArt.content ? undefined : stageArt.version)
           .then(({ item, history }) => {
+            if (generation !== selectionGeneration.current) return;
             if (!stageArt.content) setArtifact(item);
             if (history.length > hist.length) setVersions(history);
           })
           .catch(() => { /* turn copy stays visible if CAS record isn't persisted yet */ })
-          .finally(() => { if (!stageArt.content) setLoading(false); });
+          .finally(() => { if (!stageArt.content && generation === selectionGeneration.current) setLoading(false); });
       }
     },
     [placeStageSurface],
@@ -338,7 +305,9 @@ export const StageProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       const stageVisible = zenOpen || Boolean(bridge.activeStageTabInCanvas) || Boolean(isInspectorOpen && bridge.isDockStageActive);
       const current = artifactRef.current;
       const sameArtifactOpen = current?.artifactId === stageArt.artifactId;
-      if (stageVisible && (sameArtifactOpen || !current)) {
+      if (!followLiveArtifact.current) {
+        setUnreadUpdate(true);
+      } else if (stageVisible && (sameArtifactOpen || !current)) {
         setArtifact(stageArt);
         setVersions(hist);
         setUnreadUpdate(false);
@@ -360,20 +329,25 @@ export const StageProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const selectVersion = useCallback(
     async (ver: number) => {
       if (!artifact) return;
+      followLiveArtifact.current = false;
+      const generation = ++selectionGeneration.current;
+      setError(null);
       const inMem = versions.find((v) => v.version === ver && v.content);
       if (inMem) {
+        setLoading(false);
         setArtifact(inMem);
         return;
       }
       setLoading(true);
       try {
         const { item, history } = await hydratePersistedStageArtifact(artifact.artifactId, ver);
+        if (generation !== selectionGeneration.current) return;
         setArtifact(item);
         setVersions(history);
       } catch (e) {
-        setError(e instanceof Error ? e.message : String(e));
+        if (generation === selectionGeneration.current) setError(e instanceof Error ? e.message : String(e));
       } finally {
-        setLoading(false);
+        if (generation === selectionGeneration.current) setLoading(false);
       }
     },
     [artifact, versions],
@@ -382,16 +356,20 @@ export const StageProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const saveHumanEdit = useCallback(
     async (content: string): Promise<StageArtifact | null> => {
       if (!artifact) return null;
+      const generation = selectionGeneration.current;
       try {
         const res = await daemonClient.shared.saveArtifactVersion({
           artifact_id: artifact.artifactId,
+          expected_version: artifact.version,
           content,
           title: artifact.title,
           author: 'human',
         });
         const nextItem = wireToStageArtifact(res.artifact, res.content);
-        setArtifact(nextItem);
-        setVersions((prev) => [...prev.filter((v) => v.version !== nextItem.version), nextItem]);
+        if (generation === selectionGeneration.current) {
+          setArtifact(nextItem);
+          setVersions((prev) => [...prev.filter((v) => v.version !== nextItem.version), nextItem]);
+        }
         showToast(`Saved ${nextItem.title} v${nextItem.version}`);
         void refreshShelf();
         return nextItem;
@@ -508,6 +486,8 @@ export const StageProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const toggleZen = useCallback(() => setZenOpen((v) => !v), []);
   const markStageViewed = useCallback(() => setUnreadUpdate(false), []);
   const closeStage = useCallback(() => {
+    selectionGeneration.current++;
+    setLoading(false);
     setZenOpen(false);
     setConfirmRequest(null);
     if (getMergedBridge().isDockStageActive) {
@@ -516,6 +496,9 @@ export const StageProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   }, [getMergedBridge, setIsInspectorOpen]);
 
   const notifyCanvasClosed = useCallback(() => {
+    selectionGeneration.current++;
+    setLoading(false);
+    followLiveArtifact.current = true;
     setActiveRef(null);
     setZenOpen(false);
     setUnreadUpdate(false);

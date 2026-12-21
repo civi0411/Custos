@@ -15,6 +15,7 @@ import {
 
 export interface RunLogsTarget {
   runId: string;
+  workspaceId?: string;
   title?: string;
   sessionId?: string;
   taskId?: string;
@@ -72,29 +73,31 @@ export const DownSidebar: React.FC = () => {
   const sectionRef = useRef<HTMLElement>(null);
   const [errorsOnly, setErrorsOnly] = useState(false);
   const [rawLogs, setRawLogs] = useState<SupervisionLogEntry[]>([]);
+  const [logsScope, setLogsScope] = useState('');
   const [recentRuns, setRecentRuns] = useState<SupervisionRunRecord[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
-  const activeRunId = useRef<string | undefined>(undefined);
+  const [recentRunsError, setRecentRunsError] = useState('');
+  const activeScope = useRef('');
+  const recentRequestSequence = useRef(0);
+  const scope = JSON.stringify([isOpen, target?.workspaceId, target?.runId]);
   const requestSequence = useRef(0);
-  activeRunId.current = target?.runId;
+  activeScope.current = scope;
 
   const refreshRecentRuns = useCallback(async () => {
     if (!isOpen) return;
+    const requestId = ++recentRequestSequence.current;
     try {
       const res = await daemonClient.listSupervisionRuns({ limit: 16 });
+      if (requestId !== recentRequestSequence.current) return;
       const loadedRuns = Array.isArray(res?.runs) ? res.runs : [];
       setRecentRuns(loadedRuns);
-      if (!activeRunId.current && loadedRuns.length > 0) {
-        const preferred = loadedRuns.find((r) => r.status === 'running') || loadedRuns[0];
-        selectRun({
-          runId: preferred.run_id,
-          title: `${preferred.agent} · ${preferred.run_id.slice(0, 8)}`,
-          status: preferred.status,
-        });
-      }
-    } catch {}
-  }, [isOpen, selectRun]);
+      setRecentRunsError('');
+    } catch (cause) {
+      if (requestId !== recentRequestSequence.current) return;
+      setRecentRunsError(cause instanceof Error ? cause.message : String(cause));
+    }
+  }, [isOpen]);
 
   const refresh = useCallback(async () => {
     if (!isOpen || !target?.runId) return;
@@ -103,32 +106,38 @@ export const DownSidebar: React.FC = () => {
     setError('');
     try {
       const [result, waterfall] = await Promise.all([
-        daemonClient.listSupervisionLogs({ run_id: target.runId, limit: 300 }),
-        target.status === 'running' ? daemonClient.getRunWaterfall(target.runId) : Promise.resolve(null),
+        daemonClient.listSupervisionLogs({ run_id: target.runId, workspace_id: target.workspaceId, limit: 300 }),
+        target.status === 'running' ? daemonClient.getRunWaterfall(target.runId, target.workspaceId) : Promise.resolve(null),
       ]);
-      if (requestId !== requestSequence.current || activeRunId.current !== target.runId) return;
+      if (requestId !== requestSequence.current || activeScope.current !== scope) return;
+      setLogsScope(scope);
       setRawLogs(result.logs.filter((entry) => entry.run_id === target.runId));
       if (waterfall?.run.status && waterfall.run.status !== target.status) updateStatus(target.runId, waterfall.run.status);
     } catch (cause) {
-      if (requestId !== requestSequence.current || activeRunId.current !== target.runId) return;
+      if (requestId !== requestSequence.current || activeScope.current !== scope) return;
+      setLogsScope(scope);
       setError(cause instanceof Error ? cause.message : String(cause));
     } finally {
-      if (requestId === requestSequence.current) setLoading(false);
+      if (requestId === requestSequence.current && activeScope.current === scope) setLoading(false);
     }
-  }, [isOpen, target?.runId, target?.status, updateStatus]);
+  }, [isOpen, scope, target?.runId, target?.workspaceId, target?.status, updateStatus]);
 
   useEffect(() => {
     if (!isOpen) return;
     void refreshRecentRuns();
+    return () => { recentRequestSequence.current += 1; };
   }, [isOpen, refreshRecentRuns]);
 
   useEffect(() => {
     setRawLogs([]);
     setError('');
+    setLoading(false);
     void refresh();
-    if (!isOpen || target?.status !== 'running') return;
+    if (!isOpen || target?.status !== 'running') {
+      return () => { requestSequence.current += 1; };
+    }
     const unsub = daemonClient.subscribeGlobalEvents((ev) => {
-      if ((ev.type === 'run_updated' || ev.type === 'domain_data_updated' || ev.type === 'lagged') && !document.hidden) {
+      if ((ev.type === 'lagged' || (ev.type === 'run_updated' && ev.run_id === target.runId)) && !document.hidden) {
         void refresh();
       }
     });
@@ -140,14 +149,16 @@ export const DownSidebar: React.FC = () => {
     };
   }, [isOpen, refresh, target?.status]);
 
+  // A response can remain in state for one render before the next request starts.
+  const scopedLogs = logsScope === scope ? rawLogs : [];
   const errorCount = useMemo(
-    () => rawLogs.filter((l) => l.level === 'error' || l.level === 'warn').length,
-    [rawLogs]
+    () => scopedLogs.filter((l) => l.level === 'error' || l.level === 'warn').length,
+    [scopedLogs]
   );
 
   const logs = useMemo(
-    () => (errorsOnly ? rawLogs.filter((l) => l.level === 'error' || l.level === 'warn') : rawLogs),
-    [rawLogs, errorsOnly]
+    () => (errorsOnly ? scopedLogs.filter((l) => l.level === 'error' || l.level === 'warn') : scopedLogs),
+    [scopedLogs, errorsOnly]
   );
 
   return (
@@ -193,6 +204,7 @@ export const DownSidebar: React.FC = () => {
                 if (chosen) {
                   selectRun({
                     runId: chosen.run_id,
+                    workspaceId: chosen.workspace_id ?? undefined,
                     title: `${chosen.agent} · ${chosen.run_id.slice(0, 8)}`,
                     status: chosen.status,
                   });
@@ -227,7 +239,7 @@ export const DownSidebar: React.FC = () => {
         </div>
 
         <div className="flex shrink-0 items-center gap-1">
-          {rawLogs.length > 0 && (
+          {scopedLogs.length > 0 && (
             <button
               type="button"
               onClick={() => setErrorsOnly((v) => !v)}
@@ -293,14 +305,18 @@ export const DownSidebar: React.FC = () => {
 
       <div className="min-h-0 flex-1 overflow-auto p-2">
         {!target ? (
-          <div role="status" className="p-3 text-xs text-fg-muted">
-            Choose any run in Activity or start an agent turn to view its live output logs here.
-          </div>
-        ) : error ? (
+          recentRunsError ? (
+            <div role="alert" className="p-3 text-xs text-task-failed">Could not load recent runs: {recentRunsError}</div>
+          ) : (
+            <div role="status" className="p-3 text-xs text-fg-muted">
+              Select a run in Activity to inspect its logs. Recent runs stay unselected until you choose one.
+            </div>
+          )
+        ) : logsScope === scope && error ? (
           <div role="alert" className="p-2 text-xs text-task-failed">Could not load run logs: {error}</div>
-        ) : loading && rawLogs.length === 0 ? (
+        ) : loading && scopedLogs.length === 0 ? (
           <div role="status" className="p-2 text-xs text-fg-muted">Loading run logs…</div>
-        ) : rawLogs.length === 0 ? (
+        ) : scopedLogs.length === 0 ? (
           <div className="p-3 text-xs text-fg-muted">No log entries recorded for this run.</div>
         ) : logs.length === 0 ? (
           <div className="p-3 text-xs text-fg-muted">No warning or error entries in this run.</div>

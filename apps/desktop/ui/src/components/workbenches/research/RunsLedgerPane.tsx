@@ -30,6 +30,7 @@ import { contextMenuService } from '@/components/common/context-menu/ContextMenu
 
 interface RunsLedgerPaneProps {
   sessionId?: string;
+  workspaceId?: string;
   toolbarNavigation?: React.ReactNode;
   toolbarExtra?: React.ReactNode;
   onSwitchToNotebook?: () => void;
@@ -40,6 +41,7 @@ interface RunsLedgerPaneProps {
 
 export const RunsLedgerPane: React.FC<RunsLedgerPaneProps> = ({
   sessionId,
+  workspaceId,
   toolbarNavigation,
   toolbarExtra,
   onSwitchToNotebook,
@@ -495,7 +497,7 @@ export const RunsLedgerPane: React.FC<RunsLedgerPaneProps> = ({
                   {/* Embedded Execution Waterfall */}
                   {inspectingRunId === run.runId && (
                     <div className="h-96 rounded-xl border border-border-subtle overflow-hidden">
-                      <RunWaterfallInspector runId={run.runId} sessionId={sessionId} embedded />
+                      <RunWaterfallInspector runId={run.runId} sessionId={sessionId} workspaceId={workspaceId} embedded />
                     </div>
                   )}
 

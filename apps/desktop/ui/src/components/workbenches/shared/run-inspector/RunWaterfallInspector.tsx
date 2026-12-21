@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Activity,
   Clock,
@@ -23,6 +23,7 @@ export interface RunWaterfallInspectorProps {
   title?: string;
   sessionId?: string;
   taskId?: string;
+  workspaceId?: string;
   projectName?: string;
   workspaceName?: string;
   worktreeBranch?: string;
@@ -38,6 +39,7 @@ export const RunWaterfallInspector: React.FC<RunWaterfallInspectorProps> = ({
   title,
   sessionId,
   taskId,
+  workspaceId,
   projectName,
   workspaceName,
   worktreeBranch,
@@ -46,32 +48,42 @@ export const RunWaterfallInspector: React.FC<RunWaterfallInspectorProps> = ({
   onClose,
   embedded = false,
 }) => {
-  const [detail, setDetail] = useState<RunWaterfallView | null>(null);
+  const [loadedDetail, setDetail] = useState<RunWaterfallView | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [activeTab, setActiveTab] = useState<'timeline' | 'findings' | 'errors'>('timeline');
   const [selectedSpan, setSelectedSpan] = useState<RunStepSpan | null>(null);
   const [cancelling, setCancelling] = useState(false);
   const { selectRun, openLogs } = useDownSidebar();
+  const detail = loadedDetail?.run.run_id === runId
+    && (!workspaceId || loadedDetail.run.workspace_id === workspaceId)
+    ? loadedDetail
+    : null;
+  const activeScope = useRef(JSON.stringify([runId, workspaceId]));
+  const waterfallRequest = useRef(0);
+  activeScope.current = JSON.stringify([runId, workspaceId]);
 
   const fetchWaterfall = async (silent = false) => {
-    if (!runId) return;
+    const scope = JSON.stringify([runId, workspaceId]);
+    if (!runId || activeScope.current !== scope) return;
+    const requestId = ++waterfallRequest.current;
     if (!silent) setLoading(true);
     setError('');
     try {
-      const data = await daemonClient.getRunWaterfall(runId);
-      setDetail(data);
+      const data = await daemonClient.getRunWaterfall(runId, workspaceId);
+      if (requestId === waterfallRequest.current && activeScope.current === scope) setDetail(data);
     } catch (err: any) {
-      if (!silent) setError(err?.message || String(err));
+      if (!silent && requestId === waterfallRequest.current && activeScope.current === scope) setError(err?.message || String(err));
     } finally {
-      if (!silent) setLoading(false);
+      if (requestId === waterfallRequest.current && activeScope.current === scope) setLoading(false);
     }
   };
 
   useEffect(() => {
     setSelectedSpan(null);
     void fetchWaterfall();
-  }, [runId]);
+    return () => { waterfallRequest.current += 1; };
+  }, [runId, workspaceId]);
 
   useEffect(() => {
     if (detail?.run.status !== 'running') return;
@@ -90,8 +102,8 @@ export const RunWaterfallInspector: React.FC<RunWaterfallInspectorProps> = ({
   }, [runId, detail?.run.status]);
 
   useEffect(() => {
-    selectRun({ runId, sessionId, taskId, status: detail?.run.status });
-  }, [runId, sessionId, taskId, detail?.run.status, selectRun]);
+    selectRun({ runId, sessionId, taskId, workspaceId: workspaceId ?? detail?.run.workspace_id ?? undefined, status: detail?.run.status });
+  }, [runId, sessionId, taskId, workspaceId, detail?.run.workspace_id, detail?.run.status, selectRun]);
 
   const handleCancel = async () => {
     if (!runId || cancelling) return;
@@ -182,7 +194,7 @@ export const RunWaterfallInspector: React.FC<RunWaterfallInspectorProps> = ({
         <div className="flex items-center gap-2">
           <button
             type="button"
-            onClick={() => openLogs({ runId, sessionId, taskId, status: detail?.run.status })}
+            onClick={() => openLogs({ runId, sessionId, taskId, workspaceId: workspaceId ?? detail?.run.workspace_id ?? undefined, status: detail?.run.status })}
             className="inline-flex items-center gap-1.5 rounded-lg border border-border-subtle bg-surface-2 px-2.5 py-1.5 text-xs font-medium text-fg-editor hover:bg-surface-3"
             aria-label="View run logs below"
             title="View this run's telemetry logs in the Down Sidebar"
@@ -308,7 +320,7 @@ export const RunWaterfallInspector: React.FC<RunWaterfallInspectorProps> = ({
         {embedded && (
           <button
             type="button"
-            onClick={() => openLogs({ runId, sessionId, taskId, status: detail?.run.status })}
+            onClick={() => openLogs({ runId, sessionId, taskId, workspaceId: workspaceId ?? detail?.run.workspace_id ?? undefined, status: detail?.run.status })}
             className="ml-auto inline-flex items-center gap-1 rounded border border-border-subtle bg-surface-2 px-2 py-0.5 text-[11px] font-medium text-fg-muted hover:bg-surface-3 hover:text-fg-editor"
             aria-label="View run logs below"
             title="View live run logs below"
