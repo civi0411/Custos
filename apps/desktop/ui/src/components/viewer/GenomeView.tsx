@@ -1,4 +1,5 @@
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { Dna, Minus, Plus, RotateCcw } from 'lucide-react';
 import {
   formatBp,
@@ -26,9 +27,10 @@ interface GenomeViewProps {
   filename: string;
   text: string;
   className?: string;
+  headerSlot?: HTMLElement | null;
 }
 
-export const GenomeView: React.FC<GenomeViewProps> = ({ filename, text, className = '' }) => {
+export const GenomeView: React.FC<GenomeViewProps> = ({ filename, text, className = '', headerSlot }) => {
   const ext = filename.split('.').pop() || '';
   const format = useMemo(() => genomeFormat(ext), [ext]);
   const data = useMemo(
@@ -172,80 +174,63 @@ export const GenomeView: React.FC<GenomeViewProps> = ({ filename, text, classNam
     return list;
   })();
 
+  const toolbarControls = (
+    <div className="flex items-center gap-1.5 shrink-0">
+      <span className="hidden xl:inline text-[10.5px] font-mono text-[var(--color-fg-subtle)]">
+        {data.features.length.toLocaleString()} feats{data.truncated ? ' (cap)' : ''}
+      </span>
+      <select
+        value={contigIdx}
+        onChange={(e) => setContigIdx(Number(e.target.value))}
+        className="h-6 bg-[var(--color-surface-2)] text-[var(--color-editor-fg)] border border-[var(--color-border-subtle)] rounded px-1.5 text-[11px] font-mono focus:outline-none"
+      >
+        {data.contigs.map((c, i) => (
+          <option key={c.name} value={i}>
+            {c.name} ({c.count.toLocaleString()})
+          </option>
+        ))}
+      </select>
+      <span className="hidden xl:inline text-[10.5px] font-mono text-[var(--color-fg-subtle)]">
+        {formatBp(span)}
+      </span>
+      <div className="flex items-center gap-0.5 bg-[var(--color-surface-2)] p-0.5 rounded border border-[var(--color-border-subtle)]">
+        <button type="button" onClick={() => zoomAt(0.75, width / 2)} className="p-0.5 rounded text-[var(--color-fg-muted)] hover:text-fg-editor cursor-pointer" title="Zoom In">
+          <Plus className="size-3" />
+        </button>
+        <button type="button" onClick={() => zoomAt(1.33, width / 2)} className="p-0.5 rounded text-[var(--color-fg-muted)] hover:text-fg-editor cursor-pointer" title="Zoom Out">
+          <Minus className="size-3" />
+        </button>
+        <button
+          type="button"
+          onClick={() => {
+            const pad = Math.max(1, Math.round((contig.max - contig.min) * 0.02));
+            setView({ start: Math.max(0, contig.min - pad), end: contig.max + pad });
+          }}
+          className="p-0.5 rounded text-[var(--color-fg-muted)] hover:text-fg-editor cursor-pointer"
+          title="Reset View"
+        >
+          <RotateCcw className="size-3" />
+        </button>
+      </div>
+    </div>
+  );
+
   return (
     <div className={`flex flex-col h-full bg-[var(--color-canvas)] text-[var(--color-editor-fg)] select-none ${className}`}>
-      {/* Sub-Header Toolbar */}
-      <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-2 border-b border-[var(--color-border-subtle)] bg-[var(--color-surface-1)] text-xs">
-        <div className="flex items-center gap-2">
-          <Dna className="size-4 text-task-active shrink-0" />
-          <span className="font-semibold text-xs text-[var(--color-editor-fg)] truncate max-w-[200px]">
-            {filename}
+      {headerSlot ? (
+        createPortal(toolbarControls, headerSlot)
+      ) : headerSlot === undefined ? (
+        <div className="flex h-9 shrink-0 items-center justify-between gap-2 px-3 border-b border-[var(--color-border-subtle)] bg-[var(--color-surface-1)] text-xs">
+          <span className="flex items-center gap-1.5 font-semibold text-xs text-[var(--color-editor-fg)] truncate">
+            <Dna className="size-3.5 text-task-active shrink-0" />
+            <span className="truncate max-w-[180px]">{filename}</span>
+            <span className="text-[10px] uppercase font-mono px-1 rounded bg-[var(--color-surface-2)] text-[var(--color-fg-muted)]">
+              {format.toUpperCase()}
+            </span>
           </span>
-          <span className="text-[10px] uppercase font-mono px-1.5 py-0.5 rounded bg-[var(--color-surface-2)] text-[var(--color-fg-muted)] border border-[var(--color-border-subtle)]">
-            {format.toUpperCase()}
-          </span>
-          <span className="text-[11px] font-mono text-[var(--color-fg-muted)]">
-            {data.features.length.toLocaleString()} features
-            {data.truncated && ' (capped)'}
-          </span>
+          {toolbarControls}
         </div>
-
-        {/* Contig selector & Zoom controls */}
-        <div className="flex items-center gap-2">
-          <div className="flex items-center gap-1.5 text-xs">
-            <span className="text-[var(--color-fg-muted)] font-mono text-[11px]">Contig:</span>
-            <select
-              value={contigIdx}
-              onChange={(e) => setContigIdx(Number(e.target.value))}
-              className="bg-[var(--color-surface-2)] text-[var(--color-editor-fg)] border border-[var(--color-border-subtle)] rounded px-2 py-0.5 text-xs font-mono focus:outline-none"
-            >
-              {data.contigs.map((c, i) => (
-                <option key={c.name} value={i}>
-                  {c.name} ({c.count.toLocaleString()} feats)
-                </option>
-              ))}
-            </select>
-          </div>
-
-          <div className="h-4 w-px bg-[var(--color-border-subtle)] mx-1" />
-
-          {/* Span indicator */}
-          <span className="text-[11px] font-mono text-[var(--color-fg-subtle)]">
-            {formatBp(span)} ({view.start.toLocaleString()} - {view.end.toLocaleString()})
-          </span>
-
-          {/* Zoom In/Out/Reset */}
-          <div className="flex items-center gap-0.5 bg-[var(--color-surface-2)] p-0.5 rounded border border-[var(--color-border-subtle)]">
-            <button
-              type="button"
-              onClick={() => zoomAt(0.75, width / 2)}
-              className="p-1 rounded text-[var(--color-fg-muted)] hover:text-fg-editor hover:bg-surface-2"
-              title="Zoom In"
-            >
-              <Plus className="size-3" />
-            </button>
-            <button
-              type="button"
-              onClick={() => zoomAt(1.33, width / 2)}
-              className="p-1 rounded text-[var(--color-fg-muted)] hover:text-fg-editor hover:bg-surface-2"
-              title="Zoom Out"
-            >
-              <Minus className="size-3" />
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                const pad = Math.max(1, Math.round((contig.max - contig.min) * 0.02));
-                setView({ start: Math.max(0, contig.min - pad), end: contig.max + pad });
-              }}
-              className="p-1 rounded text-[var(--color-fg-muted)] hover:text-fg-editor hover:bg-surface-2"
-              title="Reset View"
-            >
-              <RotateCcw className="size-3" />
-            </button>
-          </div>
-        </div>
-      </div>
+      ) : null}
 
       {/* Main Track View Area */}
       <div

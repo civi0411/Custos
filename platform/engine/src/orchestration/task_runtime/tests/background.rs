@@ -15,14 +15,17 @@ impl ModelPort for SlowStreamModel {
     async fn stream(
         &self,
         req: &ProviderRequest,
-    ) -> Result<tokio::sync::mpsc::Receiver<ProviderEvent>, DomainError> {
-        let (tx, rx) = tokio::sync::mpsc::channel(4);
+    ) -> Result<custos_contracts::inference::EventReceiver<ProviderEvent>, DomainError> {
+        let (mut tx, rx) = futures::channel::mpsc::channel(4);
         let id = req.request_id.clone();
         tokio::spawn(async move {
+            use futures::SinkExt;
             tx.send(ProviderEvent::chunk(&id, "partial")).await.unwrap();
-            tokio::select! {_=tx.closed()=>{},_=tokio::time::sleep(std::time::Duration::from_secs(30))=>{}}
+            tokio::time::sleep(std::time::Duration::from_secs(30)).await;
         });
-        Ok(rx)
+        Ok(custos_contracts::inference::EventReceiver::from_receiver(
+            rx,
+        ))
     }
 }
 #[tokio::test]

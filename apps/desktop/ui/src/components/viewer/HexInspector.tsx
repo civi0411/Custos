@@ -1,4 +1,5 @@
 import React, { useMemo } from 'react';
+import { createPortal } from 'react-dom';
 import { Binary, Download, File } from 'lucide-react';
 
 interface HexInspectorProps {
@@ -6,6 +7,7 @@ interface HexInspectorProps {
   content: string; // Base64 encoded string from backend
   sizeBytes?: number;
   className?: string;
+  headerSlot?: HTMLElement | null;
 }
 
 interface HexRow {
@@ -19,6 +21,7 @@ export const HexInspector: React.FC<HexInspectorProps> = ({
   content,
   sizeBytes = 0,
   className = '',
+  headerSlot,
 }) => {
 
   const hexRows: HexRow[] = useMemo(() => {
@@ -83,29 +86,35 @@ export const HexInspector: React.FC<HexInspectorProps> = ({
     }
   };
 
+  const toolbarControls = (
+    <div className="flex items-center gap-1.5 shrink-0">
+      <span className="hidden xl:inline text-[10.5px] font-mono text-[var(--color-fg-subtle)]">
+        {(sizeBytes / 1024).toFixed(1)} KB • {hexRows.length * 16}B
+      </span>
+      <button
+        type="button"
+        onClick={handleDownload}
+        className="flex h-6 items-center gap-1 px-1.5 rounded text-[11px] text-[var(--color-fg-muted)] hover:text-[var(--color-editor-fg)] hover:bg-[var(--color-surface-2)] transition cursor-pointer"
+        title="Download Binary"
+      >
+        <Download className="h-3.5 w-3.5" />
+      </button>
+    </div>
+  );
+
   return (
     <div className={`flex flex-col h-full bg-[var(--color-canvas)] text-[var(--color-editor-fg)] ${className}`}>
-      {/* Sub-Header Toolbar */}
-      <div className="flex items-center justify-between px-4 py-2 border-b border-[var(--color-border-subtle)] bg-[var(--color-surface-1)] text-xs select-none">
-        <div className="flex items-center gap-2">
+      {headerSlot ? (
+        createPortal(toolbarControls, headerSlot)
+      ) : headerSlot === undefined ? (
+        <div className="flex h-9 shrink-0 items-center justify-between px-3 border-b border-[var(--color-border-subtle)] bg-[var(--color-surface-1)] text-xs select-none">
           <span className="flex items-center gap-1.5 font-semibold text-xs text-[var(--color-editor-fg)]">
             <Binary className="h-3.5 w-3.5 text-research" />
-            <span>Hex Inspection</span>
+            <span>Binary</span>
           </span>
-          <span className="text-[11px] font-mono text-[var(--color-fg-muted)] px-2 py-0.5 rounded bg-[var(--color-surface-2)] border border-[var(--color-border-subtle)]">
-            {(sizeBytes / 1024).toFixed(1)} KB • Showing first {hexRows.length * 16} bytes
-          </span>
+          {toolbarControls}
         </div>
-
-        <button
-          type="button"
-          onClick={handleDownload}
-          className="flex items-center gap-1 px-2.5 py-1 rounded bg-[var(--color-surface-2)] border border-[var(--color-border-subtle)] hover:bg-[var(--color-surface-3)] text-xs transition"
-        >
-          <Download className="h-3.5 w-3.5" />
-          <span>Download Binary</span>
-        </button>
-      </div>
+      ) : null}
 
       {/* Hex Dump Viewport */}
       <div className="flex-1 overflow-auto p-5 font-mono text-xs leading-relaxed select-text">

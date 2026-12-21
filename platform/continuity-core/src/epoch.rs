@@ -37,7 +37,10 @@ impl EpochKey {
         })
     }
 
-    pub fn derive_xet_chunk_key(&self, plaintext_blake3: &[u8; 32]) -> Result<Secret32, ContinuityError> {
+    pub fn derive_xet_chunk_key(
+        &self,
+        plaintext_blake3: &[u8; 32],
+    ) -> Result<Secret32, ContinuityError> {
         hkdf_expand_32(
             Some(plaintext_blake3),
             self.key.as_bytes(),

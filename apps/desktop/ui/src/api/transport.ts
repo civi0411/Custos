@@ -166,6 +166,9 @@ export interface RequestRetryDecision {
 }
 
 export function evaluateRetry(method: string, params: Record<string, any>, error: unknown): RequestRetryDecision {
+  if (method.toLowerCase() === 'v1.terminal.write') {
+    return { shouldRetry: false, preserveCommandId: false, reason: 'terminal_input' };
+  }
   const errMsg = String((error as any)?.message || error || '');
   // Business rejections (Validation, NotFound, Conflict, Forbidden) must NEVER retry
   if (!isTransportError(error) && errMsg.length > 0 && !errMsg.includes('timeout')) {
@@ -176,7 +179,7 @@ export function evaluateRetry(method: string, params: Record<string, any>, error
     return { shouldRetry: true, preserveCommandId: false, reason: 'idempotent_read' };
   }
   // If it's a mutation with a stable command_id, retry is permissible while preserving the exact command_id
-  if (params.command_id) {
+  if (!isReadMethod(method) && typeof params.command_id === 'string' && params.command_id.trim()) {
     return { shouldRetry: true, preserveCommandId: true, reason: 'idempotent_command_id' };
   }
   // Conservative no-retry for unknown or effectful methods

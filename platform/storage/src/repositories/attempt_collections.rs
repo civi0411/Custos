@@ -79,7 +79,11 @@ impl AttemptCollectionsRepository {
         Ok(())
     }
 
-    pub fn get(&self, attempt_id: &str, kind: &str) -> Result<Option<AttemptCollectionRecord>, DomainError> {
+    pub fn get(
+        &self,
+        attempt_id: &str,
+        kind: &str,
+    ) -> Result<Option<AttemptCollectionRecord>, DomainError> {
         let conn = self.db.reader()?;
         conn.query_row(
             "SELECT attempt_id, kind, settled, last_offset, updated_at,
@@ -113,7 +117,12 @@ impl AttemptCollectionsRepository {
         Ok(out)
     }
 
-    pub fn set_winner(&self, attempt_id: &str, kind: &str, winner_id: &str) -> Result<bool, DomainError> {
+    pub fn set_winner(
+        &self,
+        attempt_id: &str,
+        kind: &str,
+        winner_id: &str,
+    ) -> Result<bool, DomainError> {
         let now = Utc::now().timestamp();
         let conn = self.db.lock()?;
         let changed = conn
@@ -153,7 +162,10 @@ impl AttemptCollectionsRepository {
         Ok(())
     }
 
-    pub fn get_agent_keeper(&self, keep_id: &str) -> Result<Option<AgentKeeperRecord>, DomainError> {
+    pub fn get_agent_keeper(
+        &self,
+        keep_id: &str,
+    ) -> Result<Option<AgentKeeperRecord>, DomainError> {
         let conn = self.db.reader()?;
         conn.query_row(
             "SELECT keep_id, session_id, turn_id, harness_id, checkpoint_offset, status, updated_at

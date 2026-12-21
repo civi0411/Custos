@@ -162,8 +162,9 @@ async fn test_g08_independent_draft_scoping_and_cross_session_isolation() {
     let assistant = Arc::new(custos_workbench_assistant::AssistantRepository::from_raw(
         store.writer_arc(),
     ));
-    let dispatcher =
-        LocalApiDispatcher::new(service, sessions, bridge).with_assistant(assistant.clone());
+    let dispatcher = LocalApiDispatcher::new(service, sessions, bridge)
+        .with_assistant(assistant.clone())
+        .with_sqlite_store(store.clone());
 
     let session_a = "session_alpha";
     let session_b = "session_beta";
@@ -231,8 +232,9 @@ async fn test_g08_draft_payload_lock_guarantees_immutability_after_review() {
     let assistant = Arc::new(custos_workbench_assistant::AssistantRepository::from_raw(
         store.writer_arc(),
     ));
-    let dispatcher =
-        LocalApiDispatcher::new(service, sessions, bridge).with_assistant(assistant.clone());
+    let dispatcher = LocalApiDispatcher::new(service, sessions, bridge)
+        .with_assistant(assistant.clone())
+        .with_sqlite_store(store.clone());
 
     let session_id = "session_locked";
     let request = |params| ApiRequest {

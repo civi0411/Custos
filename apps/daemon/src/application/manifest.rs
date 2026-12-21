@@ -21,11 +21,7 @@ impl Default for WorkspaceManifest {
         Self {
             schema_version: 1,
             linked_caches: Vec::new(),
-            frozen_control_globs: vec![
-                "tests/**".into(),
-                "eval/**".into(),
-                ".github/**".into(),
-            ],
+            frozen_control_globs: vec!["tests/**".into(), "eval/**".into(), ".github/**".into()],
             pre_projection_checks: Vec::new(),
             emit_git_notes: true,
             policy_mode: "safe".into(),
@@ -47,7 +43,9 @@ pub fn detect_workspace_manifest(root: &Path) -> WorkspaceManifest {
     let mut manifest = WorkspaceManifest::default();
     if root.join("Cargo.toml").is_file() {
         manifest.linked_caches.push("target".into());
-        manifest.pre_projection_checks.push("cargo check --workspace".into());
+        manifest
+            .pre_projection_checks
+            .push("cargo check --workspace".into());
     }
     if root.join("pyproject.toml").is_file() || root.join("requirements.txt").is_file() {
         manifest.linked_caches.push(".venv".into());
@@ -68,10 +66,16 @@ pub fn detect_workspace_manifest(root: &Path) -> WorkspaceManifest {
                 let val = v.trim();
                 match key {
                     "linked" => manifest.linked_caches = parse_toml_string_list(val),
-                    "frozen_control_globs" => manifest.frozen_control_globs = parse_toml_string_list(val),
-                    "pre_projection_checks" => manifest.pre_projection_checks = parse_toml_string_list(val),
+                    "frozen_control_globs" => {
+                        manifest.frozen_control_globs = parse_toml_string_list(val)
+                    }
+                    "pre_projection_checks" => {
+                        manifest.pre_projection_checks = parse_toml_string_list(val)
+                    }
                     "emit_git_notes" => manifest.emit_git_notes = val == "true",
-                    "mode" => manifest.policy_mode = val.trim_matches('"').trim_matches('\'').to_string(),
+                    "mode" => {
+                        manifest.policy_mode = val.trim_matches('"').trim_matches('\'').to_string()
+                    }
                     _ => {}
                 }
             }
@@ -91,7 +95,11 @@ pub fn compute_staged_evidence_digest(root: &Path) -> Option<String> {
     }
     let mut hasher = Sha256::new();
     hasher.update(&out.stdout);
-    let hex: String = hasher.finalize().iter().map(|b| format!("{b:02x}")).collect();
+    let hex: String = hasher
+        .finalize()
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect();
     Some(format!("sha256:{hex}"))
 }
 
@@ -118,7 +126,9 @@ mod tests {
         std::fs::write(dir.path().join("Cargo.toml"), "[package]\nname=\"demo\"\n").unwrap();
         let m1 = detect_workspace_manifest(dir.path());
         assert!(m1.linked_caches.contains(&"target".to_string()));
-        assert!(m1.pre_projection_checks.contains(&"cargo check --workspace".to_string()));
+        assert!(m1
+            .pre_projection_checks
+            .contains(&"cargo check --workspace".to_string()));
 
         std::fs::create_dir_all(dir.path().join(".custos")).unwrap();
         std::fs::write(

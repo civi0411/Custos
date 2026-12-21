@@ -18,7 +18,7 @@ export const EngineeringTreeEmptyState: React.FC<EngineeringTreeEmptyStateProps>
 }) => {
   if (hasActiveFilter) {
     return (
-      <div className="p-3 text-center space-y-2 rounded-xl border border-border-subtle/70 bg-surface-1/60 text-[11px] text-fg-muted my-1">
+      <div className="px-2 py-4 text-center space-y-2 text-[11px] text-fg-muted">
         <div>No workspaces match the current filter.</div>
         {onClearFilters && (
           <button
@@ -34,7 +34,7 @@ export const EngineeringTreeEmptyState: React.FC<EngineeringTreeEmptyStateProps>
   }
   if (hiddenCount > 0) {
     return (
-      <div className="p-4 text-center space-y-2.5 rounded-2xl border border-border-subtle/80 bg-surface-1/70 my-1">
+      <div className="px-2 py-4 text-center space-y-2">
         <div className="text-xs font-medium text-fg-editor">All projects are hidden</div>
         <div className="text-[11px] text-fg-subtle">
           Restore a project from Hidden below or open a new folder.
@@ -54,7 +54,7 @@ export const EngineeringTreeEmptyState: React.FC<EngineeringTreeEmptyStateProps>
     );
   }
   return (
-    <div className="p-3 text-center space-y-2 rounded-xl border border-border-subtle/70 bg-surface-1/60 my-1">
+    <div className="px-2 py-4 text-center space-y-2">
       <div className="text-fg-editor font-medium text-[11.5px]">No project folder open</div>
       <div className="text-fg-subtle text-[10.5px] leading-relaxed">
         Use the welcome canvas to open or clone a repository.

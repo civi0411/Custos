@@ -9,6 +9,7 @@ import { quantSelectionStore, useQuantSelection } from './quantSelectionStore';
 import { VERIFIED_HISTORICAL_BENCHMARK_BARS } from './quantBenchmarkData';
 import { parseMarketBarsFile } from './marketCsvParser';
 import { AlphaSweepPanel } from './AlphaSweepPanel';
+import { GridEnginePanel } from './GridEnginePanel';
 import { QuantPipelineBar } from './QuantPipelineBar';
 import { stripParamComments } from './quantParamParser';
 import type { OrcaTabId } from '../workbenchResources';
@@ -49,6 +50,9 @@ export function AlphaStudioPane({ taskId, scopeKey, onEnsureTask, onShowToast, o
   const [importingCsv, setImportingCsv] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
   const [runningBacktest, setRunningBacktest] = useState<boolean>(false);
+  const [stopLossPct, setStopLossPct] = useState<number>(5);
+  const [takeProfitPct, setTakeProfitPct] = useState<number>(15);
+  const [trailingStopPct, setTrailingStopPct] = useState<number>(3);
   const [selectedId, setSelectedId] = useState<string>('');
   const fileInputRef = useRef<HTMLInputElement>(null);
   const activeCandidate = candidates.find((c) => c.id === selectedId) || candidates[0];
@@ -193,9 +197,9 @@ export function AlphaStudioPane({ taskId, scopeKey, onEnsureTask, onShowToast, o
         timeframe,
         formula: activeCandidate.formula,
         trials_count: Math.max(candidates.length, 1),
-        stop_loss_pct: 0.05,
-        take_profit_pct: 0.15,
-        trailing_stop_pct: 0.03,
+        stop_loss_pct: Math.max(0, stopLossPct) / 100,
+        take_profit_pct: Math.max(0, takeProfitPct) / 100,
+        trailing_stop_pct: Math.max(0, trailingStopPct) / 100,
       });
       quantSelectionStore.update(
         {
@@ -368,7 +372,6 @@ export function AlphaStudioPane({ taskId, scopeKey, onEnsureTask, onShowToast, o
         />
       ) : (
         <div className="flex h-full min-h-0 flex-col bg-canvas text-fg-editor">
-          <QuantPipelineBar activeStage="alpha" onOpenTab={onOpenTab} />
           <div className="wb-split flex flex-1 min-h-0">
           <div className="wb-master flex flex-col overflow-y-auto p-3 space-y-2">
             <div className="flex items-center justify-between pb-2 border-b border-[var(--color-border-subtle)]">
@@ -465,6 +468,18 @@ export function AlphaStudioPane({ taskId, scopeKey, onEnsureTask, onShowToast, o
                 </div>
 
                 <div className="flex flex-wrap items-center gap-2 pt-1">
+                  <label className="inline-flex items-center gap-1 text-[10.5px] font-mono text-fg-muted">
+                    SL%
+                    <input type="number" min={0} max={99} step={0.5} value={stopLossPct} onChange={(e) => setStopLossPct(Number(e.target.value) || 0)} className="w-12 rounded border border-border-subtle bg-surface-1 px-1 py-0.5 text-fg-editor" />
+                  </label>
+                  <label className="inline-flex items-center gap-1 text-[10.5px] font-mono text-fg-muted">
+                    TP%
+                    <input type="number" min={0} max={500} step={1} value={takeProfitPct} onChange={(e) => setTakeProfitPct(Number(e.target.value) || 0)} className="w-12 rounded border border-border-subtle bg-surface-1 px-1 py-0.5 text-fg-editor" />
+                  </label>
+                  <label className="inline-flex items-center gap-1 text-[10.5px] font-mono text-fg-muted">
+                    Trail%
+                    <input type="number" min={0} max={99} step={0.5} value={trailingStopPct} onChange={(e) => setTrailingStopPct(Number(e.target.value) || 0)} className="w-12 rounded border border-border-subtle bg-surface-1 px-1 py-0.5 text-fg-editor" />
+                  </label>
                   <button
                     type="button"
                     disabled={runningBacktest}
@@ -535,6 +550,8 @@ export function AlphaStudioPane({ taskId, scopeKey, onEnsureTask, onShowToast, o
                   onScanFormula={(clean) => void handleDiscover(symbol, timeframe, clean)}
                   onShowToast={onShowToast}
                 />
+
+                <GridEnginePanel symbol={symbol} onShowToast={onShowToast} />
               </>
             ) : (
               <WorkbenchEmptyState title="No signal selected" description="Select an alpha candidate or run discovery." />

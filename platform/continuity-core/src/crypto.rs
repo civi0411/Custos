@@ -58,7 +58,13 @@ pub fn aead_seal(
 ) -> Result<Vec<u8>, ContinuityError> {
     let cipher = XChaCha20Poly1305::new(key.into());
     cipher
-        .encrypt(XNonce::from_slice(nonce), Payload { msg: plaintext, aad })
+        .encrypt(
+            XNonce::from_slice(nonce),
+            Payload {
+                msg: plaintext,
+                aad,
+            },
+        )
         .map_err(|_| ContinuityError::Crypto("AEAD encryption failed".into()))
 }
 
@@ -70,17 +76,28 @@ pub fn aead_open(
 ) -> Result<Vec<u8>, ContinuityError> {
     let cipher = XChaCha20Poly1305::new(key.into());
     cipher
-        .decrypt(XNonce::from_slice(nonce), Payload { msg: ciphertext, aad })
+        .decrypt(
+            XNonce::from_slice(nonce),
+            Payload {
+                msg: ciphertext,
+                aad,
+            },
+        )
         .map_err(|_| ContinuityError::Crypto("AEAD authentication failed".into()))
 }
 
 /// RFC 7748 §6.1: rejects all-zero shared secrets (low-order curve points).
-pub fn x25519_ecdh(our_secret: &[u8; 32], peer_public: &[u8; 32]) -> Result<Secret32, ContinuityError> {
+pub fn x25519_ecdh(
+    our_secret: &[u8; 32],
+    peer_public: &[u8; 32],
+) -> Result<Secret32, ContinuityError> {
     let secret = X25519Secret::from(*our_secret);
     let peer = X25519Pub::from(*peer_public);
     let shared = secret.diffie_hellman(&peer);
     if ct_eq(shared.as_bytes(), &[0u8; 32]) {
-        return Err(ContinuityError::Crypto("Rejected low-order X25519 public key".into()));
+        return Err(ContinuityError::Crypto(
+            "Rejected low-order X25519 public key".into(),
+        ));
     }
     Ok(Secret32(*shared.as_bytes()))
 }

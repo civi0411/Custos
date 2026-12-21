@@ -15,9 +15,12 @@ pub struct RelayEventStream {
 
 impl RelayEventStream {
     pub fn push_event(&self, stream_id: &str, envelope_b64: String) -> Result<u64, String> {
-        let mut guard = self.streams.lock().map_err(|_| "lock poisoned".to_string())?;
+        let mut guard = self
+            .streams
+            .lock()
+            .map_err(|_| "lock poisoned".to_string())?;
         let list = guard.entry(stream_id.to_string()).or_default();
-        let seq = (list.len() as u64) + 1;
+        let seq = list.last().map_or(1, |ev| ev.seq + 1);
         if list.len() >= 256 {
             list.remove(0);
         }

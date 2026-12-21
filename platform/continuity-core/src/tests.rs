@@ -42,24 +42,64 @@ fn cstb_roundtrip_x25519_argon2_epoch_recovery() {
         &m,
         sample_header(pk_bytes, 0),
         &[
-            WrapTarget::X25519 { recipient_x25519_pub: &dev_x_pk },
-            WrapTarget::Argon2id { passphrase: b"correct-horse", m_kib: 8192, t_cost: 1, p_cost: 1 },
-            WrapTarget::EpochKey { epoch_key: epoch0.key.as_bytes(), epoch: 0 },
-            WrapTarget::WrkRecovery { wrk_recovery_wrap_key: recovery_wrap.as_bytes() },
+            WrapTarget::X25519 {
+                recipient_x25519_pub: &dev_x_pk,
+            },
+            WrapTarget::Argon2id {
+                passphrase: b"correct-horse",
+                m_kib: 8192,
+                t_cost: 1,
+                p_cost: 1,
+            },
+            WrapTarget::EpochKey {
+                epoch_key: epoch0.key.as_bytes(),
+                epoch: 0,
+            },
+            WrapTarget::WrkRecovery {
+                wrk_recovery_wrap_key: recovery_wrap.as_bytes(),
+            },
         ],
         &sk,
     )
     .unwrap();
 
     let decoded = CstbBundle::decode(&wire).unwrap();
-    let bk_x = decoded.key_wraps[0].open_with_x25519(&[0x11; 32], 0, dev_x_sk.as_bytes()).unwrap();
-    let bk_a = decoded.key_wraps[1].open_with_passphrase(&[0x11; 32], 0, b"correct-horse").unwrap();
-    let bk_e = decoded.key_wraps[2].open_with_epoch_key(&[0x11; 32], 0, epoch0.key.as_bytes(), 0).unwrap();
-    let bk_r = decoded.key_wraps[3].open_with_wrk_recovery(&[0x11; 32], 0, recovery_wrap.as_bytes()).unwrap();
-    assert_eq!(decoded.open_with_bk::<TestManifest>(bk_x.as_bytes()).unwrap(), m);
-    assert_eq!(decoded.open_with_bk::<TestManifest>(bk_a.as_bytes()).unwrap(), m);
-    assert_eq!(decoded.open_with_bk::<TestManifest>(bk_e.as_bytes()).unwrap(), m);
-    assert_eq!(decoded.open_with_bk::<TestManifest>(bk_r.as_bytes()).unwrap(), m);
+    let bk_x = decoded.key_wraps[0]
+        .open_with_x25519(&[0x11; 32], 0, dev_x_sk.as_bytes())
+        .unwrap();
+    let bk_a = decoded.key_wraps[1]
+        .open_with_passphrase(&[0x11; 32], 0, b"correct-horse")
+        .unwrap();
+    let bk_e = decoded.key_wraps[2]
+        .open_with_epoch_key(&[0x11; 32], 0, epoch0.key.as_bytes(), 0)
+        .unwrap();
+    let bk_r = decoded.key_wraps[3]
+        .open_with_wrk_recovery(&[0x11; 32], 0, recovery_wrap.as_bytes())
+        .unwrap();
+    assert_eq!(
+        decoded
+            .open_with_bk::<TestManifest>(bk_x.as_bytes())
+            .unwrap(),
+        m
+    );
+    assert_eq!(
+        decoded
+            .open_with_bk::<TestManifest>(bk_a.as_bytes())
+            .unwrap(),
+        m
+    );
+    assert_eq!(
+        decoded
+            .open_with_bk::<TestManifest>(bk_e.as_bytes())
+            .unwrap(),
+        m
+    );
+    assert_eq!(
+        decoded
+            .open_with_bk::<TestManifest>(bk_r.as_bytes())
+            .unwrap(),
+        m
+    );
 }
 
 #[test]
@@ -67,11 +107,18 @@ fn cstb_tamper_1bit_header_or_keywrap_fails() {
     let (sk_bytes, pk_bytes) = generate_ed25519_keypair().unwrap();
     let sk = SigningKey::from_bytes(sk_bytes.as_bytes());
     let ep = EpochKey::new_random(0).unwrap();
-    let m = TestManifest { workspace_id: "ws".into(), note: "ok".into(), payload: vec![] };
+    let m = TestManifest {
+        workspace_id: "ws".into(),
+        note: "ok".into(),
+        payload: vec![],
+    };
     let (_b, mut wire) = CstbBundle::seal(
         &m,
         sample_header(pk_bytes, 0),
-        &[WrapTarget::EpochKey { epoch_key: ep.key.as_bytes(), epoch: 0 }],
+        &[WrapTarget::EpochKey {
+            epoch_key: ep.key.as_bytes(),
+            epoch: 0,
+        }],
         &sk,
     )
     .unwrap();
@@ -87,11 +134,18 @@ fn cstb_body_len_u64_max_no_panic_and_zstd_bomb_rejected() {
     let (sk_bytes, pk_bytes) = generate_ed25519_keypair().unwrap();
     let sk = SigningKey::from_bytes(sk_bytes.as_bytes());
     let ep = EpochKey::new_random(0).unwrap();
-    let m = TestManifest { workspace_id: "ws".into(), note: "ok".into(), payload: vec![] };
+    let m = TestManifest {
+        workspace_id: "ws".into(),
+        note: "ok".into(),
+        payload: vec![],
+    };
     let (_b, mut wire) = CstbBundle::seal(
         &m,
         sample_header(pk_bytes, 0),
-        &[WrapTarget::EpochKey { epoch_key: ep.key.as_bytes(), epoch: 0 }],
+        &[WrapTarget::EpochKey {
+            epoch_key: ep.key.as_bytes(),
+            epoch: 0,
+        }],
         &sk,
     )
     .unwrap();
@@ -129,20 +183,33 @@ fn x25519_low_order_point_rejected_and_wrk_24words_recovers_epoch3() {
 
     let (sk_bytes, pk_bytes) = generate_ed25519_keypair().unwrap();
     let signing = SigningKey::from_bytes(sk_bytes.as_bytes());
-    let m = TestManifest { workspace_id: "ws".into(), note: "epoch3".into(), payload: vec![1, 2] };
+    let m = TestManifest {
+        workspace_id: "ws".into(),
+        note: "epoch3".into(),
+        payload: vec![1, 2],
+    };
     let (_b, wire) = CstbBundle::seal(
         &m,
         sample_header(pk_bytes, 3),
         &[
-            WrapTarget::EpochKey { epoch_key: e3.key.as_bytes(), epoch: 3 },
-            WrapTarget::WrkRecovery { wrk_recovery_wrap_key: rec_wrap.as_bytes() },
+            WrapTarget::EpochKey {
+                epoch_key: e3.key.as_bytes(),
+                epoch: 3,
+            },
+            WrapTarget::WrkRecovery {
+                wrk_recovery_wrap_key: rec_wrap.as_bytes(),
+            },
         ],
         &signing,
     )
     .unwrap();
     let dec = CstbBundle::decode(&wire).unwrap();
-    assert!(dec.key_wraps[0].open_with_epoch_key(&[0x11; 32], 3, e0.key.as_bytes(), 0).is_err());
-    let bk = dec.key_wraps[1].open_with_wrk_recovery(&[0x11; 32], 3, rec_wrap.as_bytes()).unwrap();
+    assert!(dec.key_wraps[0]
+        .open_with_epoch_key(&[0x11; 32], 3, e0.key.as_bytes(), 0)
+        .is_err());
+    let bk = dec.key_wraps[1]
+        .open_with_wrk_recovery(&[0x11; 32], 3, rec_wrap.as_bytes())
+        .unwrap();
     assert_eq!(dec.open_with_bk::<TestManifest>(bk.as_bytes()).unwrap(), m);
 }
 
@@ -163,20 +230,48 @@ fn grant_envelope_tamper_rejected_and_secret_gate_surfaces() {
         pk_bytes,
     )
     .unwrap();
-    assert!(env.verify_and_open(1_000_000, bob_sk.as_bytes(), |_| true).is_ok());
+    assert!(env
+        .verify_and_open(1_000_000, bob_sk.as_bytes(), |_| true)
+        .is_ok());
     env.capability_mask = 0xffff;
-    assert!(env.verify_and_open(1_000_000, bob_sk.as_bytes(), |_| true).is_err());
+    assert!(env
+        .verify_and_open(1_000_000, bob_sk.as_bytes(), |_| true)
+        .is_err());
 
     let mut clean_rep = SecretScanReport::default();
-    SecretGate::scan_text("Cargo.lock", "checksum = \"abcdef1234567890abcdef1234567890abcdef1234567890abcdef1234567890\"", &mut clean_rep);
-    SecretGate::scan_text("notes.md", "Xin chào tiếng Việt có dấu ă â đ ê ô ơ ư hoàn toàn bình thường.", &mut clean_rep);
+    SecretGate::scan_text(
+        "Cargo.lock",
+        "checksum = \"abcdef1234567890abcdef1234567890abcdef1234567890abcdef1234567890\"",
+        &mut clean_rep,
+    );
+    SecretGate::scan_text(
+        "notes.md",
+        "Xin chào tiếng Việt có dấu ă â đ ê ô ơ ư hoàn toàn bình thường.",
+        &mut clean_rep,
+    );
     assert_eq!(SecretGate::evaluate(clean_rep), SecretVerdict::Clean);
 
     let mut env_rep = SecretScanReport::default();
     SecretGate::scan_text(".env.local", "FOO=bar", &mut env_rep);
-    assert!(matches!(SecretGate::evaluate(env_rep), SecretVerdict::Blocked { reason: BlockReason::SensitiveEnvFile, .. }));
+    assert!(matches!(
+        SecretGate::evaluate(env_rep),
+        SecretVerdict::Blocked {
+            reason: BlockReason::SensitiveEnvFile,
+            ..
+        }
+    ));
 
     let mut key_rep = SecretScanReport::default();
-    SecretGate::scan_text("diff.txt", "-----BEGIN OPENSSH PRIVATE KEY-----\nabc", &mut key_rep);
-    assert!(matches!(SecretGate::evaluate(key_rep), SecretVerdict::Blocked { reason: BlockReason::PrivateKeyDetected, .. }));
+    SecretGate::scan_text(
+        "diff.txt",
+        "-----BEGIN OPENSSH PRIVATE KEY-----\nabc",
+        &mut key_rep,
+    );
+    assert!(matches!(
+        SecretGate::evaluate(key_rep),
+        SecretVerdict::Blocked {
+            reason: BlockReason::PrivateKeyDetected,
+            ..
+        }
+    ));
 }

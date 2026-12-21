@@ -51,11 +51,16 @@ impl LocalApiDispatcher {
             Some(c) => c.to_string(),
             None => {
                 let Some(root) = req.params.get("workspace_root").and_then(|v| v.as_str()) else {
-                    return ApiResponse::error(req.id, "Either 'content' or 'workspace_root' is required");
+                    return ApiResponse::error(
+                        req.id,
+                        "Either 'content' or 'workspace_root' is required",
+                    );
                 };
                 match super::review_anchor::resolve_sandboxed_path(Path::new(root), rel_path)
-                    .and_then(|safe_path| std::fs::read_to_string(safe_path).map_err(|e| format!("Failed reading file: {e}")))
-                {
+                    .and_then(|safe_path| {
+                        std::fs::read_to_string(safe_path)
+                            .map_err(|e| format!("Failed reading file: {e}"))
+                    }) {
                     Ok(c) => c,
                     Err(e) => return ApiResponse::error(req.id, e),
                 }
@@ -162,7 +167,10 @@ impl LocalApiDispatcher {
             .unwrap_or_else(|| new_id("sub"));
         let sub_path = if mode == "writable_fork" {
             let Some(root) = root_opt.as_deref() else {
-                return ApiResponse::error(req.id, "'workspace_root' is required for writable_fork");
+                return ApiResponse::error(
+                    req.id,
+                    "'workspace_root' is required for writable_fork",
+                );
             };
             match fork_subthread_worktree(root, &sub_id) {
                 Ok(p) => Some(p.to_string_lossy().to_string()),
@@ -179,7 +187,11 @@ impl LocalApiDispatcher {
         let rec = custos_storage::ReviewSubthreadRecord {
             subthread_id: sub_id.clone(),
             parent_session_id: session_id.to_string(),
-            parent_turn_id: req.params.get("parent_turn_id").and_then(|v| v.as_str()).map(str::to_string),
+            parent_turn_id: req
+                .params
+                .get("parent_turn_id")
+                .and_then(|v| v.as_str())
+                .map(str::to_string),
             parent_root: root_opt.clone(),
             anchor_json,
             mode: mode.to_string(),
@@ -207,7 +219,10 @@ impl LocalApiDispatcher {
         }
         let mut payload = serde_json::to_value(&rec).unwrap_or_default();
         if let (Some(obj), Some(ctx)) = (payload.as_object_mut(), resolved_ctx) {
-            obj.insert("context".into(), serde_json::to_value(ctx).unwrap_or_default());
+            obj.insert(
+                "context".into(),
+                serde_json::to_value(ctx).unwrap_or_default(),
+            );
         }
         ApiResponse::success(req.id, payload)
     }
@@ -221,15 +236,23 @@ impl LocalApiDispatcher {
         };
         let mut rec = match store.review_subthreads().get(sub_id) {
             Ok(Some(r)) => r,
-            Ok(None) => return ApiResponse::error(req.id, format!("Subthread '{sub_id}' not found")),
+            Ok(None) => {
+                return ApiResponse::error(req.id, format!("Subthread '{sub_id}' not found"))
+            }
             Err(e) => return ApiResponse::error(req.id, e.to_string()),
         };
         if rec.status != "open" {
-            return ApiResponse::error(req.id, format!("Cannot promote subthread in status '{}'", rec.status));
+            return ApiResponse::error(
+                req.id,
+                format!("Cannot promote subthread in status '{}'", rec.status),
+            );
         }
         if rec.mode != "writable_fork" || rec.subthread_path.is_none() {
             let Some(parent_root) = rec.parent_root.as_deref() else {
-                return ApiResponse::error(req.id, "Cannot promote non-Git subthread without workspace_root");
+                return ApiResponse::error(
+                    req.id,
+                    "Cannot promote non-Git subthread without workspace_root",
+                );
             };
             match fork_subthread_worktree(parent_root, &rec.subthread_id) {
                 Ok(p) => {
@@ -237,7 +260,10 @@ impl LocalApiDispatcher {
                     rec.subthread_path = Some(p.to_string_lossy().to_string());
                     rec.last_active_at = chrono::Utc::now().timestamp();
                     let _ = store.review_subthreads().upsert(&rec);
-                    super::review_subthread_apply::emit_subthread_event(Some(self.event_bus()), &rec);
+                    super::review_subthread_apply::emit_subthread_event(
+                        Some(self.event_bus()),
+                        &rec,
+                    );
                 }
                 Err(e) => return ApiResponse::error(req.id, e.to_string()),
             }
@@ -306,7 +332,10 @@ impl LocalApiDispatcher {
                         last_active_at: now,
                     };
                     let _ = store.review_subthreads().upsert(&rec);
-                    super::review_subthread_apply::emit_subthread_event(Some(self.event_bus()), &rec);
+                    super::review_subthread_apply::emit_subthread_event(
+                        Some(self.event_bus()),
+                        &rec,
+                    );
                 }
                 ApiResponse::success(
                     req.id,
@@ -334,7 +363,10 @@ impl LocalApiDispatcher {
                 if rec.mode != "writable_fork" || rec.status != "open" {
                     return ApiResponse::error(
                         req.id,
-                        format!("Cannot apply subthread '{}' (mode={}, status={})", sid, rec.mode, rec.status),
+                        format!(
+                            "Cannot apply subthread '{}' (mode={}, status={})",
+                            sid, rec.mode, rec.status
+                        ),
                     );
                 }
             }
@@ -387,7 +419,9 @@ fn validate_safe_id(id: &str) -> Result<&str, DomainError> {
     let mut comps = Path::new(id).components();
     match (comps.next(), comps.next()) {
         (Some(Component::Normal(_)), None) => Ok(id),
-        _ => Err(DomainError::Validation(format!("Invalid subthread_id '{id}'"))),
+        _ => Err(DomainError::Validation(format!(
+            "Invalid subthread_id '{id}'"
+        ))),
     }
 }
 
@@ -455,7 +489,9 @@ mod tests {
         std::fs::create_dir_all(&repo).unwrap();
         LocalShadowGitAdapter::init_test_repo(&repo).unwrap();
         std::fs::write(repo.join("lib.rs"), "pub fn v() -> i32 { 1 }\n").unwrap();
-        LocalShadowGitAdapter::new().create_clean_commit(&repo, "init").unwrap();
+        LocalShadowGitAdapter::new()
+            .create_clean_commit(&repo, "init")
+            .unwrap();
 
         let sub = fork_subthread_worktree(&repo, "sub_isolate_1").unwrap();
         assert!(sub.is_dir());
@@ -486,12 +522,16 @@ mod tests {
 
     #[test]
     fn polymorphic_anchor_parse_and_legacy_fallback() {
-        let legacy: custos_contracts::StoredAnchor = serde_json::from_str(r#"{"foo":"bar"}"#).unwrap();
+        let legacy: custos_contracts::StoredAnchor =
+            serde_json::from_str(r#"{"foo":"bar"}"#).unwrap();
         assert!(legacy.as_typed().is_none());
         let valid = serde_json::json!({ "kind": "quant_metric", "strategy_id": "s1", "tearsheet_id": "t1", "metric_key": "sharpe", "slice_range": [2, 8] });
         let parsed = super::super::review_anchor::parse_anchor_selector_strict(&valid).unwrap();
         assert_eq!(parsed.pod_id(), custos_contracts::CanonicalPodId::Quant);
         assert!(!parsed.requires_git_worktree());
-        assert!(super::super::review_anchor::parse_anchor_selector_strict(&serde_json::json!({"bad": 1})).is_err());
+        assert!(super::super::review_anchor::parse_anchor_selector_strict(
+            &serde_json::json!({"bad": 1})
+        )
+        .is_err());
     }
 }

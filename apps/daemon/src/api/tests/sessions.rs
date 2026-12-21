@@ -7,7 +7,6 @@ use custos_engine::bridge::BridgeService;
 use custos_engine::session::SessionManager;
 use custos_engine::TaskService;
 use std::sync::{Arc, Mutex};
-
 #[tokio::test]
 async fn session_metrics_scope_usage_and_do_not_guess_unknown_costs() {
     use custos_engine::contracts::storage::RunPort;
@@ -16,8 +15,9 @@ async fn session_metrics_scope_usage_and_do_not_guess_unknown_costs() {
     let service = Arc::new(TaskService::new(store.clone()));
     let sessions = Arc::new(SessionManager::with_store(store.clone()));
     let bridge = Arc::new(BridgeService::new(sessions.clone(), service.clone()));
-    let dispatcher =
-        LocalApiDispatcher::new(service, sessions, bridge).with_usage_runs(store.clone());
+    let dispatcher = LocalApiDispatcher::new(service, sessions, bridge)
+        .with_sqlite_store(store.clone())
+        .with_usage_runs(store.clone());
     let task = dispatcher
         .handle_request(ApiRequest::new(
             "task",

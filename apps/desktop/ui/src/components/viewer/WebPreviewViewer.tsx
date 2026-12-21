@@ -1,4 +1,5 @@
 import React, { useState, useMemo } from 'react';
+import { createPortal } from 'react-dom';
 import {
   Globe,
   Code,
@@ -36,6 +37,7 @@ interface WebPreviewViewerProps {
   onChangeText?: (text: string) => void;
   onOpenInBrowser?: (url: string) => void;
   className?: string;
+  headerSlot?: HTMLElement | null;
 }
 
 export const WebPreviewViewer: React.FC<WebPreviewViewerProps> = ({
@@ -45,6 +47,7 @@ export const WebPreviewViewer: React.FC<WebPreviewViewerProps> = ({
   onChangeText,
   onOpenInBrowser,
   className = '',
+  headerSlot,
 }) => {
   const [viewMode, setViewMode] = useState<'preview' | 'code'>('preview');
   const [deviceWidth, setDeviceWidth] = useState<'100%' | '768px' | '375px'>('100%');
@@ -76,130 +79,63 @@ export const WebPreviewViewer: React.FC<WebPreviewViewerProps> = ({
     }
   };
 
-  return (
-    <div className={`flex flex-col h-full bg-[var(--color-canvas)] text-[var(--color-editor-fg)] ${className}`}>
-      {/* Sub-Header Toolbar */}
-      <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-2 border-b border-[var(--color-border-subtle)] bg-[var(--color-surface-1)] text-xs select-none">
-        <div className="flex items-center gap-2">
-          {/* Mode Switcher */}
-          <div className="flex items-center gap-1 bg-[var(--color-surface-2)] p-0.5 rounded-lg border border-[var(--color-border-subtle)]">
-            <button
-              type="button"
-              onClick={() => setViewMode('preview')}
-              className={`flex items-center gap-1 px-2.5 py-1 rounded text-xs font-medium transition ${
-                viewMode === 'preview'
-                  ? 'bg-[var(--color-surface-3)] text-[var(--color-editor-fg)] shadow-sm'
-                  : 'text-[var(--color-fg-muted)] hover:text-[var(--color-editor-fg)]'
-              }`}
-            >
-              <Globe className="h-3 w-3" />
-              <span>Interactive Preview</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setViewMode('code')}
-              className={`flex items-center gap-1 px-2.5 py-1 rounded text-xs font-medium transition ${
-                viewMode === 'code'
-                  ? 'bg-[var(--color-surface-3)] text-[var(--color-editor-fg)] shadow-sm'
-                  : 'text-[var(--color-fg-muted)] hover:text-[var(--color-editor-fg)]'
-              }`}
-            >
-              <Code className="h-3 w-3" />
-              <span>HTML Source</span>
-            </button>
-          </div>
-
-          {/* Device Width Presets */}
-          {viewMode === 'preview' && (
-            <div className="flex items-center gap-1 bg-[var(--color-surface-2)] p-0.5 rounded-lg border border-[var(--color-border-subtle)]">
-              <button
-                type="button"
-                onClick={() => setDeviceWidth('100%')}
-                title="Full Responsive"
-                className={`p-1 rounded text-xs transition ${
-                  deviceWidth === '100%'
-                    ? 'bg-[var(--color-surface-3)] text-[var(--color-editor-fg)]'
-                    : 'text-[var(--color-fg-muted)] hover:text-[var(--color-editor-fg)]'
-                }`}
-              >
-                <Monitor className="h-3.5 w-3.5" />
-              </button>
-              <button
-                type="button"
-                onClick={() => setDeviceWidth('768px')}
-                title="Tablet (768px)"
-                className={`p-1 rounded text-xs transition ${
-                  deviceWidth === '768px'
-                    ? 'bg-[var(--color-surface-3)] text-[var(--color-editor-fg)]'
-                    : 'text-[var(--color-fg-muted)] hover:text-[var(--color-editor-fg)]'
-                }`}
-              >
-                <Tablet className="h-3.5 w-3.5" />
-              </button>
-              <button
-                type="button"
-                onClick={() => setDeviceWidth('375px')}
-                title="Mobile (375px)"
-                className={`p-1 rounded text-xs transition ${
-                  deviceWidth === '375px'
-                    ? 'bg-[var(--color-surface-3)] text-[var(--color-editor-fg)]'
-                    : 'text-[var(--color-fg-muted)] hover:text-[var(--color-editor-fg)]'
-                }`}
-              >
-                <Smartphone className="h-3.5 w-3.5" />
-              </button>
-            </div>
-          )}
-        </div>
-
-        {/* Action Buttons */}
-        <div className="flex items-center gap-1.5">
-          {viewMode === 'preview' && (
-            <>
-              {externalHttpUrl && onOpenInBrowser && (
-                <button
-                  type="button"
-                  onClick={handleOpenInBrowserWorkbench}
-                  className="flex items-center gap-1.5 px-2.5 py-1 rounded bg-[var(--color-surface-2)] border border-[var(--color-border-subtle)] hover:bg-[var(--color-surface-3)] text-xs text-task-done font-medium transition"
-                  title="Open in Browser Workbench tab"
-                >
-                  <Globe className="h-3.5 w-3.5" />
-                  <span>Open in Browser</span>
-                </button>
-              )}
-
-              {externalHttpUrl && (
-                <button
-                  type="button"
-                  onClick={handleOpenExternal}
-                  className="p-1 rounded text-[var(--color-fg-muted)] hover:text-[var(--color-editor-fg)] hover:bg-[var(--color-surface-2)] transition"
-                  title="Open in external browser window"
-                >
-                  <ExternalLink className="h-3.5 w-3.5" />
-                </button>
-              )}
-
-              <button
-                type="button"
-                onClick={handleRefresh}
-                className="p-1 rounded text-[var(--color-fg-muted)] hover:text-[var(--color-editor-fg)] hover:bg-[var(--color-surface-2)] transition"
-                title="Reload preview"
-              >
-                <RotateCw className="h-3.5 w-3.5" />
-              </button>
-            </>
-          )}
-
-          <button
-            type="button"
-            onClick={handleCopy}
-            className="flex items-center gap-1 px-2 py-1 rounded text-xs text-[var(--color-fg-muted)] hover:text-[var(--color-editor-fg)] hover:bg-[var(--color-surface-2)] transition"
-          >
-            {copied ? <Check className="h-3.5 w-3.5 text-task-active" /> : <Copy className="h-3.5 w-3.5" />}
-            <span>{copied ? 'Copied' : 'Copy'}</span>
+  const toolbarControls = (
+    <div className="flex items-center gap-1.5 shrink-0">
+      <div className="flex items-center gap-0.5 bg-[var(--color-surface-2)] p-0.5 rounded-md border border-[var(--color-border-subtle)]">
+        <button type="button" onClick={() => setViewMode('preview')} className={`flex h-5 items-center gap-1 px-2 rounded text-[11px] font-medium transition cursor-pointer ${viewMode === 'preview' ? 'bg-[var(--color-surface-3)] text-[var(--color-editor-fg)] shadow-sm' : 'text-[var(--color-fg-muted)] hover:text-[var(--color-editor-fg)]'}`}>
+          <Globe className="h-3 w-3" />
+          <span>Preview</span>
+        </button>
+        <button type="button" onClick={() => setViewMode('code')} className={`flex h-5 items-center gap-1 px-2 rounded text-[11px] font-medium transition cursor-pointer ${viewMode === 'code' ? 'bg-[var(--color-surface-3)] text-[var(--color-editor-fg)] shadow-sm' : 'text-[var(--color-fg-muted)] hover:text-[var(--color-editor-fg)]'}`}>
+          <Code className="h-3 w-3" />
+          <span>HTML</span>
+        </button>
+      </div>
+      {viewMode === 'preview' && (
+        <div className="hidden xl:flex items-center gap-0.5 bg-[var(--color-surface-2)] p-0.5 rounded-md border border-[var(--color-border-subtle)]">
+          <button type="button" onClick={() => setDeviceWidth('100%')} title="Full Responsive" className={`p-0.5 rounded transition cursor-pointer ${deviceWidth === '100%' ? 'bg-[var(--color-surface-3)] text-[var(--color-editor-fg)]' : 'text-[var(--color-fg-muted)] hover:text-[var(--color-editor-fg)]'}`}>
+            <Monitor className="h-3 w-3" />
+          </button>
+          <button type="button" onClick={() => setDeviceWidth('768px')} title="Tablet (768px)" className={`p-0.5 rounded transition cursor-pointer ${deviceWidth === '768px' ? 'bg-[var(--color-surface-3)] text-[var(--color-editor-fg)]' : 'text-[var(--color-fg-muted)] hover:text-[var(--color-editor-fg)]'}`}>
+            <Tablet className="h-3 w-3" />
+          </button>
+          <button type="button" onClick={() => setDeviceWidth('375px')} title="Mobile (375px)" className={`p-0.5 rounded transition cursor-pointer ${deviceWidth === '375px' ? 'bg-[var(--color-surface-3)] text-[var(--color-editor-fg)]' : 'text-[var(--color-fg-muted)] hover:text-[var(--color-editor-fg)]'}`}>
+            <Smartphone className="h-3 w-3" />
           </button>
         </div>
-      </div>
+      )}
+      {viewMode === 'preview' && (
+        <>
+          {externalHttpUrl && onOpenInBrowser && (
+            <button type="button" onClick={handleOpenInBrowserWorkbench} className="p-1 rounded text-task-done hover:bg-[var(--color-surface-2)] transition cursor-pointer" title="Open in Browser Workbench tab">
+              <Globe className="h-3.5 w-3.5" />
+            </button>
+          )}
+          {externalHttpUrl && (
+            <button type="button" onClick={handleOpenExternal} className="p-1 rounded text-[var(--color-fg-muted)] hover:text-[var(--color-editor-fg)] hover:bg-[var(--color-surface-2)] transition cursor-pointer" title="Open in external browser window">
+              <ExternalLink className="h-3.5 w-3.5" />
+            </button>
+          )}
+          <button type="button" onClick={handleRefresh} className="p-1 rounded text-[var(--color-fg-muted)] hover:text-[var(--color-editor-fg)] hover:bg-[var(--color-surface-2)] transition cursor-pointer" title="Reload preview">
+            <RotateCw className="h-3.5 w-3.5" />
+          </button>
+        </>
+      )}
+      <button type="button" onClick={handleCopy} className="p-1 rounded text-[var(--color-fg-muted)] hover:text-[var(--color-editor-fg)] hover:bg-[var(--color-surface-2)] transition cursor-pointer" title="Copy HTML">
+        {copied ? <Check className="h-3.5 w-3.5 text-task-active" /> : <Copy className="h-3.5 w-3.5" />}
+      </button>
+    </div>
+  );
+
+  return (
+    <div className={`flex flex-col h-full bg-[var(--color-canvas)] text-[var(--color-editor-fg)] ${className}`}>
+      {headerSlot ? (
+        createPortal(toolbarControls, headerSlot)
+      ) : headerSlot === undefined ? (
+        <div className="flex h-9 shrink-0 items-center justify-end px-3 border-b border-[var(--color-border-subtle)] bg-[var(--color-surface-1)] text-xs select-none">
+          {toolbarControls}
+        </div>
+      ) : null}
 
       {/* Main Content Area */}
       <div className="flex-1 overflow-auto flex justify-center bg-canvas-inset">

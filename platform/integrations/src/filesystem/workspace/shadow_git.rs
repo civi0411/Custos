@@ -207,7 +207,9 @@ impl ShadowGitPort for LocalShadowGitAdapter {
                 .args(["write-tree"])
                 .output()
                 .map_err(|e| DomainError::Validation(format!("shadow write-tree failed: {e}")))?;
-            let tree_oid = Self::checked_stdout(tree_out, "write-tree")?.trim().to_string();
+            let tree_oid = Self::checked_stdout(tree_out, "write-tree")?
+                .trim()
+                .to_string();
 
             let mut commit_args = vec!["commit-tree".to_string(), tree_oid];
             for p in parent_oids {
@@ -220,7 +222,9 @@ impl ShadowGitPort for LocalShadowGitAdapter {
             commit_args.push("-".to_string());
 
             let arg_refs: Vec<&str> = commit_args.iter().map(String::as_str).collect();
-            let commit_oid = Self::run_stdin(repo_dir, &arg_refs, message)?.trim().to_string();
+            let commit_oid = Self::run_stdin(repo_dir, &arg_refs, message)?
+                .trim()
+                .to_string();
             Self::run(repo_dir, &["update-ref", shadow_ref, &commit_oid])?;
             Ok(commit_oid)
         })();
@@ -238,7 +242,13 @@ impl ShadowGitPort for LocalShadowGitAdapter {
     ) -> Result<ShadowMergeOutcome, DomainError> {
         let merge_base_arg = format!("--merge-base={base_oid}");
         let out = Self::git_cmd(repo_dir)
-            .args(["merge-tree", "--write-tree", &merge_base_arg, ours_oid, theirs_oid])
+            .args([
+                "merge-tree",
+                "--write-tree",
+                &merge_base_arg,
+                ours_oid,
+                theirs_oid,
+            ])
             .output()
             .map_err(|e| DomainError::Validation(format!("git merge-tree failed: {e}")))?;
 
@@ -262,7 +272,9 @@ impl ShadowGitPort for LocalShadowGitAdapter {
             clean: false,
             tree_oid: None,
             conflict_files,
-            detail: format!("{}\n{}", stdout.trim(), stderr.trim()).trim().to_string(),
+            detail: format!("{}\n{}", stdout.trim(), stderr.trim())
+                .trim()
+                .to_string(),
         })
     }
 
@@ -290,5 +302,49 @@ impl ShadowGitPort for LocalShadowGitAdapter {
         Self::run(repo_dir, &["add", "-A"])?;
         Self::run_stdin(repo_dir, &["commit", "-F", "-"], message_with_trailers)?;
         self.rev_parse(repo_dir, "HEAD")
+    }
+
+    fn find_clean_commit_by_intent(
+        &self,
+        repo_dir: &Path,
+        expected_parent_oid: &str,
+        intent_id: &str,
+    ) -> Result<Option<String>, DomainError> {
+        let excluded_base = format!("^{expected_parent_oid}");
+        let expected_trailer = format!("Custos-Ship-Intent: {intent_id}");
+        let output = Self::run(
+            repo_dir,
+            &[
+                "log",
+                "--all",
+                "--reflog",
+                "--format=%H %P",
+                "--fixed-strings",
+                "--grep",
+                &expected_trailer,
+                "HEAD",
+                &excluded_base,
+                "--",
+            ],
+        )?;
+        let mut matched = None;
+        for line in output.lines() {
+            let Some((oid, parents)) = line.trim().split_once(' ') else {
+                continue;
+            };
+            if parents != expected_parent_oid {
+                continue;
+            }
+            let message = Self::run(repo_dir, &["show", "-s", "--format=%B", oid])?;
+            if message.lines().any(|line| line.trim() == expected_trailer) {
+                if matched.as_deref().is_some_and(|previous| previous != oid) {
+                    return Err(DomainError::Conflict(format!(
+                        "Multiple Git commits match Ship intent {intent_id}"
+                    )));
+                }
+                matched = Some(oid.to_string());
+            }
+        }
+        Ok(matched)
     }
 }

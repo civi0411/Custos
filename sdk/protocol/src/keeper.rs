@@ -59,7 +59,10 @@ pub struct KeeperEndpoint {
 pub fn validate_uds_path_len(path: &std::path::Path) -> Result<(), String> {
     let len = path.to_string_lossy().len();
     if len >= 104 {
-        return Err(format!("UDS path length {len} >= 104 bytes: {}", path.display()));
+        return Err(format!(
+            "UDS path length {len} >= 104 bytes: {}",
+            path.display()
+        ));
     }
     Ok(())
 }
@@ -133,8 +136,8 @@ impl KeeperClient {
             token: endpoint.token.clone(),
             from: from_offset,
         };
-        let hello_bytes =
-            serde_json::to_vec(&hello).map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
+        let hello_bytes = serde_json::to_vec(&hello)
+            .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
         write_keeper_frame(&mut stream, frame_kind::HELLO, &hello_bytes)?;
         let (kind, body) = read_keeper_frame(&mut stream)?;
         if kind == frame_kind::REFUSED {
@@ -155,8 +158,8 @@ impl KeeperClient {
     }
 
     pub fn ack(&mut self, offset: u64) -> io::Result<()> {
-        let body =
-            serde_json::to_vec(&offset).map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
+        let body = serde_json::to_vec(&offset)
+            .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
         write_keeper_frame(&mut self.stream, frame_kind::ACK, &body)
     }
 
@@ -203,8 +206,12 @@ mod tests {
                 start: 10,
                 next: 15,
             };
-            write_keeper_frame(&mut sock, frame_kind::WELCOME, &serde_json::to_vec(&w).unwrap())
-                .unwrap();
+            write_keeper_frame(
+                &mut sock,
+                frame_kind::WELCOME,
+                &serde_json::to_vec(&w).unwrap(),
+            )
+            .unwrap();
             write_keeper_frame(&mut sock, frame_kind::OUTPUT, b"hello").unwrap();
             let (ack_k, ack_b) = read_keeper_frame(&mut sock).unwrap();
             assert_eq!(ack_k, frame_kind::ACK);
@@ -221,7 +228,11 @@ mod tests {
             uds_path: None,
         };
         assert!(validate_uds_path_len(std::path::Path::new("/tmp/ck-1.sock")).is_ok());
-        assert!(validate_uds_path_len(std::path::Path::new(&format!("/tmp/{}.sock", "a".repeat(100)))).is_err());
+        assert!(validate_uds_path_len(std::path::Path::new(&format!(
+            "/tmp/{}.sock",
+            "a".repeat(100)
+        )))
+        .is_err());
         let mut client = KeeperClient::attach(&ep, 10).unwrap();
         assert_eq!(client.welcome.next, 15);
         let (k, data) = client.read_next().unwrap();

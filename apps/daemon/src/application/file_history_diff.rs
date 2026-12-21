@@ -77,9 +77,21 @@ pub(crate) async fn handle_file_history_diff(
     else {
         return ApiResponse::error(req.id, "'session_id' is required");
     };
-    let from_turn = req.params.get("from_turn_id").and_then(|v| v.as_str()).map(str::trim);
-    let to_turn = req.params.get("to_turn_id").and_then(|v| v.as_str()).map(str::trim);
-    let rel_filter = req.params.get("rel_path").and_then(|v| v.as_str()).map(str::trim);
+    let from_turn = req
+        .params
+        .get("from_turn_id")
+        .and_then(|v| v.as_str())
+        .map(str::trim);
+    let to_turn = req
+        .params
+        .get("to_turn_id")
+        .and_then(|v| v.as_str())
+        .map(str::trim);
+    let rel_filter = req
+        .params
+        .get("rel_path")
+        .and_then(|v| v.as_str())
+        .map(str::trim);
 
     let snapshots = match store.file_snapshots().list_for_session(session_id) {
         Ok(s) => s,
@@ -122,11 +134,19 @@ pub(crate) async fn handle_file_history_diff(
             continue;
         }
         let before_bytes = match before_hash.as_deref() {
-            Some(h) => CasPort::get(&cas, h).await.ok().flatten().unwrap_or_default(),
+            Some(h) => CasPort::get(&cas, h)
+                .await
+                .ok()
+                .flatten()
+                .unwrap_or_default(),
             None => Vec::new(),
         };
         let after_bytes = match after_hash.as_deref() {
-            Some(h) => CasPort::get(&cas, h).await.ok().flatten().unwrap_or_default(),
+            Some(h) => CasPort::get(&cas, h)
+                .await
+                .ok()
+                .flatten()
+                .unwrap_or_default(),
             None => Vec::new(),
         };
         if before_bytes.len() > MAX_TEXT_BYTES

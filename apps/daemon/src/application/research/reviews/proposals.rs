@@ -84,7 +84,11 @@ impl LocalApiDispatcher {
                     claims,
                     &verified_sources,
                 );
-                let grounding_violations = match req.params.get("report_body").and_then(|v| v.as_str()) {
+                let grounding_violations = match req
+                    .params
+                    .get("report_body")
+                    .and_then(|v| v.as_str())
+                {
                     Some(body) => {
                         let source_ids: Vec<String> = verified_sources.iter().cloned().collect();
                         let claim_texts: Vec<String> = audited
@@ -93,12 +97,13 @@ impl LocalApiDispatcher {
                             .map(|c| c.statement.clone())
                             .collect();
                         let existing_research = self.existing_research_repo();
-                        let ledger = super::super::synthesis_audit::build_grounding_ledger_from_store(
-                            self.kernel.sqlite_store.as_deref(),
-                            existing_research.as_deref(),
-                            &source_ids,
-                            &claim_texts,
-                        );
+                        let ledger =
+                            super::super::synthesis_audit::build_grounding_ledger_from_store(
+                                self.kernel.sqlite_store.as_deref(),
+                                existing_research.as_deref(),
+                                &source_ids,
+                                &claim_texts,
+                            );
                         match super::super::synthesis_audit::verify_report_with_updater(
                             None, body, &ledger,
                         )

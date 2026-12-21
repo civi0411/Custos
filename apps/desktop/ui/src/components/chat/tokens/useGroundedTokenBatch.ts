@@ -27,11 +27,15 @@ export function useGroundedTokenBatch(
 
   useEffect(() => {
     if (!enabled || tokens.length === 0 || !sig) return;
+    const missing = tokens.filter(
+      (t) => !sessionTokenCache.has(tokenCacheKey(t.kind, t.id, t.key, t.version, t.line)),
+    );
+    if (missing.length === 0) return;
     let cancelled = false;
     const fetchMissing = async () => {
       try {
-        for (let i = 0; i < tokens.length; i += 32) {
-          const chunk = tokens.slice(i, i + 32);
+        for (let i = 0; i < missing.length; i += 32) {
+          const chunk = missing.slice(i, i + 32);
           const res = await daemonClient.gateway.resolveEvidenceBatch({
             tokens: chunk,
             workspaceRoot: opts?.workspaceRoot,

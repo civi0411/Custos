@@ -49,15 +49,19 @@ pub(super) async fn handle_webhook_post(
                 .next()
                 .unwrap_or_default()
                 .to_string();
+            let caller_scope = format!("webhook:{job_id}");
             let dispatch_res = api
-                .handle_request(ApiRequest::new(
-                    custos_contracts::new_id("whook"),
-                    crate::custos_local_api::METHOD_AUTOMATION_JOBS_RUN,
-                    serde_json::json!({
-                        "job_id": job_id,
-                        "webhook_payload": parsed_payload,
-                    }),
-                ))
+                .handle_request_with_caller_scope(
+                    ApiRequest::new(
+                        custos_contracts::new_id("whook"),
+                        crate::custos_local_api::METHOD_AUTOMATION_JOBS_RUN,
+                        serde_json::json!({
+                            "job_id": job_id,
+                            "webhook_payload": parsed_payload,
+                        }),
+                    ),
+                    &caller_scope,
+                )
                 .await;
             if let Some(err) = dispatch_res.error {
                 let http_status = if err.to_ascii_lowercase().contains("not found") {

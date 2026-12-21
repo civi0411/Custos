@@ -116,11 +116,14 @@ impl LocalProcessComputeDriver {
                 .join("recipes")
                 .join(format!("{safe_id}.json")),
         ];
-        let recipe_path = candidates.into_iter().find(|p| p.is_file()).ok_or_else(|| {
-            DomainError::Validation(format!(
-                "Local recipe '{safe_id}' not found under .custos/recipes/ or recipes/"
-            ))
-        })?;
+        let recipe_path = candidates
+            .into_iter()
+            .find(|p| p.is_file())
+            .ok_or_else(|| {
+                DomainError::Validation(format!(
+                    "Local recipe '{safe_id}' not found under .custos/recipes/ or recipes/"
+                ))
+            })?;
         let raw = fs::read_to_string(&recipe_path).map_err(|e| {
             DomainError::Validation(format!(
                 "Failed to read recipe '{}': {e}",
@@ -222,7 +225,12 @@ pub fn capture_local_provenance(work_dir: &Path) -> (Option<String>, Option<EnvR
             format!("sha256:{:x}", hasher.finalize())
         });
 
-    let lock_candidates = ["uv.lock", "requirements.txt", "pyproject.toml", "Cargo.lock"];
+    let lock_candidates = [
+        "uv.lock",
+        "requirements.txt",
+        "pyproject.toml",
+        "Cargo.lock",
+    ];
     let mut lock_hasher = Sha256::new();
     let mut package_count = 0usize;
     let mut found_lock = false;
@@ -296,7 +304,10 @@ impl ExecutionTargetPort for LocalProcessComputeDriver {
 
         let run_dir = self.run_dir_for(&attempt.id)?;
         fs::create_dir_all(&run_dir).map_err(|e| {
-            DomainError::Validation(format!("Failed to create run_dir '{}': {e}", run_dir.display()))
+            DomainError::Validation(format!(
+                "Failed to create run_dir '{}': {e}",
+                run_dir.display()
+            ))
         })?;
 
         let started_path = run_dir.join("started");
@@ -378,7 +389,10 @@ impl ExecutionTargetPort for LocalProcessComputeDriver {
         };
         if let Ok(bytes) = serde_json::to_vec_pretty(&fence) {
             if let Err(e) = started_file.write_all(&bytes) {
-                warn!("Failed to write started fence metadata for {}: {e}", attempt.id);
+                warn!(
+                    "Failed to write started fence metadata for {}: {e}",
+                    attempt.id
+                );
             }
         }
 
@@ -545,8 +559,7 @@ mod tests {
         let report = driver.preflight("echo_test").await.unwrap();
         assert!(report.allowed);
 
-        let attempt =
-            ExecutionAttempt::new("exp_1", "echo_test", ComputeBackendKind::Local, None);
+        let attempt = ExecutionAttempt::new("exp_1", "echo_test", ComputeBackendKind::Local, None);
         let ext = driver.submit(&attempt, "idem_local_1").await.unwrap();
 
         // Duplicate submit on same attempt must fail fence check.

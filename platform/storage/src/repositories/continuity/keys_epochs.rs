@@ -30,7 +30,10 @@ pub struct EpochKeyRecord {
     pub forgotten_at: Option<i64>,
 }
 
-pub fn upsert_workspace_key(db: &DbConnection, rec: &WorkspaceKeyRecord) -> Result<(), DomainError> {
+pub fn upsert_workspace_key(
+    db: &DbConnection,
+    rec: &WorkspaceKeyRecord,
+) -> Result<(), DomainError> {
     let conn = db.lock()?;
     conn.execute(
         "INSERT INTO continuity_workspace_keys
@@ -60,7 +63,10 @@ pub fn upsert_workspace_key(db: &DbConnection, rec: &WorkspaceKeyRecord) -> Resu
     Ok(())
 }
 
-pub fn get_workspace_key(db: &DbConnection, workspace_id: &str) -> Result<Option<WorkspaceKeyRecord>, DomainError> {
+pub fn get_workspace_key(
+    db: &DbConnection,
+    workspace_id: &str,
+) -> Result<Option<WorkspaceKeyRecord>, DomainError> {
     let conn = db.lock()?;
     conn.query_row(
         "SELECT workspace_id, opaque_stream_id, key_handle, kdf_backend, policy_mode, relay_url, current_epoch, recovery_verified_at, created_at, rotated_at
@@ -97,11 +103,16 @@ pub fn put_epoch_key(db: &DbConnection, rec: &EpochKeyRecord) -> Result<(), Doma
             rec.created_at,
             rec.forgotten_at,
         ],
-    ).map_err(map_err)?;
+    )
+    .map_err(map_err)?;
     Ok(())
 }
 
-pub fn get_epoch_key(db: &DbConnection, workspace_id: &str, epoch: u64) -> Result<Option<EpochKeyRecord>, DomainError> {
+pub fn get_epoch_key(
+    db: &DbConnection,
+    workspace_id: &str,
+    epoch: u64,
+) -> Result<Option<EpochKeyRecord>, DomainError> {
     let conn = db.lock()?;
     conn.query_row(
         "SELECT workspace_id, epoch, wrapped_epoch_key, wrap_nonce, created_at, forgotten_at
@@ -117,14 +128,22 @@ pub fn get_epoch_key(db: &DbConnection, workspace_id: &str, epoch: u64) -> Resul
                 forgotten_at: r.get(5)?,
             })
         },
-    ).optional().map_err(map_err)
+    )
+    .optional()
+    .map_err(map_err)
 }
 
-pub fn forget_epochs_below(db: &DbConnection, workspace_id: &str, min_epoch: u64, now: i64) -> Result<usize, DomainError> {
+pub fn forget_epochs_below(
+    db: &DbConnection,
+    workspace_id: &str,
+    min_epoch: u64,
+    now: i64,
+) -> Result<usize, DomainError> {
     let conn = db.lock()?;
     conn.execute(
         "UPDATE continuity_epochs SET wrapped_epoch_key = zeroblob(0), forgotten_at = ?3
          WHERE workspace_id = ?1 AND epoch < ?2 AND forgotten_at IS NULL",
         params![workspace_id, min_epoch as i64, now],
-    ).map_err(map_err)
+    )
+    .map_err(map_err)
 }

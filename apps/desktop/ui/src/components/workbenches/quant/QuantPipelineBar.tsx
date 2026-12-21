@@ -29,10 +29,9 @@ export const QuantPipelineBar: React.FC<{
         strategy_id: selection.strategyId || undefined,
         profile: 'alpha',
       });
-      const ok = typeof res?.ok === 'boolean' ? res.ok : null;
-      quantSelectionStore.update({ gatePassed: ok });
-      const summary = typeof res?.summary === 'string' ? res.summary : 'Risk audit completed';
+      const summary = typeof res?.summary === 'string' ? res.summary : 'Opening Risk Audit gate…';
       setAuditMessage(summary);
+      // Do not turn gatePassed green from the summary RPC alone; RiskAuditPane writes the real PreTradeDecisionGate verdict.
       onOpenTab?.('risk_audit');
     } catch (err) {
       quantSelectionStore.update({ gatePassed: false });

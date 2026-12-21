@@ -43,7 +43,7 @@ const RESEARCH_PANES: Record<string, ResearchPaneRenderer> = {
     const resolvedWorkspace = workspaces?.find((w) => w.id === effectiveWorkspaceId) || null;
     const rawKind = tab.type || tab.id;
     const labView =
-      rawKind === 'runs' || tab.url?.includes('view=runs')
+      rawKind === 'runs' || tab.url?.includes('view=runs') || tab.url?.includes('attempt=')
         ? 'runs'
         : rawKind === 'training' || tab.url?.includes('view=training')
           ? 'training'

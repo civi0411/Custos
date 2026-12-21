@@ -134,9 +134,13 @@ pub(super) async fn handle_v1_gateway(
         }
     };
 
+    let caller = principal.map_or_else(|| "owner".to_string(), |p| format!("agent:{}", p.key_id));
     if route_path == "/v1/systemone" {
         let resp = api
-            .handle_request(ApiRequest::new("gw-systemone", "v1.system.decide", payload))
+            .handle_request_with_caller_scope(
+                ApiRequest::new("gw-systemone", "v1.system.decide", payload),
+                &caller,
+            )
             .await;
         return write_rpc_as_http(stream, cors_origin_header, resp).await;
     }
@@ -202,7 +206,7 @@ pub(super) async fn handle_v1_gateway(
             "raw": payload,
         }),
     );
-    let resp = api.handle_request(rpc).await;
+    let resp = api.handle_request_with_caller_scope(rpc, &caller).await;
     if let (Some(p), Some(ref res)) = (principal, &resp.result) {
         let budget_scope = payload
             .get("run_id")
@@ -288,8 +292,13 @@ pub(super) async fn handle_inbound_mcp(
                     return write_json_response(stream, "403 Forbidden", "", &err_body).await;
                 }
             }
+            let caller =
+                principal.map_or_else(|| "owner".to_string(), |p| format!("agent:{}", p.key_id));
             let rpc_resp = api
-                .handle_request(ApiRequest::new("mcp-call", rpc_method, args))
+                .handle_request_with_caller_scope(
+                    ApiRequest::new("mcp-call", rpc_method, args),
+                    &caller,
+                )
                 .await;
             let text = serde_json::to_string_pretty(
                 &rpc_resp

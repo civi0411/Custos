@@ -79,7 +79,9 @@ impl LocalApiDispatcher {
                     .unwrap_or("");
                 let collections = store.attempt_collections().list().unwrap_or_default();
                 let collection = if !experiment_id.is_empty() {
-                    collections.into_iter().find(|c| c.attempt_id == experiment_id)
+                    collections
+                        .into_iter()
+                        .find(|c| c.attempt_id == experiment_id)
                 } else {
                     collections.into_iter().next()
                 };
@@ -126,7 +128,8 @@ impl LocalApiDispatcher {
                         .and_then(|v| serde_json::from_value(v.clone()).ok());
                     match super::archive_sealer::seal_experiment_inputs(
                         Path::new(ws_root),
-                        &override_globs.unwrap_or_else(|| vec!["eval/**".into(), "splits.json".into()]),
+                        &override_globs
+                            .unwrap_or_else(|| vec!["eval/**".into(), "splits.json".into()]),
                     ) {
                         Ok(receipt) => seal_receipt = Some(receipt),
                         Err(err) => return ApiResponse::error(req.id, err),
@@ -135,7 +138,7 @@ impl LocalApiDispatcher {
                 let mut child = ExecutionAttempt::new(
                     parent.experiment_id.clone(),
                     parent.recipe_id.clone(),
-                    parent.backend.clone(),
+                    parent.backend,
                     Some(parent.id.clone()),
                 );
                 child.source_digest = seal_receipt
@@ -176,16 +179,17 @@ impl LocalApiDispatcher {
                             | custos_contracts::ComputeBackendKind::VastAi
                     )
                     .then_some(ext_ref.job_id.as_str());
-                    let adapter = custos_contracts::contracts::compute::ExecutionTargetResolver::resolve(
-                        &resolver,
-                        attempt.backend,
-                        &work_dir,
-                        Some(ext_ref.account_ref.as_str()),
-                        None,
-                        None,
-                        pod_id,
-                        None,
-                    );
+                    let adapter =
+                        custos_contracts::contracts::compute::ExecutionTargetResolver::resolve(
+                            &resolver,
+                            attempt.backend,
+                            &work_dir,
+                            Some(ext_ref.account_ref.as_str()),
+                            None,
+                            None,
+                            pod_id,
+                            None,
+                        );
                     let _ = adapter.stop_job(ext_ref).await;
                 }
                 attempt.exec_state = ExecState::Abandoned;
@@ -193,17 +197,29 @@ impl LocalApiDispatcher {
                     return ApiResponse::error(req.id, e.to_string());
                 }
                 emit_experiment_updated(self.event_bus(), &attempt.id);
-                ApiResponse::success(req.id, serde_json::json!({ "abandoned": true, "attempt": attempt }))
+                ApiResponse::success(
+                    req.id,
+                    serde_json::json!({ "abandoned": true, "attempt": attempt }),
+                )
             }
             "v1.experiment.collection.promote" => {
-                let Some(collection_id) = req.params.get("collection_id").and_then(|v| v.as_str()) else {
+                let Some(collection_id) = req.params.get("collection_id").and_then(|v| v.as_str())
+                else {
                     return ApiResponse::error(req.id, "Missing collection_id parameter");
                 };
-                let Some(winner_id) = req.params.get("winner_attempt_id").and_then(|v| v.as_str()) else {
+                let Some(winner_id) = req.params.get("winner_attempt_id").and_then(|v| v.as_str())
+                else {
                     return ApiResponse::error(req.id, "Missing winner_attempt_id parameter");
                 };
-                let kind = req.params.get("kind").and_then(|v| v.as_str()).unwrap_or("ablation");
-                match store.attempt_collections().set_winner(collection_id, kind, winner_id) {
+                let kind = req
+                    .params
+                    .get("kind")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("ablation");
+                match store
+                    .attempt_collections()
+                    .set_winner(collection_id, kind, winner_id)
+                {
                     Ok(true) => {
                         emit_experiment_updated(self.event_bus(), collection_id);
                         ApiResponse::success(

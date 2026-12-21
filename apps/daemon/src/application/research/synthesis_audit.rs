@@ -5,8 +5,9 @@ use std::collections::HashSet;
 
 pub fn build_grounding_ledger_from_store(
     store: Option<&custos_storage::SqliteTaskStore>,
-    #[cfg(feature = "custos-workbench-research")]
-    research_repo: Option<&custos_workbench_research::ResearchRepository>,
+    #[cfg(feature = "custos-workbench-research")] research_repo: Option<
+        &custos_workbench_research::ResearchRepository,
+    >,
     source_ids: &[String],
     claim_texts: &[String],
 ) -> custos_contracts::GroundingLedger {
@@ -75,7 +76,9 @@ pub const OCR_MIN_IMAGE_AREA_RATIO: f64 = 0.50;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct CandidateSynthesisClaim {
+    #[serde(alias = "claim_text")]
     pub statement: String,
+    #[serde(default, alias = "source_ids")]
     pub cited_source_ids: Vec<String>,
 }
 

@@ -139,16 +139,20 @@ pub fn capture_workspace_stat_cache(root: &Path) -> HashMap<String, CachedFileSt
     out
 }
 
+pub struct BoundaryDiffContext<'a> {
+    pub session_id: &'a str,
+    pub turn_id: &'a str,
+    pub tool_call_id: Option<&'a str>,
+    pub actor_kind: BlameActorKind,
+    pub permit_id: Option<&'a str>,
+    pub prompt_snippet: &'a str,
+}
+
 pub fn ingest_boundary_diff(
     store: &SqliteTaskStore,
     root: &Path,
     before_cache: &HashMap<String, CachedFileState>,
-    session_id: &str,
-    turn_id: &str,
-    tool_call_id: Option<&str>,
-    actor_kind: BlameActorKind,
-    permit_id: Option<&str>,
-    prompt_snippet: &str,
+    context: BoundaryDiffContext<'_>,
 ) -> Result<usize, DomainError> {
     let after_cache = capture_workspace_stat_cache(root);
     let mut total = 0usize;
@@ -167,17 +171,17 @@ pub fn ingest_boundary_diff(
         total += ingest_file_blame(
             store,
             &BlameIngestRequest {
-                session_id,
-                turn_id,
-                tool_call_id,
-                actor_kind,
-                permit_id,
+                session_id: context.session_id,
+                turn_id: context.turn_id,
+                tool_call_id: context.tool_call_id,
+                actor_kind: context.actor_kind,
+                permit_id: context.permit_id,
                 author_model: None,
                 author_persona_id: None,
                 rel_path,
                 before_text,
                 after_text: &after_state.text,
-                prompt_snippet,
+                prompt_snippet: context.prompt_snippet,
             },
         )?;
     }

@@ -361,6 +361,7 @@ export const TaskDetailView: React.FC<TaskDetailViewProps> = ({
                 if (!rubric) return;
                 const next = [
                   ...criteria.map((c: any) => ({
+                    ...c,
                     criterion_id: c.criterion_id,
                     rubric: c.rubric || c.name,
                     pack: c.pack || task.contract?.pack_id || 'assistant',

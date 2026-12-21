@@ -35,10 +35,10 @@ All changes must satisfy the 5 continuous gates executed by `cargo xtask gate`:
 | Gate | Name | Command & Mechanism | Purpose |
 |---|---|---|---|
 | **Gate 1** | **Manifests & Descriptors** | `xtask check-boundaries` | Validates all 4 workbench manifests (`Assistant`, `Coding`, `Research`, `Quant`) and 8 capability descriptors. |
-| **Gate 2** | **Desktop UI Build** | `npm --prefix ui/desktop run build` | Enforces TypeScript strict typechecking and Vite production asset bundling. |
-| **Gate 3** | **Canvas Smoke Invariants** | `node ui/desktop/scripts/canvas-smoke.mjs` | Executes 51 rigorous headless browser invariants verifying DOM stability, canvas rendering, and zero mock leaks. |
+| **Gate 2** | **Desktop UI Build** | `npm --prefix apps/desktop/ui run build` | Enforces TypeScript checking and Vite production asset bundling. |
+| **Gate 3** | **Canvas Smoke Invariants** | `node tests/desktop/canvas-smoke.mjs` | Runs the maintained desktop canvas and shell regression checks. |
 | **Gate 4** | **Architecture Invariants** | `cargo test -p custos-testkit -p custos-tests-contract --lib --tests` | Enforces naming conventions, layering rules, dependency graphs, and the $\le 600$ line file ceiling. |
-| **Gate 5** | **Workspace Cargo Check** | `cargo check --workspace --all-targets --offline` | Validates compilation across all 20 packages in the workspace. |
+| **Gate 5** | **Workspace Cargo Check** | `cargo check --workspace --all-targets --offline` | Validates compilation across all 19 Cargo workspace packages. |
 
 ---
 

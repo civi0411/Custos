@@ -301,8 +301,10 @@ impl custos_contracts::inference::ModelPort for RouterModelProvider {
     async fn stream(
         &self,
         req: &custos_contracts::inference::ProviderRequest,
-    ) -> Result<tokio::sync::mpsc::Receiver<custos_contracts::inference::ProviderEvent>, DomainError>
-    {
+    ) -> Result<
+        custos_contracts::inference::EventReceiver<custos_contracts::inference::ProviderEvent>,
+        DomainError,
+    > {
         let json_val =
             serde_json::to_value(req).map_err(|e| DomainError::Validation(e.to_string()))?;
         let internal_req: crate::request::ProviderRequest =
@@ -327,6 +329,6 @@ impl custos_contracts::inference::ModelPort for RouterModelProvider {
                 }
             }
         });
-        Ok(rx)
+        Ok(crate::models::contracts::stream_bridge::from_tokio(rx))
     }
 }

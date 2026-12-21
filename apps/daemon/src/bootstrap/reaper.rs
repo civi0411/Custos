@@ -42,33 +42,27 @@ pub(crate) async fn reap_stale_runtime_storage(
             .and_then(|v| v.parse::<u64>().ok())
             .unwrap_or(24);
 
-        let cas_dir = home_owned.join("artifacts");
-        let mut pinned_hashes = st
-            .shared_capabilities()
-            .list_pinned_content_hashes()
-            .unwrap_or_default();
-        if let Ok(spine_pins) = st.sovereign_spine().list_pinned_cas_hashes() {
-            for h in spine_pins {
-                pinned_hashes.insert(h.strip_prefix("sha256:").unwrap_or(&h).to_string());
-            }
-        }
         let cas_budget = cas_quota_mb.saturating_mul(1024 * 1024);
-        let mut cas_reclaimed = custos_storage::FsArtifactStore::new(cas_dir)
-            .enforce_quota_bytes_preserving(cas_budget, &pinned_hashes)
-            .unwrap_or(0);
+        let mut cas_roots = vec![home_owned.join("artifacts")];
         if let Some(profile_cas_dir) = st
             .db()
             .database_path()
             .and_then(|p| p.parent().map(|d| d.join("cas")))
         {
             if profile_cas_dir.exists() {
-                cas_reclaimed = cas_reclaimed.saturating_add(
-                    custos_storage::FsArtifactStore::new(profile_cas_dir)
-                        .enforce_quota_bytes_preserving(cas_budget, &pinned_hashes)
-                        .unwrap_or(0),
-                );
+                cas_roots.push(profile_cas_dir);
             }
         }
+        let cas_reclaimed = match st
+            .sovereign_spine()
+            .enforce_cas_quota(&cas_roots, cas_budget, 3600)
+        {
+            Ok(reclaimed) => reclaimed,
+            Err(error) => {
+                tracing::warn!(%error, "CAS quota enforcement skipped because pin collection or eviction failed");
+                0
+            }
+        };
 
         // Checkpoint existing isolated workbench SQLite DBs & enforce per-workbench quotas.
         if let Some(data_root) = st

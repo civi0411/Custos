@@ -27,16 +27,30 @@ impl KdfKind {
             0x02 => Ok(Self::Argon2id),
             0x03 => Ok(Self::EpochKey),
             0x04 => Ok(Self::WrkRecovery),
-            _ => Err(ContinuityError::Format(format!("Unknown KdfKind 0x{v:02x}"))),
+            _ => Err(ContinuityError::Format(format!(
+                "Unknown KdfKind 0x{v:02x}"
+            ))),
         }
     }
 }
 
 pub enum WrapTarget<'a> {
-    X25519 { recipient_x25519_pub: &'a [u8; 32] },
-    Argon2id { passphrase: &'a [u8], m_kib: u32, t_cost: u16, p_cost: u16 },
-    EpochKey { epoch_key: &'a [u8; 32], epoch: u64 },
-    WrkRecovery { wrk_recovery_wrap_key: &'a [u8; 32] },
+    X25519 {
+        recipient_x25519_pub: &'a [u8; 32],
+    },
+    Argon2id {
+        passphrase: &'a [u8],
+        m_kib: u32,
+        t_cost: u16,
+        p_cost: u16,
+    },
+    EpochKey {
+        epoch_key: &'a [u8; 32],
+        epoch: u64,
+    },
+    WrkRecovery {
+        wrk_recovery_wrap_key: &'a [u8; 32],
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -53,7 +67,10 @@ pub fn validate_argon2_params(raw: &[u8; 12]) -> Result<(u32, u16, u16), Continu
     let m_kib = u32::from_le_bytes(raw[0..4].try_into().unwrap());
     let t_cost = u16::from_le_bytes(raw[4..6].try_into().unwrap());
     let p_cost = u16::from_le_bytes(raw[6..8].try_into().unwrap());
-    if !(8_192..=262_144).contains(&m_kib) || !(1..=10).contains(&t_cost) || !(1..=8).contains(&p_cost) {
+    if !(8_192..=262_144).contains(&m_kib)
+        || !(1..=10).contains(&t_cost)
+        || !(1..=8).contains(&p_cost)
+    {
         return Err(ContinuityError::Validation(format!(
             "Argon2id params out of safe bounds: m={m_kib}, t={t_cost}, p={p_cost}"
         )));
@@ -61,7 +78,11 @@ pub fn validate_argon2_params(raw: &[u8; 12]) -> Result<(u32, u16, u16), Continu
     Ok((m_kib, t_cost, p_cost))
 }
 
-fn derive_argon2_key(passphrase: &[u8], salt: &[u8; 32], raw_params: &[u8; 12]) -> Result<Secret32, ContinuityError> {
+fn derive_argon2_key(
+    passphrase: &[u8],
+    salt: &[u8; 32],
+    raw_params: &[u8; 12],
+) -> Result<Secret32, ContinuityError> {
     let (m_kib, t_cost, p_cost) = validate_argon2_params(raw_params)?;
     let params = Params::new(m_kib, u32::from(t_cost), u32::from(p_cost), Some(32))
         .map_err(|e| ContinuityError::Crypto(format!("Invalid Argon2id params: {e}")))?;
@@ -99,7 +120,9 @@ impl KeyWrapEntry {
     ) -> Result<Self, ContinuityError> {
         let wrap_nonce = random_bytes::<24>()?;
         let (kdf_kind, recipient_key_id, salt_or_eph_pk, argon2_params, kek) = match target {
-            WrapTarget::X25519 { recipient_x25519_pub } => {
+            WrapTarget::X25519 {
+                recipient_x25519_pub,
+            } => {
                 let eph_sk = Secret32::random()?;
                 let eph_pk = x25519_public_from_secret(eph_sk.as_bytes());
                 let shared = x25519_ecdh(eph_sk.as_bytes(), recipient_x25519_pub)?;
@@ -107,7 +130,12 @@ impl KeyWrapEntry {
                 let kek = hkdf_expand_32(Some(&kid), shared.as_bytes(), b"custos:wrap-x25519:v1")?;
                 (KdfKind::X25519, kid, eph_pk, [0u8; 12], kek)
             }
-            WrapTarget::Argon2id { passphrase, m_kib, t_cost, p_cost } => {
+            WrapTarget::Argon2id {
+                passphrase,
+                m_kib,
+                t_cost,
+                p_cost,
+            } => {
                 let salt = random_bytes::<32>()?;
                 let mut params = [0u8; 12];
                 params[0..4].copy_from_slice(&m_kib.to_le_bytes());
@@ -126,14 +154,22 @@ impl KeyWrapEntry {
                 let kek = hkdf_expand_32(Some(&salt), *epoch_key, &info)?;
                 (KdfKind::EpochKey, kid, salt, [0u8; 12], kek)
             }
-            WrapTarget::WrkRecovery { wrk_recovery_wrap_key } => {
+            WrapTarget::WrkRecovery {
+                wrk_recovery_wrap_key,
+            } => {
                 let salt = random_bytes::<32>()?;
                 let kek = hkdf_expand_32(
                     Some(&salt),
                     *wrk_recovery_wrap_key,
                     b"custos:wrap-recovery:v1",
                 )?;
-                (KdfKind::WrkRecovery, *b"CUSTOS_RECOVERY\0", salt, [0u8; 12], kek)
+                (
+                    KdfKind::WrkRecovery,
+                    *b"CUSTOS_RECOVERY\0",
+                    salt,
+                    [0u8; 12],
+                    kek,
+                )
             }
         };
 

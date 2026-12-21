@@ -1,4 +1,5 @@
 import React, { useState, useMemo } from 'react';
+import { createPortal } from 'react-dom';
 import { ChevronRight, ChevronDown, Copy, Check, Search, Braces, FileText } from 'lucide-react';
 
 interface StructuredDataViewerProps {
@@ -7,6 +8,7 @@ interface StructuredDataViewerProps {
   onChangeText?: (text: string) => void;
   className?: string;
   format?: 'json' | 'yaml' | 'toml';
+  headerSlot?: HTMLElement | null;
 }
 
 interface TreeNodeProps {
@@ -114,6 +116,7 @@ export const StructuredDataViewer: React.FC<StructuredDataViewerProps> = ({
   isReadOnly = true,
   onChangeText,
   className = '',
+  headerSlot,
 }) => {
   const [viewMode, setViewMode] = useState<'tree' | 'formatted'>('tree');
   const [searchFilter, setSearchFilter] = useState('');
@@ -154,71 +157,72 @@ export const StructuredDataViewer: React.FC<StructuredDataViewerProps> = ({
     setTimeout(() => setCopied(false), 1500);
   };
 
+  const toolbarControls = (
+    <div className="flex items-center gap-1.5 shrink-0">
+      <div className="flex items-center gap-0.5 bg-[var(--color-surface-2)] p-0.5 rounded-md border border-[var(--color-border-subtle)]">
+        <button
+          type="button"
+          onClick={() => setViewMode('tree')}
+          disabled={!!parseError}
+          className={`flex h-5 items-center gap-1 px-2 rounded text-[11px] font-medium transition cursor-pointer ${
+            viewMode === 'tree' && !parseError
+              ? 'bg-[var(--color-surface-3)] text-[var(--color-editor-fg)] shadow-sm'
+              : 'text-[var(--color-fg-muted)] hover:text-[var(--color-editor-fg)] disabled:opacity-40'
+          }`}
+        >
+          <Braces className="h-3 w-3" />
+          <span>Tree</span>
+        </button>
+        <button
+          type="button"
+          onClick={() => setViewMode('formatted')}
+          className={`flex h-5 items-center gap-1 px-2 rounded text-[11px] font-medium transition cursor-pointer ${
+            viewMode === 'formatted' || !!parseError
+              ? 'bg-[var(--color-surface-3)] text-[var(--color-editor-fg)] shadow-sm'
+              : 'text-[var(--color-fg-muted)] hover:text-[var(--color-editor-fg)]'
+          }`}
+        >
+          <FileText className="h-3 w-3" />
+          <span>Code</span>
+        </button>
+      </div>
+      {parseError && (
+        <span className="text-[10.5px] text-task-blocked bg-task-blocked/10 px-1.5 py-0.5 rounded border border-task-blocked/20">
+          Syntax error
+        </span>
+      )}
+      {viewMode === 'tree' && !parseError && (
+        <div className="relative">
+          <Search className="absolute left-2 top-1/2 -translate-y-1/2 h-3 w-3 text-[var(--color-fg-muted)]" />
+          <input
+            type="text"
+            placeholder="Filter…"
+            value={searchFilter}
+            onChange={(e) => setSearchFilter(e.target.value)}
+            className="h-6 pl-6 pr-2 bg-[var(--color-surface-2)] border border-[var(--color-border-subtle)] rounded text-[11px] text-[var(--color-editor-fg)] focus:outline-none focus:border-task-done w-28"
+          />
+        </div>
+      )}
+      <button
+        type="button"
+        onClick={handleCopy}
+        className="flex h-6 items-center px-1.5 rounded text-[11px] text-[var(--color-fg-muted)] hover:text-[var(--color-editor-fg)] hover:bg-[var(--color-surface-2)] transition cursor-pointer"
+        title="Copy structured content"
+      >
+        {copied ? <Check className="h-3.5 w-3.5 text-task-active" /> : <Copy className="h-3.5 w-3.5" />}
+      </button>
+    </div>
+  );
+
   return (
     <div className={`flex flex-col h-full bg-[var(--color-canvas)] text-[var(--color-editor-fg)] ${className}`}>
-      {/* Sub-Header Toolbar */}
-      <div className="flex items-center justify-between px-4 py-2 border-b border-[var(--color-border-subtle)] bg-[var(--color-surface-1)] text-xs select-none">
-        <div className="flex items-center gap-2">
-          <div className="flex items-center gap-1 bg-[var(--color-surface-2)] p-0.5 rounded-lg border border-[var(--color-border-subtle)]">
-            <button
-              type="button"
-              onClick={() => setViewMode('tree')}
-              disabled={!!parseError}
-              className={`flex items-center gap-1 px-2.5 py-1 rounded text-xs font-medium transition ${
-                viewMode === 'tree' && !parseError
-                  ? 'bg-[var(--color-surface-3)] text-[var(--color-editor-fg)] shadow-sm'
-                  : 'text-[var(--color-fg-muted)] hover:text-[var(--color-editor-fg)] disabled:opacity-40'
-              }`}
-            >
-              <Braces className="h-3 w-3" />
-              <span>Interactive Tree</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setViewMode('formatted')}
-              className={`flex items-center gap-1 px-2.5 py-1 rounded text-xs font-medium transition ${
-                viewMode === 'formatted' || !!parseError
-                  ? 'bg-[var(--color-surface-3)] text-[var(--color-editor-fg)] shadow-sm'
-                  : 'text-[var(--color-fg-muted)] hover:text-[var(--color-editor-fg)]'
-              }`}
-            >
-              <FileText className="h-3 w-3" />
-              <span>Formatted Code</span>
-            </button>
-          </div>
-
-          {parseError && (
-            <span className="text-[11px] text-task-blocked bg-task-blocked/10 px-2 py-0.5 rounded border border-task-blocked/20">
-              Raw view (Syntax error in JSON)
-            </span>
-          )}
+      {headerSlot ? (
+        createPortal(toolbarControls, headerSlot)
+      ) : headerSlot === undefined ? (
+        <div className="flex h-9 shrink-0 items-center justify-end px-3 border-b border-[var(--color-border-subtle)] bg-[var(--color-surface-1)] text-xs select-none">
+          {toolbarControls}
         </div>
-
-        <div className="flex items-center gap-2">
-          {viewMode === 'tree' && !parseError && (
-            <div className="relative">
-              <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-[var(--color-fg-muted)]" />
-              <input
-                type="text"
-                placeholder="Filter keys..."
-                value={searchFilter}
-                onChange={(e) => setSearchFilter(e.target.value)}
-                className="pl-8 pr-3 py-1 bg-[var(--color-surface-2)] border border-[var(--color-border-subtle)] rounded text-xs text-[var(--color-editor-fg)] focus:outline-none focus:border-task-done w-40"
-              />
-            </div>
-          )}
-
-          <button
-            type="button"
-            onClick={handleCopy}
-            className="flex items-center gap-1 px-2 py-1 rounded text-xs text-[var(--color-fg-muted)] hover:text-[var(--color-editor-fg)] hover:bg-[var(--color-surface-2)] transition"
-            title="Copy structured content"
-          >
-            {copied ? <Check className="h-3.5 w-3.5 text-task-active" /> : <Copy className="h-3.5 w-3.5" />}
-            <span>{copied ? 'Copied' : 'Copy'}</span>
-          </button>
-        </div>
-      </div>
+      ) : null}
 
       {/* Main Content Area */}
       <div className="flex-1 overflow-auto p-4">

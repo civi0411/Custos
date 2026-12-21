@@ -207,6 +207,16 @@ export const AppWorkspaceShell: React.FC<AppWorkspaceShellProps> = (props) => {
     };
   }, [handleOpenTab, onNewSession]);
 
+  useEffect(() => {
+    try {
+      const raw = sessionStorage.getItem('custos.pending_open_tab');
+      if (!raw) return;
+      sessionStorage.removeItem('custos.pending_open_tab');
+      const d = JSON.parse(raw) as { id?: string; url?: string; title?: string; targetPane?: 'primary' | 'split'; placement?: 'primary' | 'split'; workspaceId?: string };
+      if (d?.id) handleOpenTab(d.id as OrcaTabId, d.url, d.title, d.targetPane ?? d.placement, d.workspaceId);
+    } catch { /* ignore malformed payload */ }
+  }, [handleOpenTab]);
+
   useAppEvent(
     'custos:open-resource-tab',
     useCallback((detail) => {
@@ -215,7 +225,10 @@ export const AppWorkspaceShell: React.FC<AppWorkspaceShellProps> = (props) => {
           detail.id as OrcaTabId,
           detail.url,
           detail.title,
-          detail.targetPane as 'primary' | 'split' | undefined,
+          (detail.targetPane ?? (detail as { placement?: 'primary' | 'split' }).placement) as
+            | 'primary'
+            | 'split'
+            | undefined,
           detail.workspaceId,
         );
       }

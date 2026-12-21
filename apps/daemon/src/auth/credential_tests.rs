@@ -85,6 +85,27 @@ fn token(account: &str, value: &str) -> OAuthTokenRecord {
         updated_at: 2,
     }
 }
+
+#[tokio::test]
+async fn usage_credential_fingerprint_changes_when_active_generation_is_replaced() {
+    let store = SqliteTaskStore::new_in_memory().unwrap();
+    let repo = Arc::new(store.providers().clone());
+    let service = Arc::new(ProviderCredentials::new(
+        repo,
+        Arc::new(FakeVault::default()),
+    ));
+    service
+        .save_oauth_token(&token("A", "first-generation"))
+        .await
+        .unwrap();
+    let first_generation = service.generation_fingerprint().unwrap();
+    service
+        .save_oauth_token(&token("A", "second-generation"))
+        .await
+        .unwrap();
+    assert_ne!(first_generation, service.generation_fingerprint().unwrap());
+}
+
 #[tokio::test]
 async fn failed_save_preserves_previous_generation_and_deletion_fails_closed() {
     let store = SqliteTaskStore::new_in_memory().unwrap();

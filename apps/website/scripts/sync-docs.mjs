@@ -1,0 +1,221 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const websiteRoot = path.resolve(__dirname, '..');
+const docsRoot = path.resolve(websiteRoot, '../../docs');
+const manifestPath = path.join(websiteRoot, 'docs-manifest.json');
+const outJsonPath = path.join(websiteRoot, 'src/data/generatedDocs.json');
+const outTsPath = path.join(websiteRoot, 'src/data/generatedDocs.ts');
+
+function slugifyHeading(text) {
+  return text
+    .toLowerCase()
+    .replace(/[`*_~]/g, '')
+    .replace(/[^a-z0-9\u00C0-\u024F\s-]/g, '')
+    .trim()
+    .replace(/\s+/g, '-');
+}
+
+function stripMarkdownInline(text) {
+  return text
+    .replace(/^>\s*/gm, '')
+    .replace(/\[!(?:NOTE|IMPORTANT|WARNING|TIP|CAUTION)\]\s*/gi, '')
+    .replace(/!\[([^\]]*)\]\([^)]+\)/g, '$1')
+    .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
+    .replace(/[`*_~]/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function truncateSummary(text, maxChars = 160) {
+  if (text.length <= maxChars) return text;
+  const sliced = text.slice(0, maxChars - 1);
+  const lastSpace = sliced.lastIndexOf(' ');
+  const clean = (lastSpace > 96 ? sliced.slice(0, lastSpace) : sliced).replace(/[.,;:-\s]+$/, '');
+  return `${clean}...`;
+}
+
+function extractSummary(markdown, fallbackTitle) {
+  const lines = markdown.split(/\r?\n/);
+  const blocks = [];
+  let current = [];
+  let inCode = false;
+
+  const flush = () => {
+    if (current.length > 0) {
+      blocks.push(current.join(' '));
+      current = [];
+    }
+  };
+
+  for (const rawLine of lines) {
+    const trimmed = rawLine.trim();
+    if (trimmed.startsWith('```')) {
+      flush();
+      inCode = !inCode;
+      continue;
+    }
+    if (inCode) continue;
+
+    if (
+      !trimmed ||
+      /^#{1,6}\s+/.test(trimmed) ||
+      /^---+$/.test(trimmed) ||
+      trimmed.startsWith('|') ||
+      trimmed.startsWith('<')
+    ) {
+      flush();
+      continue;
+    }
+
+    const withoutPrefix = trimmed
+      .replace(/^>\s*/, '')
+      .replace(/^(?:[-*]|\d+\.)\s+/, '');
+    current.push(withoutPrefix);
+  }
+  flush();
+
+  const metaPrefix = /^(?:classification|source of truth|documentation triad|document version|status|decision reference)\s*:/i;
+  let fallbackCandidate = '';
+
+  for (const rawBlock of blocks) {
+    const cleaned = stripMarkdownInline(rawBlock);
+    if (cleaned.length < 30) continue;
+    if (!fallbackCandidate) fallbackCandidate = cleaned;
+    if (!metaPrefix.test(cleaned)) {
+      return truncateSummary(cleaned, 160);
+    }
+  }
+
+  return truncateSummary(fallbackCandidate || fallbackTitle, 160);
+}
+
+function extractTocAndMeta(markdown, fallbackTitle) {
+  const lines = markdown.split(/\r?\n/);
+  let title = fallbackTitle;
+  const toc = [];
+  let inCode = false;
+
+  for (const line of lines) {
+    if (line.trim().startsWith('```')) {
+      inCode = !inCode;
+      continue;
+    }
+    if (inCode) continue;
+
+    const h1 = /^#\s+(.+)$/.exec(line);
+    if (h1 && title === fallbackTitle) {
+      title = h1[1].trim();
+      continue;
+    }
+    const h23 = /^(#{2,3})\s+(.+)$/.exec(line);
+    if (h23) {
+      const level = h23[1].length;
+      const text = h23[2].replace(/[`*_]/g, '').trim();
+      toc.push({ level, text, id: slugifyHeading(text) });
+    }
+  }
+
+  const words = markdown.split(/\s+/).filter(Boolean).length;
+  const readMinutes = Math.max(1, Math.round(words / 210));
+  const summary = extractSummary(markdown, title);
+  return { title, toc, readMinutes, summary };
+}
+
+const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
+const groups = [];
+const articles = [];
+const slugToDocMap = {};
+const seenSlugs = new Set();
+
+for (const group of manifest.groups) {
+  const groupItems = [];
+  for (const item of group.items) {
+    if (seenSlugs.has(item.slug)) {
+      throw new Error(`Duplicate doc slug in docs-manifest.json: ${item.slug}`);
+    }
+    seenSlugs.add(item.slug);
+
+    const abs = path.join(docsRoot, item.path);
+    if (!fs.existsSync(abs) || !fs.statSync(abs).isFile()) {
+      throw new Error(`Missing curated doc file on disk: ${abs}`);
+    }
+
+    const raw = fs.readFileSync(abs, 'utf8').trim();
+    const { title, toc, readMinutes, summary } = extractTocAndMeta(raw, item.title);
+    const entry = {
+      slug: item.slug,
+      title: item.title,
+      docTitle: title,
+      summary,
+      groupId: group.id,
+      groupTitle: group.title,
+      sourcePath: `docs/${item.path}`,
+      readMinutes,
+      toc,
+      content: raw,
+    };
+
+    articles.push(entry);
+    groupItems.push({ slug: item.slug, title: item.title });
+    slugToDocMap[item.slug] = {
+      slug: item.slug,
+      title: item.title,
+      docTitle: title,
+      summary,
+      groupId: group.id,
+      groupTitle: group.title,
+      sourcePath: `docs/${item.path}`,
+      readMinutes,
+    };
+  }
+  groups.push({ id: group.id, title: group.title, items: groupItems });
+}
+
+const tsModule = `// AUTO-GENERATED by scripts/sync-docs.mjs from Custos/docs — DO NOT EDIT MANUALLY.
+import payload from './generatedDocs.json';
+
+export interface DocTocItem {
+  level: number;
+  text: string;
+  id: string;
+}
+
+export interface DocArticle {
+  slug: string;
+  title: string;
+  docTitle: string;
+  summary: string;
+  groupId: string;
+  groupTitle: string;
+  sourcePath: string;
+  readMinutes: number;
+  toc: DocTocItem[];
+  content: string;
+}
+
+export interface DocGroup {
+  id: string;
+  title: string;
+  items: { slug: string; title: string }[];
+}
+
+export const DOC_GROUPS: DocGroup[] = payload.groups;
+export const DOC_ARTICLES: DocArticle[] = payload.articles;
+export const slugToDocMap: Record<string, DocArticle> = Object.fromEntries(
+  DOC_ARTICLES.map((article) => [article.slug, article])
+);
+`;
+
+fs.mkdirSync(path.dirname(outJsonPath), { recursive: true });
+fs.writeFileSync(
+  outJsonPath,
+  `${JSON.stringify({ groups, articles, slugToDocMap }, null, 2)}\n`,
+  'utf8'
+);
+fs.writeFileSync(outTsPath, tsModule, 'utf8');
+console.log(
+  `Synced ${articles.length} curated docs across ${groups.length} groups -> src/data/generatedDocs.{json,ts}`
+);

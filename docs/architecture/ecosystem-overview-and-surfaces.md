@@ -19,7 +19,7 @@ Every subsystem in the ecosystem enforces three non-negotiable pillars:
 
 ## 2. Concentric Ring Architecture and Workspace Topology
 
-The Rust monorepo comprises **18 Cargo workspace packages** (`Cargo.toml`) plus the TypeScript/React Desktop Studio (`apps/desktop/ui`), Mobile Companion (`apps/mobile`), and Documentation Website (`apps/website`). Dependencies flow strictly inward toward Ring 0, enforced continuously by `cargo run -p xtask -- check-boundaries`.
+The Rust monorepo comprises **19 Cargo workspace packages** (`Cargo.toml`, including `platform/continuity-core`) plus the TypeScript/React Desktop Studio (`apps/desktop/ui`), Mobile Companion (`apps/mobile`), and Documentation Website (`apps/website`). Dependencies flow strictly inward toward Ring 0, enforced continuously by `cargo run -p xtask -- check-boundaries`.
 
 ```mermaid
 flowchart TD
@@ -227,7 +227,7 @@ Custos enforces strict schema isolation between the **Ring 1 Platform Control Pl
 
 ## 8. Ecosystem Verification and Six-Stage Quality Gate
 
-Every change across the 18 Cargo crates, Desktop Studio, and Mobile Companion is validated through the single deterministic quality gate command `cargo run -p xtask -- gate` (`xtask/src/main.rs`):
+Every change across the 19 Cargo crates, Desktop Studio, and Mobile Companion is validated through the single deterministic quality gate command `cargo run -p xtask -- gate` (`xtask/src/main.rs`):
 
 1. **Stage 1 — Workbench and Capability Manifest Invariants (`validate-packs`):** Verifies every `workbenches/*/manifest/manifest.json` against exported Ring 1 capability modules (`platform/integrations/src/`) and confirms domain migration directories exist.
 2. **Stage 2 — Desktop Studio Typecheck and Production Bundle:** Runs `npm --prefix apps/desktop/ui run build` (strict TypeScript + Vite production build).

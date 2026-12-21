@@ -1,0 +1,451 @@
+@import "tailwindcss";
+@import "./effects.css";
+
+:root,
+html[data-theme="day"] {
+  /* Day — Editorial Warm Stone & Crisp Matte Paper (Light Theme) */
+  --c-bg: #F2EFE8;
+  --c-card: #FCFBF8;
+  --c-surface: #E7E2D8;
+  --c-stage: #EAE6DC;
+  --c-border: #DFD9CD;
+  --c-border-frame: #CFC8B9;
+  --c-border-dashed: #C3BBAA;
+
+  --c-ink: #151B24;
+  --c-body: #475264;
+  --c-muted: #6C778B;
+  --c-honey: #B86D14;
+
+  --c-mascot-well: #F7F4EC;
+  --c-mascot-border: #DFD9CC;
+
+  --c-btn-bg: #171E29;
+  --c-btn-fg: #FAF8F4;
+  --c-btn-hover: #253041;
+  --c-btn-shimmer: transparent;
+
+  --c-header-bg: rgba(243, 240, 234, 0.94);
+  --c-backdrop: rgba(23, 30, 41, 0.36);
+  --c-spotlight: transparent;
+  --c-dot-grid: rgba(116, 128, 148, 0.16);
+  --c-hero-glow: transparent;
+  --c-glare: transparent;
+  --c-bezel-sheen: transparent;
+
+  --c-mote-primary: rgba(217, 139, 43, 0.42);
+  --c-mote-secondary: rgba(143, 192, 238, 0.46);
+  --c-mote-orb-a: rgba(253, 244, 227, 0.62);
+  --c-mote-orb-b: rgba(235, 244, 253, 0.6);
+
+  /* Harmonized Balanced Pastel Accents — Day (>= 4.8:1 contrast) */
+  --accent-sky-bg: #EBF4FD;
+  --accent-sky-soft: rgba(235, 244, 253, 0.66);
+  --accent-sky-border: #C6DDF6;
+  --accent-sky-ring: #8FC0EE;
+  --accent-sky-text: #1E60A2;
+
+  --accent-mint-bg: #E8F6F0;
+  --accent-mint-soft: rgba(232, 246, 240, 0.66);
+  --accent-mint-border: #BCE4D3;
+  --accent-mint-ring: #7ECBB0;
+  --accent-mint-text: #1D7356;
+
+  --accent-lavender-bg: #F1EDFC;
+  --accent-lavender-soft: rgba(241, 237, 252, 0.68);
+  --accent-lavender-border: #D7CBF5;
+  --accent-lavender-ring: #B39EEB;
+  --accent-lavender-text: #5B40A0;
+
+  --accent-amber-bg: #FDF4E3;
+  --accent-amber-soft: rgba(253, 244, 227, 0.74);
+  --accent-amber-border: #F0D9AD;
+  --accent-amber-ring: #E3BC74;
+  --accent-amber-text: #965F12;
+
+  --accent-peach-bg: #FCEEEB;
+  --accent-peach-soft: rgba(252, 238, 235, 0.72);
+  --accent-peach-border: #F3CCC2;
+  --accent-peach-ring: #E6A696;
+  --accent-peach-text: #AC4E3C;
+
+  --c-shadow: 0 10px 28px -14px rgba(23, 30, 41, 0.08);
+  --c-shadow-lg: 0 20px 48px -18px rgba(23, 30, 41, 0.18);
+
+  /* Cohesive dark hardware frame for dark-native app showcase reels */
+  --c-bezel-bg: #151821;
+  --c-bezel-surface: #1E2330;
+  --c-bezel-border: #2A3142;
+  --c-bezel-dot: #3B445A;
+  --c-bezel-ink: #F2F0EB;
+  --c-bezel-body: #B3BCCB;
+  --c-bezel-muted: #7F8A9E;
+}
+
+html[data-theme="studio"] {
+  /* Studio — Deep Velvet Slate & Warm Owl Gold */
+  --c-bg: #0C0F15;
+  --c-card: #131823;
+  --c-surface: #1A2130;
+  --c-stage: #10141D;
+  --c-border: rgba(148, 163, 184, 0.15);
+  --c-border-frame: rgba(148, 163, 184, 0.24);
+  --c-border-dashed: rgba(236, 184, 91, 0.34);
+
+  --c-ink: #F4F2ED;
+  --c-body: #B3BCCB;
+  --c-muted: #8490A6;
+  --c-honey: #ECB85B;
+
+  /* Soft Pearl Frosted Gradient Halo keeps dark-outlined mascots crisp without flat sticker feel */
+  --c-mascot-well: radial-gradient(
+    circle at 50% 42%,
+    rgba(247, 244, 237, 0.94) 0%,
+    rgba(235, 231, 222, 0.78) 64%,
+    rgba(203, 213, 225, 0.24) 100%
+  );
+  --c-mascot-border: rgba(255, 255, 255, 0.16);
+
+  --c-bezel-bg: #151923;
+  --c-bezel-surface: #1E2330;
+  --c-bezel-border: #2B3346;
+  --c-bezel-dot: #3D4760;
+  --c-bezel-ink: #F4F2ED;
+  --c-bezel-body: #B0B9C8;
+  --c-bezel-muted: #7E899E;
+
+  --c-btn-bg: #F3F1EC;
+  --c-btn-fg: #141820;
+  --c-btn-hover: #FFFFFF;
+  --c-btn-shimmer: rgba(236, 184, 91, 0.34);
+
+  --c-header-bg: rgba(12, 15, 21, 0.82);
+  --c-backdrop: rgba(8, 10, 14, 0.76);
+  --c-spotlight: rgba(236, 184, 91, 0.09);
+  --c-dot-grid: rgba(148, 163, 184, 0.16);
+  --c-hero-glow: rgba(236, 184, 91, 0.16);
+  --c-glare: rgba(243, 241, 236, 0.08);
+  --c-bezel-sheen: rgba(122, 216, 182, 0.45);
+
+  --c-mote-primary: rgba(236, 184, 91, 0.8);
+  --c-mote-secondary: rgba(122, 216, 182, 0.76);
+  --c-mote-orb-a: rgba(236, 184, 91, 0.09);
+  --c-mote-orb-b: rgba(197, 178, 246, 0.09);
+
+  /* Harmonized Translucent Studio Pastel Accents */
+  --accent-sky-bg: rgba(148, 199, 245, 0.14);
+  --accent-sky-soft: rgba(148, 199, 245, 0.08);
+  --accent-sky-border: rgba(148, 199, 245, 0.30);
+  --accent-sky-ring: rgba(148, 199, 245, 0.52);
+  --accent-sky-text: #94C7F5;
+
+  --accent-mint-bg: rgba(122, 216, 182, 0.14);
+  --accent-mint-soft: rgba(122, 216, 182, 0.08);
+  --accent-mint-border: rgba(122, 216, 182, 0.30);
+  --accent-mint-ring: rgba(122, 216, 182, 0.52);
+  --accent-mint-text: #7AD8B6;
+
+  --accent-lavender-bg: rgba(197, 178, 246, 0.14);
+  --accent-lavender-soft: rgba(197, 178, 246, 0.08);
+  --accent-lavender-border: rgba(197, 178, 246, 0.30);
+  --accent-lavender-ring: rgba(197, 178, 246, 0.52);
+  --accent-lavender-text: #C5B2F6;
+
+  --accent-amber-bg: rgba(241, 197, 110, 0.14);
+  --accent-amber-soft: rgba(241, 197, 110, 0.08);
+  --accent-amber-border: rgba(241, 197, 110, 0.30);
+  --accent-amber-ring: rgba(241, 197, 110, 0.52);
+  --accent-amber-text: #F1C56E;
+
+  --accent-peach-bg: rgba(244, 179, 164, 0.14);
+  --accent-peach-soft: rgba(244, 179, 164, 0.08);
+  --accent-peach-border: rgba(244, 179, 164, 0.30);
+  --accent-peach-ring: rgba(244, 179, 164, 0.52);
+  --accent-peach-text: #F4B3A4;
+
+  --c-shadow: 0 16px 36px -14px rgba(5, 7, 11, 0.66);
+  --c-shadow-lg: 0 24px 52px -18px rgba(5, 7, 11, 0.8);
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html {
+  scroll-behavior: smooth;
+  background-color: var(--c-bg);
+  color: var(--c-ink);
+  font-family: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+
+body {
+  margin: 0;
+  min-height: 100dvh;
+  background-color: var(--c-bg);
+  color: var(--c-ink);
+  overflow-x: hidden;
+  transition: background-color 0.22s ease, color 0.22s ease;
+}
+
+:focus-visible {
+  outline: 2px solid var(--accent-sky-text);
+  outline-offset: 2px;
+}
+
+.font-mono-soft {
+  font-family: "SF Mono", SFMono-Regular, ui-monospace, Menlo, Consolas, monospace;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Zero-CLS locked aspect ratios */
+.custos-aspect-desktop {
+  aspect-ratio: 16 / 10;
+}
+
+.custos-aspect-mobile {
+  aspect-ratio: 9 / 19.5;
+}
+
+/* Matte glare-free canvas background across Day & Studio themes */
+.custos-paper-canvas {
+  background-color: var(--c-bg);
+}
+
+html[data-theme="studio"] .custos-paper-canvas {
+  background-color: var(--c-bg);
+}
+
+/* Elevated Card, Mascot Medallion & Section Rhythm */
+.custos-card {
+  background-color: var(--c-card);
+  border: 1px solid var(--c-border);
+  box-shadow: var(--c-shadow);
+}
+
+html[data-theme="studio"] .custos-card {
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.055), var(--c-shadow);
+}
+
+.custos-biscuit {
+  background-color: var(--c-surface);
+  border: 1px solid var(--c-border);
+}
+
+.custos-mascot-well {
+  background: var(--c-mascot-well);
+  border: 1px solid var(--c-mascot-border);
+}
+
+html[data-theme="studio"] .custos-mascot-well {
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.42), 0 10px 22px -12px rgba(0, 0, 0, 0.6);
+}
+
+.custos-text-balance {
+  text-wrap: balance;
+}
+
+.custos-eyebrow {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  border-radius: 9999px;
+  border: 1px solid var(--c-border-frame);
+  background-color: var(--c-card);
+  padding: 0.28rem 0.8rem;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  color: var(--c-body);
+}
+
+html[data-theme="studio"] .custos-hero-emphasis {
+  background: linear-gradient(118deg, #F8E8C4 0%, #ECB85B 52%, #F4B3A4 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+html[data-theme="day"] .custos-hero-emphasis {
+  color: var(--c-honey);
+}
+
+.custos-divider {
+  height: 1px;
+  width: 100%;
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    var(--c-border) 18%,
+    var(--c-border-frame) 50%,
+    var(--c-border) 82%,
+    transparent 100%
+  );
+}
+
+.custos-scroll {
+  scrollbar-width: thin;
+  scrollbar-color: var(--c-border-frame) transparent;
+}
+
+.custos-scroll::-webkit-scrollbar {
+  width: 5px;
+  height: 5px;
+}
+
+.custos-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.custos-scroll::-webkit-scrollbar-thumb {
+  border-radius: 9999px;
+  background-color: var(--c-border-frame);
+}
+
+.custos-scroll::-webkit-scrollbar-thumb:hover {
+  background-color: var(--c-muted);
+}
+
+/* Standardized Compact Button & Control Architecture */
+.custos-btn-primary,
+.custos-ink-btn {
+  position: relative;
+  overflow: hidden;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.375rem;
+  height: 2.125rem;
+  padding-inline: 0.95rem;
+  border-radius: 9999px;
+  border: 1px solid transparent;
+  font-size: 0.75rem;
+  line-height: 1rem;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+  background-color: var(--c-btn-bg);
+  color: var(--c-btn-fg);
+  box-shadow: 0 6px 16px -8px rgba(23, 30, 41, 0.28);
+  transition:
+    background-color 0.18s ease,
+    transform 0.18s cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 0.18s ease;
+}
+
+.custos-btn-primary:hover,
+.custos-ink-btn:hover {
+  background-color: var(--c-btn-hover);
+  transform: translateY(-1px);
+}
+
+.custos-btn-primary:active,
+.custos-ink-btn:active {
+  transform: scale(0.98);
+}
+
+.custos-btn-secondary,
+.custos-ivory-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.375rem;
+  height: 2.125rem;
+  padding-inline: 0.95rem;
+  border-radius: 9999px;
+  border: 1px solid var(--c-border);
+  font-size: 0.75rem;
+  line-height: 1rem;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+  background-color: var(--c-card);
+  color: var(--c-ink);
+  transition:
+    background-color 0.18s ease,
+    border-color 0.18s ease,
+    transform 0.18s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.custos-btn-secondary:hover,
+.custos-ivory-btn:hover {
+  background-color: var(--c-surface);
+  border-color: var(--c-border-dashed);
+  transform: translateY(-1px);
+}
+
+.custos-btn-secondary:active,
+.custos-ivory-btn:active {
+  transform: scale(0.98);
+}
+
+/* Compact 30px symmetric modifier for card footers, filters & inline actions */
+.custos-btn-sm {
+  height: 1.875rem;
+  padding-inline: 0.75rem;
+  font-size: 0.75rem;
+  line-height: 1rem;
+  gap: 0.3125rem;
+}
+
+/* Uniform 30px Navbar right-side micro-control pill */
+.custos-ctl-pill {
+  height: 1.875rem;
+  border-radius: 9999px;
+  border: 1px solid var(--c-border);
+  background-color: var(--c-surface);
+}
+
+/* Product Video Bezels & Architectural Dot-Matrix Stage */
+.custos-window-bezel {
+  position: relative;
+  background-color: var(--c-bezel-bg);
+  border: 1px solid var(--c-bezel-border);
+  box-shadow: var(--c-shadow-lg);
+}
+
+.custos-phone-bezel {
+  position: relative;
+  border-radius: 34px;
+  background-color: var(--c-bezel-bg);
+  border: 1px solid var(--c-bezel-border);
+  padding: 10px;
+  box-shadow: var(--c-shadow-lg);
+}
+
+.custos-stage-grid {
+  background-color: var(--c-stage);
+  background-image: radial-gradient(var(--c-dot-grid) 1px, transparent 1px);
+  background-size: 18px 18px;
+}
+
+/* Mascot Pastel Accent Pills */
+.accent-pill-sky {
+  background-color: var(--accent-sky-bg);
+  border: 1px solid var(--accent-sky-border);
+  color: var(--accent-sky-text);
+}
+
+.accent-pill-mint {
+  background-color: var(--accent-mint-bg);
+  border: 1px solid var(--accent-mint-border);
+  color: var(--accent-mint-text);
+}
+
+.accent-pill-lavender {
+  background-color: var(--accent-lavender-bg);
+  border: 1px solid var(--accent-lavender-border);
+  color: var(--accent-lavender-text);
+}
+
+.accent-pill-amber {
+  background-color: var(--accent-amber-bg);
+  border: 1px solid var(--accent-amber-border);
+  color: var(--accent-amber-text);
+}
+
+.accent-pill-peach {
+  background-color: var(--accent-peach-bg);
+  border: 1px solid var(--accent-peach-border);
+  color: var(--accent-peach-text);
+}

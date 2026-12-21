@@ -72,7 +72,6 @@ export interface HumanAgentGuideProps {
  * 3) How the Agent writes/displays data into it live.
  */
 export const HumanAgentGuide: React.FC<HumanAgentGuideProps> = ({
-  stage,
   title,
   summary,
   humanRole,
@@ -84,28 +83,23 @@ export const HumanAgentGuide: React.FC<HumanAgentGuideProps> = ({
   busy = false,
 }) => {
   return (
-    <div className="flex h-full min-h-[200px] w-full overflow-y-auto p-4">
-      <div className="m-auto w-full max-w-lg rounded-2xl border border-border-subtle bg-surface-1/70 p-5 shadow-xs space-y-4">
-        <div className="space-y-1 text-left">
-          {stage && (
-            <span className="inline-block rounded-full border border-border-subtle bg-surface-2 px-2 py-0.5 font-mono text-[10px] font-medium uppercase tracking-wider text-workbench-accent">
-              {stage}
-            </span>
-          )}
-          <h3 className="text-[15px] font-semibold text-fg-editor">
+    <div className="flex h-full min-h-[200px] w-full overflow-y-auto px-6 py-8">
+      <div className="m-auto flex w-full max-w-md flex-col items-center text-center gap-3">
+        <div className="space-y-1">
+          <h3 className="text-[14px] font-medium text-fg-editor">
             {busy ? `${title}…` : title}
           </h3>
           <p className="text-xs leading-relaxed text-fg-muted">{summary}</p>
         </div>
 
         {(primaryAction || (onAskAgent && askAgentPrompt)) && (
-          <div className="flex flex-wrap items-center gap-2 pt-0.5">
+          <div className="flex flex-wrap items-center justify-center gap-2 pt-0.5">
             {primaryAction}
             {onAskAgent && askAgentPrompt && (
               <button
                 type="button"
                 onClick={() => onAskAgent(askAgentPrompt)}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-border-default bg-surface-2 px-3 py-1.5 text-xs font-medium text-fg-editor hover:bg-surface-3 transition cursor-pointer"
+                className="inline-flex items-center gap-1.5 rounded-md border border-border-default bg-surface-2 px-3 py-1.5 text-xs font-medium text-fg-editor hover:bg-surface-3 transition cursor-pointer"
               >
                 <Sparkles className="size-3.5 text-workbench-accent shrink-0" />
                 <span>{askAgentLabel}</span>
@@ -114,25 +108,25 @@ export const HumanAgentGuide: React.FC<HumanAgentGuideProps> = ({
           </div>
         )}
 
-        <details className="text-left text-[11px] text-fg-muted">
+        <details className="w-full pt-1 text-center text-[11px] text-fg-muted">
           <summary className="cursor-pointer select-none font-medium text-fg-subtle hover:text-fg-editor">
-            Workflow roles
+            How it works
           </summary>
-          <div className="mt-2 grid grid-cols-[repeat(auto-fit,minmax(185px,1fr))] gap-2 text-[11.5px]">
-            <div className="rounded-xl border border-border-subtle/80 bg-canvas/70 p-2.5 space-y-1">
-              <div className="flex items-center gap-1.5 font-semibold text-fg-editor">
-                <UserCheck className="size-3.5 shrink-0 text-task-active" />
+          <div className="mt-2 grid grid-cols-[repeat(auto-fit,minmax(170px,1fr))] gap-3 border-t border-border-subtle/50 pt-2.5 text-left text-[11px]">
+            <div className="space-y-0.5">
+              <div className="flex items-center gap-1.5 font-medium text-fg-editor">
+                <UserCheck className="size-3 shrink-0 text-task-active" />
                 <span>You (Human)</span>
               </div>
-              <p className="text-[11px] leading-relaxed text-fg-muted">{humanRole}</p>
+              <p className="leading-relaxed text-fg-muted">{humanRole}</p>
             </div>
 
-            <div className="rounded-xl border border-border-subtle/80 bg-canvas/70 p-2.5 space-y-1">
-              <div className="flex items-center gap-1.5 font-semibold text-fg-editor">
-                <Bot className="size-3.5 shrink-0 text-workbench-accent" />
+            <div className="space-y-0.5">
+              <div className="flex items-center gap-1.5 font-medium text-fg-editor">
+                <Bot className="size-3 shrink-0 text-workbench-accent" />
                 <span>Agent (Live Sync)</span>
               </div>
-              <p className="text-[11px] leading-relaxed text-fg-muted">{agentRole}</p>
+              <p className="leading-relaxed text-fg-muted">{agentRole}</p>
             </div>
           </div>
         </details>

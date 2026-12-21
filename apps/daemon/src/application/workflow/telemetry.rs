@@ -56,9 +56,54 @@ impl LocalApiDispatcher {
                 else {
                     return ApiResponse::error(req.id, "Missing required 'run_id' parameter");
                 };
+                if let Some(workspace_id) = req.params.get("workspace_id") {
+                    let Some(workspace_id) =
+                        workspace_id.as_str().filter(|id| !id.trim().is_empty())
+                    else {
+                        return ApiResponse::error(
+                            req.id,
+                            "Scoped run inspection requires a workspace ID",
+                        );
+                    };
+                    let Some(store) = self.kernel.sqlite_store.as_ref() else {
+                        return ApiResponse::error(req.id, "Run workspace lookup is unavailable");
+                    };
+                    match store.runs().get_run(run_id) {
+                        Ok(Some(run))
+                            if run
+                                .metadata
+                                .get("workspace_id")
+                                .and_then(|value| value.as_str())
+                                == Some(workspace_id) => {}
+                        Ok(_) => {
+                            return ApiResponse::error(
+                                req.id,
+                                "Run not found in the requested workspace",
+                            )
+                        }
+                        Err(error) => return ApiResponse::error(req.id, error.to_string()),
+                    }
+                }
                 match self.kernel.supervision.get_run_waterfall(run_id).await {
                     Ok(Some(view)) => {
-                        ApiResponse::success(req.id, serde_json::to_value(view).unwrap_or_default())
+                        let mut result = serde_json::to_value(view).unwrap_or_default();
+                        if let Some(store) = self.kernel.sqlite_store.as_ref() {
+                            match store.runs().get_run(run_id) {
+                                Ok(Some(run)) => {
+                                    if let Some(workspace_id) = run
+                                        .metadata
+                                        .get("workspace_id")
+                                        .and_then(|value| value.as_str())
+                                    {
+                                        result["run"]["workspace_id"] =
+                                            serde_json::json!(workspace_id);
+                                    }
+                                }
+                                Ok(None) => {}
+                                Err(error) => return ApiResponse::error(req.id, error.to_string()),
+                            }
+                        }
+                        ApiResponse::success(req.id, result)
                     }
                     Ok(None) => {
                         ApiResponse::error(req.id, format!("Workflow run '{run_id}' not found"))
@@ -92,6 +137,35 @@ impl LocalApiDispatcher {
                         .and_then(|v| v.as_u64())
                         .map(|n| n as usize),
                 };
+                if let Some(workspace_id) = req.params.get("workspace_id") {
+                    let (Some(workspace_id), Some(run_id)) = (
+                        workspace_id.as_str().filter(|id| !id.trim().is_empty()),
+                        filter.run_id.as_deref(),
+                    ) else {
+                        return ApiResponse::error(
+                            req.id,
+                            "Scoped log reads require a workspace ID and run ID",
+                        );
+                    };
+                    let Some(store) = self.kernel.sqlite_store.as_ref() else {
+                        return ApiResponse::error(req.id, "Run workspace lookup is unavailable");
+                    };
+                    match store.runs().get_run(run_id) {
+                        Ok(Some(run))
+                            if run
+                                .metadata
+                                .get("workspace_id")
+                                .and_then(|value| value.as_str())
+                                == Some(workspace_id) => {}
+                        Ok(_) => {
+                            return ApiResponse::error(
+                                req.id,
+                                "Run not found in the requested workspace",
+                            )
+                        }
+                        Err(error) => return ApiResponse::error(req.id, error.to_string()),
+                    }
+                }
                 match self.kernel.supervision.list_logs(filter).await {
                     Ok(logs) => ApiResponse::success(req.id, serde_json::json!({ "logs": logs })),
                     Err(e) => ApiResponse::error(req.id, e.to_string()),

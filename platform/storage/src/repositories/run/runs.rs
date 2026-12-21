@@ -171,6 +171,15 @@ impl RunRepository {
         Ok(runs)
     }
 
+    /// Counts persisted runs independently from the bounded history page so callers can report
+    /// whether a recent window contains the complete history.
+    pub fn count_runs(&self) -> Result<usize, DomainError> {
+        self.db.read(|conn| {
+            conn.query_row("SELECT COUNT(*) FROM runs", [], |row| row.get(0))
+                .map_err(|e| DomainError::Validation(e.to_string()))
+        })
+    }
+
     pub fn list_runs_for_session(&self, session_id: &str) -> Result<Vec<Run>, DomainError> {
         let conn = self.db.reader()?;
         let mut stmt = conn

@@ -29,7 +29,12 @@ pub struct SweepCandidateResult {
     pub label: String,
     pub formula: String,
     pub in_sample_sharpe: f64,
+    /// Validation score used to select the winner. Kept under the legacy wire name.
     pub out_of_sample_sharpe: f64,
+    /// Final holdout score for the selected candidate only.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub holdout_sharpe: Option<f64>,
+    /// Validation score retained under the legacy wire name.
     pub full_sharpe: f64,
     pub total_return: f64,
     pub max_drawdown: f64,
@@ -47,7 +52,11 @@ pub struct StrategySweepResult {
     pub out_of_sample_bars: usize,
     pub best_candidate_label: String,
     pub best_formula: String,
+    /// Validation score used to select the winner.
     pub best_oos_sharpe: f64,
+    /// Final holdout score for the selected candidate.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub best_holdout_sharpe: Option<f64>,
     pub deflated_sharpe: f64,
     pub pbo: PboResult,
     pub candidates: Vec<SweepCandidateResult>,
@@ -157,10 +166,12 @@ impl SweepService {
         req: RunStrategySweepRequest,
         bars: &[OhlcvBar],
     ) -> Result<StrategySweepResult, DomainError> {
-        if bars.len() < 12 {
+        if bars.len() < 15 {
             return Err(DomainError::Validation(format!(
-                "Insufficient real market bars for '{}' ({}): need at least 12 bars for walk-forward sweep, found {}",
-                req.symbol, req.timeframe, bars.len()
+                "Insufficient real market bars for '{}' ({}): need at least 15 bars for train, validation, and holdout windows, found {}",
+                req.symbol,
+                req.timeframe,
+                bars.len()
             )));
         }
 
@@ -171,12 +182,16 @@ impl SweepService {
             ));
         }
 
-        let split = req.walk_forward_split.clamp(0.5, 0.85);
-        let split_idx = ((bars.len() as f64) * split)
+        let split = req.walk_forward_split.clamp(0.5, 0.7);
+        let validation_idx = ((bars.len() as f64) * split)
             .round()
-            .clamp(6.0, (bars.len() - 5) as f64) as usize;
-        let is_bars = &bars[..split_idx];
-        let oos_bars = &bars[split_idx..];
+            .clamp(6.0, (bars.len() - 10) as f64) as usize;
+        let holdout_idx = ((bars.len() as f64) * 0.8)
+            .round()
+            .clamp((validation_idx + 5) as f64, (bars.len() - 5) as f64)
+            as usize;
+        let is_bars = &bars[..validation_idx];
+        let validation_bars = &bars[validation_idx..holdout_idx];
 
         let multipliers = if req.cost_multipliers.is_empty() {
             vec![1.0, 2.0, 3.0]
@@ -195,14 +210,6 @@ impl SweepService {
                 leverage: req.leverage,
                 protection: None,
             };
-            let full_out = NativeBacktestEngine::run_detailed(
-                &req.strategy_id,
-                &req.symbol,
-                bars,
-                &base_cfg,
-                spec.build_rule(req.target_weight)?,
-                candidates_spec.len(),
-            )?;
             let is_out = NativeBacktestEngine::run_detailed(
                 &req.strategy_id,
                 &req.symbol,
@@ -211,16 +218,16 @@ impl SweepService {
                 spec.build_rule(req.target_weight)?,
                 candidates_spec.len(),
             )?;
-            let oos_out = NativeBacktestEngine::run_detailed(
+            let validation_out = NativeBacktestEngine::run_detailed(
                 &req.strategy_id,
                 &req.symbol,
-                oos_bars,
+                validation_bars,
                 &base_cfg,
                 spec.build_rule(req.target_weight)?,
                 candidates_spec.len(),
             )?;
 
-            pbo_matrix.push(bucket_period_returns(&full_out.period_returns, 8));
+            pbo_matrix.push(bucket_period_returns(&validation_out.period_returns, 8));
 
             let mut stress = Vec::with_capacity(multipliers.len());
             for &mult in &multipliers {
@@ -235,7 +242,7 @@ impl SweepService {
                 let stress_out = NativeBacktestEngine::run_detailed(
                     &req.strategy_id,
                     &req.symbol,
-                    bars,
+                    validation_bars,
                     &stress_cfg,
                     spec.build_rule(req.target_weight)?,
                     candidates_spec.len(),
@@ -254,11 +261,12 @@ impl SweepService {
                 label: spec.label(),
                 formula: spec.formula(),
                 in_sample_sharpe: is_out.tearsheet.annualized_sharpe,
-                out_of_sample_sharpe: oos_out.tearsheet.annualized_sharpe,
-                full_sharpe: full_out.tearsheet.annualized_sharpe,
-                total_return: full_out.tearsheet.total_return,
-                max_drawdown: full_out.tearsheet.max_drawdown,
-                trades_count: full_out.fills.len(),
+                out_of_sample_sharpe: validation_out.tearsheet.annualized_sharpe,
+                holdout_sharpe: None,
+                full_sharpe: validation_out.tearsheet.annualized_sharpe,
+                total_return: validation_out.tearsheet.total_return,
+                max_drawdown: validation_out.tearsheet.max_drawdown,
+                trades_count: validation_out.fills.len(),
                 cost_stress: stress,
             });
         }
@@ -273,7 +281,6 @@ impl SweepService {
             })
             .cloned()
             .ok_or_else(|| DomainError::Validation("Empty sweep output".into()))?;
-
         let n = results.len().max(1) as f64;
         let mean_sr = results.iter().map(|c| c.full_sharpe).sum::<f64>() / n;
         let var_sr = if results.len() > 1 {
@@ -286,9 +293,9 @@ impl SweepService {
             0.25
         };
         let dsr = calculate_dsr(
-            best.full_sharpe / 252.0_f64.sqrt(),
+            best.out_of_sample_sharpe / 252.0_f64.sqrt(),
             results.len().max(1),
-            bars.len(),
+            validation_bars.len(),
             0.0,
             3.0,
             (var_sr / 252.0).max(1e-6),
@@ -300,10 +307,11 @@ impl SweepService {
             bars_count: bars.len(),
             walk_forward_split: split,
             in_sample_bars: is_bars.len(),
-            out_of_sample_bars: oos_bars.len(),
+            out_of_sample_bars: validation_bars.len(),
             best_candidate_label: best.label,
             best_formula: best.formula,
             best_oos_sharpe: best.out_of_sample_sharpe,
+            best_holdout_sharpe: None,
             deflated_sharpe: dsr,
             pbo,
             candidates: results,
@@ -348,7 +356,63 @@ mod tests {
         let out = SweepService::run_sweep_on_bars(req, &bars).expect("sweep passes");
         assert_eq!(out.candidates.len(), 4);
         assert_eq!(out.candidates[0].cost_stress.len(), 3);
+        assert!(out.best_holdout_sharpe.is_none());
+        assert!(out
+            .candidates
+            .iter()
+            .all(|candidate| candidate.holdout_sharpe.is_none()));
         assert!(out.pbo.available);
         assert!(out.deflated_sharpe.is_finite());
+    }
+
+    #[test]
+    fn holdout_values_cannot_change_sweep_selection_or_validation_metrics() {
+        let bars: Vec<OhlcvBar> = (0..48)
+            .map(|i| {
+                let close = 90.0 + i as f64 * 0.7 + (i as f64 * 0.42).sin() * 3.0;
+                OhlcvBar::new(
+                    1_710_000_000 + i * 86_400,
+                    close - 0.4,
+                    close + 1.0,
+                    close - 1.2,
+                    close,
+                    2_000.0,
+                )
+            })
+            .collect();
+        let req = RunStrategySweepRequest {
+            strategy_id: "holdout-isolation".into(),
+            symbol: "AAPL".into(),
+            timeframe: "1d".into(),
+            formulas: Vec::new(),
+            fast_periods: vec![3, 5],
+            slow_periods: vec![8, 12],
+            slippage_bps: 2.0,
+            commission: 0.0005,
+            leverage: 1.0,
+            initial_capital: 100_000.0,
+            target_weight: 1.0,
+            walk_forward_split: 0.7,
+            cost_multipliers: vec![1.0, 2.0],
+        };
+        let mut changed_holdout = bars.clone();
+        for (offset, bar) in changed_holdout.iter_mut().enumerate().skip(38) {
+            let close = if offset % 2 == 0 { 10_000.0 } else { 1.0 };
+            *bar = OhlcvBar::new(
+                1_710_000_000 + offset as i64 * 86_400,
+                close,
+                close * 1.5,
+                close * 0.5,
+                close,
+                9_000_000.0,
+            );
+        }
+
+        let original = SweepService::run_sweep_on_bars(req.clone(), &bars).unwrap();
+        let mutated = SweepService::run_sweep_on_bars(req, &changed_holdout).unwrap();
+        assert_eq!(
+            serde_json::to_value(original).unwrap(),
+            serde_json::to_value(mutated).unwrap()
+        );
     }
 }

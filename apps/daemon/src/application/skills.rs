@@ -252,14 +252,19 @@ pub fn extract_skill_mentions(prompt: &str) -> Vec<String> {
                     token.push(ch);
                 } else {
                     let is_unix_path = prefix == '/' && ch == '/';
-                    let is_builtin = prefix == '/' && BUILTIN_SLASH_COMMANDS.contains(&token.as_str());
-                    if !is_unix_path && !is_builtin && is_valid_skill_id(&token) && !found.contains(&token) {
+                    let is_builtin =
+                        prefix == '/' && BUILTIN_SLASH_COMMANDS.contains(&token.as_str());
+                    if !is_unix_path
+                        && !is_builtin
+                        && is_valid_skill_id(&token)
+                        && !found.contains(&token)
+                    {
                         found.push(token.clone());
                     }
                     token.clear();
                     reading_prefix = None;
                 }
-            } else if ch == '@' || (ch == '/' && prev_char.map_or(true, |p| p.is_whitespace())) {
+            } else if ch == '@' || (ch == '/' && prev_char.is_none_or(|p| p.is_whitespace())) {
                 reading_prefix = Some(ch);
                 token.clear();
             }

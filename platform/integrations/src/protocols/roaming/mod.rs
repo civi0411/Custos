@@ -30,8 +30,8 @@ mod handshake;
 mod identity;
 mod node;
 pub mod peer_dispatch;
-pub mod permit_approval;
 mod peerbook;
+pub mod permit_approval;
 mod relay;
 mod trust;
 

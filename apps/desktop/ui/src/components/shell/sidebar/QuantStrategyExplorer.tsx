@@ -155,7 +155,7 @@ export const QuantStrategyExplorer: React.FC<QuantStrategyExplorerProps> = ({
         title="Strategies"
         count={strategies.length}
         storageKey="custos.quant.strategies"
-        bodyClassName="space-y-1.5"
+        bodyClassName="space-y-0"
       >
         {loadingStrategies && allStrategies.length === 0 ? (
           <div className="px-2 py-2 text-[11px] text-fg-subtle">
@@ -166,7 +166,7 @@ export const QuantStrategyExplorer: React.FC<QuantStrategyExplorerProps> = ({
             No strategies yet.
           </div>
         ) : strategies.length === 0 ? (
-          <div className="p-3 text-center space-y-2 rounded-xl border border-border-subtle/70 bg-surface-1/60 text-[11px] text-fg-muted">
+          <div className="px-2 py-4 text-center space-y-2 text-[11px] text-fg-muted">
             <div>No strategies match the current filter.</div>
             {onClearFilters && (
               <button
@@ -199,10 +199,10 @@ export const QuantStrategyExplorer: React.FC<QuantStrategyExplorerProps> = ({
                   const rect = event.currentTarget.getBoundingClientRect();
                   showStrategyMenu(rect.left, rect.bottom, event.currentTarget, strat);
                 }}
-                className={`block w-full p-2.5 rounded-xl border text-left cursor-pointer transition space-y-1 ${
+                className={`block w-full border-b border-border-subtle/40 px-2.5 py-1.5 text-left cursor-pointer transition space-y-0.5 ${
                   isSelected
-                    ? 'border-border-default border-l-2 border-l-workbench-accent bg-surface-2'
-                    : 'border-border-subtle/80 bg-surface-1/70 hover:bg-surface-2/80'
+                    ? 'border-l-2 border-l-workbench-accent bg-surface-2/80'
+                    : 'hover:bg-surface-2/60'
                 }`}
               >
                 <div className="flex items-center justify-between gap-2">

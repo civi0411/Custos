@@ -109,7 +109,7 @@ export const CopilotTaskHub: React.FC<CopilotTaskHubProps> = ({
 
   if (tasks.length === 0) {
     return (
-      <div className="p-3 text-center space-y-2 rounded-xl border border-border-subtle/70 bg-surface-1/60 my-1">
+      <div className="px-2 py-4 text-center space-y-2">
         <div className="text-fg-editor font-medium text-[11.5px]">No supervised tasks yet</div>
         <div className="text-fg-subtle text-[10.5px] leading-relaxed">
           Start a chat or create a task when you need tracking.
@@ -147,7 +147,7 @@ export const CopilotTaskHub: React.FC<CopilotTaskHubProps> = ({
 
   if (totalVisible === 0) {
     return (
-      <div className="p-3 text-center space-y-2 rounded-xl border border-border-subtle/70 bg-surface-1/60 text-[11px] text-fg-muted">
+      <div className="px-2 py-4 text-center space-y-2 text-[11px] text-fg-muted">
         <div>No tasks match the current filter.</div>
         {onClearFilters && (
           <button
@@ -170,7 +170,7 @@ export const CopilotTaskHub: React.FC<CopilotTaskHubProps> = ({
           title="Needs Review"
           count={groupedTasks.needsApproval.length}
           storageKey="custos.copilot.needs-review"
-          bodyClassName="space-y-1.5"
+          bodyClassName="space-y-0"
         >
           {groupedTasks.needsApproval.map((task) => {
             const isSelected = selectedTaskId === task.id;
@@ -186,14 +186,14 @@ export const CopilotTaskHub: React.FC<CopilotTaskHubProps> = ({
                   if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onSelectTask?.(task.id); }
                 }}
                 onContextMenu={(e) => openTaskMenu(e, task)}
-                className={`p-2.5 rounded-xl border transition cursor-pointer space-y-1.5 ${
+                className={`border-b border-border-subtle/40 px-2.5 py-1.5 transition cursor-pointer space-y-1 ${
                   isSelected
-                    ? 'bg-task-blocked/15 border-task-blocked/50 border-l-2 border-l-task-blocked text-task-blocked'
-                    : 'bg-task-blocked/5 hover:bg-task-blocked/10 border-task-blocked/25 text-fg-editor'
+                    ? 'border-l-2 border-l-task-blocked bg-task-blocked/12 text-task-blocked'
+                    : 'hover:bg-task-blocked/8 text-fg-editor'
                 }`}
               >
                 <div className="flex items-center justify-between gap-1 text-[10px]">
-                  <span className="font-mono px-1.5 py-0.5 rounded-md bg-task-blocked/20 text-task-blocked font-semibold uppercase tracking-wider text-[9px]">
+                  <span className="font-mono text-task-blocked font-semibold uppercase tracking-wider text-[9px]">
                     {task.contract?.pack_id === 'engineering'
                       ? 'Coding'
                       : task.contract?.pack_id === 'assistant'
@@ -203,7 +203,7 @@ export const CopilotTaskHub: React.FC<CopilotTaskHubProps> = ({
                   <span className="text-task-blocked font-mono text-[9px]">Action Needed</span>
                 </div>
                 <div className="text-xs font-medium line-clamp-2">{task.title || 'Untitled task'}</div>
-                <div className="flex items-center justify-between text-[10px] text-fg-subtle pt-1 border-t border-border-subtle/70 font-mono">
+                <div className="flex items-center justify-between text-[10px] text-fg-subtle font-mono">
                   <span>{formatRelativeTime(task.updated_at || task.created_at)}</span>
                   <span className="text-task-blocked font-sans font-medium hover:underline">Review ➔</span>
                 </div>
@@ -219,7 +219,7 @@ export const CopilotTaskHub: React.FC<CopilotTaskHubProps> = ({
           title="In Progress"
           count={groupedTasks.inProgress.length}
           storageKey="custos.copilot.in-progress"
-          bodyClassName="space-y-1.5"
+          bodyClassName="space-y-0"
         >
           {groupedTasks.inProgress.map((task) => {
             const isSelected = selectedTaskId === task.id;
@@ -235,14 +235,14 @@ export const CopilotTaskHub: React.FC<CopilotTaskHubProps> = ({
                   if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onSelectTask?.(task.id); }
                 }}
                 onContextMenu={(e) => openTaskMenu(e, task)}
-                className={`p-2.5 rounded-xl border transition cursor-pointer space-y-1.5 ${
+                className={`border-b border-border-subtle/40 px-2.5 py-1.5 transition cursor-pointer space-y-1 ${
                   isSelected
-                    ? 'bg-surface-2 border-border-default border-l-2 border-l-workbench-accent text-fg-editor'
-                    : 'bg-surface-1/70 hover:bg-surface-2/80 border-border-subtle/80 text-fg-editor'
+                    ? 'border-l-2 border-l-workbench-accent bg-surface-2/80 text-fg-editor'
+                    : 'hover:bg-surface-2/60 text-fg-editor'
                 }`}
               >
                 <div className="flex items-center justify-between gap-1 text-[10px]">
-                  <span className="font-mono px-1.5 py-0.5 rounded-md bg-surface-2 text-fg-muted text-[9px] capitalize">
+                  <span className="font-mono text-fg-muted text-[9.5px] capitalize">
                     {task.contract?.pack_id === 'engineering'
                       ? 'Coding'
                       : task.contract?.pack_id === 'assistant'
@@ -255,7 +255,7 @@ export const CopilotTaskHub: React.FC<CopilotTaskHubProps> = ({
                   </span>
                 </div>
                 <div className="text-xs font-medium line-clamp-2 text-fg-editor">{task.title || 'Untitled task'}</div>
-                <div className="flex items-center justify-end text-[10px] text-fg-subtle pt-0.5 font-mono">
+                <div className="flex items-center justify-end text-[10px] text-fg-subtle font-mono">
                   <span>{formatRelativeTime(task.updated_at || task.created_at)}</span>
                 </div>
               </div>
@@ -271,7 +271,7 @@ export const CopilotTaskHub: React.FC<CopilotTaskHubProps> = ({
           count={groupedTasks.standbyCompleted.length}
           defaultOpen={false}
           storageKey="custos.copilot.completed"
-          bodyClassName="space-y-1"
+          bodyClassName="space-y-0"
         >
           {groupedTasks.standbyCompleted.map((task) => {
             const isSelected = selectedTaskId === task.id;
@@ -303,10 +303,10 @@ export const CopilotTaskHub: React.FC<CopilotTaskHubProps> = ({
                     },
                   ], task, e.currentTarget);
                 }}
-                className={`group px-2.5 py-1.5 rounded-xl border transition cursor-pointer flex items-center justify-between text-xs ${
+                className={`group border-b border-border-subtle/40 px-2.5 py-1.5 transition cursor-pointer flex items-center justify-between text-xs ${
                   isSelected
-                    ? 'bg-surface-2 border-border-subtle border-l-2 border-l-workbench-accent text-fg-editor'
-                    : 'hover:bg-surface-2/50 border-transparent text-fg-muted'
+                    ? 'border-l-2 border-l-workbench-accent bg-surface-2/80 text-fg-editor'
+                    : 'hover:bg-surface-2/60 text-fg-muted'
                 }`}
               >
                 <div className="flex items-center gap-2 min-w-0 mr-2">

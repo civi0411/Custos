@@ -50,7 +50,7 @@ export function quotaGroups(provider: string, windows: QuotaWindow[]) {
 
 function QuotaView({ quota, provider, compact = false }: { quota?: ProviderQuotaSnapshot; provider: string; compact?: boolean }) {
   if (provider === 'local' || quota?.status === 'not_applicable') return <span className="text-fg-subtle">No provider quota (local inference)</span>;
-  const windows = quota?.status === 'available' ? quota.windows : [];
+  const windows = quota?.status === 'available' ? quota.windows : quota?.last_good?.windows ?? [];
   const exceptions = ['copilot', 'github', 'ollama'].includes(provider);
   const projection = quotaGroups(provider, windows);
   const renderRow = (label: string, window?: QuotaWindow) => {
@@ -77,7 +77,7 @@ function QuotaView({ quota, provider, compact = false }: { quota?: ProviderQuota
       </div>)}
       {projection.additional.length > 0 && <details className="text-fg-muted"><summary className="cursor-pointer text-[10px]">Other reported limits ({projection.additional.length})</summary><div className="mt-2 space-y-2">{projection.additional.map(window => renderRow(window.name, window))}</div></details>}
     </>}
-    {!compact && quota && <p className="text-[10px] text-fg-subtle">{quota.source === 'provider_compatibility' ? 'Provider compatibility endpoint' : 'Provider snapshot'} · {new Date(quota.fetched_at).toLocaleString()}</p>}
+    {!compact && quota && <p className="text-[10px] text-fg-subtle">{quota.status === 'unavailable' ? `Last check failed${quota.last_good ? ` · showing last good sample from ${new Date(quota.last_good.fetched_at).toLocaleString()}` : ''}` : quota.status === 'unsupported' ? 'Last capability check' : quota.source === 'provider_compatibility' ? 'Provider compatibility endpoint' : 'Provider snapshot'} · {new Date(quota.fetched_at).toLocaleString()}</p>}
   </div>;
 }
 
@@ -100,19 +100,19 @@ export const UsageMonitor: React.FC = () => {
   const alive = useRef(false);
   const busy = useRef(false);
 
-  const refresh = useCallback(async (quota: boolean) => {
+  const refresh = useCallback(async (quota: boolean, forceRefresh = false) => {
     if (busy.current) return;
     busy.current = true; setLoading(true); setError('');
     try {
       const [local, metrics] = await Promise.all([
-        daemonClient.getProviderUsage(false),
+        daemonClient.getProviderUsage(false, forceRefresh),
         daemonClient.getSessionMetrics().catch(() => null),
       ]);
       if (!alive.current) return;
       setReport(previous => ({ ...local, quotas: previous?.quotas || [] }));
       if (metrics) setEstimatedCost(metrics.estimated_cost_usd);
       if (quota) {
-        const complete = await daemonClient.getProviderUsage(true);
+        const complete = await daemonClient.getProviderUsage(true, forceRefresh);
         if (alive.current) setReport(complete);
       }
     } catch (err) { if (alive.current) setError(err instanceof Error ? err.message : String(err)); }
@@ -123,7 +123,7 @@ export const UsageMonitor: React.FC = () => {
     alive.current = true; void refresh(true);
     const unsub = daemonClient.subscribeGlobalEvents((ev) => {
       if ((ev.type === 'run_updated' || ev.type === 'grant_updated' || ev.type === 'lagged') && !document.hidden) {
-        void refresh(false);
+        void refresh(false, true);
       }
     });
     const timer = window.setInterval(() => { if (!document.hidden) void refresh(false); }, 60_000);
@@ -205,7 +205,7 @@ export const UsageMonitor: React.FC = () => {
           <option value="1">Last 24 hours</option>
           <option value="7">Last 7 days</option>
           <option value="30">Last 30 days</option>
-          <option value="all">All recorded</option>
+          <option value="all">{report?.history && !report.history.truncated ? 'All recorded' : `Latest ${(report?.history?.limit ?? 2_500).toLocaleString()}`}</option>
         </NativeSelect>
         <div role="group" aria-label="Usage view mode" className="flex rounded-lg border border-border-muted p-0.5 bg-surface-1">
           {(['Expanded', 'Compact'] as const).map(mode => (
@@ -221,6 +221,12 @@ export const UsageMonitor: React.FC = () => {
           ))}
         </div>
       </div>
+
+      {report?.history?.truncated && (
+        <p role="status" className="text-[11px] text-fg-muted">
+          Showing usage derived from the latest {report.history.limit.toLocaleString()} runs ({report.history.source_runs.toLocaleString()} runs exist). Older usage is outside this view.
+        </p>
+      )}
 
       {!report && loading && (
         <div role="status" className="rounded-xl border border-dashed border-border-muted bg-surface-1/50 p-6 text-center text-xs text-fg-muted">

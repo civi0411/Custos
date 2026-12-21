@@ -23,8 +23,11 @@ pub trait ShadowGitPort: Send + Sync {
         worktree_path: &Path,
         rev: &str,
     ) -> Result<(), DomainError>;
-    fn worktree_remove_force(&self, repo_dir: &Path, worktree_path: &Path)
-        -> Result<(), DomainError>;
+    fn worktree_remove_force(
+        &self,
+        repo_dir: &Path,
+        worktree_path: &Path,
+    ) -> Result<(), DomainError>;
     fn apply_patch_check_3way(&self, repo_dir: &Path, patch: &str) -> Result<(), DomainError>;
     fn apply_patch_3way(&self, repo_dir: &Path, patch: &str) -> Result<(), DomainError>;
     fn apply_patch_file(
@@ -70,4 +73,38 @@ pub trait ShadowGitPort: Send + Sync {
         repo_dir: &Path,
         message_with_trailers: &str,
     ) -> Result<String, DomainError>;
+
+    /// Creates a clean commit only when the branch head still matches the reviewed OID.
+    fn create_clean_commit_expected(
+        &self,
+        repo_dir: &Path,
+        expected_head_oid: &str,
+        message_with_trailers: &str,
+    ) -> Result<String, DomainError> {
+        let current_head = self.rev_parse(repo_dir, "HEAD")?;
+        if current_head != expected_head_oid {
+            return Err(DomainError::Conflict(format!(
+                "Git HEAD changed from reviewed {expected_head_oid} to {current_head}; review again before Ship"
+            )));
+        }
+        let commit_oid = self.create_clean_commit(repo_dir, message_with_trailers)?;
+        let parent_oid = self.rev_parse(repo_dir, &format!("{commit_oid}^"))?;
+        if parent_oid != expected_head_oid {
+            return Err(DomainError::Conflict(format!(
+                "Commit {commit_oid} was created against {parent_oid}, not reviewed {expected_head_oid}; reconcile and review again"
+            )));
+        }
+        Ok(commit_oid)
+    }
+
+    /// Finds a previously created single-parent ship commit after a crash between
+    /// Git ref update and durable receipt recording.
+    fn find_clean_commit_by_intent(
+        &self,
+        _repo_dir: &Path,
+        _expected_parent_oid: &str,
+        _intent_id: &str,
+    ) -> Result<Option<String>, DomainError> {
+        Ok(None)
+    }
 }

@@ -52,7 +52,6 @@ local-inference = [
 roaming = [
     "custos-integrations/roaming",
     "dep:anyhow",
-    "dep:futures",
 ]
 
 [dependencies]
@@ -86,7 +85,7 @@ keyring = { workspace = true }
 sha2 = { workspace = true }
 similar = { workspace = true }
 anyhow = { workspace = true, optional = true }
-futures = { workspace = true, optional = true }
+futures = { workspace = true }
 
 [dev-dependencies]
 custos-integrations = { workspace = true, features = ["test-support"] }

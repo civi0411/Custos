@@ -5,8 +5,8 @@
 
 use super::DaemonGovernedToolExecutor;
 use custos_contracts::{
-    digest, new_id, truncate_str_to_char_boundary, ArtifactLineageNode, ArtifactVersionRecord,
-    DomainError, UniversalResourceRef,
+    digest, new_id, truncate_str_to_char_boundary, ArtifactVersionRecord, DomainError,
+    UniversalResourceRef,
 };
 use custos_storage::ArtifactLineageEdgeRow;
 
@@ -82,7 +82,7 @@ pub(crate) fn resolve_enabled_domain(
     }
 }
 
-fn build_default_digest(title: &str, kind: &str, content: &str) -> String {
+pub(crate) fn build_default_digest(title: &str, kind: &str, content: &str) -> String {
     let first_line = content
         .lines()
         .map(str::trim)
@@ -180,25 +180,13 @@ impl DaemonGovernedToolExecutor {
         } else {
             raw_id.to_string()
         };
-        let final_id = if slug.is_empty() { new_id("art") } else { slug };
-        let artifact_path = format!("artifacts/{final_id}.{kind}");
-        let mime = mime_for_kind(&kind);
-
-        // 1. Write content bytes into FsArtifactStore (CAS)
-        let cas = self.resolve_cas_store();
-        let cas_ref = cas.put(content.as_bytes(), Some(mime.to_string())).await?;
-        let cas_sha256 = cas_ref.hash;
-        let size_bytes = content.len() as u64;
-
-        // 2. Resolve ScopeEnvelope from Run metadata + Task + InvocationContext
+        // Resolve the workspace and workbench from trusted Run and Task metadata.
         let run_meta = store
             .runs()
-            .get_run(&ctx.run_id)
-            .ok()
-            .flatten()
+            .get_run(&ctx.run_id)?
             .map(|r| r.metadata)
             .unwrap_or(serde_json::Value::Null);
-        let task_rec = store.tasks().get_task(&ctx.task_id).ok().flatten();
+        let task_rec = store.tasks().get_task(&ctx.task_id)?;
         let meta_str = |key: &str| -> Option<String> {
             run_meta
                 .get(key)
@@ -214,6 +202,64 @@ impl DaemonGovernedToolExecutor {
                 .and_then(|v| v.as_str())
                 .map(str::to_string)
         });
+        let base_id = if slug.is_empty() { new_id("art") } else { slug };
+        let spine = store.sovereign_spine();
+        let existing = spine.get_artifact_version(&base_id, None)?;
+        let final_id = if let Some(workspace) = workspace_id.as_deref() {
+            let scoped_id = format!(
+                "art_{}",
+                digest(
+                    serde_json::json!([workspace, base_id])
+                        .to_string()
+                        .as_bytes()
+                )
+            );
+            if spine.get_artifact_version(&scoped_id, None)?.is_some()
+                || existing
+                    .as_ref()
+                    .is_some_and(|head| head.workspace_id.as_deref() != Some(workspace))
+            {
+                scoped_id
+            } else {
+                base_id
+            }
+        } else {
+            base_id
+        };
+        let artifact_path = format!("artifacts/{final_id}.{kind}");
+        let mime = mime_for_kind(&kind);
+
+        // Write content bytes after resolving the workspace-owned artifact identity.
+        let cas = self.resolve_cas_store();
+        let cas_sha256 = digest(content.as_bytes());
+        let size_bytes = content.len() as u64;
+        let publication_id = match params
+            .get("publication_id")
+            .and_then(|value| value.as_str())
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
+        {
+            Some(value) if value.len() <= 200 => value.to_string(),
+            Some(_) => {
+                return Err(DomainError::Validation(
+                    "publish_artifact publication_id exceeds 200 bytes".into(),
+                ));
+            }
+            None => format!(
+                "caspub_{}",
+                digest(format!("{}\0{}\0{}", ctx.run_id, final_id, cas_sha256).as_bytes())
+            ),
+        };
+        store
+            .sovereign_spine()
+            .begin_cas_publication(&publication_id, &cas_sha256, size_bytes)?;
+        let cas_ref = cas.put(content.as_bytes(), Some(mime.to_string())).await?;
+        if cas_ref.hash != cas_sha256 {
+            return Err(DomainError::Conflict(
+                "CAS returned a digest that does not match artifact content".into(),
+            ));
+        }
+
         let room_id = meta_str("room_id");
         let session_id = meta_str("session_id").or_else(|| {
             task_rec
@@ -241,23 +287,8 @@ impl DaemonGovernedToolExecutor {
         let workbench_id =
             canonical_workbench_id(raw_wb.or(pack_from_task).as_deref().unwrap_or("assistant"));
 
-        // 3. Increment version and pin CAS hash via `artifact_lineage` + `artifact_versions`
-        let shared = store.shared_capabilities();
-        let existing = shared
-            .list_artifact_lineage(&artifact_path)
-            .unwrap_or_default();
-        let next_ver = existing.last().map(|n| n.version + 1).unwrap_or(1);
-        let parent_hash = existing.last().map(|n| n.content_hash.clone());
+        // 3. Atomically allocate an immutable version and pin its CAS hash.
         let now_ts = chrono::Utc::now().timestamp();
-
-        shared.record_artifact_lineage(&ArtifactLineageNode {
-            artifact_path: artifact_path.clone(),
-            version: next_ver,
-            content_hash: cas_sha256.clone(),
-            produced_by_run_id: Some(ctx.run_id.clone()),
-            parent_version_hash: parent_hash.clone(),
-            timestamp: now_ts,
-        })?;
 
         let language = params
             .get("language")
@@ -274,7 +305,7 @@ impl DaemonGovernedToolExecutor {
 
         let record = ArtifactVersionRecord {
             artifact_id: final_id.clone(),
-            version: next_ver,
+            version: 0,
             artifact_path: artifact_path.clone(),
             kind: kind.clone(),
             domain: resolved_domain.clone(),
@@ -298,7 +329,11 @@ impl DaemonGovernedToolExecutor {
             author_persona_id,
             created_at: now_ts,
         };
-        store.sovereign_spine().insert_artifact_version(&record)?;
+        let (record, parent_hash) = store.sovereign_spine().append_prepared_artifact_version(
+            record,
+            &publication_id,
+            None,
+        )?;
 
         if let Some(ref p_hash) = parent_hash.filter(|h| h.len() == 64) {
             let child_urr =
@@ -329,7 +364,8 @@ impl DaemonGovernedToolExecutor {
         let mut out = serde_json::json!({
             "artifact_id": final_id,
             "artifact_path": artifact_path,
-            "version": next_ver,
+            "version": record.version,
+            "publication_id": publication_id,
             "content_hash": cas_sha256,
             "cas_sha256": cas_sha256,
             "size_bytes": size_bytes,

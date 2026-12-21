@@ -39,6 +39,23 @@ async fn test_command_id_dedup_and_conflict_rejection() {
 
     // Must return identical task_id, NOT create a second task!
     assert_eq!(task_id1, task_id2);
+    let cross_caller = dispatcher
+        .handle_request_with_caller_scope(
+            ApiRequest {
+                id: "cross-caller".into(),
+                method: "v1.tasks.create".into(),
+                params: serde_json::json!({
+                    "title": "Idempotent Task",
+                    "command_id": cmd_id,
+                }),
+            },
+            "agent:other-key",
+        )
+        .await;
+    assert!(cross_caller
+        .error
+        .unwrap()
+        .contains("different caller scope"));
 
     // 3. Same command_id with DIFFERENT payload -> must be rejected with Conflict error
     let req3 = ApiRequest {

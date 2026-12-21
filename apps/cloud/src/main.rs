@@ -52,6 +52,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                 if n >= 3
                     && (peek_buf.starts_with(b"GET")
                         || peek_buf.starts_with(b"POS")
+                        || peek_buf.starts_with(b"PUT")
                         || peek_buf.starts_with(b"OPT"))
                 {
                     let _ = handle_http_or_ws(socket, rt, hub).await;

@@ -7,7 +7,7 @@ use custos_continuity_core::{
     SecretScanReport, SecretVerdict, WrapTarget, FLAG_PADDED,
 };
 use custos_contracts::continuity::{ContinuityManifest, SafeRelPath, UncommittedDelta};
-use custos_contracts::evidence::causal_blame::CanonicalWorkbenchId;
+use custos_contracts::evidence::causal_blame::CanonicalPodId;
 use custos_sdk::local_api::LocalApiClient;
 use ed25519_dalek::SigningKey;
 use serde_json::{json, Value};
@@ -48,15 +48,20 @@ pub async fn execute_continuity(
     cmd: ContinuityCommand,
 ) -> Result<Value, String> {
     match cmd {
-        ContinuityCommand::Export { output, passphrase, workspace_id, workbench } => {
-            run_export_command(client, output, passphrase, workspace_id, workbench).await
-        }
-        ContinuityCommand::Resume { bundle_path, passphrase } => {
-            run_inspect_or_resume(client, bundle_path, passphrase, true).await
-        }
-        ContinuityCommand::Inspect { bundle_path, passphrase } => {
-            run_inspect_or_resume(client, bundle_path, passphrase, false).await
-        }
+        ContinuityCommand::Export {
+            output,
+            passphrase,
+            workspace_id,
+            workbench,
+        } => run_export_command(client, output, passphrase, workspace_id, workbench).await,
+        ContinuityCommand::Resume {
+            bundle_path,
+            passphrase,
+        } => run_inspect_or_resume(client, bundle_path, passphrase, true).await,
+        ContinuityCommand::Inspect {
+            bundle_path,
+            passphrase,
+        } => run_inspect_or_resume(client, bundle_path, passphrase, false).await,
     }
 }
 
@@ -68,7 +73,9 @@ pub async fn run_export_command(
     workbench: String,
 ) -> Result<Value, String> {
     if let Some(c) = client {
-        let cwd = std::env::current_dir().map(|p| p.to_string_lossy().to_string()).ok();
+        let cwd = std::env::current_dir()
+            .map(|p| p.to_string_lossy().to_string())
+            .ok();
         return send_rpc(
             c,
             "cli-export",
@@ -86,9 +93,10 @@ pub async fn run_export_command(
 
     // Standalone mode: seal current repo diff directly with Argon2id passphrase
     let pw = passphrase.ok_or_else(|| {
-        "Standalone export requires --passphrase (or run while custos-daemon is running)".to_string()
+        "Standalone export requires --passphrase (or run while custos-daemon is running)"
+            .to_string()
     })?;
-    let wb = CanonicalWorkbenchId::from_alias(&workbench).unwrap_or(CanonicalWorkbenchId::Coding);
+    let wb = CanonicalPodId::from_alias(&workbench).unwrap_or(CanonicalPodId::Coding);
     let git_diff = std::process::Command::new("git")
         .args(["diff", "HEAD"])
         .output()
@@ -150,8 +158,16 @@ pub async fn run_export_command(
         &manifest,
         header,
         &[
-            WrapTarget::Argon2id { passphrase: pw.as_bytes(), m_kib: 65_536, t_cost: 2, p_cost: 1 },
-            WrapTarget::EpochKey { epoch_key: ep.key.as_bytes(), epoch: 0 },
+            WrapTarget::Argon2id {
+                passphrase: pw.as_bytes(),
+                m_kib: 65_536,
+                t_cost: 2,
+                p_cost: 1,
+            },
+            WrapTarget::EpochKey {
+                epoch_key: ep.key.as_bytes(),
+                epoch: 0,
+            },
         ],
         &signing,
     )
@@ -172,8 +188,14 @@ pub async fn run_inspect_or_resume(
     resume: bool,
 ) -> Result<Value, String> {
     if let Some(c) = client {
-        let cwd = std::env::current_dir().map(|p| p.to_string_lossy().to_string()).ok();
-        let method = if resume { "v1.continuity.resume" } else { "v1.continuity.inspect" };
+        let cwd = std::env::current_dir()
+            .map(|p| p.to_string_lossy().to_string())
+            .ok();
+        let method = if resume {
+            "v1.continuity.resume"
+        } else {
+            "v1.continuity.inspect"
+        };
         return send_rpc(
             c,
             "cli-continuity",
@@ -183,18 +205,32 @@ pub async fn run_inspect_or_resume(
         .await;
     }
 
+    if resume {
+        return Err(
+            "Standalone `continuity resume` requires a running custos daemon; inspect works offline."
+                .to_string(),
+        );
+    }
+
     let wire = std::fs::read(&bundle_path).map_err(|e| e.to_string())?;
     let bundle = CstbBundle::decode(&wire).map_err(|e| e.to_string())?;
-    let pw = passphrase.ok_or_else(|| "Standalone inspect/resume requires --passphrase".to_string())?;
+    let pw =
+        passphrase.ok_or_else(|| "Standalone inspect/resume requires --passphrase".to_string())?;
     let mut bk = None;
     for kw in &bundle.key_wraps {
-        if let Ok(k) = kw.open_with_passphrase(&bundle.header.opaque_stream_id, bundle.header.epoch, pw.as_bytes()) {
+        if let Ok(k) = kw.open_with_passphrase(
+            &bundle.header.opaque_stream_id,
+            bundle.header.epoch,
+            pw.as_bytes(),
+        ) {
             bk = Some(k);
             break;
         }
     }
     let bk = bk.ok_or_else(|| "Invalid passphrase for bundle".to_string())?;
-    let manifest: ContinuityManifest = bundle.open_with_bk(bk.as_bytes()).map_err(|e| e.to_string())?;
+    let manifest: ContinuityManifest = bundle
+        .open_with_bk(bk.as_bytes())
+        .map_err(|e| e.to_string())?;
     Ok(json!({
         "mode": "standalone",
         "bundle_hash": hex_encode(&bundle.bundle_hash),

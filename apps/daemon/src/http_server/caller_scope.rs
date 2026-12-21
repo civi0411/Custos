@@ -45,7 +45,6 @@ impl CallerScopePolicy {
                     | "v1.assistant.outbox.list"
                     | "v1.system.decide"
                     | "v1.skills.list"
-                    | "v1.datasets.curate_from_runs"
                     | "v1.gateway.complete"
                     | "v1.models.catalog"
             ),
@@ -214,6 +213,10 @@ mod tests {
         assert!(!CallerScopePolicy::allows(
             scope.clone(),
             "v1.providers.save"
+        ));
+        assert!(!CallerScopePolicy::allows(
+            scope.clone(),
+            "v1.datasets.curate_from_runs"
         ));
         assert!(!CallerScopePolicy::allows(
             scope.clone(),

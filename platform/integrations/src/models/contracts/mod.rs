@@ -4,6 +4,7 @@ pub mod conformance;
 pub mod events;
 pub mod port;
 pub mod request;
+pub(crate) mod stream_bridge;
 pub mod tool;
 pub mod turn;
 pub mod types;

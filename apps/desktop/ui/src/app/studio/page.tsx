@@ -289,6 +289,7 @@ export function StudioPage() {
           id: target.tab,
           title: target.title,
           url,
+          targetPane: target.placement || 'primary',
           placement: target.placement || 'primary',
           workspaceId: target.workspaceId,
         });

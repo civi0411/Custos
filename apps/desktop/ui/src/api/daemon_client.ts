@@ -85,15 +85,16 @@ export class DaemonClient {
   }
 
   public async resolveIpcToken(): Promise<string | null> {
-    if (this.ipcToken !== undefined) return this.ipcToken;
+    if (this.ipcToken) return this.ipcToken;
     if (!this.isTauri) return (this.ipcToken = null);
     try {
       const tok = await invoke<string | null>('custos_ipc_token');
-      this.ipcToken = tok && tok.trim() ? tok.trim() : null;
+      this.ipcToken = tok && tok.trim() ? tok.trim() : undefined;
+      return this.ipcToken ?? null;
     } catch {
-      this.ipcToken = null;
+      // Do not poison cache permanently on transient startup IPC failures.
+      return null;
     }
-    return this.ipcToken;
   }
 
   async watchRun(
@@ -236,8 +237,8 @@ export class DaemonClient {
   // Workflow Telemetry & Execution Supervision
   getSupervisionOverview = (): Promise<import('../types/workflow_telemetry').SupervisionOverview> => this.request('v1.workflow.overview');
   listSupervisionRuns = (params?: { workbench_id?: string; status?: string; limit?: number }): Promise<{ runs: import('../types/workflow_telemetry').SupervisionRunRecord[] }> => this.request('v1.workflow.runs', params || {});
-  getRunWaterfall = (runId: string): Promise<import('../types/workflow_telemetry').RunWaterfallView | null> => this.request('v1.workflow.inspect', { run_id: runId });
-  listSupervisionLogs = (params?: { run_id?: string; level?: string; span_id?: string; limit?: number }): Promise<{ logs: import('../types/workflow_telemetry').SupervisionLogEntry[] }> => this.request('v1.workflow.logs', params || {});
+  getRunWaterfall = (runId: string, workspaceId?: string): Promise<import('../types/workflow_telemetry').RunWaterfallView | null> => this.request('v1.workflow.inspect', { run_id: runId, ...(workspaceId ? { workspace_id: workspaceId } : {}) });
+  listSupervisionLogs = (params?: { run_id?: string; workspace_id?: string; level?: string; span_id?: string; limit?: number }): Promise<{ logs: import('../types/workflow_telemetry').SupervisionLogEntry[] }> => this.request('v1.workflow.logs', params || {});
   listSupervisionFindings = (params?: { run_id?: string; workbench_id?: string; severity?: string; unresolved_only?: boolean; limit?: number }): Promise<{ findings: import('../types/workflow_telemetry').SupervisionFinding[] }> => this.request('v1.workflow.findings', params || {});
   listSupervisionErrors = (params?: { workbench_id?: string; limit?: number }): Promise<{ error_groups: import('../types/workflow_telemetry').ErrorGroupSummary[] }> => this.request('v1.workflow.errors', params || {});
   listSupervisionProfiles = (): Promise<{ profiles: import('../types/workflow_telemetry').SupervisionProfile[] }> => this.request('v1.workflow.profiles');

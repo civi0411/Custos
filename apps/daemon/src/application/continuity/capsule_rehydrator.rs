@@ -21,31 +21,43 @@ pub(crate) fn open_capsule_in_ram(
     epoch_key: Option<&[u8; 32]>,
     wrk_recovery_key: Option<&[u8; 32]>,
 ) -> Result<CapsulePreview, DomainError> {
-    let bundle = CstbBundle::decode(wire_bytes).map_err(|e| DomainError::Validation(e.to_string()))?;
+    let bundle =
+        CstbBundle::decode(wire_bytes).map_err(|e| DomainError::Validation(e.to_string()))?;
     let mut bk: Option<Secret32> = None;
 
     for kw in &bundle.key_wraps {
         if let Some(pw) = passphrase {
-            if let Ok(k) = kw.open_with_passphrase(&bundle.header.opaque_stream_id, bundle.header.epoch, pw) {
+            if let Ok(k) =
+                kw.open_with_passphrase(&bundle.header.opaque_stream_id, bundle.header.epoch, pw)
+            {
                 bk = Some(k);
                 break;
             }
         }
         if let Some(ek) = epoch_key {
-            if let Ok(k) = kw.open_with_epoch_key(&bundle.header.opaque_stream_id, bundle.header.epoch, ek, bundle.header.epoch) {
+            if let Ok(k) = kw.open_with_epoch_key(
+                &bundle.header.opaque_stream_id,
+                bundle.header.epoch,
+                ek,
+                bundle.header.epoch,
+            ) {
                 bk = Some(k);
                 break;
             }
         }
         if let Some(rk) = wrk_recovery_key {
-            if let Ok(k) = kw.open_with_wrk_recovery(&bundle.header.opaque_stream_id, bundle.header.epoch, rk) {
+            if let Ok(k) =
+                kw.open_with_wrk_recovery(&bundle.header.opaque_stream_id, bundle.header.epoch, rk)
+            {
                 bk = Some(k);
                 break;
             }
         }
     }
 
-    let bk = bk.ok_or_else(|| DomainError::Unauthorized("No matching key or passphrase to decrypt bundle".into()))?;
+    let bk = bk.ok_or_else(|| {
+        DomainError::Unauthorized("No matching key or passphrase to decrypt bundle".into())
+    })?;
     let manifest: ContinuityManifest = bundle
         .open_with_bk(bk.as_bytes())
         .map_err(|e| DomainError::Validation(e.to_string()))?;

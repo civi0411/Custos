@@ -108,7 +108,5 @@ async fn rented_gpu_live_mode_fails_closed_until_remote_runner_exists() {
         None,
     );
     let submit_err = adapter.submit(&attempt, "idem").await.unwrap_err();
-    assert!(submit_err
-        .to_string()
-        .contains("custos-worker"));
+    assert!(submit_err.to_string().contains("custos-worker"));
 }

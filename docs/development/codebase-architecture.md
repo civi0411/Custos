@@ -4,6 +4,16 @@
 > **Source of Truth:** Authoritatively governed by [Custos Master Specification](../../Custos.md). 
 > **Documentation Triad:** Synchronized with [`../../Custos.md`](../../Custos.md), [`../architecture/README.md`](../architecture/README.md), and [`../architecture/ecosystem-overview-and-surfaces.md`](../architecture/ecosystem-overview-and-surfaces.md).
 
+The [unified Custos architecture](../architecture/custos-unified-architecture.md) maps the checkout, runtime, context compiler, artifact publication and workbench data seams to their current owners and refactor gates.
+
+Current integrity-fix ownership: `apps/daemon/src/bootstrap/reaper.rs` gates every CAS root on complete pin reads; `platform/storage/src/repositories/shared_capabilities/artifacts.rs` and `platform/storage/src/repositories/sovereign_spine.rs` own strict pin queries; [`artifact_versions_append.rs`](../../platform/storage/src/repositories/artifact_versions_append.rs) (67 lines) adds `SovereignSpineRepository::append_artifact_version`, which atomically allocates an immutable version and its lineage pin, while `artifact_versions.rs` (554 lines) owns version reads, scoped queries, and strict direct insert; `workbenches/quant/src/services/sweep.rs` owns validation-only sweep metrics; `platform/engine/src/orchestration/task_runtime/execution/candidate_race.rs` owns pre-dispatch workspace and oracle handling. The [unified implementation plan](custos-implementation-plan.md) tracks the implementation sequence, source-level findings, and acceptance criteria.
+
+The daemon routes authenticated Gateway and MCP calls into the same command ledger. Startup reconciliation retains uncertain command IDs. Storage owns CAS intent renewal and the workspace check on artifact append. Workflow telemetry verifies requested workspace scope against the Core run record. The Git adapter locates Ship commits using local refs and reflogs.
+
+The [model execution lane](../../platform/engine/src/orchestration/task_runtime/execution/model.rs) and [native execution lane](../../platform/engine/src/orchestration/task_runtime/execution/native.rs) record context fingerprints at their adapter boundaries. The [Research handoff handler](../../apps/daemon/src/application/research/reviews/handoff.rs) resumes tasks from Core metadata across Research and Core reopen. The [artifact publication tool](../../apps/daemon/src/tool_executor/publish_artifact.rs) resolves workspace-specific artifact IDs when a name is already owned by another workspace.
+
+
+
 ---
 
 ## 1. System Invariants & Architectural Rings
@@ -41,7 +51,7 @@ Custos is structured as a **Topic-Driven Monorepo** organized into four concentr
 
 ---
 
-## 2. Monorepo Crate Registry (18 Workspace Packages)
+## 2. Monorepo Crate Registry (19 Workspace Packages)
 
 The workspace manifest (`Cargo.toml`) defines 18 canonical crates:
 

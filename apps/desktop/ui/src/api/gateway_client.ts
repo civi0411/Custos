@@ -326,10 +326,11 @@ export class GatewayAndSkillsClient {
   }
 
   async curateDatasetFromRuns(params: {
+    consentGranted: boolean;
     format?: 'sharegpt' | 'chatml' | 'dpo';
     baseModel?: string;
     includeDpoRaces?: boolean;
-    records?: unknown[];
+    records: unknown[];
   }): Promise<{
     format: string;
     record_count: number;
@@ -343,7 +344,8 @@ export class GatewayAndSkillsClient {
       format: params.format ?? 'sharegpt',
       base_model: params.baseModel,
       include_dpo_races: params.includeDpoRaces ?? true,
-      records: params.records ?? [],
+      records: params.records,
+      consent_granted: params.consentGranted,
     });
   }
 
@@ -520,6 +522,16 @@ export class GatewayAndSkillsClient {
 
   async getContinuityRecoveryWords(): Promise<{ words: string[]; epoch: number }> {
     return this.transport.request('v1.continuity.recovery.words', {});
+  }
+
+  async restoreContinuityRecoveryWords(
+    words: string[],
+    workspaceId?: string,
+  ): Promise<Record<string, unknown>> {
+    return this.transport.request('v1.continuity.recovery.restore', {
+      words,
+      ...(workspaceId ? { workspace_id: workspaceId } : {}),
+    });
   }
 
   async createContinuityPairingOffer(endpointHint?: string): Promise<Record<string, unknown>> {

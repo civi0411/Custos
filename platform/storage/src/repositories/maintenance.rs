@@ -77,7 +77,7 @@ impl MaintenanceRepository {
         let now_iso = chrono::Utc::now().to_rfc3339();
         let command_ledger_expired = conn
             .query_row(
-                "SELECT COUNT(*) FROM command_ledger WHERE (expires_at_ms IS NOT NULL AND expires_at_ms <= ?1) OR expires_at <= ?2",
+                "SELECT COUNT(*) FROM command_ledger WHERE state = 'completed' AND ((expires_at_ms IS NOT NULL AND expires_at_ms <= ?1) OR expires_at <= ?2)",
                 params![now_ms, now_iso],
                 |r| r.get::<_, i64>(0),
             )
@@ -146,7 +146,7 @@ impl MaintenanceRepository {
                      status = 'running'
                      OR (
                          status = 'blocked'
-                         AND COALESCE(json_extract(metadata, '$.approval_required'), '') != 'true'
+                         AND COALESCE(json_extract(metadata, '$.approval_required'), 0) NOT IN (1, '1', 'true')
                          AND (title LIKE '[%]%' OR title LIKE 'Delegated to %' OR json_extract(metadata, '$.persona_id') IS NOT NULL)
                      )
                  )
@@ -213,11 +213,10 @@ impl MaintenanceRepository {
             let now_iso = now.to_rfc3339();
 
             if opts.prune_expired_commands {
-                let cutoff_1d = (now - chrono::Duration::days(1)).to_rfc3339();
                 report.commands_deleted = conn
                     .execute(
-                        "DELETE FROM command_ledger WHERE (expires_at_ms IS NOT NULL AND expires_at_ms <= ?1) OR expires_at <= ?2 OR (state = 'completed' AND created_at <= ?3)",
-                        params![now_ms, now_iso, cutoff_1d],
+                        "DELETE FROM command_ledger WHERE state = 'completed' AND ((expires_at_ms IS NOT NULL AND expires_at_ms <= ?1) OR expires_at <= ?2)",
+                        params![now_ms, now_iso],
                     )
                     .unwrap_or(0);
             }
@@ -235,7 +234,7 @@ impl MaintenanceRepository {
                     let cutoff_iso = (now - chrono::Duration::days(days as i64)).to_rfc3339();
                     legacy_msgs += conn
                         .execute(
-                            "DELETE FROM outbox_messages WHERE (typeof(created_at) = 'integer' AND created_at <= ?1) OR (typeof(created_at) = 'text' AND created_at <= ?2)",
+                            "DELETE FROM outbox_messages WHERE status NOT IN ('pending', 'approved', 'dispatching') AND ((typeof(created_at) = 'integer' AND created_at <= ?1) OR (typeof(created_at) = 'text' AND created_at <= ?2))",
                             params![cutoff_secs, cutoff_iso],
                         )
                         .unwrap_or(0);

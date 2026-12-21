@@ -8,6 +8,22 @@ mod runner;
 use super::*;
 use custos_contracts::{new_id, RunHandle, StartRunCommand};
 
+/// Fingerprints the context at the adapter boundary without copying prompt text into telemetry.
+fn context_dispatch_record(
+    destination: &str,
+    attempt_id: &str,
+    context: &serde_json::Value,
+) -> serde_json::Value {
+    let payload = context.to_string();
+    serde_json::json!({
+        "digest": format!("sha256:{}", custos_contracts::digest(payload.as_bytes())),
+        "format": "context-dispatch-v1",
+        "destination": destination,
+        "attempt_id": attempt_id,
+        "state": "prepared",
+    })
+}
+
 impl TaskRuntime {
     pub(super) async fn dispatch_run(
         &self,
@@ -381,7 +397,8 @@ mod overlay_tests {
     #[test]
     fn priority_budget_preserves_guardrails_over_8192_chars() {
         let skill = "SKILL ".repeat(2000);
-        let guardrail = "[ISOLATED_REVIEW_SUBTHREAD id=\"sub_1\"]\nGuardrail: READ-ONLY INVESTIGATION.";
+        let guardrail =
+            "[ISOLATED_REVIEW_SUBTHREAD id=\"sub_1\"]\nGuardrail: READ-ONLY INVESTIGATION.";
         let combined = format!("{skill}\n\n{guardrail}");
         let bounded = bound_domain_context_overlay(&combined, 8_192);
         assert!(bounded.starts_with("[ISOLATED_REVIEW_SUBTHREAD"));

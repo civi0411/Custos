@@ -1,6 +1,5 @@
 import React, { useState, useRef } from 'react';
 import {
-  MapPin,
   Sparkles,
   Send,
   Trash2,
@@ -136,44 +135,32 @@ export const FigureAnnotator: React.FC<FigureAnnotatorProps> = ({
   return (
     <div className="flex flex-col h-full bg-[var(--color-canvas)] text-[var(--color-editor-fg)] select-none font-sans relative overflow-hidden">
       {saveError && <p role="alert" className="text-xs text-task-failed p-3">{saveError}</p>}
-      {/* Header controls */}
-      <div className="flex items-center justify-between px-4 py-2 border-b border-[var(--color-border-muted)] bg-[var(--color-surface-1)] z-20">
-        <div className="flex items-center gap-2 text-xs text-[var(--color-fg-muted)]">
-          <MapPin size={13} className="workbench-accent" />
-          <span className="font-semibold text-[var(--color-editor-fg)]">Figure Annotator</span>
-          <span className="text-[var(--color-border-default)]">·</span>
-          <span>Click anywhere on figure to drop numbered pin</span>
-        </div>
-
-        <div className="flex items-center gap-2">
-          {/* Zoom controls */}
-          <div className="flex items-center bg-[var(--color-surface-2)] border border-[var(--color-border-default)] rounded-lg p-0.5">
-            <button
-              onClick={() => setZoomLevel((z) => Math.max(0.5, z - 0.25))}
-              className="p-1 hover:text-[var(--color-editor-fg)] text-[var(--color-fg-muted)] rounded transition"
-              title="Zoom out"
-            >
-              <ZoomOut size={13} />
-            </button>
-            <span className="text-[11px] font-mono px-2 text-[var(--color-editor-fg)] font-semibold">
-              {Math.round(zoomLevel * 100)}%
-            </span>
-            <button
-              onClick={() => setZoomLevel((z) => Math.min(3, z + 0.25))}
-              className="p-1 hover:text-[var(--color-editor-fg)] text-[var(--color-fg-muted)] rounded transition"
-              title="Zoom in"
-            >
-              <ZoomIn size={13} />
-            </button>
-            <button
-              onClick={() => setZoomLevel(1)}
-              className="p-1 hover:text-[var(--color-editor-fg)] text-[var(--color-fg-muted)] rounded transition ml-0.5"
-              title="Reset zoom"
-            >
-              <RotateCcw size={12} />
-            </button>
-          </div>
-        </div>
+      {/* Floating zoom controls */}
+      <div className="absolute right-3 top-3 z-20 flex items-center bg-[var(--color-surface-2)]/95 backdrop-blur border border-[var(--color-border-default)] rounded-lg p-0.5 shadow-sm">
+        <button
+          onClick={() => setZoomLevel((z) => Math.max(0.5, z - 0.25))}
+          className="p-1 hover:text-[var(--color-editor-fg)] text-[var(--color-fg-muted)] rounded transition cursor-pointer"
+          title="Zoom out"
+        >
+          <ZoomOut size={13} />
+        </button>
+        <span className="text-[11px] font-mono px-2 text-[var(--color-editor-fg)] font-semibold">
+          {Math.round(zoomLevel * 100)}%
+        </span>
+        <button
+          onClick={() => setZoomLevel((z) => Math.min(3, z + 0.25))}
+          className="p-1 hover:text-[var(--color-editor-fg)] text-[var(--color-fg-muted)] rounded transition cursor-pointer"
+          title="Zoom in"
+        >
+          <ZoomIn size={13} />
+        </button>
+        <button
+          onClick={() => setZoomLevel(1)}
+          className="p-1 hover:text-[var(--color-editor-fg)] text-[var(--color-fg-muted)] rounded transition ml-0.5 cursor-pointer"
+          title="Reset zoom"
+        >
+          <RotateCcw size={12} />
+        </button>
       </div>
 
       {/* Main Canvas Area */}

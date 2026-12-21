@@ -71,7 +71,7 @@ export const ConversationMarkdown = React.memo(function ConversationMarkdown({
   tokenHost,
 }: ConversationMarkdownProps) {
   const split = splitInlineThinking(text);
-  const resolvedTokens = useGroundedTokenBatch(split.answer, { workspaceRoot });
+  const resolvedTokens = useGroundedTokenBatch(split.answer, { workspaceRoot, enabled: !isStreaming });
   const components = React.useMemo(
     () => buildMarkdownComponents(resolvedTokens, tokenHost),
     [resolvedTokens, tokenHost],

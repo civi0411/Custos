@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
 import path from 'node:path';
-import { tmpdir } from 'node:os';
+import { homedir, tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import fs from 'node:fs';
 import { createRequire } from 'node:module';
@@ -61,16 +61,17 @@ test('global shell keeps run lifecycle in Supervision instead of duplicating Age
   assert.doesNotMatch(rightSidebarSource, /Agent Activity/);
 });
 test('run logs have one canonical panel and stay scoped to one run', () => {
-  assert.match(runInspectorSource, /selectRun\(\{ runId, sessionId, taskId, status: detail\?\.run\.status \}\)/);
-  assert.match(runInspectorSource, /openLogs\(\{ runId, sessionId, taskId, status: detail\?\.run\.status \}\)/);
+  assert.match(runInspectorSource, /selectRun\(\{ runId, sessionId, taskId, workspaceId: workspaceId \?\? detail\?\.run\.workspace_id \?\? undefined, status: detail\?\.run\.status \}\)/);
+  assert.match(runInspectorSource, /openLogs\(\{ runId, sessionId, taskId, workspaceId: workspaceId \?\? detail\?\.run\.workspace_id \?\? undefined, status: detail\?\.run\.status \}\)/);
+  assert.match(runInspectorSource, /getRunWaterfall\(runId, workspaceId\)/);
   assert.doesNotMatch(runInspectorSource, /Correlated Logs|StructuredLogStream/);
   assert.match(downSidebarSource, /<StructuredLogStream logs=\{logs\} \/>/);
   assert.match(rootLayoutSource, /<DownSidebar \/>/);
-  assert.match(downSidebarSource, /listSupervisionLogs\(\{ run_id: target\.runId, limit: 300 \}\)/);
+  assert.match(downSidebarSource, /listSupervisionLogs\(\{ run_id: target\.runId, workspace_id: target\.workspaceId, limit: 300 \}\)/);
   assert.match(downSidebarSource, /entry\.run_id === target\.runId/);
   assert.match(downSidebarSource, /subscribeGlobalEvents/);
   assert.match(downSidebarSource, /setInterval\(\(\) => \{ if \(!document\.hidden\) void refresh\(\); \}, 30_000\)/);
-  assert.match(downSidebarSource, /getRunWaterfall\(target\.runId\)/);
+  assert.match(downSidebarSource, /getRunWaterfall\(target\.runId, target\.workspaceId\)/);
   assert.match(downSidebarSource, /updateStatus\(target\.runId, waterfall\.run\.status\)/);
   assert.match(downSidebarSource, /Open this run in Activity/);
   assert.match(downSidebarSource, /No log entries recorded for this run/);
@@ -801,6 +802,11 @@ test('Transport semantics: command ID preservation on retry, conservative effect
   assert.equal(businessRetry.reason, 'business_rejection');
 
   // Invariant 5: Effectful or interactive methods (e.g. pick_folder, probe) without command ID are not blindly retried
+  const disconnect = new Error('channel closed');
+  assert.equal(transport.evaluateRetry('v1.terminal.write', { command_id: 'cmd_input' }, disconnect).shouldRetry, false);
+  assert.equal(transport.evaluateRetry('v1.tasks.create', { command_id: ' ' }, disconnect).shouldRetry, false);
+  assert.equal(transport.evaluateRetry('v1.tasks.create', { command_id: 123 }, disconnect).shouldRetry, false);
+
   const effectfulRetry = transport.evaluateRetry('v1.workspaces.pick_folder', {}, new Error('IPC timeout'));
   assert.equal(effectfulRetry.shouldRetry, false);
   assert.equal(effectfulRetry.reason, 'effectful_no_retry');
@@ -1241,7 +1247,14 @@ test('Tauri frontend hooks resolve the UI package from the CLI actual hook direc
   const native = new URL('../../apps/desktop/native/', import.meta.url);
   const config = JSON.parse(fs.readFileSync(new URL('tauri.conf.json', native), 'utf8'));
   const launcher = fileURLToPath(new URL('../../apps/desktop/ui/bin/tauri-runner.mjs', import.meta.url));
-  const probe = spawnSync(process.execPath, [launcher, 'dev', '--no-watch', '--config', JSON.stringify({ build: { beforeDevCommand: 'node -e "console.log(process.cwd());process.exit(42)"' } })], { cwd: tmpdir(), encoding: 'utf8' });
+  const probe = spawnSync(process.execPath, [launcher, 'dev', '--no-watch', '--config', JSON.stringify({ build: { beforeDevCommand: 'node -e "console.log(process.cwd());process.exit(42)"' } })], {
+    cwd: tmpdir(),
+    encoding: 'utf8',
+    env: {
+      ...process.env,
+      PATH: [path.join(homedir(), '.cargo', 'bin'), process.env.PATH].filter(Boolean).join(path.delimiter),
+    },
+  });
   assert.equal(probe.status, 42, 'Probe must stop in the frontend hook before native compilation or launch');
   const directory = probe.stdout.trim().split(/\r?\n/).find(line => path.isAbsolute(line));
   assert.ok(directory, probe.stdout + probe.stderr);
@@ -1877,7 +1890,9 @@ test('Zero-polling event-driven UI, 100% lazy bundles, lean highlight.js, Storag
   const statusSrc = readRepo('apps/desktop/ui/src/components/shell/AppStatusBar.tsx');
   assert.match(statusSrc, /120_000/);
   assert.match(statusSrc, /getProviderUsage\(false,\s*false\)/);
-  assert.match(statusSrc, /getProviderUsage\(true,\s*true\)/);
+  assert.match(statusSrc, /getProviderUsage\(true,\s*forceRefresh\)/);
+  assert.match(statusSrc, /fetchProviderQuotas\(false\)/);
+  assert.match(statusSrc, /onRefresh=\{\(\) => fetchProviderQuotas\(true\)\}/);
   assert.doesNotMatch(statusSrc, /},\s*60000\)/);
 
   const xtermSrc = readRepo('apps/desktop/ui/src/components/common/XTerminalView.tsx');
@@ -2356,7 +2371,10 @@ test('Orca Cockpits, Boss-Bots Symbiosis, QuantDinger Lab, Open-Science Cockpits
   assert.match(readRepo('apps/desktop/ui/src/components/chat/SubthreadResolutionStrip.tsx'), /listReviewSubthreads/);
   assert.match(readRepo('apps/desktop/ui/src/components/workbenches/research/ResearchSynthesisPane/GroundedEvidenceBadge.tsx'), /STRICT-GROUNDED/);
   assert.match(readRepo('apps/desktop/ui/src/context/GovernanceContext.tsx'), /isStaleFetch\('governance:snapshot'/);
-  assert.match(readRepo('apps/desktop/ui/src/components/stage/StageContext.tsx'), /isStaleFetch\('stage:shelf'/);
+  const stageContext = readRepo('apps/desktop/ui/src/components/stage/StageContext.tsx');
+  assert.match(stageContext, /isStaleFetch\('stage:shelf'/);
+  assert.match(stageContext, /const selectVersion[\s\S]*?followLiveArtifact\.current = false;/);
+  assert.match(stageContext, /if \(!followLiveArtifact\.current\) \{\s*setUnreadUpdate\(true\);/);
   assert.match(readRepo('apps/desktop/ui/src/api/gateway_client.ts'), /getExperimentTree/);
   assert.match(readRepo('apps/desktop/ui/src/components/workbenches/research/ExperimentTreeCanvas.tsx'), /CompareToParentChart/);
   assert.match(readRepo('apps/desktop/ui/src/components/workbenches/research/RunsLedgerPane.tsx'), /ExperimentTreeCanvas/);

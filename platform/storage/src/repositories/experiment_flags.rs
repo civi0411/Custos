@@ -101,7 +101,8 @@ mod tests {
     fn flag_remind_fires_once_and_stops_after_settlement() {
         let conn = rusqlite::Connection::open_in_memory().unwrap();
         crate::recovery::migrator::run_migrations(&conn).unwrap();
-        let repo = ExperimentAttemptRepository::new(std::sync::Arc::new(std::sync::Mutex::new(conn)));
+        let repo =
+            ExperimentAttemptRepository::new(std::sync::Arc::new(std::sync::Mutex::new(conn)));
 
         let attempt = ExecutionAttempt::new("exp_r", "rcp_r", ComputeBackendKind::Local, None);
         repo.save_attempt(&attempt).unwrap();

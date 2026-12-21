@@ -122,8 +122,10 @@ export function RiskAuditPane({ taskId, scopeKey, onEnsureTask, onShowToast, onA
             consecutive_losses: undefined,
           });
           setGateResult(gate);
+          quantSelectionStore.update({ gatePassed: gate.is_allowed });
         } else {
           setGateResult(null);
+          quantSelectionStore.update({ gatePassed: null });
         }
       } catch (err) {
         setGateResult(null);

@@ -79,30 +79,35 @@ pub fn insert_bundle(db: &DbConnection, rec: &ContinuityBundleRecord) -> Result<
     Ok(())
 }
 
-pub fn list_bundles(db: &DbConnection, workspace_id: &str) -> Result<Vec<ContinuityBundleRecord>, DomainError> {
+pub fn list_bundles(
+    db: &DbConnection,
+    workspace_id: &str,
+) -> Result<Vec<ContinuityBundleRecord>, DomainError> {
     let conn = db.lock()?;
     let mut stmt = conn.prepare(
         "SELECT bundle_hash, workspace_id, opaque_stream_id, session_id, workbench, schema_version, size_bytes, epoch, parent_bundle_hash, source, local_file_path, status, created_at, created_by_device
          FROM continuity_bundles WHERE workspace_id = ?1 ORDER BY created_at DESC LIMIT 100",
     ).map_err(map_err)?;
-    let iter = stmt.query_map(params![workspace_id], |r| {
-        Ok(ContinuityBundleRecord {
-            bundle_hash: r.get(0)?,
-            workspace_id: r.get(1)?,
-            opaque_stream_id: r.get(2)?,
-            session_id: r.get(3)?,
-            workbench: r.get(4)?,
-            schema_version: r.get::<_, i64>(5)? as u32,
-            size_bytes: r.get::<_, i64>(6)? as u64,
-            epoch: r.get::<_, i64>(7)? as u64,
-            parent_bundle_hash: r.get(8)?,
-            source: r.get(9)?,
-            local_file_path: r.get(10)?,
-            status: r.get(11)?,
-            created_at: r.get(12)?,
-            created_by_device: r.get(13)?,
+    let iter = stmt
+        .query_map(params![workspace_id], |r| {
+            Ok(ContinuityBundleRecord {
+                bundle_hash: r.get(0)?,
+                workspace_id: r.get(1)?,
+                opaque_stream_id: r.get(2)?,
+                session_id: r.get(3)?,
+                workbench: r.get(4)?,
+                schema_version: r.get::<_, i64>(5)? as u32,
+                size_bytes: r.get::<_, i64>(6)? as u64,
+                epoch: r.get::<_, i64>(7)? as u64,
+                parent_bundle_hash: r.get(8)?,
+                source: r.get(9)?,
+                local_file_path: r.get(10)?,
+                status: r.get(11)?,
+                created_at: r.get(12)?,
+                created_by_device: r.get(13)?,
+            })
         })
-    }).map_err(map_err)?;
+        .map_err(map_err)?;
     iter.collect::<Result<Vec<_>, _>>().map_err(map_err)
 }
 

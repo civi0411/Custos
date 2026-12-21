@@ -86,6 +86,47 @@ impl ResearchRepository {
         }
     }
 
+    /// Complete a proposal only if its persisted content still matches the
+    /// snapshot captured before a handoff began. The comparison and update are
+    /// one SQL statement so another connection cannot edit it between them.
+    pub fn complete_synthesis_proposal_if_unchanged(
+        &self,
+        expected: &ResearchSynthesisProposal,
+    ) -> Result<bool, DomainError> {
+        let conn = self.db.lock()?;
+        let claims_json = serde_json::to_string(&expected.claims)
+            .map_err(|e| DomainError::Validation(e.to_string()))?;
+        let recipes_json = serde_json::to_string(&expected.recipes)
+            .map_err(|e| DomainError::Validation(e.to_string()))?;
+        let artifact_paths_json = serde_json::to_string(&expected.artifact_paths)
+            .map_err(|e| DomainError::Validation(e.to_string()))?;
+        let caveats_json = serde_json::to_string(&expected.caveats)
+            .map_err(|e| DomainError::Validation(e.to_string()))?;
+        let changed = conn
+            .execute(
+                "UPDATE research_synthesis_proposals
+                 SET status = 'handoff_completed', updated_at = MAX(updated_at + 1, ?1)
+                 WHERE id = ?2 AND title = ?3 AND summary = ?4 AND claims_json = ?5
+                   AND recipes_json = ?6 AND artifact_paths_json = ?7
+                   AND workspace_id IS ?8 AND target_branch IS ?9 AND caveats_json = ?10
+                   AND status IN ('draft', 'submitted', 'handoff_completed')",
+                params![
+                    chrono::Utc::now().timestamp(),
+                    expected.id,
+                    expected.title,
+                    expected.summary,
+                    claims_json,
+                    recipes_json,
+                    artifact_paths_json,
+                    expected.workspace_id,
+                    expected.target_branch,
+                    caveats_json,
+                ],
+            )
+            .map_err(|e| DomainError::Validation(e.to_string()))?;
+        Ok(changed == 1)
+    }
+
     pub fn list_synthesis_proposals(&self) -> Result<Vec<ResearchSynthesisProposal>, DomainError> {
         let conn = self.db.lock()?;
         let mut stmt = conn

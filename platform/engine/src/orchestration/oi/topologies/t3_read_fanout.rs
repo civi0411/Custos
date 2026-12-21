@@ -32,11 +32,7 @@ impl T3ReadFanOutCoordinator {
 
         let mut results = Vec::with_capacity(reader_packets.len());
         for packet in reader_packets {
-            let run = WorkerRun::new(
-                packet.task_id.clone(),
-                driver.harness_id().to_string(),
-                1,
-            );
+            let run = WorkerRun::new(packet.task_id.clone(), driver.harness_id().to_string(), 1);
             let ctx = ContextPack::new(
                 packet.task_id.clone(),
                 Vec::new(),

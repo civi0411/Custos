@@ -34,6 +34,7 @@ export const WorkspaceLifecycleModal: React.FC<WorkspaceLifecycleModalProps> = (
   onConfirmDeleteWorktree,
 }) => {
   const [dirty, setDirty] = useState<DirtyManifest | null>(null);
+  const [dirtyCheckFailed, setDirtyCheckFailed] = useState(false);
   const [checkingDirty, setCheckingDirty] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -41,9 +42,13 @@ export const WorkspaceLifecycleModal: React.FC<WorkspaceLifecycleModalProps> = (
   useEffect(() => {
     setError(null);
     setDirty(null);
+    setDirtyCheckFailed(false);
     setSubmitting(false);
     if (!target || target.mode !== 'delete-worktree' || target.isMain || target.id.startsWith('wt_')) {
       setCheckingDirty(false);
+      if (target?.mode === 'delete-worktree' && !target.isMain && target.id.startsWith('wt_')) {
+        setDirtyCheckFailed(true);
+      }
       return;
     }
     let active = true;
@@ -54,7 +59,10 @@ export const WorkspaceLifecycleModal: React.FC<WorkspaceLifecycleModalProps> = (
         if (active) setDirty(res);
       })
       .catch(() => {
-        if (active) setDirty(null);
+        if (active) {
+          setDirty(null);
+          setDirtyCheckFailed(true);
+        }
       })
       .finally(() => {
         if (active) setCheckingDirty(false);
@@ -154,6 +162,8 @@ export const WorkspaceLifecycleModal: React.FC<WorkspaceLifecycleModalProps> = (
                     : 'Uncommitted changes detected in this worktree.'}
                 </span>
               </div>
+            ) : dirtyCheckFailed || !dirty ? (
+              <div className="text-[11px] text-fg-muted">Could not verify uncommitted changes. Review carefully before deleting.</div>
             ) : (
               <div className="text-[11px] text-task-active">Working tree is clean.</div>
             )}

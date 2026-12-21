@@ -90,6 +90,11 @@ impl TaskRuntime {
 
         let intents = if let Some(prompt_text) = cmd.prompt.as_deref() {
             let mut effective_prompt = prompt_text.to_string();
+            let mut history_projection = if cmd.external_session_id.is_some() {
+                serde_json::json!({ "mode": "external_resume", "visible_to_custos": false })
+            } else {
+                serde_json::json!({ "mode": "current_turn" })
+            };
             if cmd.external_session_id.is_none() {
                 if let (Some(session_id_str), Some(session_store)) =
                     (cmd.session_id.as_ref(), self.session_store.as_ref())
@@ -98,9 +103,28 @@ impl TaskRuntime {
                     if let Ok(journal) = session_store.get_journal(&session_id).await {
                         let compiled =
                             crate::context::compile_session_history(&journal, prompt_text, 24_000);
+                        history_projection = serde_json::json!({
+                            "mode": "local_journal",
+                            "included_entry_ids": compiled.included_entry_ids,
+                            "omitted_entry_ids": compiled.omitted_entry_ids,
+                            "estimated_tokens": compiled.estimated_tokens,
+                        });
                         effective_prompt = compiled.prompt;
                     }
                 }
+            }
+            run.metadata["native_history_projection"] = history_projection;
+            if let Some(overlay) = cmd
+                .domain_context_overlay
+                .as_deref()
+                .map(str::trim)
+                .filter(|text| !text.is_empty())
+            {
+                let bounded = super::bound_domain_context_overlay(overlay, 8_192);
+                effective_prompt.push_str("\n\nWorkbench context:\n");
+                effective_prompt.push_str(&bounded);
+                run.metadata["native_domain_context_chars"] =
+                    serde_json::json!(bounded.chars().count());
             }
             let emitted_artifacts = Arc::new(std::sync::Mutex::new(Vec::new()));
             let submitted_claims = Arc::new(std::sync::Mutex::new(Vec::new()));
@@ -113,6 +137,12 @@ impl TaskRuntime {
                     emitted_artifacts: emitted_artifacts.clone(),
                     submitted_claims: submitted_claims.clone(),
                 });
+            let mut dispatch = super::context_dispatch_record(
+                &harness_id,
+                &launch.id,
+                &serde_json::json!({ "prompt": effective_prompt }),
+            );
+            dispatch["external_history_visible"] = serde_json::json!(false);
             let native_result = harness
                 .run_native_resumable(
                     &effective_prompt,
@@ -121,6 +151,13 @@ impl TaskRuntime {
                     approval_observer,
                 )
                 .await;
+            dispatch["state"] = serde_json::json!(if native_result.is_ok() {
+                "adapter_returned"
+            } else {
+                "unknown"
+            });
+            run.metadata["context_dispatches"] = serde_json::json!([dispatch]);
+
             let execution = match native_result {
                 Ok(result) => {
                     launch.mark_launched("native", Some(harness_id.clone()))?;

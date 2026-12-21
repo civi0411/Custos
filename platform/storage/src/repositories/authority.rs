@@ -14,7 +14,10 @@ impl AuthorityRepository {
         Self { db }
     }
 
-    pub fn record_permit_issued(&self, permit: &custos_contracts::Permit) -> Result<(), DomainError> {
+    pub fn record_permit_issued(
+        &self,
+        permit: &custos_contracts::Permit,
+    ) -> Result<(), DomainError> {
         self.record_permit_issued_with_digest(permit, "")
     }
 
@@ -23,11 +26,14 @@ impl AuthorityRepository {
         permit: &custos_contracts::Permit,
         arguments_digest: &str,
     ) -> Result<(), DomainError> {
-        let Some(ref grant_id) = permit.grant_id else {
-            return Ok(());
-        };
+        let grant_id = permit.grant_id.as_ref().ok_or_else(|| {
+            DomainError::Validation(format!(
+                "Cannot persist permit {} without a grant binding",
+                permit.id
+            ))
+        })?;
         let conn = self.db.lock()?;
-        let _ = conn.execute(
+        conn.execute(
             "INSERT OR REPLACE INTO permits (id, grant_id, action_type, resource, allowed_operations, single_use, used, expires_at, created_at, arguments_digest)
              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
             params![
@@ -42,13 +48,29 @@ impl AuthorityRepository {
                 permit.issued_at.to_rfc3339(),
                 arguments_digest.trim(),
             ],
-        );
+        )
+        .map_err(|e| DomainError::Validation(format!("Failed to persist permit {}: {e}", permit.id)))?;
         Ok(())
     }
 
     pub fn record_permit_consumed(&self, permit_id: &str) -> Result<(), DomainError> {
         let conn = self.db.lock()?;
-        let _ = conn.execute("UPDATE permits SET used = 1 WHERE id = ?1", params![permit_id]);
+        let changed = conn
+            .execute(
+                "UPDATE permits SET used = 1 WHERE id = ?1 AND used = 0",
+                params![permit_id],
+            )
+            .map_err(|e| {
+                DomainError::Validation(format!(
+                    "Failed to persist permit consumption {permit_id}: {e}"
+                ))
+            })?;
+        if changed != 1 {
+            return Err(DomainError::NotFound {
+                kind: "Permit".into(),
+                id: permit_id.into(),
+            });
+        }
         Ok(())
     }
 
@@ -67,23 +89,34 @@ impl AuthorityRepository {
                 "Outbox permit requires a non-empty arguments_digest".into(),
             ));
         }
-        let pid = if permit_id.trim().is_empty() {
-            custos_contracts::new_id("perm")
-        } else {
-            permit_id.trim().to_string()
-        };
         let grant_id = format!("grant_outbox_{entry_id}");
         let now = Utc::now();
         let expires_at = now + chrono::Duration::seconds(120);
-        let conn = self.db.lock()?;
-        conn.execute(
-            "INSERT OR IGNORE INTO grants (id, task_id, capability, resource_pattern, max_risk, expires_at, created_at, grantee, constraints_json)
+        let mut conn = self.db.lock()?;
+        let tx = conn
+            .transaction()
+            .map_err(|e| DomainError::Validation(e.to_string()))?;
+        let permit_id = permit_id.trim();
+        let prior_permit_exists: bool = tx
+            .query_row(
+                "SELECT EXISTS(SELECT 1 FROM permits WHERE id = ?1)",
+                [permit_id],
+                |row| row.get(0),
+            )
+            .map_err(|e| DomainError::Validation(e.to_string()))?;
+        let pid = if permit_id.is_empty() || prior_permit_exists {
+            custos_contracts::new_id("perm")
+        } else {
+            permit_id.to_string()
+        };
+        tx.execute(
+            "INSERT INTO grants (id, task_id, capability, resource_pattern, max_risk, expires_at, created_at, grantee, constraints_json)
              VALUES (?1, ?2, 'mcp.call', ?3, 'high', ?4, ?5, 'outbox:dispatch', '{}')",
             params![grant_id, task_id, resource, expires_at.to_rfc3339(), now.to_rfc3339()],
         )
         .map_err(|e| DomainError::Validation(e.to_string()))?;
-        conn.execute(
-            "INSERT OR REPLACE INTO permits (id, grant_id, action_type, resource, allowed_operations, single_use, used, expires_at, created_at, arguments_digest)
+        tx.execute(
+            "INSERT INTO permits (id, grant_id, action_type, resource, allowed_operations, single_use, used, expires_at, created_at, arguments_digest)
              VALUES (?1, ?2, 'mcp.call', ?3, '[]', 1, 0, ?4, ?5, ?6)",
             params![
                 pid,
@@ -95,6 +128,8 @@ impl AuthorityRepository {
             ],
         )
         .map_err(|e| DomainError::Validation(e.to_string()))?;
+        tx.commit()
+            .map_err(|e| DomainError::Validation(e.to_string()))?;
         Ok(pid)
     }
 
@@ -108,7 +143,10 @@ impl AuthorityRepository {
         };
         let row: Option<(bool, String, String)> = conn
             .query_row(
-                "SELECT single_use, expires_at, arguments_digest FROM permits WHERE id = ?1 AND used = 0",
+                "SELECT p.single_use, p.expires_at, p.arguments_digest
+                 FROM permits p JOIN grants g ON g.id = p.grant_id
+                 WHERE p.id = ?1 AND p.used = 0
+                   AND (g.expires_at IS NULL OR julianday(g.expires_at) > julianday('now'))",
                 params![permit_id],
                 |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
             )
@@ -128,7 +166,10 @@ impl AuthorityRepository {
         }
         if single_use {
             conn.execute(
-                "UPDATE permits SET used = 1 WHERE id = ?1 AND used = 0",
+                "UPDATE permits SET used = 1 WHERE id = ?1 AND used = 0
+                   AND julianday(expires_at) > julianday('now')
+                   AND EXISTS (SELECT 1 FROM grants g WHERE g.id = permits.grant_id
+                     AND (g.expires_at IS NULL OR julianday(g.expires_at) > julianday('now')))",
                 params![permit_id],
             )
             .map(|n| n > 0)
@@ -347,9 +388,15 @@ mod tests {
 
         // Fail-closed on empty incoming or stored digest, mismatched digest, and expired TTL.
         assert!(!store.authority().consume_mcp_permit("perm-1", ""));
-        assert!(!store.authority().consume_mcp_permit("perm-1", "sha256:wrong"));
-        assert!(!store.authority().consume_mcp_permit("perm-empty-digest", "sha256:any"));
-        assert!(!store.authority().consume_mcp_permit("perm-expired", "sha256:exp"));
+        assert!(!store
+            .authority()
+            .consume_mcp_permit("perm-1", "sha256:wrong"));
+        assert!(!store
+            .authority()
+            .consume_mcp_permit("perm-empty-digest", "sha256:any"));
+        assert!(!store
+            .authority()
+            .consume_mcp_permit("perm-expired", "sha256:exp"));
 
         // Single-use permit succeeds once with exact digest, then fails on replay.
         assert!(store.authority().consume_mcp_permit("perm-1", "sha256:p1"));
@@ -359,6 +406,17 @@ mod tests {
         assert!(store.authority().consume_mcp_permit("perm-ro", "sha256:ro"));
         assert!(store.authority().consume_mcp_permit("perm-ro", "sha256:ro"));
 
+        store
+            .db
+            .lock()
+            .unwrap()
+            .execute(
+                "UPDATE grants SET expires_at = '2020-01-01T00:00:00Z' WHERE id = ?1",
+                params![grant.id],
+            )
+            .unwrap();
+        assert!(!store.authority().consume_mcp_permit("perm-ro", "sha256:ro"));
+
         // Outbox dispatch mints a real single-use permit row; replay must fail.
         let minted = store
             .authority()
@@ -366,8 +424,21 @@ mod tests {
             .unwrap();
         assert_eq!(minted, "perm-ob");
         assert!(!store.authority().consume_mcp_permit("perm-ob", ""));
-        assert!(!store.authority().consume_mcp_permit("perm-ob", "sha256:wrong"));
-        assert!(store.authority().consume_mcp_permit("perm-ob", "sha256:abc"));
-        assert!(!store.authority().consume_mcp_permit("perm-ob", "sha256:abc"));
+        assert!(!store
+            .authority()
+            .consume_mcp_permit("perm-ob", "sha256:wrong"));
+        assert!(store
+            .authority()
+            .consume_mcp_permit("perm-ob", "sha256:abc"));
+        assert!(!store
+            .authority()
+            .consume_mcp_permit("perm-ob", "sha256:abc"));
+        assert!(store
+            .authority()
+            .mint_outbox_mcp_permit("ob-1", "task-p1", "perm-ob", "mcp://fs/write", "sha256:abc")
+            .is_err());
+        assert!(!store
+            .authority()
+            .consume_mcp_permit("perm-ob", "sha256:abc"));
     }
 }

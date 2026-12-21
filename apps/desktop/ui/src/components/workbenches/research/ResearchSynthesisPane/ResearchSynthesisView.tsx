@@ -325,18 +325,17 @@ export const ResearchSynthesisView: React.FC<ResearchSynthesisPaneProps> = ({
             type="button"
             onClick={async () => {
               try {
-                const payload = claims.slice(0, 20).map((c) => ({ id: c.id, claim_text: c.statement }));
+                const payload = claims.slice(0, 20).map((c) => {
+                  const r = c as unknown as { source_id?: string; cited_source_ids?: string[]; evidence_source_ids?: string[] };
+                  return { id: c.id, claim_text: c.statement, source_ids: r.cited_source_ids ?? r.evidence_source_ids ?? (r.source_id ? [r.source_id] : []) };
+                });
                 const res = await auditResearchSynthesis({ claims: payload, proposal_id: selectedProposalId || undefined });
                 const accepted = Array.isArray(res?.accepted_claims) ? res.accepted_claims.length : 0;
                 const dropped = typeof res?.dropped_ungrounded_count === 'number' ? res.dropped_ungrounded_count : 0;
                 const violations = Array.isArray(res?.grounding_violations) ? res.grounding_violations.length : 0;
                 setAuditReport({ accepted, dropped, violations });
-                onShowToast?.(
-                  `Audit: ${accepted} grounded, ${dropped} ungrounded dropped, ${violations} violation(s)`,
-                );
-              } catch (err) {
-                onShowToast?.(`Audit failed: ${String(err)}`);
-              }
+                onShowToast?.(`Audit: ${accepted} grounded, ${dropped} ungrounded dropped, ${violations} violation(s)`);
+              } catch (err) { onShowToast?.(`Audit failed: ${String(err)}`); }
             }}
             className="flex items-center gap-1 px-2 py-1 rounded border border-border-default bg-surface-2 text-fg-editor hover:bg-surface-3 transition text-[11px] font-medium"
             title="Run Research Synthesis Audit (v1.research.synthesis.audit)"

@@ -31,6 +31,7 @@ pub struct GrantEnvelope {
 }
 
 impl GrantEnvelope {
+    #[allow(clippy::too_many_arguments)]
     pub fn build_aad(
         grant_id: &str,
         bundle_hash: &[u8; 32],
@@ -55,6 +56,7 @@ impl GrantEnvelope {
         out
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub fn seal(
         grant_id: impl Into<String>,
         bundle_hash: [u8; 32],
@@ -155,7 +157,12 @@ impl GrantEnvelope {
             self.epoch,
             self.expires_at_ms,
         );
-        let bk = aead_open(wrap_key.as_bytes(), &self.wrap_nonce, &aad, &self.wrapped_bundle_key)?;
+        let bk = aead_open(
+            wrap_key.as_bytes(),
+            &self.wrap_nonce,
+            &aad,
+            &self.wrapped_bundle_key,
+        )?;
         let arr: [u8; 32] = bk
             .try_into()
             .map_err(|_| ContinuityError::Format("Unwrapped BK must be 32 bytes".into()))?;

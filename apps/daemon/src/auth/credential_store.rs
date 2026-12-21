@@ -36,6 +36,31 @@ impl ProviderCredentials {
             locks: Mutex::new(HashMap::new()),
         }
     }
+
+    pub(crate) fn generation_fingerprint(&self) -> Result<u64, DomainError> {
+        use std::hash::{Hash, Hasher};
+
+        let providers = self.repo.list_providers()?;
+        let mut account_types = providers
+            .into_iter()
+            .map(|provider| (provider.id, provider.service_type))
+            .collect::<HashMap<_, _>>();
+        for account in self.repo.credential_accounts()? {
+            account_types.entry(account).or_default();
+        }
+        let mut accounts = account_types.into_iter().collect::<Vec<_>>();
+        accounts.sort();
+        let mut hasher = std::collections::hash_map::DefaultHasher::new();
+        for (account, service_type) in accounts {
+            account.hash(&mut hasher);
+            service_type.hash(&mut hasher);
+            self.repo
+                .credential_metadata(&account)?
+                .map(|metadata| metadata.generation)
+                .hash(&mut hasher);
+        }
+        Ok(hasher.finish())
+    }
     async fn lock(&self, account: &str) -> tokio::sync::OwnedMutexGuard<()> {
         self.locks
             .lock()

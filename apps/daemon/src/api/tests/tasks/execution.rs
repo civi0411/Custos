@@ -191,10 +191,8 @@ async fn test_capabilities_api_dispatch() {
     assert!(outbox_actions.is_success());
     let actions: Vec<ResourceActionCapability> =
         serde_json::from_value(outbox_actions.result.unwrap()).unwrap();
-    assert!(
-        actions.is_empty(),
-        "unconfigured outbox must not advertise dispatch"
-    );
+    assert!(actions.iter().any(|action| action.id == "dispatch"));
+    assert!(actions.iter().any(|action| action.id == "approve"));
 
     let unknown_actions = dispatcher
         .handle_request(ApiRequest {

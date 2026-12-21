@@ -264,8 +264,11 @@ impl WarmAcpPool {
                         }
                         _ => {
                             if let Some(update) = val.pointer("/params/update") {
-                                if update.get("sessionUpdate").and_then(Value::as_str) == Some("tool_call") {
-                                    if let Some(title) = update.get("title").and_then(Value::as_str) {
+                                if update.get("sessionUpdate").and_then(Value::as_str)
+                                    == Some("tool_call")
+                                {
+                                    if let Some(title) = update.get("title").and_then(Value::as_str)
+                                    {
                                         observed_effects.push(custos_contracts::Action::new(
                                             custos_contracts::new_id("act"),
                                             title.to_string(),

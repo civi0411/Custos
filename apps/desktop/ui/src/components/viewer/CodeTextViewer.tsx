@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { Check, ChevronDown, ChevronUp, Copy, Replace, Search, WrapText, X } from 'lucide-react';
 import { isPrimaryMod } from '@/lib/utils';
 
@@ -9,10 +10,11 @@ interface CodeTextViewerProps {
   onChangeText?: (text: string) => void;
   className?: string;
   language?: string;
+  headerSlot?: HTMLElement | null;
 }
 
 export const CodeTextViewer: React.FC<CodeTextViewerProps> = ({
-  content, isReadOnly = false, onChangeText, className = '', language,
+  content, isReadOnly = false, onChangeText, className = '', language, headerSlot,
 }) => {
   const [wordWrap, setWordWrap] = useState(false);
   const [copied, setCopied] = useState(false);
@@ -172,6 +174,41 @@ export const CodeTextViewer: React.FC<CodeTextViewerProps> = ({
     }
   };
 
+  const toolbarControls = (
+    <div className="flex items-center gap-1 shrink-0">
+      <span className="hidden xl:inline text-[10.5px] font-mono text-[var(--color-fg-subtle)] mr-1">
+        Ln {cursorPos.line}, Col {cursorPos.col}
+      </span>
+      <button
+        type="button"
+        aria-pressed={findOpen}
+        onClick={() => (findOpen ? setFindOpen(false) : openFindBar())}
+        className={`flex h-6 items-center gap-1 px-1.5 rounded text-[11px] transition cursor-pointer ${findOpen ? 'bg-[var(--color-surface-3)] text-[var(--color-editor-fg)]' : 'text-[var(--color-fg-muted)] hover:text-[var(--color-editor-fg)] hover:bg-[var(--color-surface-2)]'}`}
+        title="Find in file (⌘F / Ctrl+F)"
+      >
+        <Search className="h-3 w-3 shrink-0" />
+        <span className="hidden sm:inline">Find</span>
+      </button>
+      <button
+        type="button"
+        onClick={() => setWordWrap(!wordWrap)}
+        className={`flex h-6 items-center gap-1 px-1.5 rounded text-[11px] transition cursor-pointer ${wordWrap ? 'bg-[var(--color-surface-3)] text-[var(--color-editor-fg)]' : 'text-[var(--color-fg-muted)] hover:text-[var(--color-editor-fg)]'}`}
+        title={wordWrap ? 'Disable Word Wrap' : 'Enable Word Wrap'}
+      >
+        <WrapText className="h-3 w-3 shrink-0" />
+        <span className="hidden sm:inline">Wrap</span>
+      </button>
+      <button
+        type="button"
+        onClick={handleCopy}
+        className="flex h-6 items-center gap-1 px-1.5 rounded text-[11px] text-[var(--color-fg-muted)] hover:text-[var(--color-editor-fg)] hover:bg-[var(--color-surface-2)] transition cursor-pointer"
+        title="Copy code"
+      >
+        {copied ? <Check className="h-3.5 w-3.5 text-task-active shrink-0" /> : <Copy className="h-3.5 w-3.5 shrink-0" />}
+      </button>
+    </div>
+  );
+
   return (
     <div
       onKeyDown={(e) => {
@@ -182,49 +219,23 @@ export const CodeTextViewer: React.FC<CodeTextViewerProps> = ({
       }}
       className={`flex flex-col h-full bg-[var(--color-canvas)] text-[var(--color-editor-fg)] ${className}`}
     >
-      <div className="flex items-center justify-between px-4 py-1.5 border-b border-[var(--color-border-subtle)] bg-[var(--color-surface-1)] text-xs select-none gap-2">
-        <div className="flex items-center gap-2 min-w-0">
-          {language && (
-            <span className="uppercase text-[10px] font-mono font-semibold tracking-wider px-2 py-0.5 rounded bg-[var(--color-surface-2)] text-[var(--color-fg-muted)] border border-[var(--color-border-subtle)] shrink-0">
-              {language}
+      {headerSlot ? (
+        createPortal(toolbarControls, headerSlot)
+      ) : headerSlot === undefined ? (
+        <div className="flex h-9 shrink-0 items-center justify-between px-3 border-b border-[var(--color-border-subtle)] bg-[var(--color-surface-1)] text-xs select-none gap-2">
+          <div className="flex items-center gap-2 min-w-0">
+            {language && (
+              <span className="uppercase text-[10px] font-mono font-semibold tracking-wider px-1.5 py-0.5 rounded bg-[var(--color-surface-2)] text-[var(--color-fg-muted)] border border-[var(--color-border-subtle)] shrink-0">
+                {language}
+              </span>
+            )}
+            <span className="text-[11px] font-mono text-[var(--color-fg-subtle)] truncate">
+              {lineCount.toLocaleString()} lines • {content.length.toLocaleString()} chars
             </span>
-          )}
-          <span className="text-[11px] font-mono text-[var(--color-fg-subtle)] truncate">
-            Ln {cursorPos.line}, Col {cursorPos.col} • {lineCount.toLocaleString()} lines • {content.length.toLocaleString()} chars
-          </span>
+          </div>
+          {toolbarControls}
         </div>
-
-        <div className="flex items-center gap-1.5 shrink-0">
-          <button
-            type="button"
-            aria-pressed={findOpen}
-            onClick={() => (findOpen ? setFindOpen(false) : openFindBar())}
-            className={`flex items-center gap-1 px-2 py-1 rounded text-xs transition cursor-pointer ${findOpen ? 'bg-[var(--color-surface-3)] text-[var(--color-editor-fg)]' : 'text-[var(--color-fg-muted)] hover:text-[var(--color-editor-fg)] hover:bg-[var(--color-surface-2)]'}`}
-            title="Find in file (⌘F / Ctrl+F)"
-          >
-            <Search className="h-3 w-3 shrink-0" />
-            <span>Find</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => setWordWrap(!wordWrap)}
-            className={`flex items-center gap-1 px-2 py-1 rounded text-xs transition cursor-pointer ${wordWrap ? 'bg-[var(--color-surface-3)] text-[var(--color-editor-fg)]' : 'text-[var(--color-fg-muted)] hover:text-[var(--color-editor-fg)]'}`}
-            title={wordWrap ? 'Disable Word Wrap' : 'Enable Word Wrap'}
-          >
-            <WrapText className="h-3 w-3 shrink-0" />
-            <span>Wrap</span>
-          </button>
-          <button
-            type="button"
-            onClick={handleCopy}
-            className="flex items-center gap-1 px-2 py-1 rounded text-xs text-[var(--color-fg-muted)] hover:text-[var(--color-editor-fg)] hover:bg-[var(--color-surface-2)] transition cursor-pointer"
-            title="Copy code"
-          >
-            {copied ? <Check className="h-3.5 w-3.5 text-task-active shrink-0" /> : <Copy className="h-3.5 w-3.5 shrink-0" />}
-            <span>{copied ? 'Copied' : 'Copy'}</span>
-          </button>
-        </div>
-      </div>
+      ) : null}
 
       {findOpen && (
         <div className="flex flex-wrap items-center gap-1.5 px-4 py-1.5 border-b border-[var(--color-border-subtle)] bg-[var(--color-surface-1)]/90 text-xs">

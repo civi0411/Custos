@@ -164,7 +164,9 @@ impl LocalApiDispatcher {
                         };
                     let visible: Vec<_> = sessions
                         .into_iter()
-                        .filter(|s| !internal_sids.contains(&s.id.0) && !s.id.0.starts_with("subthread:"))
+                        .filter(|s| {
+                            !internal_sids.contains(&s.id.0) && !s.id.0.starts_with("subthread:")
+                        })
                         .collect();
                     match serde_json::to_value(&visible) {
                         Ok(val) => ApiResponse::success(req.id, val),

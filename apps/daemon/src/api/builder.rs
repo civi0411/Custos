@@ -216,11 +216,11 @@ impl LocalApiDispatcher {
                 if let Ok(mut guard) = self.workbenches.quant.write() {
                     if guard.is_none() {
                         match store.db().open_workbench_writer("quant") {
-                            Ok((wb_conn, is_new)) => {
+                            Ok((wb_conn, _)) => {
                                 let repo = Arc::new(custos_workbench_quant::QuantRepository::new(
                                     wb_conn.clone(),
                                 ));
-                                if is_new {
+                                if let Err(error) = repo.ensure_tables().and_then(|()| {
                                     store.db().migrate_legacy_workbench_tables(
                                         &wb_conn,
                                         &[
@@ -233,7 +233,10 @@ impl LocalApiDispatcher {
                                             "quant_market_bar_meta",
                                             "quant_evidence_snapshots",
                                         ],
-                                    );
+                                    )
+                                }) {
+                                    tracing::error!(%error, "Workbench storage initialization failed");
+                                    return;
                                 }
                                 *guard = Some(repo.clone());
                                 if let Ok(mut repo_guard) = self.workbenches.quant_repo.write() {
@@ -269,14 +272,14 @@ impl LocalApiDispatcher {
                 if let Ok(mut guard) = self.workbenches.research.write() {
                     if guard.is_none() {
                         match store.db().open_workbench_writer("research") {
-                            Ok((wb_conn, is_new)) => {
+                            Ok((wb_conn, _)) => {
                                 let repo =
                                     Arc::new(custos_workbench_research::ResearchRepository::new(
                                         custos_workbench_research::repository::DbConnection::new(
                                             wb_conn.clone(),
                                         ),
                                     ));
-                                if is_new {
+                                if let Err(error) = repo.ensure_tables().and_then(|()| {
                                     store.db().migrate_legacy_workbench_tables(
                                         &wb_conn,
                                         &[
@@ -289,7 +292,10 @@ impl LocalApiDispatcher {
                                             "research_execution_records",
                                             "research_synthesis_proposals",
                                         ],
-                                    );
+                                    )
+                                }) {
+                                    tracing::error!(%error, "Workbench storage initialization failed");
+                                    return;
                                 }
                                 *guard = Some(repo.clone());
                                 if self.workbenches.pack_registry.has_pack("research") {
@@ -515,6 +521,15 @@ impl LocalApiDispatcher {
                 Some(crate::credential_tests::fake_credentials(providers.clone()));
         }
         self.providers.repo = Some(providers);
+        self
+    }
+
+    #[cfg(test)]
+    pub(crate) fn with_usage_quota_probe(
+        mut self,
+        probe: Arc<dyn crate::application::providers::usage::UsageQuotaProbe>,
+    ) -> Self {
+        self.providers.quota_probe = probe;
         self
     }
 

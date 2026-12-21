@@ -7,6 +7,7 @@ import {
   Trash2,
   Copy,
   Check,
+  MoreHorizontal,
   PanelLeft,
   PanelLeftClose,
   MessageSquarePlus,
@@ -75,6 +76,7 @@ export const DiffViewerCanvas: React.FC<DiffViewerCanvasProps> = ({
   currentDiffEntry,
   fileContent,
   fileDiff,
+  fileViewMode,
   onSetFileViewMode,
   diffStats,
   changedFileList,
@@ -98,6 +100,7 @@ export const DiffViewerCanvas: React.FC<DiffViewerCanvasProps> = ({
 }) => {
   const [draftLine, setDraftLine] = useState<{ lineNum: number; endLine?: number; preview: string } | null>(null);
   const [selectedLine, setSelectedLine] = useState<number | null>(null);
+  const [moreOpen, setMoreOpen] = useState(false);
   const parsedLines = useMemo(() => parseUnifiedDiff(fileDiff.diff || ''), [fileDiff.diff]);
   const [draftComment, setDraftComment] = useState('');
   const containerRef = React.useRef<HTMLDivElement>(null);
@@ -140,15 +143,25 @@ export const DiffViewerCanvas: React.FC<DiffViewerCanvasProps> = ({
             <div className="flex items-center rounded bg-[var(--color-surface-2)] p-0.5 border border-[var(--color-border-subtle)] text-[10px] mr-1">
               <button
                 type="button"
+                aria-pressed={fileViewMode === 'diff'}
                 onClick={() => onSetFileViewMode('diff')}
-                className="px-2 py-0.5 rounded transition bg-[var(--color-surface-1)] text-[var(--color-editor-fg)] shadow-xs font-semibold"
+                className={`px-2 py-0.5 rounded transition cursor-pointer ${
+                  fileViewMode === 'diff'
+                    ? 'bg-[var(--color-surface-1)] text-[var(--color-editor-fg)] shadow-xs font-semibold'
+                    : 'text-[var(--color-fg-muted)] hover:text-[var(--color-editor-fg)]'
+                }`}
               >
                 Git Diff
               </button>
               <button
                 type="button"
+                aria-pressed={fileViewMode === 'content'}
                 onClick={() => onSetFileViewMode('content')}
-                className="px-2 py-0.5 rounded transition text-[var(--color-fg-muted)] hover:text-[var(--color-editor-fg)]"
+                className={`px-2 py-0.5 rounded transition cursor-pointer ${
+                  fileViewMode === 'content'
+                    ? 'bg-[var(--color-surface-1)] text-[var(--color-editor-fg)] shadow-xs font-semibold'
+                    : 'text-[var(--color-fg-muted)] hover:text-[var(--color-editor-fg)]'
+                }`}
               >
                 Code Details
               </button>
@@ -189,52 +202,64 @@ export const DiffViewerCanvas: React.FC<DiffViewerCanvasProps> = ({
           )}
 
           {currentDiffEntry && (
-            <>
-              <button
-                type="button"
-                disabled={!!actionInProgress}
-                onClick={onPrimaryAction}
-                className={`flex items-center gap-1 px-2 py-1 rounded text-[10px] transition disabled:opacity-50 ${
-                  currentDiffEntry.is_staged
-                    ? 'border border-border-subtle bg-surface-2/60 text-fg-editor hover:bg-surface-2 hover:text-fg-editor font-medium'
-                    : 'bg-workbench-accent text-on-accent hover:opacity-90 font-semibold'
-                }`}
-              >
-                {currentDiffEntry.is_staged ? (
-                  <>
-                    <Minus className="h-2.5 w-2.5" />
-                    <span>Unstage</span>
-                  </>
-                ) : (
-                  <>
-                    <Plus className="h-2.5 w-2.5" />
-                    <span>Stage</span>
-                  </>
-                )}
-              </button>
-              <button
-                type="button"
-                disabled={!!actionInProgress}
-                onClick={onDiscardCurrent}
-                className="flex items-center gap-1 px-2 py-1 rounded text-[10px] text-fg-muted hover:text-fg-editor hover:bg-surface-2 transition"
-                aria-label="Discard changes"
-                title="Discard changes"
-              >
-                <Trash2 className="h-2.5 w-2.5" />
-                <span>Discard</span>
-              </button>
-            </>
+            <button
+              type="button"
+              disabled={!!actionInProgress}
+              onClick={onPrimaryAction}
+              className={`flex items-center gap-1 px-2 py-1 rounded text-[10px] transition disabled:opacity-50 cursor-pointer ${
+                currentDiffEntry.is_staged
+                  ? 'border border-border-subtle bg-surface-2/60 text-fg-editor hover:bg-surface-2 font-medium'
+                  : 'bg-workbench-accent text-on-accent hover:opacity-90 font-semibold'
+              }`}
+            >
+              {currentDiffEntry.is_staged ? (
+                <>
+                  <Minus className="h-2.5 w-2.5" />
+                  <span>Unstage</span>
+                </>
+              ) : (
+                <>
+                  <Plus className="h-2.5 w-2.5" />
+                  <span>Stage</span>
+                </>
+              )}
+            </button>
           )}
 
-          <button
-            type="button"
-            onClick={onCopyPath}
-            className="inline-flex size-6 items-center justify-center rounded text-[var(--color-fg-muted)] hover:text-[var(--color-editor-fg)] hover:bg-[var(--color-surface-2)] transition"
-            aria-label="Copy file path"
-            title="Copy file path"
-          >
-            {copied ? <Check className="h-3 w-3 text-fg-editor" /> : <Copy className="h-3 w-3" />}
-          </button>
+          <div className="relative">
+            <button
+              type="button"
+              onClick={() => setMoreOpen((v) => !v)}
+              aria-label="More diff actions"
+              aria-expanded={moreOpen}
+              className="inline-flex size-6 items-center justify-center rounded text-[var(--color-fg-muted)] hover:text-[var(--color-editor-fg)] hover:bg-[var(--color-surface-2)] transition cursor-pointer"
+            >
+              <MoreHorizontal className="h-3.5 w-3.5" />
+            </button>
+            {moreOpen && (
+              <div className="absolute right-0 top-full mt-1 z-40 min-w-[165px] rounded-lg border border-border-default bg-surface-1 p-1 shadow-xl text-[11px] font-sans">
+                <button
+                  type="button"
+                  onClick={() => { setMoreOpen(false); onCopyPath(); }}
+                  className="flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-fg-editor hover:bg-surface-2 cursor-pointer"
+                >
+                  {copied ? <Check className="h-3 w-3 text-task-active" /> : <Copy className="h-3 w-3" />}
+                  <span>{copied ? 'Copied' : 'Copy file path'}</span>
+                </button>
+                {currentDiffEntry && (
+                  <button
+                    type="button"
+                    disabled={!!actionInProgress}
+                    onClick={() => { setMoreOpen(false); onDiscardCurrent(); }}
+                    className="flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-task-failed hover:bg-surface-2 disabled:opacity-50 cursor-pointer"
+                  >
+                    <Trash2 className="h-3 w-3" />
+                    <span>Discard changes</span>
+                  </button>
+                )}
+              </div>
+            )}
+          </div>
         </div>
       </div>
 
@@ -280,24 +305,16 @@ export const DiffViewerCanvas: React.FC<DiffViewerCanvasProps> = ({
               return (
                 <div key={idx} data-diff-line={lineNum ?? undefined}>
                   <div
-                    className={`group flex items-start px-2 py-0.5 whitespace-pre rounded-xs ${lineClass} ${bgClass} ${selectedLine != null && lineNum === selectedLine ? 'ring-1 ring-workbench-accent/50' : ''}`}
+                    className={`group flex items-start px-2 py-0.5 whitespace-pre rounded-xs ${lineClass} ${bgClass} ${
+                      kind === 'add'
+                        ? 'border-l-2 border-l-task-active/80'
+                        : kind === 'del'
+                          ? 'border-l-2 border-l-task-failed/80'
+                          : selectedLine != null && lineNum === selectedLine
+                            ? 'border-l-2 border-l-workbench-accent ring-1 ring-workbench-accent/50'
+                            : 'border-l-2 border-l-transparent'
+                    }`}
                   >
-                    <span
-                      className="w-[18px] shrink-0 flex items-center justify-center gap-0.5 self-stretch select-none"
-                      title={lineNum != null ? `Sovereign Gutter · line ${lineNum}` : undefined}
-                    >
-                      <span
-                        className={`w-[2px] h-3 rounded-full ${
-                          kind === 'add'
-                            ? 'bg-task-active/80'
-                            : kind === 'del'
-                              ? 'bg-task-failed/80'
-                              : selectedLine != null && lineNum === selectedLine
-                                ? 'bg-workbench-accent'
-                                : 'bg-border-subtle/50'
-                        }`}
-                      />
-                    </span>
                     <button
                       type="button"
                       disabled={lineNum == null}

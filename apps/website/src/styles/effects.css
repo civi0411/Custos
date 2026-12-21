@@ -1,0 +1,334 @@
+/* ============================================================================
+   Custos 60fps GPU-Accelerated Motion Physics & Interactive Visual Effects
+   (Day light theme stays strictly matte & glare-free)
+   ============================================================================ */
+
+/* Smooth Cross-Viewport Theme Transition */
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation-duration: 0.26s;
+  animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+/* 1. Scroll-Reveal Choreography */
+.custos-reveal {
+  will-change: transform, opacity;
+}
+
+.custos-reveal-pending {
+  opacity: 0;
+  transform: translate3d(0, 18px, 0) scale(0.99);
+}
+
+.custos-reveal-in {
+  opacity: 1;
+  transform: translate3d(0, 0, 0) scale(1);
+  transition:
+    opacity 0.56s cubic-bezier(0.16, 1, 0.3, 1) var(--reveal-delay, 0ms),
+    transform 0.56s cubic-bezier(0.16, 1, 0.3, 1) var(--reveal-delay, 0ms);
+}
+
+/* 2. Cursor-Aware Specular Spotlight Card + Tactile Lift */
+.custos-interactive-card {
+  position: relative;
+  overflow: hidden;
+  transition:
+    transform 0.22s cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 0.22s ease,
+    box-shadow 0.22s ease,
+    background-color 0.22s ease;
+}
+
+.custos-interactive-card::before {
+  content: "";
+  pointer-events: none;
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: radial-gradient(
+    280px circle at var(--mx, 50%) var(--my, 50%),
+    var(--c-spotlight),
+    transparent 72%
+  );
+  opacity: 0;
+  transition: opacity 0.24s ease;
+}
+
+.custos-interactive-card:hover::before {
+  opacity: 1;
+}
+
+.custos-card-lift:hover {
+  transform: translate3d(0, -3px, 0);
+  border-color: var(--c-border-dashed);
+  box-shadow: var(--c-shadow-lg);
+}
+
+/* 3. 3D Perspective Micro-Tilt + Traveling Aurora Border Sheen + Breathing Rings */
+.custos-tilt-stage {
+  transform: perspective(1200px) rotateX(var(--rx, 0deg)) rotateY(var(--ry, 0deg));
+  transition:
+    transform 0.32s cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 0.32s ease,
+    border-color 0.32s ease;
+  will-change: transform;
+}
+
+.custos-tilt-stage:hover {
+  transition:
+    transform 0.1s ease-out,
+    box-shadow 0.28s ease,
+    border-color 0.28s ease;
+}
+
+.custos-stage-glare {
+  pointer-events: none;
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  background: radial-gradient(
+    360px circle at var(--gx, 50%) var(--gy, 28%),
+    var(--c-glare),
+    transparent 68%
+  );
+  opacity: var(--glare-opacity, 0);
+  transition: opacity 0.26s ease;
+}
+
+.custos-bezel-sheen {
+  pointer-events: none;
+  position: absolute;
+  top: 0;
+  right: 0;
+  left: 0;
+  z-index: 20;
+  height: 1.5px;
+  overflow: hidden;
+}
+
+.custos-bezel-sheen::after {
+  content: "";
+  display: block;
+  width: 42%;
+  height: 100%;
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    var(--c-bezel-sheen) 50%,
+    transparent 100%
+  );
+  animation: custos-sheen-travel 6.4s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}
+
+/* Suppress glare, spotlight, halo, and sheen overlays in Day light theme so nothing feels glaring */
+html[data-theme="day"] .custos-interactive-card::before,
+html[data-theme="day"] .custos-stage-glare,
+html[data-theme="day"] .custos-bezel-sheen,
+html[data-theme="day"] .custos-ambient-layer,
+html[data-theme="day"] .custos-btn-primary::after,
+html[data-theme="day"] .custos-ink-btn::after {
+  display: none !important;
+}
+
+/* 4. Live Flowing Comet Pulses on Boss -> Bots SVG Constellation */
+.custos-comet-path {
+  animation: custos-comet-flow 2.1s linear infinite;
+}
+
+.custos-node-pulse {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: custos-node-pulse 2.2s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+}
+
+.custos-live-dot {
+  animation: custos-live-dot 2.2s ease-in-out infinite;
+}
+
+/* 5. Ambient Twilight Firefly & Starlight Backdrop (Studio theme) */
+.custos-ambient-orb {
+  position: absolute;
+  border-radius: 9999px;
+  filter: blur(28px);
+  animation: custos-orb-drift var(--mote-dur, 9s) ease-in-out var(--mote-delay, 0s) infinite;
+  will-change: transform, opacity;
+}
+
+.custos-ambient-mote {
+  position: absolute;
+  border-radius: 9999px;
+  box-shadow: 0 0 10px 1px var(--c-mote-primary);
+  animation:
+    custos-mote-drift var(--mote-dur, 7.5s) ease-in-out var(--mote-delay, 0s) infinite,
+    custos-mote-twinkle calc(var(--mote-dur, 7.5s) * 0.65) ease-in-out var(--mote-delay, 0s) infinite;
+  will-change: transform, opacity;
+}
+
+/* 6. Playful Mascot Storybook Wiggle & Studio CTA Shimmer Sweep */
+.custos-mascot-wiggle {
+  transform-origin: center 75%;
+  transition: transform 0.24s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.custos-mascot-wiggle:hover,
+.group:hover .custos-mascot-wiggle {
+  animation: custos-mascot-wiggle 0.54s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.custos-btn-primary::after,
+.custos-ink-btn::after {
+  content: "";
+  pointer-events: none;
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: 48%;
+  background: linear-gradient(
+    110deg,
+    transparent 12%,
+    var(--c-btn-shimmer) 50%,
+    transparent 88%
+  );
+  transform: translate3d(-160%, 0, 0) skewX(-18deg);
+  transition: transform 0.62s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.custos-btn-primary:hover::after,
+.custos-ink-btn:hover::after {
+  transform: translate3d(330%, 0, 0) skewX(-18deg);
+}
+
+/* 7. Interactive Provider Ecosystem Pills */
+.custos-provider-pill {
+  animation: custos-pill-drift 4.6s ease-in-out var(--pill-delay, 0ms) infinite;
+  transition:
+    transform 0.2s cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 0.2s ease,
+    box-shadow 0.2s ease,
+    background-color 0.2s ease;
+  will-change: transform;
+}
+
+.custos-provider-pill:hover {
+  animation-play-state: paused;
+  transform: translate3d(0, -2.5px, 0) scale(1.03);
+  border-color: var(--pill-ring, var(--accent-amber-ring));
+  background-color: var(--c-card);
+  box-shadow: 0 8px 20px -8px var(--pill-glow, var(--accent-amber-border));
+}
+
+/* Core Page & Stage Transitions */
+.custos-page-enter {
+  animation: custos-page-enter 0.24s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.custos-stage-swap {
+  animation: custos-stage-swap 0.26s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.custos-mascot-float {
+  animation: custos-mascot-float 3.6s ease-in-out infinite;
+}
+
+@keyframes custos-page-enter {
+  from { opacity: 0; transform: translate3d(0, 5px, 0); }
+  to { opacity: 1; transform: translate3d(0, 0, 0); }
+}
+
+@keyframes custos-stage-swap {
+  from { opacity: 0; transform: translate3d(0, 6px, 0) scale(0.992); }
+  to { opacity: 1; transform: translate3d(0, 0, 0) scale(1); }
+}
+
+@keyframes custos-mascot-float {
+  0%, 100% { transform: translate3d(0, 0, 0); }
+  50% { transform: translate3d(0, -3.5px, 0); }
+}
+
+@keyframes custos-mascot-wiggle {
+  0% { transform: scale(1) rotate(0deg); }
+  32% { transform: scale(1.08) rotate(-4.5deg); }
+  66% { transform: scale(1.06) rotate(3deg); }
+  100% { transform: scale(1.05) rotate(0deg); }
+}
+
+@keyframes custos-sheen-travel {
+  0% { transform: translate3d(-120%, 0, 0); opacity: 0; }
+  15%, 70% { opacity: 1; }
+  100% { transform: translate3d(340%, 0, 0); opacity: 0; }
+}
+
+@keyframes custos-comet-flow {
+  from { stroke-dashoffset: 160; }
+  to { stroke-dashoffset: 0; }
+}
+
+@keyframes custos-node-pulse {
+  0% { transform: scale(0.75); opacity: 0.85; }
+  80%, 100% { transform: scale(1.85); opacity: 0; }
+}
+
+@keyframes custos-live-dot {
+  0%, 100% { transform: scale(1); opacity: 1; }
+  50% { transform: scale(1.28); opacity: 0.65; }
+}
+
+@keyframes custos-orb-drift {
+  0%, 100% { transform: translate3d(0, 0, 0) scale(1); opacity: 0.65; }
+  50% { transform: translate3d(8px, -10px, 0) scale(1.06); opacity: 0.95; }
+}
+
+@keyframes custos-mote-drift {
+  0%, 100% { transform: translate3d(0, 0, 0); }
+  50% { transform: translate3d(5px, -11px, 0); }
+}
+
+@keyframes custos-mote-twinkle {
+  0%, 100% { opacity: 0.25; }
+  50% { opacity: 0.92; }
+}
+
+@keyframes custos-pill-drift {
+  0%, 100% { transform: translate3d(0, 0, 0); }
+  50% { transform: translate3d(0, -1.8px, 0); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+  ::view-transition-old(root),
+  ::view-transition-new(root),
+  .custos-page-enter,
+  .custos-stage-swap,
+  .custos-mascot-float,
+  .custos-mascot-wiggle:hover,
+  .group:hover .custos-mascot-wiggle,
+  .custos-bezel-sheen::after,
+  .custos-comet-path,
+  .custos-node-pulse,
+  .custos-live-dot,
+  .custos-ambient-orb,
+  .custos-ambient-mote,
+  .custos-provider-pill {
+    animation: none !important;
+  }
+  .custos-reveal-pending {
+    opacity: 1 !important;
+    transform: none !important;
+  }
+  .custos-btn-primary,
+  .custos-btn-primary::after,
+  .custos-btn-secondary,
+  .custos-ink-btn,
+  .custos-ink-btn::after,
+  .custos-ivory-btn,
+  .custos-interactive-card,
+  .custos-tilt-stage,
+  .custos-provider-pill,
+  .custos-reveal-in {
+    transition: none !important;
+    transform: none !important;
+  }
+}

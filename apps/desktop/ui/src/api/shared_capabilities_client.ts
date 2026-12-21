@@ -236,9 +236,11 @@ export class SharedCapabilitiesClient {
   saveArtifactVersion = (params: {
     artifact_id: string;
     content: string;
+    expected_version: number;
     title?: string;
     author?: 'human' | 'agent';
-  }): Promise<{ artifact: any; content: string }> =>
+    publication_id?: string;
+  }): Promise<{ artifact: any; content: string; publication_id: string }> =>
     this.transport.request('v1.artifacts.save_version', params);
 
   getArtifactKv = (artifactId: string, key: string): Promise<{ value_json: string | null }> =>

@@ -188,6 +188,7 @@ export const RootLayout: React.FC = () => {
     toastMessage,
     showToast,
     activeWorkbench,
+    activeSessionId,
     setActiveWorkbench,
     installedWorkbenches,
     setIsSidebarCollapsed,
@@ -201,8 +202,8 @@ export const RootLayout: React.FC = () => {
   useAppEvent(
     'custos:open-continuity-handoff',
     useCallback((detail) => {
-      setContinuityHandoff({ open: true, sessionId: detail?.sessionId });
-    }, []),
+      setContinuityHandoff({ open: true, sessionId: detail?.sessionId ?? activeSessionId ?? undefined });
+    }, [activeSessionId]),
   );
 
   useAppEvent(
@@ -298,7 +299,16 @@ export const RootLayout: React.FC = () => {
           if (location.pathname !== '/' && !location.pathname.startsWith('/studio')) navigate('/studio');
         }}
         onOpenTab={(id, title, url) => {
-          if (location.pathname !== '/' && !location.pathname.startsWith('/studio')) navigate('/studio');
+          const isStudio = location.pathname === '/' || location.pathname.startsWith('/studio');
+          if (!isStudio) {
+            try {
+              sessionStorage.setItem('custos.pending_open_tab', JSON.stringify({ id, title, url }));
+            } catch {
+              // ignore storage errors
+            }
+            navigate('/studio');
+            return;
+          }
           emitAppEvent('custos:open-resource-tab', { id, title, url });
         }}
         onNewSession={() => setIsNewSessionOpen(true)}

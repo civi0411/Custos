@@ -39,7 +39,7 @@ async fn test_quant_pack_manifest_roles_jobs_and_verifiers() {
     assert!(jobs.iter().any(|j| j.job_id == "quant__execution_plan"));
 
     let verifiers = pack.verifiers();
-    assert_eq!(verifiers.len(), 4);
+    assert_eq!(verifiers.len(), 8);
     assert!(verifiers
         .iter()
         .any(|v| v.verifier_id() == "deflated_sharpe_verifier"));
@@ -85,7 +85,7 @@ async fn test_end_to_end_quant_research_to_execution_golden_flow() {
         }));
     match lookahead_verifier.verify(&unverified_ctx).await {
         VerificationResult::Fail { reason } => {
-            assert!(reason.contains("Lookahead bias not confirmed clean"));
+            assert!(reason.contains("requires a non-empty formula/signal_formula"));
         }
         other => panic!("Expected Fail, got {other:?}"),
     };
@@ -97,6 +97,7 @@ async fn test_end_to_end_quant_research_to_execution_golden_flow() {
 
     let clean_ctx =
         VerificationContext::new("task_quant_alpha_01").with_metadata(serde_json::json!({
+            "formula": factor.formula,
             "lookahead_clean": factor.lookahead_clean,
             "ic_mean": factor.ic_mean,
             "ir": factor.ir,

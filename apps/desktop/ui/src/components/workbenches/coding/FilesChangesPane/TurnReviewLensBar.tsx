@@ -19,7 +19,6 @@ export const TurnReviewLensBar: React.FC<TurnReviewLensBarProps> = ({
   onShowToast,
   onReloadDiff,
 }) => {
-  const [lens, setLens] = useState<ReviewLensMode>('working_tree');
   const [turns, setTurns] = useState<Array<{ turn_id: string; label: string }>>([]);
   const [selectedTurnIdx, setSelectedTurnIdx] = useState<number>(0);
   const [lastReviewedIdx, setLastReviewedIdx] = useState<number>(() => {
@@ -109,32 +108,14 @@ export const TurnReviewLensBar: React.FC<TurnReviewLensBarProps> = ({
   };
 
   return (
-    <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border-subtle bg-surface-1/60 px-3 py-1 text-[10.5px]">
-      <div className="flex items-center gap-1">
-        <History className="size-3 text-fg-subtle mr-1" />
-        {(
-          [
-            ['working_tree', 'Working Tree'],
-            ['since_last_review', `Since Review (#${lastReviewedIdx})`],
-            ['turn', turns[selectedTurnIdx]?.label || 'Turn #1'],
-          ] as const
-        ).map(([id, label]) => (
-          <button
-            key={id}
-            type="button"
-            onClick={() => setLens(id)}
-            className={`rounded px-2 py-0.5 font-medium transition cursor-pointer ${
-              lens === id
-                ? 'bg-workbench-accent/15 text-workbench-accent'
-                : 'text-fg-muted hover:bg-surface-2 hover:text-fg-editor'
-            }`}
-          >
-            {label}
-          </button>
-        ))}
-        {lens === 'turn' && turns.length > 1 && (
+    <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border-subtle/50 bg-surface-1/50 px-3 py-1 text-[10.5px]">
+      <div className="flex items-center gap-1.5">
+        <History className="size-3 text-fg-subtle" />
+        <span className="font-medium text-fg-editor">Turn Review</span>
+        {lastReviewedIdx > 0 && <span className="text-[10px] text-task-active">· Reviewed #{lastReviewedIdx}</span>}
+        {turns.length > 0 && (
           <select
-            aria-label="Select turn"
+            aria-label="Select turn for rewind"
             value={selectedTurnIdx}
             onChange={(e) => setSelectedTurnIdx(Number(e.target.value))}
             className="ml-1 rounded border border-border-subtle bg-surface-2 px-1.5 py-0.5 text-[10px] text-fg-editor"
@@ -171,7 +152,7 @@ export const TurnReviewLensBar: React.FC<TurnReviewLensBarProps> = ({
       </div>
 
       {rewindGuard && (
-        <div className="w-full mt-1 flex items-center justify-between gap-2 rounded border border-task-blocked/40 bg-task-blocked/10 px-2.5 py-1 text-[10.5px]">
+        <div className="w-full mb-1.5 flex items-center justify-between gap-2 rounded border border-task-blocked/40 bg-task-blocked/10 px-2.5 py-1 text-[10.5px]">
           <span className="inline-flex items-center gap-1.5 text-task-blocked">
             <ShieldAlert className="size-3.5 shrink-0" />
             {rewindGuard.conflicts.length > 0

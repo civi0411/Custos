@@ -187,12 +187,20 @@ pub fn matches_any_frozen_glob(rel_path: &str, globs: &[String]) -> bool {
 }
 
 fn detect_lockfile_digest(workspace_root: &Path) -> (Option<String>, Option<String>) {
-    for name in ["uv.lock", "Cargo.lock", "requirements.lock", "package-lock.json"] {
+    for name in [
+        "uv.lock",
+        "Cargo.lock",
+        "requirements.lock",
+        "package-lock.json",
+    ] {
         let candidate = workspace_root.join(name);
         if let Ok(bytes) = std::fs::read(&candidate) {
             let mut hasher = Sha256::new();
             hasher.update(&bytes);
-            return (Some(name.to_string()), Some(format!("sha256:{:x}", hasher.finalize())));
+            return (
+                Some(name.to_string()),
+                Some(format!("sha256:{:x}", hasher.finalize())),
+            );
         }
     }
     (None, None)
@@ -216,7 +224,11 @@ mod tests {
         std::fs::write(dir.path().join("uv.lock"), b"version = 1\n").unwrap();
         let receipt = seal_experiment_inputs(dir.path(), &["eval/**".into()]).unwrap();
         assert_eq!(receipt.lockfile_kind.as_deref(), Some("uv.lock"));
-        assert!(receipt.lockfile_digest.as_deref().unwrap().starts_with("sha256:"));
+        assert!(receipt
+            .lockfile_digest
+            .as_deref()
+            .unwrap()
+            .starts_with("sha256:"));
         assert!(receipt.source_archive_sha256.starts_with("sha256:"));
     }
 

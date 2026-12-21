@@ -36,7 +36,7 @@ export const ResearchStudyExplorer: React.FC<ResearchStudyExplorerProps> = ({
 
   if (studies.length === 0) {
     return (
-      <div className="p-3 text-center space-y-2 rounded-xl border border-border-subtle/70 bg-surface-1/60 my-1">
+      <div className="px-2 py-4 text-center space-y-2">
         <div className="text-fg-editor font-medium text-[11.5px]">No research study opened</div>
         <div className="text-fg-subtle text-[10.5px] leading-relaxed">
           Open a study folder, dataset, or experiment notebook.
@@ -62,7 +62,7 @@ export const ResearchStudyExplorer: React.FC<ResearchStudyExplorerProps> = ({
 
   if (visibleStudies.length === 0) {
     return (
-      <div className="p-3 text-center space-y-2 rounded-xl border border-border-subtle/70 bg-surface-1/60 text-[11px] text-fg-muted">
+      <div className="px-2 py-4 text-center space-y-2 text-[11px] text-fg-muted">
         <div>No studies match “{filterQuery}”.</div>
         {onClearFilters && (
           <button
@@ -83,7 +83,7 @@ export const ResearchStudyExplorer: React.FC<ResearchStudyExplorerProps> = ({
         title="Open Studies"
         count={visibleStudies.length}
         storageKey="custos.research.studies"
-        bodyClassName="space-y-1.5"
+        bodyClassName="space-y-0"
       >
         {visibleStudies.map((study) => {
           const isActive = activeStudyPath === study.path;
@@ -144,10 +144,10 @@ export const ResearchStudyExplorer: React.FC<ResearchStudyExplorerProps> = ({
                   e.currentTarget,
                 );
               }}
-              className={`group p-2.5 rounded-xl border transition cursor-pointer space-y-1.5 ${
+              className={`group border-b border-border-subtle/40 px-2.5 py-1.5 transition cursor-pointer space-y-0.5 ${
                 isActive
-                  ? 'border-border-default border-l-2 border-l-workbench-accent bg-surface-2'
-                  : 'border-border-subtle/80 bg-surface-1/70 hover:bg-surface-2/80'
+                  ? 'border-l-2 border-l-workbench-accent bg-surface-2/80'
+                  : 'hover:bg-surface-2/60'
               }`}
             >
               <div className="flex items-center justify-between gap-2">
@@ -172,26 +172,6 @@ export const ResearchStudyExplorer: React.FC<ResearchStudyExplorerProps> = ({
               <div className="text-[10px] text-fg-subtle font-mono truncate" title={study.path}>
                 {study.path}
               </div>
-
-              {isActive && (
-                <div className="pt-1 border-t border-border-subtle/70 flex items-center justify-between gap-2">
-                  <button
-                    type="button"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      navigate(
-                        buildBossRoomRoute({
-                          personaId: 'boss',
-                          prompt: `Coordinate research review for study "${displayName}" at ${study.path}`,
-                        }),
-                      );
-                    }}
-                    className="text-[10px] font-medium text-workbench-accent hover:underline cursor-pointer"
-                  >
-                    Hand to Boss…
-                  </button>
-                </div>
-              )}
             </div>
           );
         })}

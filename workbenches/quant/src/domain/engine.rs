@@ -551,8 +551,18 @@ impl NativeBacktestEngine {
             3.0,
             1.0 / periods_per_year,
         );
-        let inst = super::metrics::compute_institutional_suite(&period_returns, None, 252.0);
-
+        let bench_rets: Vec<f64> = bars
+            .windows(2)
+            .map(|w| {
+                if w[0].close > 0.0 {
+                    w[1].close / w[0].close - 1.0
+                } else {
+                    0.0
+                }
+            })
+            .collect();
+        let inst =
+            super::metrics::compute_institutional_suite(&period_returns, Some(&bench_rets), 252.0);
         let tearsheet = BacktestTearsheet::new(
             strategy_id,
             annualized_sharpe,
@@ -561,18 +571,13 @@ impl NativeBacktestEngine {
         )?
         .with_deflated_sharpe(dsr)
         .with_extended_metrics(
-            std_ret * (252.0_f64).sqrt(),
+            std_ret * 252.0_f64.sqrt(),
             win_rate,
             profit_factor,
             trades_count as f64,
             monthly_returns,
         )
-        .with_institutional_metrics(
-            inst.sortino_ratio,
-            inst.downside_deviation,
-            inst.omega_ratio,
-            inst.cvar_95,
-        )
+        .with_institutional_suite(&inst)
         .with_provenance(
             true,
             bars.first().map(|b| b.timestamp),

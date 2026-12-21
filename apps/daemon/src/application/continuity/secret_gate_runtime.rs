@@ -6,8 +6,18 @@ use custos_contracts::DomainError;
 use custos_storage::{ContinuityRelayOpRecord, SqliteTaskStore};
 
 const REDACT_PREFIXES: &[&str] = &[
-    "ghp_", "github_pat_", "sk-ant-", "sk-", "xoxb-", "xoxp-", "xoxa-", "xoxr-", "xoxs-", "AKIA",
-    "npm_", "AIza",
+    "ghp_",
+    "github_pat_",
+    "sk-ant-",
+    "sk-",
+    "xoxb-",
+    "xoxp-",
+    "xoxa-",
+    "xoxr-",
+    "xoxs-",
+    "AKIA",
+    "npm_",
+    "AIza",
 ];
 
 fn redact_tokens_in_text(input: &str) -> (String, usize) {
@@ -115,15 +125,15 @@ pub(crate) fn evaluate_and_prepare_manifest(
                 Ok(None)
             }
             SecretGateResolution::AllowlistWithPermit => {
-                if permit_id.is_none() {
+                let Some(valid_permit_id) = permit_id.map(str::trim).filter(|s| !s.is_empty())
+                else {
                     return Err(DomainError::Unauthorized(
-                        "Explicit allowlist requires a valid Permit ID".into(),
+                        "Explicit allowlist requires a non-empty Permit ID".into(),
                     ));
-                }
-                manifest.redaction_receipts.push(format!(
-                    "allowlisted:permit:{}",
-                    permit_id.unwrap_or("none")
-                ));
+                };
+                manifest
+                    .redaction_receipts
+                    .push(format!("allowlisted:permit:{valid_permit_id}"));
                 Ok(None)
             }
         },

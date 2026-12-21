@@ -70,6 +70,43 @@ export const quantStageContribution: StageContribution = {
           ? `SR ${art.structured.annualized_sharpe.toFixed(2)}`
           : 'Tearsheet',
       render: (art) => <TearsheetStagePreview artifact={art} />,
+      lineage: (art, host) => {
+        const s = art.structured || {};
+        const strategyId = String(s.strategy_id || art.artifactId);
+        const go = (tab: 'alpha' | 'tearsheet' | 'risk_audit' | 'execution', title: string) =>
+          host.openTab('quant', tab, {
+            url: `custos://resource/${tab}?strategy=${encodeURIComponent(strategyId)}`,
+            title,
+            workspaceId: art.workspaceId,
+          });
+        const steps = [
+          { tab: 'alpha' as const, label: 'Alpha Formula', detail: typeof s.symbol === 'string' ? s.symbol : strategyId.slice(0, 12) },
+          { tab: 'tearsheet' as const, label: 'Backtest Tearsheet', detail: typeof s.annualized_sharpe === 'number' ? `SR ${s.annualized_sharpe.toFixed(2)}` : 'Metrics' },
+          { tab: 'risk_audit' as const, label: 'Risk Audit Gate', detail: s.lookahead_clean === true ? 'Clean' : 'Verify' },
+          { tab: 'execution' as const, label: 'Execution Desk', detail: 'Permit-gated' },
+        ];
+        return (
+          <div className="space-y-2 p-3 text-xs">
+            <div className="text-[10.5px] font-semibold uppercase tracking-wider text-fg-muted">Strategy Lineage</div>
+            <div className="divide-y divide-border-subtle/50 rounded-lg border border-border-subtle bg-surface-1">
+              {steps.map((step, idx) => (
+                <button
+                  key={step.tab}
+                  type="button"
+                  onClick={() => go(step.tab, step.label)}
+                  className="flex w-full items-center justify-between gap-2 px-3 py-2 text-left hover:bg-surface-2/70 transition cursor-pointer"
+                >
+                  <span className="flex items-center gap-2 text-fg-editor">
+                    <span className="font-mono text-[10px] text-fg-subtle">{idx + 1}.</span>
+                    <span className="font-medium">{step.label}</span>
+                  </span>
+                  <span className="font-mono text-[10.5px] text-fg-muted">{step.detail}</span>
+                </button>
+              ))}
+            </div>
+          </div>
+        );
+      },
     },
     {
       domain: 'quant.formula',

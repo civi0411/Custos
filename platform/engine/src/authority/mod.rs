@@ -148,7 +148,7 @@ impl AuthorityEngine {
                     risk_class,
                     digest,
                     300, // 5 min TTL
-                );
+                )?;
 
                 self.audit.record(
                     "permit_issued",

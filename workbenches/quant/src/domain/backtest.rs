@@ -48,6 +48,16 @@ pub struct BacktestTearsheet {
     pub omega_ratio: f64,
     #[serde(default)]
     pub cvar_95: f64,
+    #[serde(default)]
+    pub var_95: f64,
+    #[serde(default)]
+    pub bull_beta: f64,
+    #[serde(default)]
+    pub bear_beta: f64,
+    #[serde(default)]
+    pub up_capture: f64,
+    #[serde(default)]
+    pub down_capture: f64,
     #[serde(default = "default_true")]
     pub lookahead_clean: bool,
     #[serde(default)]
@@ -111,6 +121,11 @@ impl BacktestTearsheet {
             downside_deviation: 0.0,
             omega_ratio: 1.0,
             cvar_95: 0.0,
+            var_95: 0.0,
+            bull_beta: 0.0,
+            bear_beta: 0.0,
+            up_capture: 0.0,
+            down_capture: 0.0,
             lookahead_clean: true,
             start_timestamp: None,
             end_timestamp: None,
@@ -168,6 +183,38 @@ impl BacktestTearsheet {
         self.omega_ratio = omega;
         self.cvar_95 = cvar_95;
         self
+    }
+
+    pub fn with_tail_and_capture(
+        mut self,
+        var_95: f64,
+        bull_beta: f64,
+        bear_beta: f64,
+        up_capture: f64,
+        down_capture: f64,
+    ) -> Self {
+        self.var_95 = var_95;
+        self.bull_beta = bull_beta;
+        self.bear_beta = bear_beta;
+        self.up_capture = up_capture;
+        self.down_capture = down_capture;
+        self
+    }
+
+    pub fn with_institutional_suite(self, inst: &super::metrics::InstitutionalMetrics) -> Self {
+        self.with_institutional_metrics(
+            inst.sortino_ratio,
+            inst.downside_deviation,
+            inst.omega_ratio,
+            inst.cvar_95,
+        )
+        .with_tail_and_capture(
+            inst.var_95,
+            inst.bull_beta,
+            inst.bear_beta,
+            inst.up_capture,
+            inst.down_capture,
+        )
     }
 
     pub fn is_passing_hurdle(&self, min_sharpe: f64, max_dd_limit: f64) -> bool {

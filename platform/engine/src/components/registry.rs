@@ -292,4 +292,20 @@ mod tests {
         assert!(!registry.has_pack("assistant"));
         assert_eq!(registry.list_packs().len(), 0);
     }
+
+    #[test]
+    fn disabling_pack_in_one_runtime_does_not_change_another_registry() {
+        let profile_x = DomainPackRegistry::new();
+        let profile_y = DomainPackRegistry::new();
+        profile_x.register(Arc::new(TestPack));
+        profile_y.register(Arc::new(TestPack));
+
+        assert!(profile_x.has_pack("assistant"));
+        assert!(profile_y.has_pack("assistant"));
+        profile_x.unregister("assistant");
+
+        assert!(!profile_x.has_pack("assistant"));
+        assert!(profile_y.has_pack("assistant"));
+        assert_eq!(profile_y.list_packs().len(), 1);
+    }
 }

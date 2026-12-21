@@ -148,10 +148,16 @@ impl FileSnapshotRepository {
                  SET superseded_by_turn_id = ?1
                  WHERE rel_path = ?2 AND superseded_by_turn_id IS NULL
                    AND NOT (end_line < ?3 OR start_line > ?4)",
-                params![h.turn_id, h.rel_path, h.start_line as i64, h.end_line as i64],
+                params![
+                    h.turn_id,
+                    h.rel_path,
+                    h.start_line as i64,
+                    h.end_line as i64
+                ],
             );
-            let json = serde_json::to_string(h)
-                .map_err(|e| DomainError::Validation(format!("serialize blame hunk failed: {e}")))?;
+            let json = serde_json::to_string(h).map_err(|e| {
+                DomainError::Validation(format!("serialize blame hunk failed: {e}"))
+            })?;
             tx.execute(
                 "INSERT OR REPLACE INTO causal_blame_hunks (
                     id, session_id, turn_id, rel_path, start_line, end_line, hunk_json, created_at,
@@ -189,7 +195,9 @@ impl FileSnapshotRepository {
                  WHERE rel_path = ?1 AND superseded_by_turn_id IS NULL
                  ORDER BY created_at ASC, rowid ASC",
             )
-            .map_err(|e| DomainError::Validation(format!("prepare list_blame_hunks failed: {e}")))?;
+            .map_err(|e| {
+                DomainError::Validation(format!("prepare list_blame_hunks failed: {e}"))
+            })?;
         let rows = stmt
             .query_map(params![rel_path], |r| r.get::<_, String>(0))
             .map_err(|e| DomainError::Validation(format!("query list_blame_hunks failed: {e}")))?;
@@ -211,7 +219,9 @@ impl FileSnapshotRepository {
                  WHERE rel_path = ?1
                  ORDER BY created_at ASC, rowid ASC",
             )
-            .map_err(|e| DomainError::Validation(format!("prepare list_blame_chain failed: {e}")))?;
+            .map_err(|e| {
+                DomainError::Validation(format!("prepare list_blame_chain failed: {e}"))
+            })?;
         let rows = stmt
             .query_map(params![rel_path], |r| r.get::<_, String>(0))
             .map_err(|e| DomainError::Validation(format!("query list_blame_chain failed: {e}")))?;

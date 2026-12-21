@@ -59,7 +59,7 @@ export const AlphaSweepPanel: React.FC<AlphaSweepPanelProps> = ({
       setSweepRes(res);
       agentMutationStore.clearMutation('quant', 'strategies');
       onShowToast?.(
-        `Sweep complete: best OOS SR ${res.best_oos_sharpe.toFixed(2)} · PBO ${(res.pbo.probability * 100).toFixed(1)}% · DSR ${res.deflated_sharpe.toFixed(2)}`,
+        `Sweep complete: validation SR ${res.best_oos_sharpe.toFixed(2)} · holdout not evaluated · PBO ${(res.pbo.probability * 100).toFixed(1)}% · DSR ${res.deflated_sharpe.toFixed(2)}`,
       );
     } catch (err) {
       onShowToast?.(`Sweep failed: ${err instanceof Error ? err.message : String(err)}`);
@@ -97,7 +97,7 @@ export const AlphaSweepPanel: React.FC<AlphaSweepPanelProps> = ({
                 buildBossRoomRoute({
                   personaId: 'risk-sentinel',
                   prompt: `Audit walk-forward PBO & 3x transaction cost stress for ${symbol} (${timeframe})${
-                    sweepRes ? ` — best OOS SR=${sweepRes.best_oos_sharpe.toFixed(2)}, PBO=${(sweepRes.pbo.probability * 100).toFixed(1)}%` : ''
+                    sweepRes ? ` — validation SR=${sweepRes.best_oos_sharpe.toFixed(2)}, holdout not evaluated, PBO=${(sweepRes.pbo.probability * 100).toFixed(1)}%` : ''
                   }. Formula: ${stripParamComments(formula) || 'dual_ma grid'}`,
                 }),
               )

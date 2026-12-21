@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   FileText,
   Download,
@@ -18,6 +19,7 @@ interface PdfViewerProps {
   highlightQuery?: string;
   onOpenInBrowser?: (url: string) => void;
   className?: string;
+  headerSlot?: HTMLElement | null;
 }
 
 export function decodePdfBytes(content: string): Uint8Array {
@@ -37,6 +39,7 @@ export const PdfViewer: React.FC<PdfViewerProps> = ({
   highlightQuery,
   onOpenInBrowser,
   className = '',
+  headerSlot,
 }) => {
   const [loadError, setLoadError] = useState<string | null>(null);
   const [zoomScale, setZoomScale] = useState<number>(100);
@@ -76,90 +79,52 @@ export const PdfViewer: React.FC<PdfViewerProps> = ({
     }
   };
 
+  const toolbarControls = (
+    <div className="flex items-center gap-1 shrink-0">
+      {sizeBytes > 0 && (
+        <span className="hidden xl:inline text-[10.5px] font-mono text-[var(--color-fg-subtle)] mr-1">
+          {(sizeBytes / 1024).toFixed(1)} KB
+        </span>
+      )}
+      <div className="hidden sm:flex items-center gap-0.5 bg-[var(--color-surface-2)] px-0.5 py-0.5 rounded border border-[var(--color-border-subtle)]">
+        <button type="button" onClick={() => setZoomScale((z) => Math.max(50, z - 15))} className="p-0.5 rounded text-[var(--color-fg-muted)] hover:text-[var(--color-editor-fg)] cursor-pointer" title="Zoom out">
+          <ZoomOut className="h-3 w-3" />
+        </button>
+        <span className="w-8 text-center font-mono text-[10px] text-[var(--color-fg-muted)]">{zoomScale}%</span>
+        <button type="button" onClick={() => setZoomScale((z) => Math.min(200, z + 15))} className="p-0.5 rounded text-[var(--color-fg-muted)] hover:text-[var(--color-editor-fg)] cursor-pointer" title="Zoom in">
+          <ZoomIn className="h-3 w-3" />
+        </button>
+        <button type="button" onClick={() => setZoomScale(100)} className="p-0.5 rounded text-[var(--color-fg-muted)] hover:text-[var(--color-editor-fg)] cursor-pointer" title="Reset Zoom">
+          <RotateCcw className="h-3 w-3" />
+        </button>
+      </div>
+      {!(typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window && blobUrl?.startsWith('blob:')) && (
+        <button type="button" onClick={handleOpenInBrowserWorkbench} className="flex h-6 items-center px-1.5 rounded text-[var(--color-fg-muted)] hover:text-task-done hover:bg-[var(--color-surface-2)] transition cursor-pointer" title="Open in Browser Workbench tab">
+          <Globe className="h-3.5 w-3.5" />
+        </button>
+      )}
+      <button type="button" onClick={handleOpenExternal} className="flex h-6 items-center px-1.5 rounded text-[var(--color-fg-muted)] hover:text-[var(--color-editor-fg)] hover:bg-[var(--color-surface-2)] transition cursor-pointer" title="Open in external viewer window">
+        <ExternalLink className="h-3.5 w-3.5" />
+      </button>
+      <button type="button" onClick={handleDownload} className="flex h-6 items-center gap-1 px-1.5 rounded text-[11px] text-[var(--color-fg-muted)] hover:text-[var(--color-editor-fg)] hover:bg-[var(--color-surface-2)] transition cursor-pointer" title="Download PDF">
+        <Download className="h-3.5 w-3.5" />
+      </button>
+    </div>
+  );
+
   return (
     <div className={`flex flex-col h-full bg-[var(--color-canvas)] text-[var(--color-editor-fg)] ${className}`}>
-      {/* Sub-Header Toolbar */}
-      <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-2 border-b border-[var(--color-border-subtle)] bg-[var(--color-surface-1)] text-xs select-none">
-        <div className="flex items-center gap-2">
-          <span className="flex items-center gap-1.5 font-semibold text-xs text-[var(--color-editor-fg)]">
-            <FileText className="h-4 w-4 text-task-failed" />
+      {headerSlot ? (
+        createPortal(toolbarControls, headerSlot)
+      ) : headerSlot === undefined ? (
+        <div className="flex h-9 shrink-0 items-center justify-between gap-2 px-3 border-b border-[var(--color-border-subtle)] bg-[var(--color-surface-1)] text-xs select-none">
+          <span className="flex items-center gap-1.5 font-semibold text-xs text-[var(--color-editor-fg)] truncate">
+            <FileText className="h-3.5 w-3.5 text-task-failed shrink-0" />
             <span className="truncate max-w-[200px]">{filename}</span>
           </span>
-          {sizeBytes > 0 && (
-            <span className="text-[11px] font-mono text-[var(--color-fg-muted)] px-2 py-0.5 rounded bg-[var(--color-surface-2)] border border-[var(--color-border-subtle)]">
-              {(sizeBytes / 1024).toFixed(1)} KB
-            </span>
-          )}
+          {toolbarControls}
         </div>
-
-        {/* Action Controls */}
-        <div className="flex items-center gap-1.5">
-          {/* Zoom controls for iframe container */}
-          <div className="hidden sm:flex items-center gap-1 bg-[var(--color-surface-2)] px-1 py-0.5 rounded border border-[var(--color-border-subtle)]">
-            <button
-              type="button"
-              onClick={() => setZoomScale((z) => Math.max(50, z - 15))}
-              className="p-1 rounded text-[var(--color-fg-muted)] hover:text-[var(--color-editor-fg)]"
-              title="Zoom out"
-            >
-              <ZoomOut className="h-3 w-3" />
-            </button>
-            <span className="w-10 text-center font-mono text-[10px] text-[var(--color-fg-muted)]">
-              {zoomScale}%
-            </span>
-            <button
-              type="button"
-              onClick={() => setZoomScale((z) => Math.min(200, z + 15))}
-              className="p-1 rounded text-[var(--color-fg-muted)] hover:text-[var(--color-editor-fg)]"
-              title="Zoom in"
-            >
-              <ZoomIn className="h-3 w-3" />
-            </button>
-            <button
-              type="button"
-              onClick={() => setZoomScale(100)}
-              className="p-1 rounded text-[var(--color-fg-muted)] hover:text-[var(--color-editor-fg)]"
-              title="Reset Zoom"
-            >
-              <RotateCcw className="h-3 w-3" />
-            </button>
-          </div>
-
-          {/* Open in Custos Browser Workbench (native Tauri browser rejects blob: URLs) */}
-          {!(typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window && blobUrl?.startsWith('blob:')) && (
-            <button
-              type="button"
-              onClick={handleOpenInBrowserWorkbench}
-              className="flex items-center gap-1.5 px-2.5 py-1 rounded bg-[var(--color-surface-2)] border border-[var(--color-border-subtle)] hover:bg-[var(--color-surface-3)] text-xs text-task-done font-medium transition"
-              title="Open in Browser Workbench tab"
-            >
-              <Globe className="h-3.5 w-3.5" />
-              <span>Open in Browser</span>
-            </button>
-          )}
-
-          {/* External Window */}
-          <button
-            type="button"
-            onClick={handleOpenExternal}
-            className="p-1.5 rounded text-[var(--color-fg-muted)] hover:text-[var(--color-editor-fg)] hover:bg-[var(--color-surface-2)] transition"
-            title="Open in external viewer window"
-          >
-            <ExternalLink className="h-3.5 w-3.5" />
-          </button>
-
-          {/* Download PDF */}
-          <button
-            type="button"
-            onClick={handleDownload}
-            className="flex items-center gap-1 px-2.5 py-1 rounded bg-[var(--color-surface-2)] border border-[var(--color-border-subtle)] hover:bg-[var(--color-surface-3)] text-xs transition"
-            title="Download PDF"
-          >
-            <Download className="h-3.5 w-3.5" />
-            <span>Download</span>
-          </button>
-        </div>
-      </div>
+      ) : null}
 
       {/* Main PDF Viewport */}
       <div className="flex-1 relative overflow-hidden bg-canvas-inset flex items-center justify-center p-2">

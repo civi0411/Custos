@@ -39,7 +39,10 @@ pub fn evaluate_tripwires(input: &TripwireInput<'_>) -> Vec<AttentionFlag> {
                 serde_json::Value::Number(n) => n.as_f64().is_some_and(|f| !f.is_finite()),
                 serde_json::Value::String(s) => {
                     let lower = s.trim().to_ascii_lowercase();
-                    matches!(lower.as_str(), "nan" | "inf" | "-inf" | "infinity" | "-infinity")
+                    matches!(
+                        lower.as_str(),
+                        "nan" | "inf" | "-inf" | "infinity" | "-infinity"
+                    )
                 }
                 _ => false,
             };
@@ -172,10 +175,9 @@ mod tests {
 
     #[test]
     fn evaluate_tripwires_detects_all_deterministic_conditions() {
-        let sig = parse_progress_line(
-            r#"::custos:: {"step":5,"metrics":{"loss":"NaN","acc":0.61}}"#,
-        )
-        .unwrap();
+        let sig =
+            parse_progress_line(r#"::custos:: {"step":5,"metrics":{"loss":"NaN","acc":0.61}}"#)
+                .unwrap();
         let flags = evaluate_tripwires(&TripwireInput {
             attempt_id: "att_1",
             signals: &[sig],

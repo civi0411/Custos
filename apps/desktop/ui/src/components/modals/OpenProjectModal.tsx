@@ -204,7 +204,13 @@ export const OpenProjectModal: React.FC<OpenProjectModalProps> = ({
       aria-modal="true"
       aria-label="Open Project or Repository"
       onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}
-      onKeyDown={(e) => { if (e.key === 'Escape') onClose(); }}
+      onKeyDown={(e) => {
+        if (e.key === 'Escape') {
+          e.preventDefault();
+          e.stopPropagation();
+          onClose();
+        }
+      }}
       className="fixed inset-0 bg-overlay-backdrop backdrop-blur-sm z-[80] flex items-center justify-center p-3 select-none"
     >
       <div className={`w-full ${sourceTab === 'github' ? 'max-w-2xl' : 'max-w-lg'} bg-surface-1 border border-border-default rounded-2xl shadow-2xl flex flex-col overflow-hidden max-h-[90vh] duration-150`}>

@@ -24,11 +24,17 @@ pub struct KernelServices {
 struct SqlitePermitStore(Arc<SqliteTaskStore>);
 
 impl custos_engine::authority::PermitStore for SqlitePermitStore {
-    fn record_issued(&self, permit: &custos_contracts::Permit) -> Result<(), custos_contracts::DomainError> {
+    fn record_issued(
+        &self,
+        permit: &custos_contracts::Permit,
+    ) -> Result<(), custos_contracts::DomainError> {
         self.0.authority().record_permit_issued(permit)
     }
 
-    fn record_consumed(&self, permit: &custos_contracts::Permit) -> Result<(), custos_contracts::DomainError> {
+    fn record_consumed(
+        &self,
+        permit: &custos_contracts::Permit,
+    ) -> Result<(), custos_contracts::DomainError> {
         self.0.authority().record_permit_consumed(&permit.id)
     }
 }

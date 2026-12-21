@@ -130,14 +130,14 @@ export const AppStatusBar: React.FC = () => {
     }
   }, []);
 
-  const fetchProviderQuotas = useCallback(async () => {
+  const fetchProviderQuotas = useCallback(async (forceRefresh = true) => {
     if ((typeof document !== 'undefined' && document.hidden) || quotaRequestInFlight.current) return;
     quotaRequestInFlight.current = true;
     setQuotaLoadState('loading');
     setQuotaError(null);
     try {
       const [report, ghOv] = await Promise.all([
-        daemonClient.getProviderUsage(true, true),
+        daemonClient.getProviderUsage(true, forceRefresh),
         githubClient.getOverview().catch(() => null),
       ]);
       setQuotas(Array.isArray(report.quotas) ? report.quotas : []);
@@ -321,7 +321,7 @@ export const AppStatusBar: React.FC = () => {
                 event.stopPropagation();
                 const nextOpen = !isUsageOpen;
                 setIsUsageOpen(nextOpen);
-                if (nextOpen) void fetchProviderQuotas();
+                if (nextOpen) void fetchProviderQuotas(false);
                 setIsResourceOpen(false);
               }}
               className="flex h-6 items-center gap-2 rounded px-1.5 text-fg-muted transition hover:bg-surface-2 hover:text-fg-editor cursor-pointer"
@@ -379,7 +379,7 @@ export const AppStatusBar: React.FC = () => {
               isOpen={isUsageOpen}
               onClose={() => setIsUsageOpen(false)}
               restoreFocus={() => usageTriggerRef.current?.focus()}
-              onRefresh={fetchProviderQuotas}
+              onRefresh={() => fetchProviderQuotas(true)}
               quotas={quotas}
               records={usageRecords}
               llmConfigured={llmConfigured}

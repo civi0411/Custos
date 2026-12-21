@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { createPortal } from 'react-dom';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import { hasLatexMathSyntax } from '@/components/chat/ConversationMarkdown';
@@ -13,6 +14,7 @@ interface MarkdownViewerProps {
   onChangeText?: (text: string) => void;
   className?: string;
   embedded?: boolean;
+  headerSlot?: HTMLElement | null;
 }
 
 export const MarkdownViewer: React.FC<MarkdownViewerProps> = ({
@@ -21,6 +23,7 @@ export const MarkdownViewer: React.FC<MarkdownViewerProps> = ({
   onChangeText,
   className = '',
   embedded = false,
+  headerSlot,
 }) => {
   const [viewMode, setViewMode] = useState<'preview' | 'raw'>('preview');
   const [copied, setCopied] = useState(false);
@@ -31,47 +34,54 @@ export const MarkdownViewer: React.FC<MarkdownViewerProps> = ({
     setTimeout(() => setCopied(false), 1500);
   };
 
-  return (
-    <div className={`flex flex-col h-full bg-[var(--color-canvas)] text-[var(--color-editor-fg)] ${className}`}>
-      {/* Viewer Sub-Header */}
-      {!embedded && <div className="flex items-center justify-between px-4 py-2 border-b border-[var(--color-border-subtle)] bg-[var(--color-surface-1)] text-xs select-none">
-        <div className="flex items-center gap-1.5 bg-[var(--color-surface-2)] p-0.5 rounded-lg border border-[var(--color-border-subtle)]">
-          <button
-            type="button"
-            onClick={() => setViewMode('preview')}
-            className={`flex items-center gap-1 px-2.5 py-1 rounded text-xs font-medium transition ${
-              viewMode === 'preview'
-                ? 'bg-[var(--color-surface-3)] text-[var(--color-editor-fg)] shadow-sm'
-                : 'text-[var(--color-fg-muted)] hover:text-[var(--color-editor-fg)]'
-            }`}
-          >
-            <Eye className="h-3 w-3" />
-            <span>Rendered Preview</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => setViewMode('raw')}
-            className={`flex items-center gap-1 px-2.5 py-1 rounded text-xs font-medium transition ${
-              viewMode === 'raw'
-                ? 'bg-[var(--color-surface-3)] text-[var(--color-editor-fg)] shadow-sm'
-                : 'text-[var(--color-fg-muted)] hover:text-[var(--color-editor-fg)]'
-            }`}
-          >
-            <Code className="h-3 w-3" />
-            <span>Raw Source</span>
-          </button>
-        </div>
-
+  const toolbarControls = (
+    <div className="flex items-center gap-1 shrink-0">
+      <div className="flex items-center gap-0.5 bg-[var(--color-surface-2)] p-0.5 rounded-md border border-[var(--color-border-subtle)]">
         <button
           type="button"
-          onClick={handleCopy}
-          className="flex items-center gap-1 px-2 py-1 rounded text-xs text-[var(--color-fg-muted)] hover:text-[var(--color-editor-fg)] hover:bg-[var(--color-surface-2)] transition"
-          title="Copy markdown content"
+          onClick={() => setViewMode('preview')}
+          className={`flex h-5 items-center gap-1 px-2 rounded text-[11px] font-medium transition cursor-pointer ${
+            viewMode === 'preview'
+              ? 'bg-[var(--color-surface-3)] text-[var(--color-editor-fg)] shadow-sm'
+              : 'text-[var(--color-fg-muted)] hover:text-[var(--color-editor-fg)]'
+          }`}
         >
-          {copied ? <Check className="h-3.5 w-3.5 text-task-active" /> : <Copy className="h-3.5 w-3.5" />}
-          <span>{copied ? 'Copied' : 'Copy'}</span>
+          <Eye className="h-3 w-3" />
+          <span>Preview</span>
         </button>
-      </div>}
+        <button
+          type="button"
+          onClick={() => setViewMode('raw')}
+          className={`flex h-5 items-center gap-1 px-2 rounded text-[11px] font-medium transition cursor-pointer ${
+            viewMode === 'raw'
+              ? 'bg-[var(--color-surface-3)] text-[var(--color-editor-fg)] shadow-sm'
+              : 'text-[var(--color-fg-muted)] hover:text-[var(--color-editor-fg)]'
+          }`}
+        >
+          <Code className="h-3 w-3" />
+          <span>Raw</span>
+        </button>
+      </div>
+      <button
+        type="button"
+        onClick={handleCopy}
+        className="flex h-6 items-center px-1.5 rounded text-[11px] text-[var(--color-fg-muted)] hover:text-[var(--color-editor-fg)] hover:bg-[var(--color-surface-2)] transition cursor-pointer"
+        title="Copy markdown content"
+      >
+        {copied ? <Check className="h-3.5 w-3.5 text-task-active" /> : <Copy className="h-3.5 w-3.5" />}
+      </button>
+    </div>
+  );
+
+  return (
+    <div className={`flex flex-col h-full bg-[var(--color-canvas)] text-[var(--color-editor-fg)] ${className}`}>
+      {!embedded && (headerSlot ? (
+        createPortal(toolbarControls, headerSlot)
+      ) : headerSlot === undefined ? (
+        <div className="flex h-9 shrink-0 items-center justify-end px-3 border-b border-[var(--color-border-subtle)] bg-[var(--color-surface-1)] text-xs select-none">
+          {toolbarControls}
+        </div>
+      ) : null)}
 
       {/* Content Body */}
       <div className="flex-1 overflow-auto">

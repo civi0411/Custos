@@ -234,7 +234,10 @@ impl DaemonGovernedToolExecutor {
                 return Vec::new();
             }
         };
-        if actor.starts_with("look_around:") {
+        if actor.starts_with("look_around:")
+            || actor.starts_with("subthread:")
+            || actor.starts_with("review_subthread_readonly")
+        {
             tools.retain(|t| !is_mcp_mutation_tool(&t.name));
         }
         compile_mcp_tool_declarations_for_context(tools, context_window_tokens.or(Some(128_000)))
@@ -257,7 +260,10 @@ impl DaemonGovernedToolExecutor {
             .list_federated_tools()
             .await
             .map_err(|e| DomainError::Validation(format!("MCP tool discovery failed: {e}")))?;
-        if actor.starts_with("look_around:") {
+        if actor.starts_with("look_around:")
+            || actor.starts_with("subthread:")
+            || actor.starts_with("review_subthread_readonly")
+        {
             tools.retain(|t| !is_mcp_mutation_tool(&t.name));
         }
         Ok(search_federated_mcp_tools(&tools, query))

@@ -58,8 +58,9 @@ pub(crate) fn load_project_manifest(
     if !manifest_path.is_file() {
         return Ok(None);
     }
-    let raw = std::fs::read_to_string(&manifest_path)
-        .map_err(|e| DomainError::Validation(format!("Failed reading .custos/manifest.toml: {e}")))?;
+    let raw = std::fs::read_to_string(&manifest_path).map_err(|e| {
+        DomainError::Validation(format!("Failed reading .custos/manifest.toml: {e}"))
+    })?;
     Ok(Some(parse_manifest_toml(&raw)?))
 }
 

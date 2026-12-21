@@ -185,10 +185,7 @@ impl DaemonGovernedToolExecutor {
             .and_then(|v| v.as_str())
             .map(str::trim)
             .filter(|s| {
-                !s.is_empty()
-                    && !s.contains("..")
-                    && !s.starts_with('/')
-                    && !s.contains('\\')
+                !s.is_empty() && !s.contains("..") && !s.starts_with('/') && !s.contains('\\')
             })
             .ok_or_else(|| DomainError::Validation("Invalid or unsafe 'rel_path'".into()))?;
         if let Some(ws_root) = params.get("workspace_root").and_then(|v| v.as_str()) {
@@ -202,9 +199,7 @@ impl DaemonGovernedToolExecutor {
             .get("line")
             .and_then(|v| v.as_u64())
             .map(|n| n as u32);
-        let chain = store
-            .file_snapshots()
-            .list_blame_chain_for_path(rel_path)?;
+        let chain = store.file_snapshots().list_blame_chain_for_path(rel_path)?;
         let items: Vec<serde_json::Value> = chain
             .into_iter()
             .filter(|h| line.is_none_or(|ln| ln >= h.start_line && ln <= h.end_line))

@@ -36,7 +36,11 @@ fn prod_rust_body(raw: &str) -> String {
 
 fn check_sqlite_table_reachability(root: &Path, prod_rs_corpus: &str) -> Result<()> {
     let mut sql_files = Vec::new();
-    walk_files(&root.join("platform/storage/migrations"), &["sql"], &mut sql_files)?;
+    walk_files(
+        &root.join("platform/storage/migrations"),
+        &["sql"],
+        &mut sql_files,
+    )?;
     sql_files.sort();
     let mut tables = BTreeSet::new();
     for sql_path in sql_files {
@@ -77,7 +81,10 @@ fn check_sqlite_table_reachability(root: &Path, prod_rs_corpus: &str) -> Result<
         .filter(|t| !prod_rs_corpus.contains(t.as_str()))
         .collect();
     if !unreferenced.is_empty() {
-        bail!("Unreachable SQLite table(s) in production Rust: {:?}", unreferenced);
+        bail!(
+            "Unreachable SQLite table(s) in production Rust: {:?}",
+            unreferenced
+        );
     }
     Ok(())
 }
@@ -105,14 +112,17 @@ fn check_ui_gates(root: &Path) -> Result<()> {
         bail!("raw CustomEvent('custos: ratchet exceeded: {raw_custos_event_count} > 68");
     }
 
-    let sandbox_docs = fs::read_to_string(ui_src.join("components/chat/artifacts/artifactSandboxDocs.ts"))?;
+    let sandbox_docs =
+        fs::read_to_string(ui_src.join("components/chat/artifacts/artifactSandboxDocs.ts"))?;
     for banned in ["cdn.tailwindcss.com", "esm.sh", "cdn.jsdelivr.net"] {
         if sandbox_docs.contains(banned) {
             bail!("Offline Sovereign Gate violated in artifactSandboxDocs.ts: found '{banned}'");
         }
     }
 
-    let commit_bar = fs::read_to_string(ui_src.join("components/workbenches/coding/FilesChangesPane/FilesCommitBar.tsx"))?;
+    let commit_bar = fs::read_to_string(
+        ui_src.join("components/workbenches/coding/FilesChangesPane/FilesCommitBar.tsx"),
+    )?;
     if commit_bar.contains("Custos-Evidence-Digest") && commit_bar.contains("workspaceId.slice") {
         bail!("Anti-Fake Gate violated: synthetic Custos-Evidence-Digest in FilesCommitBar.tsx");
     }
@@ -153,7 +163,10 @@ pub fn run(root: &Path) -> Result<()> {
     for p in rs_files {
         let body = prod_rust_body(&fs::read_to_string(&p)?);
         if body.contains("\"tree_sitter_verified\"") {
-            bail!("Anti-Fake Gate violated: hardcoded tree_sitter_verified in {}", p.display());
+            bail!(
+                "Anti-Fake Gate violated: hardcoded tree_sitter_verified in {}",
+                p.display()
+            );
         }
         prod_rs_corpus.push_str(&body);
         prod_rs_corpus.push('\n');

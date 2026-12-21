@@ -287,7 +287,9 @@ impl LocalApiDispatcher {
                                 rev.description = d;
                             }
                         }
-                        if let Some(criteria_val) = params.get("criteria").and_then(|v| v.as_array()) {
+                        if let Some(criteria_val) =
+                            params.get("criteria").and_then(|v| v.as_array())
+                        {
                             let pack = task
                                 .contract
                                 .as_ref()
@@ -296,7 +298,11 @@ impl LocalApiDispatcher {
                             let parsed: Vec<custos_contracts::CriterionSpec> = criteria_val
                                 .iter()
                                 .filter_map(|item| {
-                                    let rubric = item.get("rubric").or_else(|| item.get("name")).and_then(|v| v.as_str())?.trim();
+                                    let rubric = item
+                                        .get("rubric")
+                                        .or_else(|| item.get("name"))
+                                        .and_then(|v| v.as_str())?
+                                        .trim();
                                     if rubric.is_empty() {
                                         return None;
                                     }
@@ -305,10 +311,16 @@ impl LocalApiDispatcher {
                                         .and_then(|v| v.as_str())
                                         .filter(|s| !s.trim().is_empty())
                                         .map(str::to_string)
-                                        .unwrap_or_else(|| format!("crit_{}", uuid::Uuid::new_v4().simple()));
+                                        .unwrap_or_else(|| {
+                                            format!("crit_{}", uuid::Uuid::new_v4().simple())
+                                        });
                                     Some(custos_contracts::CriterionSpec {
                                         criterion_id: cid,
-                                        pack: item.get("pack").and_then(|v| v.as_str()).unwrap_or(&pack).to_string(),
+                                        pack: item
+                                            .get("pack")
+                                            .and_then(|v| v.as_str())
+                                            .unwrap_or(&pack)
+                                            .to_string(),
                                         rubric: rubric.to_string(),
                                         required_evidence: Vec::new(),
                                     })

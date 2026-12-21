@@ -9,7 +9,9 @@ pub struct SafeRelPath(String);
 impl SafeRelPath {
     pub fn try_new(raw: &str) -> Result<Self, DomainError> {
         if raw.is_empty() || raw.contains('\0') {
-            return Err(DomainError::Validation("Path is empty or contains NUL".into()));
+            return Err(DomainError::Validation(
+                "Path is empty or contains NUL".into(),
+            ));
         }
         if raw.starts_with('/') || raw.starts_with('\\') {
             return Err(DomainError::Validation(format!(

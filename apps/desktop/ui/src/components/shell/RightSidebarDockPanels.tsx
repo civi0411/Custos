@@ -288,13 +288,22 @@ export const RightSidebarDockPanels: React.FC<DockProps> = ({
     if (!activeWorkspace?.id) return;
     const unstaged = diffFiles.filter((f) => !f.is_staged);
     if (!unstaged.length) return;
-    void runDockAction(() => Promise.all(unstaged.map((f) => daemonClient.stageWorkspaceFile(activeWorkspace.id, f.path))));
+    // Run sequentially to avoid .git/index.lock contention across parallel git processes.
+    void runDockAction(async () => {
+      for (const f of unstaged) {
+        await daemonClient.stageWorkspaceFile(activeWorkspace.id, f.path);
+      }
+    });
   }, [activeWorkspace?.id, diffFiles, runDockAction]);
   const handleUnstageAll = useCallback(() => {
     if (!activeWorkspace?.id) return;
     const staged = diffFiles.filter((f) => f.is_staged);
     if (!staged.length) return;
-    void runDockAction(() => Promise.all(staged.map((f) => daemonClient.unstageWorkspaceFile(activeWorkspace.id, f.path))));
+    void runDockAction(async () => {
+      for (const f of staged) {
+        await daemonClient.unstageWorkspaceFile(activeWorkspace.id, f.path);
+      }
+    });
   }, [activeWorkspace?.id, diffFiles, runDockAction]);
   const resolveBotItem = useCallback((id: string, resolution: 'accept' | 'dismiss' | 'start' | 'answer', selectedOptions?: string[]) => {
     void runDockAction(() => daemonClient.personas.resolvePersonaItem(id, resolution, selectedOptions));

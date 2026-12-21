@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Copy, GitCommit, Globe, MessageSquarePlus, RotateCcw, ShieldCheck } from 'lucide-react';
+import { Copy, GitCommit, MessageSquarePlus, RotateCcw, ShieldCheck } from 'lucide-react';
 import { stageRegistry } from '@/components/stage/StageRegistry';
 import { daemonClient } from '@/api/daemon_client';
 import { StageErrorBoundary } from './StageErrorBoundary';
@@ -137,7 +137,7 @@ export const StageLineageTab: React.FC<StageLineageTabProps> = ({
 
       <div className="rounded-lg border border-border-subtle bg-surface-1">
         <div className="border-b border-border-subtle px-3 py-1.5 text-[10.5px] font-semibold uppercase tracking-wider text-fg-muted">
-          Provenance &amp; Scope Envelope
+          Metadata
         </div>
         <div className="divide-y divide-border-subtle/50">
           {metaRows.map((row) => (
@@ -168,7 +168,7 @@ export const StageLineageTab: React.FC<StageLineageTabProps> = ({
 
       <div className="rounded-lg border border-border-subtle bg-surface-1">
         <div className="flex items-center justify-between border-b border-border-subtle px-3 py-1.5 text-[10.5px] font-semibold uppercase tracking-wider text-fg-muted">
-          <span>Causal Anchor &amp; Version DAG ({versions.length || 1})</span>
+          <span>Versions ({versions.length || 1})</span>
           <div className="flex items-center gap-1.5">
             {artifact.sessionId && (
               <>
@@ -203,7 +203,6 @@ export const StageLineageTab: React.FC<StageLineageTabProps> = ({
               <MessageSquarePlus className="size-3" />
               <span>Verify Subthread</span>
             </button>
-            <Globe className="size-3" />
           </div>
         </div>
         {subthreadOpen && (
@@ -226,7 +225,7 @@ export const StageLineageTab: React.FC<StageLineageTabProps> = ({
               <button
                 type="button"
                 onClick={handleSendSubthread}
-                className="rounded bg-workbench-accent px-2.5 py-1 text-[11px] font-medium text-white cursor-pointer"
+                className="rounded bg-workbench-accent px-2.5 py-1 text-[11px] font-medium text-on-accent cursor-pointer"
               >
                 Ask Subthread
               </button>

@@ -13,14 +13,22 @@ use std::path::PathBuf;
 pub(crate) fn wrk_age_path(workspace_id: &str) -> PathBuf {
     let safe: String = workspace_id
         .chars()
-        .map(|c| if c.is_ascii_alphanumeric() || c == '-' || c == '_' { c } else { '_' })
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || c == '-' || c == '_' {
+                c
+            } else {
+                '_'
+            }
+        })
         .collect();
     custos_protocol::profile::custos_home_dir()
         .join("continuity")
         .join(format!("{safe}.wrk.age"))
 }
 
-fn load_or_create_wrk_bytes(workspace_id: &str) -> Result<(Secret32, String, Vec<u8>), DomainError> {
+fn load_or_create_wrk_bytes(
+    workspace_id: &str,
+) -> Result<(Secret32, String, Vec<u8>), DomainError> {
     let service = "custos.continuity.wrk";
     if let Ok(entry) = keyring::Entry::new(service, workspace_id) {
         if let Ok(hex_str) = entry.get_password() {
@@ -28,7 +36,11 @@ fn load_or_create_wrk_bytes(workspace_id: &str) -> Result<(Secret32, String, Vec
                 if raw.len() == 32 {
                     let mut arr = [0u8; 32];
                     arr.copy_from_slice(&raw);
-                    return Ok((Secret32(arr), "keychain".into(), workspace_id.as_bytes().to_vec()));
+                    return Ok((
+                        Secret32(arr),
+                        "keychain".into(),
+                        workspace_id.as_bytes().to_vec(),
+                    ));
                 }
             }
         }
@@ -45,7 +57,11 @@ fn load_or_create_wrk_bytes(workspace_id: &str) -> Result<(Secret32, String, Vec
             if raw.len() == 32 {
                 let mut arr = [0u8; 32];
                 arr.copy_from_slice(&raw);
-                return Ok((Secret32(arr), "argon2id_file".into(), path.to_string_lossy().into_owned().into_bytes()));
+                return Ok((
+                    Secret32(arr),
+                    "argon2id_file".into(),
+                    path.to_string_lossy().into_owned().into_bytes(),
+                ));
             }
         }
     }
@@ -59,10 +75,51 @@ fn load_or_create_wrk_bytes(workspace_id: &str) -> Result<(Secret32, String, Vec
             use std::os::unix::fs::PermissionsExt;
             let _ = std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600));
         }
-        return Ok((fresh, "argon2id_file".into(), path.to_string_lossy().into_owned().into_bytes()));
+        return Ok((
+            fresh,
+            "argon2id_file".into(),
+            path.to_string_lossy().into_owned().into_bytes(),
+        ));
     }
 
     Ok((fresh, "ephemeral".into(), Vec::new()))
+}
+
+pub(crate) fn store_wrk_bytes(workspace_id: &str, wrk: &Secret32) -> Result<String, DomainError> {
+    let service = "custos.continuity.wrk";
+    if let Ok(entry) = keyring::Entry::new(service, workspace_id) {
+        if entry.set_password(&hex_encode(wrk.as_bytes())).is_ok() {
+            return Ok("keychain".into());
+        }
+    }
+
+    let path = wrk_age_path(workspace_id);
+    if let Some(parent) = path.parent() {
+        let _ = std::fs::create_dir_all(parent);
+    }
+    #[cfg(unix)]
+    let written = {
+        use std::io::Write;
+        use std::os::unix::fs::OpenOptionsExt;
+        std::fs::OpenOptions::new()
+            .create(true)
+            .write(true)
+            .truncate(true)
+            .mode(0o600)
+            .open(&path)
+            .and_then(|mut f| f.write_all(wrk.as_bytes()))
+            .is_ok()
+    };
+    #[cfg(not(unix))]
+    let written = std::fs::write(&path, wrk.as_bytes()).is_ok();
+
+    if written {
+        Ok("local_file_0600".into())
+    } else {
+        Err(DomainError::Validation(
+            "Failed to persist restored WRK".into(),
+        ))
+    }
 }
 
 pub(crate) fn ensure_workspace_continuity_keys(
@@ -96,22 +153,31 @@ pub(crate) fn ensure_workspace_continuity_keys(
         }
     };
 
-    let store_key = derive_local_epoch_store_key(&wrk)
-        .map_err(|e| DomainError::Validation(e.to_string()))?;
+    let store_key =
+        derive_local_epoch_store_key(&wrk).map_err(|e| DomainError::Validation(e.to_string()))?;
     let ep_num = ws_rec.current_epoch;
     let epoch_key = match repo.get_epoch_key(workspace_id, ep_num)? {
         Some(rec) if rec.forgotten_at.is_none() && rec.wrap_nonce.len() == 24 => {
             let mut nonce = [0u8; 24];
             nonce.copy_from_slice(&rec.wrap_nonce);
-            let plain = aead_open(store_key.as_bytes(), &nonce, workspace_id.as_bytes(), &rec.wrapped_epoch_key)
-                .map_err(|e| DomainError::Validation(e.to_string()))?;
+            let plain = aead_open(
+                store_key.as_bytes(),
+                &nonce,
+                workspace_id.as_bytes(),
+                &rec.wrapped_epoch_key,
+            )
+            .map_err(|e| DomainError::Validation(e.to_string()))?;
             let arr: [u8; 32] = plain
                 .try_into()
                 .map_err(|_| DomainError::Validation("Corrupt wrapped epoch key".into()))?;
-            EpochKey { epoch: ep_num, key: Secret32(arr) }
+            EpochKey {
+                epoch: ep_num,
+                key: Secret32(arr),
+            }
         }
         _ => {
-            let fresh = EpochKey::new_random(ep_num).map_err(|e| DomainError::Validation(e.to_string()))?;
+            let fresh =
+                EpochKey::new_random(ep_num).map_err(|e| DomainError::Validation(e.to_string()))?;
             persist_epoch_key(store, workspace_id, &store_key, &fresh, now)?;
             fresh
         }
@@ -154,14 +220,16 @@ pub(crate) fn rotate_epoch_on_revoke(
     let next = current
         .next_random_seeded()
         .map_err(|e| DomainError::Validation(e.to_string()))?;
-    let store_key = derive_local_epoch_store_key(&wrk)
-        .map_err(|e| DomainError::Validation(e.to_string()))?;
+    let store_key =
+        derive_local_epoch_store_key(&wrk).map_err(|e| DomainError::Validation(e.to_string()))?;
     persist_epoch_key(store, workspace_id, &store_key, &next, now)?;
     ws_rec.current_epoch = next.epoch;
     ws_rec.rotated_at = Some(now);
     store.continuity().upsert_workspace_key(&ws_rec)?;
     if hard_purge {
-        let _ = store.continuity().forget_epochs_below(workspace_id, next.epoch, now)?;
+        let _ = store
+            .continuity()
+            .forget_epochs_below(workspace_id, next.epoch, now)?;
     }
     Ok(next.epoch)
 }
@@ -199,7 +267,8 @@ pub(crate) fn load_or_create_host_ed25519() -> Result<(Secret32, [u8; 32]), Doma
     if let Some(parent) = key_path.parent() {
         let _ = std::fs::create_dir_all(parent);
     }
-    let (sk, pk) = generate_ed25519_keypair().map_err(|e| DomainError::Validation(e.to_string()))?;
+    let (sk, pk) =
+        generate_ed25519_keypair().map_err(|e| DomainError::Validation(e.to_string()))?;
     if std::fs::write(&key_path, sk.as_bytes()).is_ok() {
         #[cfg(unix)]
         {

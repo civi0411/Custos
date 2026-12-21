@@ -248,6 +248,15 @@ async fn read_full_http_request(
         }
     };
     let head = String::from_utf8_lossy(&buf[..header_end]).into_owned();
+    let is_bundle_put = head
+        .lines()
+        .next()
+        .is_some_and(|l| l.starts_with("PUT /v1/bundles/"));
+    let max_body = if is_bundle_put {
+        16 * 1024 * 1024
+    } else {
+        1024 * 1024
+    };
     let content_length = head
         .lines()
         .find_map(|line| {
@@ -257,7 +266,7 @@ async fn read_full_http_request(
                 .then(|| v.trim().parse::<usize>().ok())?
         })
         .unwrap_or(0)
-        .min(1024 * 1024);
+        .min(max_body);
     let body_start = header_end + 4;
     while buf.len() < body_start + content_length {
         let n = stream.read(&mut chunk).await?;
@@ -532,7 +541,16 @@ pub async fn handle_http_or_ws(
         return Ok(());
     }
 
-    if crate::relay::routes::try_handle_relay_http(method, path, &head, &body_bytes, &mut stream, &rt).await? {
+    if crate::relay::routes::try_handle_relay_http(
+        method,
+        path,
+        &head,
+        &body_bytes,
+        &mut stream,
+        &rt,
+    )
+    .await?
+    {
         return Ok(());
     }
 

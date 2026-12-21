@@ -5,7 +5,7 @@ use custos_contracts::{ActionIntent, DomainError, Permit, RiskClass, RiskLevel};
 use custos_engine::contracts::storage::{OutboxEntry, OutboxPort};
 
 pub(crate) enum OutboxDispatchOutcome {
-    Receipted(serde_json::Value),
+    Receipted(serde_json::Value, Option<String>),
     Uncertain(String),
     Failed(String),
 }
@@ -14,22 +14,25 @@ fn resolve_or_mint_mcp_permit(
     dispatcher: &LocalApiDispatcher,
     entry: &OutboxEntry,
     namespaced_tool: &str,
-) -> Option<String> {
+) -> Result<Option<String>, DomainError> {
     if let Some(store) = dispatcher.kernel.sqlite_store.as_ref() {
-        if let Ok(pid) = store.authority().mint_outbox_mcp_permit(
-            &entry.id,
-            &entry.task_id,
-            &entry.permit_id,
-            namespaced_tool,
-            &entry.argument_digest,
-        ) {
-            return Some(pid);
-        }
+        return store
+            .authority()
+            .mint_outbox_mcp_permit(
+                &entry.id,
+                &entry.task_id,
+                &entry.permit_id,
+                namespaced_tool,
+                &entry.argument_digest,
+            )
+            .map(Some);
     }
     if !entry.permit_id.trim().is_empty() {
-        return Some(entry.permit_id.clone());
+        return Ok(Some(entry.permit_id.clone()));
     }
-    let kernel = dispatcher.kernel.trusted_kernel.as_ref()?;
+    let Some(kernel) = dispatcher.kernel.trusted_kernel.as_ref() else {
+        return Ok(None);
+    };
     let permit = kernel.authority().permits.issue_permit_with_digest(
         entry.task_id.clone(),
         entry.action_id.clone(),
@@ -38,12 +41,12 @@ fn resolve_or_mint_mcp_permit(
         RiskClass::High,
         entry.argument_digest.clone(),
         60,
-    );
-    let _ = kernel
+    )?;
+    kernel
         .authority()
         .permits
-        .consume_permit(&permit.id, &entry.argument_digest);
-    Some(permit.id)
+        .consume_permit(&permit.id, &entry.argument_digest)?;
+    Ok(Some(permit.id))
 }
 
 pub(crate) async fn dispatch_outbox_recipient(
@@ -53,13 +56,30 @@ pub(crate) async fn dispatch_outbox_recipient(
 ) -> OutboxDispatchOutcome {
     let recipient = entry.recipient.as_deref().unwrap_or("unknown");
 
-    if recipient.starts_with("mcp://") {
-        let tool_path = recipient.trim_start_matches("mcp://");
-        let namespaced_tool = tool_path.replace('/', "__");
+    let sandbox_tool = recipient
+        .strip_prefix("sandbox://")
+        .map(|name| name.trim_matches('/'));
+    let mcp_tool = recipient
+        .strip_prefix("mcp://")
+        .map(|path| path.replace('/', "__"))
+        .or_else(|| {
+            sandbox_tool
+                .filter(|name| name.contains("__"))
+                .map(str::to_owned)
+        });
+
+    if let Some(namespaced_tool) = mcp_tool {
         let args: Option<serde_json::Value> = serde_json::from_str(payload_str).ok();
-        let permit_id = resolve_or_mint_mcp_permit(dispatcher, entry, &namespaced_tool);
+        let permit_id = match resolve_or_mint_mcp_permit(dispatcher, entry, &namespaced_tool) {
+            Ok(id) => id,
+            Err(error) => {
+                return OutboxDispatchOutcome::Failed(format!(
+                    "MCP permit persistence failed: {error}"
+                ))
+            }
+        };
         let ctx = custos_integrations::mcp::ToolCallContext::new(&entry.id, &entry.id)
-            .with_sade_scope(&entry.task_id, &entry.id, permit_id);
+            .with_sade_scope(&entry.task_id, &entry.id, permit_id.clone());
 
         match dispatcher
             .workbenches
@@ -71,14 +91,15 @@ pub(crate) async fn dispatch_outbox_recipient(
                 "MCP tool '{}' returned error: {:?}",
                 namespaced_tool, res.content
             )),
-            Ok(res) => {
-                OutboxDispatchOutcome::Receipted(serde_json::to_value(&res).unwrap_or_else(|_| {
+            Ok(res) => OutboxDispatchOutcome::Receipted(
+                serde_json::to_value(&res).unwrap_or_else(|_| {
                     serde_json::json!({
                         "success": true,
                         "tool": namespaced_tool
                     })
-                }))
-            }
+                }),
+                permit_id,
+            ),
             Err(DomainError::Validation(msg)) if msg.contains("timed out") => {
                 OutboxDispatchOutcome::Uncertain(format!(
                     "MCP tool call timed out; marked uncertain: {msg}"
@@ -105,7 +126,7 @@ pub(crate) async fn dispatch_outbox_recipient(
                     .json::<serde_json::Value>()
                     .await
                     .unwrap_or_else(|_| serde_json::json!({"status": "ok"}));
-                OutboxDispatchOutcome::Receipted(json_val)
+                OutboxDispatchOutcome::Receipted(json_val, None)
             }
             Ok(resp) => OutboxDispatchOutcome::Failed(format!(
                 "HTTP dispatch failed with status: {}",
@@ -154,15 +175,16 @@ pub(crate) async fn dispatch_outbox_recipient(
                         .unwrap_or_else(|| "A2A sub-task reported failure".to_string()),
                 )
             }
-            Ok(res) => {
-                OutboxDispatchOutcome::Receipted(serde_json::to_value(&res).unwrap_or_else(|_| {
+            Ok(res) => OutboxDispatchOutcome::Receipted(
+                serde_json::to_value(&res).unwrap_or_else(|_| {
                     serde_json::json!({
                         "success": true,
                         "task_id": res.task_id,
                         "state": res.state.as_str()
                     })
-                }))
-            }
+                }),
+                None,
+            ),
             Err(DomainError::Validation(msg)) if msg.contains("timed out") => {
                 OutboxDispatchOutcome::Uncertain(format!(
                     "A2A delegation timed out; marked uncertain: {msg}"
@@ -170,10 +192,9 @@ pub(crate) async fn dispatch_outbox_recipient(
             }
             Err(e) => OutboxDispatchOutcome::Failed(format!("A2A dispatch failed: {e}")),
         }
-    } else if recipient.starts_with("sandbox://") {
-        let tool_name = recipient.trim_start_matches("sandbox://").trim_matches('/');
+    } else if let Some(tool_name) = sandbox_tool {
         match dispatch_sandbox_recipient(dispatcher, entry, tool_name, payload_str).await {
-            Ok(val) => OutboxDispatchOutcome::Receipted(val),
+            Ok(val) => OutboxDispatchOutcome::Receipted(val, None),
             Err(err) => OutboxDispatchOutcome::Failed(err),
         }
     } else {
@@ -192,33 +213,8 @@ pub(crate) async fn dispatch_sandbox_recipient(
     let args: serde_json::Value = serde_json::from_str(payload_str)
         .unwrap_or_else(|_| serde_json::json!({ "payload": payload_str }));
 
-    if tool_name.contains("__") {
-        let permit_id = resolve_or_mint_mcp_permit(dispatcher, entry, tool_name);
-        let ctx = custos_integrations::mcp::ToolCallContext::new(&entry.id, &entry.id)
-            .with_sade_scope(&entry.task_id, &entry.id, permit_id);
-        return match dispatcher
-            .workbenches
-            .mcp_hub
-            .dispatch_call(tool_name, Some(args), &ctx)
-            .await
-        {
-            Ok(res) if res.is_error == Some(true) => Err(format!(
-                "MCP sandbox tool '{tool_name}' returned error: {:?}",
-                res.content
-            )),
-            Ok(res) => Ok(serde_json::to_value(&res)
-                .unwrap_or_else(|_| serde_json::json!({ "success": true, "tool": tool_name }))),
-            Err(e) => Err(format!("MCP sandbox dispatch failed: {e}")),
-        };
-    }
-
     if tool_name == "draft_review" {
-        return Ok(serde_json::json!({
-            "status": "reviewed",
-            "tool": "draft_review",
-            "entry_id": entry.id,
-            "approved_payload": args,
-        }));
+        return Err("sandbox://draft_review is not an executable tool; review drafts directly in Copilot Docs.".into());
     }
 
     let prefer_developer_sandbox = matches!(
@@ -344,7 +340,15 @@ pub(crate) async fn settle_triage_outbox_entry(
     };
 
     if !is_accept {
-        let _ = outbox.mark_failed(source_id, "Rejected by owner").await;
+        outbox
+            .mark_failed(source_id, "Rejected by owner")
+            .await
+            .map_err(|error| {
+                ApiResponse::error(
+                    req_id,
+                    format!("Outbox rejection could not be persisted: {error}"),
+                )
+            })?;
         let _ = dispatcher
             .kernel
             .event_bus
@@ -393,11 +397,11 @@ pub(crate) async fn settle_triage_outbox_entry(
     let (status_str, resume) = match dispatch_outbox_recipient(dispatcher, &entry, payload_str)
         .await
     {
-        OutboxDispatchOutcome::Receipted(val) => {
+        OutboxDispatchOutcome::Receipted(val, permit_id) => {
             let out_str = val.to_string();
             let receipt = custos_contracts::ExecutionReceipt {
                 receipt_id: custos_contracts::new_id("rcpt"),
-                permit_id: entry.permit_id.clone(),
+                permit_id: permit_id.unwrap_or_else(|| entry.permit_id.clone()),
                 action_id: entry.action_id.clone(),
                 status: custos_contracts::ReceiptStatus::Success,
                 output_digest: format!("sha256:{}", custos_contracts::digest(out_str.as_bytes())),
@@ -407,18 +411,27 @@ pub(crate) async fn settle_triage_outbox_entry(
                 executed_at: chrono::Utc::now(),
                 assurance: Assurance::CustosMediated,
             };
-            let _ = outbox.mark_receipted(source_id, receipt).await;
+            outbox.mark_receipted(source_id, receipt).await.map_err(|error| {
+                ApiResponse::error(
+                    req_id,
+                    format!("External effect completed, but its receipt could not be persisted. The entry remains fenced for reconciliation: {error}"),
+                )
+            })?;
             ("receipted", (resume_label, out_str))
         }
         OutboxDispatchOutcome::Uncertain(err_msg) => {
-            let _ = outbox.mark_uncertain(source_id).await;
+            outbox.mark_uncertain(source_id).await.map_err(|error| {
+                ApiResponse::error(req_id, format!("Outbox uncertainty could not be persisted and the entry remains fenced: {error}"))
+            })?;
             (
                 "uncertain",
                 (resume_label, format!("{{\"error\": {:?}}}", err_msg)),
             )
         }
         OutboxDispatchOutcome::Failed(err_msg) => {
-            let _ = outbox.mark_failed(source_id, &err_msg).await;
+            outbox.mark_failed(source_id, &err_msg).await.map_err(|error| {
+                ApiResponse::error(req_id, format!("Outbox failure could not be persisted and the entry remains fenced: {error}"))
+            })?;
             (
                 "failed",
                 (resume_label, format!("{{\"error\": {:?}}}", err_msg)),

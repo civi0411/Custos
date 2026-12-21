@@ -356,11 +356,14 @@ impl MarketService {
                 .unwrap_or(0);
             (dd, losses)
         };
+        let dir_lower = req.direction.trim().to_ascii_lowercase();
         let is_reducing = positions.iter().any(|p| {
+            let pos_dir = p.direction.trim().to_ascii_lowercase();
+            let is_long = p.quantity > 0.0 && matches!(pos_dir.as_str(), "buy" | "long");
+            let is_short =
+                p.quantity > 0.0 && matches!(pos_dir.as_str(), "sell" | "short" | "sell_short");
             p.symbol.eq_ignore_ascii_case(&req.symbol)
-                && ((p.quantity > 0.0 && matches!(req.direction.as_str(), "sell" | "sell_short"))
-                    || (p.quantity < 0.0
-                        && matches!(req.direction.as_str(), "buy" | "buy_to_cover")))
+                && ((is_long && dir_lower == "sell") || (is_short && dir_lower == "buy_to_cover"))
         });
         let computed_dd = historical_drawdown.max(realized_dd);
         if !positions.is_empty() && (!computed_dd.is_finite() || computed_dd < 0.0) {

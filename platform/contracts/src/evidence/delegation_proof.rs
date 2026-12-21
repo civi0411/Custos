@@ -94,8 +94,12 @@ impl DelegationExecutionProof {
         for v in &self.verifier_receipts {
             ledger.push_entity_text(&self.child_run_id, &v.verifier_id);
         }
-        let violations = crate::evidence::grounding::KernelGroundingChecker::check(claimed_summary, &ledger);
-        if !violations.is_empty() && self.commands_executed == 0 && self.verifier_receipts.is_empty() {
+        let violations =
+            crate::evidence::grounding::KernelGroundingChecker::check(claimed_summary, &ledger);
+        if !violations.is_empty()
+            && self.commands_executed == 0
+            && self.verifier_receipts.is_empty()
+        {
             let tokens: Vec<String> = violations.into_iter().take(4).map(|v| v.token).collect();
             self.contradiction_warning = Some(format!(
                 "Summary cites unverified metrics/tokens ({}) with zero executed commands or verifiers.",

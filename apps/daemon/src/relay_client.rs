@@ -95,7 +95,8 @@ pub async fn connect_and_serve_relay(
                         CallerScope::Mobile,
                         paired_mobile_valid,
                     );
-                    api.handle_request(sanitized).await
+                    api.handle_request_with_caller_scope(sanitized, "mobile")
+                        .await
                 }
             }
             Err(err) => ApiResponse::error("", format!("Invalid relay JSON-RPC: {err}")),

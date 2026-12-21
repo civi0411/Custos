@@ -95,7 +95,7 @@ impl AnchorResolver for ResearchAnchorResolver {
                 if let Some(ref repo) = ctx.research_repo {
                     if let Ok(Some(claim)) = repo.get_claim(claim_id) {
                         claim_detail = Some((
-                            format!("Claim [{}]: {}", format!("{:?}", claim.level), claim.id),
+                            format!("Claim [{:?}]: {}", claim.level, claim.id),
                             format!(
                                 "{} (confidence={:.2}, sources={})",
                                 claim.statement,

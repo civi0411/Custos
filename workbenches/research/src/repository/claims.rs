@@ -5,6 +5,16 @@ use crate::domain::claim::{
 use custos_contracts::DomainError;
 use rusqlite::params;
 
+struct PersistedClaimRow {
+    id: String,
+    statement: String,
+    level: String,
+    confidence_score: f64,
+    invariants_json: String,
+    sealed_proof_uri: Option<String>,
+    created_at: i64,
+}
+
 impl ResearchRepository {
     // Claims Matrix
     pub(crate) fn save_claim_conn(
@@ -97,28 +107,37 @@ impl ResearchRepository {
     pub fn get_claim(&self, claim_id: &str) -> Result<Option<ResearchClaim>, DomainError> {
         use rusqlite::OptionalExtension;
         let conn = self.db.lock()?;
-        let row: Option<(String, String, String, f64, String, Option<String>, i64)> = conn
+        let row = conn
             .query_row(
                 "SELECT id, statement, level, confidence_score, invariants_json, sealed_proof_uri, created_at
                  FROM research_claims WHERE id = ?1 LIMIT 1",
                 params![claim_id],
                 |r| {
-                    Ok((
-                        r.get(0)?,
-                        r.get(1)?,
-                        r.get(2)?,
-                        r.get(3)?,
-                        r.get(4)?,
-                        r.get(5)?,
-                        r.get(6)?,
-                    ))
+                    Ok(PersistedClaimRow {
+                        id: r.get(0)?,
+                        statement: r.get(1)?,
+                        level: r.get(2)?,
+                        confidence_score: r.get(3)?,
+                        invariants_json: r.get(4)?,
+                        sealed_proof_uri: r.get(5)?,
+                        created_at: r.get(6)?,
+                    })
                 },
             )
             .optional()
             .map_err(|e| DomainError::Validation(e.to_string()))?;
-        let Some((id, statement, level_str, conf, inv_json, sealed_proof_uri, created_at)) = row else {
+        let Some(row) = row else {
             return Ok(None);
         };
+        let PersistedClaimRow {
+            id,
+            statement,
+            level: level_str,
+            confidence_score: conf,
+            invariants_json: inv_json,
+            sealed_proof_uri,
+            created_at,
+        } = row;
         let level = match level_str.as_str() {
             "l1_cited" => ClaimGroundingLevel::L1Cited,
             "l2_verified" => ClaimGroundingLevel::L2Verified,

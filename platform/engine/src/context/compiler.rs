@@ -347,18 +347,7 @@ impl TokenAwareContextCompiler {
             }
         }
 
-        // Compute deterministic context_digest across all items
-        let mut digest_payload = String::new();
-        for it in &items {
-            digest_payload.push_str(&it.source);
-            digest_payload.push(':');
-            digest_payload.push_str(&it.content);
-            digest_payload.push('\n');
-        }
-        let context_digest = format!(
-            "sha256:{}",
-            custos_contracts::digest(digest_payload.as_bytes())
-        );
+        let context_digest = ContextPack::digest_items(&items);
 
         Ok(ContextPack::new(
             new_id("ctxpack"),

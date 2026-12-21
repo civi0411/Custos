@@ -177,15 +177,7 @@ impl ContextCompiler {
         let total_tokens = compacted_items.iter().map(|it| it.tokens).sum();
         let pack_id = new_id("ctxpack");
 
-        // Compute deterministic context_digest
-        let mut digest_payload = String::new();
-        for it in &compacted_items {
-            digest_payload.push_str(&it.source);
-            digest_payload.push(':');
-            digest_payload.push_str(&it.content);
-            digest_payload.push('\n');
-        }
-        let context_digest = format!("sha256:{}", digest(digest_payload.as_bytes()));
+        let context_digest = ContextPack::digest_items(&compacted_items);
 
         Ok(ContextPack::new(
             pack_id,

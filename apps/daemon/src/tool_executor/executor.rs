@@ -184,8 +184,11 @@ impl custos_engine::agent::runtime_port::GovernedToolExecutor for DaemonGoverned
         self.authorize_boss_race_if_needed(&ctx.actor, action_name.as_str())
             .await?;
 
-        // Mechanical read-only enforcement for proactive LookAround patrol runs (L3 Consultant).
-        if ctx.actor.starts_with("look_around:") {
+        // Mechanical read-only enforcement for LookAround patrol runs and virtual_peek subthreads.
+        if ctx.actor.starts_with("look_around:")
+            || ctx.actor.starts_with("subthread:")
+            || ctx.actor.starts_with("review_subthread_readonly")
+        {
             let (cap, effective_look_risk) = match action_name.as_str() {
                 "read_file" | "list_dir" | "grep_search" => ("fs_read".to_string(), risk_level),
                 "list_notes"
@@ -215,13 +218,22 @@ impl custos_engine::agent::runtime_port::GovernedToolExecutor for DaemonGoverned
             .or_else(|| ctx.actor.strip_prefix("persona_sub:"))
         {
             if let Some(ref store) = self.sqlite_store {
-                if let Ok(Some(profile)) = store.personas().get_persona(persona_id).await {
+                let profile_opt = store
+                    .personas()
+                    .get_persona(persona_id)
+                    .await
+                    .map_err(|e| {
+                        DomainError::Unauthorized(format!(
+                            "Failed to verify persona '{persona_id}' authority: {e}"
+                        ))
+                    })?;
+                if let Some(profile) = profile_opt {
                     if !profile.enabled {
                         return Err(DomainError::Unauthorized(format!(
                             "Persona '{persona_id}' is disabled"
                         )));
                     }
-                    let floor = match profile.autonomy_level {
+                    let autonomy_ceiling = match profile.autonomy_level {
                         custos_contracts::oi::AutonomyLevel::L2Collaborator => {
                             custos_contracts::RiskLevel::High
                         }
@@ -232,12 +244,14 @@ impl custos_engine::agent::runtime_port::GovernedToolExecutor for DaemonGoverned
                             custos_contracts::RiskLevel::Low
                         }
                     };
-                    let effective_max_risk =
-                        if risk_rank(profile.acts_for.max_autonomous_risk) < risk_rank(floor) {
-                            floor
-                        } else {
-                            profile.acts_for.max_autonomous_risk
-                        };
+                    // Enforce the stricter (lower) of configured max_autonomous_risk and autonomy ceiling.
+                    let effective_max_risk = if risk_rank(profile.acts_for.max_autonomous_risk)
+                        < risk_rank(autonomy_ceiling)
+                    {
+                        profile.acts_for.max_autonomous_risk
+                    } else {
+                        autonomy_ceiling
+                    };
                     if risk_rank(risk_level) > risk_rank(effective_max_risk) {
                         return Err(DomainError::Conflict(format!(
                             "Tool '{name}' ({risk_level:?}) exceeds persona '{}' autonomous risk ceiling ({effective_max_risk:?})",

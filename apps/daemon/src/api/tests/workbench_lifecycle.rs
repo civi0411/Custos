@@ -5,6 +5,137 @@ use custos_engine::CreateTask;
 use custos_engine::TaskService;
 use std::sync::Arc;
 
+#[cfg(feature = "custos-workbench-quant")]
+#[tokio::test]
+async fn disabling_quant_in_one_dispatcher_does_not_mutate_another_profile_during_startup() {
+    let _reg_guard = crate::api::MODULE_REGISTRY_TEST_LOCK.lock().await;
+    LocalApiDispatcher::ensure_default_modules_registered();
+    let temp = tempfile::tempdir().unwrap();
+    let store_y_path = temp.path().join("profile_y.sqlite");
+    let store_x = Arc::new(custos_storage::SqliteTaskStore::new_in_memory().unwrap());
+    let store_y =
+        Arc::new(custos_storage::SqliteTaskStore::new(store_y_path.to_str().unwrap()).unwrap());
+
+    let make_dispatcher = |store: Arc<custos_storage::SqliteTaskStore>| {
+        let service = Arc::new(TaskService::new(store.clone()));
+        let sessions = Arc::new(SessionManager::new());
+        let bridge = Arc::new(BridgeService::new(sessions.clone(), service.clone()));
+        let enabled = store.packages().list_enabled_components().unwrap();
+        let enabled_refs = enabled.iter().map(String::as_str).collect::<Vec<_>>();
+        LocalApiDispatcher::new(service, sessions, bridge)
+            .with_pack_registry(Arc::new(
+                custos_engine::create_pack_registry_from_inventory(&enabled_refs),
+            ))
+            .with_sqlite_store(store)
+    };
+    let dispatcher_x = make_dispatcher(store_x.clone());
+    let dispatcher_y = make_dispatcher(store_y.clone());
+    let enabled_x = dispatcher_x
+        .handle_request(ApiRequest::new(
+            "enable-x",
+            "packages.enable",
+            serde_json::json!({"component_id": "quant"}),
+        ))
+        .await;
+    assert!(enabled_x.is_success(), "{:?}", enabled_x.error);
+    assert!(dispatcher_x.workbenches.pack_registry.has_pack("quant"));
+    assert!(!dispatcher_y.workbenches.pack_registry.has_pack("quant"));
+
+    let barrier = Arc::new(tokio::sync::Barrier::new(2));
+    let disable_x = async {
+        barrier.wait().await;
+        dispatcher_x
+            .handle_request(ApiRequest::new(
+                "disable-x",
+                "packages.disable",
+                serde_json::json!({"component_id": "quant"}),
+            ))
+            .await
+    };
+    let initialize_y = async {
+        barrier.wait().await;
+        dispatcher_y
+            .handle_request(ApiRequest::new(
+                "enable-y",
+                "packages.enable",
+                serde_json::json!({"component_id": "quant"}),
+            ))
+            .await
+    };
+    let (disabled, inventory_y) = tokio::join!(disable_x, initialize_y);
+
+    assert!(disabled.is_success(), "{:?}", disabled.error);
+    assert!(inventory_y.is_success(), "{:?}", inventory_y.error);
+    assert!(!dispatcher_x.workbenches.pack_registry.has_pack("quant"));
+    assert!(dispatcher_y.workbenches.pack_registry.has_pack("quant"));
+    assert!(!store_x
+        .packages()
+        .list_enabled_components()
+        .unwrap()
+        .contains(&"quant".to_string()));
+    assert!(store_y
+        .packages()
+        .list_enabled_components()
+        .unwrap()
+        .contains(&"quant".to_string()));
+    let quant_manifest = dispatcher_y
+        .workbenches
+        .pack_registry
+        .list_packs()
+        .into_iter()
+        .find(|pack| pack.id == "quant")
+        .expect("Y retains the Quant manifest");
+    assert!(!quant_manifest.supported_jobs.is_empty());
+    assert!(!quant_manifest.supported_roles.is_empty());
+    let quant_tools = dispatcher_y
+        .workbenches
+        .pack_registry
+        .get_pack("quant")
+        .expect("Y has the Quant pack implementation")
+        .tool_declarations();
+    assert!(!quant_tools.is_empty());
+
+    drop(dispatcher_y);
+    drop(store_y);
+    let reopened_y =
+        Arc::new(custos_storage::SqliteTaskStore::new(store_y_path.to_str().unwrap()).unwrap());
+    let restarted_y = make_dispatcher(reopened_y.clone());
+    assert!(restarted_y.workbenches.pack_registry.has_pack("quant"));
+    assert!(reopened_y
+        .packages()
+        .list_enabled_components()
+        .unwrap()
+        .contains(&"quant".to_string()));
+    let restarted_manifest = restarted_y
+        .workbenches
+        .pack_registry
+        .list_packs()
+        .into_iter()
+        .find(|pack| pack.id == "quant")
+        .expect("Y keeps the Quant manifest after restart");
+    assert_eq!(
+        restarted_manifest.supported_jobs,
+        quant_manifest.supported_jobs
+    );
+    assert_eq!(
+        restarted_manifest.supported_roles,
+        quant_manifest.supported_roles
+    );
+    assert_eq!(
+        restarted_manifest.required_capabilities,
+        quant_manifest.required_capabilities
+    );
+    assert_eq!(
+        restarted_y
+            .workbenches
+            .pack_registry
+            .get_pack("quant")
+            .expect("Quant tool provider restored after restart")
+            .tool_declarations(),
+        quant_tools
+    );
+}
+
 #[cfg(all(
     feature = "custos-workbench-assistant",
     feature = "custos-workbench-quant"
@@ -242,8 +373,9 @@ async fn test_disable_and_uninstall_block_when_workbench_task_is_running() {
         .await;
     assert!(dis_ok.is_success(), "{:?}", dis_ok.error);
 
-    // W1 Isolation: disabled coding pack must leave ModuleRegistry, template catalog, and candidate RPCs locked.
-    assert!(!custos_engine::ModuleRegistry::global().has("coding"));
+    // Disabling this runtime leaves the compiled module available to other runtimes.
+    assert!(custos_engine::ModuleRegistry::global().has("coding"));
+    assert!(!dispatcher.workbenches.pack_registry.has_pack("coding"));
 
     let tpls_disabled = dispatcher
         .handle_request(ApiRequest::new(

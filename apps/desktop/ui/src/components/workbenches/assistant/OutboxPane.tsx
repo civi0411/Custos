@@ -155,6 +155,8 @@ export function OutboxPane({ taskId, initialActionId, supportedOperations = [], 
   const [loading, setLoading] = useState(true);
   const [acting, setActing] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [actionFailure, setActionFailure] = useState<{ actionId: string; message: string } | null>(null);
+  const [unverifiedActionId, setUnverifiedActionId] = useState<string | null>(null);
   const [resumedBanner, setResumedBanner] = useState<{ actionId: string; runId?: string | null; sessionId?: string | null } | null>(null);
   const [viewMode, setViewMode] = useState<'extracted' | 'json'>('extracted');
   const epoch = useRef(0);
@@ -175,6 +177,7 @@ export function OutboxPane({ taskId, initialActionId, supportedOperations = [], 
       if (current !== epoch.current) return;
       const scoped = taskId ? records.filter(item => item.task_id === taskId) : records;
       setItems(scoped);
+      setUnverifiedActionId(null);
       setSelectedId(previous => requestedActionIdRef.current || (scoped.some(item => item.id === previous) ? previous : scoped[0]?.id || ''));
       setError(null);
     } catch (reason) { if (current === epoch.current) setError(String(reason)); }
@@ -195,7 +198,8 @@ export function OutboxPane({ taskId, initialActionId, supportedOperations = [], 
   const requestedActionMissing = Boolean(requestedActionId && !loading && !error && !items.some((item) => item.id === requestedActionId));
   const selectAction = (id: string) => { requestedActionIdRef.current = ''; setRequestedActionId(''); setSelectedId(id); };
   const filtered = items.filter(item => (item.title + ' ' + item.recipient + ' ' + item.status).toLowerCase().includes(query.toLowerCase()));
-  const actions = outboxActions(active?.status || '', supportedOperations);
+  const actionStatus = unverifiedActionId === active?.id ? '' : active?.status || '';
+  const actions = outboxActions(actionStatus, supportedOperations);
   const canDispatch = outboxActions('approved', supportedOperations).dispatch;
   const canApproveAndExecute = actions.approve && canDispatch;
 
@@ -235,6 +239,7 @@ export function OutboxPane({ taskId, initialActionId, supportedOperations = [], 
     if (!active || actionPending.current) return;
     if (kind === 'approve_and_execute' ? !canApproveAndExecute : !actions[kind]) return;
     actionPending.current = true; setActing(true); setError(null);
+    setActionFailure((previous) => previous?.actionId === active.id ? null : previous);
     try {
       if (kind === 'approve_and_execute') {
         await daemonClient.approveOutbox(active.id, active.payload_digest);
@@ -253,8 +258,11 @@ export function OutboxPane({ taskId, initialActionId, supportedOperations = [], 
         notifyDispatchOutcome(active, dispatchRes, false);
       }
       await refresh();
-    } catch (reason) { setError(String(reason)); }
-    finally { actionPending.current = false; setActing(false); }
+    } catch (reason) {
+      setActionFailure({ actionId: active.id, message: reason instanceof Error ? reason.message : String(reason) });
+      setUnverifiedActionId(active.id);
+      await refresh();
+    } finally { actionPending.current = false; setActing(false); }
   };
 
   const copyPayload = () => {
@@ -423,6 +431,16 @@ export function OutboxPane({ taskId, initialActionId, supportedOperations = [], 
               },
             ]}
           />
+
+          {actionFailure?.actionId === active.id && (
+            <div role="alert" className="my-3 flex items-start gap-2 rounded border border-task-blocked/30 bg-task-blocked/10 p-3 text-xs text-task-blocked">
+              <ShieldAlert size={16} className="mt-0.5 shrink-0" />
+              <div>
+                <strong>Could not confirm the action</strong>
+                <p>{actionFailure.message}</p>
+              </div>
+            </div>
+          )}
 
           {active.status === 'uncertain' && (
             <div className="flex items-start gap-2 p-3 my-3 rounded border border-task-blocked/30 bg-task-blocked/10 text-task-blocked text-xs">

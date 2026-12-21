@@ -16,6 +16,7 @@ import {
   Minimize2,
   FileCode2,
   GitCompare,
+  MoreHorizontal,
   Send,
   RotateCcw,
 } from 'lucide-react';
@@ -82,6 +83,7 @@ export const ArtifactInspector: React.FC<ArtifactInspectorProps> = ({
   const [diffMode, setDiffMode] = useState<boolean>(false);
   const [copied, setCopied] = useState(false);
   const [preview, setPreview] = useState(false);
+  const [menuOpen, setMenuOpen] = useState(false);
   const [note, setNote] = useState('');
   const [selection, setSelection] = useState<{ start: number; end: number; text: string } | null>(null);
   const [annotationError, setAnnotationError] = useState<string | null>(null);
@@ -134,16 +136,16 @@ export const ArtifactInspector: React.FC<ArtifactInspectorProps> = ({
 
   return (
     <div className="flex flex-col h-full bg-[var(--color-canvas)] text-[var(--color-editor-fg)] overflow-hidden select-none font-sans relative">
-      {/* 48px Standard Pane Header */}
-      <header className="wb-pane-toolbar flex-wrap justify-between gap-2 z-10">
-        <div className="flex flex-wrap items-center gap-2 min-w-0">
-          <FileCode2 className="w-4 h-4 text-workbench-accent shrink-0" />
-          <span className="truncate text-xs font-semibold text-[var(--color-editor-fg)] max-w-52">
+      {/* Single 36px Standard Header (Title · Version · Tabs · Primary · •••) */}
+      <header className="flex h-9 shrink-0 items-center justify-between gap-2 border-b border-[var(--color-border-muted)] bg-[var(--color-surface-1)] px-3 z-20">
+        <div className="flex min-w-0 items-center gap-2 overflow-x-auto no-scrollbar">
+          <FileCode2 className="h-3.5 w-3.5 text-workbench-accent shrink-0" />
+          <span className="truncate text-xs font-semibold text-[var(--color-editor-fg)] max-w-40" title={data.title || data.filename}>
             {data.title || data.filename}
           </span>
 
-          {/* Version Stepper */}
-          <div className="flex items-center gap-1 ml-1 bg-[var(--color-surface-2)] border border-[var(--color-border-muted)] rounded-lg px-1 py-0.5">
+          {/* Compact Version Stepper */}
+          <div className="flex shrink-0 items-center gap-0.5 rounded bg-[var(--color-surface-2)] px-0.5">
             <button
               type="button"
               onClick={() => {
@@ -153,13 +155,13 @@ export const ArtifactInspector: React.FC<ArtifactInspectorProps> = ({
                 setSelection(null);
               }}
               disabled={versionIdx <= 0}
-              className="inline-flex size-6 items-center justify-center text-[var(--color-fg-muted)] hover:text-[var(--color-editor-fg)] disabled:opacity-30 transition rounded"
+              className="inline-flex size-5 items-center justify-center text-[var(--color-fg-muted)] hover:text-[var(--color-editor-fg)] disabled:opacity-30 rounded cursor-pointer"
               aria-label="Previous version"
               title="Previous version"
             >
-              <ChevronLeft size={12} />
+              <ChevronLeft size={11} />
             </button>
-            <span className="font-mono text-[10px] text-[var(--color-editor-fg)] px-1.5 font-bold uppercase tracking-wider">
+            <span className="font-mono text-[10px] text-[var(--color-editor-fg)] px-1 font-semibold">
               {currentVersion.label}
             </span>
             <button
@@ -171,164 +173,179 @@ export const ArtifactInspector: React.FC<ArtifactInspectorProps> = ({
                 setSelection(null);
               }}
               disabled={versionIdx >= data.versions.length - 1}
-              className="inline-flex size-6 items-center justify-center text-[var(--color-fg-muted)] hover:text-[var(--color-editor-fg)] disabled:opacity-30 transition rounded"
+              className="inline-flex size-5 items-center justify-center text-[var(--color-fg-muted)] hover:text-[var(--color-editor-fg)] disabled:opacity-30 rounded cursor-pointer"
               aria-label="Next version"
               title="Next version"
             >
-              <ChevronRight size={12} />
+              <ChevronRight size={11} />
             </button>
           </div>
 
-          {/* Diff Mode Toggle */}
+          <span className="h-3.5 w-px bg-[var(--color-border-muted)] shrink-0" />
+
+          {/* Inline 5 Tabs */}
+          <nav className="flex shrink-0 items-center gap-0.5" aria-label="Artifact inspector sections">
+            {TABS.map((tab) => {
+              const isActive = activeTab === tab;
+              const shortLabel = tab === 'Execution Log' ? 'Log' : tab === 'Environment' ? 'Env' : tab;
+              let Icon = Code;
+              if (tab === 'Execution Log') Icon = Terminal;
+              if (tab === 'Messages') Icon = MessageSquare;
+              if (tab === 'Environment') Icon = Cpu;
+              if (tab === 'Review') Icon = ShieldCheck;
+              return (
+                <button
+                  key={tab}
+                  type="button"
+                  onClick={() => setActiveTab(tab)}
+                  title={tab}
+                  className={`flex items-center gap-1 rounded px-2 py-1 text-[11px] font-medium transition cursor-pointer ${
+                    isActive
+                      ? 'bg-[var(--color-surface-2)] text-[var(--color-editor-fg)]'
+                      : 'text-[var(--color-fg-muted)] hover:bg-[var(--color-surface-2)]/60 hover:text-[var(--color-editor-fg)]'
+                  }`}
+                >
+                  <Icon size={12} className={isActive ? 'text-workbench-accent' : 'text-[var(--color-fg-subtle)]'} />
+                  <span>{shortLabel}</span>
+                  {tab === 'Review' && reviewStatus !== undefined && (
+                    <span className={`w-1.5 h-1.5 rounded-full ${isPassed ? 'bg-task-active' : 'bg-task-failed'}`} />
+                  )}
+                </button>
+              );
+            })}
+          </nav>
+        </div>
+
+        {/* Right Controls: Diff · Primary Reproduce · ••• */}
+        <div className="relative flex items-center gap-1 shrink-0">
           {data.versions.length > 1 && (
-            <div className="flex flex-wrap items-center gap-1.5">
+            <>
               <button
                 type="button"
                 disabled={!versionAvailable || !data.versions.some((version, index) => index !== versionIdx && version.contentAvailable !== false)}
                 onClick={() => setDiffMode(!diffMode)}
-                className={`flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-medium border transition ${
+                className={`flex items-center gap-1 px-2 py-1 rounded text-[11px] font-medium transition cursor-pointer disabled:opacity-40 ${
                   diffMode
-                    ? 'bg-research/10 text-research border-research/30'
-                    : 'bg-[var(--color-surface-2)] text-[var(--color-fg-muted)] border-[var(--color-border-muted)] hover:text-[var(--color-editor-fg)]'
+                    ? 'bg-research/15 text-research'
+                    : 'text-[var(--color-fg-muted)] hover:bg-[var(--color-surface-2)] hover:text-[var(--color-editor-fg)]'
                 }`}
                 title="Toggle Diff comparison mode"
               >
                 <GitCompare size={12} />
-                Diff
+                <span className="hidden xl:inline">Diff</span>
               </button>
-
               {diffMode && (
-                <div className="flex items-center gap-1 text-[11px] font-mono text-[var(--color-fg-muted)]">
-                  <span>vs</span>
-                  <NativeSelect
-                    size="sm"
-                    aria-label="Compare against version"
-                    value={compareIdx}
-                    onChange={(e) => setCompareIdx(Number(e.target.value))}
-                  >
-                    {data.versions.map((v, i) => (
-                      <option key={v.label} value={i} disabled={i === versionIdx || v.contentAvailable === false}>
-                        {v.label}
-                      </option>
-                    ))}
-                  </NativeSelect>
-                </div>
+                <NativeSelect
+                  size="sm"
+                  aria-label="Compare against version"
+                  value={compareIdx}
+                  onChange={(e) => setCompareIdx(Number(e.target.value))}
+                >
+                  {data.versions.map((v, i) => (
+                    <option key={v.label} value={i} disabled={i === versionIdx || v.contentAvailable === false}>
+                      {v.label}
+                    </option>
+                  ))}
+                </NativeSelect>
+              )}
+            </>
+          )}
+
+          {onAskAgent && activeCode && (
+            <button
+              type="button"
+              onClick={() => {
+                const envNote = data.environment
+                  ? ` Environment: ${typeof data.environment === 'string' ? data.environment : JSON.stringify(data.environment)}.`
+                  : '';
+                const prompt = `Reproduce artifact \`${data.filename}\` (${currentVersion.label}).${envNote} Re-run its recorded generating code below in this workspace, then compare the newly generated output with current \`${data.filename}\` and report whether they match:\n\n\`\`\`${data.language || 'python'}\n${activeCode}\n\`\`\``;
+                onAskAgent(prompt);
+              }}
+              className="flex items-center gap-1 px-2 py-1 rounded text-[11px] font-medium bg-workbench-accent hover:opacity-90 text-on-accent transition cursor-pointer"
+              title="Draft reproduction prompt into chat composer"
+            >
+              <RotateCcw size={11} />
+              <span>Reproduce</span>
+            </button>
+          )}
+
+          <button
+            type="button"
+            onClick={() => setMenuOpen((v) => !v)}
+            aria-label="More artifact options"
+            aria-expanded={menuOpen}
+            className="inline-flex size-6 items-center justify-center rounded text-[var(--color-fg-muted)] hover:text-[var(--color-editor-fg)] hover:bg-[var(--color-surface-2)] transition cursor-pointer"
+          >
+            <MoreHorizontal size={14} />
+          </button>
+
+          {menuOpen && (
+            <div className="absolute right-0 top-full mt-1 z-40 min-w-[190px] rounded-lg border border-border-default bg-surface-1 p-1 shadow-xl text-[11px]">
+              {file && (
+                <button
+                  type="button"
+                  onClick={() => { setMenuOpen(false); setPreview((v) => !v); }}
+                  className="flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-fg-editor hover:bg-surface-2 cursor-pointer"
+                >
+                  <FileCode2 size={12} />
+                  <span>{preview ? 'Show recorded content' : 'Preview workspace file'}</span>
+                </button>
+              )}
+              {onAskAgent && activeCode && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMenuOpen(false);
+                    onAskAgent(`Context Artifact [${data.title || data.filename} (${currentVersion.label})]:\n\`\`\`${data.language || 'text'}\n${activeCode}\n\`\`\``);
+                  }}
+                  className="flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-fg-editor hover:bg-surface-2 cursor-pointer"
+                >
+                  <Send size={12} />
+                  <span>Insert to Chat</span>
+                </button>
+              )}
+              <button
+                type="button"
+                disabled={!activeCode}
+                onClick={() => { setMenuOpen(false); handleCopy(); }}
+                className="flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-fg-editor hover:bg-surface-2 disabled:opacity-40 cursor-pointer"
+              >
+                {copied ? <Check size={12} className="text-task-active" /> : <Copy size={12} />}
+                <span>Copy Code</span>
+              </button>
+              <button
+                type="button"
+                disabled={!activeCode}
+                onClick={() => { setMenuOpen(false); handleDownload(); }}
+                className="flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-fg-editor hover:bg-surface-2 disabled:opacity-40 cursor-pointer"
+              >
+                <Download size={12} />
+                <span>Download Script</span>
+              </button>
+              {onToggleMaximize && (
+                <button
+                  type="button"
+                  onClick={() => { setMenuOpen(false); onToggleMaximize(); }}
+                  className="flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-fg-editor hover:bg-surface-2 cursor-pointer"
+                >
+                  {isMaximized ? <Minimize2 size={12} /> : <Maximize2 size={12} />}
+                  <span>{isMaximized ? 'Restore Pane' : 'Maximize Pane'}</span>
+                </button>
+              )}
+              {onClose && (
+                <button
+                  type="button"
+                  onClick={() => { setMenuOpen(false); onClose(); }}
+                  className="flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-task-failed hover:bg-surface-2 cursor-pointer"
+                >
+                  <X size={12} />
+                  <span>Close Inspector</span>
+                </button>
               )}
             </div>
           )}
         </div>
-
-        {/* Right Header Controls */}
-        <div className="flex items-center gap-1.5 shrink-0">
-          {onAskAgent && activeCode && (
-            <>
-              <button
-                type="button"
-                onClick={() => {
-                  const envNote = data.environment
-                    ? ` Environment: ${typeof data.environment === 'string' ? data.environment : JSON.stringify(data.environment)}.`
-                    : '';
-                  const prompt = `Reproduce artifact \`${data.filename}\` (${currentVersion.label}).${envNote} Re-run its recorded generating code below in this workspace, then compare the newly generated output with current \`${data.filename}\` and report whether they match:\n\n\`\`\`${data.language || 'python'}\n${activeCode}\n\`\`\``;
-                  onAskAgent(prompt);
-                }}
-                className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-medium bg-workbench-accent hover:opacity-90 text-on-accent transition shadow-xs cursor-pointer"
-                title="Draft reproduction prompt into chat composer (reviewed by user before execution)"
-              >
-                <RotateCcw size={12} />
-                <span>Reproduce</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => {
-                  const snippet = `Context Artifact [${data.title || data.filename} (${currentVersion.label})]:\n\`\`\`${data.language || 'text'}\n${activeCode}\n\`\`\``;
-                  onAskAgent(snippet);
-                }}
-                className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-medium bg-task-active hover:opacity-90 text-on-accent transition shadow-sm cursor-pointer"
-                title="Insert artifact code into chat input"
-              >
-                <Send size={12} />
-                <span>Insert to Chat</span>
-              </button>
-            </>
-          )}
-          <button
-            onClick={handleCopy}
-            disabled={!activeCode}
-            className="inline-flex size-6 items-center justify-center rounded-lg text-[var(--color-fg-muted)] hover:text-[var(--color-editor-fg)] hover:bg-[var(--color-surface-2)] transition"
-            aria-label="Copy Code"
-            title="Copy Code"
-          >
-            {copied ? <Check size={14} className="text-task-active" /> : <Copy size={14} />}
-          </button>
-          <button
-            onClick={handleDownload}
-            disabled={!activeCode}
-            className="inline-flex size-6 items-center justify-center rounded-lg text-[var(--color-fg-muted)] hover:text-[var(--color-editor-fg)] hover:bg-[var(--color-surface-2)] transition"
-            aria-label="Download Script"
-            title="Download Script"
-          >
-            <Download size={14} />
-          </button>
-          {onToggleMaximize && (
-            <button
-              onClick={onToggleMaximize}
-              className="inline-flex size-6 items-center justify-center rounded-lg text-[var(--color-fg-muted)] hover:text-[var(--color-editor-fg)] hover:bg-[var(--color-surface-2)] transition"
-              aria-label={isMaximized ? 'Restore Pane' : 'Maximize Pane'}
-              title={isMaximized ? 'Restore Pane' : 'Maximize Pane'}
-            >
-              {isMaximized ? <Minimize2 size={14} /> : <Maximize2 size={14} />}
-            </button>
-          )}
-          {onClose && (
-            <div className="w-px h-4 bg-[var(--color-border-muted)] mx-1" />
-          )}
-          {onClose && (
-            <button
-              onClick={onClose}
-              className="inline-flex size-6 items-center justify-center rounded-lg text-[var(--color-fg-muted)] hover:text-task-failed hover:bg-[var(--color-surface-2)] transition"
-              aria-label="Close Inspector"
-              title="Close Inspector"
-            >
-              <X size={14} />
-            </button>
-          )}
-        </div>
       </header>
-
-      {/* 5 Tabs Navigation Bar */}
-      <nav className="flex items-center gap-1 overflow-x-auto no-scrollbar border-b border-[var(--color-border-muted)] bg-[var(--color-surface-1)] px-5 pt-2 z-10">
-        {TABS.map((tab) => {
-          const isActive = activeTab === tab;
-          let Icon = Code;
-          if (tab === 'Execution Log') Icon = Terminal;
-          if (tab === 'Messages') Icon = MessageSquare;
-          if (tab === 'Environment') Icon = Cpu;
-          if (tab === 'Review') Icon = ShieldCheck;
-
-          return (
-            <button
-              key={tab}
-              onClick={() => setActiveTab(tab)}
-              className={`group flex items-center gap-2 pb-2.5 px-3 text-xs font-medium border-b-2 transition relative ${
-                isActive
-                  ? 'border-[var(--workbench-accent)] text-[var(--color-editor-fg)]'
-                  : 'border-transparent text-[var(--color-fg-muted)] hover:text-[var(--color-editor-fg)]'
-              }`}
-            >
-              <Icon size={13} className={isActive ? 'text-workbench-accent' : 'text-[var(--color-fg-subtle)] group-hover:text-[var(--color-editor-fg)]'} />
-              <span>{tab}</span>
-              {tab === 'Review' && reviewStatus !== undefined && (
-                <span
-                  className={`w-1.5 h-1.5 rounded-full ml-1 ${
-                    isPassed ? 'bg-task-active' : 'bg-task-failed'
-                  }`}
-                />
-              )}
-            </button>
-          );
-        })}
-      </nav>
 
       {/* Tab Contents Viewport */}
       <div ref={contentRef} onMouseUp={() => {
@@ -337,10 +354,9 @@ export const ArtifactInspector: React.FC<ArtifactInspectorProps> = ({
         const text = selected.toString(); const start = activeCode.indexOf(text);
         if (text && start >= 0 && activeCode.indexOf(text, start+1) < 0) setSelection({ start, end: start+text.length, text });
       }} className="flex-1 overflow-y-auto p-5 select-text max-w-5xl mx-auto w-full">
-        <div className="flex flex-wrap items-center gap-2 mb-3 text-xs">
-          {file && <button type="button" className="canvas-open-button" onClick={() => setPreview(value => !value)}>{preview ? 'Show recorded content' : 'Preview current workspace file'}</button>}
-          {detail?.content_version !== versionNumber && <span className="text-fg-muted">Archived bytes for this version are unavailable. Current workspace bytes are shown separately.</span>}
-        </div>
+        {detail?.content_version !== versionNumber && (
+          <p className="mb-3 text-xs text-fg-muted">Archived bytes for this version are unavailable. Current workspace bytes are shown separately.</p>
+        )}
         {annotationError && <p role="alert" className="text-xs text-task-failed mb-3">{annotationError}</p>}
         {preview && file ? <div className="h-[500px] min-h-80 relative border border-border-default rounded overflow-hidden">
           {image && !file.truncated && detail?.content_version === versionNumber && onSaveAnnotation
@@ -369,14 +385,10 @@ export const ArtifactInspector: React.FC<ArtifactInspectorProps> = ({
             )}
             {diffMode ? (
               <div className="rounded-xl border border-[var(--color-border-muted)] bg-[var(--color-surface-1)] p-4 font-mono text-xs leading-relaxed overflow-x-auto">
-                <div className="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-[var(--color-border-muted)] mb-3 text-xs text-[var(--color-fg-muted)]">
+                <div className="flex items-center justify-between gap-2 pb-2 border-b border-[var(--color-border-muted)] mb-2.5 text-xs text-[var(--color-fg-muted)]">
                   <span className="font-semibold text-[var(--color-editor-fg)]">
-                    Comparing {currentVersion.label} with {data.versions[compareIdx]?.label ?? 'v1'}
+                    {currentVersion.label} vs {data.versions[compareIdx]?.label ?? 'v1'}
                   </span>
-                  <div className="flex items-center gap-3">
-                    <span className="text-task-active font-medium">+ Additions</span>
-                    <span className="text-task-failed font-medium">- Deletions</span>
-                  </div>
                 </div>
                 <div className="space-y-0.5">
                   {computeSimpleLineDiff(data.versions[compareIdx]?.code ?? '', activeCode).map((line, idx) => (
@@ -412,10 +424,6 @@ export const ArtifactInspector: React.FC<ArtifactInspectorProps> = ({
         {activeTab === 'Execution Log' && (
           <div className="h-full">
             <div className="rounded-xl border border-[var(--color-border-muted)] bg-[var(--color-canvas-inset)] font-mono text-xs leading-relaxed overflow-hidden h-full flex flex-col">
-              <div className="bg-[var(--color-surface-2)] px-4 py-2 border-b border-[var(--color-border-muted)] text-[10px] text-[var(--color-fg-muted)] font-semibold uppercase tracking-wider flex items-center gap-2">
-                <Terminal size={13} />
-                Captured Terminal Log (SHA-256 CAS)
-              </div>
               <div className="p-4 overflow-auto flex-1 text-[var(--color-fg-muted)]">
                 <pre className="whitespace-pre-wrap">{activeLog || 'No execution log captured.'}</pre>
               </div>
@@ -448,9 +456,6 @@ export const ArtifactInspector: React.FC<ArtifactInspectorProps> = ({
                     {isUser ? 'ME' : 'AI'}
                   </div>
                   <div>
-                    <div className="text-[10px] font-semibold uppercase tracking-wider text-[var(--color-fg-subtle)] mb-1">
-                      Turn #{i + 1}
-                    </div>
                     <div className="text-xs text-[var(--color-editor-fg)] leading-relaxed">
                       {text}
                     </div>
@@ -471,15 +476,16 @@ export const ArtifactInspector: React.FC<ArtifactInspectorProps> = ({
           <ArtifactReviewTab reviewStatus={reviewStatus} reviewFindings={data.reviewFindings} />
         )}
         </>}
-        {activeTab === 'Code' && !preview && versionAvailable && activeCode && onSaveAnnotation && <div className="mt-4 border border-border-default rounded p-3 space-y-2 text-xs">
-          <p className="text-fg-muted">Select text in the recorded content, then add a version-bound note.</p>
-          {selection && <blockquote className="border-l-2 border-accent pl-2 whitespace-pre-wrap">{selection.text}</blockquote>}
+        {activeTab === 'Code' && !preview && versionAvailable && activeCode && onSaveAnnotation && selection && <div className="mt-4 border border-border-default rounded p-3 space-y-2 text-xs">
+          <blockquote className="border-l-2 border-accent pl-2 whitespace-pre-wrap">{selection.text}</blockquote>
           <textarea aria-label="Artifact annotation note" value={note} onChange={event => setNote(event.target.value)} className="w-full p-2 bg-surface-1 rounded border border-border-default" placeholder="What should be checked or changed?" />
-          <button type="button" className="canvas-open-button" disabled={!selection || !note.trim() || savingAnnotation} onClick={async () => {
-            if (!selection) return;
-            try { await saveAnnotation({ id: crypto.randomUUID(), artifactPath: data.filename, artifactVersion: versionNumber, target: { type: 'text', startOffset: selection.start, endOffset: selection.end, exactText: selection.text }, note: note.trim(), actor: 'researcher', status: 'pending', createdAt: Date.now() }); setNote(''); setSelection(null); } catch { /* Error stays visible for retry. */ }
-          }}>{savingAnnotation ? 'Saving…' : 'Save annotation'}</button>
-          {onAskAgent && selection && <button type="button" className="canvas-open-button ml-2" onClick={() => onAskAgent(`Review ${data.filename} (${currentVersion.label}), selected passage:\n${selection.text}\n\n${note}`)}>Ask about selection</button>}
+          <div className="flex items-center gap-2">
+            <button type="button" className="canvas-open-button" disabled={!note.trim() || savingAnnotation} onClick={async () => {
+              try { await saveAnnotation({ id: crypto.randomUUID(), artifactPath: data.filename, artifactVersion: versionNumber, target: { type: 'text', startOffset: selection.start, endOffset: selection.end, exactText: selection.text }, note: note.trim(), actor: 'researcher', status: 'pending', createdAt: Date.now() }); setNote(''); setSelection(null); } catch { /* Error stays visible for retry. */ }
+            }}>{savingAnnotation ? 'Saving…' : 'Save annotation'}</button>
+            {onAskAgent && <button type="button" className="canvas-open-button" onClick={() => onAskAgent(`Review ${data.filename} (${currentVersion.label}), selected passage:\n${selection.text}\n\n${note}`)}>Ask about selection</button>}
+            <button type="button" className="text-fg-muted hover:text-fg-editor ml-auto cursor-pointer" onClick={() => setSelection(null)}>Cancel</button>
+          </div>
         </div>}
         {annotations.length > 0 && <div className="mt-4 space-y-2 text-xs"><h4 className="font-medium">Version annotations</h4>{annotations.map(annotation => <div key={annotation.id} className="rounded border border-border-default p-3"><p>{annotation.note}</p><p className="text-fg-muted mt-1">{annotation.status} · {annotation.actor}</p></div>)}</div>}
       </div>

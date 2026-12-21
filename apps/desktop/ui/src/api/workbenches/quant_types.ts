@@ -25,6 +25,7 @@ export interface SweepCandidateResult {
   formula: string;
   in_sample_sharpe: number;
   out_of_sample_sharpe: number;
+  holdout_sharpe?: number;
   full_sharpe: number;
   total_return: number;
   max_drawdown: number;
@@ -42,6 +43,7 @@ export interface StrategySweepResult {
   best_candidate_label: string;
   best_formula: string;
   best_oos_sharpe: number;
+  best_holdout_sharpe?: number;
   deflated_sharpe: number;
   pbo: {
     available: boolean;

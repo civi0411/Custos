@@ -21,8 +21,9 @@ export const FilesCommitBar: React.FC<FilesCommitBarProps> = ({
   onShipped,
   onShowToast,
 }) => {
-  const { openInspectorTab } = useAppContext();
+  const { openInspectorTab, activeSessionId } = useAppContext();
   const [shipping, setShipping] = useState(false);
+  const [subject, setSubject] = useState('');
 
   if (changedCount === 0) return null;
 
@@ -32,8 +33,11 @@ export const FilesCommitBar: React.FC<FilesCommitBarProps> = ({
     try {
       const receipt = await shipCleanProjection({
         workspace_root: workspaceRoot,
-        subject: `Ship ${changedCount} verified file(s) via Custos`,
+        subject: subject.trim() || `Ship ${changedCount} verified file(s) via Custos`,
+        ...(activeSessionId ? { session_id: activeSessionId } : {}),
+        actor_summary: 'human+agent',
       });
+      setSubject('');
       await onShipped?.();
       emitAppEvent('custos:workspace-mutated', workspaceId ? { workspaceId } : undefined);
       onShowToast?.(`Shipped clean commit ${receipt.commit_oid.slice(0, 7)}`);
@@ -48,7 +52,15 @@ export const FilesCommitBar: React.FC<FilesCommitBarProps> = ({
     <div className="flex shrink-0 items-center justify-between gap-2 border-t border-[var(--color-border-subtle)] bg-[var(--color-surface-1)] px-3 py-1.5 text-xs">
       <span className="flex items-center gap-1.5 text-[11px] tabular-nums text-[var(--color-fg-muted)]">
         <GitCommitHorizontal className="h-3.5 w-3.5 shrink-0" />
-        <span>{changedCount} changed file(s)</span>
+        <span className="shrink-0">{changedCount} changed</span>
+        <input
+          type="text"
+          value={subject}
+          onChange={(e) => setSubject(e.target.value)}
+          placeholder={`Ship ${changedCount} verified file(s) via Custos`}
+          aria-label="Commit subject"
+          className="w-52 max-w-[32vw] rounded border border-[var(--color-border-subtle)] bg-[var(--color-surface-2)] px-2 py-0.5 text-[11px] text-[var(--color-fg-editor)] placeholder:text-[var(--color-fg-subtle)]"
+        />
       </span>
       <div className="flex items-center gap-1.5 shrink-0">
         {onAskAgentReview && (
