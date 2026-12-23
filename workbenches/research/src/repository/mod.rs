@@ -49,16 +49,25 @@ pub struct ResearchRepository {
 }
 
 impl ResearchRepository {
-    pub fn new(db: DbConnection) -> Self {
+    /// Fallible startup constructor: schema initialization must succeed before the repository is usable.
+    pub fn try_new(db: DbConnection) -> Result<Self, DomainError> {
         let repo = Self { db };
-        if let Err(e) = repo.ensure_tables() {
-            tracing::error!("Failed to initialize research schema: {e}");
-        }
-        repo
+        repo.ensure_tables()?;
+        Ok(repo)
+    }
+
+    /// Convenience constructor that treats schema initialization failure as fatal.
+    /// Runtime startup should use [`Self::try_new`] and propagate the error.
+    pub fn new(db: DbConnection) -> Self {
+        Self::try_new(db).expect("research repository schema initialization must succeed")
+    }
+
+    pub fn try_from_raw(writer: Arc<Mutex<rusqlite::Connection>>) -> Result<Self, DomainError> {
+        Self::try_new(DbConnection::new(writer))
     }
 
     pub fn from_raw(writer: Arc<Mutex<rusqlite::Connection>>) -> Self {
-        Self::new(DbConnection::new(writer))
+        Self::try_from_raw(writer).expect("research repository schema initialization must succeed")
     }
 
     fn ensure_column(
@@ -113,3 +122,35 @@ impl ResearchRepository {
 mod tests_checkpoint;
 #[cfg(test)]
 mod tests_lifecycle;
+
+#[cfg(test)]
+mod constructor_tests {
+    use super::*;
+
+    #[test]
+    fn try_new_returns_schema_initialization_failure() {
+        let path = std::env::temp_dir().join(format!(
+            "custos-research-readonly-{}-{}.sqlite",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        rusqlite::Connection::open(&path).unwrap();
+        let connection = rusqlite::Connection::open_with_flags(
+            &path,
+            rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
+        )
+        .unwrap();
+
+        let result =
+            ResearchRepository::try_new(DbConnection::new(Arc::new(Mutex::new(connection))));
+
+        assert!(
+            result.is_err(),
+            "read-only schema initialization must fail closed"
+        );
+        let _ = std::fs::remove_file(path);
+    }
+}

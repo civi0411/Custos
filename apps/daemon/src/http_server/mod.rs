@@ -18,3 +18,5 @@ pub use sse::{handle_sse_events, write_live};
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_workspace_delete;

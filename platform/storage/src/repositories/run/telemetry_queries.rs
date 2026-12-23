@@ -54,6 +54,27 @@ fn map_span_row(row: &Row<'_>) -> rusqlite::Result<RunStepSpan> {
 }
 
 impl RunRepository {
+    /// Resolves workspace ownership for current and legacy runs. Older runs may
+    /// omit it from run metadata while their task still carries the binding.
+    pub fn get_workspace_id_for_run(&self, run_id: &str) -> Result<Option<String>, DomainError> {
+        self.db.read(|conn| {
+            conn.query_row(
+                "SELECT COALESCE(
+                    NULLIF(CASE WHEN json_valid(r.metadata_json) THEN json_extract(r.metadata_json, '$.workspace_id') END, ''),
+                    NULLIF(CASE WHEN json_valid(t.metadata) THEN json_extract(t.metadata, '$.workspace_id') END, '')
+                 )
+                 FROM runs AS r
+                 JOIN tasks AS t ON t.id = r.task_id
+                 WHERE r.id = ?1",
+                params![run_id],
+                |row| row.get::<_, Option<String>>(0),
+            )
+            .optional()
+            .map(|workspace_id| workspace_id.flatten())
+            .map_err(|error| DomainError::Validation(error.to_string()))
+        })
+    }
+
     pub fn get_telemetry_run_record(
         &self,
         run_id: &str,
@@ -78,18 +99,32 @@ impl RunRepository {
         self.db.read(|conn| {
             let mut stmt = conn
                 .prepare(
-                    "SELECT run_id, workbench_id, agent, status, started_at_ms, ended_at_ms, duration_ms, tokens, cost_usd, usage_measurement_json
-                     FROM supervision_runs
-                     WHERE (?1 IS NULL OR workbench_id = ?1)
-                       AND (?2 IS NULL OR status = ?2)
-                     ORDER BY started_at_ms DESC
-                     LIMIT ?3",
+                    "SELECT supervision.run_id, supervision.workbench_id, supervision.agent,
+                            supervision.status, supervision.started_at_ms, supervision.ended_at_ms,
+                            supervision.duration_ms, supervision.tokens, supervision.cost_usd,
+                            supervision.usage_measurement_json
+                     FROM supervision_runs AS supervision
+                     LEFT JOIN runs AS core_run ON core_run.id = supervision.run_id
+                     LEFT JOIN tasks AS task ON task.id = core_run.task_id
+                     WHERE (?1 IS NULL OR supervision.workbench_id = ?1)
+                       AND (?2 IS NULL OR COALESCE(
+                           NULLIF(CASE WHEN json_valid(core_run.metadata_json) THEN json_extract(core_run.metadata_json, '$.workspace_id') END, ''),
+                           NULLIF(CASE WHEN json_valid(task.metadata) THEN json_extract(task.metadata, '$.workspace_id') END, '')
+                       ) = ?2)
+                       AND (?3 IS NULL OR supervision.status = ?3)
+                     ORDER BY supervision.started_at_ms DESC, supervision.run_id DESC
+                     LIMIT ?4",
                 )
                 .map_err(|e| DomainError::Validation(e.to_string()))?;
 
             let rows = stmt
                 .query_map(
-                    params![filter.workbench_id.as_deref(), filter.status.as_deref(), limit],
+                    params![
+                        filter.workbench_id.as_deref(),
+                        filter.workspace_id.as_deref(),
+                        filter.status.as_deref(),
+                        limit
+                    ],
                     map_run_row,
                 )
                 .map_err(|e| DomainError::Validation(e.to_string()))?
@@ -133,8 +168,9 @@ impl RunRepository {
                      WHERE (?1 IS NULL OR run_id = ?1)
                        AND (?2 IS NULL OR level = ?2)
                        AND (?3 IS NULL OR span_id = ?3)
-                     ORDER BY timestamp_ms DESC
-                     LIMIT ?4",
+                       AND (?4 IS NULL OR timestamp_ms < ?4 OR (timestamp_ms = ?4 AND id < ?5))
+                     ORDER BY timestamp_ms DESC, id DESC
+                     LIMIT ?6",
                 )
                 .map_err(|e| DomainError::Validation(e.to_string()))?;
 
@@ -144,6 +180,8 @@ impl RunRepository {
                         filter.run_id.as_deref(),
                         level_str.as_deref(),
                         filter.span_id.as_deref(),
+                        filter.before.as_ref().map(|cursor| cursor.timestamp_ms),
+                        filter.before.as_ref().map(|cursor| cursor.id.as_str()),
                         limit
                     ],
                     |row| {

@@ -27,6 +27,7 @@ impl LocalApiDispatcher {
             .supervision
             .list_runs(SupervisionRunFilter {
                 workbench_id: None,
+                workspace_id: None,
                 status: None,
                 limit: Some(15),
             })

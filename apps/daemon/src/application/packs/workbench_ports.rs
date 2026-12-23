@@ -19,10 +19,10 @@ impl custos_workbench_assistant::AssistantDomainPort for DaemonAssistantDomainAd
         task_id: &str,
     ) -> Result<custos_workbench_assistant::AssistantContextSummary, DomainError> {
         use custos_engine::contracts::storage::OutboxPort;
-        let drafts =
-            custos_workbench_assistant::AssistantRepository::from_raw(self.store.db().writer_arc())
-                .list_drafts_sync(None, (!task_id.is_empty()).then_some(task_id))
-                .unwrap_or_default();
+        let drafts = custos_workbench_assistant::AssistantRepository::try_from_raw(
+            self.store.db().writer_arc(),
+        )?
+        .list_drafts_sync(None, (!task_id.is_empty()).then_some(task_id))?;
         let pending_outbox = self
             .store
             .outbox()

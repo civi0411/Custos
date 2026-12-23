@@ -10,6 +10,53 @@ pub(crate) enum OutboxDispatchOutcome {
     Failed(String),
 }
 
+const MAX_HTTP_OUTBOX_RECEIPT_BYTES: usize = 1024 * 1024;
+
+fn append_bounded_http_receipt_chunk(body: &mut Vec<u8>, chunk: &[u8]) -> Result<(), ()> {
+    if body.len().saturating_add(chunk.len()) > MAX_HTTP_OUTBOX_RECEIPT_BYTES {
+        return Err(());
+    }
+    body.extend_from_slice(chunk);
+    Ok(())
+}
+
+enum BoundedHttpReceiptError {
+    Read(reqwest::Error),
+    TooLarge,
+}
+
+async fn read_bounded_http_receipt_body(
+    mut response: reqwest::Response,
+) -> Result<Vec<u8>, BoundedHttpReceiptError> {
+    let mut body = Vec::new();
+    while let Some(chunk) = response
+        .chunk()
+        .await
+        .map_err(BoundedHttpReceiptError::Read)?
+    {
+        append_bounded_http_receipt_chunk(&mut body, &chunk)
+            .map_err(|_| BoundedHttpReceiptError::TooLarge)?;
+    }
+    Ok(body)
+}
+
+fn http_success_receipt(
+    status: u16,
+    content_type: Option<&str>,
+    response_body: &[u8],
+) -> serde_json::Value {
+    if let Ok(value) = serde_json::from_slice(response_body) {
+        return value;
+    }
+
+    serde_json::json!({
+        "http_status": status,
+        "content_type": content_type,
+        "response_body_sha256": custos_contracts::digest(response_body),
+        "response_body_bytes": response_body.len(),
+    })
+}
+
 fn resolve_or_mint_mcp_permit(
     dispatcher: &LocalApiDispatcher,
     entry: &OutboxEntry,
@@ -122,11 +169,32 @@ pub(crate) async fn dispatch_outbox_recipient(
             .unwrap_or_else(|_| serde_json::json!({"payload": payload_str}));
         match client.post(recipient).json(&body).send().await {
             Ok(resp) if resp.status().is_success() => {
-                let json_val = resp
-                    .json::<serde_json::Value>()
-                    .await
-                    .unwrap_or_else(|_| serde_json::json!({"status": "ok"}));
-                OutboxDispatchOutcome::Receipted(json_val, None)
+                let status = resp.status().as_u16();
+                let content_type = resp
+                    .headers()
+                    .get(reqwest::header::CONTENT_TYPE)
+                    .and_then(|value| value.to_str().ok())
+                    .map(str::to_owned);
+                if resp
+                    .content_length()
+                    .is_some_and(|length| length > MAX_HTTP_OUTBOX_RECEIPT_BYTES as u64)
+                {
+                    return OutboxDispatchOutcome::Uncertain(format!(
+                        "HTTP endpoint returned success status {status}, but its response receipt exceeded the 1 MiB limit"
+                    ));
+                }
+                match read_bounded_http_receipt_body(resp).await {
+                    Ok(response_body) => OutboxDispatchOutcome::Receipted(
+                        http_success_receipt(status, content_type.as_deref(), &response_body),
+                        None,
+                    ),
+                    Err(BoundedHttpReceiptError::TooLarge) => OutboxDispatchOutcome::Uncertain(format!(
+                        "HTTP endpoint returned success status {status}, but its response receipt exceeded the 1 MiB limit"
+                    )),
+                    Err(BoundedHttpReceiptError::Read(error)) => OutboxDispatchOutcome::Uncertain(format!(
+                        "HTTP endpoint returned success status {status}, but response receipt could not be read: {error}"
+                    )),
+                }
             }
             Ok(resp) => OutboxDispatchOutcome::Failed(format!(
                 "HTTP dispatch failed with status: {}",
@@ -194,7 +262,7 @@ pub(crate) async fn dispatch_outbox_recipient(
         }
     } else if let Some(tool_name) = sandbox_tool {
         match dispatch_sandbox_recipient(dispatcher, entry, tool_name, payload_str).await {
-            Ok(val) => OutboxDispatchOutcome::Receipted(val, None),
+            Ok((val, permit_id)) => OutboxDispatchOutcome::Receipted(val, permit_id),
             Err(err) => OutboxDispatchOutcome::Failed(err),
         }
     } else {
@@ -209,7 +277,7 @@ pub(crate) async fn dispatch_sandbox_recipient(
     entry: &OutboxEntry,
     tool_name: &str,
     payload_str: &str,
-) -> Result<serde_json::Value, String> {
+) -> Result<(serde_json::Value, Option<String>), String> {
     let args: serde_json::Value = serde_json::from_str(payload_str)
         .unwrap_or_else(|_| serde_json::json!({ "payload": payload_str }));
 
@@ -241,6 +309,7 @@ pub(crate) async fn dispatch_sandbox_recipient(
                 return pack
                     .execute_tool(tool_name, &enriched)
                     .await
+                    .map(|val| (val, Some(entry.permit_id.clone())))
                     .map_err(|e| e.to_string());
             }
         }
@@ -303,6 +372,21 @@ pub(crate) async fn dispatch_sandbox_recipient(
     .with_task_id(entry.task_id.clone());
     intent.assurance = Assurance::CustosMediated;
     intent.idempotency_key = entry.idempotency_key.clone();
+    let persisted_permit_id = resolve_or_mint_mcp_permit(dispatcher, entry, tool_name)
+        .map_err(|e| format!("Sandbox permit persistence failed: {e}"))?;
+    let Some(persisted_permit_id) = persisted_permit_id else {
+        return Err("Sandbox outbox execution requires a persisted permit".into());
+    };
+    if let Some(store) = dispatcher.kernel.sqlite_store.as_ref() {
+        if !store
+            .authority()
+            .consume_mcp_permit(&persisted_permit_id, &entry.argument_digest)
+        {
+            return Err(format!(
+                "Sandbox outbox permit '{persisted_permit_id}' could not be consumed (expired, used, or digest mismatch)"
+            ));
+        }
+    }
     let mut permit = Permit::new(
         entry.task_id.clone(),
         entry.action_id.clone(),
@@ -311,14 +395,18 @@ pub(crate) async fn dispatch_sandbox_recipient(
         RiskClass::High,
         60,
     );
+    permit.id = persisted_permit_id.clone();
     permit.argument_digest = intent.argument_digest();
     permit.idempotency_key = entry.idempotency_key.clone();
     sandbox
         .execute(&intent, &permit)
         .await
         .map(|r| {
-            r.output_data
-                .unwrap_or_else(|| serde_json::json!({ "status": "ok" }))
+            (
+                r.output_data
+                    .unwrap_or_else(|| serde_json::json!({ "status": "ok" })),
+                Some(persisted_permit_id),
+            )
         })
         .map_err(|e| e.to_string())
 }
@@ -420,9 +508,12 @@ pub(crate) async fn settle_triage_outbox_entry(
             ("receipted", (resume_label, out_str))
         }
         OutboxDispatchOutcome::Uncertain(err_msg) => {
-            outbox.mark_uncertain(source_id).await.map_err(|error| {
+            outbox
+                .mark_uncertain_with_reason(source_id, &err_msg)
+                .await
+                .map_err(|error| {
                 ApiResponse::error(req_id, format!("Outbox uncertainty could not be persisted and the entry remains fenced: {error}"))
-            })?;
+                })?;
             (
                 "uncertain",
                 (resume_label, format!("{{\"error\": {:?}}}", err_msg)),
@@ -448,4 +539,37 @@ pub(crate) async fn settle_triage_outbox_entry(
         });
 
     Ok(Some(resume))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{
+        append_bounded_http_receipt_chunk, http_success_receipt, MAX_HTTP_OUTBOX_RECEIPT_BYTES,
+    };
+
+    #[test]
+    fn http_receipt_preserves_json_and_hashes_non_json_without_claiming_generic_ok() {
+        let json = http_success_receipt(202, Some("application/json"), br#"{"job":"accepted"}"#);
+        assert_eq!(json, serde_json::json!({ "job": "accepted" }));
+
+        let text = b"queued by remote worker";
+        let receipt = http_success_receipt(202, Some("text/plain"), text);
+        assert_eq!(receipt["http_status"], 202);
+        assert_eq!(receipt["content_type"], "text/plain");
+        assert_eq!(
+            receipt["response_body_sha256"],
+            custos_contracts::digest(text)
+        );
+        assert_eq!(receipt["response_body_bytes"], text.len());
+        assert!(receipt.get("status").is_none());
+    }
+
+    #[test]
+    fn http_receipt_body_is_bounded_even_when_content_length_is_unknown() {
+        let mut body = vec![b'x'; MAX_HTTP_OUTBOX_RECEIPT_BYTES - 2];
+        assert!(append_bounded_http_receipt_chunk(&mut body, b"ok").is_ok());
+        assert_eq!(body.len(), MAX_HTTP_OUTBOX_RECEIPT_BYTES);
+        assert!(append_bounded_http_receipt_chunk(&mut body, b"!").is_err());
+        assert_eq!(body.len(), MAX_HTTP_OUTBOX_RECEIPT_BYTES);
+    }
 }

@@ -103,6 +103,40 @@ impl LocalApiDispatcher {
             spec = spec.with_test_command(cmd);
         }
 
+        let mut lock_paths = Vec::new();
+        for cand in &spec.candidates {
+            if let Some(ws_id) = cand.workspace_id.as_deref() {
+                if let Ok(Some(ws)) = coordinator
+                    .get_workspace(&custos_contracts::WorkspaceId::new(ws_id))
+                    .await
+                {
+                    let canonical = std::fs::canonicalize(&ws.path)
+                        .unwrap_or_else(|_| std::path::PathBuf::from(&ws.path));
+                    lock_paths.push(canonical);
+                }
+            }
+        }
+        lock_paths.sort();
+        lock_paths.dedup();
+        let mut _write_guards = Vec::with_capacity(lock_paths.len());
+        for path in lock_paths {
+            match crate::application::workspace_write_lock::WorkspaceWriteCoordinator::global()
+                .lock_exclusive(&path, "workspaces_candidates_race")
+                .await
+            {
+                Ok(g) => _write_guards.push(g),
+                Err(e) => {
+                    return ApiResponse::error(
+                        req.id,
+                        format!(
+                            "Failed to acquire workspace write lock for '{}': {e}",
+                            path.display()
+                        ),
+                    );
+                }
+            }
+        }
+
         match workflow.execute_candidate_race(spec).await {
             Ok(result) => {
                 ApiResponse::success(req.id, serde_json::to_value(&result).unwrap_or_default())

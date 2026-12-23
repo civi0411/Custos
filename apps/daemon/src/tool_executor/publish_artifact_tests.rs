@@ -196,6 +196,24 @@ mod tests {
             "human"
         );
         assert_eq!(save_v3.result.as_ref().unwrap()["artifact"]["version"], 3);
+        let hydrated_v3 = dispatcher
+            .handle_request(ApiRequest {
+                id: "hydrate-v3".into(),
+                method: METHOD_ARTIFACTS_GET.into(),
+                params: serde_json::json!({
+                    "artifact_id": save_v3.result.as_ref().unwrap()["artifact"]["artifact_id"],
+                    "version": 3,
+                }),
+            })
+            .await;
+        assert!(hydrated_v3.error.is_none(), "{:?}", hydrated_v3.error);
+        let hydrated_v3 = hydrated_v3.result.unwrap();
+        assert_eq!(hydrated_v3["version"], 3);
+        assert!(hydrated_v3["content"]
+            .as_str()
+            .unwrap()
+            .contains("v3-human"));
+        assert_eq!(hydrated_v3["versions"].as_array().unwrap().len(), 3);
         let stale_save = dispatcher
             .handle_request(ApiRequest {
                 id: "3".into(),

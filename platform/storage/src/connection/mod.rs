@@ -1,3 +1,4 @@
+pub mod evaluator_registry;
 pub mod pool;
 pub mod pragmas;
 pub mod workbench;
@@ -241,11 +242,11 @@ impl DbConnection {
     /// Resolves the isolated per-workbench SQLite path (`<db_dir>/workbenches/wb_<id>.sqlite`)
     /// without touching the filesystem until the workbench is actually activated.
     pub fn workbench_db_path(&self, workbench_id: &str) -> Option<std::path::PathBuf> {
-        let sanitized: String = workbench_id
-            .chars()
-            .filter(|c| c.is_ascii_alphanumeric() || *c == '_' || *c == '-')
-            .collect();
-        if sanitized.is_empty() {
+        if workbench_id.is_empty()
+            || !workbench_id
+                .bytes()
+                .all(|c| c.is_ascii_alphanumeric() || c == b'_' || c == b'-')
+        {
             return None;
         }
         let main_path = self.database_path()?;
@@ -256,7 +257,7 @@ impl DbConnection {
         Some(
             parent
                 .join("workbenches")
-                .join(format!("wb_{sanitized}.sqlite")),
+                .join(format!("wb_{workbench_id}.sqlite")),
         )
     }
 

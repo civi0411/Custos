@@ -44,12 +44,17 @@ pub(crate) async fn reap_stale_runtime_storage(
 
         let cas_budget = cas_quota_mb.saturating_mul(1024 * 1024);
         let mut cas_roots = vec![home_owned.join("artifacts")];
-        if let Some(profile_cas_dir) = st
+        if let Some(profile_dir) = st
             .db()
             .database_path()
-            .and_then(|p| p.parent().map(|d| d.join("cas")))
+            .and_then(|p| p.parent().map(Path::to_path_buf))
         {
-            if profile_cas_dir.exists() {
+            let profile_artifacts_dir = profile_dir.join("artifacts");
+            if profile_artifacts_dir.exists() && !cas_roots.contains(&profile_artifacts_dir) {
+                cas_roots.push(profile_artifacts_dir);
+            }
+            let profile_cas_dir = profile_dir.join("cas");
+            if profile_cas_dir.exists() && !cas_roots.contains(&profile_cas_dir) {
                 cas_roots.push(profile_cas_dir);
             }
         }

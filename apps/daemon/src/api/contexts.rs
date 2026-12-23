@@ -161,6 +161,7 @@ pub(crate) struct WorkbenchServices {
     pub(crate) assistant: Arc<std::sync::RwLock<Option<Arc<AssistantRepository>>>>,
     pub(crate) worker_supervisor: Arc<crate::application::packs::WorkbenchWorkerSupervisor>,
     pub(crate) hibernated_clusters: Arc<std::sync::RwLock<std::collections::HashSet<String>>>,
+    pub(crate) init_errors: Arc<std::sync::RwLock<std::collections::HashMap<String, String>>>,
     pub(crate) last_touched_ms: Arc<std::sync::RwLock<std::collections::HashMap<String, i64>>>,
     pub(crate) browser: Option<Arc<BrowserRepository>>,
     pub(crate) fleet_automation: Option<Arc<FleetAutomationRepository>>,
@@ -178,8 +179,43 @@ impl WorkbenchServices {
                 guard.insert(canon.to_string());
             } else {
                 guard.remove(canon);
+                self.clear_init_error(canon);
             }
         }
+    }
+
+    pub(crate) fn record_init_error(&self, workbench_id: &str, error: &str) {
+        let canon = match workbench_id {
+            "engineering" => "coding",
+            "copilot" => "assistant",
+            other => other,
+        };
+        if let Ok(mut guard) = self.init_errors.write() {
+            guard.insert(canon.to_string(), error.to_string());
+        }
+    }
+
+    pub(crate) fn clear_init_error(&self, workbench_id: &str) {
+        let canon = match workbench_id {
+            "engineering" => "coding",
+            "copilot" => "assistant",
+            other => other,
+        };
+        if let Ok(mut guard) = self.init_errors.write() {
+            guard.remove(canon);
+        }
+    }
+
+    pub(crate) fn init_error(&self, workbench_id: &str) -> Option<String> {
+        let canon = match workbench_id {
+            "engineering" => "coding",
+            "copilot" => "assistant",
+            other => other,
+        };
+        self.init_errors
+            .read()
+            .ok()
+            .and_then(|g| g.get(canon).cloned())
     }
 
     pub(crate) fn is_hibernated(&self, workbench_id: &str) -> bool {
@@ -355,5 +391,23 @@ impl custos_workbench_research::LiteratureLookupPort for ResilientLiteratureLook
         self.pipeline
             .fetch_or_coalesce(key, || async { self.inner.lookup(&id_owned).await })
             .await
+    }
+}
+
+impl super::LocalApiDispatcher {
+    pub fn with_fleet_automation(
+        mut self,
+        fleet_automation: std::sync::Arc<custos_storage::FleetAutomationRepository>,
+    ) -> Self {
+        self.workbenches.fleet_automation = Some(fleet_automation);
+        self
+    }
+
+    pub fn with_oauth_callback_server(
+        mut self,
+        oauth_callback_server: std::sync::Arc<crate::oauth_callback_server::OAuthCallbackServer>,
+    ) -> Self {
+        self.providers.oauth_callback_server = Some(oauth_callback_server);
+        self
     }
 }

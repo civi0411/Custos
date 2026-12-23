@@ -542,3 +542,20 @@ mod tests {
         }
     }
 }
+
+pub(super) async fn reclaim_uninstalled_package_bytes(
+    store: &custos_storage::SqliteTaskStore,
+    component_id: &str,
+    purge_data: bool,
+) -> (u64, u64) {
+    let root_dir = custos_protocol::profile::custos_home_dir();
+    let adapter =
+        custos_integrations::host::packages::installer::LocalPackageTransferAdapter::new(&root_dir);
+    let pkg_bytes = adapter.remove_component(component_id).await.unwrap_or(0);
+    let db_bytes = if purge_data {
+        super::workbench_storage::purge_workbench_sqlite(store, component_id).unwrap_or(0)
+    } else {
+        0
+    };
+    (pkg_bytes, db_bytes)
+}

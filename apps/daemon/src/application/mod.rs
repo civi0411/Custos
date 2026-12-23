@@ -9,6 +9,7 @@ mod compute;
 pub(crate) mod continuity;
 mod dataset_curator;
 mod environment;
+mod evaluator_registry;
 pub(crate) mod evidence_resolver;
 mod execution;
 mod experiment_closure;
@@ -90,6 +91,12 @@ impl LocalApiDispatcher {
             "v1.datasets.curate_from_runs" | "v1.datasets.validate_recipe" | "v1.import.external"
         ) {
             return self.handle_dataset_curation(req).await;
+        }
+        if matches!(
+            req.method.as_str(),
+            "v1.datasets.evaluators.register" | "v1.datasets.evaluators.list"
+        ) {
+            return self.handle_evaluator_registry(req).await;
         }
         let parts: Vec<&str> = req.method.split('.').collect();
         let domain_prefix = match parts.as_slice() {

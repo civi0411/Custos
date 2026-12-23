@@ -110,6 +110,9 @@ pub trait OutboxPort: Send + Sync {
     async fn mark_dispatching(&self, id: &str) -> Result<(), DomainError>;
     async fn mark_receipted(&self, id: &str, receipt: ExecutionReceipt) -> Result<(), DomainError>;
     async fn mark_uncertain(&self, id: &str) -> Result<(), DomainError>;
+    async fn mark_uncertain_with_reason(&self, id: &str, _reason: &str) -> Result<(), DomainError> {
+        self.mark_uncertain(id).await
+    }
     async fn mark_failed(&self, id: &str, error: &str) -> Result<(), DomainError>;
     async fn list_by_status(&self, status: OutboxStatus) -> Result<Vec<OutboxEntry>, DomainError>;
     async fn list_by_task_and_status(

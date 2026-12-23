@@ -136,6 +136,94 @@ async fn disabling_quant_in_one_dispatcher_does_not_mutate_another_profile_durin
     );
 }
 
+#[tokio::test]
+async fn profile_backed_workbenches_enable_hibernate_and_reactivate_after_restart() {
+    let _reg_guard = crate::api::MODULE_REGISTRY_TEST_LOCK.lock().await;
+    LocalApiDispatcher::ensure_default_modules_registered();
+    let profile = tempfile::tempdir().unwrap();
+
+    let make_dispatcher = |store: Arc<custos_storage::SqliteTaskStore>| {
+        let service = Arc::new(TaskService::new(store.clone()));
+        let sessions = Arc::new(SessionManager::with_store(store.clone()));
+        let bridge = Arc::new(BridgeService::new(sessions.clone(), service.clone()));
+        let enabled = store.packages().list_enabled_components().unwrap();
+        let enabled_refs = enabled.iter().map(String::as_str).collect::<Vec<_>>();
+        LocalApiDispatcher::new(service, sessions, bridge)
+            .with_pack_registry(Arc::new(
+                custos_engine::create_pack_registry_from_inventory(&enabled_refs),
+            ))
+            .with_sqlite_store(store)
+    };
+
+    let compiled_workbenches = ["coding", "research", "quant"]
+        .into_iter()
+        .filter(|id| custos_engine::ModuleRegistry::global().get(id).is_some())
+        .collect::<Vec<_>>();
+    assert!(
+        !compiled_workbenches.is_empty(),
+        "at least one optional workbench feature must be enabled"
+    );
+
+    for workbench_id in compiled_workbenches {
+        let db_path = profile.path().join(format!("{workbench_id}.sqlite"));
+        let store =
+            Arc::new(custos_storage::SqliteTaskStore::new(db_path.to_str().unwrap()).unwrap());
+        let dispatcher = make_dispatcher(store.clone());
+
+        let enabled = dispatcher
+            .handle_request(ApiRequest::new(
+                format!("enable-{workbench_id}"),
+                "v1.packages.enable",
+                serde_json::json!({ "component_id": workbench_id }),
+            ))
+            .await;
+        assert!(enabled.is_success(), "{workbench_id}: {:?}", enabled.error);
+        assert!(dispatcher.workbenches.pack_registry.has_pack(workbench_id));
+        assert!(store
+            .db()
+            .workbench_db_path(workbench_id)
+            .unwrap()
+            .is_file());
+
+        let hibernated = dispatcher
+            .handle_request(ApiRequest::new(
+                format!("hibernate-{workbench_id}"),
+                "v1.clusters.hibernate",
+                serde_json::json!({ "workbench_id": workbench_id }),
+            ))
+            .await;
+        assert!(
+            hibernated.is_success(),
+            "{workbench_id}: {:?}",
+            hibernated.error
+        );
+        assert_eq!(
+            hibernated.result.unwrap()["runtime_loaded"],
+            false,
+            "hibernation must release the runtime for {workbench_id}"
+        );
+
+        // Simulate daemon restart with the same profile database. The persisted inventory is the
+        // sole source for reconstructing the pack, and the first real activation wakes its runtime.
+        drop(dispatcher);
+        drop(store);
+        let reopened =
+            Arc::new(custos_storage::SqliteTaskStore::new(db_path.to_str().unwrap()).unwrap());
+        let restarted = make_dispatcher(reopened.clone());
+        assert!(restarted.workbenches.pack_registry.has_pack(workbench_id));
+        restarted.ensure_workbench_awake(workbench_id);
+        assert!(
+            !restarted.workbenches.is_hibernated(workbench_id),
+            "restarted {workbench_id} should leave hibernated state after activation"
+        );
+        assert!(reopened
+            .db()
+            .workbench_db_path(workbench_id)
+            .unwrap()
+            .is_file());
+    }
+}
+
 #[cfg(all(
     feature = "custos-workbench-assistant",
     feature = "custos-workbench-quant"

@@ -441,7 +441,7 @@ pub async fn handle_dispatch(dispatcher: &LocalApiDispatcher, req: ApiRequest) -
             )
         }
         super::outbox_dispatch::OutboxDispatchOutcome::Uncertain(msg) => {
-            if let Err(error) = outbox.mark_uncertain(entry_id).await {
+            if let Err(error) = outbox.mark_uncertain_with_reason(entry_id, &msg).await {
                 tracing::error!(outbox_id = %entry_id, error = %error, "Could not persist uncertain outbox outcome");
                 return ApiResponse::error(
                     req.id,

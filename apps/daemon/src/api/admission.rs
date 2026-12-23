@@ -1,6 +1,102 @@
 use super::commands;
 use super::{ApiRequest, ApiResponse, LocalApiDispatcher};
 
+fn workspace_scope(
+    params: &serde_json::Value,
+    store: &custos_storage::SqliteTaskStore,
+) -> Result<String, String> {
+    if let Some(scope) = ["workspace_id", "workspaceId", "project_id", "projectId"]
+        .iter()
+        .find_map(|key| params.get(*key).and_then(serde_json::Value::as_str))
+        .map(str::trim)
+        .filter(|scope| !scope.is_empty())
+    {
+        return Ok(scope.to_string());
+    }
+
+    if let Some(task_id) = params
+        .get("task_id")
+        .and_then(serde_json::Value::as_str)
+        .filter(|id| !id.trim().is_empty())
+    {
+        let task = store
+            .tasks()
+            .get_task(task_id)
+            .map_err(|error| format!("Could not resolve task workspace scope: {error}"))?;
+        if let Some(workspace_id) = task
+            .and_then(|task| {
+                task.metadata
+                    .get("workspace_id")
+                    .and_then(|value| value.as_str())
+                    .map(str::to_string)
+            })
+            .filter(|id| !id.trim().is_empty())
+        {
+            return Ok(workspace_id);
+        }
+    }
+
+    if let Some(run_id) = params
+        .get("run_id")
+        .and_then(serde_json::Value::as_str)
+        .filter(|id| !id.trim().is_empty())
+    {
+        if let Some(workspace_id) = store
+            .runs()
+            .get_workspace_id_for_run(run_id)
+            .map_err(|error| format!("Could not resolve run workspace scope: {error}"))?
+        {
+            return Ok(workspace_id);
+        }
+    }
+
+    if let Some(artifact_id) = params
+        .get("artifact_id")
+        .and_then(serde_json::Value::as_str)
+        .filter(|id| !id.trim().is_empty())
+    {
+        if let Some(workspace_id) = store
+            .sovereign_spine()
+            .get_artifact_version(artifact_id, None)
+            .map_err(|error| format!("Could not resolve artifact workspace scope: {error}"))?
+            .and_then(|head| head.workspace_id)
+            .filter(|id| !id.trim().is_empty())
+        {
+            return Ok(workspace_id);
+        }
+    }
+
+    if let Some(session_id) = params
+        .get("session_id")
+        .and_then(serde_json::Value::as_str)
+        .filter(|id| !id.trim().is_empty())
+    {
+        if let Some(workspace_id) =
+            store
+                .runs()
+                .list_recent_runs_bounded(50)
+                .ok()
+                .and_then(|runs| {
+                    runs.into_iter().find_map(|r| {
+                        (r.metadata.get("session_id").and_then(|v| v.as_str()) == Some(session_id))
+                            .then(|| {
+                                r.metadata
+                                    .get("workspace_id")
+                                    .and_then(|v| v.as_str())
+                                    .map(str::to_string)
+                            })
+                            .flatten()
+                            .filter(|id| !id.trim().is_empty())
+                    })
+                })
+        {
+            return Ok(workspace_id);
+        }
+    }
+
+    Ok("global".into())
+}
+
 impl LocalApiDispatcher {
     pub async fn handle_request(&self, req: ApiRequest) -> ApiResponse {
         self.handle_request_with_caller_scope(req, "owner").await
@@ -42,22 +138,19 @@ impl LocalApiDispatcher {
         ) {
             let now_ms = chrono::Utc::now().timestamp_millis();
             let ttl_ms = 7 * 24 * 60 * 60 * 1000; // 7 days
-            let workspace_scope = req
-                .params
-                .get("workspace_id")
-                .or_else(|| req.params.get("workspaceId"))
-                .or_else(|| req.params.get("project_id"))
-                .or_else(|| req.params.get("projectId"))
-                .and_then(|value| value.as_str())
-                .map(str::trim)
-                .filter(|value| !value.is_empty())
-                .unwrap_or("global");
-            let scope = format!(
-                "{}:{}:{}",
-                caller_scope,
-                req.method.split('.').nth(1).unwrap_or("unknown"),
-                workspace_scope
-            );
+            let workspace_scope = match workspace_scope(&req.params, store) {
+                Ok(scope) => scope,
+                Err(error) => return ApiResponse::error(req.id, error),
+            };
+            let method_family = req
+                .method
+                .strip_prefix("v1.")
+                .or_else(|| req.method.strip_prefix("custos."))
+                .unwrap_or(&req.method)
+                .split('.')
+                .next()
+                .unwrap_or("unknown");
+            let scope = format!("{caller_scope}:{method_family}:{workspace_scope}");
 
             match store.command_ledger().admit(
                 cmd_id,
@@ -141,5 +234,48 @@ impl LocalApiDispatcher {
         }
 
         resp
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::workspace_scope;
+    use custos_contracts::{Run, RunStatus, Task};
+
+    #[test]
+    fn admission_scope_resolves_workspace_from_task_or_run_resource() {
+        let store = custos_storage::SqliteTaskStore::new_in_memory().unwrap();
+        let mut task = Task::new("scope-task".into(), "Scoped task".into());
+        task.metadata = serde_json::json!({ "workspace_id": "workspace-from-task" });
+        store.tasks().save_task(&task).unwrap();
+
+        assert_eq!(
+            workspace_scope(&serde_json::json!({"task_id":"scope-task"}), &store).unwrap(),
+            "workspace-from-task"
+        );
+        assert_eq!(
+            workspace_scope(
+                &serde_json::json!({
+                    "task_id":"scope-task",
+                    "workspace_id":"explicit-workspace"
+                }),
+                &store
+            )
+            .unwrap(),
+            "explicit-workspace"
+        );
+        assert_eq!(
+            workspace_scope(&serde_json::json!({"task_id":"unknown-task"}), &store).unwrap(),
+            "global"
+        );
+
+        let mut run = Run::new("scope-task".into(), 1);
+        run.id = "scope-run".into();
+        run.transition(RunStatus::Active).unwrap();
+        store.runs().save_run(&mut run).unwrap();
+        assert_eq!(
+            workspace_scope(&serde_json::json!({"run_id":"scope-run"}), &store).unwrap(),
+            "workspace-from-task"
+        );
     }
 }

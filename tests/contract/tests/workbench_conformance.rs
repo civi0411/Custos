@@ -130,7 +130,7 @@ async fn dataset_store_seals_urr_sha256_detects_tampering_and_purges_cleanly() {
         .write_immutable_dataset(
             "alpha_study_v1",
             PipelineStage::Gold,
-            DatasetFormat::ZstdJsonLines,
+            DatasetFormat::JsonLines,
             cols,
             Some(pit),
             1,

@@ -84,8 +84,16 @@ pub struct SupervisionOverview {
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct SupervisionRunFilter {
     pub workbench_id: Option<String>,
+    pub workspace_id: Option<String>,
     pub status: Option<String>,
     pub limit: Option<usize>,
+}
+
+/// Stable keyset cursor for querying structured logs in descending order.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SupervisionLogCursor {
+    pub timestamp_ms: i64,
+    pub id: String,
 }
 
 /// Filter parameters for querying structured logs.
@@ -94,6 +102,7 @@ pub struct SupervisionLogFilter {
     pub run_id: Option<String>,
     pub level: Option<LogSeverity>,
     pub span_id: Option<String>,
+    pub before: Option<SupervisionLogCursor>,
     pub limit: Option<usize>,
 }
 

@@ -1,6 +1,6 @@
 use rusqlite::{Connection, Result};
 
-pub const CURRENT_SCHEMA_VERSION: i32 = 74;
+pub const CURRENT_SCHEMA_VERSION: i32 = 77;
 
 pub fn run_migrations(conn: &Connection) -> Result<()> {
     let user_version: i32 = conn.query_row("PRAGMA user_version;", [], |row| row.get(0))?;
@@ -451,63 +451,38 @@ pub fn run_migrations(conn: &Connection) -> Result<()> {
             "../../migrations/0073_artifact_publication_receipts.sql"
         ))?;
     }
-    conn.execute_batch("PRAGMA user_version = 74;")?;
+    if user_version < 75 {
+        conn.execute_batch(include_str!(
+            "../../migrations/0074_global_authority_grants.sql"
+        ))?;
+    }
+    if user_version < 76 {
+        let git_ship_columns: Vec<String> = conn
+            .prepare("PRAGMA table_info(git_ship_intents)")?
+            .query_map([], |row| row.get(1))?
+            .collect::<Result<Vec<_>, _>>()?;
+        if !git_ship_columns.is_empty()
+            && !git_ship_columns
+                .iter()
+                .any(|column| column == "expected_tree_oid")
+        {
+            conn.execute_batch(include_str!("../../migrations/0075_git_ship_tree_pin.sql"))?;
+        }
+    }
+    let has_evaluator_registry: bool = conn.query_row(
+        "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'corpus_evaluator_registry')",
+        [],
+        |row| row.get(0),
+    )?;
+    if user_version < 77 || !has_evaluator_registry {
+        conn.execute_batch(include_str!(
+            "../../migrations/0076_corpus_evaluator_registry.sql"
+        ))?;
+    }
+    conn.execute_batch("PRAGMA user_version = 77;")?;
     Ok(())
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn migrations_set_user_version_and_take_fast_path_unless_tables_missing() {
-        let conn = Connection::open_in_memory().unwrap();
-        run_migrations(&conn).unwrap();
-
-        let ver: i32 = conn
-            .query_row("PRAGMA user_version;", [], |r| r.get(0))
-            .unwrap();
-        assert_eq!(ver, CURRENT_SCHEMA_VERSION);
-
-        // Fast-path re-entry succeeds quickly without error.
-        let t0 = std::time::Instant::now();
-        run_migrations(&conn).unwrap();
-        assert!(t0.elapsed() < std::time::Duration::from_millis(50));
-
-        conn.execute_batch("DROP TABLE artifact_publication_receipts;")
-            .unwrap();
-        run_migrations(&conn).unwrap();
-        let receipt_table_count: i64 = conn
-            .query_row(
-                "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'artifact_publication_receipts'",
-                [],
-                |row| row.get(0),
-            )
-            .unwrap();
-        assert_eq!(receipt_table_count, 1);
-
-        // If user_version is spoofed on an empty DB without sanity tables, full migrations still run.
-        let spoofed = Connection::open_in_memory().unwrap();
-        spoofed.execute_batch("PRAGMA user_version = 59;").unwrap();
-        run_migrations(&spoofed).unwrap();
-        let tables: i64 = spoofed
-            .query_row(
-                "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name IN ('tasks', 'persona_rooms')",
-                [],
-                |r| r.get(0),
-            )
-            .unwrap();
-        assert_eq!(tables, 2);
-
-        let cols: Vec<String> = conn
-            .prepare("PRAGMA table_info(local_model_load_profiles)")
-            .unwrap()
-            .query_map([], |r| r.get(1))
-            .unwrap()
-            .collect::<Result<Vec<_>, _>>()
-            .unwrap();
-        assert!(cols.iter().any(|c| c == "kv_cache_quant"));
-        assert!(cols.iter().any(|c| c == "speculative_mode"));
-        assert!(cols.iter().any(|c| c == "vision_enabled"));
-    }
-}
+#[path = "migrator_tests.rs"]
+mod tests;

@@ -92,8 +92,9 @@ impl DaemonGovernedToolExecutor {
                 .and_then(|v| v.as_str())
                 .map(str::trim)
                 .filter(|s| !s.is_empty());
-            let repo =
-                custos_workbench_assistant::AssistantRepository::from_raw(store.db().writer_arc());
+            let repo = custos_workbench_assistant::AssistantRepository::try_from_raw(
+                store.db().writer_arc(),
+            )?;
             let existing = match draft_id {
                 Some(id) => repo.get_draft_sync(id)?,
                 None => None,

@@ -3,6 +3,7 @@
 //! and Custos-Wins External Transcript Import (`v1.import.external`).
 
 use crate::api::{ApiRequest, ApiResponse, LocalApiDispatcher};
+use custos_contracts::pipeline::DatasetProvenance;
 use custos_integrations::compute::unsloth_driver::UnslothExecutionDriver;
 use custos_storage::ExternalImportMark;
 use serde::{Deserialize, Serialize};
@@ -24,6 +25,31 @@ fn validate_curation_selection(params: &serde_json::Value) -> Result<(), &'stati
         .is_some_and(|records| !records.is_empty())
     {
         return Err("Dataset curation requires an explicit non-empty records array; Custos does not collect session history implicitly");
+    }
+    Ok(())
+}
+
+fn validate_dpo_revisions(
+    format: &str,
+    _include_dpo: bool,
+    params: &serde_json::Value,
+) -> Result<(), &'static str> {
+    if !format.eq_ignore_ascii_case("dpo") {
+        return Ok(());
+    }
+    if !params
+        .get("eval_revision")
+        .and_then(serde_json::Value::as_str)
+        .is_some_and(|revision| !revision.trim().is_empty())
+    {
+        return Err("DPO curation requires a pinned evaluation revision (eval_revision)");
+    }
+    if !params
+        .get("grader_revision")
+        .and_then(serde_json::Value::as_str)
+        .is_some_and(|revision| !revision.trim().is_empty())
+    {
+        return Err("DPO curation requires a pinned grader revision (grader_revision)");
     }
     Ok(())
 }
@@ -64,6 +90,9 @@ impl LocalApiDispatcher {
         if let Err(error) = validate_curation_selection(&req.params) {
             return ApiResponse::error(req.id, error);
         }
+        if let Err(error) = validate_dpo_revisions(format, include_dpo, &req.params) {
+            return ApiResponse::error(req.id, error);
+        }
         if self.kernel.sqlite_store.is_none() {
             return ApiResponse::error(
                 req.id,
@@ -86,20 +115,76 @@ impl LocalApiDispatcher {
             return denied;
         }
 
-        let source_session_ids: Vec<String> = samples
+        let mut source_session_ids: Vec<String> = samples
             .iter()
             .filter_map(|sample| sample.get("session_id").and_then(|value| value.as_str()))
+            .map(str::trim)
+            .filter(|session_id| !session_id.is_empty())
             .map(str::to_string)
             .collect();
+        let mut unique_sessions = HashSet::new();
+        source_session_ids.retain(|session_id| unique_sessions.insert(session_id.clone()));
+        if let Some(store) = self.kernel.sqlite_store.as_ref() {
+            for session_id in &source_session_ids {
+                match store
+                    .sessions()
+                    .get_session(&custos_contracts::SessionId(session_id.clone()))
+                {
+                    Ok(Some(_)) => {}
+                    Ok(None) => {
+                        return ApiResponse::error(
+                            req.id,
+                            format!(
+                                "Selected record references unknown source session '{session_id}'"
+                            ),
+                        );
+                    }
+                    Err(error) => {
+                        return ApiResponse::error(
+                            req.id,
+                            format!("Could not verify selected record source session: {error}"),
+                        );
+                    }
+                }
+            }
+        }
+        let serialized_samples = match samples
+            .iter()
+            .map(serde_json::to_string)
+            .collect::<Result<Vec<_>, _>>()
+        {
+            Ok(serialized) => serialized,
+            Err(error) => {
+                return ApiResponse::error(
+                    req.id,
+                    format!("Selected dataset records could not be serialized: {error}"),
+                )
+            }
+        };
+        let eval_revision = req
+            .params
+            .get("eval_revision")
+            .and_then(|value| value.as_str())
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
+            .map(str::to_string);
+        let grader_revision = req
+            .params
+            .get("grader_revision")
+            .and_then(|value| value.as_str())
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
+            .map(str::to_string);
 
         // 13-gram shingle deduplication + basic secret redaction
         let mut seen_shingles: HashSet<String> = HashSet::new();
         let mut curated_lines = Vec::new();
+        let mut selected_record_ids = Vec::new();
+        let mut selected_record_digests = Vec::new();
         let mut dropped_duplicates = 0usize;
 
-        for rec in samples {
-            let serialized = serde_json::to_string(&rec).unwrap_or_default();
-            let redacted = redact_common_secrets(&serialized);
+        for (record, serialized) in samples.iter().zip(serialized_samples.iter()) {
+            let redacted = redact_common_secrets(serialized);
             let shingles = extract_13gram_shingles(&redacted);
             let is_dup = !shingles.is_empty() && shingles.iter().any(|s| seen_shingles.contains(s));
             if is_dup {
@@ -109,6 +194,17 @@ impl LocalApiDispatcher {
             for s in shingles {
                 seen_shingles.insert(s);
             }
+            let digest = custos_contracts::digest(redacted.as_bytes());
+            let record_id = record
+                .get("id")
+                .or_else(|| record.get("record_id"))
+                .and_then(serde_json::Value::as_str)
+                .map(str::trim)
+                .filter(|id| !id.is_empty())
+                .map(str::to_string)
+                .unwrap_or_else(|| format!("sha256:{digest}"));
+            selected_record_digests.push(digest);
+            selected_record_ids.push(record_id);
             curated_lines.push(redacted);
         }
 
@@ -136,14 +232,33 @@ impl LocalApiDispatcher {
             .map(str::to_string)
             .unwrap_or_else(|| custos_contracts::new_id("sft"));
         let payload = format!("{}\n", curated_lines.join("\n"));
-        let handle = match ds_store.write_immutable_dataset(
+        let provenance = DatasetProvenance {
+            consent_granted: true,
+            curation_policy: "sft-race-dpo-v1; secret-redaction-v1; 13-gram-dedup-v1".into(),
+            selected_record_ids,
+            selected_record_digests,
+            source_session_ids: source_session_ids.clone(),
+            eval_revision: eval_revision.clone(),
+            grader_revision: grader_revision.clone(),
+        };
+        let provenance_digest = match serde_json::to_vec(&provenance) {
+            Ok(bytes) => custos_contracts::digest(&bytes),
+            Err(error) => {
+                return ApiResponse::error(
+                    req.id,
+                    format!("Dataset provenance could not be serialized: {error}"),
+                )
+            }
+        };
+        let handle = match ds_store.write_immutable_dataset_with_provenance(
             &ds_id,
             custos_contracts::pipeline::PipelineStage::Gold,
-            custos_contracts::pipeline::DatasetFormat::ZstdJsonLines,
+            custos_contracts::pipeline::DatasetFormat::JsonLines,
             Vec::new(),
             None,
             curated_lines.len() as u64,
             payload.as_bytes(),
+            Some(provenance),
         ) {
             Ok(handle) => handle,
             Err(error) => {
@@ -198,9 +313,12 @@ impl LocalApiDispatcher {
                         created_at: chrono::Utc::now().timestamp(),
                     },
                 ) {
+                    let _ = std::fs::remove_file(&dataset_file_path);
                     return ApiResponse::error(
                         req.id,
-                        format!("Dataset sealed but provenance edge persistence failed: {error}"),
+                        format!(
+                            "Dataset lineage recording failed; orphan dataset removed: {error}"
+                        ),
                     );
                 }
             }
@@ -210,7 +328,7 @@ impl LocalApiDispatcher {
             base_model,
             &dataset_file_path,
             "./outputs/custos-bot-adapter",
-            if include_dpo && format == "dpo" {
+            if include_dpo && format.eq_ignore_ascii_case("dpo") {
                 "dpo"
             } else {
                 "qlora"
@@ -224,6 +342,9 @@ impl LocalApiDispatcher {
                 "record_count": curated_lines.len(),
                 "dropped_duplicates": dropped_duplicates,
                 "urr": sealed_urr,
+                "provenance_digest": provenance_digest,
+                "eval_revision": eval_revision,
+                "grader_revision": grader_revision,
                 "dataset_path": dataset_file_path,
                 "jsonl_preview": curated_lines.iter().take(5).cloned().collect::<Vec<_>>(),
                 "unsloth_train_yaml": yaml_handoff,
@@ -432,34 +553,5 @@ fn redact_common_secrets(raw: &str) -> String {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn curation_requires_explicit_consent_and_selected_records() {
-        assert!(validate_curation_selection(&serde_json::json!({})).is_err());
-        assert!(validate_curation_selection(&serde_json::json!({
-            "consent_granted": true,
-            "records": []
-        }))
-        .is_err());
-        assert!(validate_curation_selection(&serde_json::json!({
-            "consent_granted": false,
-            "records": [{"conversations": []}]
-        }))
-        .is_err());
-        assert!(validate_curation_selection(&serde_json::json!({
-            "consent_granted": true,
-            "records": [{"conversations": []}]
-        }))
-        .is_ok());
-    }
-
-    #[test]
-    fn validates_strict_json_and_unclosed_markdown_fences() {
-        assert!(validate_recipe_cell("json", r#"{"ok":true}"#).is_ok());
-        assert!(validate_recipe_cell("json", r#"{"x":NaN}"#).is_err());
-        assert!(validate_recipe_cell("markdown", "```rust\nfn a(){}\n```").is_ok());
-        assert!(validate_recipe_cell("markdown", "```rust\nfn a(){}").is_err());
-    }
-}
+#[path = "dataset_curator_tests.rs"]
+mod tests;

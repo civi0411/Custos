@@ -72,7 +72,12 @@ impl LocalApiDispatcher {
 
                 let grant = Grant::new(task_id, grantee, capability, constraints, expires_at);
                 let grant_id = grant.id.clone();
-                self.kernel.grants.insert(grant.clone());
+                if let Err(error) = self.kernel.grants.try_insert(grant.clone()) {
+                    return ApiResponse::error(
+                        req.id,
+                        format!("Authority grant could not be durably stored: {error}"),
+                    );
+                }
                 let _ = self
                     .kernel
                     .event_bus
@@ -92,7 +97,17 @@ impl LocalApiDispatcher {
                     Some(id) if !id.trim().is_empty() => id,
                     _ => return ApiResponse::error(req.id, "Missing id parameter"),
                 };
-                let revoked = self.kernel.grants.revoke(id);
+                let revoked = match self.kernel.grants.try_revoke(id) {
+                    Ok(revoked) => revoked,
+                    Err(error) => {
+                        return ApiResponse::error(
+                            req.id,
+                            format!(
+                                "Authority grant revocation could not be durably stored: {error}"
+                            ),
+                        )
+                    }
+                };
                 if revoked {
                     let _ = self
                         .kernel

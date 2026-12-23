@@ -292,5 +292,140 @@ async fn provider_usage_rejects_quota_response_when_credentials_rotate_during_pr
         .is_some_and(Vec::is_empty));
 }
 
+#[tokio::test]
+async fn provider_usage_probes_six_accounts_with_a_four_request_concurrency_cap() {
+    use custos_contracts::OAuthTokenRecord;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    struct SixAccountQuotaProbe {
+        started: AtomicUsize,
+        active: AtomicUsize,
+        max_active: AtomicUsize,
+        started_notify: tokio::sync::Notify,
+        release: tokio::sync::Semaphore,
+    }
+
+    #[async_trait::async_trait]
+    impl crate::application::providers::usage::UsageQuotaProbe for SixAccountQuotaProbe {
+        async fn probe(
+            &self,
+            _service: &str,
+            _token: &str,
+        ) -> Result<serde_json::Value, custos_contracts::DomainError> {
+            let active = self.active.fetch_add(1, Ordering::SeqCst) + 1;
+            self.max_active.fetch_max(active, Ordering::SeqCst);
+            self.started.fetch_add(1, Ordering::SeqCst);
+            self.started_notify.notify_waiters();
+            self.release
+                .acquire()
+                .await
+                .map_err(|error| custos_contracts::DomainError::Validation(error.to_string()))?
+                .forget();
+            self.active.fetch_sub(1, Ordering::SeqCst);
+            Ok(serde_json::json!({
+                "status": "available",
+                "windows": [{"name":"weekly","used_percent":20.0}],
+                "source": "six-account-test"
+            }))
+        }
+    }
+
+    let store = Arc::new(custos_storage::SqliteTaskStore::new_in_memory().unwrap());
+    let service = Arc::new(TaskService::new(store.clone()));
+    let sessions = Arc::new(SessionManager::with_store(store.clone()));
+    let bridge = Arc::new(BridgeService::new(sessions.clone(), service.clone()));
+    let repo = Arc::new(store.providers().clone());
+    let credentials = crate::credential_tests::fake_credentials(repo.clone());
+    let probe = Arc::new(SixAccountQuotaProbe {
+        started: AtomicUsize::new(0),
+        active: AtomicUsize::new(0),
+        max_active: AtomicUsize::new(0),
+        started_notify: tokio::sync::Notify::new(),
+        release: tokio::sync::Semaphore::new(0),
+    });
+    let dispatcher = Arc::new(
+        LocalApiDispatcher::new(service, sessions, bridge)
+            .with_sqlite_store(store.clone())
+            .with_usage_runs(store)
+            .with_providers(repo.clone())
+            .with_credentials(credentials.clone())
+            .with_usage_quota_probe(probe.clone()),
+    );
+
+    for index in 0..6 {
+        let provider_id = format!("copilot-account-{index}");
+        let saved = dispatcher
+            .handle_request(ApiRequest::new(
+                format!("provider-{index}"),
+                "v1.providers.save",
+                serde_json::json!({
+                    "id": provider_id,
+                    "service_type": "copilot",
+                    "name": format!("Copilot account {index}"),
+                    "status": "active"
+                }),
+            ))
+            .await;
+        assert!(saved.is_success(), "{:?}", saved.error);
+
+        let mut provider_config = repo
+            .get_provider(&provider_id)
+            .unwrap()
+            .expect("saved provider exists");
+        provider_config.status = "active".into();
+        provider_config.api_key_masked = "oauth".into();
+        let token = OAuthTokenRecord {
+            provider_id,
+            service_type: "copilot".into(),
+            access_token: format!("test-token-{index}"),
+            refresh_token: None,
+            expires_at: i64::MAX / 2,
+            token_type: "bearer".into(),
+            scope: None,
+            created_at: 1,
+            updated_at: 2,
+        };
+        credentials
+            .save_oauth_connection(&token, Some(&provider_config))
+            .await
+            .unwrap();
+    }
+
+    let usage_dispatcher = dispatcher.clone();
+    let request = tokio::spawn(async move {
+        usage_dispatcher
+            .handle_request(ApiRequest::new(
+                "six-account-usage",
+                "v1.providers.usage",
+                serde_json::json!({ "include_quota": true, "force_refresh": true }),
+            ))
+            .await
+    });
+
+    while probe.started.load(Ordering::SeqCst) < 4 {
+        let notified = probe.started_notify.notified();
+        if probe.started.load(Ordering::SeqCst) >= 4 {
+            break;
+        }
+        notified.await;
+    }
+    assert_eq!(probe.started.load(Ordering::SeqCst), 4);
+    assert_eq!(probe.active.load(Ordering::SeqCst), 4);
+    assert_eq!(probe.max_active.load(Ordering::SeqCst), 4);
+
+    probe.release.add_permits(6);
+    let response = request.await.unwrap();
+    assert!(response.is_success(), "{:?}", response.error);
+    let quotas = response.result.unwrap()["quotas"]
+        .as_array()
+        .unwrap()
+        .clone();
+    assert_eq!(quotas.len(), 6);
+    assert!(quotas.iter().all(|row| row["status"] == "available"));
+    assert_eq!(probe.started.load(Ordering::SeqCst), 6);
+    assert_eq!(probe.active.load(Ordering::SeqCst), 0);
+    assert_eq!(probe.max_active.load(Ordering::SeqCst), 4);
+}
+
 #[path = "providers_catalog_tests.rs"]
 mod catalog;
