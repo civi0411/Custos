@@ -73,6 +73,20 @@ fn check_sqlite_table_reachability(root: &Path, prod_rs_corpus: &str) -> Result<
                 if !name.is_empty() {
                     tables.remove(name);
                 }
+            } else if let Some(rest) = trimmed.strip_prefix("ALTER TABLE ") {
+                if let Some((old, new_rest)) = rest.split_once(" RENAME TO ") {
+                    let old_name = old.trim();
+                    let new_name = new_rest
+                        .split(|c: char| !c.is_ascii_alphanumeric() && c != '_')
+                        .next()
+                        .unwrap_or("");
+                    if !old_name.is_empty() {
+                        tables.remove(old_name);
+                    }
+                    if !new_name.is_empty() {
+                        tables.insert(new_name.to_string());
+                    }
+                }
             }
         }
     }
