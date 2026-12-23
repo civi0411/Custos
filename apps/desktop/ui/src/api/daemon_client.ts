@@ -15,7 +15,7 @@ import {
   normalizeWorkspaceFile, normalizeWorkspace,
 } from './normalizers';
 import {
-  isReadMethod, isRetrySafeMethod, isTransportError,
+  awaitAbortable, isReadMethod, isRetrySafeMethod, isTransportError,
   generateCommandId, prepareRequestParams, evaluateRetry,
 } from './transport';
 
@@ -173,13 +173,18 @@ export class DaemonClient {
     return this.daemonOnline;
   }
 
-  async request<T>(method: string, params: Record<string, any> = {}): Promise<T> {
+  async request<T>(method: string, params: Record<string, any> = {}, signal?: AbortSignal): Promise<T> {
+    if (signal?.aborted) throw signal.reason ?? new DOMException('Request aborted', 'AbortError');
     const finalParams = prepareRequestParams(method, params);
 
     if (this.isTauri) {
       try {
-        return await invoke<T>('custos_request', { method, params: finalParams });
+        return await awaitAbortable(
+          invoke<T>('custos_request', { method, params: finalParams }),
+          signal,
+        );
       } catch (err: any) {
+        if (signal?.aborted) throw signal.reason ?? new DOMException('Request aborted', 'AbortError');
         const decision = evaluateRetry(method, finalParams, err);
         if (!decision.shouldRetry) {
           console.warn(`[DaemonClient] Rejection on ${method} (${decision.reason}), failing without HTTP retry:`, err);
@@ -187,17 +192,20 @@ export class DaemonClient {
         }
 
         console.warn(`[DaemonClient] Tauri invoke failed on ${method} (${decision.reason}), retrying over HTTP:`, err);
-        return this.requestHttp<T>(method, finalParams);
+        return this.requestHttp<T>(method, finalParams, signal);
       }
     } else {
-      return this.requestHttp<T>(method, finalParams);
+      return this.requestHttp<T>(method, finalParams, signal);
     }
   }
 
-  private async requestHttp<T>(method: string, params: Record<string, any> = {}): Promise<T> {
+  private async requestHttp<T>(method: string, params: Record<string, any> = {}, signal?: AbortSignal): Promise<T> {
     const [baseUrl, token] = await Promise.all([this.resolveHttpEndpoint(), this.resolveIpcToken()]);
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), 60000);
+    const onAbort = () => controller.abort(signal?.reason);
+    signal?.addEventListener('abort', onAbort, { once: true });
+    if (signal?.aborted) onAbort();
     const reqId = params.command_id || `web_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
     try {
       const res = await fetch(`${baseUrl}/api/request`, {
@@ -217,9 +225,9 @@ export class DaemonClient {
       return data.result as T;
     } finally {
       clearTimeout(timeout);
+      signal?.removeEventListener('abort', onAbort);
     }
   }
-
   // Tasks API
   createTask = (params: CreateTaskParams): Promise<Task> => this.request<Task>('v1.tasks.create', params);
   getTask = (taskId: string): Promise<Task> => this.request<Task>('v1.tasks.get', { task_id: taskId });
@@ -228,7 +236,6 @@ export class DaemonClient {
   cancelTask = (taskId: string, reason?: string): Promise<Task> => this.request<Task>('v1.tasks.cancel', { task_id: taskId, reason });
   advanceTask = (taskId: string, status: Task['status']): Promise<Task> => this.request<Task>('v1.tasks.advance', { task_id: taskId, target_status: status });
   completeTask = (taskId: string, summary?: string, evidenceClaims: any[] = []): Promise<Task> => this.request<Task>('v1.tasks.complete', { task_id: taskId, summary, evidence_claims: evidenceClaims });
-
   // Workflow & Execution API
   listSessionRuns = (sessionId: string) => this.request<Array<{ run_id: string; task_id?: string; task_title?: string; model?: string; status: string; journal_occurred_at?: string }>>('v1.workflow.session_runs', { session_id: sessionId });
   startRun = (params: StartRunParams): Promise<RunHandle> => this.request<RunHandle>('v1.workflow.start_run', params);
@@ -236,9 +243,9 @@ export class DaemonClient {
 
   // Workflow Telemetry & Execution Supervision
   getSupervisionOverview = (): Promise<import('../types/workflow_telemetry').SupervisionOverview> => this.request('v1.workflow.overview');
-  listSupervisionRuns = (params?: { workbench_id?: string; status?: string; limit?: number }): Promise<{ runs: import('../types/workflow_telemetry').SupervisionRunRecord[] }> => this.request('v1.workflow.runs', params || {});
-  getRunWaterfall = (runId: string, workspaceId?: string): Promise<import('../types/workflow_telemetry').RunWaterfallView | null> => this.request('v1.workflow.inspect', { run_id: runId, ...(workspaceId ? { workspace_id: workspaceId } : {}) });
-  listSupervisionLogs = (params?: { run_id?: string; workspace_id?: string; level?: string; span_id?: string; limit?: number }): Promise<{ logs: import('../types/workflow_telemetry').SupervisionLogEntry[] }> => this.request('v1.workflow.logs', params || {});
+  listSupervisionRuns = (params?: { workbench_id?: string; workspace_id?: string; status?: string; limit?: number }): Promise<{ runs: import('../types/workflow_telemetry').SupervisionRunRecord[] }> => this.request('v1.workflow.runs', params || {});
+  getRunWaterfall = (runId: string, workspaceId?: string, signal?: AbortSignal): Promise<import('../types/workflow_telemetry').RunWaterfallView | null> => this.request('v1.workflow.inspect', { run_id: runId, ...(workspaceId ? { workspace_id: workspaceId } : {}) }, signal);
+  listSupervisionLogs = (params?: { run_id?: string; workspace_id?: string; level?: string; span_id?: string; limit?: number; before?: import('../types/workflow_telemetry').SupervisionLogCursor }, signal?: AbortSignal): Promise<{ logs: import('../types/workflow_telemetry').SupervisionLogEntry[]; has_more: boolean }> => this.request('v1.workflow.logs', params || {}, signal);
   listSupervisionFindings = (params?: { run_id?: string; workbench_id?: string; severity?: string; unresolved_only?: boolean; limit?: number }): Promise<{ findings: import('../types/workflow_telemetry').SupervisionFinding[] }> => this.request('v1.workflow.findings', params || {});
   listSupervisionErrors = (params?: { workbench_id?: string; limit?: number }): Promise<{ error_groups: import('../types/workflow_telemetry').ErrorGroupSummary[] }> => this.request('v1.workflow.errors', params || {});
   listSupervisionProfiles = (): Promise<{ profiles: import('../types/workflow_telemetry').SupervisionProfile[] }> => this.request('v1.workflow.profiles');

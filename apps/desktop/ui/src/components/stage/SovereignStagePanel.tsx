@@ -39,6 +39,7 @@ export const SovereignStagePanel: React.FC<{
     error,
     shelf,
     shelfLoading,
+    shelfError,
     zenOpen,
     setZenOpen,
     confirmRequest,
@@ -51,6 +52,12 @@ export const SovereignStagePanel: React.FC<{
     closeStage,
     canApproveCurrentDeliverable,
     approveCurrentDeliverable,
+    compareRef,
+    compareArtifact,
+    compareLoading,
+    compareError,
+    openCompare,
+    closeCompare,
   } = useStage();
 
   const iframeRef = useRef<HTMLIFrameElement>(null);
@@ -72,9 +79,13 @@ export const SovereignStagePanel: React.FC<{
     if (!initialUrl || !initialUrl.includes('?')) return;
     const qs = new URLSearchParams(initialUrl.slice(initialUrl.indexOf('?') + 1));
     const urlArtifactId = qs.get('artifact')?.trim();
-    if (!urlArtifactId || artifact?.artifactId === urlArtifactId) return;
     const verRaw = qs.get('version');
     const ver = verRaw ? Number(verRaw) : undefined;
+    if (!urlArtifactId) return;
+    if (
+      artifact?.artifactId === urlArtifactId &&
+      (ver === undefined || !Number.isFinite(ver) || artifact.version === ver)
+    ) return;
     void open(
       { source: 'version', id: urlArtifactId, version: Number.isFinite(ver) ? ver : undefined },
       { forcePlacement: variant },
@@ -281,6 +292,7 @@ export const SovereignStagePanel: React.FC<{
         variant={variant}
         shelf={shelf}
         shelfLoading={shelfLoading}
+        shelfError={shelfError}
         artifact={artifact}
         sortedVersions={sortedVersions}
         hasDiff={hasDiff}
@@ -308,11 +320,46 @@ export const SovereignStagePanel: React.FC<{
           }
         }}
         onClose={onClose ?? closeStage}
+        compareActive={Boolean(compareRef)}
+        onToggleCompare={sortedVersions.length > 1 ? () => {
+          if (compareRef) {
+            closeCompare();
+            return;
+          }
+          const fallback = previousArtifact ?? sortedVersions.find((v) => v.version !== artifact?.version);
+          if (fallback) void openCompare({ source: 'version', id: fallback.artifactId, version: fallback.version });
+        } : undefined}
         headerRef={headerRef}
       />
 
       {/* Main Viewport */}
-      <div className="relative flex-1 overflow-hidden">
+      <div className={`relative flex-1 overflow-hidden ${compareRef ? 'grid grid-cols-2 divide-x divide-border-subtle' : ''}`}>
+        {compareRef && (
+          <div className="flex h-full min-w-0 flex-col overflow-hidden bg-surface-0/40">
+            <div className="flex h-7 shrink-0 items-center justify-between border-b border-border-subtle bg-surface-1/70 px-2.5 text-[10.5px] text-fg-muted">
+              <span className="truncate font-mono">
+                {compareArtifact ? `${compareArtifact.title} · v${compareArtifact.version}` : `v${compareRef.version ?? '?'}`}
+              </span>
+              <button
+                type="button"
+                onClick={closeCompare}
+                className="rounded px-1.5 py-0.5 text-[10px] hover:bg-surface-2 hover:text-fg-editor cursor-pointer"
+              >
+                Close compare
+              </button>
+            </div>
+            <div className="min-h-0 flex-1 overflow-auto p-3 text-xs">
+              {compareLoading && <div className="text-fg-muted">Loading comparison version…</div>}
+              {!compareLoading && compareError && <div className="text-task-failed">{compareError}</div>}
+              {!compareLoading && !compareError && compareArtifact && (
+                <pre className="whitespace-pre-wrap break-words font-mono text-[11px] text-fg-editor select-text">
+                  {compareArtifact.content}
+                </pre>
+              )}
+            </div>
+          </div>
+        )}
+        <div className="relative flex h-full min-w-0 flex-col overflow-hidden">
         {loading && (
           <div className="flex h-full items-center justify-center text-xs text-fg-muted">
             Loading artifact from CAS…
@@ -394,6 +441,7 @@ export const SovereignStagePanel: React.FC<{
             )}
           </>
         )}
+        </div>
       </div>
 
       {/* Footer (38px compact bar or ConfirmBar) */}

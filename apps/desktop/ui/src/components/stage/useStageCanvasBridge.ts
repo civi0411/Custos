@@ -40,7 +40,7 @@ export function useStageCanvasBridge(opts: {
       openStageCanvasTab: (artifact) => {
         handleOpenTabRef.current(
           'stage',
-          `custos://stage?artifact=${encodeURIComponent(artifact.artifactId)}`,
+          `custos://stage?artifact=${encodeURIComponent(artifact.artifactId)}&version=${artifact.version}`,
           artifact.title || 'Sovereign Stage',
           'split',
           artifact.workspaceId ?? opts.workspaceId,

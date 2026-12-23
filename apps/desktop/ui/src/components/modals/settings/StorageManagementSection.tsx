@@ -68,21 +68,36 @@ export const StorageManagementSection: React.FC = () => {
   const { showToast } = useAppContext();
   const [stats, setStats] = useState<StorageStats | null>(null);
   const [quotaPolicy, setQuotaPolicy] = useState<StorageQuotaPolicy>(DEFAULT_QUOTA_POLICY);
+  const [quotaPolicyLoaded, setQuotaPolicyLoaded] = useState(false);
+  const [quotaPolicyError, setQuotaPolicyError] = useState<string | null>(null);
   const [savingQuota, setSavingQuota] = useState(false);
   const [loading, setLoading] = useState(true);
   const [busyAction, setBusyAction] = useState<string | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
 
   const loadStats = useCallback(async () => {
     setLoading(true);
+    setLoadError(null);
     try {
       const [res, policy] = await Promise.all([
         daemonClient.getStorageStats(),
-        daemonClient.shared.getStorageQuotaPolicy().catch(() => null),
+        daemonClient.shared.getStorageQuotaPolicy().catch((err) => {
+          setQuotaPolicyLoaded(false);
+          setQuotaPolicyError(err instanceof Error ? err.message : String(err));
+          return null;
+        }),
       ]);
       setStats(res);
-      if (policy) setQuotaPolicy(policy);
+      if (policy) {
+        setQuotaPolicy(policy);
+        setQuotaPolicyLoaded(true);
+        setQuotaPolicyError(null);
+      }
     } catch (err) {
-      showToast?.(`Could not load storage stats: ${err instanceof Error ? err.message : String(err)}`);
+      const message = err instanceof Error ? err.message : String(err);
+      setLoadError(message);
+      showToast?.(`Could not load storage stats: ${message}`);
     } finally {
       setLoading(false);
     }
@@ -91,6 +106,8 @@ export const StorageManagementSection: React.FC = () => {
   const updateQuotaPolicy = async (
     patch: Partial<Pick<StorageQuotaPolicy, 'cas_quota_mb' | 'worktree_ttl_hours' | 'idle_hibernate_minutes'>>,
   ) => {
+    if (!quotaPolicyLoaded) return;
+    setActionError(null);
     const previous = quotaPolicy;
     const optimistic: StorageQuotaPolicy = { ...quotaPolicy, ...patch };
     setQuotaPolicy(optimistic);
@@ -105,7 +122,9 @@ export const StorageManagementSection: React.FC = () => {
       showToast?.('Updated resource budget & auto-hibernation policy.');
     } catch (err) {
       setQuotaPolicy(previous);
-      showToast?.(`Could not save quota policy: ${err instanceof Error ? err.message : String(err)}`);
+      const message = err instanceof Error ? err.message : String(err);
+      setActionError(`Could not save resource policy: ${message}`);
+      showToast?.(`Could not save quota policy: ${message}`);
     } finally {
       setSavingQuota(false);
     }
@@ -116,6 +135,7 @@ export const StorageManagementSection: React.FC = () => {
   }, [loadStats]);
 
   const runPrune = async (label: string, opts: StoragePruneOptions) => {
+    setActionError(null);
     setBusyAction(label);
     try {
       const rep = await daemonClient.pruneStorage(opts as Record<string, unknown>);
@@ -135,7 +155,9 @@ export const StorageManagementSection: React.FC = () => {
       emitAppEvent('custos:workspace-mutated');
       await loadStats();
     } catch (err) {
-      showToast?.(`Storage cleanup failed: ${err instanceof Error ? err.message : String(err)}`);
+      const message = err instanceof Error ? err.message : String(err);
+      setActionError(`Storage cleanup failed: ${message}`);
+      showToast?.(`Storage cleanup failed: ${message}`);
     } finally {
       setBusyAction(null);
     }
@@ -161,20 +183,38 @@ export const StorageManagementSection: React.FC = () => {
         </button>
       </div>
 
+      {loadError && (
+        <div role="alert" className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-task-blocked/30 bg-task-blocked/10 px-3 py-2 text-[11px] text-task-blocked">
+          <span>{stats ? `Storage refresh failed; showing the last loaded snapshot. ${loadError}` : `Storage details are unavailable. ${loadError}`}</span>
+          <button type="button" onClick={() => void loadStats()} disabled={loading} className="rounded px-2 py-1 font-medium underline underline-offset-2 disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-workbench-accent">
+            Retry
+          </button>
+        </div>
+      )}
+      {actionError && <p role="alert" className="rounded-lg border border-task-blocked/30 bg-task-blocked/10 px-3 py-2 text-[11px] text-task-blocked">{actionError}</p>}
+      {quotaPolicyError && (
+        <div role="status" className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-task-blocked/30 bg-task-blocked/10 px-3 py-2 text-[11px] text-task-blocked">
+          <span>Resource policy could not be read; the shown default is not confirmed. {quotaPolicyError}</span>
+          <button type="button" onClick={() => void loadStats()} disabled={loading} className="rounded px-2 py-1 font-medium underline underline-offset-2 disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-workbench-accent">
+            Retry
+          </button>
+        </div>
+      )}
+
       {stats ? (
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
           {[
             { label: 'Core DB Size', value: formatBytes(stats.db_bytes), sub: `${formatBytes(stats.freelist_bytes)} reclaimable` },
             {
               label: 'Workbenches + CAS',
-              value: formatBytes((stats.workbenches_bytes ?? 0) + (quotaPolicy.cas_used_bytes ?? 0)),
-              sub: `WBs ${formatBytes(stats.workbenches_bytes ?? 0)} · CAS ${formatBytes(quotaPolicy.cas_used_bytes ?? 0)}`,
+              value: quotaPolicyLoaded ? formatBytes((stats.workbenches_bytes ?? 0) + (quotaPolicy.cas_used_bytes ?? 0)) : '—',
+              sub: `WBs ${formatBytes(stats.workbenches_bytes ?? 0)} · CAS ${quotaPolicyLoaded ? formatBytes(quotaPolicy.cas_used_bytes ?? 0) : 'unknown'}`,
             },
             { label: 'Chats / Tasks', value: `${stats.sessions} / ${stats.tasks}`, sub: `${stats.runs} runs · ${stats.persona_items} team updates` },
             {
               label: 'Cache & Hibernation',
               value: `${stats.command_ledger + stats.outbox_messages}`,
-              sub: `${stats.command_ledger_expired} expired · ${quotaPolicy.hibernated_runtimes ?? 0} hibernated`,
+              sub: `${stats.command_ledger_expired} expired · ${quotaPolicyLoaded ? `${quotaPolicy.hibernated_runtimes ?? 0} hibernated` : 'runtime status unknown'}`,
             },
           ].map((card) => (
             <div
@@ -222,7 +262,7 @@ export const StorageManagementSection: React.FC = () => {
             </div>
             <select
               aria-label="CAS & Scratch Disk Quota"
-              disabled={savingQuota}
+              disabled={savingQuota || !quotaPolicyLoaded}
               value={quotaPolicy.cas_quota_mb}
               onChange={(e) => void updateQuotaPolicy({ cas_quota_mb: Number(e.target.value) })}
               className="shrink-0 rounded-lg border border-[var(--color-border-muted)] bg-[var(--color-surface-2)] px-2.5 py-1.5 font-mono text-[11px] text-[var(--color-editor-fg)] cursor-pointer disabled:opacity-50"
@@ -247,7 +287,7 @@ export const StorageManagementSection: React.FC = () => {
             </div>
             <select
               aria-label="Clean Worktree Auto-Prune TTL"
-              disabled={savingQuota}
+              disabled={savingQuota || !quotaPolicyLoaded}
               value={quotaPolicy.worktree_ttl_hours}
               onChange={(e) => void updateQuotaPolicy({ worktree_ttl_hours: Number(e.target.value) })}
               className="shrink-0 rounded-lg border border-[var(--color-border-muted)] bg-[var(--color-surface-2)] px-2.5 py-1.5 font-mono text-[11px] text-[var(--color-editor-fg)] cursor-pointer disabled:opacity-50"
@@ -274,7 +314,7 @@ export const StorageManagementSection: React.FC = () => {
               <Clock className="size-3 text-[var(--color-fg-subtle)] hidden sm:inline" />
               <select
                 aria-label="Idle Agent / Kernel Hibernation TTL"
-                disabled={savingQuota}
+                disabled={savingQuota || !quotaPolicyLoaded}
                 value={quotaPolicy.idle_hibernate_minutes}
                 onChange={(e) => void updateQuotaPolicy({ idle_hibernate_minutes: Number(e.target.value) })}
                 className="shrink-0 rounded-lg border border-[var(--color-border-muted)] bg-[var(--color-surface-2)] px-2.5 py-1.5 font-mono text-[11px] text-[var(--color-editor-fg)] cursor-pointer disabled:opacity-50"
@@ -295,10 +335,10 @@ export const StorageManagementSection: React.FC = () => {
           <div className="min-w-0">
             <div className="flex items-center gap-1.5 text-xs font-medium text-[var(--color-editor-fg)]">
               <Download className="size-3.5 text-task-active" />
-              <span>Export Hot Database Snapshot</span>
+              <span>Export Database Snapshots</span>
             </div>
             <p className="mt-0.5 text-[11px] text-[var(--color-fg-muted)]">
-              Creates a zero-downtime atomic snapshot of your core workspace database and all installed Workbenches with SHA-256 verification manifest.
+              Exports Core and local workbench databases while Custos is running. Each database is captured separately.
             </p>
           </div>
           <button
@@ -309,7 +349,7 @@ export const StorageManagementSection: React.FC = () => {
                 setBusyAction('backup');
                 try {
                   const snap = await daemonClient.shared.exportStorageBackup();
-                  showToast?.(`Exported ${snap.files?.length || 1} DB snapshot(s) to ${snap.backup_dir}`);
+                  showToast?.(`Exported ${snap.files.length} database snapshots to ${snap.backup_dir}`);
                 } catch (err) {
                   showToast?.(`Backup export failed: ${err instanceof Error ? err.message : String(err)}`);
                 } finally {
@@ -320,7 +360,7 @@ export const StorageManagementSection: React.FC = () => {
             className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-[var(--color-border-muted)] bg-[var(--color-surface-2)] px-3 py-1.5 text-[11px] font-medium text-[var(--color-editor-fg)] hover:bg-[var(--color-surface-3)] disabled:opacity-50 cursor-pointer"
           >
             {busyAction === 'backup' ? <Loader2 className="size-3.5 animate-spin" /> : <Download className="size-3.5" />}
-            <span>Export Snapshot</span>
+            <span>{busyAction === 'backup' ? 'Exporting…' : 'Export Snapshots'}</span>
           </button>
         </div>
 

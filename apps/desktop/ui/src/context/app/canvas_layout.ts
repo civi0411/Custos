@@ -60,7 +60,7 @@ export function useCanvasLayoutSlice({
   activeWorkspaceId,
   activeSessionId,
 }: CanvasLayoutDeps) {
-  const workspaceScope = activeWorkbench === 'engineering' ? (activeWorkspaceId || '') : '';
+  const workspaceScope = activeWorkspaceId || '';
   const tabScope = useMemo(
     () => JSON.stringify([currentProject, activeWorkbench, workspaceScope]),
     [currentProject, activeWorkbench, workspaceScope]

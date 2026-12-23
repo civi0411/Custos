@@ -37,7 +37,7 @@ export const SynthesisStudioForm: React.FC<SynthesisStudioFormProps> = ({
     <div className="p-4 rounded-xl bg-[var(--color-surface-1)] border border-[var(--color-border-muted)] space-y-4">
       <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-[var(--color-fg-subtle)]">
         <Code2 size={13} />
-        <span>Synthesis Objective & Target Worktree</span>
+        <span>Synthesis Objective &amp; Scope</span>
       </div>
 
       <div className="space-y-3">

@@ -126,9 +126,13 @@ export function useWorkspaceTabRouter({
         : resourceTabs.tabs.find((t) => canonicalTabType(getTabType(t)) === 'conversation' && !t.sessionId);
       if (existingChat) { focusTab(existingChat.id, targetPane, splitRatio); return; }
     } else if (!MULTI_INSTANCE_TAB_TYPES.has(id)) {
+      const hasAddressedResource = /[?&](?:artifact|task|run|source|claim|attempt|revision|strategy|action|draft|note|version)=/.test(url);
       const existing = resourceTabs.tabs.find((t) => {
         if (canonicalTabType(getTabType(t)) !== id) return false;
         if (id === 'files' && (t.url?.startsWith('custos://file?') || t.url?.startsWith('custos://diff?'))) return false;
+        if ((t.workspaceId || undefined) !== resolvedWorkspaceId) return false;
+        if ((t.taskId || undefined) !== resolvedTaskId) return false;
+        if (hasAddressedResource && t.url !== url) return false;
         return !agentId || t.agentId === agentId;
       });
       if (existing) {

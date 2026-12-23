@@ -118,8 +118,11 @@ export const INSPECTOR_LOADERS: Record<RightSidebarTab, InspectorLoader> = {
       daemonClient.listAuthorityGrants(activeTask?.id),
     ]);
     if (!isCurrentRequest()) return;
-    setters.setMemoryFacts(factsRes.status === 'fulfilled' ? (factsRes.value.facts || []) : []);
-    setters.setAuthorityGrants(grantsRes.status === 'fulfilled' ? (grantsRes.value.grants || []) : []);
+    if (factsRes.status === 'fulfilled') setters.setMemoryFacts(factsRes.value.facts || []);
+    if (grantsRes.status === 'fulfilled') setters.setAuthorityGrants(grantsRes.value.grants || []);
+    if (factsRes.status === 'rejected' && grantsRes.status === 'rejected') throw grantsRes.reason;
+    if (grantsRes.status === 'rejected') throw grantsRes.reason;
+    if (factsRes.status === 'rejected') throw factsRes.reason;
   },
 
   async live_risk({ activeTask, isCurrentRequest, setters }) {

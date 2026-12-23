@@ -68,7 +68,6 @@ export const LabPane: React.FC<LabPaneProps> = (props) => {
     return (
       <RunsLedgerPane
         sessionId={props.sessionId}
-        workspaceId={props.workspace?.id}
         toolbarNavigation={switcher}
         onSwitchToNotebook={() => setView('notebook')}
         onAskAgent={props.onAskAgent}

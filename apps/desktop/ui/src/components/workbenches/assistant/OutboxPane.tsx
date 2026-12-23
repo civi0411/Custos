@@ -5,6 +5,7 @@ import { useAppContext } from '@/context/AppContext';
 import { useMasterListVisibility } from '@/hooks/useSpatialLayout';
 import { SecuritySurface } from '@/components/common/SecuritySurface';
 import { WorkbenchPane, WorkbenchEmptyState, WorkbenchError } from '@/components/common/WorkbenchPane';
+import { OutboxReconcilePanel } from './OutboxReconcilePanel';
 import { ArtifactAgentBar } from '@/components/common/ArtifactAgentBar';
 import { HumanAgentGuide, useAgentSurfaceSync } from '@/components/common/HumanAgentGuide';
 import type { OutboxActionItem } from '@/types/domain';
@@ -265,12 +266,16 @@ export function OutboxPane({ taskId, initialActionId, supportedOperations = [], 
     } finally { actionPending.current = false; setActing(false); }
   };
 
-  const copyPayload = () => {
+  const copyPayload = async () => {
     const content = rawJson || active?.payload_summary || '';
     if (!content) return;
-    navigator.clipboard.writeText(content).then(() => {
+    try {
+      if (!navigator.clipboard?.writeText) throw new Error('Clipboard access is unavailable');
+      await navigator.clipboard.writeText(content);
       onShowToast?.('Payload copied to clipboard.');
-    }).catch(() => {});
+    } catch (reason) {
+      onShowToast?.(`Could not copy payload: ${reason instanceof Error ? reason.message : String(reason)}`);
+    }
   };
 
   return <WorkbenchPane toolbar={<>
@@ -447,11 +452,12 @@ export function OutboxPane({ taskId, initialActionId, supportedOperations = [], 
               <ShieldAlert size={16} className="shrink-0 mt-0.5 text-task-blocked" />
               <div>
                 <strong>Uncertain Delivery:</strong> Delivery has not been confirmed. Reconcile the existing attempt before sending again. Blind re-dispatch is forbidden.
+                {active.error_message && <p className="mt-1 break-words">Observed: {active.error_message}</p>}
               </div>
             </div>
           )}
 
-          {(active.status === 'failed' || active.error_message) && (
+          {(active.status === 'failed' || (active.error_message && active.status !== 'uncertain')) && (
             <div className="flex items-start gap-2 p-3 my-3 rounded border border-task-failed/30 bg-task-failed/10 text-task-failed text-xs">
               <AlertTriangle size={16} className="shrink-0 mt-0.5 text-task-failed" />
               <div>
@@ -494,7 +500,16 @@ export function OutboxPane({ taskId, initialActionId, supportedOperations = [], 
                     <button type="button" aria-pressed={viewMode === 'json'} onClick={() => setViewMode('json')}>JSON</button>
                   </div>
                 )}
-                <button type="button" className="wb-icon-button" title="Copy payload" aria-label="Copy payload" onClick={copyPayload}><Copy size={12} /></button>
+                <button
+                  type="button"
+                  className="wb-icon-button"
+                  title={rawJson || active.payload_summary ? 'Copy payload' : 'No recorded payload to copy'}
+                  aria-label="Copy payload"
+                  disabled={!rawJson && !active.payload_summary}
+                  onClick={() => void copyPayload()}
+                >
+                  <Copy size={12} />
+                </button>
               </div>
             </div>
 
@@ -519,6 +534,10 @@ export function OutboxPane({ taskId, initialActionId, supportedOperations = [], 
               <dt>Receipt</dt><dd className="font-mono">{active.receipt_id || 'No receipt recorded'}</dd>
             </dl>
           </section>
+
+          {active.status === 'uncertain' && (
+            <OutboxReconcilePanel actionId={active.id} onReconciled={refresh} onShowToast={onShowToast} />
+          )}
 
           {!actions.approve && !actions.dispatch && (
             <p className="wb-meta">This view shows the stored action and receipt. Available controls follow the daemon's supported operations and the action's current state.</p>

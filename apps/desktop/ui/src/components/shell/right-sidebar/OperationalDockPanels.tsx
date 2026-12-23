@@ -41,7 +41,7 @@ export interface OperationalDockPanelsProps {
   onApproveQuantOrder: (orderId: string, permitId: string, orderTaskId?: string) => void;
   onTriggerQuantKillSwitch?: () => void;
   onResolveBotItem: (id: string, resolution: 'accept' | 'dismiss' | 'start' | 'answer', selectedOptions?: string[]) => void;
-  onResolveHookPermission?: (requestId: string, allow: boolean) => void;
+  onResolveHookPermission?: (requestId: string, allow: boolean) => Promise<void> | void;
   onResolveMemoryProposal?: (proposalId: string, accept: boolean) => void;
   onDeleteMemoryFact?: (id: string) => void;
   onRevokeAuthorityGrant?: (id: string) => void;
@@ -59,7 +59,10 @@ export const OperationalDockPanels: React.FC<OperationalDockPanelsProps> = (prop
     <DockHeaderBar title={title} subtitle={subtitle} loading={loading} onRefresh={() => { void refresh(); }} />
   );
   const { createGrant } = useGovernance();
+  const [createdGrantIds, setCreatedGrantIds] = useState<Record<string, boolean>>({});
   const [expandedHookId, setExpandedHookId] = useState<string | null>(null);
+  const [grantingHookId, setGrantingHookId] = useState<string | null>(null);
+  const [grantError, setGrantError] = useState<{ requestId: string; message: string } | null>(null);
   const openOutboxAction = (item: OutboxActionItem, placement: 'primary' | 'split' = 'primary') => {
     const taskSuffix = item.task_id ? `&task=${encodeURIComponent(item.task_id)}` : '';
     const url = `custos://outbox?action=${encodeURIComponent(item.id)}${taskSuffix}`;
@@ -117,37 +120,87 @@ export const OperationalDockPanels: React.FC<OperationalDockPanelsProps> = (prop
                     <div className="flex flex-wrap items-center gap-1.5">
                       <button
                         type="button"
-                        disabled={loading}
-                        onClick={() => onResolveHookPermission?.(hk.request_id, true)}
-                        className="inline-flex items-center gap-1 rounded bg-task-active/15 px-2 py-0.5 text-[10px] text-task-active hover:bg-task-active/25 cursor-pointer"
+                        disabled={loading || grantingHookId === hk.request_id}
+                        onClick={async () => {
+                          setGrantError(null);
+                          setGrantingHookId(hk.request_id);
+                          try {
+                            await onResolveHookPermission?.(hk.request_id, true);
+                          } catch (error) {
+                            setGrantError({
+                              requestId: hk.request_id,
+                              message: error instanceof Error ? error.message : String(error),
+                            });
+                          } finally {
+                            setGrantingHookId((current) => current === hk.request_id ? null : current);
+                          }
+                        }}
+                        className="inline-flex items-center gap-1 rounded bg-task-active/15 px-2 py-0.5 text-[10px] text-task-active hover:bg-task-active/25 disabled:cursor-not-allowed disabled:opacity-60 cursor-pointer"
                       >
                         <Check className="size-3" /> Allow
                       </button>
                       <button
                         type="button"
-                        disabled={loading}
-                        onClick={() => {
-                          void createGrant({
-                            grantee: 'copilot',
-                            capability: `tool:${hk.tool_name}`,
-                            constraints: hk.cwd ? { target: hk.cwd } : {},
-                            ttl_seconds: 7 * 86400,
-                          }).then(() => onResolveHookPermission?.(hk.request_id, true));
+                        disabled={loading || grantingHookId === hk.request_id}
+                        aria-busy={grantingHookId === hk.request_id}
+                        onClick={async () => {
+                          setGrantError(null);
+                          setGrantingHookId(hk.request_id);
+                          let grantCreated = Boolean(createdGrantIds[hk.request_id]);
+                          try {
+                            if (!grantCreated) {
+                              await createGrant({
+                                grantee: 'copilot',
+                                capability: `tool:${hk.tool_name}`,
+                                constraints: hk.cwd ? { target: hk.cwd } : {},
+                                ttl_seconds: 7 * 86400,
+                              });
+                              grantCreated = true;
+                              setCreatedGrantIds((prev) => ({ ...prev, [hk.request_id]: true }));
+                            }
+                            await onResolveHookPermission?.(hk.request_id, true);
+                          } catch (error) {
+                            const detail = error instanceof Error ? error.message : String(error);
+                            setGrantError({
+                              requestId: hk.request_id,
+                              message: grantCreated
+                                ? `7-day grant is already active, but resolving the prompt failed: ${detail}. Click Retry Resolve to finish without creating another grant.`
+                                : detail,
+                            });
+                          } finally {
+                            setGrantingHookId((current) => current === hk.request_id ? null : current);
+                          }
                         }}
-                        className="inline-flex items-center gap-1 rounded border border-border-subtle bg-surface-2 px-2 py-0.5 text-[10px] text-fg-editor hover:bg-surface-3 cursor-pointer"
+                        className="inline-flex items-center gap-1 rounded border border-border-subtle bg-surface-2 px-2 py-0.5 text-[10px] text-fg-editor hover:bg-surface-3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent disabled:cursor-not-allowed disabled:opacity-60"
                         title="Allow this tool in current scope for 7 days"
                       >
-                        <KeyRound className="size-3" /> Allow 7d
+                        <KeyRound className="size-3" /> {grantingHookId === hk.request_id ? 'Allowing…' : createdGrantIds[hk.request_id] ? 'Retry Resolve' : 'Allow 7d'}
                       </button>
                       <button
                         type="button"
-                        disabled={loading}
-                        onClick={() => onResolveHookPermission?.(hk.request_id, false)}
-                        className="inline-flex items-center gap-1 rounded bg-task-failed/15 px-2 py-0.5 text-[10px] text-task-failed hover:bg-task-failed/25 cursor-pointer"
+                        disabled={loading || grantingHookId === hk.request_id}
+                        onClick={async () => {
+                          setGrantError(null);
+                          setGrantingHookId(hk.request_id);
+                          try {
+                            await onResolveHookPermission?.(hk.request_id, false);
+                          } catch (error) {
+                            setGrantError({
+                              requestId: hk.request_id,
+                              message: error instanceof Error ? error.message : String(error),
+                            });
+                          } finally {
+                            setGrantingHookId((current) => current === hk.request_id ? null : current);
+                          }
+                        }}
+                        className="inline-flex items-center gap-1 rounded bg-task-failed/15 px-2 py-0.5 text-[10px] text-task-failed hover:bg-task-failed/25 disabled:cursor-not-allowed disabled:opacity-60 cursor-pointer"
                       >
                         <X className="size-3" /> Deny
                       </button>
                     </div>
+                    {grantError?.requestId === hk.request_id && (
+                      <p role="alert" className="text-[10px] text-task-failed">Could not grant permission: {grantError.message}</p>
+                    )}
                   </div>
                   );
                 })}
@@ -433,7 +486,7 @@ export const OperationalDockPanels: React.FC<OperationalDockPanelsProps> = (prop
           </DockSection>
         )}
         {orders.length === 0 && positions.length === 0 && (
-          <Card><p>No active orders or open positions.</p></Card>
+          <Card><p>{activeTask?.id ? 'No active orders or open positions for this Quant task.' : 'No Quant task selected — select a task to inspect its orders and positions.'}</p></Card>
         )}
         {onTriggerQuantKillSwitch && (
           <button
@@ -441,9 +494,9 @@ export const OperationalDockPanels: React.FC<OperationalDockPanelsProps> = (prop
             disabled={loading}
             onClick={() => {
               void confirmDialog({
-                title: 'Trigger Emergency Kill-Switch',
-                message: 'Cancel all draft and pending Quant orders and arm the emergency risk circuit breaker?',
-                confirmLabel: 'Trigger Kill-Switch',
+                title: 'Cancel Pending Quant Tickets',
+                message: 'Cancel all pending Draft/AwaitingPermit tickets across all Quant strategies? Approved/Routed orders are not cancelled automatically.',
+                confirmLabel: 'Cancel Pending Tickets',
                 danger: true,
               }).then((ok) => {
                 if (ok) onTriggerQuantKillSwitch();

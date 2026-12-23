@@ -41,6 +41,7 @@ export const AppStatusBar: React.FC = () => {
   const isStudioRoute = location.pathname === '/' || location.pathname.startsWith('/studio');
 
   const [systemMetrics, setSystemMetrics] = useState<SystemMetricsSnapshot | null>(null);
+  const [systemMetricsStale, setSystemMetricsStale] = useState(false);
   const [sessionMetrics, setSessionMetrics] = useState<SessionMetrics | null>(null);
   const [quotas, setQuotas] = useState<ProviderQuotaSnapshot[]>([]);
   const [usageRecords, setUsageRecords] = useState<UsageRecord[]>([]);
@@ -64,6 +65,7 @@ export const AppStatusBar: React.FC = () => {
   const usageTriggerRef = useRef<HTMLButtonElement>(null);
   const resourceTriggerRef = useRef<HTMLButtonElement>(null);
   const quotaRequestInFlight = useRef(false);
+  const hasQuotaSnapshot = useRef(false);
   const sessionScope = activeSessionId || activeSession?.id || null;
   const sessionScopeRef = useRef(sessionScope);
   sessionScopeRef.current = sessionScope;
@@ -103,15 +105,20 @@ export const AppStatusBar: React.FC = () => {
         daemonClient.getSystemMetrics(),
         sessionScope ? daemonClient.getSessionMetrics(sessionScope) : Promise.resolve(null),
       ]);
-      setSystemMetrics(sysRes.status === 'fulfilled' ? sysRes.value : null);
+      if (sysRes.status === 'fulfilled') {
+        setSystemMetrics(sysRes.value);
+        setSystemMetricsStale(false);
+      } else {
+        setSystemMetricsStale(true);
+      }
       if (sessionScope === sessionScopeRef.current) {
-        setSessionMetrics(sessRes.status === 'fulfilled' ? sessRes.value : null);
+        if (sessRes.status === 'fulfilled') setSessionMetrics(sessRes.value);
         setSessionMetricsError(
           sessionScope && sessRes.status === 'rejected' ? 'Session usage is unavailable.' : null
         );
       }
     } catch {
-      setSystemMetrics(null);
+      setSystemMetricsStale(true);
     }
   }, [sessionScope]);
 
@@ -119,14 +126,15 @@ export const AppStatusBar: React.FC = () => {
     if ((typeof document !== 'undefined' && document.hidden) || quotaRequestInFlight.current) return;
     try {
       const report = await daemonClient.getProviderUsage(false, false);
-      if (Array.isArray(report.quotas) && report.quotas.length > 0) {
-        setQuotas(report.quotas);
-      }
+      setQuotas(Array.isArray(report.quotas) ? report.quotas : []);
+      hasQuotaSnapshot.current = true;
       setUsageRecords(Array.isArray(report.records) ? report.records : []);
       if (report.fetched_at) setQuotaFetchedAt(report.fetched_at);
       setQuotaLoadState('available');
-    } catch {
-      setQuotaLoadState((prev) => (prev === 'loading' ? 'available' : prev));
+      setQuotaError(null);
+    } catch (reason) {
+      setQuotaLoadState(hasQuotaSnapshot.current ? 'available' : 'unavailable');
+      setQuotaError(reason instanceof Error ? reason.message : String(reason));
     }
   }, []);
 
@@ -141,6 +149,7 @@ export const AppStatusBar: React.FC = () => {
         githubClient.getOverview().catch(() => null),
       ]);
       setQuotas(Array.isArray(report.quotas) ? report.quotas : []);
+      hasQuotaSnapshot.current = true;
       setUsageRecords(Array.isArray(report.records) ? report.records : []);
       setQuotaFetchedAt(report.fetched_at || null);
       if (ghOv?.authenticated && ghOv.viewer?.login && ghOv.rate_limit?.core) {
@@ -152,10 +161,11 @@ export const AppStatusBar: React.FC = () => {
       }
       setQuotaLoadState('available');
     } catch (error) {
-      setQuotas([]);
-      setQuotaFetchedAt(null);
-      setQuotaLoadState('unavailable');
-      setQuotaError(error instanceof Error && error.message ? error.message : 'Provider quota check failed.');
+      const reason = error instanceof Error && error.message ? error.message : 'Provider quota check failed.';
+      setQuotaLoadState(hasQuotaSnapshot.current ? 'available' : 'unavailable');
+      setQuotaError(hasQuotaSnapshot.current
+        ? `Refresh failed; showing the last successful sample. ${reason}`
+        : reason);
     } finally {
       quotaRequestInFlight.current = false;
     }
@@ -325,8 +335,8 @@ export const AppStatusBar: React.FC = () => {
                 setIsResourceOpen(false);
               }}
               className="flex h-6 items-center gap-2 rounded px-1.5 text-fg-muted transition hover:bg-surface-2 hover:text-fg-editor cursor-pointer"
-              title="Inspect AI usage, model quotas & connected accounts (Right-click bar to customize)"
-              aria-label="View provider usage, quotas, and session costs"
+              title={`${quotaError ? 'Quota sample is stale. ' : ''}Inspect AI usage, model quotas & connected accounts (Right-click bar to customize)`}
+              aria-label={`View provider usage, quotas, and session costs${quotaError ? ', last sample may be stale' : ''}`}
               aria-haspopup="dialog"
               aria-expanded={isUsageOpen}
             >
@@ -503,7 +513,7 @@ export const AppStatusBar: React.FC = () => {
                 {primaryGpu && (
                   <>
                     <span className="text-border-default mx-1.5">·</span>
-                    <span className="text-fg-subtle">GPU </span>
+                    <span className="text-fg-subtle">Device GPU </span>
                     <span className="text-fg-editor">
                       {gpuUtil !== null
                         ? `${Math.round(gpuUtil)}%`
@@ -524,6 +534,7 @@ export const AppStatusBar: React.FC = () => {
           restoreFocus={() => resourceTriggerRef.current?.focus()}
           onRefresh={fetchStatus}
           resources={resources ?? null}
+          metricsStale={systemMetricsStale}
           listeningPorts={systemMetrics?.listening_ports}
           caffeinateActive={isCaffeinated}
           caffeinateMode={systemMetrics?.caffeinate?.mode}

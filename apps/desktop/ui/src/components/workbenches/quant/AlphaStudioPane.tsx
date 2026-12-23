@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback, useRef } from 'react';
+import { useState, useCallback, useRef } from 'react';
 import { Activity, Play, Sparkles, Filter, CheckCircle2, AlertTriangle, Download, Upload } from 'lucide-react';
 import { WorkbenchPane, WorkbenchEmptyState, WorkbenchError } from '@/components/common/WorkbenchPane';
 import { ArtifactAgentBar } from '@/components/common/ArtifactAgentBar';
@@ -171,10 +171,6 @@ export function AlphaStudioPane({ taskId, scopeKey, onEnsureTask, onShowToast, o
       setLoading(false);
     }
   };
-
-  useEffect(() => {
-    void handleDiscover(selection.symbol || 'SPY', selection.timeframe || '1d');
-  }, []);
 
   useAgentSurfaceSync(() => {
     void handleDiscover(symbol, timeframe);

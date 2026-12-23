@@ -221,7 +221,7 @@ export const AppTopBar: React.FC = () => {
                 : isBotsView
                   ? 'Boss & Bots'
                   : isSupervisionView
-                    ? 'Dashboard'
+                    ? 'Activity'
                     : activeWorkbench === 'engineering'
                       ? (activeWorkspace?.name || activeDetection?.name || (workspaces.length > 0 && currentProject !== 'Workspace' ? currentProject : 'Coding'))
                       : activeWorkbench === 'research'
@@ -287,7 +287,7 @@ export const AppTopBar: React.FC = () => {
           <ActionIcon
             icon={isDownSidebarOpen ? PanelBottomOpenIcon : PanelBottomClosedIcon}
             tooltip={`${isDownSidebarOpen ? 'Close' : 'Open'} Run Logs (${formatKeyCombo({ ctrlOrCmd: true, key: 'J' })})`}
-            ariaLabel={isDownSidebarOpen ? 'Close Down Sidebar' : 'Open Down Sidebar'}
+            ariaLabel={isDownSidebarOpen ? 'Close Run Logs' : 'Open Run Logs'}
             ariaPressed={isDownSidebarOpen}
             active={isDownSidebarOpen}
             preventFocusSteal

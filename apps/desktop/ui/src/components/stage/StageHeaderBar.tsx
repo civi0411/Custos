@@ -24,6 +24,7 @@ interface StageHeaderBarProps {
   variant: 'dock' | 'canvas' | 'zen';
   shelf: StageArtifact[];
   shelfLoading: boolean;
+  shelfError?: string | null;
   artifact: StageArtifact | null;
   sortedVersions: StageArtifact[];
   hasDiff: boolean;
@@ -44,12 +45,15 @@ interface StageHeaderBarProps {
   onDownload: () => void;
   onToggleExpand: () => void;
   onClose?: () => void;
+  compareActive?: boolean;
+  onToggleCompare?: () => void;
   headerRef?: React.RefObject<HTMLDivElement | null>;
 }
 
 export const StageHeaderBar: React.FC<StageHeaderBarProps> = ({
   shelf,
   shelfLoading,
+  shelfError,
   artifact,
   sortedVersions,
   hasDiff,
@@ -69,6 +73,8 @@ export const StageHeaderBar: React.FC<StageHeaderBarProps> = ({
   onDownload,
   onToggleExpand,
   onClose,
+  compareActive,
+  onToggleCompare,
   variant,
   headerRef,
 }) => {
@@ -89,6 +95,7 @@ export const StageHeaderBar: React.FC<StageHeaderBarProps> = ({
           activeTaskId={artifact?.taskId}
           activeSessionId={activeSessionId || undefined}
           loading={shelfLoading}
+          error={shelfError}
           onSelect={onSelectArtifact}
           onRefresh={onRefreshShelf}
         />
@@ -124,6 +131,19 @@ export const StageHeaderBar: React.FC<StageHeaderBarProps> = ({
               >
                 <ChevronRight className="size-3" />
               </button>
+              {onToggleCompare && (
+                <button
+                  type="button"
+                  onClick={onToggleCompare}
+                  aria-pressed={Boolean(compareActive)}
+                  className={`border-l border-border-subtle px-1.5 py-0.5 text-[10px] font-sans cursor-pointer ${
+                    compareActive ? 'bg-workbench-accent/20 text-workbench-accent font-medium' : 'text-fg-muted hover:text-fg-editor'
+                  }`}
+                  title="Compare side-by-side with previous version"
+                >
+                  Compare
+                </button>
+              )}
             </div>
             )}
           </>

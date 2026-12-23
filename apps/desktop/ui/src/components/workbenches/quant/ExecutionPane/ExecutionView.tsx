@@ -32,7 +32,7 @@ export function ExecutionView({ taskId, scopeKey, onEnsureTask, onShowToast, onA
   const [ticketSymbol, setTicketSymbol] = useState<string>(selection.symbol || 'SPY');
   const [ticketDirection, setTicketDirection] = useState<'buy' | 'sell' | 'sell_short' | 'buy_to_cover'>('buy');
   const [ticketQty, setTicketQty] = useState<number>(10);
-  const [ticketPrice, setTicketPrice] = useState<number>(500.0);
+  const [ticketPrice, setTicketPrice] = useState<number | null>(null);
   const [gateVerdict, setGateVerdict] = useState<string | null>(null);
   const [serverOrderBook, setServerOrderBook] = useState<{
     symbol: string;
@@ -47,20 +47,15 @@ export function ExecutionView({ taskId, scopeKey, onEnsureTask, onShowToast, onA
     timestamp: number;
   } | null>(null);
 
-  // Candlestick Chart State
   const [timeframe, setTimeframe] = useState<string>(selection.timeframe || '1d');
   const [bars, setBars] = useState<MarketBar[]>([]);
   const [fills, setFills] = useState<Array<{ fill_id: string; symbol: string; direction: 'buy' | 'sell' | 'sell_short' | 'buy_to_cover'; price: number; quantity: number; timestamp: number }>>([]);
   const [markPriceBySymbol, setMarkPriceBySymbol] = useState<Record<string, number>>({});
-
-  // Ingesting pipeline modal/drawer
   const [pipelineRunning, setPipelineRunning] = useState<boolean>(false);
-
-  // Generate or load market bars for chart
   const loadMarketBars = useCallback(async (sym: string, tf: string) => {
     try {
       const res = await daemonClient.getQuantMarketBars({ symbol: sym, timeframe: tf });
-      if (res && res.bars && res.bars.length > 0) {
+      if (res?.bars?.length) {
         setBars(res.bars);
         const lastClose = res.bars[res.bars.length - 1]?.close;
         if (typeof lastClose === 'number' && Number.isFinite(lastClose) && lastClose > 0) {
@@ -69,10 +64,9 @@ export function ExecutionView({ taskId, scopeKey, onEnsureTask, onShowToast, onA
         }
         return;
       }
-    } catch {
-      // Ignored
-    }
+    } catch { /* ignored */ }
     setBars([]);
+    setTicketPrice(null);
   }, []);
 
   useEffect(() => {
@@ -284,6 +278,10 @@ export function ExecutionView({ taskId, scopeKey, onEnsureTask, onShowToast, onA
         expectedAutoTaskIdRef.current = effectiveTaskId;
         setResolvedAutoTaskId(effectiveTaskId);
       }
+      if (ticketPrice == null || !Number.isFinite(ticketPrice) || ticketPrice <= 0) {
+        onShowToast?.('No verified price data for this symbol. Sync market bars or enter a limit price first.');
+        return;
+      }
       onShowToast?.(`Checking Pre-Trade Risk Gate for ${ticketSymbol}...`);
       const res = await daemonClient.evaluateQuantGate({
         task_id: effectiveTaskId,
@@ -312,6 +310,10 @@ export function ExecutionView({ taskId, scopeKey, onEnsureTask, onShowToast, onA
     }
     if (gateVerdict !== 'Pass' && gateVerdict !== 'BypassExitImmunity') {
       onShowToast?.('Run a successful pre-trade gate for the current ticket before creating an order.');
+      return;
+    }
+    if (ticketPrice == null || !Number.isFinite(ticketPrice) || ticketPrice <= 0) {
+      onShowToast?.('Enter a valid limit price or sync verified market bars before drafting an order.');
       return;
     }
     setLoading(true);
@@ -364,7 +366,7 @@ export function ExecutionView({ taskId, scopeKey, onEnsureTask, onShowToast, onA
         permit_id: 'auto_issue',
         task_id: activeTaskId,
         execute_paper: true,
-        execution_price: execPrice,
+        execution_price: execPrice ?? undefined,
       });
       await fetchOrdersAndPositions();
       quantSelectionStore.notifyMutation(scopeKey);

@@ -80,15 +80,13 @@ export const ConversationWelcomeHero: React.FC<ConversationWelcomeHeroProps> = (
       <p className="text-[12.5px] text-fg-muted text-center max-w-md mb-6 leading-relaxed">{hero.copy}</p>
 
       {llmConfigured === false && (
-        <div className="w-full mb-4 flex items-center justify-between gap-3 rounded-xl border border-task-blocked/25 bg-task-blocked/8 px-3.5 py-2.5 text-xs text-task-blocked">
-          <div className="flex items-center gap-2 min-w-0">
-            <AlertCircle className="size-4 shrink-0 text-task-blocked" />
-            <span className="truncate">No AI provider connected yet. Configure Cloud AI or a Local Model first.</span>
-          </div>
+        <div className="mb-3 flex items-center justify-center gap-2 text-[11.5px] text-fg-muted">
+          <AlertCircle className="size-3.5 shrink-0 text-task-blocked" />
+          <span>No AI provider connected.</span>
           <button
             type="button"
             onClick={() => openSetup('ai-accounts')}
-            className="shrink-0 inline-flex items-center gap-1.5 rounded-md bg-task-blocked/20 hover:bg-task-blocked/30 border border-task-blocked/30 px-2.5 py-1 text-[11px] font-medium text-task-blocked transition cursor-pointer"
+            className="inline-flex items-center gap-1 font-medium text-workbench-accent hover:underline cursor-pointer"
           >
             <Settings2 className="size-3" />
             Configure AI

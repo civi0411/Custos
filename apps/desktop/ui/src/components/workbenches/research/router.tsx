@@ -68,7 +68,7 @@ const RESEARCH_PANES: Record<string, ResearchPaneRenderer> = {
     ),
   artifacts: ({ tab, frameTabResource, onShowToast, onAskAgent }, effectiveWorkspaceId) =>
     frameTabResource(
-      <ArtifactsWorkbenchPane workspaceId={effectiveWorkspaceId} selectedArtifactPath={tab.artifactId} onShowToast={onShowToast} onAskAgent={onAskAgent} />
+      <ArtifactsWorkbenchPane workspaceId={effectiveWorkspaceId} workbenchId="research" selectedArtifactPath={tab.artifactId} onShowToast={onShowToast} onAskAgent={onAskAgent} />
     ),
 };
 RESEARCH_PANES.claims = RESEARCH_PANES.findings;

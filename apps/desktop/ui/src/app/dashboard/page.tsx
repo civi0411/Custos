@@ -209,6 +209,7 @@ export const DashboardPage: React.FC = () => {
         existing.tokens = tr.tokens ?? existing.tokens;
         existing.cost_usd = tr.cost_usd ?? existing.cost_usd;
         existing.workbench_id = tr.workbench_id ?? existing.workbench_id;
+        existing.workspaceId = tr.workspace_id ?? existing.workspaceId;
         if (!existing.findings || existing.findings.length === 0) {
           existing.findings = findingsByRun.get(tr.run_id) ?? [];
         }
@@ -221,6 +222,7 @@ export const DashboardPage: React.FC = () => {
           tokens: tr.tokens,
           cost_usd: tr.cost_usd,
           workbench_id: tr.workbench_id,
+          workspaceId: tr.workspace_id ?? undefined,
           journal_occurred_at: tr.started_at_ms ? new Date(tr.started_at_ms).toISOString() : undefined,
           title: tr.agent ? `${tr.agent} run` : (tr.workbench_id ? `${tr.workbench_id} run` : 'Background run'),
           findings: findingsByRun.get(tr.run_id) ?? [],
@@ -531,7 +533,7 @@ export const DashboardPage: React.FC = () => {
               workspaceId={selectedRun.workspaceId}
               projectName={selectedRun.project}
               workspaceName={currentWorkspace?.name || selectedRun.workspaceId}
-              worktreeBranch={currentWorkspace?.branch || 'main'}
+              worktreeBranch={currentWorkspace?.branch ?? undefined}
               onRevealSession={revealSession}
               onCancelRun={handleCancelRun}
               onClose={() => setSelectedRun(null)}
@@ -551,9 +553,13 @@ export const DashboardPage: React.FC = () => {
           ) : (
             <div className="m-auto max-w-md p-8 text-center text-xs text-fg-muted">
               <Activity className="mx-auto mb-3 h-8 w-8 text-fg-subtle" />
-              <h2 className="text-sm font-semibold text-fg-editor">Select Work to Inspect</h2>
+              <h2 className="text-sm font-semibold text-fg-editor">
+                {filteredItems.length === 0 && (bucket !== 'attention' || blockedTasks.length === 0) ? 'No work recorded yet' : 'Select Work to Inspect'}
+              </h2>
               <p className="mt-2 leading-relaxed">
-                Choose a run or task from the list to inspect its step-by-step timeline and logs.
+                {filteredItems.length === 0 && (bucket !== 'attention' || blockedTasks.length === 0)
+                  ? 'Tasks and agent runs will appear here once you start working in a workbench.'
+                  : 'Choose a run or task from the list to inspect its step-by-step timeline and logs.'}
               </p>
             </div>
           )}
