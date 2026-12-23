@@ -1145,3 +1145,6 @@ diagrams/generated/
 apps/website/dist/
 apps/website/node_modules/
 apps/desktop/ui/dist-mobile-web/
+
+# Local AI / CodeGraph index (contains 136 MB+ local codegraph.db)
+.codegraph/
