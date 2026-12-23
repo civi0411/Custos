@@ -2307,6 +2307,8 @@ pub struct DatasetCard {
 }
 ```
 
+Trong source hiện tại, `DatasetHandle` là descriptor đọc được trước/sau upgrade; `provenance` là trường tùy chọn để giữ compatibility với sidecar cũ. `DatasetProvenance` ghi consent tường minh, policy curation, ID và digest của từng record được chọn, session nguồn đã xác minh, cùng eval/grader revisions khi được pin. DPO yêu cầu cả hai revision. Plain UTF-8 JSONL và Zstd JSONL là hai `DatasetFormat` khác nhau; metadata không được gọi JSONL chưa nén là Zstd. Dataset ID là bất biến: replay descriptor giống hệt trả lại version cũ, payload/metadata khác bị từ chối, và retry có thể dựng lại sidecar khi payload đã publish.
+
 
 ## 11.6 Trái Tim Của AI & Data: Experiment Plane
 
@@ -2552,6 +2554,8 @@ flowchart LR
     E -.->|"HandoffEnvelope"| A
 ```
 `HandoffEnvelope` mang producer/consumer pack+schema version, selected artifact IDs, source digests, redaction manifest, purpose, actor/consent, expiry và consumer acknowledgement. Research claim không tự thành Engineering requirement: human hoặc accepted Task criterion chọn claim và caveat. Engineering patch/test không tự cấp quyền Assistant gửi mail.
+
+Research→Coding handoff trả `task_ids` ổn định cùng `reconciliation_state`. Nếu proposal bị sửa sau khi tạo task nhưng trước lúc settle, API trả `proposal_changed` và danh sách task đã tạo để caller giữ kết quả, yêu cầu review proposal và tránh tạo lại công việc như thể request chưa có effect.
 
 ## 13.3 Hợp Đồng Pack Đủ Để Code Và Review
 Mỗi `PackManifest` chỉ có một registry trong `custos-packs`: task kinds, versioned input/output, source/context policy, candidate workflow, required capability, effect classes, criterion/verifier profile, UI projection.
@@ -3944,6 +3948,8 @@ Supervised training runs, held-out model evaluations, and local reasoning infere
 
 
 
+Desktop Run Logs owns one run-scoped log view. The panel keeps its link identity separate from Supervision navigation and reads bounded pages after reconnect. Supervision owns the run queue and full inspection.
+
 ### Desktop Notification Inbox Contract
 
 The titlebar notification inbox is a bounded, local read-state projection of authoritative daemon data. It may show canonical `PersonaItem` entries from `needs_you` and `handled` only for actionable items and `TaskResult`, plus terminal run records as a fallback. When a persona item has a `run_id`, it replaces the generic run notification for that run. Clicking a notification navigates to its source and never approves, resolves, or completes work. `v1.personas.items.list` accepts an optional `limit` for bounded projections; omitted limits preserve existing full-list behavior. Local read markers are desktop-local preferences, not task resolution or cross-device read state.
@@ -3977,6 +3983,8 @@ Custos unites **Room 1 (`/studio` Maker Cockpits)**, **Room 2 (`/bots` Autonomou
 #### Current Refactor Guardrails
 
 Until a separately governed holdout-evaluation command is implemented, Quant sweeps must select and report from the train/validation partitions only. Holdout bars must not contribute to candidate metrics, cost stress, PBO, DSR inputs, or the sweep response. Candidate Race must resolve and validate every candidate workspace before dispatch; an absent or failed oracle is not a passing test. CAS quota collection must fail closed when any authoritative pin source cannot be read, and pin query row errors must be returned rather than discarded. These guardrails are required by [`docs/architecture/custos-unified-architecture.md`](docs/architecture/custos-unified-architecture.md) and tracked in [`docs/development/custos-source-audit-and-refactor.md`](docs/development/custos-source-audit-and-refactor.md).
+
+The pinned Quant route `v1.quant.sweep.evaluate` re-runs validation metrics only when the exact candidate, train/validation OHLCV content digest, and split-policy digest match a prior sweep response. Holdout bytes are excluded from the digest and never enter the returned evaluation. Paired mobile callers are denied this route; it is available through the desktop Cockpit and `quant_strategy_sweep` tool. A durable study/trial ledger and separately granted holdout evaluation remain open work.
 
 Artifact publication appends immutable versions. `artifact_versions_append.rs` owns version allocation and commits the artifact version row with its CAS lineage pin in the core SQLite database. A duplicate `(artifact_id, version)` cannot update an existing CAS hash. Human saves carry the opened version and compare it inside the append transaction; stale edits return a conflict. CAS publication writes a durable hash intent before bytes and consumes it with the version row and lineage pin in one transaction. Quota collection holds the SQLite writer while it snapshots pins and deletes eligible blobs, closing the gap between pin collection and eviction. Stale intents are recovered after a bounded age.
 

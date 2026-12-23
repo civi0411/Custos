@@ -35,14 +35,14 @@ flowchart TD
 - **`WorkbenchModule` Composition:** Every vertical workbench implements `id()`, `pack()`, `storage_manifest()`, `data_port()`, and `register_skills()`. Adding a new workbench requires zero changes to `platform/engine` or `platform/contracts`.
 - **`FixedDecimal`:** Deterministic 12-decimal fixed-point value (`i128` scaled by `10^12`) used for prices, quantities, fees, PnL, and exact monetary thresholds without IEEE-754 floating-point drift.
 - **`BiTemporalWindow`:** Pairs domain validity time (`valid_at` / `period_end`) with public knowledge time (`available_at`), enforcing `available_at >= valid_at` via `DataInvariant` and gating point-in-time queries with `is_visible_at(as_of_ts)`.
-- **`DatasetHandle` and `WorkbenchDataPort`:** Polymorphic metadata envelope and inspection interface enabling verified cross-workbench dataset handoffs.
+- **`DatasetHandle` and `WorkbenchDataPort`:** Polymorphic metadata envelope and inspection interface enabling verified cross-workbench dataset handoffs. Optional `DatasetProvenance` keeps explicit consent, curation policy, selected record IDs/digests, verified source sessions, and paired eval/grader revisions while remaining readable for legacy sidecars.
 
 ---
 
 ## 3. Reusable Ring 1 Feed Resilience and Tamper-Evident Datasets
 
 - **`ResilientFeedPipeline<K, V>` (`platform/integrations/src/protocols/resilient_feed.rs`):** Composes in-flight request coalescing with bounded TTL LRU caching, per-source sliding-window rate limiting, and per-venue circuit breaking.
-- **`WorkbenchDatasetStore` (`platform/storage/src/artifacts/dataset_store.rs`):** Writes immutable workbench datasets and `CCF1` contiguous columnar frames (`ColumnarFrame`) via atomic temp-file promotion, stamps SHA-256 digests into `DatasetHandle`, verifies byte integrity on read, manages rebuildable `CVI1` dense vector indexes (`DenseVectorIndex`) under `indexes/`, and reclaims all dataset and derived-index files when `purge_workbench_sqlite` runs.
+- **`WorkbenchDatasetStore` (`platform/storage/src/artifacts/dataset_store.rs`):** Writes immutable workbench datasets and `CCF1` contiguous columnar frames (`ColumnarFrame`) via staged, no-overwrite publication, stamps SHA-256 digests into `DatasetHandle`, verifies byte integrity on read, manages rebuildable `CVI1` dense vector indexes (`DenseVectorIndex`) under `indexes/`, and reclaims all dataset and derived-index files when `purge_workbench_sqlite` runs. An exact replay returns the sealed handle; ID reuse with different payload or metadata is rejected. Plain JSONL and compressed Zstd JSONL have distinct format variants.
 
 ---
 
