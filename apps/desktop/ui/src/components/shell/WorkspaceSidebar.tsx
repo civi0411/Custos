@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { useAppContext } from '@/context/AppContext';
 import { confirmDialog } from '@/components/common/ConfirmModal';
 import {
@@ -150,30 +150,6 @@ export const WorkspaceSidebar: React.FC<WorkspaceSidebarProps> = ({
     onShowToast,
   });
 
-  const getAgentActivity = useCallback((wsId: string, wsPath: string) => {
-    const matched = allSessions.filter((s) => s.workspaceId === wsId || s.workspaceId === wsPath);
-    if (matched.length === 0) return null;
-    const isBlockedSession = (s: (typeof matched)[number]) =>
-      s.taskStatus === 'blocked' || Boolean(s.messages?.some((m) => m.runStatus === 'blocked'));
-    const isRunningSession = (s: (typeof matched)[number]) =>
-      s.taskStatus === 'running' ||
-      Boolean(s.messages?.some((m) => m.runStatus === 'running' || m.runStatus === 'queued'));
-    const blocked = matched.find(isBlockedSession);
-    const running = matched.find(isRunningSession);
-    const picked = blocked ?? running ?? matched[0];
-    const status = blocked
-      ? ('blocked' as const)
-      : running
-        ? ('running' as const)
-        : ('completed' as const);
-    return {
-      status,
-      title: picked.title || picked.preview || 'Agent task',
-      model: picked.model || undefined,
-      timeAgo: picked.time || undefined,
-    };
-  }, [allSessions]);
-
   const rawProjectGroups = useProjectGroups({
     currentProject,
     effectiveDetection,
@@ -185,7 +161,6 @@ export const WorkspaceSidebar: React.FC<WorkspaceSidebarProps> = ({
     filterQuery,
     filterActiveOnly,
     removedPaths: lifecycle.removedPaths,
-    getAgentActivity,
   });
 
   const projectGroups = useMemo(() => {

@@ -8,12 +8,27 @@ interface StructuredLogStreamProps {
 export const StructuredLogStream: React.FC<StructuredLogStreamProps> = ({ logs }) => {
   const [filterLevel, setFilterLevel] = useState<string>('all');
   const [search, setSearch] = useState<string>('');
+  const [copyStatus, setCopyStatus] = useState('');
 
   const filtered = logs.filter((log) => {
-    if (filterLevel !== 'all' && log.level !== filterLevel) return false;
+    if (filterLevel === 'error' && log.level !== 'error' && log.level !== 'fatal') return false;
+    if (filterLevel === 'debug' && log.level !== 'debug' && log.level !== 'trace') return false;
+    if (filterLevel !== 'all' && filterLevel !== 'error' && filterLevel !== 'debug' && log.level !== filterLevel) return false;
     if (search && !log.message.toLowerCase().includes(search.toLowerCase())) return false;
     return true;
   });
+
+  const copyVisibleLogs = async () => {
+    try {
+      const text = filtered.map((log) =>
+        `${log.timestamp_ms} [${log.level.toUpperCase()}] ${log.message}`
+      ).join('\n');
+      await navigator.clipboard.writeText(text);
+      setCopyStatus('Copied');
+    } catch {
+      setCopyStatus('Copy failed');
+    }
+  };
 
   const levelColor = (level: LogSeverity) => {
     switch (level) {
@@ -35,6 +50,7 @@ export const StructuredLogStream: React.FC<StructuredLogStreamProps> = ({ logs }
     <div className="flex h-full min-h-0 flex-col space-y-2 text-[11px]">
       <div className="flex items-center gap-2">
         <select
+          aria-label="Log severity"
           value={filterLevel}
           onChange={(e) => setFilterLevel(e.target.value)}
           className="rounded border border-border-subtle bg-surface-2 px-2 py-1 font-mono text-[11px] text-fg-editor focus:outline-none"
@@ -47,11 +63,22 @@ export const StructuredLogStream: React.FC<StructuredLogStreamProps> = ({ logs }
         </select>
         <input
           type="text"
+          aria-label="Filter log messages"
           placeholder="Filter log messages…"
           value={search}
           onChange={(e) => setSearch(e.target.value)}
           className="flex-1 rounded border border-border-subtle bg-surface-2 px-2.5 py-1 text-[11px] text-fg-editor placeholder:text-fg-subtle focus:outline-none"
         />
+        <button
+          type="button"
+          disabled={!filtered.length}
+          onClick={() => { void copyVisibleLogs(); }}
+          className="shrink-0 rounded px-2 py-1 text-fg-muted hover:bg-surface-2 hover:text-fg-editor disabled:opacity-50"
+          aria-label="Copy visible logs"
+        >
+          Copy
+        </button>
+        <span role="status" className="text-fg-muted">{copyStatus}</span>
         <span className="font-mono text-[10px] text-fg-subtle">{filtered.length} entries</span>
       </div>
 

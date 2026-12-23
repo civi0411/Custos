@@ -20,7 +20,6 @@ export interface UseProjectGroupsParams {
   filterQuery: string;
   filterActiveOnly: boolean;
   removedPaths?: Set<string>;
-  getAgentActivity: (wsId: string, wsPath: string) => WorktreeItem['agentActivity'];
 }
 
 export function useProjectGroups({
@@ -34,7 +33,6 @@ export function useProjectGroups({
   filterQuery,
   filterActiveOnly,
   removedPaths,
-  getAgentActivity,
 }: UseProjectGroupsParams): ProjectGroupItem[] {
   return useMemo<ProjectGroupItem[]>(() => {
     const isRemoved = (rawPath?: string | null): boolean => {
@@ -99,7 +97,6 @@ export function useProjectGroups({
           isRunning: primarySessions.some((s) => s.taskStatus === 'running'),
           isBlocked: primarySessions.some((s) => s.taskStatus === 'blocked'),
           sessionCount: primarySessions.length,
-          agentActivity: getAgentActivity(wsId, sub.path),
         });
 
         if (sub.worktrees) {
@@ -128,7 +125,6 @@ export function useProjectGroups({
                 isRunning: wtSessions.some((s) => s.taskStatus === 'running'),
                 isBlocked: wtSessions.some((s) => s.taskStatus === 'blocked'),
                 sessionCount: wtSessions.length,
-                agentActivity: getAgentActivity(wtId, wt.path),
               });
             }
           });
@@ -163,7 +159,6 @@ export function useProjectGroups({
         isRunning: primarySessions.some((s) => s.taskStatus === 'running'),
         isBlocked: primarySessions.some((s) => s.taskStatus === 'blocked'),
         sessionCount: primarySessions.length,
-        agentActivity: getAgentActivity(activeWorkspaceId || 'ws_root', currentProjectPath),
       });
 
       if (effectiveDetection?.worktrees) {
@@ -184,7 +179,6 @@ export function useProjectGroups({
               isRunning: wtSessions.some((s) => s.taskStatus === 'running'),
               isBlocked: wtSessions.some((s) => s.taskStatus === 'blocked'),
               sessionCount: wtSessions.length,
-              agentActivity: getAgentActivity(resolvedWtId, wt.path),
             });
           }
         });
@@ -237,7 +231,6 @@ export function useProjectGroups({
         isRunning: wsSessions.some((s) => s.taskStatus === 'running'),
         isBlocked: wsSessions.some((s) => s.taskStatus === 'blocked'),
         sessionCount: wsSessions.length,
-        agentActivity: getAgentActivity(ws.id, wsPath),
       };
 
       if (isSecondaryWorktree) {
@@ -310,6 +303,5 @@ export function useProjectGroups({
     filterQuery,
     filterActiveOnly,
     removedPaths,
-    getAgentActivity,
   ]);
 }

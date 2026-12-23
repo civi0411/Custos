@@ -25,7 +25,7 @@ function withAlpha(color: string, alpha: number): string {
 
 export interface CandlestickChartProps {
   ticketSymbol: string;
-  ticketPrice: number;
+  ticketPrice: number | null;
   timeframe: string;
   bars: MarketBar[];
   fills?: Array<{
@@ -329,8 +329,8 @@ export const CandlestickChart: React.FC<CandlestickChartProps> = ({
             <span className="text-xs font-bold font-mono tracking-wide text-[var(--color-fg)]">
               {ticketSymbol}
             </span>
-            <span className="text-xs font-mono font-semibold text-task-active ml-1">
-              ${ticketPrice.toFixed(2)}
+            <span className={`text-xs font-mono font-semibold ml-1 ${ticketPrice != null ? 'text-task-active' : 'text-[var(--color-fg-muted)]'}`}>
+              {ticketPrice != null ? `$${ticketPrice.toFixed(2)}` : 'No price data'}
             </span>
           </div>
           <div className="flex items-center gap-1 bg-[var(--color-surface-2)] p-0.5 rounded border border-[var(--color-border-subtle)]">

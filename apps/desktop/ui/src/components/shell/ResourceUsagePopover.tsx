@@ -36,6 +36,7 @@ export interface ResourceUsagePopoverProps {
   restoreFocus?: () => void;
   onRefresh?: () => void | Promise<void>;
   resources: SystemResourceMetrics | null;
+  metricsStale?: boolean;
   listeningPorts?: ListeningPortInfo[];
   caffeinateActive?: boolean;
   caffeinateMode?: 'off' | 'agent' | 'always';
@@ -50,6 +51,7 @@ export const ResourceUsagePopover: React.FC<ResourceUsagePopoverProps> = ({
   restoreFocus,
   onRefresh,
   resources,
+  metricsStale = false,
   listeningPorts = [],
   caffeinateActive = false,
   caffeinateMode = 'off',
@@ -61,12 +63,22 @@ export const ResourceUsagePopover: React.FC<ResourceUsagePopoverProps> = ({
   const [currentAwakeMode, setCurrentAwakeMode] = useState<'off' | 'agent' | 'always'>(caffeinateMode);
   const [isSwitchingAwake, setIsSwitchingAwake] = useState(false);
   const [loadedModels, setLoadedModels] = useState<LoadedModelInstance[]>([]);
+  const [loadedModelsError, setLoadedModelsError] = useState<string | null>(null);
+  const [resourceActionError, setResourceActionError] = useState<string | null>(null);
+  const [awakeActionError, setAwakeActionError] = useState<string | null>(null);
   const [ejectingPath, setEjectingPath] = useState<string | null>(null);
   React.useEffect(() => setCurrentAwakeMode(caffeinateMode), [caffeinateMode]);
 
   React.useEffect(() => {
     if (!isOpen) return;
-    daemonClient.listLoadedInstances().then((r) => setLoadedModels(r.instances || [])).catch(() => {});
+    let current = true;
+    setLoadedModelsError(null);
+    daemonClient.listLoadedInstances()
+      .then((r) => { if (current) setLoadedModels(r.instances || []); })
+      .catch((reason) => {
+        if (current) setLoadedModelsError(reason instanceof Error ? reason.message : String(reason));
+      });
+    return () => { current = false; };
   }, [isOpen]);
 
   React.useEffect(() => {
@@ -113,23 +125,34 @@ export const ResourceUsagePopover: React.FC<ResourceUsagePopoverProps> = ({
   const handleRefresh = async (e: React.MouseEvent) => {
     e.stopPropagation();
     setIsRefreshing(true);
+    setResourceActionError(null);
     try {
       await onRefresh?.();
+    } catch (reason) {
+      setResourceActionError(`Could not refresh resource metrics: ${reason instanceof Error ? reason.message : String(reason)}`);
     } finally {
       setIsRefreshing(false);
     }
   };
 
   const handleAwakeChange = async (mode: 'off' | 'agent' | 'always') => {
+    setAwakeActionError(null);
+    setIsSwitchingAwake(true);
     try {
-      setIsSwitchingAwake(true);
       const result = await daemonClient.setCaffeinate(mode);
       setCurrentAwakeMode(result.mode);
-      await onRefresh?.();
-    } catch {
+    } catch (reason) {
       setCurrentAwakeMode(caffeinateMode);
+      setAwakeActionError(`Could not change sleep setting: ${reason instanceof Error ? reason.message : String(reason)}`);
+      return;
     } finally {
       setIsSwitchingAwake(false);
+    }
+    try {
+      await onRefresh?.();
+      setResourceActionError(null);
+    } catch (reason) {
+      setResourceActionError(`Sleep setting changed, but resource metrics did not refresh: ${reason instanceof Error ? reason.message : String(reason)}`);
     }
   };
 
@@ -195,14 +218,33 @@ export const ResourceUsagePopover: React.FC<ResourceUsagePopoverProps> = ({
           </div>
           <button
             type="button"
+            disabled={isRefreshing}
             onClick={handleRefresh}
-            className="p-1.5 rounded-lg text-fg-muted hover:text-fg-editor hover:bg-surface-2 transition cursor-pointer"
+            className="p-1.5 rounded-lg text-fg-muted hover:text-fg-editor hover:bg-surface-2 transition cursor-pointer disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-workbench-accent"
             title="Refresh resource metrics"
             aria-label="Refresh resource metrics"
           >
             <RotateCw className={`size-3.5 ${isRefreshing ? 'animate-spin' : ''}`} />
           </button>
         </div>
+
+        {metricsStale && (
+          <div role="status" className="mt-2 rounded-lg border border-task-blocked/30 bg-task-blocked/10 px-2.5 py-2 text-[10.5px] text-task-blocked">
+            {resources
+              ? 'Resource refresh failed. Showing the last successful sample.'
+              : 'Resource telemetry is unavailable. Refresh to try again.'}
+          </div>
+        )}
+        {resourceActionError && (
+          <div role="alert" className="mt-2 rounded-lg border border-task-blocked/30 bg-task-blocked/10 px-2.5 py-2 text-[10.5px] text-task-blocked">
+            {resourceActionError}
+          </div>
+        )}
+        {loadedModelsError && (
+          <div role="alert" className="mt-2 rounded-lg border border-task-blocked/30 bg-task-blocked/10 px-2.5 py-2 text-[10.5px] text-task-blocked">
+            Local model status unavailable: {loadedModelsError}
+          </div>
+        )}
 
         {/* 3 Crisp Overview Cards */}
         <div className="grid grid-cols-3 gap-2 my-3">
@@ -355,8 +397,8 @@ export const ResourceUsagePopover: React.FC<ResourceUsagePopoverProps> = ({
                         daemonClient
                           .unloadLocalModel(inst.model_path)
                           .then(() => daemonClient.listLoadedInstances())
-                          .then((r) => setLoadedModels(r.instances || []))
-                          .catch(() => {})
+                          .then((r) => { setLoadedModels(r.instances || []); setLoadedModelsError(null); })
+                          .catch((reason) => setLoadedModelsError(reason instanceof Error ? reason.message : String(reason)))
                           .finally(() => setEjectingPath(null));
                       }}
                       className="inline-flex items-center gap-1 rounded border border-border-default bg-canvas px-1.5 py-0.5 text-[9.5px] text-fg-muted hover:text-task-failed hover:border-task-failed/40 disabled:opacity-40 cursor-pointer"
@@ -381,6 +423,7 @@ export const ResourceUsagePopover: React.FC<ResourceUsagePopoverProps> = ({
             </span>
             <span className="text-[10px] text-fg-subtle">{awakeStatus}</span>
           </div>
+          {awakeActionError && <p role="alert" className="mt-1 text-[10px] text-task-blocked">{awakeActionError}</p>}
           <div className="grid grid-cols-3 gap-1 p-0.5 rounded-lg bg-surface-2 border border-border-subtle text-[10.5px]">
             {(
               [
@@ -393,12 +436,13 @@ export const ResourceUsagePopover: React.FC<ResourceUsagePopoverProps> = ({
                 key={opt.id}
                 type="button"
                 disabled={isSwitchingAwake}
+                aria-pressed={currentAwakeMode === opt.id}
                 onClick={() => void handleAwakeChange(opt.id)}
                 className={`py-1 rounded-md transition text-center cursor-pointer ${
                   currentAwakeMode === opt.id
                     ? 'bg-canvas text-fg-editor font-semibold shadow-xs'
                     : 'text-fg-subtle hover:text-fg-muted'
-                }`}
+                } disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-workbench-accent`}
               >
                 {opt.label}
               </button>

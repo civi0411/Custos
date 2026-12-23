@@ -95,7 +95,8 @@ export class QuantClient {
   }
 
   async runStrategySweep(params: RunStrategySweepParams): Promise<StrategySweepResult> {
-    return this.transport.request('v1.quant.sweep.run', params);
+    const pinned = params.expected_candidate_revision || params.expected_dataset_revision || params.expected_split_revision;
+    return this.transport.request(pinned ? 'v1.quant.sweep.evaluate' : 'v1.quant.sweep.run', params);
   }
 
   async createQuantOrders(params: {

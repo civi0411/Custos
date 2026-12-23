@@ -28,10 +28,12 @@ import { ArtifactInspectorData, ArtifactTab, AnnotationRecord } from '@/types/re
 import { ArtifactEnvironmentTab, ArtifactReviewTab } from './ArtifactInspectorReviewTab';
 
 const TABS: ArtifactTab[] = ['Code', 'Execution Log', 'Messages', 'Environment', 'Review'];
+const artifactTabId = (tab: ArtifactTab) => `artifact-inspector-tab-${tab.toLowerCase().replace(/\s+/g, '-')}`;
 
 interface ArtifactInspectorProps {
   data: ArtifactInspectorData;
   detail?: ArtifactDetailResponse;
+  onVersionChange?: (version: number) => void;
   onSaveAnnotation?: (annotation: AnnotationRecord) => Promise<void>;
   onClose?: () => void;
   isMaximized?: boolean;
@@ -68,6 +70,7 @@ function computeSimpleLineDiff(oldText: string, newText: string) {
 export const ArtifactInspector: React.FC<ArtifactInspectorProps> = ({
   data,
   detail,
+  onVersionChange,
   onSaveAnnotation,
   onClose,
   isMaximized,
@@ -82,6 +85,7 @@ export const ArtifactInspector: React.FC<ArtifactInspectorProps> = ({
   const [compareIdx, setCompareIdx] = useState<number>(() => (versionIdx > 0 ? versionIdx - 1 : data.versions.length > 1 ? 1 : 0));
   const [diffMode, setDiffMode] = useState<boolean>(false);
   const [copied, setCopied] = useState(false);
+  const [copyError, setCopyError] = useState<string | null>(null);
   const [preview, setPreview] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const [note, setNote] = useState('');
@@ -89,6 +93,7 @@ export const ArtifactInspector: React.FC<ArtifactInspectorProps> = ({
   const [annotationError, setAnnotationError] = useState<string | null>(null);
   const [savingAnnotation, setSavingAnnotation] = useState(false);
   const contentRef = useRef<HTMLDivElement>(null);
+  const moreOptionsRef = useRef<HTMLButtonElement>(null);
   const versionNumber = Number((data.versions[versionIdx]?.label || data.activeVersion).replace(/^v/, ''));
   const annotations = (detail?.annotations || []).filter(annotation => annotation.artifactVersion === versionNumber);
   const file = detail?.file;
@@ -118,10 +123,16 @@ export const ArtifactInspector: React.FC<ArtifactInspectorProps> = ({
   const reviewStatus = currentVersion.reviewPassed;
   const isPassed = reviewStatus === true;
 
-  const handleCopy = () => {
-    navigator.clipboard.writeText(activeCode);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 1500);
+  const handleCopy = async () => {
+    setCopyError(null);
+    try {
+      if (!navigator.clipboard?.writeText) throw new Error('Clipboard access is unavailable');
+      await navigator.clipboard.writeText(activeCode);
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 1500);
+    } catch (reason) {
+      setCopyError(`Could not copy artifact: ${reason instanceof Error ? reason.message : String(reason)}`);
+    }
   };
 
   const handleDownload = () => {
@@ -135,7 +146,15 @@ export const ArtifactInspector: React.FC<ArtifactInspectorProps> = ({
   };
 
   return (
-    <div className="flex flex-col h-full bg-[var(--color-canvas)] text-[var(--color-editor-fg)] overflow-hidden select-none font-sans relative">
+    <div
+      className="flex flex-col h-full bg-[var(--color-canvas)] text-[var(--color-editor-fg)] overflow-hidden select-none font-sans relative"
+      onKeyDown={(event) => {
+        if (event.key !== 'Escape' || !menuOpen) return;
+        event.preventDefault();
+        setMenuOpen(false);
+        moreOptionsRef.current?.focus();
+      }}
+    >
       {/* Single 36px Standard Header (Title · Version · Tabs · Primary · •••) */}
       <header className="flex h-9 shrink-0 items-center justify-between gap-2 border-b border-[var(--color-border-muted)] bg-[var(--color-surface-1)] px-3 z-20">
         <div className="flex min-w-0 items-center gap-2 overflow-x-auto no-scrollbar">
@@ -151,11 +170,13 @@ export const ArtifactInspector: React.FC<ArtifactInspectorProps> = ({
               onClick={() => {
                 const nextIdx = Math.max(0, versionIdx - 1);
                 setVersionIdx(nextIdx);
+                const nextVer = Number((data.versions[nextIdx]?.label || '').replace(/^v/, ''));
+                if (Number.isFinite(nextVer) && nextVer > 0) onVersionChange?.(nextVer);
                 if (compareIdx === nextIdx && data.versions.length > 1) setCompareIdx(nextIdx > 0 ? nextIdx - 1 : 1);
                 setSelection(null);
               }}
               disabled={versionIdx <= 0}
-              className="inline-flex size-5 items-center justify-center text-[var(--color-fg-muted)] hover:text-[var(--color-editor-fg)] disabled:opacity-30 rounded cursor-pointer"
+              className="inline-flex size-6 items-center justify-center text-[var(--color-fg-muted)] hover:text-[var(--color-editor-fg)] disabled:opacity-30 rounded cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-workbench-accent"
               aria-label="Previous version"
               title="Previous version"
             >
@@ -169,11 +190,13 @@ export const ArtifactInspector: React.FC<ArtifactInspectorProps> = ({
               onClick={() => {
                 const nextIdx = Math.min(data.versions.length - 1, versionIdx + 1);
                 setVersionIdx(nextIdx);
+                const nextVer = Number((data.versions[nextIdx]?.label || '').replace(/^v/, ''));
+                if (Number.isFinite(nextVer) && nextVer > 0) onVersionChange?.(nextVer);
                 if (compareIdx === nextIdx && data.versions.length > 1) setCompareIdx(nextIdx > 0 ? nextIdx - 1 : 1);
                 setSelection(null);
               }}
               disabled={versionIdx >= data.versions.length - 1}
-              className="inline-flex size-5 items-center justify-center text-[var(--color-fg-muted)] hover:text-[var(--color-editor-fg)] disabled:opacity-30 rounded cursor-pointer"
+              className="inline-flex size-6 items-center justify-center text-[var(--color-fg-muted)] hover:text-[var(--color-editor-fg)] disabled:opacity-30 rounded cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-workbench-accent"
               aria-label="Next version"
               title="Next version"
             >
@@ -184,9 +207,10 @@ export const ArtifactInspector: React.FC<ArtifactInspectorProps> = ({
           <span className="h-3.5 w-px bg-[var(--color-border-muted)] shrink-0" />
 
           {/* Inline 5 Tabs */}
-          <nav className="flex shrink-0 items-center gap-0.5" aria-label="Artifact inspector sections">
+          <nav className="flex shrink-0 items-center gap-0.5" role="tablist" aria-orientation="horizontal" aria-label="Artifact inspector sections">
             {TABS.map((tab) => {
               const isActive = activeTab === tab;
+              const tabIndex = TABS.indexOf(tab);
               const shortLabel = tab === 'Execution Log' ? 'Log' : tab === 'Environment' ? 'Env' : tab;
               let Icon = Code;
               if (tab === 'Execution Log') Icon = Terminal;
@@ -197,9 +221,30 @@ export const ArtifactInspector: React.FC<ArtifactInspectorProps> = ({
                 <button
                   key={tab}
                   type="button"
+                  role="tab"
+                  id={artifactTabId(tab)}
+                  aria-controls="artifact-inspector-panel"
+                  aria-selected={isActive}
+                  tabIndex={isActive ? 0 : -1}
                   onClick={() => setActiveTab(tab)}
+                  onKeyDown={(event) => {
+                    const nextIndex = event.key === 'ArrowRight'
+                      ? (tabIndex + 1) % TABS.length
+                      : event.key === 'ArrowLeft'
+                        ? (tabIndex - 1 + TABS.length) % TABS.length
+                        : event.key === 'Home'
+                          ? 0
+                          : event.key === 'End'
+                            ? TABS.length - 1
+                            : -1;
+                    if (nextIndex < 0) return;
+                    event.preventDefault();
+                    const nextTab = TABS[nextIndex];
+                    setActiveTab(nextTab);
+                    event.currentTarget.parentElement?.querySelector<HTMLButtonElement>(`#${artifactTabId(nextTab)}`)?.focus();
+                  }}
                   title={tab}
-                  className={`flex items-center gap-1 rounded px-2 py-1 text-[11px] font-medium transition cursor-pointer ${
+                  className={`flex min-h-6 items-center gap-1 rounded px-2 py-1 text-[11px] font-medium transition cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-workbench-accent ${
                     isActive
                       ? 'bg-[var(--color-surface-2)] text-[var(--color-editor-fg)]'
                       : 'text-[var(--color-fg-muted)] hover:bg-[var(--color-surface-2)]/60 hover:text-[var(--color-editor-fg)]'
@@ -224,12 +269,13 @@ export const ArtifactInspector: React.FC<ArtifactInspectorProps> = ({
                 type="button"
                 disabled={!versionAvailable || !data.versions.some((version, index) => index !== versionIdx && version.contentAvailable !== false)}
                 onClick={() => setDiffMode(!diffMode)}
-                className={`flex items-center gap-1 px-2 py-1 rounded text-[11px] font-medium transition cursor-pointer disabled:opacity-40 ${
+                className={`flex items-center gap-1 px-2 py-1 rounded text-[11px] font-medium transition cursor-pointer disabled:opacity-40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-workbench-accent ${
                   diffMode
                     ? 'bg-research/15 text-research'
                     : 'text-[var(--color-fg-muted)] hover:bg-[var(--color-surface-2)] hover:text-[var(--color-editor-fg)]'
                 }`}
                 title="Toggle Diff comparison mode"
+                aria-label={diffMode ? 'Turn off version diff' : 'Compare artifact versions'}
               >
                 <GitCompare size={12} />
                 <span className="hidden xl:inline">Diff</span>
@@ -261,8 +307,9 @@ export const ArtifactInspector: React.FC<ArtifactInspectorProps> = ({
                 const prompt = `Reproduce artifact \`${data.filename}\` (${currentVersion.label}).${envNote} Re-run its recorded generating code below in this workspace, then compare the newly generated output with current \`${data.filename}\` and report whether they match:\n\n\`\`\`${data.language || 'python'}\n${activeCode}\n\`\`\``;
                 onAskAgent(prompt);
               }}
-              className="flex items-center gap-1 px-2 py-1 rounded text-[11px] font-medium bg-workbench-accent hover:opacity-90 text-on-accent transition cursor-pointer"
+              className="flex items-center gap-1 px-2 py-1 rounded text-[11px] font-medium bg-workbench-accent hover:opacity-90 text-on-accent transition cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-workbench-accent"
               title="Draft reproduction prompt into chat composer"
+              aria-label="Draft artifact reproduction prompt into chat"
             >
               <RotateCcw size={11} />
               <span>Reproduce</span>
@@ -270,11 +317,12 @@ export const ArtifactInspector: React.FC<ArtifactInspectorProps> = ({
           )}
 
           <button
+            ref={moreOptionsRef}
             type="button"
             onClick={() => setMenuOpen((v) => !v)}
             aria-label="More artifact options"
             aria-expanded={menuOpen}
-            className="inline-flex size-6 items-center justify-center rounded text-[var(--color-fg-muted)] hover:text-[var(--color-editor-fg)] hover:bg-[var(--color-surface-2)] transition cursor-pointer"
+            className="inline-flex size-6 items-center justify-center rounded text-[var(--color-fg-muted)] hover:text-[var(--color-editor-fg)] hover:bg-[var(--color-surface-2)] transition cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-workbench-accent"
           >
             <MoreHorizontal size={14} />
           </button>
@@ -285,7 +333,7 @@ export const ArtifactInspector: React.FC<ArtifactInspectorProps> = ({
                 <button
                   type="button"
                   onClick={() => { setMenuOpen(false); setPreview((v) => !v); }}
-                  className="flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-fg-editor hover:bg-surface-2 cursor-pointer"
+                  className="flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-fg-editor hover:bg-surface-2 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-workbench-accent"
                 >
                   <FileCode2 size={12} />
                   <span>{preview ? 'Show recorded content' : 'Preview workspace file'}</span>
@@ -298,7 +346,7 @@ export const ArtifactInspector: React.FC<ArtifactInspectorProps> = ({
                     setMenuOpen(false);
                     onAskAgent(`Context Artifact [${data.title || data.filename} (${currentVersion.label})]:\n\`\`\`${data.language || 'text'}\n${activeCode}\n\`\`\``);
                   }}
-                  className="flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-fg-editor hover:bg-surface-2 cursor-pointer"
+                  className="flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-fg-editor hover:bg-surface-2 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-workbench-accent"
                 >
                   <Send size={12} />
                   <span>Insert to Chat</span>
@@ -307,8 +355,8 @@ export const ArtifactInspector: React.FC<ArtifactInspectorProps> = ({
               <button
                 type="button"
                 disabled={!activeCode}
-                onClick={() => { setMenuOpen(false); handleCopy(); }}
-                className="flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-fg-editor hover:bg-surface-2 disabled:opacity-40 cursor-pointer"
+                onClick={() => { setMenuOpen(false); void handleCopy(); }}
+                className="flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-fg-editor hover:bg-surface-2 disabled:opacity-40 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-workbench-accent"
               >
                 {copied ? <Check size={12} className="text-task-active" /> : <Copy size={12} />}
                 <span>Copy Code</span>
@@ -317,7 +365,7 @@ export const ArtifactInspector: React.FC<ArtifactInspectorProps> = ({
                 type="button"
                 disabled={!activeCode}
                 onClick={() => { setMenuOpen(false); handleDownload(); }}
-                className="flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-fg-editor hover:bg-surface-2 disabled:opacity-40 cursor-pointer"
+                className="flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-fg-editor hover:bg-surface-2 disabled:opacity-40 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-workbench-accent"
               >
                 <Download size={12} />
                 <span>Download Script</span>
@@ -326,7 +374,7 @@ export const ArtifactInspector: React.FC<ArtifactInspectorProps> = ({
                 <button
                   type="button"
                   onClick={() => { setMenuOpen(false); onToggleMaximize(); }}
-                  className="flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-fg-editor hover:bg-surface-2 cursor-pointer"
+                  className="flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-fg-editor hover:bg-surface-2 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-workbench-accent"
                 >
                   {isMaximized ? <Minimize2 size={12} /> : <Maximize2 size={12} />}
                   <span>{isMaximized ? 'Restore Pane' : 'Maximize Pane'}</span>
@@ -336,7 +384,7 @@ export const ArtifactInspector: React.FC<ArtifactInspectorProps> = ({
                 <button
                   type="button"
                   onClick={() => { setMenuOpen(false); onClose(); }}
-                  className="flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-task-failed hover:bg-surface-2 cursor-pointer"
+                  className="flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-task-failed hover:bg-surface-2 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-workbench-accent"
                 >
                   <X size={12} />
                   <span>Close Inspector</span>
@@ -348,7 +396,7 @@ export const ArtifactInspector: React.FC<ArtifactInspectorProps> = ({
       </header>
 
       {/* Tab Contents Viewport */}
-      <div ref={contentRef} onMouseUp={() => {
+      <div id="artifact-inspector-panel" role="tabpanel" aria-labelledby={artifactTabId(activeTab)} tabIndex={0} ref={contentRef} onMouseUp={() => {
         const selected = window.getSelection();
         if (!selected || selected.isCollapsed || !selected.anchorNode || !contentRef.current?.contains(selected.anchorNode)) return;
         const text = selected.toString(); const start = activeCode.indexOf(text);
@@ -358,6 +406,8 @@ export const ArtifactInspector: React.FC<ArtifactInspectorProps> = ({
           <p className="mb-3 text-xs text-fg-muted">Archived bytes for this version are unavailable. Current workspace bytes are shown separately.</p>
         )}
         {annotationError && <p role="alert" className="text-xs text-task-failed mb-3">{annotationError}</p>}
+        {copyError && <p role="alert" className="text-xs text-task-failed mb-3">{copyError}</p>}
+        {copied && <p role="status" className="text-xs text-task-active mb-3">Artifact code copied.</p>}
         {preview && file ? <div className="h-[500px] min-h-80 relative border border-border-default rounded overflow-hidden">
           {image && !file.truncated && detail?.content_version === versionNumber && onSaveAnnotation
             ? <FigureAnnotator key={`${data.filename}:${versionNumber}`} imageUrl={`data:image/${data.filename.split('.').pop() === 'jpg' ? 'jpeg' : data.filename.split('.').pop()};base64,${file.content}`} artifactPath={data.filename} artifactVersion={versionNumber} initialAnnotations={annotations} onSaveAnnotation={saveAnnotation}

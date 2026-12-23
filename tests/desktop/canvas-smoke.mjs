@@ -57,27 +57,83 @@ test('global shell keeps run lifecycle in Supervision instead of duplicating Age
   assert.match(downSidebarSource, /No run selected/);
   assert.match(downSidebarSource, /\{isOpen && \(/);
   assert.match(rootLayoutSource, /<DownSidebarProvider>/);
-  assert.doesNotMatch(downSidebarSource + runInspectorSource, /CustomEvent|addEventListener/);
+  assert.doesNotMatch(downSidebarSource + runInspectorSource, /CustomEvent/);
+  assert.doesNotMatch(runInspectorSource, /addEventListener/);
   assert.doesNotMatch(rightSidebarSource, /Agent Activity/);
+  assert.doesNotMatch(appWorkspaceShellSource, /custos-workspace[^\n]*select-none/);
+  assert.match(downSidebarSource, /aria-label="Resize Run Logs"[\s\S]*?event\.key === 'ArrowUp'[\s\S]*?event\.key === 'ArrowDown'/);
+  assert.match(downSidebarSource, /aria-label="Run Logs panel"/);
+  assert.match(appTopBarSource, /ariaLabel=\{isDownSidebarOpen \? 'Close Run Logs' : 'Open Run Logs'\}/);
 });
 test('run logs have one canonical panel and stay scoped to one run', () => {
   assert.match(runInspectorSource, /selectRun\(\{ runId, sessionId, taskId, workspaceId: workspaceId \?\? detail\?\.run\.workspace_id \?\? undefined, status: detail\?\.run\.status \}\)/);
   assert.match(runInspectorSource, /openLogs\(\{ runId, sessionId, taskId, workspaceId: workspaceId \?\? detail\?\.run\.workspace_id \?\? undefined, status: detail\?\.run\.status \}\)/);
-  assert.match(runInspectorSource, /getRunWaterfall\(runId, workspaceId\)/);
+  assert.match(runInspectorSource, /getRunWaterfall\(runId, workspaceId, controller\.signal\)/);
   assert.doesNotMatch(runInspectorSource, /Correlated Logs|StructuredLogStream/);
-  assert.match(downSidebarSource, /<StructuredLogStream logs=\{logs\} \/>/);
+  assert.match(downSidebarSource, /<StructuredLogStream key=\{scope\} logs=\{logs\} \/>/);
+  assert.match(downSidebarSource, /params\.set\('runLogs', '1'\)/);
+  assert.match(downSidebarSource, /params\.set\('logRunId', next\.runId\)/);
+  assert.match(downSidebarSource, /params\.delete\(key\)/);
+  assert.match(downSidebarSource, /deepLinkWasActive\.current/);
   assert.match(rootLayoutSource, /<DownSidebar \/>/);
-  assert.match(downSidebarSource, /listSupervisionLogs\(\{ run_id: target\.runId, workspace_id: target\.workspaceId, limit: 300 \}\)/);
+  assert.match(downSidebarSource, /listSupervisionLogs\(\{ run_id: target\.runId, workspace_id: target\.workspaceId, limit: 300 \}, controller\.signal\)/);
   assert.match(downSidebarSource, /entry\.run_id === target\.runId/);
   assert.match(downSidebarSource, /subscribeGlobalEvents/);
+  assert.match(downSidebarSource, /event\.type === 'run_updated' \|\| event\.type === 'lagged'/);
+  assert.match(downSidebarSource, /addEventListener\('visibilitychange', onVisibilityChange\)/);
   assert.match(downSidebarSource, /setInterval\(\(\) => \{ if \(!document\.hidden\) void refresh\(\); \}, 30_000\)/);
-  assert.match(downSidebarSource, /getRunWaterfall\(target\.runId, target\.workspaceId\)/);
+  assert.match(downSidebarSource, /getRunWaterfall\(target\.runId, target\.workspaceId, controller\.signal\)/);
   assert.match(downSidebarSource, /updateStatus\(target\.runId, waterfall\.run\.status\)/);
   assert.match(downSidebarSource, /Open this run in Activity/);
   assert.match(downSidebarSource, /No log entries recorded for this run/);
-  assert.match(downSidebarSource, /aria-label="Down Sidebar: Run Logs"/);
+  assert.match(downSidebarSource, /aria-label="Run Logs panel"/);
   assert.match(dashboardPageSource, /item\.run_id === runId && \(!sessionId \|\| item\.sessionId === sessionId\)/);
   assert.match(dashboardPageSource, /setBucket\(supervisionBucket\(run\.status\)\)/);
+});
+test('global event subscribers receive a refresh signal after offline startup and reconnect', async () => {
+  const sources = [];
+  const timers = new Map();
+  let timerId = 0;
+  class TestEventSource {
+    constructor() { sources.push(this); }
+    addEventListener() {}
+    close() {}
+  }
+  const { subscribeGlobalDaemonEvents } = helpers('api/global_events.ts', [
+    'listeners', 'activeSource', 'reconnectTimer', 'connecting', 'wasDisconnected',
+    'ensureConnected', 'subscribeGlobalDaemonEvents',
+  ], {
+    EventSource: TestEventSource,
+    window: {
+      setTimeout: (callback) => { timers.set(++timerId, callback); return timerId; },
+      clearTimeout: (id) => timers.delete(id),
+    },
+  });
+  const drain = () => new Promise((resolve) => setImmediate(resolve));
+  const reconnect = async () => {
+    assert.equal(timers.size, 1);
+    const [[id, callback]] = timers;
+    timers.delete(id);
+    callback();
+    await drain();
+    sources.at(-1).onopen();
+  };
+  let offline = true;
+  const events = [];
+  const unsubscribe = subscribeGlobalDaemonEvents(async () => {
+    if (offline) throw new Error('Daemon unavailable');
+    return 'http://localhost';
+  }, (event) => events.push(event.type));
+  await drain();
+  assert.equal(sources.length, 0);
+  offline = false;
+  await reconnect();
+  assert.deepEqual(events, ['lagged']);
+  sources[0].onerror();
+  await reconnect();
+  assert.deepEqual(events, ['lagged', 'lagged']);
+  unsubscribe();
+  assert.equal(timers.size, 0);
 });
 test('right sidebar selects a valid lens tab during the first render after workbench switch', () => {
   assert.match(rightSidebarSource, /const renderedTabId = tabs\.some\(\(tab\) => tab\.id === activeTabId\) \? activeTabId : tabs\[0\]\.id/);
@@ -1367,6 +1423,9 @@ test('Sovereign Stage Artifacts: sandboxed iframe without allow-same-origin, Rea
   const docs = fs.readFileSync(new URL('../../apps/desktop/ui/src/components/chat/artifacts/artifactSandboxDocs.ts', import.meta.url), 'utf8');
   const codeDiff = fs.readFileSync(new URL('../../apps/desktop/ui/src/components/chat/artifacts/ArtifactCodeAndDiffView.tsx', import.meta.url), 'utf8');
   const types = fs.readFileSync(new URL('../../apps/desktop/ui/src/components/chat/artifacts/artifactTypes.ts', import.meta.url), 'utf8');
+  const stageContext = fs.readFileSync(new URL('../../apps/desktop/ui/src/components/stage/StageContext.tsx', import.meta.url), 'utf8');
+  const stageShelf = fs.readFileSync(new URL('../../apps/desktop/ui/src/components/stage/StageShelfMenu.tsx', import.meta.url), 'utf8');
+  const taskDeliverables = fs.readFileSync(new URL('../../apps/desktop/ui/src/components/tasks/TaskDeliverables.tsx', import.meta.url), 'utf8');
   const botChat = fs.readFileSync(new URL('../../apps/desktop/ui/src/components/workbenches/bots/BotRoomChat.tsx', import.meta.url), 'utf8');
   const studioChat = fs.readFileSync(new URL('../../apps/desktop/ui/src/components/chat/ConversationPane.tsx', import.meta.url), 'utf8');
   assert.match(stagePanel, /sandbox="allow-scripts"/);
@@ -1385,6 +1444,13 @@ test('Sovereign Stage Artifacts: sandboxed iframe without allow-same-origin, Rea
   assert.doesNotMatch(studioChat, /<ArtifactPreviewPane/);
   assert.match(botChat, /useOptionalStage/);
   assert.match(studioChat, /useOptionalStage/);
+  assert.match(stageContext, /refreshRequestGeneration\.current/);
+  assert.match(stageContext, /Could not refresh deliverables\. Showing the last loaded list\./);
+  assert.match(stageContext, /version: b\.version/);
+  assert.match(stageShelf, /Could not load deliverables\. Refresh to retry\./);
+  assert.match(taskDeliverables, /Loading deliverables…/);
+  assert.match(taskDeliverables, /setRetryKey/);
+  assert.match(taskDeliverables, /Showing the last loaded list\./);
 });
 
 test('Product audit invariants: real Storage Management settings, global Cmd+K palette, non-hijacking Artifacts, and no read-only View Diff', () => {
@@ -1612,7 +1678,9 @@ test('Synchronized 4-zone Studio panels with strict single-owner anti-duplicatio
   assert.match(rootLayoutSource, /toggleSidebar\(\)/);
 
   // Anti-duplication: AppTopBar owns the 3 panel toggles; StatusBar owns Ports preview; DownSidebar owns Run Logs only
-  assert.match(downSidebarSource, /listSupervisionRuns\(\{ limit: 16 \}\)/);
+  assert.doesNotMatch(downSidebarSource, /listSupervisionRuns|recentRuns|Recent Runs/);
+  assert.match(downSidebarSource, /listSupervisionLogs\(\{ run_id: target\.runId, workspace_id: target\.workspaceId, limit: 300 \}/);
+  assert.match(downSidebarSource, /getRunWaterfall\(target\.runId, target\.workspaceId/);
   assert.doesNotMatch(downSidebarSource, /listeningPorts|onOpenTab\('terminal'|onOpenTab\('browser'/);
   assert.doesNotMatch(appStatusBarSource, /GitBranch|openInspectorTab\('changes'\)|<span>Logs<\/span>/);
   assert.match(resourceUsagePopoverSource, /onPreviewPort/);
@@ -2321,6 +2389,10 @@ test('Orca Cockpits, Boss-Bots Symbiosis, QuantDinger Lab, Open-Science Cockpits
   assert.match(readRepo('apps/daemon/src/tool_executor/workbench_dispatch.rs'), /present_workbench_view/);
   assert.match(readRepo('platform/contracts/src/evidence/delegation_proof.rs'), /domain_metrics/);
   assert.match(readRepo('workbenches/quant/src/services/sweep.rs'), /pub struct SweepService/);
+  const quantSweepClient = readRepo('apps/desktop/ui/src/api/workbenches/quant_client.ts');
+  assert.match(quantSweepClient, /v1\.quant\.sweep\.evaluate/);
+  assert.match(readRepo('apps/desktop/ui/src/components/workbenches/quant/AlphaSweepPanel.tsx'), /Re-evaluate pinned/);
+  assert.match(readRepo('sdk/protocol/src/local_api/method_specs.rs'), /v1\.quant\.sweep\.evaluate/);
 
   // 8. Unified 4-Workbench OOP, Grounding, LiveRevisionGuard & VerificationSubthread markers
   const liveRevSrc = readRepo('apps/desktop/ui/src/api/live_revision.ts');
@@ -2512,4 +2584,78 @@ test('Chrome Budget & Telemetry Visibility: 3-toggle TopBar (Left/Bottom/Right) 
   assert.ok(riskAuditSrc.indexOf('Verifier Profiles:') > riskAuditSrc.indexOf('HumanAgentGuide'));
   const filesViewSrc = fs.readFileSync(new URL('../../apps/desktop/ui/src/components/workbenches/coding/FilesChangesPane/FilesChangesView.tsx', import.meta.url), 'utf8');
   assert.match(filesViewSrc, /selectedWorkspaceId && \(selectedPath \|\| changedFileList\.length > 0\)[\s\S]*?<TurnReviewLensBar/);
+});
+
+test('reviewed Git tree, Quant task scope and Quick Launch focus remain bound to the selected target', () => {
+  const readSource = (rel) => fs.readFileSync(new URL(`../../apps/desktop/ui/src/${rel}`, import.meta.url), 'utf8');
+  const quickLaunch = readSource('components/workbenches/TabQuickLaunchMenu.tsx');
+  const gitShip = readSource('components/workbenches/coding/FilesChangesPane/FilesCommitBar.tsx');
+  const quantRouter = readSource('components/workbenches/quant/router.tsx');
+  const canvasCss = readSource('styles/canvas.css');
+  const workspaceShell = readSource('components/shell/AppWorkspaceShell.tsx');
+  assert.match(quickLaunch, /restoreFocusOnCloseRef\.current\s*=\s*true/);
+  assert.match(quickLaunch, /trigger\.focus\(\)/);
+  assert.match(canvasCss, /\.canvas-tab-close\s*\{[^}]*width:\s*24px;[^}]*height:\s*24px/s);
+  assert.match(gitShip, /expected_head_oid:\s*reviewSnapshot\.head_oid/);
+  assert.match(gitShip, /expected_tree_oid:\s*reviewSnapshot\.tree_oid/);
+  assert.match(gitShip, /Refresh reviewed tree/);
+  assert.doesNotMatch(quantRouter, /fallbackQuantTask/);
+  assert.ok(workspaceShell.includes('allSessionsRef.current'));
+  assert.ok(workspaceShell.includes('That conversation is no longer available'));
+});
+
+test('Research ArtifactsPane maps v1.artifacts.get version/created_at/run_id accurately and fences list requests by workbench/epoch', () => {
+  const { mapArtifactDetailToInspectorData } = helpers(
+    'components/workbenches/research/ArtifactsWorkbenchPane.tsx',
+    ['mapArtifactDetailToInspectorData'],
+  );
+
+  // Current v1.artifacts.get wire shape (version=3, created_at, run_id; no latest_version/content_version/timestamp)
+  const v3 = mapArtifactDetailToInspectorData({
+    artifact_id: 'art_123',
+    artifact_path: 'artifacts/fig_1.md',
+    version: 3,
+    title: 'Figure 1 Analysis',
+    content: '# v3 content',
+    created_at: 1700000003,
+    versions: [
+      { version: 1, created_at: 1700000001, run_id: 'run_1' },
+      { version: 2, created_at: 1700000002, run_id: 'run_2' },
+      { version: 3, created_at: 1700000003, run_id: 'run_3' },
+    ],
+  });
+  assert.equal(v3.currentVersion, 3);
+  assert.equal(v3.latestVersion, 3);
+  assert.equal(v3.artifactId, 'art_123');
+  assert.equal(v3.inspectorData.activeVersion, 'v3');
+  assert.equal(v3.inspectorData.versions[0].contentAvailable, false);
+  assert.equal(v3.inspectorData.versions[2].contentAvailable, true);
+  assert.equal(v3.inspectorData.versions[2].code, '# v3 content');
+  assert.equal(v3.inspectorData.versions[2].timestamp, 1700000003000);
+  assert.equal(v3.inspectorData.versions[2].executionLog, 'Produced by run: run_3');
+
+  // Legacy wire shape (latest_version / content_version / timestamp / produced_by_run_id)
+  const legacy = mapArtifactDetailToInspectorData({
+    artifact_path: 'artifacts/old.py',
+    latest_version: 2,
+    content_version: 2,
+    content: 'print(2)',
+    versions: [
+      { version: 1, timestamp: 1700000010, produced_by_run_id: 'old_1' },
+      { version: 2, timestamp: 1700000020, produced_by_run_id: 'old_2' },
+    ],
+  });
+  assert.equal(legacy.currentVersion, 2);
+  assert.equal(legacy.inspectorData.activeVersion, 'v2');
+  assert.equal(legacy.inspectorData.versions[1].contentAvailable, true);
+  assert.equal(legacy.inspectorData.versions[1].timestamp, 1700000020000);
+  assert.equal(legacy.inspectorData.versions[1].executionLog, 'Produced by run: old_2');
+
+  const paneSrc = fs.readFileSync(
+    new URL('../../apps/desktop/ui/src/components/workbenches/research/ArtifactsWorkbenchPane.tsx', import.meta.url),
+    'utf8',
+  );
+  assert.match(paneSrc, /workbench_id:\s*workbenchId/);
+  assert.match(paneSrc, /if\s*\(listEpoch\s*!==\s*listEpochRef\.current\)\s*return;/);
+  assert.match(paneSrc, /version:\s*viewedVersion\s*\?\?\s*mappedDetail\?\.currentVersion\s*\?\?\s*1/);
 });

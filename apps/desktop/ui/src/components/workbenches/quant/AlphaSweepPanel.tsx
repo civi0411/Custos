@@ -1,11 +1,12 @@
 import React, { useMemo, useState } from 'react';
-import { Bot, Play, Sliders, Sparkles } from 'lucide-react';
+import { Bot, Check, LoaderCircle, Play, Sliders, Sparkles } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { daemonClient } from '@/api/daemon_client';
-import type { StrategySweepResult } from '@/api/workbenches/quant_types';
+import type { RunStrategySweepParams, StrategySweepResult } from '@/api/workbenches/quant_types';
 import { buildBossRoomRoute } from '@/architecture/bossNavigation';
 import { agentMutationStore, useAgentMutationStore } from '@/context/app/agentMutationStore';
 import { RedlineDiffView } from '@/components/common/RedlineDiffView';
+import { QuantStudyLedgerBar } from './QuantStudyLedgerBar';
 import {
   QUANT_STRATEGY_STARTERS,
   parseParamAnnotations,
@@ -38,16 +39,26 @@ export const AlphaSweepPanel: React.FC<AlphaSweepPanelProps> = ({
   );
 
   const [sweeping, setSweeping] = useState(false);
+  const [evaluatingPinned, setEvaluatingPinned] = useState(false);
   const [sweepRes, setSweepRes] = useState<StrategySweepResult | null>(null);
+  const [lastSweepParams, setLastSweepParams] = useState<RunStrategySweepParams | null>(null);
+  const [sweepError, setSweepError] = useState<string | null>(null);
+  const [pinnedEvaluationMatched, setPinnedEvaluationMatched] = useState(false);
+  const [trainEndIdx, setTrainEndIdx] = useState('');
+  const [validationEndIdx, setValidationEndIdx] = useState('');
   const params = useMemo(() => parseParamAnnotations(formula), [formula]);
 
   const handleRunSweep = async () => {
     if (!symbol.trim() || sweeping) return;
     setSweeping(true);
+    setSweepError(null);
+    setPinnedEvaluationMatched(false);
     try {
       const baseClean = stripParamComments(formula);
       const formulas = baseClean ? [baseClean] : undefined;
-      const res = await daemonClient.runStrategySweep({
+      const tEnd = trainEndIdx.trim() ? Number(trainEndIdx) : undefined;
+      const vEnd = validationEndIdx.trim() ? Number(validationEndIdx) : undefined;
+      const sweepParams: RunStrategySweepParams = {
         symbol: symbol.trim().toUpperCase(),
         timeframe,
         formulas,
@@ -55,16 +66,47 @@ export const AlphaSweepPanel: React.FC<AlphaSweepPanelProps> = ({
         slow_periods: formulas ? undefined : [20, 40, 60],
         walk_forward_split: 0.7,
         cost_multipliers: [1.0, 2.0, 3.0],
-      });
+        ...(tEnd !== undefined && Number.isInteger(tEnd) && vEnd !== undefined && Number.isInteger(vEnd)
+          ? { train_end_idx: tEnd, validation_end_idx: vEnd }
+          : {}),
+      };
+      const res = await daemonClient.runStrategySweep(sweepParams);
+      setLastSweepParams(sweepParams);
       setSweepRes(res);
       agentMutationStore.clearMutation('quant', 'strategies');
       onShowToast?.(
         `Sweep complete: validation SR ${res.best_oos_sharpe.toFixed(2)} · holdout not evaluated · PBO ${(res.pbo.probability * 100).toFixed(1)}% · DSR ${res.deflated_sharpe.toFixed(2)}`,
       );
     } catch (err) {
-      onShowToast?.(`Sweep failed: ${err instanceof Error ? err.message : String(err)}`);
+      const message = err instanceof Error ? err.message : String(err);
+      setSweepError(`Sweep failed: ${message}`);
+      onShowToast?.(`Sweep failed: ${message}`);
     } finally {
       setSweeping(false);
+    }
+  };
+
+  const handleEvaluatePinned = async () => {
+    if (!sweepRes || !lastSweepParams || evaluatingPinned) return;
+    setEvaluatingPinned(true);
+    setSweepError(null);
+    setPinnedEvaluationMatched(false);
+    try {
+      const res = await daemonClient.runStrategySweep({
+        ...lastSweepParams,
+        expected_candidate_revision: sweepRes.candidate_revision,
+        expected_dataset_revision: sweepRes.dataset_revision,
+        expected_split_revision: sweepRes.split_revision,
+      });
+      setSweepRes(res);
+      setPinnedEvaluationMatched(true);
+      onShowToast?.('Pinned Quant evaluation matched the exact candidate, dataset and split revisions.');
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      setSweepError(`Pinned evaluation rejected: ${message}`);
+      onShowToast?.(`Pinned evaluation rejected: ${message}`);
+    } finally {
+      setEvaluatingPinned(false);
     }
   };
 
@@ -90,6 +132,18 @@ export const AlphaSweepPanel: React.FC<AlphaSweepPanelProps> = ({
             <Play className="size-3" />
             <span>{sweeping ? 'Sweeping…' : 'Walk-Forward + 3x Cost Sweep'}</span>
           </button>
+          {sweepRes && (
+            <button
+              type="button"
+              disabled={sweeping || evaluatingPinned}
+              onClick={() => void handleEvaluatePinned()}
+              title="Re-evaluate only if the exact candidate, market bars and split revisions still match"
+              className="inline-flex items-center gap-1 rounded border border-border-subtle bg-surface-2 px-2 py-1 text-[11px] text-fg-editor hover:bg-surface-3 disabled:opacity-50 cursor-pointer"
+            >
+              {evaluatingPinned ? <LoaderCircle className="size-3 animate-spin" /> : <Check className="size-3 text-task-active" />}
+              <span>{evaluatingPinned ? 'Checking pinned revisions…' : 'Re-evaluate pinned'}</span>
+            </button>
+          )}
           <button
             type="button"
             onClick={() =>
@@ -108,6 +162,22 @@ export const AlphaSweepPanel: React.FC<AlphaSweepPanelProps> = ({
           </button>
         </div>
       </div>
+
+      {sweepError && (
+        <div role="alert" className="rounded border border-task-blocked/35 bg-task-blocked/10 px-2.5 py-2 text-[11px] text-task-blocked">
+          <p>{sweepError}</p>
+          {sweepRes && <p className="mt-1 text-fg-muted">The results below are the last completed evaluation and were not replaced by this failed request.</p>}
+        </div>
+      )}
+
+      <QuantStudyLedgerBar
+        sweepRes={sweepRes}
+        trainEndIdx={trainEndIdx}
+        validationEndIdx={validationEndIdx}
+        onChangeTrainEndIdx={setTrainEndIdx}
+        onChangeValidationEndIdx={setValidationEndIdx}
+        onShowToast={onShowToast}
+      />
 
       {/* 6 Quant Research Starters */}
       <div className="flex flex-wrap items-center gap-1.5">
@@ -176,6 +246,18 @@ export const AlphaSweepPanel: React.FC<AlphaSweepPanelProps> = ({
       {/* Walk-Forward + Cost-Stress Sweep Table */}
       {sweepRes && (
         <div className="space-y-2 pt-1">
+          <section aria-label="Evaluation scope" className="rounded border border-border-subtle bg-surface-0/50 px-2.5 py-2 text-[10px] text-fg-muted">
+            <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+              <strong className="text-fg-editor">Validation result</strong>
+              <span>Holdout not evaluated</span>
+              {pinnedEvaluationMatched && <span role="status" className="text-task-active">Pinned revisions matched</span>}
+            </div>
+            <div className="mt-1 flex flex-wrap gap-x-3 gap-y-1 font-mono" title="Full revision digests are retained by the result and sent on pinned re-evaluation.">
+              <span>Candidate {sweepRes.candidate_revision.slice(0, 12)}</span>
+              <span>Dataset {sweepRes.dataset_revision.slice(0, 12)}</span>
+              <span>Split {sweepRes.split_revision.slice(0, 12)}</span>
+            </div>
+          </section>
           <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono">
             <span>
               Split {sweepRes.in_sample_bars} IS / {sweepRes.out_of_sample_bars} OOS bars · Best:{' '}
@@ -190,6 +272,7 @@ export const AlphaSweepPanel: React.FC<AlphaSweepPanelProps> = ({
           </div>
           <div className="overflow-x-auto rounded border border-border-subtle">
             <table className="w-full text-left border-collapse text-[11px] font-mono">
+              <caption className="sr-only">Walk-forward validation and transaction cost stress results for the selected strategy candidates</caption>
               <thead className="bg-surface-2/60 text-[10px] uppercase text-fg-subtle">
                 <tr>
                   <th className="px-2.5 py-1.5">Candidate</th>

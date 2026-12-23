@@ -16,6 +16,7 @@ import { resolveStagePlacement, type StagePlacement } from './placement';
 import { turnRecordToStageArtifact, wireToStageArtifact } from './stageMappers';
 import { hydratePersistedStageArtifact, mapStageDomainToBlackboardKind } from './stageShelfHelpers';
 import type { StageContextValue, StageScopeBridge } from './stageContextTypes';
+import { useStageCompare } from './useStageCompare';
 
 export { turnRecordToStageArtifact };
 export type { StageContextValue, StageScopeBridge } from './stageContextTypes';
@@ -34,7 +35,7 @@ export const StageProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   } = useAppContext();
 
   const bridgesRef = useRef<Map<symbol, StageScopeBridge>>(new Map());
-  const refreshInFlightRef = useRef(false);
+  const refreshRequestGeneration = useRef(0);
   const [shelfScopeKey, setShelfScopeKey] = useState<string>('');
   const [canApproveBridge, setCanApproveBridge] = useState(false);
 
@@ -48,11 +49,12 @@ export const StageProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
   const [activeRef, setActiveRef] = useState<ArtifactRef | null>(null);
   const [artifact, setArtifact] = useState<StageArtifact | null>(null);
+  const [shelf, setShelf] = useState<StageArtifact[]>([]);
+  const [shelfLoading, setShelfLoading] = useState(false);
+  const [shelfError, setShelfError] = useState<string | null>(null);
   const [versions, setVersions] = useState<StageArtifact[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [shelf, setShelf] = useState<StageArtifact[]>([]);
-  const [shelfLoading, setShelfLoading] = useState(false);
   const [unreadUpdate, setUnreadUpdate] = useState(false);
   const [zenOpen, setZenOpen] = useState(false);
   const [confirmRequest, setConfirmRequest] = useState<(StageConfirmRequest & { resolve: (ok: boolean) => void }) | null>(null);
@@ -60,8 +62,17 @@ export const StageProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const syncBridgeMeta = useCallback(
     (currentArtifact: StageArtifact | null) => {
       const merged = getMergedBridge();
-      const nextScope = `${activeWorkbench}|${merged.workspaceId || ''}|${merged.taskId || ''}|${merged.roomId || ''}`;
-      setShelfScopeKey((prev) => (prev === nextScope ? prev : nextScope));
+      const workspaceId =
+        merged.workspaceId ??
+        (workbenchRegistry.resolve(activeWorkbench).requiresWorkspace ? activeWorkspaceId || undefined : undefined);
+      const nextScope = `${activeWorkbench}|${workspaceId || ''}|${merged.taskId || ''}|${merged.roomId || ''}`;
+      if (shelfScopeKey !== nextScope) {
+        refreshRequestGeneration.current++;
+        setShelf([]);
+        setShelfError(null);
+        setShelfLoading(false);
+        setShelfScopeKey(nextScope);
+      }
       const nextApprove = Boolean(
         currentArtifact &&
           merged.onApproveDeliverable &&
@@ -69,7 +80,7 @@ export const StageProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       );
       setCanApproveBridge((prev) => (prev === nextApprove ? prev : nextApprove));
     },
-    [activeWorkbench, getMergedBridge],
+    [activeWorkbench, activeWorkspaceId, getMergedBridge, shelfScopeKey],
   );
 
   const selectionGeneration = useRef(0);
@@ -95,8 +106,7 @@ export const StageProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   );
 
   const refreshShelf = useCallback(async () => {
-    if (refreshInFlightRef.current) return;
-    refreshInFlightRef.current = true;
+    const request = ++refreshRequestGeneration.current;
     const bridge = getMergedBridge();
     setShelfLoading(true);
     const rev = captureLiveRevision('stage:shelf');
@@ -115,16 +125,20 @@ export const StageProvider: React.FC<{ children: React.ReactNode }> = ({ childre
           limit: 30,
         }),
       ]);
-      if (isStaleFetch('stage:shelf', rev)) return;
-      const scopedRows = scopedRes.status === 'fulfilled' ? scopedRes.value : [];
-      const bbRows = blackboardRes.status === 'fulfilled' ? blackboardRes.value.artifacts : [];
+      if (request !== refreshRequestGeneration.current || isStaleFetch('stage:shelf', rev)) return;
+      if (scopedRes.status === 'rejected' || blackboardRes.status === 'rejected') {
+        setShelfError('Could not refresh deliverables. Showing the last loaded list.');
+        return;
+      }
+      const scopedRows = scopedRes.value;
+      const bbRows = blackboardRes.value.artifacts;
       const merged = new Map<string, StageArtifact>();
       for (const r of scopedRows) {
         const art = wireToStageArtifact(r);
         merged.set(art.artifactId, art);
       }
-      for (const b of bbRows as any[]) {
-        const artId = String(b.artifact_id || b.id || '');
+      for (const b of bbRows) {
+        const artId = String(b.id || '');
         if (!artId || merged.has(artId)) continue;
         merged.set(
           artId,
@@ -136,18 +150,20 @@ export const StageProvider: React.FC<{ children: React.ReactNode }> = ({ childre
             task_id: b.task_id ?? undefined,
             room_id: b.room_id ?? undefined,
             author: 'agent',
-            version: 1,
+            version: b.version,
             content: b.content,
             summary: b.summary,
-          } as any),
+          }),
         );
       }
       setShelf(Array.from(merged.values()));
+      setShelfError(null);
     } catch {
-      /* daemon may be booting or offline */
+      if (request === refreshRequestGeneration.current) {
+        setShelfError('Could not refresh deliverables. Showing the last loaded list.');
+      }
     } finally {
-      refreshInFlightRef.current = false;
-      setShelfLoading(false);
+      if (request === refreshRequestGeneration.current) setShelfLoading(false);
     }
   }, [activeWorkspaceId, activeWorkbench, shelfScopeKey, getMergedBridge]);
 
@@ -173,14 +189,13 @@ export const StageProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const placeStageSurface = useCallback(
     (targetArtifact: StageArtifact, forcePlacement?: StagePlacement) => {
       const bridge = getMergedBridge();
-      const placement =
-        forcePlacement ??
-        resolveStagePlacement({
-          viewportWidth: typeof window !== 'undefined' ? window.innerWidth : 1440,
-          splitOpen: Boolean(bridge.splitOpen),
-          canvasGroupCount: bridge.canvasGroupCount ?? 1,
-          activeStageTabInCanvas: bridge.activeStageTabInCanvas,
-        });
+      const placement = forcePlacement ?? resolveStagePlacement({
+        viewportWidth: typeof window !== 'undefined' ? window.innerWidth : 1440,
+        availableCenterWidth: typeof window !== 'undefined' ? Math.max(0, window.innerWidth - (isInspectorOpen ? 300 : 0)) : undefined,
+        splitOpen: Boolean(bridge.splitOpen),
+        canvasGroupCount: bridge.canvasGroupCount ?? 1,
+        activeStageTabInCanvas: bridge.activeStageTabInCanvas,
+      });
 
       if (placement === 'zen') {
         setZenOpen(true);
@@ -525,49 +540,26 @@ export const StageProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   }, [activeWorkbench, getMergedBridge, placeStageSurface]);
 
   const canApproveCurrentDeliverable = canApproveBridge;
+  const compare = useStageCompare({ activeWorkbench, activeWorkspaceId });
   const approveCurrentDeliverable = useCallback(async () => {
     const bridge = getMergedBridge();
     if (!artifact || !bridge.onApproveDeliverable) return;
     await bridge.onApproveDeliverable(artifact);
   }, [artifact, getMergedBridge]);
 
-  const value = useMemo<StageContextValue>(
-    () => ({
-      activeRef,
-      artifact,
-      versions,
-      loading,
-      error,
-      shelf,
-      shelfLoading,
-      unreadUpdate,
-      zenOpen,
-      setZenOpen,
-      toggleZen,
-      confirmRequest,
-      resolveConfirm,
-      host,
-      registerScopeBridge,
-      open,
-      openFromTurn,
-      announceLiveArtifact,
-      selectVersion,
-      saveHumanEdit,
-      refreshShelf,
-      markStageViewed,
-      closeStage,
-      notifyCanvasClosed,
-      openStageShelf,
-      canApproveCurrentDeliverable,
-      approveCurrentDeliverable,
-    }),
-    [
-      activeRef, announceLiveArtifact, approveCurrentDeliverable, artifact, canApproveCurrentDeliverable,
-      closeStage, notifyCanvasClosed, openStageShelf, confirmRequest, error, host, loading, markStageViewed, open, openFromTurn,
-      refreshShelf, registerScopeBridge, resolveConfirm, saveHumanEdit, selectVersion, shelf,
-      shelfLoading, toggleZen, unreadUpdate, versions, zenOpen,
-    ],
-  );
+  const value = useMemo<StageContextValue>(() => ({
+    activeRef, artifact, versions, loading, error, shelf, shelfLoading, shelfError,
+    unreadUpdate, zenOpen, setZenOpen, toggleZen, confirmRequest, resolveConfirm,
+    host, registerScopeBridge, open, openFromTurn, announceLiveArtifact,
+    selectVersion, saveHumanEdit, refreshShelf, markStageViewed, closeStage,
+    notifyCanvasClosed, openStageShelf, canApproveCurrentDeliverable, approveCurrentDeliverable,
+    ...compare,
+  }), [
+    activeRef, announceLiveArtifact, approveCurrentDeliverable, artifact, canApproveCurrentDeliverable,
+    closeStage, compare, notifyCanvasClosed, openStageShelf, confirmRequest, error, host, loading,
+    markStageViewed, open, openFromTurn, refreshShelf, registerScopeBridge, resolveConfirm,
+    saveHumanEdit, selectVersion, shelf, shelfError, shelfLoading, toggleZen, unreadUpdate, versions, zenOpen,
+  ]);
 
   return <StageContext.Provider value={value}>{children}</StageContext.Provider>;
 };

@@ -40,6 +40,7 @@ export function useSpatialLayout(options?: {
   const tier = getViewportTier(viewportWidth);
   const lastTierRef = useRef<ViewportTier>(tier);
   const lastTabTypeRef = useRef<string | undefined>(options?.activeTabType);
+  const autoCollapsedInspectorRef = useRef(false);
 
   useEffect(() => {
     const onResize = () => {
@@ -50,13 +51,16 @@ export function useSpatialLayout(options?: {
         lastTierRef.current = nextTier;
         if (nextTier === 'compact') {
           options?.setIsSidebarCollapsed(true);
-          options?.setIsInspectorOpen(false);
+          if (options?.isInspectorOpen) {
+            autoCollapsedInspectorRef.current = true;
+            options.setIsInspectorOpen(false);
+          }
         }
       }
     };
     window.addEventListener('resize', onResize);
     return () => window.removeEventListener('resize', onResize);
-  }, [options?.setIsSidebarCollapsed, options?.setIsInspectorOpen]);
+  }, [options?.isInspectorOpen, options?.setIsSidebarCollapsed, options?.setIsInspectorOpen]);
 
   // Single-List Spatial Budget: when entering a master-detail pane on compact/laptop viewports,
   // auto-collapse the Right Sidebar so the stage is never pinched between 2 sidebars + 1 inner list.
@@ -66,7 +70,11 @@ export function useSpatialLayout(options?: {
     lastTabTypeRef.current = nextTab;
     const needsWideStage = nextTab === 'tasks' || nextTab === 'task';
     if ((tier === 'compact' || tier === 'laptop' || (needsWideStage && tier === 'desktop')) && workbenchRegistry.hasMasterList(nextTab) && options?.isInspectorOpen) {
+      autoCollapsedInspectorRef.current = true;
       options.setIsInspectorOpen(false);
+    } else if (autoCollapsedInspectorRef.current && !workbenchRegistry.hasMasterList(nextTab) && tier !== 'compact' && !options?.isInspectorOpen) {
+      autoCollapsedInspectorRef.current = false;
+      options?.setIsInspectorOpen(true);
     }
   }, [options?.activeTabType, options?.isInspectorOpen, options?.setIsInspectorOpen, tier]);
 
@@ -214,5 +222,12 @@ export function useResizableHeight(storageKey: string, defaultHeight: number, mi
     try { localStorage.setItem(storageKey, String(defaultHeight)); } catch {}
   }, [storageKey, defaultHeight]);
 
-  return { height, startResize, resetHeight };
+  const resizeBy = useCallback((delta: number) => {
+    const next = Math.max(minHeight, Math.min(maxHeight, heightRef.current + delta));
+    heightRef.current = next;
+    setHeight(next);
+    try { localStorage.setItem(storageKey, String(next)); } catch {}
+  }, [storageKey, minHeight, maxHeight]);
+
+  return { height, startResize, resetHeight, resizeBy };
 }

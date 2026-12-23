@@ -23,10 +23,10 @@ export const CompareToParentChart: React.FC<CompareToParentChartProps> = ({ node
   const parentGen = parentNode ? Math.max(1, parentNode.generation) : 0;
   const nodeGen = Math.max(1, node.generation);
   const maxGen = Math.max(parentGen, nodeGen, 1);
-  const parentSeal = parentNode ? (parentNode.source_digest ? 100 : 25) : 0;
-  const nodeSeal = node.source_digest ? 100 : 25;
-  const parentEnv = parentNode ? (parentNode.env_receipt?.lockfile_digest ? 100 : 20) : 0;
-  const nodeEnv = node.env_receipt?.lockfile_digest ? 100 : 20;
+  const parentSeal = parentNode ? (parentNode.source_digest ? 100 : 0) : 0;
+  const nodeSeal = node.source_digest ? 100 : 0;
+  const parentEnv = parentNode ? (parentNode.env_receipt?.lockfile_digest ? 100 : 0) : 0;
+  const nodeEnv = node.env_receipt?.lockfile_digest ? 100 : 0;
 
   const bars = [
     { label: 'Depth', parentPct: (parentGen / maxGen) * 100, nodePct: (nodeGen / maxGen) * 100 },

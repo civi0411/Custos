@@ -515,8 +515,20 @@ export function releaseTabResources(tabId: string): void {
     }
     for (const k of keys) {
       const sessionId = localStorage.getItem(k);
-      localStorage.removeItem(k);
-      if (sessionId) void daemonClient.terminateTerminal(sessionId).catch(() => {});
+      if (!sessionId) {
+        localStorage.removeItem(k);
+        continue;
+      }
+      void daemonClient.terminateTerminal(sessionId)
+        .then(() => {
+          localStorage.removeItem(k);
+        })
+        .catch((err) => {
+          const msg = err instanceof Error ? err.message : String(err);
+          if (/not found|unknown|closed|404/i.test(msg)) {
+            localStorage.removeItem(k);
+          }
+        });
     }
   } catch { /* ignore storage errors */ }
 }

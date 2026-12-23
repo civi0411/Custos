@@ -330,14 +330,20 @@ export class GatewayAndSkillsClient {
     format?: 'sharegpt' | 'chatml' | 'dpo';
     baseModel?: string;
     includeDpoRaces?: boolean;
+    evalRevision?: string;
+    graderRevision?: string;
+    workspaceId?: string;
     records: unknown[];
   }): Promise<{
     format: string;
     record_count: number;
     dropped_duplicates: number;
     urr?: string;
+    provenance_digest?: string;
+    eval_revision?: string | null;
+    grader_revision?: string | null;
     dataset_path?: string;
-    jsonl_preview?: string;
+    jsonl_preview?: string[];
     unsloth_train_yaml: string;
   }> {
     return this.transport.request('v1.datasets.curate_from_runs', {
@@ -346,6 +352,9 @@ export class GatewayAndSkillsClient {
       include_dpo_races: params.includeDpoRaces ?? true,
       records: params.records,
       consent_granted: params.consentGranted,
+      eval_revision: params.evalRevision,
+      grader_revision: params.graderRevision,
+      workspace_id: params.workspaceId,
     });
   }
 

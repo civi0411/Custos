@@ -10,6 +10,7 @@ export function WorkbenchPane({
   statusBar,
   isLoading = false,
   error = null,
+  onRefresh,
   emptyState = null,
   children,
   className = '',
@@ -23,7 +24,7 @@ export function WorkbenchPane({
         </header>
       )}
       {error ? (
-        <WorkbenchError message={error} />
+        <WorkbenchError message={error} onRetry={onRefresh} />
       ) : isLoading ? (
         <div className="wb-empty" role="status">
           <Loader2 size={18} className="animate-spin text-fg-muted" aria-hidden="true" />

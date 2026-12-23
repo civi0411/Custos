@@ -39,6 +39,8 @@ export const TabQuickLaunchMenu: React.FC<TabQuickLaunchMenuProps> = ({
   const [harnessError, setHarnessError] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
   const searchInputRef = useRef<HTMLInputElement>(null);
+  const returnFocusRef = useRef<HTMLElement | null>(null);
+  const restoreFocusOnCloseRef = useRef(false);
 
   useEffect(() => {
     if (!isOpen || !isEngineering) return;
@@ -75,11 +77,17 @@ export const TabQuickLaunchMenu: React.FC<TabQuickLaunchMenuProps> = ({
 
   useEffect(() => {
     if (isOpen) {
-      setTimeout(() => {
-        searchInputRef.current?.focus();
-      }, 50);
+      const active = document.activeElement;
+      returnFocusRef.current = active instanceof HTMLElement ? active : null;
+      restoreFocusOnCloseRef.current = false;
+      const timer = window.setTimeout(() => searchInputRef.current?.focus(), 50);
+      return () => window.clearTimeout(timer);
     } else {
       setSearchQuery('');
+      const trigger = returnFocusRef.current;
+      returnFocusRef.current = null;
+      if (restoreFocusOnCloseRef.current && trigger?.isConnected) requestAnimationFrame(() => trigger.focus());
+      restoreFocusOnCloseRef.current = false;
     }
   }, [isOpen]);
 
@@ -88,6 +96,7 @@ export const TabQuickLaunchMenu: React.FC<TabQuickLaunchMenuProps> = ({
     if (!isOpen) return;
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
+        restoreFocusOnCloseRef.current = true;
         onClose();
       }
     };
@@ -180,8 +189,9 @@ export const TabQuickLaunchMenu: React.FC<TabQuickLaunchMenuProps> = ({
       onLaunchAgent(installedHarnesses[0]);
       return;
     }
-    const first =
-      section1Resources[0] || section2Resources[0] || section3Resources[0];
+    const first = [...section1Resources, ...section2Resources, ...section3Resources].find(
+      (r) => r.status === 'available'
+    );
     if (first) {
       onOpenResource(first.id);
     } else if (isEngineering && installedHarnesses[0]) {
@@ -234,7 +244,7 @@ export const TabQuickLaunchMenu: React.FC<TabQuickLaunchMenuProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-50 bg-overlay-backdrop backdrop-blur-[2px]"
+      className="fixed inset-0 z-50"
       onClick={onClose}
     >
       <div
