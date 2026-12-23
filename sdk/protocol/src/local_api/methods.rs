@@ -59,6 +59,7 @@ pub const METHOD_QUANT_REVIEW_COMPUTE: &str = "v1.quant.review.compute";
 pub const METHOD_QUANT_ORDERBOOK_GET: &str = "v1.quant.orderbook.get";
 pub const METHOD_QUANT_PBO_COMPUTE: &str = "v1.quant.pbo.compute";
 pub const METHOD_QUANT_SWEEP_RUN: &str = "v1.quant.sweep.run";
+pub const METHOD_QUANT_SWEEP_EVALUATE: &str = "v1.quant.sweep.evaluate";
 pub const METHOD_QUANT_STRATEGIES_LIST: &str = "v1.quant.strategies.list";
 pub const METHOD_QUANT_STRATEGIES_SAVE: &str = "v1.quant.strategies.save";
 pub const METHOD_QUANT_POSITIONS_LIST: &str = "v1.quant.positions.list";
@@ -226,6 +227,7 @@ pub const METHOD_ASSISTANT_OUTBOX_CREATE: &str = "v1.assistant.outbox.create";
 pub const METHOD_ASSISTANT_OUTBOX_APPROVE: &str = "v1.assistant.outbox.approve";
 pub const METHOD_ASSISTANT_OUTBOX_REJECT: &str = "v1.assistant.outbox.reject";
 pub const METHOD_ASSISTANT_OUTBOX_DISPATCH: &str = "v1.assistant.outbox.dispatch";
+pub const METHOD_ASSISTANT_OUTBOX_RECONCILE: &str = "v1.assistant.outbox.reconcile";
 
 pub const METHOD_WORKSPACES_AGENT_STEER: &str = "v1.workspaces.agent_steer";
 pub const METHOD_RESOURCES_CAPABILITIES: &str = "v1.resources.capabilities";

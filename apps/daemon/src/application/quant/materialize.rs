@@ -432,7 +432,7 @@ mod tests {
         ));
         let dispatcher =
             LocalApiDispatcher::new(service, sessions, bridge).with_sqlite_store(store);
-        dispatcher.activate_workbench_resources("quant");
+        dispatcher.activate_workbench_resources("quant").unwrap();
 
         let jan_ts = 1_704_067_200_i64; // 2024-01-01
         let mar_ts = 1_709_251_200_i64; // 2024-03-01

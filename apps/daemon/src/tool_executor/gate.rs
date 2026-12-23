@@ -363,17 +363,19 @@ impl custos_integrations::mcp::McpToolGate for DaemonGovernedToolExecutor {
         arguments_digest: &str,
         ctx: &custos_integrations::mcp::ToolCallContext,
     ) -> Result<(), DomainError> {
-        if custos_integrations::mcp::security::is_dangerous_tool_pattern(namespaced_tool) {
-            let permit_id = ctx
-                .permit_id
-                .as_deref()
-                .map(str::trim)
-                .filter(|s| !s.is_empty())
-                .ok_or_else(|| {
-                    DomainError::Unauthorized(format!(
-                        "Tool '{namespaced_tool}' requires explicit permit"
-                    ))
-                })?;
+        let explicit_permit = ctx
+            .permit_id
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty());
+        let is_dangerous =
+            custos_integrations::mcp::security::is_dangerous_tool_pattern(namespaced_tool);
+        if is_dangerous && explicit_permit.is_none() {
+            return Err(DomainError::Unauthorized(format!(
+                "Tool '{namespaced_tool}' requires explicit permit"
+            )));
+        }
+        if let Some(permit_id) = explicit_permit {
             let verified = self
                 .sqlite_store
                 .as_ref()

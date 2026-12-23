@@ -151,6 +151,8 @@ pub struct HandoffToCodingParams {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct HandoffToCodingResult {
     pub handoff_id: String,
+    #[serde(default)]
+    pub reconciliation_state: HandoffReconciliationState,
     pub proposal_id: Option<String>,
     pub task_ids: Vec<String>,
     pub workspace_id: Option<String>,
@@ -159,6 +161,14 @@ pub struct HandoffToCodingResult {
     pub converted_recipes_count: usize,
     pub caveats: Vec<String>,
     pub timestamp: i64,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum HandoffReconciliationState {
+    #[default]
+    Completed,
+    ProposalChanged,
 }
 
 #[cfg(test)]

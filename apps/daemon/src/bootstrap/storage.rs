@@ -78,6 +78,27 @@ pub fn reconcile_git_ship_intents_on_startup(
             )?;
             continue;
         }
+        if let Some(expected_tree) = intent
+            .expected_tree_oid
+            .as_deref()
+            .map(str::trim)
+            .filter(|t| !t.is_empty())
+        {
+            match git.rev_parse(root, &format!("{commit_oid}^{{tree}}")) {
+                Ok(actual_tree) if actual_tree == expected_tree => {}
+                Ok(actual_tree) => {
+                    repository.record_error(
+                        &intent.intent_id,
+                        &format!("Commit tree {actual_tree} differs from reviewed {expected_tree}"),
+                    )?;
+                    continue;
+                }
+                Err(error) => {
+                    repository.record_error(&intent.intent_id, &error.to_string())?;
+                    continue;
+                }
+            }
+        }
 
         repository.record_commit(&intent.intent_id, &commit_oid)?;
         let mut note: serde_json::Value =
@@ -120,6 +141,7 @@ mod tests {
             payload_digest: "sha256:recovery-test".into(),
             workspace_root: repo_path.to_string_lossy().into_owned(),
             expected_head_oid: base.clone(),
+            expected_tree_oid: None,
             commit_message: "recovered\n\nCustos-Ship-Intent: ship-startup-recovery".into(),
             note_payload: serde_json::json!({"schema":"custos.trace.v1","commit_oid":null})
                 .to_string(),

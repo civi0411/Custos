@@ -131,6 +131,12 @@ impl OutboxPort for SqliteTaskStore {
         self.outbox_repo.mark_uncertain(id).await
     }
 
+    async fn mark_uncertain_with_reason(&self, id: &str, reason: &str) -> Result<(), DomainError> {
+        self.outbox_repo
+            .mark_uncertain_with_reason(id, reason)
+            .await
+    }
+
     async fn mark_failed(&self, id: &str, error: &str) -> Result<(), DomainError> {
         self.outbox_repo.mark_failed(id, error).await
     }

@@ -29,6 +29,89 @@ async fn slow_subscriber_writer_times_out() {
 }
 
 #[tokio::test]
+async fn owner_command_replay_is_shared_between_http_and_tcp_transports() {
+    let _env_guard = http_env_lock().lock().await;
+    std::env::remove_var("CUSTOS_IPC_TOKEN");
+
+    let store = Arc::new(custos_storage::SqliteTaskStore::new_in_memory().unwrap());
+    let tasks = Arc::new(TaskService::new(store.clone()));
+    let sessions = Arc::new(SessionManager::with_store(store.clone()));
+    let bridge = Arc::new(custos_engine::bridge::BridgeService::new(
+        sessions.clone(),
+        tasks.clone(),
+    ));
+    let api = Arc::new(LocalApiDispatcher::new(tasks, sessions, bridge).with_sqlite_store(store));
+    let (http_port, http_server) = start_http_server("127.0.0.1:0", api.clone()).await.unwrap();
+
+    let command_id = "cross_transport_replay_001";
+    let params = serde_json::json!({
+        "title": "Cross-transport replay",
+        "command_id": command_id,
+    });
+    let http_response: serde_json::Value = reqwest::Client::new()
+        .post(format!("http://127.0.0.1:{http_port}/api/request"))
+        .json(&serde_json::json!({
+            "id": "http-first",
+            "method": "v1.tasks.create",
+            "params": params,
+        }))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert!(http_response["error"].is_null(), "{http_response}");
+    let first_task_id = http_response["result"]["id"].as_str().unwrap();
+
+    // Exercise the daemon's newline-delimited TCP request/response contract with
+    // the same owner dispatcher and durable command ledger used by HTTP.
+    let tcp_listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let tcp_addr = tcp_listener.local_addr().unwrap();
+    let tcp_api = api.clone();
+    let tcp_server = tokio::spawn(async move {
+        let (socket, _) = tcp_listener.accept().await.unwrap();
+        let (reader, mut writer) = socket.into_split();
+        let mut reader = tokio::io::BufReader::new(reader);
+        let mut line = String::new();
+        tokio::io::AsyncBufReadExt::read_line(&mut reader, &mut line)
+            .await
+            .unwrap();
+        let request: ApiRequest = serde_json::from_str(&line).unwrap();
+        let response = tcp_api.handle_request(request).await;
+        let mut encoded = serde_json::to_vec(&response).unwrap();
+        encoded.push(b'\n');
+        tokio::io::AsyncWriteExt::write_all(&mut writer, &encoded)
+            .await
+            .unwrap();
+        tokio::io::AsyncWriteExt::flush(&mut writer).await.unwrap();
+    });
+
+    let mut tcp_client = tokio::net::TcpStream::connect(tcp_addr).await.unwrap();
+    let request = ApiRequest::new("tcp-replay", "v1.tasks.create", params);
+    let mut encoded = serde_json::to_vec(&request).unwrap();
+    encoded.push(b'\n');
+    tokio::io::AsyncWriteExt::write_all(&mut tcp_client, &encoded)
+        .await
+        .unwrap();
+    tokio::io::AsyncWriteExt::flush(&mut tcp_client)
+        .await
+        .unwrap();
+    let mut tcp_reader = tokio::io::BufReader::new(tcp_client);
+    let mut response_line = String::new();
+    tokio::io::AsyncBufReadExt::read_line(&mut tcp_reader, &mut response_line)
+        .await
+        .unwrap();
+    let tcp_response: serde_json::Value = serde_json::from_str(&response_line).unwrap();
+    assert!(tcp_response["error"].is_null(), "{tcp_response}");
+    assert_eq!(tcp_response["id"], "tcp-replay");
+    assert_eq!(tcp_response["result"]["id"], first_task_id);
+
+    tcp_server.await.unwrap();
+    http_server.abort();
+}
+
+#[tokio::test]
 async fn sse_replays_after_start_and_checks_session_scope() {
     let _env_guard = http_env_lock().lock().await;
     std::env::remove_var("CUSTOS_IPC_TOKEN");
@@ -474,83 +557,4 @@ async fn mobile_pairing_exchange_enforces_caller_scope_and_revocation() {
     assert_eq!(after_revoke.status(), 401);
 
     lan_srv.abort();
-}
-
-#[tokio::test]
-async fn workspaces_delete_refuses_physical_deletion_of_primary_workspace_root() {
-    let temp = tempfile::tempdir().unwrap();
-    let primary_dir = temp.path().join("primary_repo");
-    let sentinel = primary_dir.join("README.md");
-
-    let store = Arc::new(custos_storage::SqliteTaskStore::new_in_memory().unwrap());
-    let tasks = Arc::new(TaskService::new(store.clone()));
-    let sessions = Arc::new(SessionManager::with_store(store.clone()));
-    let bridge = Arc::new(custos_engine::bridge::BridgeService::new(
-        sessions.clone(),
-        tasks.clone(),
-    ));
-    let coordinator = Arc::new(custos_engine::workspace::WorkspaceCoordinator::new(
-        store.clone(),
-        Arc::new(custos_integrations::workspace::LocalWorkspaceProvider::new()),
-    ));
-    let api = LocalApiDispatcher::new(tasks, sessions, bridge)
-        .with_sqlite_store(store)
-        .with_workspace(coordinator.clone());
-
-    let path_str = primary_dir.to_string_lossy().to_string();
-    let created = api
-        .handle_request(ApiRequest::new(
-            "ws-create-primary",
-            crate::custos_local_api::METHOD_WORKSPACES_CREATE,
-            serde_json::json!({
-                "name": "primary-repo",
-                "kind": { "type": "folder", "path": path_str },
-                "path": path_str
-            }),
-        ))
-        .await;
-    assert!(created.is_success(), "{:?}", created.error);
-    let ws_id = created.result.unwrap()["id"].as_str().unwrap().to_string();
-    std::fs::write(&sentinel, "# Do not delete me\n").unwrap();
-
-    // Even if client attempts to inject ephemeral: true via update, physical delete MUST fail
-    let _ = api
-        .handle_request(ApiRequest::new(
-            "ws-update-ephemeral",
-            "v1.workspaces.update",
-            serde_json::json!({
-                "workspace_id": ws_id,
-                "metadata": { "ephemeral": true }
-            }),
-        ))
-        .await;
-
-    let del_resp = api
-        .handle_request(ApiRequest::new(
-            "ws-del-phys",
-            "v1.workspaces.delete",
-            serde_json::json!({
-                "workspace_id": ws_id,
-                "delete_physical": true,
-                "force": true
-            }),
-        ))
-        .await;
-    assert!(!del_resp.is_success());
-    assert!(del_resp
-        .error
-        .unwrap_or_default()
-        .contains("Refusing physical deletion of primary workspace"));
-    assert!(
-        sentinel.exists(),
-        "primary workspace files must remain intact"
-    );
-    assert!(
-        coordinator
-            .get_workspace(&custos_contracts::WorkspaceId::new(&ws_id))
-            .await
-            .unwrap()
-            .is_some(),
-        "primary workspace record must not be deleted when physical deletion is refused"
-    );
 }

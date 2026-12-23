@@ -282,7 +282,9 @@ Connection: close\r\n\r\n"
                 let body_str = String::from_utf8_lossy(&body_bytes);
                 if let Ok(req) = serde_json::from_str::<ApiRequest>(&body_str) {
                     if req.method == "v1.pairing.exchange" {
-                        let api_response = api.handle_request(req).await;
+                        let api_response = api
+                            .handle_request_with_caller_scope(req, "pairing:unauth")
+                            .await;
                         let resp_json = serde_json::to_string(&api_response)
                             .unwrap_or_else(|e| format!("{{\"error\":\"{e}\"}}"));
                         return write_json_response(

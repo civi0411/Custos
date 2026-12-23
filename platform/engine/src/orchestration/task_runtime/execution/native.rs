@@ -249,9 +249,25 @@ impl TaskRuntime {
             if let Some(ref store) = self.run_store {
                 store.save_launch_attempt(&launch).await?;
             }
-            let context_pack =
-                ContextPack::new(new_id("ctx"), Vec::new(), 0, "sha256:empty".into());
-            harness.execute_turn(wrun, &context_pack).await?
+            let empty_digest = ContextPack::digest_items(&[]);
+            let context_pack = ContextPack::new(new_id("ctx"), Vec::new(), 0, empty_digest.clone());
+            run.metadata["context_digest"] = serde_json::json!(empty_digest);
+            let mut receipt_opt = custos_contracts::ContextReceipt::new(
+                &run.id,
+                "native-context.v2",
+                &empty_digest,
+                "sha256:not-applicable",
+                0,
+                "native",
+                &harness_id,
+            )
+            .ok();
+            let turn_intents = harness.execute_turn(wrun, &context_pack).await?;
+            if let Some(ref mut receipt) = receipt_opt {
+                let _ = receipt.mark_delivered(&run.id);
+                run.metadata["context_receipt"] = serde_json::to_value(receipt).unwrap_or_default();
+            }
+            turn_intents
         };
 
         // Process generated action intents through Gate 4, Kernel, Outbox, and Sandbox

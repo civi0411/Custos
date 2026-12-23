@@ -162,11 +162,15 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                         continue;
                     }
                     let response = match serde_json::from_str::<ApiRequest>(&line) {
-                        Ok(req) => {
+                        Ok(mut req) => {
+                            // TCP credentials belong to the transport, outside the admitted payload.
+                            let provided_token = req
+                                .params
+                                .as_object_mut()
+                                .and_then(|params| params.remove("_ipc_token"));
                             if let Some(ref expected) = expected_token {
-                                let provided = req
-                                    .params
-                                    .get("_ipc_token")
+                                let provided = provided_token
+                                    .as_ref()
                                     .and_then(|v| v.as_str())
                                     .map(str::trim);
                                 if provided != Some(expected.as_str()) {

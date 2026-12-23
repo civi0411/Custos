@@ -19,7 +19,8 @@ impl LocalApiDispatcher {
                 return Ok(repo.clone());
             }
         }
-        self.activate_workbench_resources("quant");
+        self.activate_workbench_resources("quant")
+            .map_err(|error| error.to_string())?;
         if let Ok(guard) = self.workbenches.quant_repo.read() {
             if let Some(repo) = guard.as_ref() {
                 return Ok(repo.clone());
@@ -236,7 +237,7 @@ impl LocalApiDispatcher {
                 ) {
                     (Ok(p), Ok(q), Ok(f)) => (p, q, f),
                     (Err(e), _, _) | (_, Err(e), _) | (_, _, Err(e)) => {
-                        return ApiResponse::error(req.id, e)
+                        return ApiResponse::error(req.id, e);
                     }
                 };
                 let fee_ccy = req
@@ -340,7 +341,7 @@ impl LocalApiDispatcher {
                             return ApiResponse::error(
                                 req.id,
                                 format!("Dataset '{dataset_id}' not found"),
-                            )
+                            );
                         }
                         Err(e) => return ApiResponse::error(req.id, e.to_string()),
                     };

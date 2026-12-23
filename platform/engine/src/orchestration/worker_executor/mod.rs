@@ -306,12 +306,9 @@ impl StepExecutor for WorkerExecutor {
                     custos_contracts::WorkerRun::new(ctx.task_id.clone(), ctx.worker_id.clone(), 3)
                         .with_run_id(ctx.run_id.clone());
 
-                let context_pack = custos_contracts::ContextPack::new(
-                    new_id("ctx"),
-                    Vec::new(),
-                    0,
-                    "sha256:empty".into(),
-                );
+                let empty_digest = custos_contracts::ContextPack::digest_items(&[]);
+                let context_pack =
+                    custos_contracts::ContextPack::new(new_id("ctx"), Vec::new(), 0, empty_digest);
 
                 let intents = harness.execute_turn(&wrun, &context_pack).await?;
                 serde_json::to_value(&intents)

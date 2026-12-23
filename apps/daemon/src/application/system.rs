@@ -222,8 +222,9 @@ impl LocalApiDispatcher {
                     }
                     None => custos_protocol::profile::custos_home_dir()
                         .join("backups")
-                        .join(format!("snapshot-{}", chrono::Utc::now().timestamp())),
+                        .join(custos_contracts::new_id("snapshot")),
                 };
+                let _mutation_guard = self.env.candidate_mutation.lock().await;
                 match tokio::task::spawn_blocking(move || store.db().export_hot_backup(&dest_dir))
                     .await
                 {
@@ -418,15 +419,23 @@ pub(crate) fn read_storage_quota_policy(
         .and_then(|v| v.parse::<u64>().ok())
         .unwrap_or(10);
     let home = custos_protocol::profile::custos_home_dir();
-    let profile_cas = store
+    let mut cas_roots = vec![home.join("artifacts")];
+    if let Some(profile_dir) = store
         .db()
         .database_path()
-        .and_then(|p| p.parent().map(|d| d.join("cas")));
-    let cas_used_bytes = measure_dir_bytes_recursive(&home.join("artifacts"))
-        + profile_cas
-            .as_deref()
-            .map(measure_dir_bytes_recursive)
-            .unwrap_or(0);
+        .and_then(|p| p.parent().map(|d| d.to_path_buf()))
+    {
+        for sub in ["artifacts", "cas"] {
+            let candidate = profile_dir.join(sub);
+            if candidate.exists() && !cas_roots.contains(&candidate) {
+                cas_roots.push(candidate);
+            }
+        }
+    }
+    let cas_used_bytes: u64 = cas_roots
+        .iter()
+        .map(|root| measure_dir_bytes_recursive(root))
+        .fold(0u64, u64::saturating_add);
     let hibernated_runtimes = store
         .packages()
         .list_inventory()

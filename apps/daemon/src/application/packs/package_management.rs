@@ -19,8 +19,15 @@ impl LocalApiDispatcher {
                     if let Some(pack) = custos_engine::resolve_pack_by_id(&admitted) {
                         self.workbenches.pack_registry.register(pack);
                     }
-                    self.activate_workbench_resources(&admitted);
-                    self.sync_pack_verifiers();
+                    match self.activate_workbench_resources(&admitted) {
+                        Ok(()) => {
+                            self.sync_pack_verifiers();
+                        }
+                        Err(error) => {
+                            self.workbenches.pack_registry.unregister(&admitted);
+                            tracing::error!(component_id = %admitted, %error, "Enabled workbench is degraded because runtime initialization failed");
+                        }
+                    }
                 }
                 match store.packages().list_inventory() {
                     Ok(raw_items) => {
@@ -100,12 +107,15 @@ impl LocalApiDispatcher {
                                     .get(&cid)
                                     .map(|m| m.storage_manifest().default_quota_bytes)
                                     .unwrap_or(0);
+                                let degraded_reason = self.workbenches.init_error(&cid);
                                 serde_json::json!({
                                     "component_id": cid,
                                     "version": item.as_ref().map(|r| r.version.as_str()).unwrap_or("0.1.0"),
                                     "channel": item.as_ref().map(|r| r.channel.as_str()),
                                     "state": state,
                                     "availability": availability,
+                                    "degraded": degraded_reason.is_some(),
+                                    "degraded_reason": degraded_reason,
                                     "compiled_in": compiled_in,
                                     "installed_on_disk": installed_on_disk,
                                     "platform": item.as_ref().and_then(|r| r.platform.as_deref()),
@@ -297,7 +307,15 @@ impl LocalApiDispatcher {
                     if let Some(pack) = custos_engine::resolve_pack_by_id(component_id) {
                         self.workbenches.pack_registry.register(pack);
                     }
-                    self.activate_workbench_resources(component_id);
+                    if let Err(error) = self.activate_workbench_resources(component_id) {
+                        self.workbenches.set_hibernated(component_id, true);
+                        self.workbenches.pack_registry.unregister(component_id);
+                        let _ = store.packages().disable(component_id);
+                        return ApiResponse::error(
+                            req.id,
+                            format!("Installed workbench could not initialize: {error}"),
+                        );
+                    }
                     self.sync_pack_verifiers();
                     true
                 } else {
@@ -312,7 +330,6 @@ impl LocalApiDispatcher {
                         actor: None,
                     },
                 );
-
                 ApiResponse::success(
                     req.id,
                     serde_json::json!({
@@ -367,9 +384,11 @@ impl LocalApiDispatcher {
                     Some(s) => s,
                     None => return ApiResponse::error(req.id, "SqliteTaskStore not configured"),
                 };
-                let component_id = match req.params.get("component_id").and_then(|v| v.as_str()) {
-                    Some(id) => id,
-                    None => return ApiResponse::error(req.id, "Missing 'component_id' parameter"),
+                let component_id = match super::package_reconcile::parse_component_id(
+                    req.params.get("component_id").and_then(|v| v.as_str()),
+                ) {
+                    Ok(id) => id,
+                    Err(msg) => return ApiResponse::error(req.id, msg),
                 };
                 let existing_rows = store.packages().list_inventory().unwrap_or_default();
                 let has_usable_row = existing_rows.iter().any(|item| {
@@ -405,7 +424,9 @@ impl LocalApiDispatcher {
                         {
                             return ApiResponse::error(
                                 req.id,
-                                format!("Failed to materialize bundled workbench '{component_id}': {err_msg}"),
+                                format!(
+                                    "Failed to materialize bundled workbench '{component_id}': {err_msg}"
+                                ),
                             );
                         }
                         target_dir.display().to_string()
@@ -423,12 +444,25 @@ impl LocalApiDispatcher {
                 if let Err(e) = store.packages().enable(component_id) {
                     return ApiResponse::error(req.id, e.to_string());
                 }
-                // SADE Zero-Footprint Dynamic Activation: register into memory pack_registry, ModuleRegistry, and attach storage repo lazily
+                // Build and migrate the runtime resources before exposing the pack as ready.
+                Self::ensure_module_registered(component_id);
                 if let Some(pack) = custos_engine::resolve_pack_by_id(component_id) {
                     self.workbenches.pack_registry.register(pack);
                 }
-                Self::ensure_module_registered(component_id);
-                self.activate_workbench_resources(component_id);
+                if let Err(error) = self.activate_workbench_resources(component_id) {
+                    self.workbenches.set_hibernated(component_id, true);
+                    self.workbenches.pack_registry.unregister(component_id);
+                    let rollback_error = store.packages().disable(component_id).err();
+                    let detail = rollback_error
+                        .map(|rollback| {
+                            format!("{error}; failed to persist disabled state: {rollback}")
+                        })
+                        .unwrap_or_else(|| error.to_string());
+                    return ApiResponse::error(
+                        req.id,
+                        format!("Workbench was not activated: {detail}"),
+                    );
+                }
                 self.sync_pack_verifiers();
                 let _ = self.kernel.event_bus.send(
                     crate::api::contexts::DaemonBroadcastEvent::DomainDataUpdated {
@@ -517,7 +551,6 @@ impl LocalApiDispatcher {
                     .get("purge_data")
                     .and_then(|v| v.as_bool())
                     .unwrap_or(false);
-
                 let canonical = super::package_reconcile::canonical_pack_id(component_id);
                 // The module catalog describes compiled capabilities. Disable only this runtime.
                 self.workbenches.pack_registry.unregister(canonical);
@@ -526,24 +559,16 @@ impl LocalApiDispatcher {
                 if canonical != component_id {
                     self.release_workbench_resources(component_id).await;
                 }
-
                 if let Err(e) = store.packages().uninstall(component_id) {
                     return ApiResponse::error(req.id, e.to_string());
                 }
-
-                let root_dir = custos_protocol::profile::custos_home_dir();
-                let adapter =
-                    custos_integrations::host::packages::installer::LocalPackageTransferAdapter::new(
-                        &root_dir,
-                    );
-                let reclaimed_package_bytes =
-                    adapter.remove_component(component_id).await.unwrap_or(0);
-                let reclaimed_db_bytes = if purge_data {
-                    super::workbench_storage::purge_workbench_sqlite(store, component_id)
-                        .unwrap_or(0)
-                } else {
-                    0
-                };
+                let (reclaimed_package_bytes, reclaimed_db_bytes) =
+                    super::package_reconcile::reclaim_uninstalled_package_bytes(
+                        store,
+                        component_id,
+                        purge_data,
+                    )
+                    .await;
                 let _ = self.kernel.event_bus.send(
                     crate::api::contexts::DaemonBroadcastEvent::DomainDataUpdated {
                         workbench_id: component_id.to_string(),
@@ -553,7 +578,6 @@ impl LocalApiDispatcher {
                         actor: None,
                     },
                 );
-
                 ApiResponse::success(
                     req.id,
                     serde_json::json!({
@@ -569,3 +593,7 @@ impl LocalApiDispatcher {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "package_management_tests.rs"]
+mod tests;

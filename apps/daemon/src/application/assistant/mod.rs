@@ -5,6 +5,7 @@
 pub mod drafts;
 pub mod outbox;
 pub(crate) mod outbox_dispatch;
+pub mod outbox_reconcile;
 
 use super::*;
 
@@ -20,6 +21,9 @@ impl LocalApiDispatcher {
             METHOD_ASSISTANT_OUTBOX_APPROVE => outbox::handle_approve(self, req).await,
             METHOD_ASSISTANT_OUTBOX_REJECT => outbox::handle_reject(self, req).await,
             METHOD_ASSISTANT_OUTBOX_DISPATCH => outbox::handle_dispatch(self, req).await,
+            custos_protocol::local_api::methods::METHOD_ASSISTANT_OUTBOX_RECONCILE => {
+                outbox_reconcile::handle_reconcile(self, req).await
+            }
             unknown => ApiResponse::error(req.id, format!("Unknown method: {unknown}")),
         }
     }

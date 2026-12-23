@@ -283,6 +283,8 @@ impl WorkbenchStorageManifest {
 #[serde(rename_all = "snake_case")]
 pub enum DatasetFormat {
     NativeColumnarCcf1,
+    /// UTF-8 newline-delimited JSON without compression.
+    JsonLines,
     ZstdJsonLines,
     Parquet,
     Csv,
@@ -301,6 +303,74 @@ pub struct DatasetHandle {
     pub temporal_window: Option<BiTemporalWindow>,
     pub row_count: u64,
     pub byte_size: u64,
+    #[serde(default)]
+    pub provenance: Option<DatasetProvenance>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DatasetProvenance {
+    pub consent_granted: bool,
+    pub curation_policy: String,
+    #[serde(default)]
+    pub selected_record_ids: Vec<String>,
+    pub selected_record_digests: Vec<String>,
+    pub source_session_ids: Vec<String>,
+    pub eval_revision: Option<String>,
+    pub grader_revision: Option<String>,
+}
+
+impl DatasetProvenance {
+    pub fn validate(&self) -> Result<(), DomainError> {
+        if !self.consent_granted {
+            return Err(DomainError::Validation(
+                "Dataset provenance requires explicit consent".into(),
+            ));
+        }
+        if self.curation_policy.trim().is_empty() {
+            return Err(DomainError::Validation(
+                "Dataset provenance requires a curation policy revision".into(),
+            ));
+        }
+        if self.selected_record_ids.len() != self.selected_record_digests.len()
+            || self
+                .selected_record_ids
+                .iter()
+                .any(|id| id.trim().is_empty())
+            || self
+                .selected_record_digests
+                .iter()
+                .any(|digest| digest.trim().is_empty())
+        {
+            return Err(DomainError::Validation(
+                "Dataset provenance requires a non-empty ID and digest for each selected record"
+                    .into(),
+            ));
+        }
+        if self
+            .source_session_ids
+            .iter()
+            .any(|id| id.trim().is_empty())
+        {
+            return Err(DomainError::Validation(
+                "Dataset provenance source session IDs must not be empty".into(),
+            ));
+        }
+        if self.eval_revision.is_some() != self.grader_revision.is_some()
+            || self
+                .eval_revision
+                .as_ref()
+                .is_some_and(|revision| revision.trim().is_empty())
+            || self
+                .grader_revision
+                .as_ref()
+                .is_some_and(|revision| revision.trim().is_empty())
+        {
+            return Err(DomainError::Validation(
+                "Dataset provenance evaluation and grader revisions must be pinned together".into(),
+            ));
+        }
+        Ok(())
+    }
 }
 
 impl DatasetHandle {
@@ -332,7 +402,13 @@ impl DatasetHandle {
             temporal_window,
             row_count,
             byte_size,
+            provenance: None,
         })
+    }
+
+    pub fn with_provenance(mut self, provenance: DatasetProvenance) -> Self {
+        self.provenance = Some(provenance);
+        self
     }
 
     pub fn is_visible_at(&self, as_of_ts: i64) -> bool {
@@ -381,5 +457,51 @@ mod tests {
         let pit = BiTemporalWindow::try_new(1_000, 1_500).unwrap();
         assert!(!pit.is_visible_at(1_200));
         assert!(pit.is_visible_at(1_500));
+    }
+
+    #[test]
+    fn dataset_provenance_requires_consent_and_paired_pinned_revisions() {
+        let provenance = DatasetProvenance {
+            consent_granted: true,
+            curation_policy: "curation-v1".into(),
+            selected_record_ids: vec!["record-1".into()],
+            selected_record_digests: vec!["digest-1".into()],
+            source_session_ids: vec!["session-1".into()],
+            eval_revision: Some("eval-r1".into()),
+            grader_revision: Some("grader-r1".into()),
+        };
+        assert!(provenance.validate().is_ok());
+
+        let mut unconsented = provenance.clone();
+        unconsented.consent_granted = false;
+        assert!(unconsented.validate().is_err());
+
+        let mut mismatched_records = provenance.clone();
+        mismatched_records.selected_record_ids.clear();
+        assert!(mismatched_records.validate().is_err());
+
+        let mut unpaired_revision = provenance;
+        unpaired_revision.grader_revision = None;
+        assert!(unpaired_revision.validate().is_err());
+    }
+
+    #[test]
+    fn dataset_handles_without_provenance_remain_readable() {
+        let urr = UniversalResourceRef::new("research", "dataset", "legacy", "a".repeat(64));
+        let handle = DatasetHandle::new(
+            urr,
+            DataModality::Science,
+            PipelineStage::Silver,
+            DatasetFormat::JsonLines,
+            Vec::new(),
+            None,
+            1,
+            12,
+        )
+        .unwrap();
+        let mut value = serde_json::to_value(handle).unwrap();
+        value.as_object_mut().unwrap().remove("provenance");
+        let loaded: DatasetHandle = serde_json::from_value(value).unwrap();
+        assert!(loaded.provenance.is_none());
     }
 }

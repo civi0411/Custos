@@ -184,6 +184,54 @@ async fn test_outbox_mark_failed_and_get() {
 }
 
 #[tokio::test]
+async fn uncertain_outbox_persists_first_dispatch_reason() {
+    let root = tempfile::tempdir().unwrap();
+    let path = root.path().join("uncertain-outbox-reason.sqlite");
+    let repo = OutboxRepository::new(DbConnection::open(path.to_str().unwrap()).unwrap());
+    {
+        let conn = repo.db.lock().unwrap();
+        conn.execute(
+            "INSERT INTO tasks (id, title, status, created_at, updated_at) VALUES ('task-uncertain-reason', 'Uncertain fixture', 'running', datetime('now'), datetime('now'))",
+            [],
+        )
+        .unwrap();
+    }
+
+    let id = "outbox-uncertain-reason";
+    repo.enqueue(OutboxEntry::new(
+        id,
+        "task-uncertain-reason",
+        "action-uncertain-reason",
+        "permit-uncertain-reason",
+        "sha256:uncertain-reason",
+        None,
+        OutboxStatus::Pending,
+        Utc::now(),
+    ))
+    .await
+    .unwrap();
+    repo.mark_approved(id).await.unwrap();
+    repo.mark_dispatching(id).await.unwrap();
+
+    repo.mark_uncertain_with_reason(id, "remote accepted request but receipt timed out")
+        .await
+        .unwrap();
+    repo.mark_uncertain_with_reason(id, "later retry must not replace original evidence")
+        .await
+        .unwrap();
+    drop(repo);
+
+    let reopened = OutboxRepository::new(DbConnection::open(path.to_str().unwrap()).unwrap());
+    let entry = reopened.get(id).await.unwrap().unwrap();
+    assert_eq!(entry.status, OutboxStatus::Uncertain);
+    assert_eq!(
+        entry.error_message.as_deref(),
+        Some("remote accepted request but receipt timed out")
+    );
+    assert!(reopened.mark_dispatching(id).await.is_err());
+}
+
+#[tokio::test]
 async fn test_no_dispatch_before_approval_and_reconcile() {
     let db = DbConnection::open_in_memory().unwrap();
     let repo = OutboxRepository::new(db);

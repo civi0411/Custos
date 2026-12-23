@@ -97,6 +97,45 @@ pub trait ShadowGitPort: Send + Sync {
         Ok(commit_oid)
     }
 
+    /// Returns the immutable tree object for the current projected working tree without
+    /// changing the user's real Git index. Implementations that cannot snapshot a tree
+    /// must fail closed instead of inventing a tree identity.
+    fn worktree_tree_oid(&self, _repo_dir: &Path) -> Result<String, DomainError> {
+        Err(DomainError::Validation(
+            "Git adapter does not support reviewed tree snapshots".into(),
+        ))
+    }
+
+    /// Publishes the exact reviewed tree as a one-parent commit, only if HEAD and the
+    /// projected worktree tree still match the user's reviewed values.
+    fn create_clean_commit_expected_tree(
+        &self,
+        _repo_dir: &Path,
+        _expected_head_oid: &str,
+        _expected_tree_oid: &str,
+        _message_with_trailers: &str,
+    ) -> Result<String, DomainError> {
+        Err(DomainError::Validation(
+            "Git adapter does not support tree-pinned Ship".into(),
+        ))
+    }
+
+    /// Publishes the reviewed tree and creates a durable intent ref in the same Git ref
+    /// transaction. The intent ref keeps the commit reachable if the branch later moves
+    /// before Custos can persist its receipt.
+    fn create_clean_commit_expected_tree_pinned(
+        &self,
+        _repo_dir: &Path,
+        _expected_head_oid: &str,
+        _expected_tree_oid: &str,
+        _message_with_trailers: &str,
+        _intent_id: &str,
+    ) -> Result<String, DomainError> {
+        Err(DomainError::Validation(
+            "Git adapter does not support atomic tree-pinned Ship intent refs".into(),
+        ))
+    }
+
     /// Finds a previously created single-parent ship commit after a crash between
     /// Git ref update and durable receipt recording.
     fn find_clean_commit_by_intent(
