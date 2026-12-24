@@ -2,6 +2,16 @@ export interface DaemonTransport {
   request<T>(method: string, params?: Record<string, any>): Promise<T>;
 }
 
+export function awaitAbortable<T>(operation: Promise<T>, signal?: AbortSignal): Promise<T> {
+  if (!signal) return operation;
+  if (signal.aborted) return Promise.reject(signal.reason ?? new DOMException('Request aborted', 'AbortError'));
+  return new Promise<T>((resolve, reject) => {
+    const onAbort = () => reject(signal.reason ?? new DOMException('Request aborted', 'AbortError'));
+    signal.addEventListener('abort', onAbort, { once: true });
+    operation.then(resolve, reject).finally(() => signal.removeEventListener('abort', onAbort));
+  });
+}
+
 /**
  * Declarative Local API method classification aligned 1-for-1 with Rust `MethodSpec`
  * (`sdk/protocol/src/local_api/method_specs.rs` and `apps/daemon/src/api/commands.rs`).

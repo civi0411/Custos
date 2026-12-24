@@ -187,6 +187,8 @@ export const AppWorkspaceShell: React.FC<AppWorkspaceShellProps> = (props) => {
   }, []);
 
   const { selectRun } = useDownSidebar();
+  const allSessionsRef = useRef(allSessions);
+  allSessionsRef.current = allSessions;
 
   // Studio-local Keyboard Shortcuts (Cmd+Shift+K Tasks, Cmd+N New Session) & palette resource opener.
   // Global Cmd+K/P (Command Palette), Cmd+J (DownSidebar), and Alt+I (Inspector) live in RootLayout across all 3 rooms.
@@ -240,17 +242,28 @@ export const AppWorkspaceShell: React.FC<AppWorkspaceShellProps> = (props) => {
     requestedSessionId = activeSession.id,
     opts?: { placement?: 'primary' | 'split'; directSteer?: boolean },
   ) => {
+    const lockedWorkspaceId = activeWorkspaceId;
     void (async () => {
-      let targetSessionId =
-        requestedSessionId && allSessions.some((session) => session.id === requestedSessionId)
-          ? requestedSessionId
-          : sessions[0]?.id || '';
+      let targetSessionId = requestedSessionId || '';
+      let ensuredSessionId: string | null = null;
+      if (targetSessionId && !allSessionsRef.current.some((session) => session.id === targetSessionId)) {
+        onShowToast?.('That conversation is no longer available. Choose an active conversation and try again.');
+        return;
+      }
       if (!targetSessionId && onEnsureSession) {
         const createdId = await onEnsureSession();
-        if (createdId) targetSessionId = createdId;
+        if (createdId) {
+          targetSessionId = createdId;
+          ensuredSessionId = createdId;
+        }
       }
       if (!targetSessionId) {
         onShowToast?.('Could not open or create a conversation for this workbench.');
+        return;
+      }
+      // Revalidate existing target after any await before opening or mutating its draft.
+      if (!targetSessionId || (ensuredSessionId !== targetSessionId && !allSessionsRef.current.some((session) => session.id === targetSessionId))) {
+        onShowToast?.('The conversation changed while opening. Choose it again before attaching this context.');
         return;
       }
       if (targetSessionId !== activeSession.id) onSelectSession(targetSessionId);
@@ -258,15 +271,14 @@ export const AppWorkspaceShell: React.FC<AppWorkspaceShellProps> = (props) => {
       const currentActive = screenResourceTabs.tabs.find((t) => t.id === screenResourceTabs.activeTabId);
       const isCurrentlyOnChat = Boolean(currentActive && (currentActive.type === 'conversation' || currentActive.type === 'chat'));
       const placement: 'primary' | 'split' = opts?.placement || (isCurrentlyOnChat ? 'primary' : 'split');
-      const existingChat =
-        screenResourceTabs.tabs.find(
-          (t) => (t.type === 'conversation' || t.type === 'chat') && (!t.sessionId || t.sessionId === targetSessionId)
-        ) || screenResourceTabs.tabs.find((t) => t.type === 'conversation' || t.type === 'chat');
+      const existingChat = screenResourceTabs.tabs.find(
+        (t) => (t.type === 'conversation' || t.type === 'chat') && t.sessionId === targetSessionId
+      );
       if (existingChat) {
         if (placement === 'split') screenResourceTabs.requestSplitTab?.(existingChat.id, 60);
         else screenResourceTabs.setActiveTabId(existingChat.id);
       } else {
-        openTab('conversation', 'Chat', `custos://chat/${targetSessionId}`, undefined, activeWorkspaceId, placement, targetSessionId);
+        openTab('conversation', 'Chat', `custos://chat/${targetSessionId}`, undefined, lockedWorkspaceId, placement, targetSessionId);
       }
       if (opts?.directSteer && onSendMessage) {
         await onSendMessage(draft, targetSessionId);
@@ -371,7 +383,7 @@ export const AppWorkspaceShell: React.FC<AppWorkspaceShellProps> = (props) => {
   }, [activeSession.id, activeSession.sessionId, activeSession.taskId, activeSession.messages, selectRun]);
 
   return (
-    <div className="custos-workspace flex flex-col h-full w-full font-sans overflow-hidden select-none" data-workbench={mode}>
+    <div className="custos-workspace flex flex-col h-full w-full font-sans overflow-hidden" data-workbench={mode}>
       {savedWorkError && (
         <div role="alert" className="flex items-center justify-between gap-3 border-b border-task-failed/30 bg-task-failed/10 px-4 py-2 text-xs text-task-failed">
           <span>{savedWorkError}</span>

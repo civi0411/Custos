@@ -62,6 +62,11 @@ export interface SupervisionLogEntry {
   metadata: Record<string, any>;
 }
 
+export interface SupervisionLogCursor {
+  timestamp_ms: number;
+  id: string;
+}
+
 export interface SupervisionFinding {
   id: string;
   run_id: string;

@@ -100,7 +100,8 @@ async function ensureConnected(
     };
     activeSource = es;
   } catch {
-    // Daemon offline; reconnect cleanly when listeners remain active
+    // Invalidate snapshots once the first connection after an offline start opens.
+    wasDisconnected = true;
     if (listeners.size > 0 && reconnectTimer === null) {
       reconnectTimer = window.setTimeout(() => {
         reconnectTimer = null;

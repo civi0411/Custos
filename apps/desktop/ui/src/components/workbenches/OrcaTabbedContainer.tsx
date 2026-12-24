@@ -226,9 +226,22 @@ export const OrcaTabbedContainer = React.memo(function OrcaTabbedContainer(props
       resourceTabs.setActiveTabId((idx >= 0 ? (remaining[idx] ?? remaining[idx - 1]) : remaining[0]) || tabIds.find(id => id !== tabId) || '');
     }
   };
-  const closeMany = (idsToClose: string[], nextActiveId?: string) => {
+  const closeMany = async (idsToClose: string[], nextActiveId?: string) => {
     if (!idsToClose.length) return;
     const drop = new Set(idsToClose);
+    const activeRunCount = resourceTabs.tabs.filter((t) => {
+      if (!drop.has(t.id) || !t.sessionId) return false;
+      return props.allSessions?.find((s) => s.id === t.sessionId)?.taskStatus === 'running';
+    }).length;
+    if (activeRunCount > 0) {
+      const ok = await confirmDialog({
+        title: `Close ${activeRunCount} active tab${activeRunCount === 1 ? '' : 's'}`,
+        message: `${activeRunCount} tab${activeRunCount === 1 ? ' has' : 's have'} an active agent run. Close anyway?`,
+        confirmLabel: 'Close tabs',
+        danger: true,
+      });
+      if (!ok) return;
+    }
     const liveGroups = canvasGroups(stateRef.current.root);
     let remainingGroupCount = liveGroups.length;
     for (const g of liveGroups) {
@@ -436,9 +449,13 @@ export const OrcaTabbedContainer = React.memo(function OrcaTabbedContainer(props
                         const index = group.tabIds.indexOf(id);
                         if (event.key === 'Delete') {
                           const next = group.tabIds[index + 1] || group.tabIds[index - 1];
-                          close(id);
-                          if (next) { focus(group, next); requestAnimationFrame(() => document.getElementById(`tab-${next}`)?.focus()); }
-                          else requestAnimationFrame(() => rootRef.current?.querySelector<HTMLButtonElement>('[data-group-id] button[aria-label="Open resource in group"]')?.focus());
+                          void (async () => {
+                            await close(id);
+                            if (stateRef.current.root && !canvasGroups(stateRef.current.root).some((g) => g.tabIds.includes(id))) {
+                              if (next) { focus(group, next); requestAnimationFrame(() => document.getElementById(`tab-${next}`)?.focus()); }
+                              else requestAnimationFrame(() => rootRef.current?.querySelector<HTMLButtonElement>('[data-group-id] button[aria-label="Open resource in group"]')?.focus());
+                            }
+                          })();
                           return;
                         }
                         const next = group.tabIds[event.key === 'Home' ? 0 : event.key === 'End' ? group.tabIds.length - 1

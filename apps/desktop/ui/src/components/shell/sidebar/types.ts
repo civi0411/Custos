@@ -52,12 +52,6 @@ export interface WorktreeItem {
   isRunning?: boolean;
   isBlocked?: boolean;
   sessionCount?: number;
-  agentActivity?: {
-    status: 'running' | 'blocked' | 'completed';
-    title: string;
-    model?: string;
-    timeAgo?: string;
-  } | null;
 }
 
 export interface WorkspaceItem {

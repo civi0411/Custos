@@ -6,13 +6,13 @@ export interface OrderTicketFormProps {
   ticketSymbol: string;
   ticketDirection: 'buy' | 'sell' | 'sell_short' | 'buy_to_cover';
   ticketQty: number;
-  ticketPrice: number;
+  ticketPrice: number | null;
   gateVerdict: string | null;
   loading: boolean;
   onSymbolChange: (v: string) => void;
   onDirectionChange: (v: 'buy' | 'sell' | 'sell_short' | 'buy_to_cover') => void;
   onQtyChange: (v: number) => void;
-  onPriceChange: (v: number) => void;
+  onPriceChange: (v: number | null) => void;
   onCheckGate: () => void;
   onDraftOrder: () => void;
 }
@@ -98,8 +98,9 @@ export const OrderTicketForm: React.FC<OrderTicketFormProps> = ({
             id={`${fieldId}-px`}
             type="number"
             step="0.01"
-            value={ticketPrice}
-            onChange={(e) => onPriceChange(Number(e.target.value))}
+            value={ticketPrice ?? ''}
+            placeholder="—"
+            onChange={(e) => onPriceChange(e.target.value ? Number(e.target.value) : null)}
             className="w-full px-2.5 py-1.5 rounded bg-[var(--color-surface-2)] border border-[var(--color-border-subtle)] text-xs font-mono font-medium text-[var(--color-fg)] focus-visible:outline-2 focus-visible:outline-focus-ring focus:border-task-active"
           />
         </div>
@@ -107,7 +108,7 @@ export const OrderTicketForm: React.FC<OrderTicketFormProps> = ({
 
       <div className="flex flex-wrap items-center justify-between gap-2 pt-2">
         <span className="text-xs font-mono text-[var(--color-fg-muted)]">
-          Est. Notional: ${(ticketQty * ticketPrice).toLocaleString()} · Algorithm: Limit-Then-Market
+          Est. Notional: {ticketPrice != null ? `$${(ticketQty * ticketPrice).toLocaleString()}` : '—'} · Algorithm: Limit-Then-Market
         </span>
         <div className="flex flex-wrap items-center gap-2">
           <button

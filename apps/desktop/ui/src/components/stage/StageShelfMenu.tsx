@@ -9,6 +9,7 @@ interface StageShelfMenuProps {
   activeTaskId?: string;
   activeSessionId?: string;
   loading?: boolean;
+  error?: string | null;
   onSelect: (art: StageArtifact) => void;
   onRefresh: () => void;
 }
@@ -19,6 +20,7 @@ export const StageShelfMenu: React.FC<StageShelfMenuProps> = ({
   activeTaskId,
   activeSessionId,
   loading,
+  error,
   onSelect,
   onRefresh,
 }) => {
@@ -122,8 +124,18 @@ export const StageShelfMenu: React.FC<StageShelfMenuProps> = ({
             ))}
           </div>
 
+          {error && (
+            <div role="status" className="border-b border-border-subtle px-2.5 py-2 text-[10.5px] text-task-blocked">
+              {shelf.length > 0 ? error : 'Could not load deliverables. Refresh to retry.'}
+            </div>
+          )}
+
           <div className="max-h-72 overflow-y-auto p-1">
-            {filtered.length === 0 ? (
+            {filtered.length === 0 && loading ? (
+              <div role="status" className="px-2.5 py-4 text-center text-[11px] text-fg-muted">
+                Loading deliverables…
+              </div>
+            ) : filtered.length === 0 ? (
               <div className="px-2.5 py-4 text-center text-[11px] text-fg-muted">
                 No saved deliverables in scope yet.
               </div>

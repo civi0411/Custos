@@ -30,7 +30,6 @@ import { contextMenuService } from '@/components/common/context-menu/ContextMenu
 
 interface RunsLedgerPaneProps {
   sessionId?: string;
-  workspaceId?: string;
   toolbarNavigation?: React.ReactNode;
   toolbarExtra?: React.ReactNode;
   onSwitchToNotebook?: () => void;
@@ -41,7 +40,6 @@ interface RunsLedgerPaneProps {
 
 export const RunsLedgerPane: React.FC<RunsLedgerPaneProps> = ({
   sessionId,
-  workspaceId,
   toolbarNavigation,
   toolbarExtra,
   onSwitchToNotebook,
@@ -49,7 +47,7 @@ export const RunsLedgerPane: React.FC<RunsLedgerPaneProps> = ({
   onShowToast,
   onOpenTab,
 }) => {
-  const [runs, setRuns] = useState<ResearchExperimentRun[]>([]);
+  const [loadedRuns, setRuns] = useState<ResearchExperimentRun[]>([]);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState<'all' | 'ok' | 'failed'>('all');
@@ -67,15 +65,15 @@ export const RunsLedgerPane: React.FC<RunsLedgerPaneProps> = ({
       .listResearchRuns()
       .then((loaded) => {
         if (!active) return;
-        const scoped = sessionId ? loaded.filter(run => run.sessionId === sessionId) : [];
-        const effective = scoped.length > 0 ? scoped : loaded;
-        setRuns(effective);
-        setExpandedId((prev) => prev ?? effective[0]?.runId ?? null);
+        setRuns(loaded);
+        const first = loaded.find((run) => !sessionId || run.sessionId === sessionId);
+        setExpandedId((prev) => prev ?? first?.runId ?? null);
       })
       .catch((err) => { if (active) setLoadError(String(err)); });
     return () => { active = false; };
   }, [sessionId, syncNonce]);
 
+  const runs = sessionId ? loadedRuns.filter((run) => run.sessionId === sessionId) : loadedRuns;
   const filteredRuns = runs.filter((r) => {
     const matchesSearch =
       r.command.toLowerCase().includes(search.toLowerCase()) ||
@@ -497,7 +495,7 @@ export const RunsLedgerPane: React.FC<RunsLedgerPaneProps> = ({
                   {/* Embedded Execution Waterfall */}
                   {inspectingRunId === run.runId && (
                     <div className="h-96 rounded-xl border border-border-subtle overflow-hidden">
-                      <RunWaterfallInspector runId={run.runId} sessionId={sessionId} workspaceId={workspaceId} embedded />
+                      <RunWaterfallInspector runId={run.runId} sessionId={run.sessionId} embedded />
                     </div>
                   )}
 

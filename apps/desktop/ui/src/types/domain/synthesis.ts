@@ -310,6 +310,8 @@ export interface HandoffToCodingParams {
 export interface HandoffToCodingResult {
   handoff_id: string;
   handoffId?: string;
+  reconciliation_state: 'completed' | 'proposal_changed';
+  reconciliationState?: 'completed' | 'proposal_changed';
   proposal_id?: string | null;
   proposalId?: string | null;
   task_ids: string[];

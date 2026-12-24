@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { Bot, RefreshCw, Search, SplitSquareHorizontal } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { buildBossRoomRoute } from '@/architecture/bossNavigation';
+import { EvaluatorRegistryCard } from './EvaluatorRegistryCard';
 import { daemonClient } from '@/api/daemon_client';
 import type { CheckpointResumeAssessment, ResearchExecutionRecord } from '@/types/research';
 import { contextMenuService } from '@/components/common/context-menu/ContextMenuService';
@@ -202,6 +203,7 @@ export function TrainingRunsPane({
                   <p className="mt-3 text-xs text-fg-muted">Read-only inspection. No compute was allocated and no training was started.</p></>}
             </div>
           </article>}
+          <EvaluatorRegistryCard />
         </div>
       </div>}
     <footer className="px-3 py-2 border-t border-border-default text-xs text-fg-muted">/ Search · ↑↓ Focus attempt · Enter Select · Esc Clear search</footer>

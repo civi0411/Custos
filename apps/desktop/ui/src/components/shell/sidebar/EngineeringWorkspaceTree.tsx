@@ -114,21 +114,23 @@ export const EngineeringWorkspaceTree: React.FC<EngineeringWorkspaceTreeProps> =
             {/* ── Level 1: Project Group Header (chevron-left aligned) ── */}
             {!isRootRepository && (
               <div
-                className="flex items-center justify-between px-2 py-1.5 rounded-md select-none cursor-pointer group/proj hover:bg-surface-2 transition"
-                onClick={() =>
-                  setExpandedProjects((prev) => ({
-                    ...prev,
-                    [group.id]: !isGroupExpanded,
-                  }))
-                }
+                className="flex items-center justify-between px-2 py-1.5 rounded-md select-none group/proj hover:bg-surface-2 transition"
                 onContextMenu={(e) => {
                   e.preventDefault();
                   e.stopPropagation();
                   openGroupMenu(e.clientX, e.clientY, e.currentTarget);
                 }}
               >
-                <div className="flex items-center gap-1.5 min-w-0 flex-1">
-                  <span className="text-fg-subtle group-hover/proj:text-fg-editor transition shrink-0">
+                <button
+                  type="button"
+                  aria-expanded={isGroupExpanded}
+                  aria-controls={`project-group-${group.id}`}
+                  aria-label={isGroupExpanded ? `Collapse project ${group.name}` : `Expand project ${group.name}`}
+                  onClick={() => setExpandedProjects((prev) => ({ ...prev, [group.id]: !isGroupExpanded }))}
+                  className="flex min-w-0 flex-1 items-center gap-1.5 rounded text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-workbench-accent"
+                  title={isGroupExpanded ? 'Collapse project' : 'Expand project'}
+                >
+                  <span className="inline-flex size-5 shrink-0 items-center justify-center rounded text-fg-subtle hover:text-fg-editor">
                     {isGroupExpanded ? (
                       <ChevronDown className="size-3" />
                     ) : (
@@ -144,7 +146,7 @@ export const EngineeringWorkspaceTree: React.FC<EngineeringWorkspaceTreeProps> =
                       {group.workspaces.length}
                     </span>
                   )}
-                </div>
+                </button>
 
                 <div className="flex items-center gap-0.5 shrink-0 opacity-0 group-hover/proj:opacity-100 focus-within:opacity-100 transition">
                   <button
@@ -153,7 +155,7 @@ export const EngineeringWorkspaceTree: React.FC<EngineeringWorkspaceTreeProps> =
                       e.stopPropagation();
                       void handleAddRepoToProject();
                     }}
-                    className="p-1 rounded hover:bg-surface-3 text-fg-subtle hover:text-fg-editor transition cursor-pointer"
+                    className="p-1 rounded hover:bg-surface-3 text-fg-subtle hover:text-fg-editor transition cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-workbench-accent"
                     title="Add repository to project"
                     aria-label="Add repository to project"
                   >
@@ -166,7 +168,7 @@ export const EngineeringWorkspaceTree: React.FC<EngineeringWorkspaceTreeProps> =
                       const r = e.currentTarget.getBoundingClientRect();
                       openGroupMenu(r.left, r.bottom + 4, e.currentTarget);
                     }}
-                    className="p-1 rounded hover:bg-surface-3 text-fg-subtle hover:text-fg-editor transition cursor-pointer"
+                    className="p-1 rounded hover:bg-surface-3 text-fg-subtle hover:text-fg-editor transition cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-workbench-accent"
                     title={`Actions for ${group.name}`}
                     aria-label={`Project group actions for ${group.name}`}
                   >
@@ -178,7 +180,7 @@ export const EngineeringWorkspaceTree: React.FC<EngineeringWorkspaceTreeProps> =
 
             {/* ── Level 2 & 3: Workspaces & Worktrees ── */}
             {isGroupExpanded && (
-              <div className={isRootRepository ? 'space-y-1.5' : 'space-y-1 border-l border-border-subtle ml-2.5 pl-2'}>
+              <div id={!isRootRepository ? `project-group-${group.id}` : undefined} className={isRootRepository ? 'space-y-1.5' : 'space-y-1 border-l border-border-subtle ml-2.5 pl-2'}>
                 {group.workspaces.map((ws) => {
                   const isCreating = creatingWorktreeFor === ws.id;
                   const isWsExpanded = expandedWorkspaces[ws.id] ?? (ws.worktrees.length > 1 || isCreating);
@@ -232,7 +234,7 @@ export const EngineeringWorkspaceTree: React.FC<EngineeringWorkspaceTreeProps> =
                     <div key={`${ws.id}:${normPath(ws.path)}`} className="space-y-1">
                       {/* Workspace / Repository Header */}
                       <div
-                        className={`flex items-center justify-between px-2 py-1.5 select-none cursor-pointer group/repo rounded-lg transition ${
+                        className={`flex items-center justify-between px-2 py-1.5 select-none group/repo rounded-lg transition ${
                           isRepoActive
                             ? 'bg-surface-3 text-fg-editor'
                             : 'hover:bg-surface-2 text-fg-editor'
@@ -241,17 +243,6 @@ export const EngineeringWorkspaceTree: React.FC<EngineeringWorkspaceTreeProps> =
                           e.preventDefault();
                           e.stopPropagation();
                           openRepoMenu(e.clientX, e.clientY, e.currentTarget);
-                        }}
-                        onClick={() => {
-                          const target =
-                            ws.worktrees.find((wt) => wt.id === activeWorkspaceId) ||
-                            ws.worktrees.find((wt) => wt.isMain) ||
-                            ws.worktrees[0];
-                          if (target) {
-                            void handleSelectWorkspaceItem(target.id, target.path);
-                          } else {
-                            void handleSelectWorkspaceItem(ws.id, ws.path);
-                          }
                         }}
                       >
                         <div className="flex items-center gap-1.5 min-w-0 flex-1">
@@ -267,7 +258,7 @@ export const EngineeringWorkspaceTree: React.FC<EngineeringWorkspaceTreeProps> =
                                   [ws.id]: !isWsExpanded,
                                 }));
                               }}
-                              className="text-fg-subtle hover:text-fg-editor transition p-0.5 rounded cursor-pointer shrink-0"
+                              className="text-fg-subtle hover:text-fg-editor transition p-0.5 rounded cursor-pointer shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-workbench-accent"
                               title={isWsExpanded ? 'Collapse worktrees' : 'Expand worktrees'}
                             >
                               {isWsExpanded ? (
@@ -280,31 +271,43 @@ export const EngineeringWorkspaceTree: React.FC<EngineeringWorkspaceTreeProps> =
                             <span className="w-4 shrink-0" />
                           )}
 
-                          <FolderGit2 className={`size-3.5 shrink-0 ${isRepoActive ? 'text-fg-editor' : 'text-fg-muted'}`} />
-
-                          <span className={`truncate text-[12px] ${isRepoActive ? 'text-fg-editor font-semibold' : 'text-fg-editor font-medium'}`}>
-                            {ws.name}
-                          </span>
-
-                          {!isWsExpanded && singleWt ? (
-                            (() => {
-                              const showBranch =
-                                Boolean(singleWt.branch) &&
-                                singleWt.branch.toLowerCase() !== ws.name.toLowerCase();
-                              if (!showBranch && singleWt.dirtyCount <= 0) return null;
-                              return (
-                                <span className="shrink-0 font-mono text-[10px] text-fg-subtle">
-                                  {showBranch ? singleWt.branch : ''}
-                                  {showBranch && singleWt.dirtyCount > 0 ? ' · ' : ''}
-                                  {singleWt.dirtyCount > 0 ? `${singleWt.dirtyCount}*` : ''}
-                                </span>
-                              );
-                            })()
-                          ) : ws.worktrees.length > 1 ? (
-                            <span className="font-mono text-[9px] text-fg-subtle">
-                              ({ws.worktrees.length})
+                          <button
+                            type="button"
+                            aria-label={`Open repository ${ws.name}`}
+                            onClick={() => {
+                              const target =
+                                ws.worktrees.find((wt) => wt.id === activeWorkspaceId) ||
+                                ws.worktrees.find((wt) => wt.isMain) ||
+                                ws.worktrees[0];
+                              if (target) void handleSelectWorkspaceItem(target.id, target.path);
+                              else void handleSelectWorkspaceItem(ws.id, ws.path);
+                            }}
+                            className="flex min-w-0 flex-1 items-center gap-1.5 rounded text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-workbench-accent"
+                          >
+                            <FolderGit2 className={`size-3.5 shrink-0 ${isRepoActive ? 'text-fg-editor' : 'text-fg-muted'}`} />
+                            <span className={`truncate text-[12px] ${isRepoActive ? 'text-fg-editor font-semibold' : 'text-fg-editor font-medium'}`}>
+                              {ws.name}
                             </span>
-                          ) : null}
+                            {!isWsExpanded && singleWt ? (
+                              (() => {
+                                const showBranch =
+                                  Boolean(singleWt.branch) &&
+                                  singleWt.branch.toLowerCase() !== ws.name.toLowerCase();
+                                if (!showBranch && singleWt.dirtyCount <= 0) return null;
+                                return (
+                                  <span className="shrink-0 font-mono text-[10px] text-fg-subtle">
+                                    {showBranch ? singleWt.branch : ''}
+                                    {showBranch && singleWt.dirtyCount > 0 ? ' · ' : ''}
+                                    {singleWt.dirtyCount > 0 ? `${singleWt.dirtyCount}*` : ''}
+                                  </span>
+                                );
+                              })()
+                            ) : ws.worktrees.length > 1 ? (
+                              <span className="font-mono text-[9px] text-fg-subtle">
+                                ({ws.worktrees.length})
+                              </span>
+                            ) : null}
+                          </button>
                         </div>
 
                         <div className="flex items-center gap-0.5 opacity-0 group-hover/repo:opacity-100 focus-within:opacity-100 transition shrink-0">
@@ -315,7 +318,7 @@ export const EngineeringWorkspaceTree: React.FC<EngineeringWorkspaceTreeProps> =
                               setCreatingWorktreeFor(ws.id);
                               setExpandedWorkspaces((prev) => ({ ...prev, [ws.id]: true }));
                             }}
-                            className="p-1 rounded text-fg-subtle hover:text-fg-editor hover:bg-surface-2 transition cursor-pointer"
+                            className="p-1 rounded text-fg-subtle hover:text-fg-editor hover:bg-surface-2 transition cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-workbench-accent"
                             title={`Create new worktree from ${ws.name}`}
                             aria-label={`New worktree for ${ws.name}`}
                           >
@@ -328,7 +331,7 @@ export const EngineeringWorkspaceTree: React.FC<EngineeringWorkspaceTreeProps> =
                               const rect = e.currentTarget.getBoundingClientRect();
                               openRepoMenu(rect.left, rect.bottom + 4, e.currentTarget);
                             }}
-                            className="p-1 rounded text-fg-subtle hover:text-fg-editor hover:bg-surface-2 transition cursor-pointer"
+                            className="p-1 rounded text-fg-subtle hover:text-fg-editor hover:bg-surface-2 transition cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-workbench-accent"
                             title={`Actions for ${ws.name}`}
                             aria-label={`Project actions for ${ws.name}`}
                           >
@@ -508,19 +511,6 @@ export const EngineeringWorkspaceTree: React.FC<EngineeringWorkspaceTreeProps> =
                                   </div>
                                 </div>
 
-                                {/* Agent Activity Line (Real Data from Session) */}
-                                {wt.agentActivity && (
-                                  <div className="flex items-center gap-1 pl-3 mt-0.5 text-[10px] text-fg-subtle truncate font-sans">
-                                    <span className="truncate max-w-[140px]">
-                                      {wt.agentActivity.title}
-                                    </span>
-                                    {wt.agentActivity.model && (
-                                      <span className="font-mono truncate max-w-[65px]">
-                                        · {wt.agentActivity.model}
-                                      </span>
-                                    )}
-                                  </div>
-                                )}
                               </div>
                             );
                           })}

@@ -34,6 +34,7 @@ export interface StageContextValue {
   error: string | null;
   shelf: StageArtifact[];
   shelfLoading: boolean;
+  shelfError: string | null;
   unreadUpdate: boolean;
   zenOpen: boolean;
   setZenOpen: (open: boolean) => void;
@@ -54,4 +55,10 @@ export interface StageContextValue {
   openStageShelf: () => void;
   canApproveCurrentDeliverable: boolean;
   approveCurrentDeliverable: () => Promise<void>;
+  compareRef: ArtifactRef | null;
+  compareArtifact: StageArtifact | null;
+  compareLoading: boolean;
+  compareError: string | null;
+  openCompare: (target: ArtifactRef | StageArtifact) => Promise<void>;
+  closeCompare: () => void;
 }

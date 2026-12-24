@@ -9,6 +9,11 @@ export interface RunStrategySweepParams {
   commission?: number;
   walk_forward_split?: number;
   cost_multipliers?: number[];
+  expected_candidate_revision?: string;
+  expected_dataset_revision?: string;
+  expected_split_revision?: string;
+  train_end_idx?: number;
+  validation_end_idx?: number;
 }
 
 export interface CostStressPoint {
@@ -34,6 +39,9 @@ export interface SweepCandidateResult {
 }
 
 export interface StrategySweepResult {
+  dataset_revision: string;
+  candidate_revision: string;
+  split_revision: string;
   symbol: string;
   timeframe: string;
   bars_count: number;

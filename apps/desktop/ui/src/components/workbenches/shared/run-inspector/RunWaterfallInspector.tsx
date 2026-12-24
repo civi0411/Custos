@@ -61,19 +61,23 @@ export const RunWaterfallInspector: React.FC<RunWaterfallInspectorProps> = ({
     : null;
   const activeScope = useRef(JSON.stringify([runId, workspaceId]));
   const waterfallRequest = useRef(0);
+  const waterfallAbort = useRef<AbortController | null>(null);
   activeScope.current = JSON.stringify([runId, workspaceId]);
 
   const fetchWaterfall = async (silent = false) => {
     const scope = JSON.stringify([runId, workspaceId]);
     if (!runId || activeScope.current !== scope) return;
     const requestId = ++waterfallRequest.current;
+    waterfallAbort.current?.abort();
+    const controller = new AbortController();
+    waterfallAbort.current = controller;
     if (!silent) setLoading(true);
     setError('');
     try {
-      const data = await daemonClient.getRunWaterfall(runId, workspaceId);
+      const data = await daemonClient.getRunWaterfall(runId, workspaceId, controller.signal);
       if (requestId === waterfallRequest.current && activeScope.current === scope) setDetail(data);
     } catch (err: any) {
-      if (!silent && requestId === waterfallRequest.current && activeScope.current === scope) setError(err?.message || String(err));
+      if (!controller.signal.aborted && !silent && requestId === waterfallRequest.current && activeScope.current === scope) setError(err?.message || String(err));
     } finally {
       if (requestId === waterfallRequest.current && activeScope.current === scope) setLoading(false);
     }
@@ -82,7 +86,11 @@ export const RunWaterfallInspector: React.FC<RunWaterfallInspectorProps> = ({
   useEffect(() => {
     setSelectedSpan(null);
     void fetchWaterfall();
-    return () => { waterfallRequest.current += 1; };
+    return () => {
+      waterfallRequest.current += 1;
+      waterfallAbort.current?.abort();
+      waterfallAbort.current = null;
+    };
   }, [runId, workspaceId]);
 
   useEffect(() => {

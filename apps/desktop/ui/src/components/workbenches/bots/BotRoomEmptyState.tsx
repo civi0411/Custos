@@ -34,6 +34,7 @@ export const BotRoomEmptyState: React.FC<BotRoomEmptyStateProps> = ({
   mode,
   isBoss,
   target,
+  personas,
   roomMembers,
   onPrefillPrompt,
   onInsertMention,
@@ -86,20 +87,22 @@ export const BotRoomEmptyState: React.FC<BotRoomEmptyStateProps> = ({
           </p>
         </div>
 
-        {/* Cross-workbench starter prompts (prefill only, never auto-execute) */}
-        <div className="w-full space-y-1.5">
-          {BOSS_STARTERS.map((prompt) => (
-            <button
-              key={prompt}
-              type="button"
-              onClick={() => onPrefillPrompt(prompt)}
-              className="flex w-full items-center justify-between gap-2 rounded-lg border border-border-subtle bg-surface-1/60 px-3 py-1.5 text-left text-[11px] text-fg-muted hover:bg-surface-2 hover:text-fg-editor transition cursor-pointer"
-            >
-              <span className="truncate">{prompt}</span>
-              <ArrowUpRight className="size-3 shrink-0 opacity-60" />
-            </button>
-          ))}
-        </div>
+        {/* Cross-workbench starter prompts only when specialist bots exist */}
+        {personas.filter((p) => p.id !== target.id && p.role_tier !== 'boss').length > 0 && (
+          <div className="w-full space-y-1.5">
+            {BOSS_STARTERS.map((prompt) => (
+              <button
+                key={prompt}
+                type="button"
+                onClick={() => onPrefillPrompt(prompt)}
+                className="flex w-full items-center justify-between gap-2 rounded-lg border border-border-subtle bg-surface-1/60 px-3 py-1.5 text-left text-[11px] text-fg-muted hover:bg-surface-2 hover:text-fg-editor transition cursor-pointer"
+              >
+                <span className="truncate">{prompt}</span>
+                <ArrowUpRight className="size-3 shrink-0 opacity-60" />
+              </button>
+            ))}
+          </div>
+        )}
       </div>
     );
   }

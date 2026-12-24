@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { confirmDialog } from '@/components/common/ConfirmModal';
 import { DockHeaderBar } from './right-sidebar/DockPrimitives';
 
 const CodingDockPanel = React.lazy(() =>
@@ -67,15 +68,12 @@ export const RightSidebarDockPanels: React.FC<DockProps> = ({
   activeWorkspace,
   activeSession,
   activeTask: rawActiveTask,
-  tasks = [],
   workspaces = [],
   onSelectWorkspace,
   onOpenTab,
   onBadgeCountsChange,
 }) => {
-  const activeTask = rawActiveTask || (tabId === 'live_risk'
-    ? tasks.find((t) => String(t.contract?.pack_id || t.metadata?.pack_id || '').toLowerCase().includes('quant')) || null
-    : null);
+  const activeTask = rawActiveTask || null;
   const gov = useGovernance();
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -277,12 +275,21 @@ export const RightSidebarDockPanels: React.FC<DockProps> = ({
   const rejectOutbox = useCallback((id: string) => { void runDockAction(() => daemonClient.rejectOutbox(id)); }, [runDockAction]);
   const dispatchOutbox = useCallback((id: string) => { void runDockAction(() => daemonClient.dispatchOutbox(id)); }, [runDockAction]);
   const approveQuantOrder = useCallback((orderId: string, permitId: string, orderTaskId?: string) => {
-    const tid = orderTaskId || activeTask?.id || tasks.find((t) => String(t.contract?.pack_id || t.metadata?.pack_id || '').toLowerCase().includes('quant'))?.id;
-    if (!tid) { setError('Open Alpha Studio or create a Quant task before approving this order.'); return; }
+    const tid = orderTaskId || activeTask?.id;
+    if (!tid) { setError('Select a Quant task in Alpha Studio before approving this order.'); return; }
     void runDockAction(() => daemonClient.approveQuantOrder({ order_id: orderId, permit_id: permitId, task_id: tid }));
-  }, [activeTask?.id, tasks, runDockAction]);
+  }, [activeTask?.id, runDockAction]);
   const triggerQuantKillSwitch = useCallback(() => {
-    void runDockAction(() => daemonClient.triggerQuantKillSwitch({ reason: 'Manual Kill-Switch from Live Risk Inspector' }));
+    void (async () => {
+      const confirmed = await confirmDialog({
+        title: 'Trigger Kill-Switch?',
+        message: 'Cancel all pending Draft/AwaitingPermit tickets across all Quant strategies? Approved/Routed orders are not cancelled automatically.',
+        confirmLabel: 'Cancel Pending Tickets',
+        danger: true,
+      });
+      if (!confirmed) return;
+      await runDockAction(() => daemonClient.triggerQuantKillSwitch({ reason: 'Manual Kill-Switch from Live Risk Inspector (all pending local tickets)' }));
+    })();
   }, [runDockAction]);
   const handleStageAll = useCallback(() => {
     if (!activeWorkspace?.id) return;
@@ -308,9 +315,21 @@ export const RightSidebarDockPanels: React.FC<DockProps> = ({
   const resolveBotItem = useCallback((id: string, resolution: 'accept' | 'dismiss' | 'start' | 'answer', selectedOptions?: string[]) => {
     void runDockAction(() => daemonClient.personas.resolvePersonaItem(id, resolution, selectedOptions));
   }, [runDockAction]);
-  const resolveHookPermission = useCallback((requestId: string, allow: boolean) => {
-    void runDockAction(() => daemonClient.resolveHookPermission(requestId, allow));
-  }, [runDockAction]);
+  const resolveHookPermission = useCallback(async (requestId: string, allow: boolean) => {
+    const actionScopeKey = scopeKey;
+    setError(null);
+    setLoading(true);
+    try {
+      await daemonClient.resolveHookPermission(requestId, allow);
+      await refresh();
+    } catch (reason) {
+      if (currentScopeKey.current === actionScopeKey) {
+        setError(reason instanceof Error ? reason.message : String(reason));
+        setLoading(false);
+      }
+      throw reason;
+    }
+  }, [refresh, scopeKey]);
   const resolveMemoryProposal = useCallback((proposalId: string, accept: boolean) => {
     void runDockAction(() => daemonClient.resolveMemoryProposal(proposalId, accept));
   }, [runDockAction]);

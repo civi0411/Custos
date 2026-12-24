@@ -140,10 +140,15 @@ export function useSidebarLifecycle(params: {
     if (ws?.id) onSelectWorkspace(ws.id);
   };
 
-  const handleCloseStudy = (path: string) => {
+  const handleCloseStudy = async (path: string) => {
     const matchedWs = workspaces.find((w) => normPath(w.path) === normPath(path));
     if (matchedWs?.id) {
-      void daemonClient.deleteWorkspace(matchedWs.id, false, false).then(() => refreshWorkspaces()).catch(() => {});
+      try {
+        await daemonClient.deleteWorkspace(matchedWs.id, false, false);
+      } catch (err) {
+        onShowToast?.(`Could not close research study: ${err instanceof Error ? err.message : String(err)}`);
+        return;
+      }
     }
     const next = researchStudies.filter((s) => s.path !== path);
     setResearchStudies(next);
@@ -160,6 +165,14 @@ export function useSidebarLifecycle(params: {
         }
       } catch {}
       emitAppEvent('custos:research-study-changed', { path: successor?.path ?? null, name: successor?.name ?? null });
+    }
+    if (matchedWs?.id) {
+      try {
+        await refreshWorkspaces();
+      } catch (err) {
+        onShowToast?.(`Research study closed, but workspace list could not refresh: ${err instanceof Error ? err.message : String(err)}`);
+        return;
+      }
     }
     onShowToast?.('Closed research study from sidebar.');
   };

@@ -35,10 +35,9 @@ QUANT_PANES.riskaudit = QUANT_PANES.risk_audit;
 
 export function renderQuantPane(ctx: DomainPaneContext): React.ReactNode | null {
   const { session } = ctx;
-  const fallbackQuantTask = ctx.tasks?.find((t) =>
-    String(t.contract?.pack_id || t.metadata?.pack_id || '').toLowerCase().includes('quant')
-  );
-  const taskId = ctx.tab.taskId || ctx.selectedTaskId || session?.taskId || fallbackQuantTask?.id || undefined;
+  // A Quant pane must stay bound to its explicit tab/session selection. Borrowing the
+  // first Quant task in the global list can silently run against another workspace.
+  const taskId = ctx.tab.taskId || ctx.selectedTaskId || session?.taskId || undefined;
   const workspaceId = ctx.tab.workspaceId || ctx.activeWorkspaceId;
   const sessionId = ctx.tab.sessionId || session?.id;
   const scopeKey = taskId

@@ -23,25 +23,126 @@ import { contextMenuService } from '@/components/common/context-menu/ContextMenu
 import { HumanAgentGuide, useAgentSurfaceSync } from '@/components/common/HumanAgentGuide';
 import { useOptionalStage } from '@/components/stage/StageContext';
 
+interface VersionedArtifactWire {
+  artifact_id?: string;
+  artifact_path?: string;
+  artifactPath?: string;
+  version?: number;
+  content_version?: number;
+  latest_version?: number;
+  latestVersion?: number;
+  title?: string;
+  content?: string | null;
+  cas_sha256?: string;
+  digest?: string;
+  latest_content_hash?: string;
+  latestContentHash?: string;
+  created_at?: number;
+  workbench_id?: string;
+  workspace_id?: string;
+  versions?: Array<{
+    version: number;
+    created_at?: number;
+    timestamp?: number;
+    run_id?: string;
+    produced_by_run_id?: string;
+    producedByRunId?: string;
+  }>;
+  annotations?: ArtifactDetailResponse['annotations'];
+}
+
+export function mapArtifactDetailToInspectorData(
+  detail: VersionedArtifactWire,
+): { inspectorData: ArtifactInspectorData; currentVersion: number; latestVersion: number; artifactId?: string } {
+  const path = detail.artifact_path || detail.artifactPath || detail.title || 'artifact';
+  const currentVersion = Number(detail.version ?? detail.content_version ?? detail.latest_version ?? detail.latestVersion ?? 1);
+  const rawVersions = Array.isArray(detail.versions) ? detail.versions : [];
+  const maxVersionInList = rawVersions.reduce((max, v) => Math.max(max, Number(v.version) || 0), 0);
+  const latestVersion = Math.max(currentVersion, Number(detail.latest_version ?? detail.latestVersion ?? 0), maxVersionInList || 1);
+  const versions: ArtifactVersion[] = rawVersions.map((v) => {
+    const verNum = Number(v.version);
+    const runId = v.run_id || v.produced_by_run_id || v.producedByRunId;
+    const rawTs = v.created_at ?? v.timestamp;
+    const isLoaded = verNum === currentVersion && detail.content != null;
+    return {
+      label: `v${verNum}`,
+      code: isLoaded ? String(detail.content) : '',
+      contentAvailable: isLoaded,
+      executionLog: runId ? `Produced by run: ${runId}` : undefined,
+      timestamp: typeof rawTs === 'number' && Number.isFinite(rawTs) ? rawTs * 1000 : undefined,
+      reviewPassed: undefined,
+    };
+  });
+
+  const inspectorData: ArtifactInspectorData = {
+    title: detail.title || path.split('/').pop() || path,
+    filename: path,
+    activeVersion: `v${currentVersion}`,
+    versions:
+      versions.length > 0
+        ? versions
+        : [
+            {
+              label: `v${currentVersion}`,
+              code: detail.content != null ? String(detail.content) : '',
+              contentAvailable: detail.content != null,
+              timestamp: typeof detail.created_at === 'number' ? detail.created_at * 1000 : undefined,
+              reviewPassed: undefined,
+            },
+          ],
+    inputs: [],
+    code: detail.content != null ? String(detail.content) : '',
+    language: path.endsWith('.py')
+      ? 'python'
+      : path.endsWith('.md')
+      ? 'markdown'
+      : path.endsWith('.json')
+      ? 'json'
+      : path.endsWith('.ts') || path.endsWith('.tsx')
+      ? 'typescript'
+      : 'text',
+    reviewPassed: undefined,
+    reviewFindings: (detail.annotations || []).map((ann) => ({
+      level: ann.status === 'addressed' ? 'ok' : 'warn',
+      title: `Annotation by ${ann.actor}`,
+      evidence: ann.note,
+      check: `target: ${ann.target?.type || 'general'}`,
+    })),
+  };
+
+  return {
+    inspectorData,
+    currentVersion,
+    latestVersion,
+    artifactId: detail.artifact_id,
+  };
+}
+
 interface ArtifactsWorkbenchPaneProps {
   onShowToast?: (msg: string) => void;
   selectedArtifactPath?: string;
   workspaceId?: string;
+  workbenchId?: string;
   onAskAgent?: (draft: string) => void;
 }
 
 export const ArtifactsWorkbenchPane: React.FC<ArtifactsWorkbenchPaneProps> = ({
   onShowToast,
   workspaceId,
+  workbenchId = 'research',
   selectedArtifactPath: initialPath,
   onAskAgent,
 }) => {
   const [artifacts, setArtifacts] = useState<ArtifactSummary[]>([]);
   const [selectedPath, setSelectedPath] = useState<string | null>(initialPath || null);
+  const [viewedVersion, setViewedVersion] = useState<number | null>(null);
   useEffect(() => {
-    if (initialPath) setSelectedPath(initialPath);
+    if (initialPath) {
+      setSelectedPath(initialPath);
+      setViewedVersion(null);
+    }
   }, [initialPath]);
-  const [artifactDetail, setArtifactDetail] = useState<ArtifactDetailResponse | null>(null);
+  const [artifactDetail, setArtifactDetail] = useState<VersionedArtifactWire | null>(null);
   const [lineageGraph, setLineageGraph] = useState<ArtifactLineageGraph | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
   const [activeView, setActiveView] = useState<'inspector' | 'lineage'>('inspector');
@@ -53,26 +154,44 @@ export const ArtifactsWorkbenchPane: React.FC<ArtifactsWorkbenchPaneProps> = ({
   const [lineageError, setLineageError] = useState<string | null>(null);
   const [artifactRetryCount, setArtifactRetryCount] = useState(0);
   const stage = useOptionalStage();
+  const listEpochRef = useRef(0);
 
   const fetchArtifacts = async () => {
+    const listEpoch = ++listEpochRef.current;
     setIsLoading(true);
     setListError(null);
     try {
-      const list = await daemonClient.listArtifacts();
+      const list = await daemonClient.shared.listScopedArtifacts({
+        workbench_id: workbenchId,
+        ...(workspaceId ? { workspace_id: workspaceId } : {}),
+      });
+      if (listEpoch !== listEpochRef.current) return;
       const effective = Array.isArray(list) ? list : [];
       setArtifacts(effective);
-      if (!selectedPath && effective.length > 0) {
-        setSelectedPath(effective[0].artifact_path || effective[0].artifactPath || null);
-      }
+      setSelectedPath((prev) => {
+        if (prev && effective.some((a) => (a.artifact_path || a.artifactPath || (a as any).artifact_id) === prev)) {
+          return prev;
+        }
+        // Keep explicit deep-linked target so missing artifacts show an error instead of silently swapping.
+        if (initialPath && prev === initialPath) return prev;
+        return effective[0]?.artifact_path || effective[0]?.artifactPath || (effective[0] as any)?.artifact_id || null;
+      });
     } catch (err: any) {
+      if (listEpoch !== listEpochRef.current) return;
       setListError(err?.message || String(err));
     } finally {
-      setIsLoading(false);
+      if (listEpoch === listEpochRef.current) setIsLoading(false);
     }
   };
 
   const requestEpoch = useRef(0);
-  useEffect(() => { void fetchArtifacts(); }, []);
+  useEffect(() => {
+    listEpochRef.current++;
+    setArtifacts([]);
+    setArtifactDetail(null);
+    void fetchArtifacts();
+    return () => { listEpochRef.current++; };
+  }, [workspaceId, workbenchId]);
   useAgentSurfaceSync(() => { void fetchArtifacts(); });
   useEffect(() => {
     const epoch = ++requestEpoch.current;
@@ -87,7 +206,14 @@ export const ArtifactsWorkbenchPane: React.FC<ArtifactsWorkbenchPaneProps> = ({
     }
     setIsLoadingDetail(true);
     setIsLoadingLineage(true);
-    void daemonClient.getArtifact(selectedPath, workspaceId)
+    const selectedEntry = artifacts.find(
+      (a) => (a.artifact_path || a.artifactPath || (a as any).artifact_id) === selectedPath
+    );
+    const selectedArtifactId = (selectedEntry as any)?.artifact_id || (selectedEntry as any)?.id || null;
+    const detailRequest = selectedArtifactId
+      ? daemonClient.getArtifactById(String(selectedArtifactId)).then((res) => res as VersionedArtifactWire)
+      : daemonClient.getArtifact(selectedPath, workspaceId).then((res) => res as unknown as VersionedArtifactWire);
+    void detailRequest
       .then((detail) => {
         if (epoch === requestEpoch.current) {
           setArtifactDetail(detail || null);
@@ -125,57 +251,29 @@ export const ArtifactsWorkbenchPane: React.FC<ArtifactsWorkbenchPaneProps> = ({
   const isInitialLoading = isLoading && artifacts.length === 0;
   const isEmpty = !isLoading && !listError && artifacts.length === 0;
 
-  // Convert ArtifactDetailResponse into ArtifactInspectorData for ArtifactInspector
-  const inspectorData: ArtifactInspectorData | null = useMemo(() => {
-    if (!artifactDetail) return null;
-    const path = artifactDetail.artifact_path || artifactDetail.artifactPath || 'artifact';
-    const versions: ArtifactVersion[] = (artifactDetail.versions || []).map((v) => ({
-      label: `v${v.version}`,
-      code: v.version === artifactDetail.content_version ? (artifactDetail.content || '') : '',
-      contentAvailable: v.version === artifactDetail.content_version,
-      executionLog:
-        v.produced_by_run_id || v.producedByRunId
-          ? `Produced by run: ${v.produced_by_run_id || v.producedByRunId}`
-          : undefined,
-      timestamp: v.timestamp * 1000,
-      reviewPassed: undefined,
-    }));
-
+  const mappedDetail = useMemo(
+    () => (artifactDetail ? mapArtifactDetailToInspectorData(artifactDetail) : null),
+    [artifactDetail],
+  );
+  const inspectorData = mappedDetail?.inspectorData ?? null;
+  const normalizedDetail: ArtifactDetailResponse | undefined = useMemo(() => {
+    if (!artifactDetail || !mappedDetail) return undefined;
+    const path = artifactDetail.artifact_path || artifactDetail.artifactPath || '';
     return {
-      title: path.split('/').pop() || path,
-      filename: path,
-      activeVersion: `v${artifactDetail.latest_version || artifactDetail.latestVersion || 1}`,
-      versions:
-        versions.length > 0
-          ? versions
-          : [
-              {
-                label: 'v1',
-                code: artifactDetail.content || '',
-                contentAvailable: artifactDetail.content != null,
-                reviewPassed: undefined,
-              },
-            ],
-      inputs: [],
-      code: artifactDetail.content || '',
-      language: path.endsWith('.py')
-        ? 'python'
-        : path.endsWith('.md')
-        ? 'markdown'
-        : path.endsWith('.json')
-        ? 'json'
-        : path.endsWith('.ts') || path.endsWith('.tsx')
-        ? 'typescript'
-        : 'text',
-      reviewPassed: undefined,
-      reviewFindings: (artifactDetail.annotations || []).map((ann) => ({
-        level: ann.status === 'addressed' ? 'ok' : 'warn',
-        title: `Annotation by ${ann.actor}`,
-        evidence: ann.note,
-        check: `target: ${ann.target?.type || 'general'}`,
-      })),
+      artifact_path: path,
+      latest_version: mappedDetail.latestVersion,
+      latest_content_hash:
+        artifactDetail.latest_content_hash ||
+        artifactDetail.latestContentHash ||
+        artifactDetail.cas_sha256 ||
+        artifactDetail.digest ||
+        '',
+      versions: (artifactDetail.versions || []) as unknown as ArtifactDetailResponse['versions'],
+      annotations: artifactDetail.annotations || [],
+      content: artifactDetail.content != null ? String(artifactDetail.content) : undefined,
+      content_version: mappedDetail.currentVersion,
     };
-  }, [artifactDetail]);
+  }, [artifactDetail, mappedDetail]);
 
   return (
     <div className="flex h-full w-full flex-col bg-canvas text-fg-editor">
@@ -218,10 +316,17 @@ export const ArtifactsWorkbenchPane: React.FC<ArtifactsWorkbenchPaneProps> = ({
             <button
               type="button"
               onClick={() => {
+                const selectedEntry = artifacts.find(
+                  (a) => (a.artifact_path || a.artifactPath || (a as any).artifact_id) === selectedPath
+                );
+                const stageId = mappedDetail?.artifactId
+                  || (selectedEntry as any)?.artifact_id
+                  || (selectedEntry as any)?.id
+                  || selectedPath;
                 void stage.open({
                   source: 'version',
-                  id: selectedPath,
-                  version: Number((artifactDetail as any)?.latest_version || 1),
+                  id: String(stageId),
+                  version: viewedVersion ?? mappedDetail?.currentVersion ?? 1,
                 });
               }}
               className="rounded-md border border-workbench-accent/40 bg-workbench-accent/10 px-2 py-1 text-[11px] font-medium text-workbench-accent hover:bg-workbench-accent/20 cursor-pointer"
@@ -373,7 +478,7 @@ export const ArtifactsWorkbenchPane: React.FC<ArtifactsWorkbenchPaneProps> = ({
                 <button type="button" className="canvas-open-button" onClick={() => setArtifactRetryCount((count) => count + 1)}>Retry</button>
               </div>
             ) : inspectorData ? (
-              <ArtifactInspector key={selectedPath} data={inspectorData} detail={artifactDetail || undefined} onAskAgent={onAskAgent} onSaveAnnotation={async annotation => {
+              <ArtifactInspector key={selectedPath} data={inspectorData} detail={normalizedDetail} onVersionChange={setViewedVersion} onAskAgent={onAskAgent} onSaveAnnotation={async annotation => {
                 await daemonClient.saveResearchAnnotation(annotation);
                 const annotations = await daemonClient.listResearchAnnotations(annotation.artifactPath);
                 setArtifactDetail(previous => previous ? { ...previous, annotations } : previous);
