@@ -11,7 +11,7 @@ impl LocalApiDispatcher {
                         return ApiResponse::error(
                             req.id,
                             "ResearchRepository not configured on daemon",
-                        )
+                        );
                     }
                 };
                 let claim_id = match req.params.get("claim_id").and_then(|v| v.as_str()) {
@@ -44,13 +44,19 @@ impl LocalApiDispatcher {
                         return ApiResponse::error(
                             req.id,
                             "ResearchRepository not configured on daemon",
-                        )
+                        );
                     }
                 };
+                #[cfg(test)]
+                let inject_proposal_edit_before_settle = req
+                    .params
+                    .get("_test_edit_proposal_before_settle")
+                    .and_then(serde_json::Value::as_bool)
+                    .unwrap_or(false);
                 let params: HandoffToCodingParams = match serde_json::from_value(req.params) {
                     Ok(p) => p,
                     Err(e) => {
-                        return ApiResponse::error(req.id, format!("Invalid handoff params: {e}"))
+                        return ApiResponse::error(req.id, format!("Invalid handoff params: {e}"));
                     }
                 };
 
@@ -63,7 +69,7 @@ impl LocalApiDispatcher {
                                 format!(
                                     "Research handoff proposal '{proposal_id}' no longer exists"
                                 ),
-                            )
+                            );
                         }
                         Err(error) => return ApiResponse::error(req.id, error.to_string()),
                     }
@@ -94,14 +100,24 @@ impl LocalApiDispatcher {
                         Ok(_) => {
                             return ApiResponse::error(
                                 req.id,
-                                format!("Research handoff proposal '{proposal_id}' changed while the plan was being prepared; review and retry"),
-                            )
+                                format!(
+                                    "Research handoff proposal '{proposal_id}' changed while the plan was being prepared; review and retry"
+                                ),
+                            );
                         }
                         Err(error) => return ApiResponse::error(req.id, error.to_string()),
                     }
                 }
 
-                let plan_bytes = match serde_json::to_vec(&plan.task_commands) {
+                let mut canonical_items = Vec::with_capacity(plan.task_commands.len());
+                for cmd in &plan.task_commands {
+                    match serde_json::to_string(cmd) {
+                        Ok(s) => canonical_items.push(s),
+                        Err(error) => return ApiResponse::error(req.id, error.to_string()),
+                    }
+                }
+                canonical_items.sort();
+                let plan_bytes = match serde_json::to_vec(&canonical_items) {
                     Ok(bytes) => bytes,
                     Err(error) => return ApiResponse::error(req.id, error.to_string()),
                 };
@@ -136,19 +152,21 @@ impl LocalApiDispatcher {
                     Err(e) => return ApiResponse::error(req.id, e.to_string()),
                 };
 
-                if let Some(snapshot) = proposal_snapshot.as_ref() {
-                    if let Err(error) =
-                        SynthesisService::mark_proposal_completed_if_unchanged(&research, snapshot)
-                    {
-                        return ApiResponse::error(
-                            req.id,
-                            format!("Handoff {handoff_id} created task IDs {created_task_ids:?}, but proposal settlement failed: {error}. Retry this handoff to reconcile."),
-                        );
+                #[cfg(test)]
+                if inject_proposal_edit_before_settle {
+                    if let Some(snapshot) = proposal_snapshot.as_ref() {
+                        let mut edited = snapshot.clone();
+                        edited.summary.push_str(" test-injected edit");
+                        if let Err(error) = research.save_synthesis_proposal(&edited) {
+                            return ApiResponse::error(req.id, error.to_string());
+                        }
                     }
                 }
 
-                let handoff_res = HandoffToCodingResult {
+                let mut handoff_res = HandoffToCodingResult {
                     handoff_id,
+                    reconciliation_state:
+                        custos_workbench_research::HandoffReconciliationState::Completed,
                     proposal_id: params.proposal_id,
                     task_ids: created_task_ids,
                     workspace_id: params.workspace_id,
@@ -158,6 +176,18 @@ impl LocalApiDispatcher {
                     caveats: plan.caveats,
                     timestamp: chrono::Utc::now().timestamp(),
                 };
+
+                if let Some(snapshot) = proposal_snapshot.as_ref() {
+                    if let Err(error) =
+                        SynthesisService::mark_proposal_completed_if_unchanged(&research, snapshot)
+                    {
+                        handoff_res.reconciliation_state =
+                            custos_workbench_research::HandoffReconciliationState::ProposalChanged;
+                        handoff_res.caveats.push(format!(
+                            "Tasks were created, but proposal settlement needs review: {error}"
+                        ));
+                    }
+                }
 
                 match serde_json::to_value(&handoff_res) {
                     Ok(val) => ApiResponse::success(req.id, val),
@@ -244,7 +274,7 @@ async fn create_task_batch(
             Err(error) => {
                 return Err(format!(
                     "Handoff {handoff_id} paused after task IDs {created_ids:?}: {error}"
-                ))
+                ));
             }
         }
     }

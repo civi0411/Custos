@@ -5,6 +5,13 @@ use std::path::PathBuf;
 
 const MAX_SAFE_CAS_READ: u64 = 256 * 1024 * 1024; // 256 MiB
 
+#[cfg(test)]
+fn exit_cas_publication_child_at(stage: &str) {
+    if std::env::var("CUSTOS_CAS_PUBLISH_CRASH_STAGE").as_deref() == Ok(stage) {
+        std::process::exit(87);
+    }
+}
+
 pub struct FsArtifactStore {
     base_dir: PathBuf,
 }
@@ -127,29 +134,45 @@ impl ArtifactStore for FsArtifactStore {
             .await
             .map_err(|e| DomainError::Validation(e.to_string()))?;
 
-        // 1. Write to temporary file first (Crash and partial write safety)
-        tokio::fs::write(&temp_path, data)
-            .await
-            .map_err(|e| DomainError::Validation(e.to_string()))?;
-
-        // 2. Atomic rename to canonical hash path
-        if let Err(e) = tokio::fs::rename(&temp_path, &path).await {
+        // Stage bytes and atomically link the digest path without replacing an
+        // existing object. Concurrent identical puts are idempotent; corrupt
+        // existing bytes are reported and never overwritten.
+        if let Err(error) = tokio::fs::write(&temp_path, data).await {
             let _ = tokio::fs::remove_file(&temp_path).await;
-            return Err(DomainError::Validation(format!(
-                "failed to atomically commit artifact: {}",
-                e
-            )));
+            return Err(DomainError::Validation(error.to_string()));
         }
-
-        // 3. Verify digest matches hash
-        let written_hash = digest(data);
-        if written_hash != hash {
-            let _ = tokio::fs::remove_file(&path).await;
-            return Err(DomainError::Validation(format!(
-                "CAS integrity check failed after write: expected {}, got {}",
-                hash, written_hash
-            )));
+        #[cfg(test)]
+        exit_cas_publication_child_at("before_link");
+        match tokio::fs::hard_link(&temp_path, &path).await {
+            Ok(()) => {}
+            Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {
+                let existing = match tokio::fs::read(&path).await {
+                    Ok(existing) => existing,
+                    Err(read_error) => {
+                        let _ = tokio::fs::remove_file(&temp_path).await;
+                        return Err(DomainError::Validation(format!(
+                            "failed verifying existing CAS object {hash}: {read_error}"
+                        )));
+                    }
+                };
+                let existing_hash = digest(&existing);
+                if existing_hash != hash || existing.len() as u64 != size_bytes {
+                    let _ = tokio::fs::remove_file(&temp_path).await;
+                    return Err(DomainError::Validation(format!(
+                        "existing CAS object failed integrity verification: expected {hash}, got {existing_hash}"
+                    )));
+                }
+            }
+            Err(error) => {
+                let _ = tokio::fs::remove_file(&temp_path).await;
+                return Err(DomainError::Validation(format!(
+                    "failed to publish CAS object without overwriting: {error}"
+                )));
+            }
         }
+        #[cfg(test)]
+        exit_cas_publication_child_at("after_link");
+        let _ = tokio::fs::remove_file(&temp_path).await;
 
         Ok(ArtifactRef {
             id,
@@ -220,6 +243,63 @@ mod tests {
         let retrieved = store.get(&art_ref.hash).await.unwrap();
         assert_eq!(retrieved, Some(payload.to_vec()));
         assert!(store.exists(&art_ref.hash).await.unwrap());
+    }
+
+    #[tokio::test]
+    async fn cas_put_replay_never_overwrites_existing_object() {
+        let dir = tempdir().unwrap();
+        let store = FsArtifactStore::new(dir.path().to_path_buf());
+        let payload = b"content-addressed bytes";
+        let artifact = store.put(payload, None).await.unwrap();
+
+        let replay = store.put(payload, None).await.unwrap();
+        assert_eq!(replay.hash, artifact.hash);
+        assert_eq!(
+            store.get(&artifact.hash).await.unwrap(),
+            Some(payload.to_vec())
+        );
+
+        tokio::fs::write(&artifact.path, b"corrupt bytes")
+            .await
+            .unwrap();
+        assert!(store.put(payload, None).await.is_err());
+        assert!(store.get(&artifact.hash).await.is_err());
+    }
+
+    #[tokio::test]
+    async fn cas_publication_recovers_after_child_exit_at_hard_link_boundaries() {
+        const STORE_ENV: &str = "CUSTOS_CAS_PUBLISH_CRASH_STORE";
+        const PAYLOAD: &[u8] = b"content survives CAS publication process interruption";
+
+        if let Ok(store_path) = std::env::var(STORE_ENV) {
+            let store = FsArtifactStore::new(store_path.into());
+            let _ = store.put(PAYLOAD, Some("text/plain".into())).await;
+            panic!("child did not exit at its requested hard-link boundary");
+        }
+
+        let root = tempdir().unwrap();
+        let hash = digest(PAYLOAD);
+        for (stage, should_exist) in [("before_link", false), ("after_link", true)] {
+            let store_path = root.path().join(stage);
+            let destination = store_path.join(&hash);
+            let status = std::process::Command::new(std::env::current_exe().unwrap())
+                .arg("cas_publication_recovers_after_child_exit_at_hard_link_boundaries")
+                .arg("--nocapture")
+                .env(STORE_ENV, &store_path)
+                .env("CUSTOS_CAS_PUBLISH_CRASH_STAGE", stage)
+                .status()
+                .unwrap();
+
+            assert_eq!(status.code(), Some(87), "stage {stage}");
+            assert_eq!(destination.exists(), should_exist, "stage {stage}");
+            let store = FsArtifactStore::new(store_path);
+            if should_exist {
+                assert_eq!(store.get(&hash).await.unwrap(), Some(PAYLOAD.to_vec()));
+            }
+            let replay = store.put(PAYLOAD, Some("text/plain".into())).await.unwrap();
+            assert_eq!(replay.hash, hash);
+            assert_eq!(store.get(&hash).await.unwrap(), Some(PAYLOAD.to_vec()));
+        }
     }
 
     #[tokio::test]

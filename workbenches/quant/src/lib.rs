@@ -63,6 +63,7 @@ impl WorkbenchModule for QuantModule {
             include_str!("../migrations/0043_quant_production_schema.sql"),
             include_str!("../migrations/0044_quant_position_task_scope.sql"),
             include_str!("../migrations/0045_quant_pit_universe_and_fenced_ledger.sql"),
+            include_str!("../migrations/0046_quant_study_family_ledger.sql"),
         ]
     }
 

@@ -104,6 +104,81 @@ impl LocalShadowGitAdapter {
         }
         Ok(String::from_utf8_lossy(&out.stdout).to_string())
     }
+
+    fn create_reviewed_commit(
+        &self,
+        repo_dir: &Path,
+        expected_head_oid: &str,
+        expected_tree_oid: &str,
+        message_with_trailers: &str,
+        intent_id: Option<&str>,
+    ) -> Result<String, DomainError> {
+        if let Some(intent_id) = intent_id {
+            if intent_id.is_empty()
+                || intent_id.len() > 128
+                || !intent_id
+                    .bytes()
+                    .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_'))
+            {
+                return Err(DomainError::Validation(
+                    "Git Ship intent ID is not a valid ref component".into(),
+                ));
+            }
+        }
+        let current_head = self.rev_parse(repo_dir, "HEAD")?;
+        if current_head != expected_head_oid {
+            return Err(DomainError::Conflict(format!(
+                "Git HEAD changed from reviewed {expected_head_oid} to {current_head}; review again before Ship"
+            )));
+        }
+        let current_tree = self.worktree_tree_oid(repo_dir)?;
+        if current_tree != expected_tree_oid {
+            return Err(DomainError::Conflict(format!(
+                "Git worktree changed from reviewed tree {expected_tree_oid} to {current_tree}; review again before Ship"
+            )));
+        }
+
+        let signing = Self::git_cmd(repo_dir)
+            .args(["config", "--bool", "--get", "commit.gpgsign"])
+            .output()
+            .map_err(|error| {
+                DomainError::Validation(format!(
+                    "Cannot inspect Git commit signing policy: {error}"
+                ))
+            })?;
+        let sign_commit = if signing.status.success() {
+            String::from_utf8_lossy(&signing.stdout).trim() == "true"
+        } else if signing.status.code() == Some(1) {
+            false
+        } else {
+            return Err(DomainError::Validation(format!(
+                "Cannot inspect Git commit signing policy: {}",
+                String::from_utf8_lossy(&signing.stderr).trim()
+            )));
+        };
+        let mut commit_args = vec!["commit-tree"];
+        if sign_commit {
+            commit_args.push("-S");
+        }
+        commit_args.extend([expected_tree_oid, "-p", expected_head_oid, "-F", "-"]);
+        let commit_oid = Self::run_stdin(repo_dir, &commit_args, message_with_trailers)?
+            .trim()
+            .to_string();
+
+        if let Some(intent_id) = intent_id {
+            let pin_ref = format!("refs/custos/ship-intents/{intent_id}");
+            let transaction = format!(
+                "start\nupdate HEAD {commit_oid} {expected_head_oid}\ncreate {pin_ref} {commit_oid}\nprepare\ncommit\n"
+            );
+            Self::run_stdin(repo_dir, &["update-ref", "--stdin"], &transaction)?;
+        } else {
+            Self::run(
+                repo_dir,
+                &["update-ref", "HEAD", &commit_oid, expected_head_oid],
+            )?;
+        }
+        Ok(commit_oid)
+    }
 }
 
 impl ShadowGitPort for LocalShadowGitAdapter {
@@ -304,6 +379,75 @@ impl ShadowGitPort for LocalShadowGitAdapter {
         self.rev_parse(repo_dir, "HEAD")
     }
 
+    fn worktree_tree_oid(&self, repo_dir: &Path) -> Result<String, DomainError> {
+        let index_path =
+            std::env::temp_dir().join(format!("custos-review-index-{}", uuid::Uuid::new_v4()));
+        let index = index_path.to_string_lossy().into_owned();
+        let result = (|| {
+            let read_tree = Self::git_cmd(repo_dir)
+                .env("GIT_INDEX_FILE", &index)
+                .args(["read-tree", "HEAD"])
+                .output()
+                .map_err(|error| {
+                    DomainError::Validation(format!("Cannot initialize reviewed Git tree: {error}"))
+                })?;
+            Self::checked_stdout(read_tree, "read-tree")?;
+
+            let add = Self::git_cmd(repo_dir)
+                .env("GIT_INDEX_FILE", &index)
+                .args(["add", "-A"])
+                .output()
+                .map_err(|error| {
+                    DomainError::Validation(format!("Cannot snapshot reviewed Git tree: {error}"))
+                })?;
+            Self::checked_stdout(add, "add")?;
+
+            let tree = Self::git_cmd(repo_dir)
+                .env("GIT_INDEX_FILE", &index)
+                .args(["write-tree"])
+                .output()
+                .map_err(|error| {
+                    DomainError::Validation(format!("Cannot write reviewed Git tree: {error}"))
+                })?;
+            Ok(Self::checked_stdout(tree, "write-tree")?.trim().to_string())
+        })();
+        let _ = std::fs::remove_file(index_path);
+        result
+    }
+
+    fn create_clean_commit_expected_tree(
+        &self,
+        repo_dir: &Path,
+        expected_head_oid: &str,
+        expected_tree_oid: &str,
+        message_with_trailers: &str,
+    ) -> Result<String, DomainError> {
+        self.create_reviewed_commit(
+            repo_dir,
+            expected_head_oid,
+            expected_tree_oid,
+            message_with_trailers,
+            None,
+        )
+    }
+
+    fn create_clean_commit_expected_tree_pinned(
+        &self,
+        repo_dir: &Path,
+        expected_head_oid: &str,
+        expected_tree_oid: &str,
+        message_with_trailers: &str,
+        intent_id: &str,
+    ) -> Result<String, DomainError> {
+        self.create_reviewed_commit(
+            repo_dir,
+            expected_head_oid,
+            expected_tree_oid,
+            message_with_trailers,
+            Some(intent_id),
+        )
+    }
+
     fn find_clean_commit_by_intent(
         &self,
         repo_dir: &Path,
@@ -327,22 +471,48 @@ impl ShadowGitPort for LocalShadowGitAdapter {
                 "--",
             ],
         )?;
+        let mut candidates: Vec<String> = output
+            .lines()
+            .filter_map(|line| line.split_whitespace().next().map(str::to_string))
+            .collect();
+
+        // The durable intent can survive after a crash even if a user moved the branch
+        // and Git expired its reflog. Search unreachable commit objects before reporting
+        // the effect as missing; this remains bounded by commit objects, not blob data.
+        let unreachable = Self::run(
+            repo_dir,
+            &["fsck", "--unreachable", "--no-reflogs", "--no-progress"],
+        )?;
+        candidates.extend(unreachable.lines().filter_map(|line| {
+            let mut parts = line.split_whitespace();
+            matches!(parts.next(), Some("unreachable" | "dangling")).then_some(())?;
+            matches!(parts.next(), Some("commit")).then_some(())?;
+            parts.next().map(str::to_string)
+        }));
+
         let mut matched = None;
-        for line in output.lines() {
-            let Some((oid, parents)) = line.trim().split_once(' ') else {
+        candidates.sort();
+        candidates.dedup();
+        for oid in candidates {
+            let metadata = Self::run(repo_dir, &["show", "-s", "--format=%H %P%n%B", &oid])?;
+            let mut lines = metadata.lines();
+            let Some((actual_oid, parents)) = lines.next().and_then(|line| line.split_once(' '))
+            else {
                 continue;
             };
-            if parents != expected_parent_oid {
+            if actual_oid != oid || parents != expected_parent_oid {
                 continue;
             }
-            let message = Self::run(repo_dir, &["show", "-s", "--format=%B", oid])?;
-            if message.lines().any(|line| line.trim() == expected_trailer) {
-                if matched.as_deref().is_some_and(|previous| previous != oid) {
+            if lines.any(|line| line.trim() == expected_trailer) {
+                if matched
+                    .as_deref()
+                    .is_some_and(|previous| previous != actual_oid)
+                {
                     return Err(DomainError::Conflict(format!(
                         "Multiple Git commits match Ship intent {intent_id}"
                     )));
                 }
-                matched = Some(oid.to_string());
+                matched = Some(actual_oid.to_string());
             }
         }
         Ok(matched)

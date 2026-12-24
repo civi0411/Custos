@@ -149,7 +149,7 @@ impl CommandLedgerRepository {
         let cutoff_ms =
             chrono::Utc::now().timestamp_millis() - (max_age_hours as i64 * 3600 * 1000);
         conn.execute(
-            "UPDATE command_ledger SET state = 'uncertain' WHERE state = 'pending' AND ((expires_at_ms IS NOT NULL AND expires_at_ms <= ?1) OR created_at <= ?2)",
+            "UPDATE command_ledger SET state = 'uncertain' WHERE state = 'pending' AND ((expires_at_ms IS NOT NULL AND expires_at_ms <= ?1) OR julianday(created_at) <= julianday(?2))",
             params![cutoff_ms, cutoff_dt],
         )
         .map_err(|e| DomainError::Validation(e.to_string()))

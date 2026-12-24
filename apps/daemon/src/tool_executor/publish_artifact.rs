@@ -226,7 +226,12 @@ impl DaemonGovernedToolExecutor {
         } else {
             base_id
         };
-        let artifact_path = format!("artifacts/{final_id}.{kind}");
+        let existing_head = spine.get_artifact_version(&final_id, None)?;
+        let artifact_path = existing_head
+            .as_ref()
+            .map(|head| head.artifact_path.clone())
+            .filter(|p| !p.trim().is_empty())
+            .unwrap_or_else(|| format!("artifacts/{final_id}.{kind}"));
         let mime = mime_for_kind(&kind);
 
         // Write content bytes after resolving the workspace-owned artifact identity.
@@ -245,10 +250,21 @@ impl DaemonGovernedToolExecutor {
                     "publish_artifact publication_id exceeds 200 bytes".into(),
                 ));
             }
-            None => format!(
-                "caspub_{}",
-                digest(format!("{}\0{}\0{}", ctx.run_id, final_id, cas_sha256).as_bytes())
-            ),
+            None => {
+                // Include head version when content differs from current head so
+                // reverting v3=A after v1=A, v2=B creates a new version instead of replaying v1,
+                // while an immediate retry of v1=A still replays idempotently.
+                let seed = match existing_head.as_ref() {
+                    Some(head) if head.cas_sha256 != cas_sha256 => {
+                        format!(
+                            "{}\0{}\0{}\0v{}",
+                            ctx.run_id, final_id, cas_sha256, head.version
+                        )
+                    }
+                    _ => format!("{}\0{}\0{}", ctx.run_id, final_id, cas_sha256),
+                };
+                format!("caspub_{}", digest(seed.as_bytes()))
+            }
         };
         store
             .sovereign_spine()

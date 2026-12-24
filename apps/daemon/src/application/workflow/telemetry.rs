@@ -30,6 +30,12 @@ impl LocalApiDispatcher {
                         .and_then(|v| v.as_str())
                         .filter(|s| !s.is_empty())
                         .map(str::to_string),
+                    workspace_id: req
+                        .params
+                        .get("workspace_id")
+                        .and_then(|v| v.as_str())
+                        .filter(|s| !s.trim().is_empty())
+                        .map(str::to_string),
                     status: req
                         .params
                         .get("status")
@@ -68,18 +74,13 @@ impl LocalApiDispatcher {
                     let Some(store) = self.kernel.sqlite_store.as_ref() else {
                         return ApiResponse::error(req.id, "Run workspace lookup is unavailable");
                     };
-                    match store.runs().get_run(run_id) {
-                        Ok(Some(run))
-                            if run
-                                .metadata
-                                .get("workspace_id")
-                                .and_then(|value| value.as_str())
-                                == Some(workspace_id) => {}
+                    match store.runs().get_workspace_id_for_run(run_id) {
+                        Ok(Some(bound_workspace)) if bound_workspace == workspace_id => {}
                         Ok(_) => {
                             return ApiResponse::error(
                                 req.id,
                                 "Run not found in the requested workspace",
-                            )
+                            );
                         }
                         Err(error) => return ApiResponse::error(req.id, error.to_string()),
                     }
@@ -88,19 +89,17 @@ impl LocalApiDispatcher {
                     Ok(Some(view)) => {
                         let mut result = serde_json::to_value(view).unwrap_or_default();
                         if let Some(store) = self.kernel.sqlite_store.as_ref() {
-                            match store.runs().get_run(run_id) {
-                                Ok(Some(run)) => {
-                                    if let Some(workspace_id) = run
-                                        .metadata
-                                        .get("workspace_id")
-                                        .and_then(|value| value.as_str())
-                                    {
-                                        result["run"]["workspace_id"] =
-                                            serde_json::json!(workspace_id);
-                                    }
+                            match store.runs().get_workspace_id_for_run(run_id) {
+                                Ok(Some(workspace_id)) => {
+                                    result["run"]["workspace_id"] = serde_json::json!(workspace_id);
                                 }
                                 Ok(None) => {}
                                 Err(error) => return ApiResponse::error(req.id, error.to_string()),
+                            }
+                            if let Ok(Some(full_run)) = store.runs().get_run(run_id) {
+                                if let Some(rcpt) = full_run.metadata.get("context_receipt") {
+                                    result["run"]["context_receipt"] = rcpt.clone();
+                                }
                             }
                         }
                         ApiResponse::success(req.id, result)
@@ -112,6 +111,25 @@ impl LocalApiDispatcher {
                 }
             }
             "logs" | "runs.logs" => {
+                let before = match req.params.get("before") {
+                    Some(value) => match serde_json::from_value(value.clone()) {
+                        Ok(cursor) => Some(cursor),
+                        Err(error) => {
+                            return ApiResponse::error(
+                                req.id,
+                                format!("Invalid log cursor: {error}"),
+                            );
+                        }
+                    },
+                    None => None,
+                };
+                let requested_limit = req
+                    .params
+                    .get("limit")
+                    .and_then(|v| v.as_u64())
+                    .and_then(|n| usize::try_from(n).ok())
+                    .unwrap_or(200)
+                    .clamp(1, 999);
                 let filter = SupervisionLogFilter {
                     run_id: req
                         .params
@@ -131,11 +149,10 @@ impl LocalApiDispatcher {
                         .and_then(|v| v.as_str())
                         .filter(|s| !s.is_empty())
                         .map(str::to_string),
-                    limit: req
-                        .params
-                        .get("limit")
-                        .and_then(|v| v.as_u64())
-                        .map(|n| n as usize),
+                    before,
+                    // Fetch one extra row so the response can tell the client whether
+                    // another page exists without a separate count query.
+                    limit: Some(requested_limit + 1),
                 };
                 if let Some(workspace_id) = req.params.get("workspace_id") {
                     let (Some(workspace_id), Some(run_id)) = (
@@ -150,24 +167,29 @@ impl LocalApiDispatcher {
                     let Some(store) = self.kernel.sqlite_store.as_ref() else {
                         return ApiResponse::error(req.id, "Run workspace lookup is unavailable");
                     };
-                    match store.runs().get_run(run_id) {
-                        Ok(Some(run))
-                            if run
-                                .metadata
-                                .get("workspace_id")
-                                .and_then(|value| value.as_str())
-                                == Some(workspace_id) => {}
+                    match store.runs().get_workspace_id_for_run(run_id) {
+                        Ok(Some(bound_workspace)) if bound_workspace == workspace_id => {}
                         Ok(_) => {
                             return ApiResponse::error(
                                 req.id,
                                 "Run not found in the requested workspace",
-                            )
+                            );
                         }
                         Err(error) => return ApiResponse::error(req.id, error.to_string()),
                     }
                 }
                 match self.kernel.supervision.list_logs(filter).await {
-                    Ok(logs) => ApiResponse::success(req.id, serde_json::json!({ "logs": logs })),
+                    Ok(mut logs) => {
+                        let has_more = logs.len() > requested_limit;
+                        logs.truncate(requested_limit);
+                        ApiResponse::success(
+                            req.id,
+                            serde_json::json!({
+                                "logs": logs,
+                                "has_more": has_more,
+                            }),
+                        )
+                    }
                     Err(e) => ApiResponse::error(req.id, e.to_string()),
                 }
             }
@@ -247,7 +269,7 @@ impl LocalApiDispatcher {
                 let batch = match serde_json::from_value(batch_val) {
                     Ok(b) => b,
                     Err(e) => {
-                        return ApiResponse::error(req.id, format!("Invalid telemetry batch: {e}"))
+                        return ApiResponse::error(req.id, format!("Invalid telemetry batch: {e}"));
                     }
                 };
                 match self.kernel.supervision.ingest_batch(batch).await {

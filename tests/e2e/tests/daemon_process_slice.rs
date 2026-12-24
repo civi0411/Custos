@@ -203,6 +203,279 @@ mod process_crash_recovery_resilience {
     use super::*;
 
     #[tokio::test]
+    async fn research_sources_remain_owned_by_their_daemon_profile() {
+        use serde_json::{json, Value};
+
+        async fn request(client: &LocalApiClient, id: &str, method: &str, params: Value) -> Value {
+            let request = json!({ "id": id, "method": method, "params": params });
+            let response: Value =
+                serde_json::from_str(&client.dispatch_raw(&request.to_string()).await).unwrap();
+            assert!(response["error"].is_null(), "{method}: {response}");
+            response["result"].clone()
+        }
+
+        let sandbox = tempfile::tempdir().unwrap();
+        let db_a = sandbox.path().join("research-a/custos.db");
+        let db_b = sandbox.path().join("research-b/custos.db");
+        let profile_a = spawn_daemon_client(db_a.to_str().unwrap());
+        let profile_b = spawn_daemon_client(db_b.to_str().unwrap());
+
+        for (client, title) in [
+            (&profile_a, "Profile A source"),
+            (&profile_b, "Profile B source"),
+        ] {
+            request(
+                client,
+                "enable",
+                "packages.enable",
+                json!({ "component_id": "research" }),
+            )
+            .await;
+            let result = request(
+                client,
+                "save",
+                "v1.research.sources.save",
+                json!({
+                    "id": "shared-source-id",
+                    "source_type": "paper",
+                    "title": title,
+                    "authors": [],
+                    "content_hash": "fixture",
+                    "verified": false,
+                    "created_at": 1700000000
+                }),
+            )
+            .await;
+            assert_eq!(result["saved"], true);
+        }
+
+        let assert_sources = |sources: Value, title: &str| {
+            let sources = sources.as_array().unwrap();
+            assert_eq!(sources.len(), 1);
+            assert_eq!(sources[0]["id"], "shared-source-id");
+            assert_eq!(sources[0]["title"], title);
+        };
+        assert_sources(
+            request(&profile_a, "list-a", "v1.research.sources.list", json!({})).await,
+            "Profile A source",
+        );
+        assert_sources(
+            request(&profile_b, "list-b", "v1.research.sources.list", json!({})).await,
+            "Profile B source",
+        );
+
+        let export = sandbox.path().join("export");
+        let manifest = request(
+            &profile_a,
+            "export-a",
+            "v1.system.backup.export",
+            json!({ "destination_dir": export }),
+        )
+        .await;
+        assert!(manifest["files"].as_array().unwrap().iter().any(|file| {
+            file["file"] == "wb_research.sqlite" && file["workbench_id"] == "research"
+        }));
+
+        drop(profile_a);
+        let reopened = spawn_daemon_client(db_a.to_str().unwrap());
+        assert_sources(
+            request(
+                &reopened,
+                "list-reopened",
+                "v1.research.sources.list",
+                json!({}),
+            )
+            .await,
+            "Profile A source",
+        );
+
+        let restored_profile = sandbox.path().join("restored");
+        std::fs::create_dir_all(restored_profile.join("workbenches")).unwrap();
+        let restored_db = restored_profile.join("custos.db");
+        std::fs::copy(export.join("custos.db"), &restored_db).unwrap();
+        std::fs::copy(
+            export.join("wb_research.sqlite"),
+            restored_profile.join("workbenches/wb_research.sqlite"),
+        )
+        .unwrap();
+        let restored = spawn_daemon_client(restored_db.to_str().unwrap());
+        assert_sources(
+            request(
+                &restored,
+                "list-restored",
+                "v1.research.sources.list",
+                json!({}),
+            )
+            .await,
+            "Profile A source",
+        );
+    }
+
+    #[tokio::test]
+    async fn verified_core_snapshot_reopens_through_a_restored_daemon_profile() {
+        let sandbox = tempfile::tempdir().unwrap();
+        let source_db = sandbox.path().join("source-profile/custos.db");
+        let restored_db = sandbox.path().join("restored-profile/custos.db");
+        let task_id;
+        let grant_id;
+
+        {
+            let client = spawn_daemon_client(source_db.to_str().unwrap());
+            let task = client
+                .create_task(
+                    "restore-profile-create",
+                    "Restored profile task",
+                    None,
+                    None,
+                )
+                .await
+                .unwrap();
+            task_id = task.id;
+
+            let response: serde_json::Value = serde_json::from_str(
+                &client
+                    .dispatch_raw(
+                        r#"{"id":"restore-grant-create","method":"v1.authority.grants.create","params":{"task_id":"global","grantee":"restore-profile-agent","capability":"workspace.read","constraints":{"target":"/repo"},"ttl_seconds":3600}}"#,
+                    )
+                    .await,
+            )
+            .unwrap();
+            assert!(response["error"].is_null(), "{response}");
+            grant_id = response["result"]["grant"]["id"]
+                .as_str()
+                .expect("grant ID")
+                .to_owned();
+        }
+
+        // Create an online SQLite snapshot after the source daemon has stopped, then use that
+        // independently verified file as the database of a fresh daemon process.
+        let source =
+            custos_storage::connection::DbConnection::open(source_db.to_str().unwrap()).unwrap();
+        source.backup_to_file(&restored_db).unwrap();
+        drop(source);
+
+        let restored = spawn_daemon_client(restored_db.to_str().unwrap());
+        let task = restored
+            .get_task("restore-profile-read", &task_id)
+            .await
+            .unwrap();
+        assert_eq!(task.id, task_id);
+        assert_eq!(task.title, "Restored profile task");
+        let grants: serde_json::Value = serde_json::from_str(
+            &restored
+                .dispatch_raw(
+                    r#"{"id":"restore-grant-read","method":"v1.authority.grants.list","params":{}}"#,
+                )
+                .await,
+        )
+        .unwrap();
+        assert!(grants["error"].is_null(), "{grants}");
+        assert!(grants["result"]["grants"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|grant| grant["id"] == grant_id));
+    }
+
+    #[tokio::test]
+    async fn authority_grants_are_durable_and_isolated_between_daemon_profiles() {
+        let sandbox = tempfile::tempdir().unwrap();
+        let profile_a_db = sandbox.path().join("profile-a/custos.db");
+        let profile_b_db = sandbox.path().join("profile-b/custos.db");
+        let grant_id;
+
+        {
+            let profile_a = spawn_daemon_client(profile_a_db.to_str().unwrap());
+            let response: serde_json::Value = serde_json::from_str(
+                &profile_a
+                    .dispatch_raw(
+                        r#"{"id":"grant-create","method":"v1.authority.grants.create","params":{"task_id":"global","grantee":"agent-profile-a","capability":"workspace.write","constraints":{"target":"/repo"},"ttl_seconds":3600}}"#,
+                    )
+                    .await,
+            )
+            .unwrap();
+            assert!(response["error"].is_null(), "{response}");
+            grant_id = response["result"]["grant"]["id"]
+                .as_str()
+                .expect("grant ID")
+                .to_owned();
+            let response_a_list: serde_json::Value = serde_json::from_str(
+                &profile_a
+                    .dispatch_raw(
+                        r#"{"id":"grant-list-a","method":"v1.authority.grants.list","params":{}}"#,
+                    )
+                    .await,
+            )
+            .unwrap();
+            assert!(response_a_list["error"].is_null(), "{response_a_list}");
+            assert!(response_a_list["result"]["grants"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|grant| grant["id"] == grant_id));
+
+            let profile_b = spawn_daemon_client(profile_b_db.to_str().unwrap());
+            let response: serde_json::Value = serde_json::from_str(
+                &profile_b
+                    .dispatch_raw(
+                        r#"{"id":"grant-list-b","method":"v1.authority.grants.list","params":{}}"#,
+                    )
+                    .await,
+            )
+            .unwrap();
+            assert!(response["error"].is_null(), "{response}");
+            assert!(!response["result"]["grants"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|grant| grant["id"] == grant_id));
+        }
+
+        let restored_profile_a = spawn_daemon_client(profile_a_db.to_str().unwrap());
+        let response: serde_json::Value = serde_json::from_str(
+            &restored_profile_a
+                .dispatch_raw(
+                    r#"{"id":"grant-list-a-restarted","method":"v1.authority.grants.list","params":{}}"#,
+                )
+                .await,
+        )
+        .unwrap();
+        assert!(response["error"].is_null(), "{response}");
+        assert!(response["result"]["grants"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|grant| grant["id"] == grant_id));
+        let revoke_response: serde_json::Value = serde_json::from_str(
+            &restored_profile_a
+                .dispatch_raw(&format!(
+                    r#"{{"id":"grant-revoke","method":"v1.authority.grants.revoke","params":{{"id":"{grant_id}"}}}}"#
+                ))
+                .await,
+        )
+        .unwrap();
+        assert!(revoke_response["error"].is_null(), "{revoke_response}");
+        assert_eq!(revoke_response["result"]["revoked"], true);
+        drop(restored_profile_a);
+
+        let reopened_profile_a = spawn_daemon_client(profile_a_db.to_str().unwrap());
+        let response: serde_json::Value = serde_json::from_str(
+            &reopened_profile_a
+                .dispatch_raw(
+                    r#"{"id":"grant-list-a-revoked","method":"v1.authority.grants.list","params":{}}"#,
+                )
+                .await,
+        )
+        .unwrap();
+        assert!(response["error"].is_null(), "{response}");
+        assert!(!response["result"]["grants"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|grant| grant["id"] == grant_id));
+    }
+
+    #[tokio::test]
     async fn test_daemon_process_kill_and_restart_recovery() {
         let temp_dir = tempfile::tempdir().unwrap();
         let db_path = temp_dir.path().join("daemon_crash.db");

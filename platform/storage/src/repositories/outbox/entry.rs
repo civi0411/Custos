@@ -40,10 +40,22 @@ impl OutboxRepository {
             .map(|dt| dt.with_timezone(&chrono::Utc))
             .unwrap_or_else(|_| chrono::Utc::now());
 
-        let receipt = receipt_json.and_then(|s| serde_json::from_str(&s).ok());
+        let mut receipt_parse_error: Option<String> = None;
+        let receipt = receipt_json.and_then(|s| match serde_json::from_str(&s) {
+            Ok(parsed) => Some(parsed),
+            Err(error) => {
+                receipt_parse_error = Some(format!("Corrupt persisted receipt JSON: {error}"));
+                None
+            }
+        });
         let recipient: Option<String> = row.get(9).ok();
         let payload_json: Option<String> = row.get(10).ok();
-        let error_message: Option<String> = row.get(11).ok();
+        let error_message: Option<String> = row
+            .get::<_, Option<String>>(11)
+            .ok()
+            .flatten()
+            .filter(|m| !m.is_empty())
+            .or(receipt_parse_error);
 
         Ok(OutboxEntry {
             id,
@@ -206,27 +218,46 @@ impl OutboxPort for OutboxRepository {
 
     /// CAS state transition: Pending | Dispatching -> Uncertain
     async fn mark_uncertain(&self, id: &str) -> Result<(), DomainError> {
+        self.mark_uncertain_with_reason(id, "").await
+    }
+
+    async fn mark_uncertain_with_reason(&self, id: &str, reason: &str) -> Result<(), DomainError> {
         let conn = self.db.lock()?;
         let rows = conn
             .execute(
-                "UPDATE outbox_entries SET status = 'uncertain' WHERE id = ?1 AND status IN ('pending', 'approved', 'dispatching')",
-                params![id],
+                "UPDATE outbox_entries
+                 SET status = 'uncertain',
+                     error_message = CASE
+                         WHEN error_message IS NULL OR error_message = '' THEN NULLIF(?2, '')
+                         ELSE error_message
+                     END
+                 WHERE id = ?1 AND status IN ('pending', 'approved', 'dispatching')",
+                params![id, reason],
             )
             .map_err(|e| DomainError::Validation(e.to_string()))?;
 
         if rows == 0 {
-            let current: Option<String> = conn
+            let current: Option<(String, Option<String>)> = conn
                 .query_row(
-                    "SELECT status FROM outbox_entries WHERE id = ?1",
+                    "SELECT status, error_message FROM outbox_entries WHERE id = ?1",
                     params![id],
-                    |r| r.get(0),
+                    |r| Ok((r.get::<_, String>(0)?, r.get::<_, Option<String>>(1)?)),
                 )
                 .optional()
                 .map_err(|e| DomainError::Validation(e.to_string()))?;
 
             match current {
-                Some(status) if status == "uncertain" => return Ok(()),
-                Some(status) => {
+                Some((status, existing_reason)) if status == "uncertain" => {
+                    if existing_reason.as_deref().is_none_or(str::is_empty) && !reason.is_empty() {
+                        conn.execute(
+                            "UPDATE outbox_entries SET error_message = ?2 WHERE id = ?1 AND status = 'uncertain' AND (error_message IS NULL OR error_message = '')",
+                            params![id, reason],
+                        )
+                        .map_err(|e| DomainError::Validation(e.to_string()))?;
+                    }
+                    return Ok(());
+                }
+                Some((status, _)) => {
                     return Err(DomainError::InvalidStateTransition {
                         from: status,
                         to: "uncertain".into(),

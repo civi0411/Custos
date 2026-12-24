@@ -14,8 +14,8 @@ pub mod structure;
 pub mod vector_index;
 pub use columnar::{ColumnData, ColumnarFrame, ColumnarScanSummary, NamedColumn};
 pub use contracts::{
-    BiTemporalWindow, DatasetFormat, DatasetHandle, FixedDecimal, StorageArchetype,
-    WorkbenchDataPort, WorkbenchStorageManifest, FIXED_DECIMAL_SCALE,
+    BiTemporalWindow, DatasetFormat, DatasetHandle, DatasetProvenance, FixedDecimal,
+    StorageArchetype, WorkbenchDataPort, WorkbenchStorageManifest, FIXED_DECIMAL_SCALE,
 };
 pub use data_pod::{
     HandoffCapsule, PodFootprint, ScopeDeletedEvent, ScopeEnvelope, VisibilityScope,

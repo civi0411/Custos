@@ -37,6 +37,14 @@ impl LocalApiDispatcher {
             } => (repo_path.clone(), branch.clone()),
             _ => return ApiResponse::error(req.id, "Winner workspace must be a Git workspace"),
         };
+        let _write_guard =
+            match crate::application::workspace_write_lock::WorkspaceWriteCoordinator::global()
+                .lock_exclusive(std::path::Path::new(&repo_path), "workspaces_integrate")
+                .await
+            {
+                Ok(guard) => guard,
+                Err(error) => return ApiResponse::error(req.id, error.to_string()),
+            };
 
         if winner_ws.owner_task_id.is_none() || !winner_ws.metadata.is_object() {
             return ApiResponse::error(

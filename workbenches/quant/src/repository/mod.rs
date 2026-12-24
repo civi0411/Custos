@@ -1,5 +1,6 @@
 mod pit_ledger;
 mod portfolio;
+mod study_ledger;
 
 use crate::contracts::QuantPort;
 use crate::domain::{
@@ -70,6 +71,14 @@ impl QuantRepository {
         .map_err(|e| {
             DomainError::Validation(format!(
                 "Failed to initialize quant PIT universe and fenced ledger schema: {e}"
+            ))
+        })?;
+        conn.execute_batch(include_str!(
+            "../../migrations/0046_quant_study_family_ledger.sql"
+        ))
+        .map_err(|e| {
+            DomainError::Validation(format!(
+                "Failed to initialize quant study-family ledger schema: {e}"
             ))
         })?;
         Ok(())

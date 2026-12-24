@@ -310,15 +310,11 @@ fn candidate_workspace_snapshot_digest(
 
     for relative in paths {
         let relative_path = std::path::Path::new(relative);
-        if relative_path.is_absolute()
-            || relative_path.components().any(|part| {
-                matches!(
-                    part,
-                    std::path::Component::ParentDir
-                        | std::path::Component::RootDir
-                        | std::path::Component::Prefix(_)
-                )
-            })
+        let components: Vec<_> = relative_path.components().collect();
+        if components.is_empty()
+            || components
+                .iter()
+                .any(|part| !matches!(part, std::path::Component::Normal(_)))
         {
             return Err(DomainError::Validation(format!(
                 "Candidate dirty manifest contains an unsafe path: {relative}"
@@ -328,7 +324,37 @@ fn candidate_workspace_snapshot_digest(
         let path_bytes = relative.as_bytes();
         snapshot.extend_from_slice(&(path_bytes.len() as u64).to_be_bytes());
         snapshot.extend_from_slice(path_bytes);
-        let path = root.join(relative_path);
+        let mut path = root.to_path_buf();
+        let mut missing = false;
+        for component in components {
+            let std::path::Component::Normal(name) = component else {
+                unreachable!("candidate paths are validated above")
+            };
+            path.push(name);
+            match std::fs::symlink_metadata(&path) {
+                Ok(metadata) if metadata.file_type().is_symlink() => {
+                    return Err(DomainError::Validation(format!(
+                        "Candidate dirty manifest path traverses a symbolic link: {}",
+                        path.display()
+                    )));
+                }
+                Ok(_) => {}
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                    missing = true;
+                    break;
+                }
+                Err(error) => {
+                    return Err(DomainError::Validation(format!(
+                        "Cannot inspect candidate file '{}': {error}",
+                        path.display()
+                    )));
+                }
+            }
+        }
+        if missing {
+            snapshot.push(0);
+            continue;
+        }
         match std::fs::symlink_metadata(&path) {
             Ok(metadata) if metadata.file_type().is_file() => {
                 snapshot.push(1);
@@ -399,5 +425,28 @@ mod tests {
         std::fs::write(&file, "candidate version two").unwrap();
         let after = super::candidate_workspace_snapshot_digest(root.path(), &manifest).unwrap();
         assert_ne!(before, after);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn candidate_oracle_snapshot_rejects_symlinked_parent_directories() {
+        use std::os::unix::fs::symlink;
+
+        let root = tempfile::tempdir().unwrap();
+        let outside = tempfile::tempdir().unwrap();
+        std::fs::write(outside.path().join("secret.rs"), "outside worktree").unwrap();
+        symlink(outside.path(), root.path().join("linked")).unwrap();
+        let manifest = custos_contracts::DirtyManifest {
+            is_dirty: true,
+            modified_files: vec!["linked/secret.rs".into()],
+            untracked_files: vec![],
+            deleted_files: vec![],
+            head_commit: Some("base-head".into()),
+            checked_at: 1,
+        };
+
+        let error = super::candidate_workspace_snapshot_digest(root.path(), &manifest)
+            .expect_err("candidate snapshot must not read through a parent symlink");
+        assert!(error.to_string().contains("symbolic link"), "{error}");
     }
 }

@@ -8,6 +8,7 @@ pub struct GitShipIntent {
     pub payload_digest: String,
     pub workspace_root: String,
     pub expected_head_oid: String,
+    pub expected_tree_oid: Option<String>,
     pub commit_message: String,
     pub note_payload: String,
     pub commit_oid: Option<String>,
@@ -33,15 +34,16 @@ impl GitShipRepository {
             })?;
         tx.execute(
             "INSERT INTO git_ship_intents
-             (intent_id, payload_digest, workspace_root, expected_head_oid, commit_message,
+             (intent_id, payload_digest, workspace_root, expected_head_oid, expected_tree_oid, commit_message,
               note_payload, commit_oid, state, last_error, created_at, updated_at)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, NULL, 'prepared', NULL, unixepoch(), unixepoch())
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, NULL, 'prepared', NULL, unixepoch(), unixepoch())
              ON CONFLICT(intent_id) DO NOTHING",
             params![
                 intent.intent_id,
                 intent.payload_digest,
                 intent.workspace_root,
                 intent.expected_head_oid,
+                intent.expected_tree_oid,
                 intent.commit_message,
                 intent.note_payload,
             ],
@@ -55,6 +57,7 @@ impl GitShipRepository {
         if stored.payload_digest != intent.payload_digest
             || stored.workspace_root != intent.workspace_root
             || stored.expected_head_oid != intent.expected_head_oid
+            || stored.expected_tree_oid != intent.expected_tree_oid
             || stored.commit_message != intent.commit_message
         {
             return Err(DomainError::Conflict(format!(
@@ -77,7 +80,7 @@ impl GitShipRepository {
         let conn = self.db.lock()?;
         let mut statement = conn
             .prepare(
-                "SELECT intent_id, payload_digest, workspace_root, expected_head_oid,
+                "SELECT intent_id, payload_digest, workspace_root, expected_head_oid, expected_tree_oid,
                         commit_message, note_payload, commit_oid, state
                  FROM git_ship_intents WHERE state IN ('prepared', 'committed')
                  ORDER BY created_at, intent_id",
@@ -92,10 +95,11 @@ impl GitShipRepository {
                     payload_digest: row.get(1)?,
                     workspace_root: row.get(2)?,
                     expected_head_oid: row.get(3)?,
-                    commit_message: row.get(4)?,
-                    note_payload: row.get(5)?,
-                    commit_oid: row.get(6)?,
-                    state: row.get(7)?,
+                    expected_tree_oid: row.get(4)?,
+                    commit_message: row.get(5)?,
+                    note_payload: row.get(6)?,
+                    commit_oid: row.get(7)?,
+                    state: row.get(8)?,
                 })
             })
             .map_err(|error| {
@@ -161,7 +165,7 @@ fn read_intent(
     intent_id: &str,
 ) -> Result<Option<GitShipIntent>, DomainError> {
     conn.query_row(
-        "SELECT intent_id, payload_digest, workspace_root, expected_head_oid, commit_message,
+        "SELECT intent_id, payload_digest, workspace_root, expected_head_oid, expected_tree_oid, commit_message,
                 note_payload, commit_oid, state
          FROM git_ship_intents WHERE intent_id = ?1",
         params![intent_id],
@@ -171,10 +175,11 @@ fn read_intent(
                 payload_digest: row.get(1)?,
                 workspace_root: row.get(2)?,
                 expected_head_oid: row.get(3)?,
-                commit_message: row.get(4)?,
-                note_payload: row.get(5)?,
-                commit_oid: row.get(6)?,
-                state: row.get(7)?,
+                expected_tree_oid: row.get(4)?,
+                commit_message: row.get(5)?,
+                note_payload: row.get(6)?,
+                commit_oid: row.get(7)?,
+                state: row.get(8)?,
             })
         },
     )
@@ -193,6 +198,7 @@ mod tests {
             payload_digest: digest.into(),
             workspace_root: "/repo".into(),
             expected_head_oid: "base".into(),
+            expected_tree_oid: Some("tree".into()),
             commit_message: "Ship".into(),
             note_payload: "{}".into(),
             commit_oid: None,

@@ -8,6 +8,135 @@ use crate::migrations::run_migrations;
 use crate::repositories::run::RunRepository;
 
 #[test]
+fn legacy_run_workspace_is_resolved_from_its_task() {
+    let db = DbConnection::open_in_memory().unwrap();
+    {
+        let conn = db.lock().unwrap();
+        run_migrations(&conn).unwrap();
+        conn.execute(
+            "INSERT INTO tasks (id, title, status, created_at, updated_at, metadata) VALUES ('legacy_task', 'Legacy', 'running', 'now', 'now', '{\"workspace_id\":\"workspace_from_task\"}')",
+            [],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO supervision_runs (run_id, workbench_id, agent, status, started_at_ms, usage_measurement_json, updated_at_ms) VALUES ('legacy_run', 'coding', 'agent', 'running', 1, '{}', 1)",
+            [],
+        )
+        .unwrap();
+    }
+    let repo = RunRepository::new(db);
+    let mut legacy_run = Run::new("legacy_task".into(), 1);
+    legacy_run.id = "legacy_run".into();
+    legacy_run.transition(RunStatus::Active).unwrap();
+    repo.save_run(&mut legacy_run).unwrap();
+
+    assert_eq!(
+        repo.get_workspace_id_for_run("legacy_run")
+            .unwrap()
+            .as_deref(),
+        Some("workspace_from_task")
+    );
+    assert_eq!(
+        repo.list_telemetry_runs(
+            &custos_contracts::contracts::workflow::SupervisionRunFilter {
+                workspace_id: Some("workspace_from_task".into()),
+                ..Default::default()
+            }
+        )
+        .unwrap()
+        .len(),
+        1,
+        "legacy run should be listed under the workspace inherited from its task"
+    );
+}
+
+#[test]
+fn supervision_logs_with_equal_timestamps_have_stable_order() {
+    let db = DbConnection::open_in_memory().unwrap();
+    {
+        let conn = db.lock().unwrap();
+        run_migrations(&conn).unwrap();
+        for id in ["log-a", "log-c", "log-b"] {
+            conn.execute(
+                "INSERT INTO supervision_logs (id, run_id, timestamp_ms, level, message, metadata_json)
+                 VALUES (?1, 'run-stable', 42, 'info', ?1, '{}')",
+                rusqlite::params![id],
+            )
+            .unwrap();
+        }
+    }
+    let repo = RunRepository::new(db);
+    let logs = repo
+        .list_logs(
+            &custos_contracts::contracts::workflow::SupervisionLogFilter {
+                run_id: Some("run-stable".into()),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+    assert_eq!(
+        logs.iter().map(|log| log.id.as_str()).collect::<Vec<_>>(),
+        ["log-c", "log-b", "log-a"]
+    );
+}
+
+#[test]
+fn supervision_log_cursor_pages_equal_timestamps_without_gaps_or_duplicates() {
+    let db = DbConnection::open_in_memory().unwrap();
+    {
+        let conn = db.lock().unwrap();
+        run_migrations(&conn).unwrap();
+        for id in ["log-a", "log-c", "log-b", "log-d"] {
+            conn.execute(
+                "INSERT INTO supervision_logs (id, run_id, timestamp_ms, level, message, metadata_json)
+                 VALUES (?1, 'run-page', 42, 'info', ?1, '{}')",
+                rusqlite::params![id],
+            )
+            .unwrap();
+        }
+    }
+    let repo = RunRepository::new(db);
+    let first_page = repo
+        .list_logs(
+            &custos_contracts::contracts::workflow::SupervisionLogFilter {
+                run_id: Some("run-page".into()),
+                limit: Some(2),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+    assert_eq!(
+        first_page
+            .iter()
+            .map(|log| log.id.as_str())
+            .collect::<Vec<_>>(),
+        ["log-d", "log-c"]
+    );
+
+    let cursor = custos_contracts::contracts::workflow::SupervisionLogCursor {
+        timestamp_ms: first_page[1].timestamp_ms,
+        id: first_page[1].id.clone(),
+    };
+    let second_page = repo
+        .list_logs(
+            &custos_contracts::contracts::workflow::SupervisionLogFilter {
+                run_id: Some("run-page".into()),
+                before: Some(cursor),
+                limit: Some(2),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+    assert_eq!(
+        second_page
+            .iter()
+            .map(|log| log.id.as_str())
+            .collect::<Vec<_>>(),
+        ["log-b", "log-a"]
+    );
+}
+
+#[test]
 fn run_and_worker_updates_reject_stale_writers_and_restart_revival() {
     let db = DbConnection::open_in_memory().unwrap();
     {

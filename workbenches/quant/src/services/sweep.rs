@@ -14,6 +14,12 @@ use crate::{FormulaStrategyRule, QuantPort};
 use custos_contracts::DomainError;
 use serde::{Deserialize, Serialize};
 
+const MAX_SWEEP_CANDIDATES: usize = 16;
+const MAX_SWEEP_PERIOD_VALUES: usize = 64;
+const MAX_COST_STRESS_MULTIPLIERS: usize = 16;
+const MAX_SWEEP_FORMULA_BYTES: usize = 4 * 1024;
+const MAX_COST_STRESS_MULTIPLIER: f64 = 100.0;
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct CostStressPoint {
     pub multiplier: f64,
@@ -44,6 +50,12 @@ pub struct SweepCandidateResult {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct StrategySweepResult {
+    /// Content digest of the canonical train/validation input; holdout bars are excluded.
+    pub dataset_revision: String,
+    /// Content digest of the exact formula/grid and execution-cost parameters.
+    pub candidate_revision: String,
+    /// Content digest of the validation/holdout boundary and split policy.
+    pub split_revision: String,
     pub symbol: String,
     pub timeframe: String,
     pub bars_count: usize,
@@ -140,8 +152,213 @@ fn build_candidates(req: &RunStrategySweepRequest) -> Vec<CandidateSpec> {
             }
         }
     }
-    specs.truncate(16);
     specs
+}
+
+fn validate_sweep_request(req: &RunStrategySweepRequest) -> Result<(), DomainError> {
+    if req.symbol.trim().is_empty() {
+        return Err(DomainError::Validation(
+            "Missing or empty 'symbol' parameter".into(),
+        ));
+    }
+    if req.formulas.len() > MAX_SWEEP_CANDIDATES {
+        return Err(DomainError::Validation(format!(
+            "Strategy sweep accepts at most {MAX_SWEEP_CANDIDATES} formulas; received {}",
+            req.formulas.len()
+        )));
+    }
+    if req
+        .formulas
+        .iter()
+        .any(|formula| formula.len() > MAX_SWEEP_FORMULA_BYTES)
+    {
+        return Err(DomainError::Validation(format!(
+            "Strategy sweep formulas must be at most {MAX_SWEEP_FORMULA_BYTES} bytes"
+        )));
+    }
+    let formula_count = req
+        .formulas
+        .iter()
+        .filter(|formula| !formula.trim().is_empty())
+        .count();
+    if req.fast_periods.len() > MAX_SWEEP_PERIOD_VALUES
+        || req.slow_periods.len() > MAX_SWEEP_PERIOD_VALUES
+    {
+        return Err(DomainError::Validation(format!(
+            "Strategy sweep accepts at most {MAX_SWEEP_PERIOD_VALUES} values per period list"
+        )));
+    }
+    for (name, values) in [
+        ("fast_periods", req.fast_periods.as_slice()),
+        ("slow_periods", req.slow_periods.as_slice()),
+    ] {
+        let unique: std::collections::HashSet<_> = values.iter().collect();
+        if unique.len() != values.len() {
+            return Err(DomainError::Validation(format!(
+                "{name} must not contain duplicate period values"
+            )));
+        }
+        if values.contains(&0) {
+            return Err(DomainError::Validation(format!(
+                "{name} values must be greater than zero"
+            )));
+        }
+    }
+    if req.cost_multipliers.len() > MAX_COST_STRESS_MULTIPLIERS {
+        return Err(DomainError::Validation(format!(
+            "Strategy sweep accepts at most {MAX_COST_STRESS_MULTIPLIERS} cost-stress multipliers"
+        )));
+    }
+    if !req.walk_forward_split.is_finite() || !(0.5..=0.7).contains(&req.walk_forward_split) {
+        return Err(DomainError::Validation(
+            "walk_forward_split must be finite and between 0.5 and 0.7".into(),
+        ));
+    }
+    if !req.initial_capital.is_finite() || req.initial_capital <= 0.0 {
+        return Err(DomainError::Validation(
+            "initial_capital must be finite and greater than zero".into(),
+        ));
+    }
+    if !req.leverage.is_finite() || req.leverage <= 0.0 {
+        return Err(DomainError::Validation(
+            "leverage must be finite and greater than zero".into(),
+        ));
+    }
+    if !req.target_weight.is_finite() {
+        return Err(DomainError::Validation(
+            "target_weight must be finite".into(),
+        ));
+    }
+    if !req.commission.is_finite() || req.commission < 0.0 {
+        return Err(DomainError::Validation(
+            "commission must be finite and non-negative".into(),
+        ));
+    }
+    if !req.slippage_bps.is_finite() || req.slippage_bps < 0.0 {
+        return Err(DomainError::Validation(
+            "slippage_bps must be finite and non-negative".into(),
+        ));
+    }
+    if req.cost_multipliers.iter().any(|multiplier| {
+        !multiplier.is_finite() || *multiplier < 0.0 || *multiplier > MAX_COST_STRESS_MULTIPLIER
+    }) {
+        return Err(DomainError::Validation(format!(
+            "cost_multipliers must be finite values between 0 and {MAX_COST_STRESS_MULTIPLIER}"
+        )));
+    }
+    if formula_count == 0 {
+        let fasts = if req.fast_periods.is_empty() {
+            &[5, 10, 15][..]
+        } else {
+            req.fast_periods.as_slice()
+        };
+        let slows = if req.slow_periods.is_empty() {
+            &[20, 40, 60][..]
+        } else {
+            req.slow_periods.as_slice()
+        };
+        let candidate_count = fasts
+            .iter()
+            .flat_map(|fast| slows.iter().map(move |slow| (fast, slow)))
+            .filter(|(fast, slow)| fast < slow)
+            .count();
+        if candidate_count > MAX_SWEEP_CANDIDATES {
+            return Err(DomainError::Validation(format!(
+                "Strategy sweep grid expands to {candidate_count} candidates; maximum is {MAX_SWEEP_CANDIDATES}"
+            )));
+        }
+    }
+    Ok(())
+}
+
+fn compute_sweep_revisions(
+    req: &RunStrategySweepRequest,
+    bars: &[OhlcvBar],
+) -> Result<(usize, usize, String, String, String), DomainError> {
+    if bars.len() < 15 {
+        return Err(DomainError::Validation(format!(
+            "Insufficient real market bars for '{}' ({}): need at least 15 bars for train, validation, and holdout windows, found {}",
+            req.symbol,
+            req.timeframe,
+            bars.len()
+        )));
+    }
+    let split = req.walk_forward_split.clamp(0.5, 0.7);
+    let explicit_bounds = match (req.train_end_idx, req.validation_end_idx) {
+        (Some(t), Some(v)) => {
+            if t < 6 || v < t + 5 || v >= bars.len() {
+                return Err(DomainError::Validation(format!(
+                    "Invalid explicit split bounds (train_end_idx={t}, validation_end_idx={v}, bars={}): require train_end_idx >= 6, validation_end_idx >= train_end_idx + 5, and validation_end_idx < bars.len()",
+                    bars.len()
+                )));
+            }
+            Some((t, v))
+        }
+        (None, None) => None,
+        _ => {
+            return Err(DomainError::Validation(
+                "Both train_end_idx and validation_end_idx must be specified together".into(),
+            ));
+        }
+    };
+    let (validation_idx, holdout_idx) = explicit_bounds.unwrap_or_else(|| {
+        let v_idx = ((bars.len() as f64) * split)
+            .round()
+            .clamp(6.0, (bars.len() - 10) as f64) as usize;
+        let h_idx = ((bars.len() as f64) * 0.8)
+            .round()
+            .clamp((v_idx + 5) as f64, (bars.len() - 5) as f64) as usize;
+        (v_idx, h_idx)
+    });
+    let candidate_revision = revision_digest(&serde_json::json!({
+        "schema": "custos.quant.candidate.v1",
+        "strategy_id": req.strategy_id,
+        "symbol": req.symbol,
+        "timeframe": req.timeframe,
+        "formulas": req.formulas,
+        "fast_periods": req.fast_periods,
+        "slow_periods": req.slow_periods,
+        "slippage_bps": req.slippage_bps,
+        "commission": req.commission,
+        "leverage": req.leverage,
+        "initial_capital": req.initial_capital,
+        "target_weight": req.target_weight,
+        "cost_multipliers": req.cost_multipliers,
+    }))?;
+    let dataset_revision = revision_digest(&serde_json::to_value(&bars[..holdout_idx]).map_err(
+        |error| {
+            DomainError::Validation(format!(
+                "Could not encode quant validation input snapshot: {error}"
+            ))
+        },
+    )?)?;
+    let split_revision = revision_digest(&if explicit_bounds.is_some() {
+        serde_json::json!({
+            "schema": "custos.quant.split.explicit-bounds.v1",
+            "train_end_exclusive": validation_idx,
+            "validation_end_exclusive": holdout_idx,
+            "holdout_start_inclusive": holdout_idx,
+            "selection_uses_holdout": false,
+        })
+    } else {
+        serde_json::json!({
+            "schema": "custos.quant.split.validation-holdout.v1",
+            "requested_ratio": req.walk_forward_split,
+            "effective_ratio": split,
+            "bar_count": bars.len(),
+            "train_end_exclusive": validation_idx,
+            "validation_end_exclusive": holdout_idx,
+            "holdout_start_inclusive": holdout_idx,
+            "selection_uses_holdout": false,
+        })
+    })?;
+    Ok((
+        validation_idx,
+        holdout_idx,
+        candidate_revision,
+        dataset_revision,
+        split_revision,
+    ))
 }
 
 pub struct SweepService;
@@ -151,14 +368,58 @@ impl SweepService {
         req: RunStrategySweepRequest,
         quant_port: &dyn QuantPort,
     ) -> Result<StrategySweepResult, DomainError> {
-        if req.symbol.trim().is_empty() {
+        validate_sweep_request(&req)?;
+        let bars = quant_port
+            .get_market_bars(&req.symbol, &req.timeframe, 2000)
+            .await?;
+        Self::run_sweep_on_bars(req, &bars)
+    }
+
+    /// Evaluate only when the caller pins the candidate, dataset and split revisions.
+    /// This fences mutable latest-bar reads and request edits between preview and evaluation.
+    pub async fn evaluate_pinned(
+        req: RunStrategySweepRequest,
+        quant_port: &dyn QuantPort,
+    ) -> Result<StrategySweepResult, DomainError> {
+        validate_sweep_request(&req)?;
+        let expected = [
+            req.expected_candidate_revision.as_deref(),
+            req.expected_dataset_revision.as_deref(),
+            req.expected_split_revision.as_deref(),
+        ];
+        if expected.iter().any(|revision| {
+            !revision.is_some_and(|value| {
+                value.strip_prefix("sha256:").is_some_and(|digest| {
+                    digest.len() == 64 && digest.bytes().all(|b| b.is_ascii_hexdigit())
+                })
+            })
+        }) {
             return Err(DomainError::Validation(
-                "Missing or empty 'symbol' parameter".into(),
+                "Pinned quant evaluation requires valid expected_candidate_revision, expected_dataset_revision, and expected_split_revision digests".into(),
             ));
         }
         let bars = quant_port
             .get_market_bars(&req.symbol, &req.timeframe, 2000)
             .await?;
+        let (_, _, candidate_revision, dataset_revision, split_revision) =
+            compute_sweep_revisions(&req, &bars)?;
+        verify_pinned_revisions([
+            (
+                "candidate",
+                req.expected_candidate_revision.as_deref(),
+                candidate_revision.as_str(),
+            ),
+            (
+                "dataset",
+                req.expected_dataset_revision.as_deref(),
+                dataset_revision.as_str(),
+            ),
+            (
+                "split",
+                req.expected_split_revision.as_deref(),
+                split_revision.as_str(),
+            ),
+        ])?;
         Self::run_sweep_on_bars(req, &bars)
     }
 
@@ -166,30 +427,22 @@ impl SweepService {
         req: RunStrategySweepRequest,
         bars: &[OhlcvBar],
     ) -> Result<StrategySweepResult, DomainError> {
-        if bars.len() < 15 {
-            return Err(DomainError::Validation(format!(
-                "Insufficient real market bars for '{}' ({}): need at least 15 bars for train, validation, and holdout windows, found {}",
-                req.symbol,
-                req.timeframe,
-                bars.len()
-            )));
-        }
-
+        validate_sweep_request(&req)?;
         let candidates_spec = build_candidates(&req);
         if candidates_spec.is_empty() {
             return Err(DomainError::Validation(
                 "No valid sweep candidates provided (supply formulas or fast_periods < slow_periods)".into(),
             ));
         }
-
+        if candidates_spec.len() > MAX_SWEEP_CANDIDATES {
+            return Err(DomainError::Validation(format!(
+                "Strategy sweep expands to {} candidates; maximum is {MAX_SWEEP_CANDIDATES}",
+                candidates_spec.len()
+            )));
+        }
         let split = req.walk_forward_split.clamp(0.5, 0.7);
-        let validation_idx = ((bars.len() as f64) * split)
-            .round()
-            .clamp(6.0, (bars.len() - 10) as f64) as usize;
-        let holdout_idx = ((bars.len() as f64) * 0.8)
-            .round()
-            .clamp((validation_idx + 5) as f64, (bars.len() - 5) as f64)
-            as usize;
+        let (validation_idx, holdout_idx, candidate_revision, dataset_revision, split_revision) =
+            compute_sweep_revisions(&req, bars)?;
         let is_bars = &bars[..validation_idx];
         let validation_bars = &bars[validation_idx..holdout_idx];
 
@@ -302,6 +555,9 @@ impl SweepService {
         );
 
         Ok(StrategySweepResult {
+            dataset_revision,
+            candidate_revision,
+            split_revision,
             symbol: req.symbol,
             timeframe: req.timeframe,
             bars_count: bars.len(),
@@ -319,100 +575,25 @@ impl SweepService {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn sweep_computes_walk_forward_pbo_and_cost_stress() {
-        let bars: Vec<OhlcvBar> = (0..48)
-            .map(|i| {
-                let base = 100.0 + (i as f64) * 0.4 + ((i as f64) * 0.35).sin() * 2.5;
-                OhlcvBar::new(
-                    1_700_000_000 + i * 86_400,
-                    base - 0.5,
-                    base + 1.2,
-                    base - 1.0,
-                    base,
-                    1_000.0,
-                )
-            })
-            .collect();
-        let req = RunStrategySweepRequest {
-            strategy_id: "strat_test".into(),
-            symbol: "AAPL".into(),
-            timeframe: "1d".into(),
-            formulas: Vec::new(),
-            fast_periods: vec![3, 5],
-            slow_periods: vec![8, 12],
-            slippage_bps: 2.0,
-            commission: 0.0005,
-            leverage: 1.0,
-            initial_capital: 100_000.0,
-            target_weight: 1.0,
-            walk_forward_split: 0.7,
-            cost_multipliers: vec![1.0, 2.0, 3.0],
-        };
-        let out = SweepService::run_sweep_on_bars(req, &bars).expect("sweep passes");
-        assert_eq!(out.candidates.len(), 4);
-        assert_eq!(out.candidates[0].cost_stress.len(), 3);
-        assert!(out.best_holdout_sharpe.is_none());
-        assert!(out
-            .candidates
-            .iter()
-            .all(|candidate| candidate.holdout_sharpe.is_none()));
-        assert!(out.pbo.available);
-        assert!(out.deflated_sharpe.is_finite());
-    }
-
-    #[test]
-    fn holdout_values_cannot_change_sweep_selection_or_validation_metrics() {
-        let bars: Vec<OhlcvBar> = (0..48)
-            .map(|i| {
-                let close = 90.0 + i as f64 * 0.7 + (i as f64 * 0.42).sin() * 3.0;
-                OhlcvBar::new(
-                    1_710_000_000 + i * 86_400,
-                    close - 0.4,
-                    close + 1.0,
-                    close - 1.2,
-                    close,
-                    2_000.0,
-                )
-            })
-            .collect();
-        let req = RunStrategySweepRequest {
-            strategy_id: "holdout-isolation".into(),
-            symbol: "AAPL".into(),
-            timeframe: "1d".into(),
-            formulas: Vec::new(),
-            fast_periods: vec![3, 5],
-            slow_periods: vec![8, 12],
-            slippage_bps: 2.0,
-            commission: 0.0005,
-            leverage: 1.0,
-            initial_capital: 100_000.0,
-            target_weight: 1.0,
-            walk_forward_split: 0.7,
-            cost_multipliers: vec![1.0, 2.0],
-        };
-        let mut changed_holdout = bars.clone();
-        for (offset, bar) in changed_holdout.iter_mut().enumerate().skip(38) {
-            let close = if offset % 2 == 0 { 10_000.0 } else { 1.0 };
-            *bar = OhlcvBar::new(
-                1_710_000_000 + offset as i64 * 86_400,
-                close,
-                close * 1.5,
-                close * 0.5,
-                close,
-                9_000_000.0,
-            );
-        }
-
-        let original = SweepService::run_sweep_on_bars(req.clone(), &bars).unwrap();
-        let mutated = SweepService::run_sweep_on_bars(req, &changed_holdout).unwrap();
-        assert_eq!(
-            serde_json::to_value(original).unwrap(),
-            serde_json::to_value(mutated).unwrap()
-        );
-    }
+fn revision_digest(value: &serde_json::Value) -> Result<String, DomainError> {
+    let bytes = serde_json::to_vec(value)
+        .map_err(|e| DomainError::Validation(format!("Could not encode quant revision: {e}")))?;
+    Ok(format!("sha256:{}", custos_contracts::digest(&bytes)))
 }
+
+fn verify_pinned_revisions(revisions: [(&str, Option<&str>, &str); 3]) -> Result<(), DomainError> {
+    for (name, expected, actual) in revisions {
+        if expected != Some(actual) {
+            return Err(DomainError::Validation(format!(
+                "Pinned quant {name} revision changed; expected {}, current {}",
+                expected.unwrap_or("missing"),
+                actual
+            )));
+        }
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+#[path = "sweep_tests.rs"]
+mod tests;

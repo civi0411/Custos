@@ -3,7 +3,7 @@
 //! Enforces Layer-2 Storage Guarantees:
 //! - Uninstalled workbenches create 0 directories and 0 files on disk.
 //! - Datasets write to temporary staging, seal a cryptographic SHA-256 digest (`urr://<wb>/dataset/<id>#<sha256>`),
-//!   and atomically rename into `<data_root>/workbenches/<wb>/datasets/`.
+//!   and publish payload/metadata with no-overwrite hard links into `<data_root>/workbenches/<wb>/datasets/`.
 //! - Every read verifies the SHA-256 digest before returning bytes, catching corruption or tampering immediately.
 //! - Derived indexes live in `<data_root>/workbenches/<wb>/indexes/` and can be wiped & rebuilt without data loss.
 
@@ -13,8 +13,8 @@ use std::path::{Path, PathBuf};
 use async_trait::async_trait;
 use custos_contracts::artifact::UniversalResourceRef;
 use custos_contracts::pipeline::{
-    BiTemporalWindow, ColumnarFrame, DataModality, DatasetFormat, DatasetHandle, DenseVectorIndex,
-    InferredColumn, PipelineStage, WorkbenchDataPort,
+    BiTemporalWindow, ColumnarFrame, DataModality, DatasetFormat, DatasetHandle, DatasetProvenance,
+    DenseVectorIndex, InferredColumn, PipelineStage, WorkbenchDataPort,
 };
 use custos_contracts::{digest, DomainError};
 
@@ -127,7 +127,7 @@ impl WorkbenchDatasetStore {
         Ok(())
     }
 
-    /// Atomically persists an immutable dataset payload and sidecar metadata descriptor,
+    /// Publishes an immutable dataset payload and sidecar descriptor without replacing prior files,
     /// returning a sealed [`DatasetHandle`] (`urr://<wb>/dataset/<id>#<sha256>`).
     #[allow(clippy::too_many_arguments)]
     pub fn write_immutable_dataset(
@@ -140,11 +140,37 @@ impl WorkbenchDatasetStore {
         row_count: u64,
         payload_bytes: &[u8],
     ) -> Result<DatasetHandle, DomainError> {
+        self.write_immutable_dataset_with_provenance(
+            dataset_id,
+            stage,
+            format,
+            columns,
+            temporal_window,
+            row_count,
+            payload_bytes,
+            None,
+        )
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn write_immutable_dataset_with_provenance(
+        &self,
+        dataset_id: &str,
+        stage: PipelineStage,
+        format: DatasetFormat,
+        columns: Vec<InferredColumn>,
+        temporal_window: Option<BiTemporalWindow>,
+        row_count: u64,
+        payload_bytes: &[u8],
+        provenance: Option<DatasetProvenance>,
+    ) -> Result<DatasetHandle, DomainError> {
         let clean_id = sanitize_segment(dataset_id)?;
-        self.enforce_write_quota(payload_bytes.len() as u64)?;
+        if let Some(provenance) = provenance.as_ref() {
+            provenance.validate()?;
+        }
         let sha256 = digest(payload_bytes);
         let urr = UniversalResourceRef::new(&self.workbench_id, "dataset", &clean_id, &sha256);
-        let handle = DatasetHandle::new(
+        let mut handle = DatasetHandle::new(
             urr,
             self.modality,
             stage,
@@ -154,6 +180,7 @@ impl WorkbenchDatasetStore {
             row_count,
             payload_bytes.len() as u64,
         )?;
+        handle.provenance = provenance;
 
         let ds_dir = self.datasets_dir();
         fs::create_dir_all(&ds_dir).map_err(|e| {
@@ -163,33 +190,105 @@ impl WorkbenchDatasetStore {
             ))
         })?;
 
-        let data_tmp = ds_dir.join(format!(".{clean_id}.{}.tmp", uuid::Uuid::new_v4().simple()));
         let data_final = ds_dir.join(format!("{clean_id}.dat"));
-        fs::write(&data_tmp, payload_bytes).map_err(|e| {
-            DomainError::Validation(format!("Failed writing staged dataset '{clean_id}': {e}"))
-        })?;
-        fs::rename(&data_tmp, &data_final).map_err(|e| {
-            let _ = fs::remove_file(&data_tmp);
-            DomainError::Validation(format!("Failed promoting dataset '{clean_id}': {e}"))
-        })?;
+        let meta_final = ds_dir.join(format!("{clean_id}.meta.json"));
 
+        // Dataset IDs name immutable versions. A repeated exact publication is
+        // idempotent, while reusing an ID for different bytes or metadata must
+        // never replace the prior version.
+        if meta_final.is_file() {
+            let existing = self.read_dataset_sidecar(&clean_id)?.ok_or_else(|| {
+                DomainError::Conflict("Dataset metadata disappeared during publication".into())
+            })?;
+            if existing == handle {
+                return Ok(existing);
+            }
+            return Err(DomainError::Conflict(format!(
+                "Dataset ID '{clean_id}' is already bound to a different immutable version"
+            )));
+        }
+
+        if data_final.exists() {
+            let existing_bytes = fs::read(&data_final).map_err(|error| {
+                DomainError::Validation(format!(
+                    "Failed reading staged dataset '{clean_id}': {error}"
+                ))
+            })?;
+            if digest(&existing_bytes) != sha256 {
+                return Err(DomainError::Conflict(format!(
+                    "Dataset ID '{clean_id}' has an incomplete or conflicting payload"
+                )));
+            }
+        } else {
+            self.enforce_write_quota(payload_bytes.len() as u64)?;
+            let data_tmp =
+                ds_dir.join(format!(".{clean_id}.{}.tmp", uuid::Uuid::new_v4().simple()));
+            if let Err(error) = fs::write(&data_tmp, payload_bytes) {
+                let _ = fs::remove_file(&data_tmp);
+                return Err(DomainError::Validation(format!(
+                    "Failed writing staged dataset '{clean_id}': {error}"
+                )));
+            }
+            match fs::hard_link(&data_tmp, &data_final) {
+                Ok(()) => {}
+                Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {
+                    let existing_bytes = fs::read(&data_final).map_err(|read_error| {
+                        DomainError::Validation(format!(
+                            "Failed reading concurrent dataset '{clean_id}': {read_error}"
+                        ))
+                    })?;
+                    if digest(&existing_bytes) != sha256 {
+                        let _ = fs::remove_file(&data_tmp);
+                        return Err(DomainError::Conflict(format!(
+                            "Dataset ID '{clean_id}' was concurrently published with different bytes"
+                        )));
+                    }
+                }
+                Err(error) => {
+                    let _ = fs::remove_file(&data_tmp);
+                    return Err(DomainError::Validation(format!(
+                        "Failed promoting dataset '{clean_id}' without overwriting an existing version: {error}"
+                    )));
+                }
+            }
+            let _ = fs::remove_file(&data_tmp);
+        }
+
+        let meta_bytes = serde_json::to_vec_pretty(&handle).map_err(|e| {
+            DomainError::Validation(format!("Failed serializing DatasetHandle: {e}"))
+        })?;
         let meta_tmp = ds_dir.join(format!(
             ".{clean_id}.{}.meta.tmp",
             uuid::Uuid::new_v4().simple()
         ));
-        let meta_final = ds_dir.join(format!("{clean_id}.meta.json"));
-        let meta_bytes = serde_json::to_vec_pretty(&handle).map_err(|e| {
-            DomainError::Validation(format!("Failed serializing DatasetHandle: {e}"))
-        })?;
-        fs::write(&meta_tmp, meta_bytes).map_err(|e| {
-            DomainError::Validation(format!("Failed writing dataset metadata '{clean_id}': {e}"))
-        })?;
-        fs::rename(&meta_tmp, &meta_final).map_err(|e| {
+        if let Err(error) = fs::write(&meta_tmp, meta_bytes) {
             let _ = fs::remove_file(&meta_tmp);
-            DomainError::Validation(format!(
-                "Failed promoting dataset metadata '{clean_id}': {e}"
-            ))
-        })?;
+            return Err(DomainError::Validation(format!(
+                "Failed writing dataset metadata '{clean_id}': {error}"
+            )));
+        }
+        match fs::hard_link(&meta_tmp, &meta_final) {
+            Ok(()) => {}
+            Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {
+                let _ = fs::remove_file(&meta_tmp);
+                let existing = self.read_dataset_sidecar(&clean_id)?.ok_or_else(|| {
+                    DomainError::Conflict("Concurrent dataset metadata disappeared".into())
+                })?;
+                if existing == handle {
+                    return Ok(existing);
+                }
+                return Err(DomainError::Conflict(format!(
+                    "Dataset ID '{clean_id}' was concurrently published with different metadata"
+                )));
+            }
+            Err(error) => {
+                let _ = fs::remove_file(&meta_tmp);
+                return Err(DomainError::Validation(format!(
+                    "Failed promoting dataset metadata '{clean_id}' without overwriting an existing version: {error}"
+                )));
+            }
+        }
+        let _ = fs::remove_file(&meta_tmp);
 
         Ok(handle)
     }
@@ -218,6 +317,19 @@ impl WorkbenchDatasetStore {
             )));
         }
         Ok(bytes)
+    }
+
+    fn read_dataset_sidecar(&self, clean_id: &str) -> Result<Option<DatasetHandle>, DomainError> {
+        let meta_path = self.datasets_dir().join(format!("{clean_id}.meta.json"));
+        if !meta_path.is_file() {
+            return Ok(None);
+        }
+        let raw = fs::read(&meta_path)
+            .map_err(|e| DomainError::Validation(format!("Failed reading dataset meta: {e}")))?;
+        let handle: DatasetHandle = serde_json::from_slice(&raw)
+            .map_err(|e| DomainError::Validation(format!("Malformed dataset meta: {e}")))?;
+        let _ = self.read_verified_bytes(&handle)?;
+        Ok(Some(handle))
     }
 
     /// Encodes a [`ColumnarFrame`] into `CCF1` binary column blocks, seals its SHA-256 `DatasetHandle`,
@@ -388,17 +500,7 @@ impl WorkbenchDataPort for WorkbenchDatasetStore {
             dataset_id_or_urr.to_string()
         };
         let clean_id = sanitize_segment(&target_id)?;
-        let meta_path = self.datasets_dir().join(format!("{clean_id}.meta.json"));
-        if !meta_path.is_file() {
-            return Ok(None);
-        }
-        let raw = fs::read(&meta_path)
-            .map_err(|e| DomainError::Validation(format!("Failed reading dataset meta: {e}")))?;
-        let handle: DatasetHandle = serde_json::from_slice(&raw)
-            .map_err(|e| DomainError::Validation(format!("Malformed dataset meta: {e}")))?;
-        // Verify underlying payload still matches sealed digest
-        let _ = self.read_verified_bytes(&handle)?;
-        Ok(Some(handle))
+        self.read_dataset_sidecar(&clean_id)
     }
 }
 
@@ -448,3 +550,7 @@ pub(crate) fn measure_dir_bytes(dir: &Path) -> u64 {
     }
     total
 }
+
+#[cfg(test)]
+#[path = "dataset_store_tests.rs"]
+mod tests;

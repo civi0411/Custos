@@ -160,6 +160,11 @@ pub const METHOD_SPECS: &[MethodSpec] = &[
     // Quant mobile-allowed reads/kill-switch vs owner-only order execution
     MethodSpec::mutation("v1.quant.kill_switch", true, MobileScopePolicy::Allowed),
     MethodSpec::mutation("v1.quant.sweep.run", true, MobileScopePolicy::Allowed),
+    MethodSpec::mutation(
+        "v1.quant.sweep.evaluate",
+        true,
+        MobileScopePolicy::OwnerOnly,
+    ),
     MethodSpec::read("v1.quant.strategies.list", MobileScopePolicy::Allowed),
     MethodSpec::read("v1.quant.positions.list", MobileScopePolicy::Allowed),
     MethodSpec::read("v1.quant.orders.list", MobileScopePolicy::Allowed),
@@ -433,6 +438,11 @@ mod tests {
             classify_rpc_access("v1.workspace.files.delete"),
             RpcAccessKind::Mutation
         );
+        assert_eq!(
+            classify_rpc_access("v1.quant.sweep.evaluate"),
+            RpcAccessKind::Mutation
+        );
+        assert!(!mobile_allows_rpc("v1.quant.sweep.evaluate"));
         assert!(!is_retry_safe_rpc("v1.workspace.files.delete"));
     }
 
@@ -443,6 +453,7 @@ mod tests {
         assert!(!mobile_allows_rpc("v1.personas.delete"));
         assert!(!mobile_allows_rpc("v1.personas.rooms.clear"));
         assert!(!mobile_allows_rpc("v1.quant.orders.create"));
+        assert!(!mobile_allows_rpc("v1.quant.sweep.evaluate"));
         assert!(!mobile_allows_rpc("v1.authority.grants.create"));
         assert!(!mobile_allows_rpc("v1.workspace.files.delete"));
         assert!(!mobile_allows_rpc("v1.pairing.lan.toggle"));

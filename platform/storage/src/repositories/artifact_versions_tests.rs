@@ -172,6 +172,10 @@ fn prepared_artifact_append_fences_stale_head_and_consumes_cas_intent_atomically
     spine
         .begin_cas_publication(publication_id, &second_hash, 23)
         .unwrap();
+    assert!(matches!(
+        spine.begin_cas_publication(publication_id, &second_hash, 24),
+        Err(DomainError::Conflict(_))
+    ));
     let mut second = sample_record("prepared-artifact", 0, "ws_a", &second_hash);
     second.size_bytes = 23;
     assert!(spine
@@ -380,6 +384,27 @@ async fn prepared_publication_survives_reopen_and_append_rollback_keeps_blob_pin
     // Reopen after an append transaction failed, then retry from the durable intent.
     let reopened = SqliteTaskStore::new(db_path.to_str().unwrap()).unwrap();
     let spine = reopened.sovereign_spine();
+    spine
+        .begin_cas_publication(intent_id, &blob.hash, blob.size_bytes)
+        .unwrap();
+    assert_eq!(
+        spine
+            .enforce_cas_quota(std::slice::from_ref(&cas_root), 0, 3_600)
+            .unwrap(),
+        0,
+        "a reopened intent must keep the pre-appended CAS blob pinned"
+    );
+    let pin_count: i64 = reopened
+        .db()
+        .lock()
+        .unwrap()
+        .query_row(
+            "SELECT pin_count FROM cas_blobs WHERE sha256 = ?1",
+            [&blob.hash],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(pin_count, 1, "intent replay must not add another CAS pin");
     reopened
         .db()
         .lock()
@@ -388,9 +413,6 @@ async fn prepared_publication_survives_reopen_and_append_rollback_keeps_blob_pin
         .unwrap();
     let mut record = sample_record("publication-recovery", 0, "workspace-recovery", &blob.hash);
     record.size_bytes = blob.size_bytes;
-    spine
-        .begin_cas_publication(intent_id, &blob.hash, blob.size_bytes)
-        .unwrap();
     let (published, _) = spine
         .append_prepared_artifact_version(record, intent_id, None)
         .unwrap();

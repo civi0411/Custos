@@ -20,18 +20,8 @@ fn tool_schema(
     properties: serde_json::Value,
     required: &[&str],
 ) -> serde_json::Value {
-    json!({
-        "type": "function",
-        "function": {
-            "name": name,
-            "description": description,
-            "parameters": {
-                "type": "object",
-                "properties": properties,
-                "required": required
-            }
-        }
-    })
+    json!({ "type": "function", "function": { "name": name, "description": description,
+        "parameters": { "type": "object", "properties": properties, "required": required } } })
 }
 
 pub(crate) fn tool_declarations() -> Vec<serde_json::Value> {
@@ -128,7 +118,10 @@ pub(crate) fn tool_declarations() -> Vec<serde_json::Value> {
                 "formulas": { "type": "array" },
                 "fast_periods": { "type": "array" },
                 "slow_periods": { "type": "array" },
-                "walk_forward_split": { "type": "number", "default": 0.7 }
+                "walk_forward_split": { "type": "number", "default": 0.7 },
+                "expected_candidate_revision": { "type": "string" },
+                "expected_dataset_revision": { "type": "string" },
+                "expected_split_revision": { "type": "string" }
             }),
             &["symbol"],
         ),
@@ -400,7 +393,14 @@ pub(crate) async fn execute_tool(
                 serde_json::from_value(params.clone()).map_err(|e| {
                     DomainError::Validation(format!("Invalid strategy sweep params: {e}"))
                 })?;
-            let res = SweepService::run_sweep(req, port).await?;
+            let pinned = req.expected_candidate_revision.is_some()
+                || req.expected_dataset_revision.is_some()
+                || req.expected_split_revision.is_some();
+            let res = if pinned {
+                SweepService::evaluate_pinned(req, port).await?
+            } else {
+                SweepService::run_sweep(req, port).await?
+            };
             serde_json::to_value(res).map_err(|e| DomainError::Validation(e.to_string()))
         }
         "quant_bars_read" => {

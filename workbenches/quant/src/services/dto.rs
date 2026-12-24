@@ -132,6 +132,19 @@ pub struct RunStrategySweepRequest {
     pub walk_forward_split: f64,
     #[serde(default)]
     pub cost_multipliers: Vec<f64>,
+    /// Optional content-addressed fences used by `v1.quant.sweep.evaluate`.
+    #[serde(default)]
+    pub expected_candidate_revision: Option<String>,
+    #[serde(default)]
+    pub expected_dataset_revision: Option<String>,
+    #[serde(default)]
+    pub expected_split_revision: Option<String>,
+    /// Optional explicit train/validation bar boundaries so adding/trimming holdout
+    /// bars never shifts the split or invalidates validation revisions.
+    #[serde(default)]
+    pub train_end_idx: Option<usize>,
+    #[serde(default)]
+    pub validation_end_idx: Option<usize>,
 }
 
 // ---------------------------------------------------------------------------

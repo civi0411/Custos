@@ -286,4 +286,54 @@ async fn test_synthesis_handoff_api_lifecycle() {
         completed_prop.unwrap().status,
         SynthesisProposalStatus::HandoffCompleted
     );
+
+    let changed_prop_resp = dispatcher
+        .handle_request(ApiRequest::new(
+            "prop_save_race",
+            METHOD_SYNTHESIS_PROPOSALS_SAVE,
+            serde_json::json!({
+                "title": "Proposal edited during handoff",
+                "summary": "Original summary",
+                "claim_ids": ["claim_v1"],
+                "recipe_ids": [],
+                "workspace_id": "ws_bench",
+                "target_branch": "perf/handoff-race",
+            }),
+        ))
+        .await;
+    assert!(
+        changed_prop_resp.is_success(),
+        "{:?}",
+        changed_prop_resp.error
+    );
+    let changed_prop: ResearchSynthesisProposal =
+        serde_json::from_value(changed_prop_resp.result.unwrap()).unwrap();
+    let raced = dispatcher
+        .handle_request(ApiRequest::new(
+            "handoff_proposal_edit_race",
+            METHOD_SYNTHESIS_HANDOFF_EXECUTE,
+            serde_json::json!({
+                "proposal_id": changed_prop.id,
+                "title": "Proposal edited during handoff",
+                "claim_ids": ["claim_v1"],
+                "recipe_ids": [],
+                "workspace_id": "ws_bench",
+                "target_branch": "perf/handoff-race",
+                "enforce_verification": true,
+                "_test_edit_proposal_before_settle": true,
+            }),
+        ))
+        .await;
+    assert!(raced.is_success(), "{:?}", raced.error);
+    let reconciled: HandoffToCodingResult = serde_json::from_value(raced.result.unwrap()).unwrap();
+    assert_eq!(
+        reconciled.reconciliation_state,
+        custos_workbench_research::HandoffReconciliationState::ProposalChanged
+    );
+    assert_eq!(reconciled.task_ids.len(), 1);
+    assert!(task_service
+        .get_task(&reconciled.task_ids[0])
+        .await
+        .unwrap()
+        .is_some());
 }

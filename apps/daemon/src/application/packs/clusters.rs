@@ -155,7 +155,10 @@ impl LocalApiDispatcher {
         if let Some(pack) = custos_engine::resolve_pack_by_id(component_id) {
             self.workbenches.pack_registry.register(pack);
         }
-        self.activate_workbench_resources(component_id);
+        if let Err(error) = self.activate_workbench_resources(component_id) {
+            self.workbenches.pack_registry.unregister(component_id);
+            tracing::error!(component_id = %component_id, %error, "Workbench remained hibernated after runtime initialization failed");
+        }
     }
 
     pub(crate) async fn release_workbench_resources(&self, component_id: &str) {

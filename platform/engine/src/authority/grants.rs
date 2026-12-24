@@ -6,7 +6,7 @@ use std::collections::HashMap;
 use std::sync::{Arc, RwLock};
 
 use custos_contracts::authority::GrantPersistencePort;
-use custos_contracts::{Action, Grant, RiskLevel};
+use custos_contracts::{Action, DomainError, Grant, RiskLevel};
 
 #[derive(Default, Clone)]
 pub struct GrantStore {
@@ -50,13 +50,19 @@ impl GrantStore {
     }
 
     pub fn insert(&self, grant: Grant) {
-        if let Some(ref p) = self.persistence {
-            if let Err(err) = p.save_grant(&grant) {
-                tracing::warn!(grant_id = %grant.id, error = %err, "Failed to persist grant to SQLite");
-            }
+        if let Err(err) = self.try_insert(grant.clone()) {
+            tracing::warn!(grant_id = %grant.id, error = %err, "Failed to persist grant to SQLite");
+        }
+    }
+
+    /// Persists a grant before making it available to authorization checks.
+    pub fn try_insert(&self, grant: Grant) -> Result<(), DomainError> {
+        if let Some(persistence) = &self.persistence {
+            persistence.save_grant(&grant)?;
         }
         let mut guard = self.grants.write().unwrap_or_else(|e| e.into_inner());
         guard.insert(grant.id.clone(), grant);
+        Ok(())
     }
 
     pub fn get(&self, id: &str) -> Option<Grant> {
@@ -79,18 +85,28 @@ impl GrantStore {
     }
 
     pub fn revoke(&self, id: &str) -> bool {
+        match self.try_revoke(id) {
+            Ok(removed) => removed,
+            Err(error) => {
+                tracing::warn!(grant_id = %id, error = %error, "Failed to revoke persistent grant");
+                false
+            }
+        }
+    }
+
+    /// Revokes the durable grant before removing its in-memory authorization copy.
+    pub fn try_revoke(&self, id: &str) -> Result<bool, DomainError> {
+        let removed_db = match &self.persistence {
+            Some(persistence) => persistence.revoke_grant(id)?,
+            None => false,
+        };
         let removed_mem = self
             .grants
             .write()
             .unwrap_or_else(|e| e.into_inner())
             .remove(id)
             .is_some();
-        let removed_db = self
-            .persistence
-            .as_ref()
-            .and_then(|p| p.revoke_grant(id).ok())
-            .unwrap_or(false);
-        removed_mem || removed_db
+        Ok(removed_mem || removed_db)
     }
 
     /// Capability discovery only; authorization must use `find_grant_for_action`.
@@ -298,5 +314,91 @@ mod tests {
         assert!(store
             .find_matching_tool_grant("Bash", Some("/repo/app"))
             .is_none());
+    }
+}
+
+#[cfg(test)]
+mod persistence_tests {
+    use super::GrantStore;
+    use custos_contracts::authority::ports::GrantPersistencePort;
+    use custos_contracts::{Action, DomainError, Grant, RiskLevel};
+    use std::collections::HashMap;
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::{Arc, Mutex};
+
+    #[derive(Default)]
+    struct TestGrantPersistence {
+        grants: Mutex<HashMap<String, Grant>>,
+        fail_save: AtomicBool,
+        fail_revoke: AtomicBool,
+    }
+
+    impl GrantPersistencePort for TestGrantPersistence {
+        fn save_grant(&self, grant: &Grant) -> Result<(), DomainError> {
+            if self.fail_save.load(Ordering::SeqCst) {
+                return Err(DomainError::Validation(
+                    "injected grant write failure".into(),
+                ));
+            }
+            self.grants
+                .lock()
+                .unwrap()
+                .insert(grant.id.clone(), grant.clone());
+            Ok(())
+        }
+
+        fn list_grants(&self, task_id: Option<&str>) -> Result<Vec<Grant>, DomainError> {
+            Ok(self
+                .grants
+                .lock()
+                .unwrap()
+                .values()
+                .filter(|grant| task_id.is_none_or(|task_id| grant.task_id == task_id))
+                .cloned()
+                .collect())
+        }
+
+        fn revoke_grant(&self, id: &str) -> Result<bool, DomainError> {
+            if self.fail_revoke.load(Ordering::SeqCst) {
+                return Err(DomainError::Validation(
+                    "injected grant revoke failure".into(),
+                ));
+            }
+            Ok(self.grants.lock().unwrap().remove(id).is_some())
+        }
+    }
+
+    #[test]
+    fn persistence_failures_never_activate_or_report_revoked_grants() {
+        let persistence = Arc::new(TestGrantPersistence::default());
+        let store = GrantStore::with_persistence(persistence.clone());
+        let grant = Grant::new(
+            "task-1".into(),
+            "agent-1".into(),
+            "workspace.write".into(),
+            serde_json::json!({ "target": "/repo" }),
+            None,
+        );
+        let action = Action::new(
+            "action-1".into(),
+            "workspace.write".into(),
+            "/repo".into(),
+            serde_json::json!({}),
+            RiskLevel::Low,
+        );
+
+        persistence.fail_save.store(true, Ordering::SeqCst);
+        assert!(store.try_insert(grant.clone()).is_err());
+        assert!(store
+            .find_grant_for_action("task-1", &action, "agent-1")
+            .is_none());
+
+        persistence.fail_save.store(false, Ordering::SeqCst);
+        store.try_insert(grant.clone()).unwrap();
+        persistence.fail_revoke.store(true, Ordering::SeqCst);
+        assert!(store.try_revoke(&grant.id).is_err());
+        assert!(store
+            .find_grant_for_action("task-1", &action, "agent-1")
+            .is_some());
     }
 }

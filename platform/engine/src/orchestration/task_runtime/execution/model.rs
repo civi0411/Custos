@@ -1,4 +1,5 @@
 use super::super::*;
+use super::model_context_window::resolve_effective_context_window;
 use super::model_helpers::{
     apply_block_observation_masking, build_assistant_tool_turn, execute_tool_call_batches,
     process_executed_tool_batches, reassemble_tool_calls, resolve_or_compile_repo_map,
@@ -508,6 +509,47 @@ impl TaskRuntime {
             if !recorded_activities.is_empty() {
                 run.metadata["activities"] = serde_json::json!(recorded_activities);
             }
+            let context_digest = custos_contracts::digest(
+                format!(
+                    "{}\0{}",
+                    system_prompt.as_deref().unwrap_or(""),
+                    prompt_text
+                )
+                .as_bytes(),
+            );
+            let token_est =
+                ((system_prompt.as_deref().unwrap_or("").len() + prompt_text.len()) / 4) as u64;
+            if let Ok(mut receipt) = custos_contracts::ContextReceipt::new(
+                &run.id,
+                "model-context.v2",
+                format!("sha256:{context_digest}"),
+                format!(
+                    "sha256:{}",
+                    custos_contracts::digest(b"no-redaction-applied")
+                ),
+                token_est,
+                cmd.preferred_mode.as_deref().unwrap_or("model"),
+                &actual_model,
+            ) {
+                if system_prompt.is_some() {
+                    receipt.included_source_refs.push("system:prompt".into());
+                }
+                if cmd
+                    .domain_context_overlay
+                    .as_deref()
+                    .is_some_and(|s| !s.trim().is_empty())
+                {
+                    receipt.included_source_refs.push("domain:overlay".into());
+                }
+                if !prompt_text.trim().is_empty() {
+                    receipt.included_source_refs.push("turn:prompt".into());
+                }
+                if launched_once {
+                    let _ = receipt.mark_delivered(&run.id);
+                }
+                run.metadata["context_receipt"] =
+                    serde_json::to_value(&receipt).unwrap_or_default();
+            }
             let known_total = usage
                 .input_tokens
                 .zip(usage.output_tokens)
@@ -554,31 +596,4 @@ impl TaskRuntime {
         }
         Ok(turn_output)
     }
-}
-
-fn resolve_effective_context_window(target_model: &str, run: &Run) -> usize {
-    if let Some(explicit) = run
-        .metadata
-        .get("context_window_tokens")
-        .or_else(|| run.metadata.get("context_size"))
-        .and_then(|v| v.as_u64())
-        .and_then(|v| usize::try_from(v).ok())
-        .filter(|&v| v >= 1024)
-    {
-        return explicit;
-    }
-    let lower = target_model.trim().to_ascii_lowercase();
-    if lower.starts_with("native:")
-        || lower.starts_with("ollama/")
-        || lower.starts_with("lmstudio/")
-        || lower.starts_with("local/")
-        || lower.starts_with("local:")
-    {
-        return std::env::var("CUSTOS_LOCAL_CONTEXT_SIZE")
-            .ok()
-            .and_then(|v| v.trim().parse::<usize>().ok())
-            .filter(|&v| v >= 1024)
-            .unwrap_or(8_192);
-    }
-    128_000
 }

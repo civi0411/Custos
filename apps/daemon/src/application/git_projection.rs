@@ -13,17 +13,22 @@ pub(crate) struct ShipProjectionRequest {
     pub workspace_root: String,
     #[serde(default)]
     pub expected_head_oid: Option<String>,
+    #[serde(default)]
+    pub expected_tree_oid: Option<String>,
     pub subject: String,
     pub body: Option<String>,
     pub session_id: Option<String>,
     pub evidence_digest: Option<String>,
     pub study_id: Option<String>,
     pub actor_summary: Option<String>,
+    #[serde(default)]
+    pub approval_grant_id: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize)]
 pub(crate) struct ShipProjectionReceipt {
     pub commit_oid: String,
+    pub tree_oid: Option<String>,
     pub notes_ref: String,
     pub intent_id: Option<String>,
 }
@@ -134,6 +139,7 @@ pub(crate) fn ship_clean_commit(
             "Commit {commit_oid} was created, but provenance note {notes_ref} could not be written. Reconcile this commit before retrying Ship: {error}"
         )))?;
     Ok(ShipProjectionReceipt {
+        tree_oid: Some(git.rev_parse(root, &format!("{commit_oid}^{{tree}}"))?),
         commit_oid,
         notes_ref,
         intent_id: None,
@@ -149,14 +155,47 @@ fn ship_clean_commit_durable(
     let canonical_root = root.canonicalize().map_err(|error| {
         DomainError::Validation(format!("Cannot resolve Git workspace root: {error}"))
     })?;
-    let base = match req.expected_head_oid.as_deref().map(str::trim) {
-        Some(expected) if !expected.is_empty() => expected.to_string(),
-        _ => git.rev_parse(root, "HEAD")?,
+    let base = req
+        .expected_head_oid
+        .as_deref()
+        .map(str::trim)
+        .filter(|expected| !expected.is_empty())
+        .map(str::to_string)
+        .ok_or_else(|| DomainError::Validation("Git Ship requires expected_head_oid".into()))?;
+    let reviewed_tree = req
+        .expected_tree_oid
+        .as_deref()
+        .map(str::trim)
+        .filter(|tree| !tree.is_empty())
+        .ok_or_else(|| DomainError::Validation("Git Ship requires the reviewed tree OID".into()))?;
+    let verified_approver = match req
+        .approval_grant_id
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        Some(grant_id) => {
+            let grant = custos_contracts::authority::ports::GrantPersistencePort::list_grants(
+                store.authority(),
+                None,
+            )
+            .map_err(|e| DomainError::Validation(format!("Could not verify approval grant: {e}")))?
+            .into_iter()
+            .find(|g| g.id == grant_id && g.is_valid())
+            .ok_or_else(|| {
+                DomainError::Unauthorized(format!(
+                    "Approval grant '{grant_id}' is missing, revoked, or expired"
+                ))
+            })?;
+            Some((grant.id, grant.grantee))
+        }
+        None => None,
     };
     let base_message = build_clean_commit_message(req)?;
     let intent_material = serde_json::to_vec(&(
         canonical_root.to_string_lossy().as_ref(),
         &base,
+        reviewed_tree,
         &base_message,
         &req.session_id,
         &req.evidence_digest,
@@ -174,13 +213,25 @@ fn ship_clean_commit_durable(
         "evidence_digest": req.evidence_digest,
         "study_id": req.study_id,
         "actor_summary": req.actor_summary,
+        "verified_approval_grant_id": verified_approver.as_ref().map(|(id, _)| id),
+        "verified_approver": verified_approver.as_ref().map(|(_, g)| g),
         "shipped_at": chrono::Utc::now().to_rfc3339(),
         "ship_intent_id": intent_id,
+        "reviewed_tree_oid": reviewed_tree,
     })
     .to_string();
     let payload_digest = format!(
         "sha256:{}",
-        digest(format!("{}\0{}\0{}", canonical_root.display(), base, commit_message).as_bytes())
+        digest(
+            format!(
+                "{}\0{}\0{}\0{}",
+                canonical_root.display(),
+                base,
+                reviewed_tree,
+                commit_message
+            )
+            .as_bytes()
+        )
     );
     let repository = GitShipRepository::new(store.db().clone());
     let mut intent = repository.begin(&GitShipIntent {
@@ -188,6 +239,7 @@ fn ship_clean_commit_durable(
         payload_digest,
         workspace_root: canonical_root.to_string_lossy().into_owned(),
         expected_head_oid: base.clone(),
+        expected_tree_oid: Some(reviewed_tree.to_string()),
         commit_message: commit_message.clone(),
         note_payload: candidate_note_payload,
         commit_oid: None,
@@ -202,20 +254,43 @@ fn ship_clean_commit_durable(
         })?;
         return Ok(ShipProjectionReceipt {
             commit_oid,
+            tree_oid: intent.expected_tree_oid.clone(),
             notes_ref,
             intent_id: Some(intent_id),
         });
     }
 
     let commit_oid = if let Some(commit_oid) = intent.commit_oid.clone() {
+        let actual_tree = git.rev_parse(root, &format!("{commit_oid}^{{tree}}"))?;
+        if actual_tree != reviewed_tree {
+            let msg = format!(
+                "Persisted Git Ship commit tree {actual_tree} differs from reviewed {reviewed_tree}"
+            );
+            let _ = repository.record_error(&intent_id, &msg);
+            return Err(DomainError::Conflict(msg));
+        }
         commit_oid
     } else if let Some(commit_oid) = git.find_clean_commit_by_intent(root, &base, &intent_id)? {
+        let actual_tree = git.rev_parse(root, &format!("{commit_oid}^{{tree}}"))?;
+        if actual_tree != reviewed_tree {
+            let msg = format!(
+                "Recovered Git Ship commit tree {actual_tree} differs from reviewed {reviewed_tree}"
+            );
+            let _ = repository.record_error(&intent_id, &msg);
+            return Err(DomainError::Conflict(msg));
+        }
         repository.record_commit(&intent_id, &commit_oid)?;
         intent.commit_oid = Some(commit_oid.clone());
         intent.state = "committed".into();
         commit_oid
     } else {
-        match git.create_clean_commit_expected(root, &base, &commit_message) {
+        match git.create_clean_commit_expected_tree_pinned(
+            root,
+            &base,
+            reviewed_tree,
+            &commit_message,
+            &intent_id,
+        ) {
             Ok(commit_oid) => {
                 repository.record_commit(&intent_id, &commit_oid)?;
                 intent.commit_oid = Some(commit_oid.clone());
@@ -244,6 +319,7 @@ fn ship_clean_commit_durable(
     repository.mark_completed(&intent_id, &commit_oid)?;
     Ok(ShipProjectionReceipt {
         commit_oid,
+        tree_oid: Some(reviewed_tree.to_string()),
         notes_ref,
         intent_id: Some(intent_id),
     })
@@ -263,6 +339,13 @@ impl LocalApiDispatcher {
                         "Git Ship requires the durable SQLite store to record its intent and receipt",
                     );
                 };
+                let _write_guard = match crate::application::workspace_write_lock::WorkspaceWriteCoordinator::global()
+                    .lock_exclusive(Path::new(&parsed.workspace_root), "git_projection_ship")
+                    .await
+                {
+                    Ok(guard) => guard,
+                    Err(e) => return ApiResponse::error(req.id, e.to_string()),
+                };
                 let git = LocalShadowGitAdapter::new();
                 match ship_clean_commit_durable(&git, store, &parsed) {
                     Ok(receipt) => ApiResponse::success(req.id, serde_json::json!(receipt)),
@@ -273,10 +356,22 @@ impl LocalApiDispatcher {
                 let Some(root) = req.params.get("workspace_root").and_then(|v| v.as_str()) else {
                     return ApiResponse::error(req.id, "workspace_root is required");
                 };
-                match LocalShadowGitAdapter::new().rev_parse(Path::new(root), "HEAD") {
-                    Ok(head_oid) => {
-                        ApiResponse::success(req.id, serde_json::json!({ "head_oid": head_oid }))
+                let git = LocalShadowGitAdapter::new();
+                let path = Path::new(root);
+                match git.rev_parse(path, "HEAD").and_then(|head_oid| {
+                    let tree_oid = git.worktree_tree_oid(path)?;
+                    let confirmed_head = git.rev_parse(path, "HEAD")?;
+                    if confirmed_head != head_oid {
+                        return Err(DomainError::Conflict(
+                            "Git HEAD changed while the review snapshot was captured".into(),
+                        ));
                     }
+                    Ok((head_oid, tree_oid))
+                }) {
+                    Ok((head_oid, tree_oid)) => ApiResponse::success(
+                        req.id,
+                        serde_json::json!({ "head_oid": head_oid, "tree_oid": tree_oid }),
+                    ),
                     Err(error) => ApiResponse::error(req.id, error.to_string()),
                 }
             }
@@ -412,155 +507,5 @@ impl LocalApiDispatcher {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn note_failure_reports_the_commit_that_already_exists() {
-        let tmp = tempfile::tempdir().unwrap();
-        LocalShadowGitAdapter::init_test_repo(tmp.path()).unwrap();
-        let git = LocalShadowGitAdapter::new();
-        std::fs::write(tmp.path().join("README.md"), "base").unwrap();
-        let base = git.create_clean_commit(tmp.path(), "init").unwrap();
-
-        let notes_dir = tmp.path().join(".git/refs/notes");
-        std::fs::create_dir_all(&notes_dir).unwrap();
-        std::fs::write(notes_dir.join("custos.lock"), "").unwrap();
-        std::fs::write(tmp.path().join("README.md"), "reviewed").unwrap();
-        let error = ship_clean_commit(
-            &git,
-            &ShipProjectionRequest {
-                workspace_root: tmp.path().to_string_lossy().into_owned(),
-                expected_head_oid: Some(base.clone()),
-                subject: "Ship reviewed change".into(),
-                body: None,
-                session_id: None,
-                evidence_digest: None,
-                study_id: None,
-                actor_summary: None,
-            },
-        )
-        .unwrap_err();
-        let actual = git.rev_parse(tmp.path(), "HEAD").unwrap();
-        assert_ne!(actual, base);
-        assert!(error.to_string().contains(&actual));
-    }
-
-    #[test]
-    fn ship_rejects_a_stale_reviewed_head_before_creating_a_commit() {
-        let tmp = tempfile::tempdir().unwrap();
-        LocalShadowGitAdapter::init_test_repo(tmp.path()).unwrap();
-        let git = LocalShadowGitAdapter::new();
-        std::fs::write(tmp.path().join("README.md"), "base").unwrap();
-        let head = git.create_clean_commit(tmp.path(), "init").unwrap();
-        std::fs::write(tmp.path().join("README.md"), "reviewed").unwrap();
-
-        let error = ship_clean_commit(
-            &git,
-            &ShipProjectionRequest {
-                workspace_root: tmp.path().to_string_lossy().into_owned(),
-                expected_head_oid: Some("0".repeat(head.len())),
-                subject: "Ship stale review".into(),
-                body: None,
-                session_id: None,
-                evidence_digest: None,
-                study_id: None,
-                actor_summary: None,
-            },
-        )
-        .unwrap_err();
-
-        assert!(error.to_string().contains("review again before Ship"));
-        assert_eq!(git.rev_parse(tmp.path(), "HEAD").unwrap(), head);
-    }
-
-    #[test]
-    fn clean_commit_writes_custos_trailers_and_notes() {
-        let tmp = tempfile::tempdir().unwrap();
-        LocalShadowGitAdapter::init_test_repo(tmp.path()).unwrap();
-        std::fs::write(tmp.path().join("README.md"), "base\n").unwrap();
-        let git = LocalShadowGitAdapter::new();
-        git.create_clean_commit(tmp.path(), "init").unwrap();
-
-        std::fs::write(tmp.path().join("app.rs"), "fn main() {}\n").unwrap();
-        let receipt = ship_clean_commit(
-            &git,
-            &ShipProjectionRequest {
-                workspace_root: tmp.path().to_string_lossy().to_string(),
-                expected_head_oid: Some(git.rev_parse(tmp.path(), "HEAD").unwrap()),
-                subject: "feat: ship clean".into(),
-                body: None,
-                session_id: Some("sess_9".into()),
-                evidence_digest: Some(format!("sha256:{}", "0".repeat(64))),
-                study_id: None,
-                actor_summary: Some("human+agent".into()),
-            },
-        )
-        .unwrap();
-        let note_str =
-            LocalShadowGitAdapter::show_note(tmp.path(), "refs/notes/custos", &receipt.commit_oid)
-                .unwrap();
-        assert!(note_str.contains(&format!("sha256:{}", "0".repeat(64))));
-    }
-
-    #[test]
-    fn durable_ship_replays_completed_receipt_and_recovers_commit_before_receipt_crash() {
-        let tmp = tempfile::tempdir().unwrap();
-        LocalShadowGitAdapter::init_test_repo(tmp.path()).unwrap();
-        let git = LocalShadowGitAdapter::new();
-        std::fs::write(tmp.path().join("README.md"), "base\n").unwrap();
-        git.create_clean_commit(tmp.path(), "init").unwrap();
-        let base = git.rev_parse(tmp.path(), "HEAD").unwrap();
-        std::fs::write(tmp.path().join("README.md"), "reviewed\n").unwrap();
-        let request = ShipProjectionRequest {
-            workspace_root: tmp.path().to_string_lossy().into_owned(),
-            expected_head_oid: Some(base),
-            subject: "feat: durable ship".into(),
-            body: None,
-            session_id: Some("session-durable".into()),
-            evidence_digest: None,
-            study_id: None,
-            actor_summary: None,
-        };
-        let store = SqliteTaskStore::new_in_memory().unwrap();
-
-        let first = ship_clean_commit_durable(&git, &store, &request).unwrap();
-        assert!(first.intent_id.is_some());
-        assert_eq!(
-            ship_clean_commit_durable(&git, &store, &request)
-                .unwrap()
-                .commit_oid,
-            first.commit_oid
-        );
-
-        std::fs::write(tmp.path().join("later.txt"), "later\n").unwrap();
-        git.create_clean_commit(tmp.path(), "later unrelated commit")
-            .unwrap();
-
-        // Model a crash after Git moved HEAD but before the storage receipt was recorded.
-        store
-            .db()
-            .lock()
-            .unwrap()
-            .execute(
-                "UPDATE git_ship_intents SET state = 'prepared', commit_oid = NULL WHERE intent_id = ?1",
-                [first.intent_id.as_deref().unwrap()],
-            )
-            .unwrap();
-        let recovered = ship_clean_commit_durable(&git, &store, &request).unwrap();
-        assert_eq!(recovered.commit_oid, first.commit_oid);
-        assert_eq!(
-            store
-                .db()
-                .lock()
-                .unwrap()
-                .query_row(
-                    "SELECT state FROM git_ship_intents WHERE intent_id = ?1",
-                    [first.intent_id.unwrap()],
-                    |row| row.get::<_, String>(0),
-                )
-                .unwrap(),
-            "completed"
-        );
-    }
-}
+#[path = "git_projection_tests.rs"]
+mod tests;

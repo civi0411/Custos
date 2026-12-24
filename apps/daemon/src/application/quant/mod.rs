@@ -10,6 +10,7 @@ pub mod materialize;
 pub mod orders;
 pub mod pit;
 pub mod public_feed;
+pub mod study_ledger;
 
 use crate::api::*;
 
@@ -26,6 +27,7 @@ impl LocalApiDispatcher {
             | METHOD_QUANT_TEARSHEET_GET
             | METHOD_QUANT_PBO_COMPUTE
             | METHOD_QUANT_SWEEP_RUN
+            | METHOD_QUANT_SWEEP_EVALUATE
             | METHOD_QUANT_GRID_EVALUATE
             | METHOD_QUANT_INDICATORS_COMPUTE => self.handle_quant_backtest(req).await,
 
@@ -61,6 +63,11 @@ impl LocalApiDispatcher {
             "v1.quant.levels.register" | "v1.quant.levels.match_tick" | "v1.quant.levels.clear" => {
                 self.handle_quant_levels(req).await
             }
+
+            "v1.quant.study_family.ensure"
+            | "v1.quant.study_family.trials.record"
+            | "v1.quant.study_family.trials.count"
+            | "v1.quant.study_family.holdout.burn" => self.handle_quant_study_ledger(req).await,
 
             _ => ApiResponse::error(req.id, format!("Unknown quant method: {}", req.method)),
         }

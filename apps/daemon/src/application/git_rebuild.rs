@@ -112,12 +112,14 @@ mod tests {
             &ShipProjectionRequest {
                 workspace_root: tmp.path().to_string_lossy().to_string(),
                 expected_head_oid: Some(git.rev_parse(tmp.path(), "HEAD").unwrap()),
+                expected_tree_oid: None,
                 subject: "feat: rebuildable".into(),
                 body: None,
                 session_id: Some("sess_r".into()),
                 evidence_digest: Some(format!("sha256:{}", "0".repeat(64))),
                 study_id: Some("col_r".into()),
                 actor_summary: None,
+                approval_grant_id: None,
             },
         )
         .unwrap();

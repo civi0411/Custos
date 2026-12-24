@@ -71,7 +71,13 @@ impl LocalApiDispatcher {
         self.kernel.sqlite_store = Some(store);
         for component_id in enabled {
             if matches!(component_id.as_str(), "assistant" | "copilot") {
-                self.activate_workbench_resources(&component_id);
+                self.workbenches.set_hibernated(&component_id, true);
+                if let Err(error) = self.activate_workbench_resources(&component_id) {
+                    self.workbenches
+                        .record_init_error(&component_id, &error.to_string());
+                    self.workbenches.pack_registry.unregister(&component_id);
+                    tracing::error!(component_id = %component_id, %error, "Assistant runtime initialization failed during daemon startup");
+                }
             } else {
                 // Lazy boot: keep non-builtin workbench pods at 0-RAM until first RPC/tool touch.
                 self.workbenches.set_hibernated(&component_id, true);
@@ -204,56 +210,69 @@ impl LocalApiDispatcher {
             .and_then(|g| g.clone())
     }
 
-    pub(crate) fn activate_workbench_resources(&self, component_id: &str) {
-        self.workbenches.set_hibernated(component_id, false);
-        let Some(store) = self.kernel.sqlite_store.as_ref() else {
-            return;
-        };
-        let _ = store;
+    pub(crate) fn activate_workbench_resources(
+        &self,
+        component_id: &str,
+    ) -> Result<(), custos_contracts::DomainError> {
+        let store = self.kernel.sqlite_store.as_ref().ok_or_else(|| {
+            custos_contracts::DomainError::Validation(
+                "Cannot activate a workbench without profile storage".into(),
+            )
+        })?;
         match component_id {
             #[cfg(feature = "custos-workbench-quant")]
             "quant" => {
-                if let Ok(mut guard) = self.workbenches.quant.write() {
-                    if guard.is_none() {
-                        match store.db().open_workbench_writer("quant") {
-                            Ok((wb_conn, _)) => {
-                                let repo = Arc::new(custos_workbench_quant::QuantRepository::new(
-                                    wb_conn.clone(),
-                                ));
-                                if let Err(error) = repo.ensure_tables().and_then(|()| {
-                                    store.db().migrate_legacy_workbench_tables(
-                                        &wb_conn,
-                                        &[
-                                            "quant_strategies",
-                                            "quant_positions",
-                                            "quant_fills",
-                                            "quant_order_tickets",
-                                            "quant_backtest_tearsheets",
-                                            "quant_market_bars",
-                                            "quant_market_bar_meta",
-                                            "quant_evidence_snapshots",
-                                        ],
-                                    )
-                                }) {
-                                    tracing::error!(%error, "Workbench storage initialization failed");
-                                    return;
-                                }
-                                *guard = Some(repo.clone());
-                                if let Ok(mut repo_guard) = self.workbenches.quant_repo.write() {
-                                    *repo_guard = Some(repo);
-                                }
-                            }
-                            Err(err) => {
-                                tracing::error!(error = %err, "Failed opening isolated quant SQLite");
-                            }
+                let mut guard = self.workbenches.quant.write().map_err(|error| {
+                    custos_contracts::DomainError::Validation(format!(
+                        "Quant runtime lock is unavailable: {error}"
+                    ))
+                })?;
+                if guard.is_none() {
+                    match store.db().open_workbench_writer("quant") {
+                        Ok((wb_conn, _)) => {
+                            let repo = Arc::new(custos_workbench_quant::QuantRepository::new(
+                                wb_conn.clone(),
+                            ));
+                            repo.ensure_tables().and_then(|()| {
+                                store.db().migrate_legacy_workbench_tables(
+                                    &wb_conn,
+                                    &[
+                                        "quant_strategies",
+                                        "quant_positions",
+                                        "quant_fills",
+                                        "quant_order_tickets",
+                                        "quant_backtest_tearsheets",
+                                        "quant_market_bars",
+                                        "quant_market_bar_meta",
+                                        "quant_evidence_snapshots",
+                                    ],
+                                )
+                            })?;
+                            let mut repo_guard =
+                                self.workbenches.quant_repo.write().map_err(|error| {
+                                    custos_contracts::DomainError::Validation(format!(
+                                        "Quant repository lock is unavailable: {error}"
+                                    ))
+                                })?;
+                            *guard = Some(repo.clone());
+                            *repo_guard = Some(repo);
+                        }
+                        Err(err) => {
+                            return Err(err);
                         }
                     }
                 }
-                if let Ok(mut feed_guard) = self.workbenches.public_market_feed.write() {
-                    if feed_guard.is_none() {
-                        *feed_guard =
-                            Some(Arc::new(contexts::IntegrationsMarketFeedAdapter::new()));
-                    }
+                let mut feed_guard =
+                    self.workbenches
+                        .public_market_feed
+                        .write()
+                        .map_err(|error| {
+                            custos_contracts::DomainError::Validation(format!(
+                                "Quant market feed lock is unavailable: {error}"
+                            ))
+                        })?;
+                if feed_guard.is_none() {
+                    *feed_guard = Some(Arc::new(contexts::IntegrationsMarketFeedAdapter::new()));
                 }
             }
             #[cfg(feature = "custos-workbench-research")]
@@ -266,90 +285,102 @@ impl LocalApiDispatcher {
                             })
                             .clone()
                     } else {
-                        Arc::new(contexts::ResilientLiteratureLookupAdapter::new())
+                        return Err(custos_contracts::DomainError::Validation(
+                            "Research lookup adapter lock is unavailable".into(),
+                        ));
                     }
                 };
-                if let Ok(mut guard) = self.workbenches.research.write() {
-                    if guard.is_none() {
-                        match store.db().open_workbench_writer("research") {
-                            Ok((wb_conn, _)) => {
-                                let repo =
-                                    Arc::new(custos_workbench_research::ResearchRepository::new(
-                                        custos_workbench_research::repository::DbConnection::new(
-                                            wb_conn.clone(),
-                                        ),
-                                    ));
-                                if let Err(error) = repo.ensure_tables().and_then(|()| {
-                                    store.db().migrate_legacy_workbench_tables(
-                                        &wb_conn,
-                                        &[
-                                            "research_sources",
-                                            "research_passage_anchors",
-                                            "research_claims",
-                                            "research_claim_evidence_links",
-                                            "research_experiment_runs",
-                                            "research_recipes",
-                                            "research_execution_records",
-                                            "research_synthesis_proposals",
-                                        ],
-                                    )
-                                }) {
-                                    tracing::error!(%error, "Workbench storage initialization failed");
-                                    return;
+                let mut guard = self.workbenches.research.write().map_err(|error| {
+                    custos_contracts::DomainError::Validation(format!(
+                        "Research runtime lock is unavailable: {error}"
+                    ))
+                })?;
+                if guard.is_none() {
+                    match store.db().open_workbench_writer("research") {
+                        Ok((wb_conn, _)) => {
+                            let repo = match custos_workbench_research::ResearchRepository::try_new(
+                                custos_workbench_research::repository::DbConnection::new(
+                                    wb_conn.clone(),
+                                ),
+                            ) {
+                                Ok(repo) => Arc::new(repo),
+                                Err(error) => {
+                                    return Err(error);
                                 }
-                                *guard = Some(repo.clone());
-                                if self.workbenches.pack_registry.has_pack("research") {
-                                    self.workbenches.pack_registry.register(Arc::new(
-                                        custos_workbench_research::ResearchPack::with_ports(
-                                            repo,
-                                            lookup_adapter.clone(),
-                                        ),
-                                    ));
-                                }
-                            }
-                            Err(err) => {
-                                tracing::error!(error = %err, "Failed opening isolated research SQLite");
-                            }
-                        }
-                    } else if let Some(existing) = guard.clone() {
-                        if self.workbenches.pack_registry.has_pack("research") {
+                            };
+                            store.db().migrate_legacy_workbench_tables(
+                                &wb_conn,
+                                &[
+                                    "research_sources",
+                                    "research_passage_anchors",
+                                    "research_claims",
+                                    "research_claim_evidence_links",
+                                    "research_experiment_runs",
+                                    "research_recipes",
+                                    "research_execution_records",
+                                    "research_synthesis_proposals",
+                                ],
+                            )?;
+                            *guard = Some(repo.clone());
                             self.workbenches.pack_registry.register(Arc::new(
                                 custos_workbench_research::ResearchPack::with_ports(
-                                    existing,
+                                    repo,
                                     lookup_adapter.clone(),
                                 ),
                             ));
                         }
+                        Err(err) => {
+                            return Err(err);
+                        }
+                    }
+                } else if let Some(existing) = guard.clone() {
+                    if self.workbenches.pack_registry.has_pack("research") {
+                        self.workbenches.pack_registry.register(Arc::new(
+                            custos_workbench_research::ResearchPack::with_ports(
+                                existing,
+                                lookup_adapter.clone(),
+                            ),
+                        ));
                     }
                 }
             }
             #[cfg(feature = "custos-workbench-coding")]
             "coding" | "engineering" => {
                 use custos_engine::contracts::pack::WorkbenchModule;
-                if let Err(err) = store.db().init_workbench_sqlite_migrations(
+                store.db().init_workbench_sqlite_migrations(
                     "coding",
                     custos_workbench_coding::CodingModule::new().migrations(),
-                ) {
-                    tracing::error!(error = %err, "Failed initializing isolated coding SQLite schema");
-                }
+                )?;
             }
             #[cfg(feature = "custos-workbench-assistant")]
             "assistant" | "copilot" => {
-                if let Ok(mut guard) = self.workbenches.assistant.write() {
-                    if guard.is_none() {
-                        *guard = Some(Arc::new(
-                            custos_workbench_assistant::AssistantRepository::from_raw(
-                                store.db().writer_arc(),
-                            ),
-                        ));
+                let mut guard = self.workbenches.assistant.write().map_err(|error| {
+                    custos_contracts::DomainError::Validation(format!(
+                        "Assistant runtime lock is unavailable: {error}"
+                    ))
+                })?;
+                if guard.is_none() {
+                    match custos_workbench_assistant::AssistantRepository::try_from_raw(
+                        store.db().writer_arc(),
+                    ) {
+                        Ok(repo) => *guard = Some(Arc::new(repo)),
+                        Err(error) => {
+                            return Err(error);
+                        }
                     }
                 }
             }
-            _ => {}
+            _ => {
+                return Err(custos_contracts::DomainError::Validation(format!(
+                    "Unsupported workbench component '{component_id}'"
+                )));
+            }
         }
+        self.workbenches.set_hibernated(component_id, false);
         self.wire_pack_ports_for(component_id);
         self.sync_supervision_profiles();
         self.sync_pack_verifiers();
+        Ok(())
     }
 
     pub(crate) fn sync_pack_verifiers(&self) {
@@ -561,22 +592,6 @@ impl LocalApiDispatcher {
 
     pub fn with_browser(mut self, browser: Arc<BrowserRepository>) -> Self {
         self.workbenches.browser = Some(browser);
-        self
-    }
-
-    pub fn with_fleet_automation(
-        mut self,
-        fleet_automation: Arc<FleetAutomationRepository>,
-    ) -> Self {
-        self.workbenches.fleet_automation = Some(fleet_automation);
-        self
-    }
-
-    pub fn with_oauth_callback_server(
-        mut self,
-        oauth_callback_server: Arc<crate::oauth_callback_server::OAuthCallbackServer>,
-    ) -> Self {
-        self.providers.oauth_callback_server = Some(oauth_callback_server);
         self
     }
 }
