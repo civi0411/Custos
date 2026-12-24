@@ -1,21 +1,40 @@
 use std::path::PathBuf;
 
 fn resolve_daemon_binary() -> PathBuf {
-    if let Ok(path) = std::env::var("CARGO_BIN_EXE_custos-daemon") {
-        let candidate = PathBuf::from(path);
-        if candidate.is_file() {
-            return candidate;
+    if let Ok(p) = std::env::var("CARGO_BIN_EXE_custos-daemon") {
+        let p = PathBuf::from(p);
+        if p.is_file() {
+            return p;
         }
     }
-    let current_exe = std::env::current_exe().expect("current test executable path");
-    let deps_dir = current_exe.parent().expect("test executable parent");
-    let target_dir = deps_dir.parent().expect("target profile directory");
-    let binary_name = if cfg!(windows) {
-        "custos-daemon.exe"
-    } else {
-        "custos-daemon"
-    };
-    target_dir.join(binary_name)
+    if let Ok(current) = std::env::current_exe() {
+        let mut dir = current.parent();
+        while let Some(d) = dir {
+            for bin_name in &["custos-daemon", "custos-daemon.exe"] {
+                for candidate in [
+                    d.join(bin_name),
+                    d.join("debug").join(bin_name),
+                    d.join("target").join("debug").join(bin_name),
+                ] {
+                    if candidate.is_file() {
+                        return candidate;
+                    }
+                }
+            }
+            dir = d.parent();
+        }
+    }
+    for candidate_str in &[
+        "target/debug/custos-daemon",
+        "../../target/debug/custos-daemon",
+        "../../../target/debug/custos-daemon",
+    ] {
+        let p = PathBuf::from(candidate_str);
+        if p.is_file() {
+            return p;
+        }
+    }
+    PathBuf::from("target/debug/custos-daemon")
 }
 
 #[test]
