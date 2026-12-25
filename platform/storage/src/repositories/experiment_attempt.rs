@@ -74,7 +74,7 @@ impl ExperimentAttemptRepository {
                 format!("{:?}", attempt.exec_state).to_lowercase(),
                 format!("{:?}", attempt.resource_state).to_lowercase(),
                 attempt.parent_checkpoint_id,
-                attempt.generation,
+                attempt.generation as i64,
                 attempt.output_prefix,
                 attempt_json,
                 now,
@@ -339,7 +339,10 @@ impl ExperimentAttemptRepository {
             .query_row(
                 "SELECT MAX(generation) FROM checkpoint_promotions WHERE experiment_id = ?1",
                 params![experiment_id],
-                |row| row.get(0),
+                |row| {
+                    row.get::<_, Option<i64>>(0)
+                        .map(|v| v.map(|n| n.max(0) as u64))
+                },
             )
             .optional()
             .map_err(|e| DomainError::Validation(e.to_string()))?
@@ -357,7 +360,7 @@ impl ExperimentAttemptRepository {
         let insert_res = tx.execute(
             "INSERT INTO checkpoint_promotions (experiment_id, generation, checkpoint_id, promoted_at)
              VALUES (?1, ?2, ?3, ?4)",
-            params![experiment_id, expected_generation, checkpoint_id, now],
+            params![experiment_id, expected_generation as i64, checkpoint_id, now],
         );
 
         match insert_res {
