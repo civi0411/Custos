@@ -27,7 +27,9 @@ pub struct HostSandboxSpec {
 
 /// Default deny-read paths for developer bash execution (`oos_vault/`, `~/.custos`,
 /// browser profile dirs, and `~/Documents`).
-pub fn default_developer_denied_read_paths(workspace_root: &std::path::Path) -> Vec<std::path::PathBuf> {
+pub fn default_developer_denied_read_paths(
+    workspace_root: &std::path::Path,
+) -> Vec<std::path::PathBuf> {
     let mut denied = vec![workspace_root.join("oos_vault")];
     if let Some(home) = dirs::home_dir() {
         for rel in [

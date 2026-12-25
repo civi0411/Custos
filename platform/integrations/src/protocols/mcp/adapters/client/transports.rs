@@ -26,7 +26,15 @@ impl StdioProcess {
     ) -> Result<Self> {
         let mut cmd = Command::new(command);
         cmd.args(args).env_clear().kill_on_drop(true);
-        for key in ["HOME", "TMPDIR", "LANG", "LC_ALL", "TERM", "USERPROFILE", "SYSTEMROOT"] {
+        for key in [
+            "HOME",
+            "TMPDIR",
+            "LANG",
+            "LC_ALL",
+            "TERM",
+            "USERPROFILE",
+            "SYSTEMROOT",
+        ] {
             if let Ok(val) = std::env::var(key) {
                 cmd.env(key, val);
             }

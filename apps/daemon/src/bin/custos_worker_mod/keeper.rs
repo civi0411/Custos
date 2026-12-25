@@ -66,8 +66,19 @@ impl OutputBuffer {
 }
 
 const ALLOWED_EXEC_PROGRAMS: &[&str] = &[
-    "python", "python3", "uv", "node", "npm", "npx", "cargo", "sh", "bash", "/bin/sh", "/bin/bash",
-    "/usr/bin/env", "/usr/bin/python3",
+    "python",
+    "python3",
+    "uv",
+    "node",
+    "npm",
+    "npx",
+    "cargo",
+    "sh",
+    "bash",
+    "/bin/sh",
+    "/bin/bash",
+    "/usr/bin/env",
+    "/usr/bin/python3",
 ];
 
 fn validate_program_allowlist(program: &str) -> Result<(), Box<dyn std::error::Error>> {
@@ -399,7 +410,10 @@ mod tests {
         )
         .unwrap();
         let err = run_execute_recipe(tmp2.path()).unwrap_err().to_string();
-        assert!(err.contains("Frozen control file tampered"), "unexpected err: {err}");
+        assert!(
+            err.contains("Frozen control file tampered"),
+            "unexpected err: {err}"
+        );
         assert!(!tmp2.path().join("exit.json").exists());
     }
 }

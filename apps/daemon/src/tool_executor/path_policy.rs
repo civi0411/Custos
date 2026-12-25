@@ -9,7 +9,10 @@ use std::path::{Component, Path, PathBuf};
 
 /// Resolves `raw_target` relative to `workspace_root`, following symlinks on the
 /// deepest existing ancestor while preserving missing trailing path components.
-pub(super) fn resolve_symlink_safe_path(workspace_root: Option<&Path>, raw_target: &str) -> PathBuf {
+pub(super) fn resolve_symlink_safe_path(
+    workspace_root: Option<&Path>,
+    raw_target: &str,
+) -> PathBuf {
     let raw = Path::new(raw_target);
     let joined = if raw.is_absolute() {
         raw.to_path_buf()

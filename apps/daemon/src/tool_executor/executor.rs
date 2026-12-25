@@ -176,8 +176,14 @@ impl custos_engine::agent::runtime_port::GovernedToolExecutor for DaemonGoverned
         let (action_name, risk_level, target) =
             Self::parse_tool_with_registry(name, params, self.pack_registry.as_deref())?;
         let risk_level = super::path_policy::resolve_and_escalate_write_risk(
-            self.sqlite_store.as_ref(), self.workspace_coordinator.as_ref(), &ctx.run_id, &action_name, &target, risk_level,
-        ).await;
+            self.sqlite_store.as_ref(),
+            self.workspace_coordinator.as_ref(),
+            &ctx.run_id,
+            &action_name,
+            &target,
+            risk_level,
+        )
+        .await;
 
         if risk_level == custos_contracts::RiskLevel::Critical {
             return Err(DomainError::Unauthorized(format!(

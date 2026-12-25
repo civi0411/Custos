@@ -155,11 +155,10 @@ impl ModelPort for HealingModelProviderDecorator {
                     }
                     ProviderEventType::Completed => {
                         if !holdback.is_empty() && !buffering_markup {
-                            let mut tail = ProviderEvent::chunk(
-                                req_id.clone(),
-                                std::mem::take(&mut holdback),
-                            );
-                            tail.model_id = last_model_id.clone().or_else(|| Some(model_id.clone()));
+                            let mut tail =
+                                ProviderEvent::chunk(req_id.clone(), std::mem::take(&mut holdback));
+                            tail.model_id =
+                                last_model_id.clone().or_else(|| Some(model_id.clone()));
                             if tx.send(tail).await.is_err() {
                                 return;
                             }
