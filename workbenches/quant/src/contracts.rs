@@ -147,4 +147,17 @@ pub trait QuantPort: Send + Sync {
             "PIT fundamental snapshots require QuantRepository persistence".into(),
         ))
     }
+
+    async fn is_kill_switch_active(&self) -> Result<bool, DomainError> {
+        Ok(false)
+    }
+
+    async fn set_kill_switch_active(
+        &self,
+        _active: bool,
+        _reason: &str,
+        _triggered_by: &str,
+    ) -> Result<(), DomainError> {
+        Ok(())
+    }
 }

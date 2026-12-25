@@ -149,26 +149,47 @@ impl LocalApiDispatcher {
                 {
                     return ApiResponse::error(req.id, error.to_string());
                 }
+                let ticket = match quant.get_order_ticket(&cmd.order_id).await {
+                    Ok(Some(t)) => t,
+                    Ok(None) => {
+                        return ApiResponse::error(
+                            req.id,
+                            format!("Order ticket '{}' not found", cmd.order_id),
+                        )
+                    }
+                    Err(e) => return ApiResponse::error(req.id, e.to_string()),
+                };
+                let permit_args = serde_json::json!({
+                    "order_id": ticket.id,
+                    "task_id": cmd.task_id,
+                    "strategy_id": ticket.strategy_id,
+                    "symbol": ticket.symbol,
+                    "direction": format!("{:?}", ticket.direction),
+                    "quantity": ticket.quantity,
+                    "limit_price": ticket.limit_price,
+                    "execution_price": cmd.execution_price,
+                    "execute_paper": cmd.execute_paper,
+                });
                 let permit_result = if cmd.permit_id == "auto_issue" {
-                    self.mint_operator_permit(
-                        &cmd.task_id,
-                        "quant_order_approve",
-                        &cmd.order_id,
-                        serde_json::json!({ "order_id": cmd.order_id }),
-                        if cmd.execute_paper {
-                            RiskLevel::Low
-                        } else {
-                            RiskLevel::High
-                        },
-                    )
-                    .await
+                    if !cmd.execute_paper {
+                        Err("Non-paper orders require an explicit pre-approved human permit ID (auto_issue is forbidden)".into())
+                    } else {
+                        self.mint_operator_permit(
+                            &cmd.task_id,
+                            "quant_order_approve",
+                            &cmd.order_id,
+                            permit_args,
+                            RiskLevel::Low,
+                        )
+                        .await
+                    }
                 } else {
                     self.consume_operator_permit(
                         &cmd.task_id,
                         &cmd.permit_id,
                         "quant_order_approve",
                         &cmd.order_id,
-                        serde_json::json!({ "order_id": cmd.order_id }),
+                        permit_args,
                         if cmd.execute_paper {
                             RiskLevel::Low
                         } else {
@@ -221,14 +242,18 @@ impl LocalApiDispatcher {
                 };
                 let permit_result = match cmd.permit_id.as_deref() {
                     Some("auto_issue") => {
-                        self.mint_operator_permit(
-                            &cmd.task_id,
-                            "quant_position_close",
-                            &cmd.symbol,
-                            action_payload,
-                            risk_level,
-                        )
-                        .await
+                        if !cmd.execute_paper {
+                            Err("Non-paper position closes require an explicit pre-approved human permit ID (auto_issue is forbidden)".into())
+                        } else {
+                            self.mint_operator_permit(
+                                &cmd.task_id,
+                                "quant_position_close",
+                                &cmd.symbol,
+                                action_payload,
+                                RiskLevel::Low,
+                            )
+                            .await
+                        }
                     }
                     Some(permit_id) => {
                         self.consume_operator_permit(

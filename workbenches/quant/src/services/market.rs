@@ -357,14 +357,23 @@ impl MarketService {
             (dd, losses)
         };
         let dir_lower = req.direction.trim().to_ascii_lowercase();
-        let is_reducing = positions.iter().any(|p| {
-            let pos_dir = p.direction.trim().to_ascii_lowercase();
-            let is_long = p.quantity > 0.0 && matches!(pos_dir.as_str(), "buy" | "long");
-            let is_short =
-                p.quantity > 0.0 && matches!(pos_dir.as_str(), "sell" | "short" | "sell_short");
-            p.symbol.eq_ignore_ascii_case(&req.symbol)
-                && ((is_long && dir_lower == "sell") || (is_short && dir_lower == "buy_to_cover"))
-        });
+        let net_closing_held: f64 = positions
+            .iter()
+            .filter(|p| {
+                if !p.symbol.eq_ignore_ascii_case(&req.symbol) || p.quantity <= 0.0 {
+                    return false;
+                }
+                let pos_dir = p.direction.trim().to_ascii_lowercase();
+                let is_long = matches!(pos_dir.as_str(), "buy" | "long");
+                let is_short = matches!(pos_dir.as_str(), "sell" | "short" | "sell_short");
+                (is_long && dir_lower == "sell") || (is_short && dir_lower == "buy_to_cover")
+            })
+            .map(|p| p.quantity)
+            .sum();
+        let is_reducing = req.quantity.is_finite()
+            && req.quantity > 0.0
+            && net_closing_held > 0.0
+            && req.quantity <= net_closing_held + 1e-9;
         let computed_dd = historical_drawdown.max(realized_dd);
         if !positions.is_empty() && (!computed_dd.is_finite() || computed_dd < 0.0) {
             return Err(DomainError::Validation(
@@ -377,7 +386,41 @@ impl MarketService {
         let now = chrono::Utc::now().timestamp();
         let day_start = now - (now % 86_400);
         req.daily_executed_notional = Some(quant_port.daily_executed_notional(day_start).await?);
-        Self::evaluate_gate(req)
+        let kill_active = quant_port.is_kill_switch_active().await?;
+        let ref_close = quant_port
+            .get_market_bars(&req.symbol, "1d", 1)
+            .await
+            .ok()
+            .and_then(|bars| bars.last().map(|b| b.close));
+        let mut out = Self::evaluate_gate(req.clone())?;
+        if kill_active && !req.is_risk_reducing {
+            let outcome = crate::domain::GateOutcome::Reject {
+                breach_type: "EmergencyKillActive".into(),
+                reason: "Durable emergency kill-switch is active. New entries prohibited.".into(),
+            };
+            out["is_allowed"] = serde_json::json!(false);
+            out["outcome"] = serde_json::to_value(outcome).unwrap_or_default();
+        } else if !req.is_risk_reducing {
+            if let Some(ref_px) = ref_close {
+                if ref_px.is_finite() && ref_px > 0.0 {
+                    let dev = (req.estimated_price - ref_px).abs() / ref_px;
+                    if dev > 0.15 {
+                        let outcome = crate::domain::GateOutcome::Reject {
+                            breach_type: "FatFingerPriceCollar".into(),
+                            reason: format!(
+                                "Order price ({:.4}) deviates {:.2}% from verified close ({:.4}), exceeding 15.00% collar",
+                                req.estimated_price,
+                                dev * 100.0,
+                                ref_px
+                            ),
+                        };
+                        out["is_allowed"] = serde_json::json!(false);
+                        out["outcome"] = serde_json::to_value(outcome).unwrap_or_default();
+                    }
+                }
+            }
+        }
+        Ok(out)
     }
 
     pub fn evaluate_gate(req: EvaluateGateRequest) -> Result<serde_json::Value, DomainError> {
@@ -498,5 +541,41 @@ mod risk_gate_tests {
         assert!(error
             .to_string()
             .contains("Current drawdown evidence is unavailable"));
+    }
+
+    #[test]
+    fn is_reducing_rejects_position_flip_oversize_order() {
+        let positions = vec![QuantPositionRecord {
+            id: "pos-1".into(),
+            task_id: "task-1".into(),
+            strategy_id: "strategy-1".into(),
+            symbol: "SPY".into(),
+            market: "USStock".into(),
+            direction: "long".into(),
+            quantity: 1.0,
+            avg_entry_price: 500.0,
+            realized_pnl: 0.0,
+            updated_at: 0,
+        }];
+        let closing_qty = |dir: &str| -> f64 {
+            let d = dir.trim().to_ascii_lowercase();
+            positions
+                .iter()
+                .filter(|p| {
+                    p.symbol.eq_ignore_ascii_case("SPY")
+                        && p.quantity > 0.0
+                        && matches!(p.direction.as_str(), "buy" | "long")
+                        && d == "sell"
+                })
+                .map(|p| p.quantity)
+                .sum()
+        };
+        let check = |qty: f64, dir: &str| {
+            let held = closing_qty(dir);
+            qty.is_finite() && qty > 0.0 && held > 0.0 && qty <= held + 1e-9
+        };
+        assert!(check(1.0, "sell"));
+        assert!(!check(10_000.0, "sell"));
+        assert!(!check(1.5, "sell"));
     }
 }

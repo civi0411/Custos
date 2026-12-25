@@ -9,6 +9,7 @@
 pub mod backtest;
 pub mod contracts;
 pub mod engine;
+pub mod execution_cost;
 pub mod factor;
 pub mod factor_ast;
 pub mod factor_dsl;

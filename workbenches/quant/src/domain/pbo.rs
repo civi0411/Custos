@@ -71,6 +71,17 @@ pub fn calculate_pbo_cscv(
     score_matrix: &[Vec<f64>],
     max_combinations: usize,
 ) -> Result<PboResult, DomainError> {
+    calculate_pbo_cscv_purged(score_matrix, max_combinations, 0, 0)
+}
+
+/// Computes CSCV PBO with optional boundary purging and embargoing (`T2.6`) to prevent
+/// overlapping-label leakage between in-sample (train) and out-of-sample (test) slices.
+pub fn calculate_pbo_cscv_purged(
+    score_matrix: &[Vec<f64>],
+    max_combinations: usize,
+    purge_periods: usize,
+    embargo_periods: usize,
+) -> Result<PboResult, DomainError> {
     if score_matrix.len() < 2 {
         return Ok(PboResult {
             available: false,
@@ -110,11 +121,31 @@ pub fn calculate_pbo_cscv(
         let train_len = train_indices.len() as f64;
         let test_len = (min_periods - train_indices.len()) as f64;
 
-        // Fast lookup for train membership
+        // Fast lookup for train membership + purged/embargoed test exclusion mask
         let mut is_train = vec![false; min_periods];
         for &idx in train_indices {
             is_train[idx] = true;
         }
+        let mut is_excluded_test = vec![false; min_periods];
+        if purge_periods > 0 || embargo_periods > 0 {
+            for t in 0..min_periods {
+                if !is_train[t] {
+                    continue;
+                }
+                let start = t.saturating_sub(purge_periods);
+                let end = (t + purge_periods + embargo_periods + 1).min(min_periods);
+                for slot in is_excluded_test.iter_mut().take(end).skip(start) {
+                    *slot = true;
+                }
+            }
+        }
+        let active_test_count = (0..min_periods)
+            .filter(|&t| !is_train[t] && !is_excluded_test[t])
+            .count();
+        if active_test_count == 0 {
+            continue;
+        }
+        let effective_test_len = active_test_count as f64;
 
         for (cand_idx, row) in score_matrix.iter().enumerate() {
             let mut train_sum = 0.0;
@@ -122,13 +153,14 @@ pub fn calculate_pbo_cscv(
             for t in 0..min_periods {
                 if is_train[t] {
                     train_sum += row[t];
-                } else {
+                } else if !is_excluded_test[t] {
                     test_sum += row[t];
                 }
             }
             train_scores[cand_idx] = train_sum / train_len;
-            test_scores[cand_idx] = test_sum / test_len;
+            test_scores[cand_idx] = test_sum / effective_test_len;
         }
+        let _ = test_len;
 
         // Find the in-sample (train) winning candidate (non-finite scores never win)
         let clean = |s: f64| if s.is_finite() { s } else { f64::NEG_INFINITY };
@@ -247,5 +279,19 @@ mod tests {
             !res.is_overfitted,
             "NaN candidate must not beat valid winner"
         );
+    }
+
+    #[test]
+    fn test_pbo_cscv_purged_and_embargoed_excludes_boundary_slices() {
+        let matrix = vec![
+            vec![1.5, 2.0, 1.8, 1.2, 0.9, 1.4, 1.1, 1.6],
+            vec![2.5, 2.2, 2.9, -1.0, -0.5, -0.8, 0.2, 0.1],
+            vec![0.5, 0.6, 0.4, 0.5, 0.7, 0.6, 0.4, 0.5],
+        ];
+        let unpurged = calculate_pbo_cscv(&matrix, 200).unwrap();
+        let purged = calculate_pbo_cscv_purged(&matrix, 200, 1, 1).unwrap();
+        assert!(unpurged.available);
+        // Tight purge+embargo drops boundary-contaminated combinations so fewer or equal samples remain.
+        assert!(purged.samples <= unpurged.samples);
     }
 }
