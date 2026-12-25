@@ -84,13 +84,27 @@ function resolveVendorOrigin(): string {
 }
 
 const OFFLINE_UTILITY_STYLE = `<style>
-.flex{display:flex;}.inline-flex{display:inline-flex;}.grid{display:grid;}.flex-col{flex-direction:column;}.flex-wrap{flex-wrap:wrap;}
-.items-center{align-items:center;}.justify-between{justify-content:space-between;}.justify-center{justify-content:center;}
-.gap-1{gap:.25rem;}.gap-2{gap:.5rem;}.gap-3{gap:.75rem;}.gap-4{gap:1rem;}
-.p-2{padding:.5rem;}.p-3{padding:.75rem;}.p-4{padding:1rem;}.p-6{padding:1.5rem;}.px-3{padding-left:.75rem;padding-right:.75rem;}.py-1\.5{padding-top:.375rem;padding-bottom:.375rem;}
-.rounded{border-radius:.25rem;}.rounded-lg{border-radius:.5rem;}.rounded-xl{border-radius:.75rem;}.border{border:1px solid var(--border);}
-.text-xs{font-size:.75rem;}.text-sm{font-size:.875rem;}.text-lg{font-size:1.125rem;}.font-semibold{font-weight:600;}.font-mono{font-family:ui-monospace,monospace;}
-.w-full{width:100%;}.min-w-0{min-width:0;}.space-y-3>*+*{margin-top:.75rem;}.space-y-4>*+*{margin-top:1rem;}
+.flex{display:flex;}.inline-flex{display:inline-flex;}.grid{display:grid;}.flex-col{flex-direction:column;}.flex-row{flex-direction:row;}.flex-wrap{flex-wrap:wrap;}.flex-1{flex:1 1 0%;}.shrink-0{flex-shrink:0;}
+.grid-cols-1{grid-template-columns:repeat(1,minmax(0,1fr));}.grid-cols-2{grid-template-columns:repeat(2,minmax(0,1fr));}.grid-cols-3{grid-template-columns:repeat(3,minmax(0,1fr));}.grid-cols-4{grid-template-columns:repeat(4,minmax(0,1fr));}
+.items-center{align-items:center;}.items-start{align-items:flex-start;}.justify-between{justify-content:space-between;}.justify-center{justify-content:center;}
+.gap-1{gap:.25rem;}.gap-1\\.5{gap:.375rem;}.gap-2{gap:.5rem;}.gap-3{gap:.75rem;}.gap-4{gap:1rem;}.gap-6{gap:1.5rem;}
+.p-1{padding:.25rem;}.p-2{padding:.5rem;}.p-3{padding:.75rem;}.p-4{padding:1rem;}.p-5{padding:1.25rem;}.p-6{padding:1.5rem;}
+.px-2{padding-left:.5rem;padding-right:.5rem;}.px-3{padding-left:.75rem;padding-right:.75rem;}.px-4{padding-left:1rem;padding-right:1rem;}
+.py-1{padding-top:.25rem;padding-bottom:.25rem;}.py-1\\.5{padding-top:.375rem;padding-bottom:.375rem;}.py-2{padding-top:.5rem;padding-bottom:.5rem;}.py-3{padding-top:.75rem;padding-bottom:.75rem;}
+.mt-1{margin-top:.25rem;}.mt-2{margin-top:.5rem;}.mt-3{margin-top:.75rem;}.mt-4{margin-top:1rem;}.mb-2{margin-bottom:.5rem;}.mb-3{margin-bottom:.75rem;}.mx-auto{margin-left:auto;margin-right:auto;}
+.rounded{border-radius:.25rem;}.rounded-md{border-radius:.375rem;}.rounded-lg{border-radius:.5rem;}.rounded-xl{border-radius:.75rem;}.rounded-2xl{border-radius:1rem;}.rounded-full{border-radius:9999px;}
+.border{border:1px solid var(--border);}.border-b{border-bottom:1px solid var(--border);}.border-t{border-top:1px solid var(--border);}
+.bg-surface{background:var(--bg-surface);}.bg-canvas{background:var(--bg-canvas);}.bg-white\\/5{background:rgba(255,255,255,.05);}.bg-black\\/5{background:rgba(0,0,0,.05);}.bg-emerald-500\\/10{background:rgba(16,185,129,.1);}.bg-amber-500\\/10{background:rgba(245,158,11,.1);}.bg-red-500\\/10{background:rgba(239,68,68,.1);}.bg-blue-500\\/10{background:rgba(59,130,246,.1);}
+.text-xs{font-size:.75rem;}.text-sm{font-size:.875rem;}.text-base{font-size:1rem;}.text-lg{font-size:1.125rem;}.text-xl{font-size:1.25rem;}.text-2xl{font-size:1.5rem;}
+.font-normal{font-weight:400;}.font-medium{font-weight:500;}.font-semibold{font-weight:600;}.font-bold{font-weight:700;}.font-mono{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;}
+.text-muted{color:var(--fg-muted);}.text-accent{color:var(--accent);}.text-emerald-400{color:#34d399;}.text-amber-400{color:#fbbf24;}.text-red-400{color:#f87171;}.text-blue-400{color:#60a5fa;}
+.shadow-sm{box-shadow:0 1px 2px rgba(0,0,0,.18);}.shadow-md{box-shadow:0 4px 12px rgba(0,0,0,.22);}
+.w-full{width:100%;}.h-full{height:100%;}.min-w-0{min-width:0;}.overflow-auto{overflow:auto;}.overflow-x-auto{overflow-x:auto;}.truncate{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+.space-y-2>*+*{margin-top:.5rem;}.space-y-3>*+*{margin-top:.75rem;}.space-y-4>*+*{margin-top:1rem;}
+table{width:100%;border-collapse:collapse;font-size:.8125rem;}th,td{padding:.5rem .625rem;border-bottom:1px solid var(--border);text-align:left;}th{color:var(--fg-muted);font-weight:600;}
+button{cursor:pointer;font:inherit;color:var(--fg-primary);background:var(--bg-surface);border:1px solid var(--border);border-radius:.375rem;padding:.375rem .75rem;}
+button:hover{border-color:var(--accent);}
+svg{max-width:100%;height:auto;}
 </style>`;
 
 export function buildSandboxedReactDoc(rawCode: string, isDark: boolean): string {

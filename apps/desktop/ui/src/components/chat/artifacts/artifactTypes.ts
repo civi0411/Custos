@@ -148,13 +148,11 @@ export function extractRawArtifactsFromTurn(opts: {
     }
   }
 
-  if (byId.size > 0) return Array.from(byId.values());
+  const results: Array<Omit<ArtifactRecord, 'key' | 'version'>> = Array.from(byId.values());
 
   // 4. Auto-detect closed or actively streaming fenced blocks (Open WebUI + LobeChat hybrid pattern)
   const text = opts.markdownText || '';
-  if (!text.includes('```')) return [];
-
-  const results: Array<Omit<ArtifactRecord, 'key' | 'version'>> = [];
+  if (!text.includes('```')) return results;
   const closedRe = /```(html|svg|mermaid|tsx|jsx)\s*\n([\s\S]*?)```/gi;
   let match: RegExpExecArray | null;
   let idx = 0;

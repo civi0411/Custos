@@ -29,7 +29,7 @@ export const TurnReviewLensBar: React.FC<TurnReviewLensBarProps> = ({
       return 0;
     }
   });
-  const [rewindGuard, setRewindGuard] = useState<{ turnId: string; conflicts: string[] } | null>(null);
+  const [rewindGuard, setRewindGuard] = useState<{ turnIds: string[]; conflicts: string[] } | null>(null);
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
@@ -72,15 +72,16 @@ export const TurnReviewLensBar: React.FC<TurnReviewLensBarProps> = ({
   const handleRewindDryRun = async () => {
     const target = turns[selectedTurnIdx];
     if (!sessionId || !target || !workspaceRoot) return;
+    const rangeTurnIds = turns.slice(selectedTurnIdx).map((t) => t.turn_id);
     setBusy(true);
     try {
       const res = await daemonClient.gateway.rewindSession(
         sessionId,
-        [target.turn_id],
+        rangeTurnIds,
         { dryRun: true },
       );
       const conflicts = (res.conflicts ?? []).map((c) => `${c.rel_path} (${c.reason})`);
-      setRewindGuard({ turnId: target.turn_id, conflicts });
+      setRewindGuard({ turnIds: rangeTurnIds, conflicts });
     } catch (err) {
       onShowToast?.(`Rewind dry-run failed: ${String(err)}`);
     } finally {
@@ -94,7 +95,7 @@ export const TurnReviewLensBar: React.FC<TurnReviewLensBarProps> = ({
     try {
       await daemonClient.gateway.rewindSession(
         sessionId,
-        [rewindGuard.turnId],
+        rewindGuard.turnIds,
         { dryRun: false },
       );
       setRewindGuard(null);

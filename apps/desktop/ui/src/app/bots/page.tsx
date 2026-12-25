@@ -102,19 +102,10 @@ export const BotsRoomPage: React.FC = () => {
     setLoadingItems(true);
     try {
       const personaFilter = isBossSelected ? undefined : activeTarget.personaId;
-      const [needsRes, workingRes, upNextRes, handledRes] = await Promise.all([
-        daemonClient.personas.listPersonaItems(personaFilter, 'needs_you', 30).catch(() => ({ items: [] })),
-        daemonClient.personas.listPersonaItems(personaFilter, 'working', 20).catch(() => ({ items: [] })),
-        daemonClient.personas.listPersonaItems(personaFilter, 'up_next', 20).catch(() => ({ items: [] })),
-        daemonClient.personas.listPersonaItems(personaFilter, 'handled', 20).catch(() => ({ items: [] })),
-      ]);
+      const res = await daemonClient.personas.listPersonaItems(personaFilter, undefined, 90);
       if (seq !== companionSeqRef.current) return;
-      setBotItems([
-        ...(needsRes?.items ?? []).filter((i: any) => !i.resolved_at),
-        ...(workingRes?.items ?? []).filter((i: any) => !i.resolved_at),
-        ...(upNextRes?.items ?? []).filter((i: any) => !i.resolved_at),
-        ...(handledRes?.items ?? []),
-      ]);
+      const items = res?.items ?? [];
+      setBotItems(items.filter((i: any) => i.bucket === 'handled' || !i.resolved_at));
     } catch {
       if (seq !== companionSeqRef.current) return;
       setBotItems([]);

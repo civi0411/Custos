@@ -20,7 +20,6 @@ export interface CockpitPresetDescriptor {
 }
 
 export type RightSidebarTab =
-  | 'stage'
   | 'changes'
   | 'files'
   | 'checks'

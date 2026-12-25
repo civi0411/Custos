@@ -195,14 +195,14 @@ test('P1b: extractRawArtifactsFromTurn handles uiSurfaces, persistedArtifacts, c
   assert.match(paneSrc, /persistedArtifacts: msg\.persistedArtifacts/);
 });
 
-test('P2: placement.ts chooses zen on compact/tight split, canvas on >=2 groups, and dock otherwise', () => {
+test('P2: placement.ts uses 2-Surface contract (canvas on >=1024, zen on <1024 or narrow collapsed center)', () => {
   const { resolveStagePlacement, pickStageCanvasGroupId } = loadTsModule('components/stage/placement.ts');
   assert.equal(
-    resolveStagePlacement({ viewportWidth: 1080, splitOpen: false, canvasGroupCount: 1 }),
+    resolveStagePlacement({ viewportWidth: 960, splitOpen: false, canvasGroupCount: 1 }),
     'zen',
   );
   assert.equal(
-    resolveStagePlacement({ viewportWidth: 1320, splitOpen: true, canvasGroupCount: 2 }),
+    resolveStagePlacement({ viewportWidth: 1280, availableCenterWidth: 780, leftSidebarOpen: false, splitOpen: true, canvasGroupCount: 2 }),
     'zen',
   );
   assert.equal(
@@ -210,8 +210,8 @@ test('P2: placement.ts chooses zen on compact/tight split, canvas on >=2 groups,
     'canvas',
   );
   assert.equal(
-    resolveStagePlacement({ viewportWidth: 1440, splitOpen: false, canvasGroupCount: 1 }),
-    'dock',
+    resolveStagePlacement({ viewportWidth: 1080, splitOpen: false, canvasGroupCount: 1 }),
+    'canvas',
   );
   assert.equal(
     pickStageCanvasGroupId([

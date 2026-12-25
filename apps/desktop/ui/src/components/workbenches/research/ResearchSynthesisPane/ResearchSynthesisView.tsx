@@ -12,7 +12,6 @@ import {
   CandlestickChart,
 } from 'lucide-react';
 import { daemonClient } from '@/api/daemon_client';
-import { auditResearchSynthesis } from '@/api/audit_client';
 import { useAppContext } from '@/context/AppContext';
 import { useMasterListVisibility } from '@/hooks/useSpatialLayout';
 import { buildBossRoomRoute } from '@/architecture/bossNavigation';
@@ -36,6 +35,7 @@ import { RecipesSelectorSection } from './RecipesSelectorSection';
 import { CaveatsAndGateSection } from './CaveatsAndGateSection';
 import { TraceabilityReviewerCard } from '../TraceabilityReviewerCard';
 import { GroundedEvidenceBadge } from './GroundedEvidenceBadge';
+import { SynthesisAuditBar, runSynthesisAuditRequest, type SynthesisAuditReport } from './SynthesisAuditBar';
 
 export const ResearchSynthesisView: React.FC<ResearchSynthesisPaneProps> = ({
   onShowToast,
@@ -59,7 +59,7 @@ export const ResearchSynthesisView: React.FC<ResearchSynthesisPaneProps> = ({
   const [saving, setSaving] = useState<boolean>(false);
   const [executing, setExecuting] = useState<boolean>(false);
   const [copiedId, setCopiedId] = useState<string | null>(null);
-  const [auditReport, setAuditReport] = useState<{ accepted: number; dropped: number; violations: number } | null>(null);
+  const [auditReport, setAuditReport] = useState<SynthesisAuditReport | null>(null);
 
   // Filters & Studio state
   const [searchQuery, setSearchQuery] = useState<string>('');
@@ -325,16 +325,10 @@ export const ResearchSynthesisView: React.FC<ResearchSynthesisPaneProps> = ({
             type="button"
             onClick={async () => {
               try {
-                const payload = claims.slice(0, 20).map((c) => {
-                  const r = c as unknown as { source_id?: string; cited_source_ids?: string[]; evidence_source_ids?: string[] };
-                  return { id: c.id, claim_text: c.statement, source_ids: r.cited_source_ids ?? r.evidence_source_ids ?? (r.source_id ? [r.source_id] : []) };
-                });
-                const res = await auditResearchSynthesis({ claims: payload, proposal_id: selectedProposalId || undefined });
-                const accepted = Array.isArray(res?.accepted_claims) ? res.accepted_claims.length : 0;
-                const dropped = typeof res?.dropped_ungrounded_count === 'number' ? res.dropped_ungrounded_count : 0;
-                const violations = Array.isArray(res?.grounding_violations) ? res.grounding_violations.length : 0;
-                setAuditReport({ accepted, dropped, violations });
-                onShowToast?.(`Audit: ${accepted} grounded, ${dropped} ungrounded dropped, ${violations} violation(s)`);
+                const reportBody = activeProposal ? [activeProposal.title, activeProposal.summary].filter(Boolean).join('\n\n') : undefined;
+                const report = await runSynthesisAuditRequest({ claims, proposalId: selectedProposalId || undefined, reportBody });
+                setAuditReport(report);
+                onShowToast?.(`Audit: ${report.accepted} grounded, ${report.dropped} ungrounded dropped, ${report.violations.length} violation(s)`);
               } catch (err) { onShowToast?.(`Audit failed: ${String(err)}`); }
             }}
             className="flex items-center gap-1 px-2 py-1 rounded border border-border-default bg-surface-2 text-fg-editor hover:bg-surface-3 transition text-[11px] font-medium"
@@ -369,10 +363,7 @@ export const ResearchSynthesisView: React.FC<ResearchSynthesisPaneProps> = ({
         </div>
       )}
       {auditReport && (
-        <div role="status" className="flex items-center justify-between gap-2 border-b border-border-subtle bg-surface-1 px-4 py-1.5 text-[11px] text-fg-editor">
-          <span>Synthesis Audit: <strong>{auditReport.accepted}</strong> grounded · <strong>{auditReport.dropped}</strong> ungrounded dropped · <strong>{auditReport.violations}</strong> violation(s)</span>
-          <button type="button" onClick={() => setAuditReport(null)} className="text-fg-muted hover:text-fg-editor cursor-pointer">Dismiss</button>
-        </div>
+        <SynthesisAuditBar report={auditReport} onDismiss={() => setAuditReport(null)} />
       )}
 
       {/* Main Two-Column Layout */}
