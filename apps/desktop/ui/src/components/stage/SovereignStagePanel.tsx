@@ -30,7 +30,7 @@ export const SovereignStagePanel: React.FC<{
   initialUrl?: string;
   onClose?: () => void;
   onToggleZoom?: () => void;
-}> = ({ variant = 'dock', initialUrl, onClose, onToggleZoom }) => {
+}> = ({ variant = 'canvas', initialUrl, onClose, onToggleZoom }) => {
   const { installedWorkbenches, activeWorkbench, activeSessionId, resolvedTheme } = useAppContext();
   const {
     artifact,

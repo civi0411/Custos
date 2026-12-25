@@ -356,6 +356,9 @@ impl ResearchClaim {
 
         if self.evidence_links.is_empty() && assessment.passage_anchor_id.is_none() {
             self.level = ClaimGroundingLevel::L1Cited;
+        } else if assessment.evaluator_id == "alce_lexical_signal_v1" {
+            // Lexical overlap heuristic can only cite (L1); semantic/human verification is required for L2Verified.
+            self.level = ClaimGroundingLevel::L1Cited;
         } else if assessment.confidence_score >= 0.70 {
             self.level = ClaimGroundingLevel::L2Verified;
         } else {
