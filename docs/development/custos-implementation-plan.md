@@ -1,5 +1,7 @@
 # Custos · Kế hoạch triển khai và nghiệm thu hợp nhất
 
+Backlog 01–13 và hồ sơ kiểm thử tại đây là tài liệu tham chiếu. Thứ tự, điều kiện triển khai và trạng thái cần xác minh nằm trong [Custos Master Plan](custos-master-plan.md).
+
 Kế hoạch này gộp backlog 01–13, bằng chứng rà source, chuẩn Desktop và Workbench, cùng trình tự thi công vào một tài liệu. [Đặc tả kiến trúc hợp nhất](../architecture/custos-unified-architecture.md) định nghĩa mô hình đích. Mốc lịch sử là `9b57aef0` cộng working tree của lượt rà, với phạm vi và kết quả kiểm tra ở [Mục 10](#10-đối-chiếu-source-và-bằng-chứng).
 
 | Nhu cầu | Nơi tra |
@@ -9,6 +11,7 @@ Kế hoạch này gộp backlog 01–13, bằng chứng rà source, chuẩn Desk
 | Chốt UI, Canvas và bốn miền | [Desktop](#3-desktop-và-tương-tác) · [Workbench](#4-lõi-riêng-và-công-việc-của-các-workbench) · [UX/UI từng tính năng](#84-uxui-theo-toàn-bộ-13-nhóm-tính-năng) · [Artifact](#8-chuẩn-workbench-và-artifact) |
 | Chốt Git, checkpoint, Delta và recovery | [Master Handoff](#7-chi-tiết-thi-công-bổ-sung-từ-master-handoff) · [Điều kiện chịu lỗi](#9-điều-kiện-chịu-lỗi-trước-nghiệm-thu) |
 | Triển khai Workspace, Chat và Artifact trên `vi` | [Rà soát source và giao diện](#87-rà-soát-source-và-giao-diện) · [Thứ tự sửa và nghiệm thu](#88-thứ-tự-sửa-và-nghiệm-thu) |
+| Kiểm storage, backup, tải đa agent và lựa chọn database | [Storage local và phục hồi profile](#11-storage-local-và-phục-hồi-profile) |
 | Xem chứng cứ và giới hạn | [Đối chiếu source](#10-đối-chiếu-source-và-bằng-chứng) |
 
 ## 1. Quyết định sản phẩm và ranh giới hệ thống
@@ -78,6 +81,8 @@ Dùng [bằng chứng rà source hiện tại](#10-đối-chiếu-source-và-b�
 | F | [Quant validation sweep](../../workbenches/quant/src/services/sweep.rs#L327), [Research handoff lifecycle](../../apps/daemon/src/api/tests/research/notebooks_and_reviews.rs#L14) | Giữ output validation khi holdout đổi và resume batch khi dừng giữa chừng |
 
 ### 2.4 Điều kiện trước khi phát hành
+
+Với G0 và G1, thực hiện [§11](#11-storage-local-và-phục-hồi-profile) trước khi công bố khả năng khôi phục. Ưu tiên xác minh SQLite trên binary phát hành, đường checkpoint và phạm vi xóa dữ liệu.
 
 **Thứ tự ưu tiên.** Chặn nguy cơ mất dữ liệu khi nâng cấp trước, cô lập lỗi lifecycle để có kết quả kiểm thử đáng tin, sau đó khóa hợp đồng caller và version. Giữ nguyên ID 01–13 cho các tính năng. G0 và G1 là điều kiện phát hành chung. Có thể viết test A, B và sửa hydrate độc lập trong lúc xử lý G0, G1. Chỉ cho phép chuyển dữ liệu thật sau khi diễn tập khôi phục thành công.
 
@@ -167,6 +172,8 @@ Chạy trên profile tạm mới, profile nâng cấp từ fixture cũ, rồi pr
 | Copilot | Conversation → Draft/Document version → review payload → Outbox → receipt. Chỉnh sửa có expected version, quyền và payload chính xác trước dispatch. | Files, attachments, draft details hoặc receipt theo đối tượng. |
 
 ## 5. Điều kiện hoàn tất
+
+- Thay đổi storage cần bằng chứng theo [§11](#11-storage-local-và-phục-hồi-profile) trên cùng build. Ghi riêng mức đã kiểm của export từng DB, restore profile và khôi phục sau sự cố.
 
 - Mỗi mục backlog có thay đổi qua entrypoint thật, bằng chứng dương tính và trường hợp lỗi theo tiêu chí. Với migration hoặc schema, ghi đường đọc legacy, dữ liệu cần backfill và cách khôi phục.
 - Chạy Rust workspace suite, boundary gate, formatting, diff check, Desktop build và canvas smoke trên cùng revision cuối. Nghiệm thu riêng các đường native, Mobile pairing, nhà cung cấp, broker hoặc compute khi chúng thuộc phạm vi và có môi trường tương ứng.
@@ -614,4 +621,108 @@ Candidate Race đã kiểm binding và tách checkout. WorkspaceWriteCoordinator
 - Storage tests dùng file-backed SQLite cho hai publisher cùng expected version và GC đồng thời: chỉ một append thắng; bytes version cũ và version thắng đọc nguyên vẹn; loser CAS intent vẫn giữ blob khỏi GC. Test khác tiêm lỗi vào insert lineage để buộc rollback, đóng/mở DB, xác nhận intent còn pin và retry từ cùng payload thành công. Full workspace test pass với migration/schema mới.
 - Native harness nhận phần context workbench qua cùng hàm giới hạn với model lane. ContextPack digest nay do contract chung tính bằng trường length-prefixed, có version domain separator, source/content/provenance và trust label; test xác nhận không va chạm theo dấu phân cách, đổi trust label đổi digest, và cùng input cho digest ổn định. Hai compiler đã chuyển sang helper này. Compiler dùng chung xuyên runner, receipt thực tế đã gửi và Delta vẫn còn mở.
 
-Profile backup fixtures verify independent snapshots of Core and workbench SQLite databases reopen with integrity, migration markers and persisted rows intact. An E2E test now reopens a verified Core snapshot in a fresh daemon and reads the persisted task through the Local API. These tests validate single-database recovery paths; they do not define a user-facing, coordinated whole-profile snapshot/restore workflow. That remains open until all profile stores are quiesced together, the snapshot manifest covers their complete inventory and a restored temporary profile is exercised through the real API.
+## 11. Storage local và phục hồi profile
+
+Mốc đối chiếu `660b742f` trên `vi`. Phần này cụ thể hóa G0, G1, A–F và đợt 7 của §8.8 theo [Custos.md](../../Custos.md), đặc biệt INV-07 và §6.5. Các bằng chứng dưới đây là mã và test có trong repo. Kết quả chạy, số đo và cam kết phục hồi cần được ghi riêng theo bản phát hành.
+
+### 11.1 Quyết định sản phẩm
+
+Desktop và Headless một người dùng giữ SQLite WAL làm mặc định. Người dùng mở profile offline, chạy nhiều agent qua một daemon, kiểm tra nguồn và phiên bản của kết quả, di chuyển dữ liệu có chủ đích và phục hồi được sau lỗi. Không cần cài PostgreSQL, bật dịch vụ mạng hoặc tải dữ liệu lên cloud. Chưa có số đo chứng minh SQLite giới hạn tải mục tiêu. PostgreSQL, DuckDB và Parquet là lựa chọn cần đánh giá ở §11.7, chưa phải dependency hay dự án triển khai song song.
+
+Với mỗi kết quả đã chấp nhận, người dùng phải mở lại được task, attempt, nguồn đã gửi, phiên bản, bằng chứng và quyết định sau restart. Nếu nguồn ngoài đã mất quyền hoặc không được sao lưu, giữ định danh và nêu rõ phần thiếu. Không lấy bản mới nhất thay cho bản đã duyệt.
+
+### 11.2 Bản đồ ghi, đọc và quyền sở hữu
+
+```mermaid
+flowchart TD
+    Clients["Desktop · CLI · SDK"] --> API["Local API · profile và quyền"]
+    API --> Engine["Engine · lệnh, permit và điều phối"]
+    API --> Read["Truy vấn giới hạn theo scope"]
+    Engine --> Core["Core SQLite · ledger, outbox, intent, receipt"]
+    Engine --> WB["Repository miền · writer theo DB"]
+    WB --> Core
+    WB --> Pods["SQLite workbench đang có dữ liệu"]
+    Engine --> Files["CAS · dataset và provenance"]
+    Engine --> External["Git · provider · công cụ ngoài"]
+    External --> Recovery["Đối soát theo intent và kết quả thật"]
+    Recovery --> Core
+    Core --> Read
+    Pods --> Read
+    Files --> Read
+    Read --> View["Chat · Stage · Activity · Settings"]
+    Core -.-> Snapshot["Snapshot phối hợp cần hoàn thiện"]
+    Pods -.-> Snapshot
+    Files -.-> Snapshot
+```
+
+| Phạm vi | Bằng chứng hiện có | Trách nhiệm và điều kiện cần giữ |
+|---|---|---|
+| Core | [DbConnection](../../platform/storage/src/connection/mod.rs), [UnitOfWork](../../platform/storage/src/transactions/unit_of_work.rs), [reconciler](../../platform/storage/src/recovery/reconciler.rs) | Writer dùng mutex, reader dùng pool. Task, session, run, quyền, ledger và outbox theo profile. Transaction cục bộ giữ mutation cùng sự kiện. Đối soát trước khi cấp phép chạy tiếp. |
+| Copilot / Assistant | [Builder](../../apps/daemon/src/api/builder.rs) truyền `writer_arc()` của Core vào Assistant | Tính tải Assistant vào Core. Kiểm draft, note, quyết định gửi và receipt theo session. Không giả định tồn tại file riêng cho từng tab hoặc pack. |
+| Coding | [Builder](../../apps/daemon/src/api/builder.rs) chạy migration miền, [Git Ship](../../platform/storage/src/repositories/git_ship.rs) lưu intent và commit | Git giữ lịch sử. Kiểm checkout, HEAD, tree và hunk đã duyệt. Delta lưu tham chiếu trước Ship. Snapshot DB không tự bao gồm repo, thay đổi chưa commit hoặc worktree ngoài. |
+| Research | [Writer theo workbench](../../platform/storage/src/connection/workbench.rs), [vector index](../../apps/daemon/src/application/research/vector_index.rs) | Giữ study, source, claim, figure, citation, phiên bản và provenance. Index có thể tạo lại từ đúng corpus và cấu hình. Thử hai profile trùng ID nguồn. |
+| Quant | [Builder](../../apps/daemon/src/api/builder.rs) mở writer Quant, [materialize](../../apps/daemon/src/application/quant/materialize.rs) | Giữ dataset, mốc dữ liệu, trial, strategy và mode. Trước khi cho thao tác sau restore phải đối soát lệnh và vị thế với nguồn có thẩm quyền. Không tự gửi lại lệnh. |
+| Artifact và dữ liệu lớn | [Versions](../../platform/storage/src/repositories/artifact_versions.rs), [CAS](../../platform/storage/src/artifacts/filesystem.rs), [datasets](../../platform/storage/src/artifacts/dataset_store.rs) | Phân biệt bản ghi phiên bản, bytes CAS, payload dataset và metadata đi kèm. Kiểm digest khi đọc lại. Một blob có thể được nhiều phiên tham chiếu. Giữ nguồn gốc kể cả khi xóa index. |
+| Tìm kiếm và Context | [Memory FTS5](../../platform/storage/migrations/0047_memory_store.sql), [Archive FTS5](../../platform/storage/migrations/0059_gateway_skills_archive_and_snapshots.sql) | Đã có FTS5 cho một số miền. Kiểm lại quyền khi lấy nội dung từ kết quả tìm kiếm. Bảo toàn danh sách nguồn thực gửi, nguồn bị loại và lý do theo attempt. Không tái dựng receipt lịch sử từ index hiện tại. |
+| Bí mật và UI | [Vault runtime](../../apps/daemon/src/runtime.rs), [keyring và file vault](../../platform/integrations/src/credentials/keyring_vault.rs), [layout](../../apps/desktop/ui/src/context/app/canvas_layout.ts) | Kiểm kê cả hai backend vault. Loại credential, token, socket và khóa máy khỏi gói di chuyển. Phân loại từng khóa localStorage thành tùy chọn, draft cần bảo toàn hoặc cache. Phục hồi tab sau khi xác minh profile, scope và quyền. |
+
+Các lớp dùng lại ports hiện có. Domain giữ quy tắc thuần, daemon kiểm quyền và ghép adapter, storage quản transaction, migration và đối soát dữ liệu. Không cho worker, UI hoặc sidecar mở DB trực tiếp. Không thêm abstraction SQL chung chỉ để dự phòng đổi engine.
+
+### 11.3 Các việc chặn phát hành
+
+| Ưu tiên | Phát hiện trong source | Thay đổi và phép thử để đóng |
+|---|---|---|
+| P0 · WAL | [Cargo.toml](../../Cargo.toml) bật bundled. Cargo.lock khóa rusqlite 0.31.0 và libsqlite3-sys 0.28.0. Header bundled trong Cargo cache khi rà là SQLite 3.45.0. [SQLite cảnh báo WAL-reset](https://sqlite.org/wal.html) khi nhiều connection cùng file ghi hoặc checkpoint đồng thời. [Hàm checkpoint](../../platform/storage/src/connection/workbench.rs) mở thêm connection, được gọi từ [reaper](../../apps/daemon/src/bootstrap/reaper.rs) và [system](../../apps/daemon/src/application/system.rs). Chưa có bằng chứng profile đã hỏng. | Lấy `sqlite_version()` và `sqlite_source_id()` từ chính daemon từng nền tảng, đối chiếu bản vá upstream 3.51.3 trở lên hoặc backport đã xác minh. Nâng bản bundled nếu cần theo quy trình dependency. Điều phối maintenance với writer theo file, kiểm cả daemon thứ hai cùng profile. Chạy ghi, reader dài, checkpoint, disable và restart xen kẽ trên DB thật. Kiểm integrity, FK và các receipt đã xác nhận. |
+| P0 · Độ bền | [PRAGMA](../../platform/storage/src/connection/pragmas.rs) đặt NORMAL, autocheckpoint 1.000 trang, journal_size_limit 64 MiB. [SQLite synchronous](https://sqlite.org/pragma.html#pragma_synchronous) phân biệt crash tiến trình với mất điện. Giới hạn journal không bảo đảm WAL luôn dưới 64 MiB khi reader giữ snapshot. | Đo FULL trên writer chứa intent, quyền, receipt và dữ liệu gốc cần bền qua mất điện. Ghi rõ chính sách từng file, xác minh PRAGMA thực tế sau mở và migration. Không đổi chế độ tùy từng request trên connection dùng chung. Thử kill tiến trình riêng với thử mất điện trên môi trường cô lập. Chỉ công bố mức bền có bằng chứng. |
+| P0 · Dọn dữ liệu | [API prune](../../apps/daemon/src/application/system.rs) dùng tùy chọn xóa khi parse lỗi. [Maintenance](../../platform/storage/src/repositories/maintenance.rs) xóa outbox legacy theo trạng thái trước lọc tuổi, có nhánh nuốt lỗi SQL thành 0. [Settings](../../apps/desktop/ui/src/components/modals/settings/StorageManagementSection.tsx) có thao tác dọn với mốc 14 và 30 ngày. | Payload sai phải bị từ chối trước mutation. Tách tuổi telemetry, outbox, session và task. Kiểm từng trạng thái, chặn xóa item chưa rõ kết quả, đang chờ hoặc còn dùng làm bằng chứng. Thử sát mốc tuổi, sai kiểu, lỗi SQL, hủy và retry. Báo chính xác số đã xóa, bỏ qua, lỗi và dung lượng đo được. |
+| P0 · Phối hợp nhiều store | [SQLite ATTACH](https://sqlite.org/lang_attach.html) không bảo đảm commit nguyên tử xuyên nhiều file WAL. Git, provider, CAS và file dataset có vòng đời độc lập. | Ghi intent và định danh trước hiệu ứng, lưu tiến độ, xác minh kết quả rồi ghi receipt. Khi chưa xác định kết quả, chặn phát lại tự động. Thử crash trước và sau từng ranh giới, gồm Git đã đổi ref nhưng chưa ghi receipt, dataset có payload thiếu metadata và CAS đã publish trước khi append version. |
+| P0 · Nâng cấp và gỡ pack | [Migration và purge](../../platform/storage/src/connection/workbench.rs) có vòng đời khác với disable. [Tests](../../platform/storage/src/connection/workbench_tests.rs) có tình huống import xung đột và khôi phục từng DB. | Dùng fixture profile cũ. Kiểm số dòng, khóa, giá trị, marker và tham chiếu sau mở lại hai lần. Chặn repo khởi tạo lỗi. Disable hoặc uninstall giữ dữ liệu theo lựa chọn. Purge cần xem trước phạm vi, đóng handle, dừng tác vụ liên quan và kiểm tham chiếu dùng chung. Không tạo pod cho pack chưa từng dùng. |
+
+### 11.4 Snapshot và restore toàn profile
+
+**Hiện trạng.** [Settings](../../apps/desktop/ui/src/components/modals/settings/StorageManagementSection.tsx) → [client](../../apps/desktop/ui/src/api/shared_capabilities_client.ts) → [v1.system.backup.export](../../apps/daemon/src/application/system.rs) → [export_hot_backup](../../platform/storage/src/connection/workbench.rs). Handler giữ khóa candidate mutation. Core được chụp bằng `VACUUM INTO` rồi nhả writer trước khi duyệt các file `wb_*.sqlite`. Có kiểm integrity, FK, SHA-256, thư mục mới và công bố manifest cuối. Manifest ghi `cas_included=false`. Mã đọc cả file vào RAM để tính digest. [VACUUM INTO](https://sqlite.org/lang_vacuum.html) tạo snapshot riêng từng DB. Chưa chứng minh mọi đường ghi bị chặn trong cùng khoảng thời gian.
+
+[E2E daemon](../../tests/e2e/tests/daemon_process_slice.rs) đã có trường hợp chép Core và Research sang profile mới rồi đọc source qua API, cùng bài mở lại Core và đọc task. Giữ các bài đó. Việc chép file trong test chưa kiểm chứng quy trình restore từ manifest do người dùng kích hoạt.
+
+**Trình tự triển khai G0 và đợt 7**
+
+1. **Kiểm kê trước khi ghi.** Liệt kê Core theo đường dẫn runtime, DB workbench kể cả pack tắt, schema và marker, artifact, dataset và metadata, notebook, checkpoint, draft và cấu hình cần giữ. Đánh dấu từng mục bắt buộc, có thể dựng lại, tham chiếu ngoài hoặc loại trừ. Ước lượng dung lượng, kiểm quyền đích, từ chối ghi đè hoặc đích nằm trong cây dữ liệu đang sao lưu.
+2. **Chốt cùng một trạng thái.** Tạm ngừng nhận mutation theo profile. Đợi transaction đang chạy kết thúc, chặn ghi mới từ job nền, pack lifecycle, prune, GC và publisher. Chốt danh sách file và pin payload còn được tham chiếu. Có timeout, hủy và nhả khóa trên mọi nhánh lỗi. Nếu chưa bao phủ đủ writer, chỉ cho snapshot phối hợp khi profile đã ngừng ghi có kiểm chứng. Không khóa profile khác.
+3. **Tạo gói.** Chụp DB bằng primitive hiện có trong khoảng ngừng ghi. Chỉ cho ghi lại khi bản DB đã cố định và payload bất biến đã được giữ khỏi GC. Sao chép theo luồng với bộ nhớ hữu hạn. Mở rộng manifest hiện có với phạm vi, version, đường dẫn tương đối, vai trò, kích thước, digest, schema và các loại trừ. Kiểm đủ bộ, đồng bộ dữ liệu xuống đĩa theo nền tảng rồi công bố manifest cuối. Gói dang dở không được chọn để restore.
+4. **Kiểm và phục hồi cách ly.** Chọn thư mục profile mới. Kiểm định dạng, đường dẫn thoát root, symlink, file trùng, thiếu store, dung lượng và digest trước khi mở. Hash giúp phát hiện sai lệch, không tự chứng minh nguồn gốc gói. Không tin đường dẫn tuyệt đối từ manifest. Kiểm integrity, FK, migration và mối nối version → bytes, dataset → metadata, receipt → attempt. Không tự tạo DB trống để lấp mục bắt buộc bị thiếu.
+5. **Mở thử an toàn.** Chạy daemon trên profile tạm với dispatch, lịch tự động, gửi Outbox và giao dịch bị giữ lại. Không dùng lại quyền thực thi cũ mà chưa kiểm scope, thời hạn và trạng thái thu hồi. Yêu cầu kết nối lại vault, repo và nguồn ngoài khi cần. Đọc qua API, khởi động lại lần hai, kiểm idempotency rồi mới cho chuyển profile. Giữ bản gốc để quay lại.
+6. **Kiểm thử lỗi.** Hai profile trùng ID, pack tắt, reader dài, đang ghi đa agent, hết dung lượng, ngắt giữa từng file, manifest sai, CAS mất blob, dataset hỏng, thiếu vault, repo đổi HEAD, schema mới hơn và hủy giữa restore. Ghi thời gian ngừng ghi, tổng thời gian khôi phục, dữ liệu có thể mất và số tham chiếu thiếu. Bản gốc không bị thay đổi bởi restore thất bại.
+
+**Nghiệm thu từ giao diện.** Trong Settings → Storage, giữ nhãn Export Database Snapshots cho luồng cũ và hiển thị phần loại trừ trước thao tác. Chỉ hiện tùy chọn phục hồi toàn profile khi backend hỗ trợ đủ. Cho xem dung lượng theo DB, WAL, CAS, dataset, index và bản sao, ghi rõ phạm vi và lần đo. Tách xóa cache có thể dựng lại khỏi xóa dữ liệu gốc. Hiện tiến độ, khả năng hủy, lỗi từng phần và kết quả kiểm tra. Không cộng trùng blob dùng chung. Không đưa đường dẫn nhạy cảm, token hay nội dung nguồn vào diagnostics xuất ra ngoài.
+
+### 11.5 Tải đa agent, retention và khả năng quan sát
+
+| Loại dữ liệu | Quy tắc ghi và phục hồi | Phép kiểm |
+|---|---|---|
+| Quyền, intent, outbox, Ship, quyết định duyệt | Transaction ngắn qua writer sở hữu DB. Không giữ khóa khi chờ mạng, model hoặc người dùng. Xác nhận sau commit đúng mức bền. | Gửi lặp cùng ID, đổi payload, revoke trong khi chờ và khởi động lại. Không sinh hiệu ứng thứ hai. |
+| Chat, công cụ và kết quả streaming | Hiển thị tiến độ trực tiếp. Gom phần có thể phục hồi theo giới hạn thời gian và byte. Giữ thứ tự theo attempt, flush trước trạng thái kết thúc. | Ngắt kết nối, hủy, thiếu đoạn cuối, phát lại và phản hồi muộn. Hiện rõ kết quả chưa đầy đủ. Không ghi mỗi token thành một transaction. |
+| Log, telemetry, usage | Giới hạn hàng đợi và thời gian lưu. Tổng hợp số đo có thể thay thế, đếm phần bị bỏ. Tách chứng từ sử dụng và quota theo tài khoản khỏi mẫu CPU, RAM, GPU. | Sáu tài khoản, đổi credential và mất mạng. Chưa đo khác với bằng 0. Tải telemetry không làm mất quyết định duyệt. |
+| CAS, dataset, index và cache | Kiểm quota trước ghi. Giữ các object có tham chiếu từ version, evidence, handoff, snapshot và intent đang xử lý. Thu gom sau đối chiếu lại. | Cho publisher, GC và export chạy xen kẽ. Xóa index rồi rebuild, kiểm cùng corpus, quyền và digest. Hết đĩa phải giữ bản cuối hợp lệ. |
+
+Đo thời gian chờ mutex writer, thời gian transaction, thời gian giữ reader, số reader chờ pool, SQLITE_BUSY/LOCKED, kích thước DB và WAL, số frame còn lại sau checkpoint, thời gian giữ snapshot, lỗi I/O và backlog outbox. Chỉ đo độ sâu queue ở nơi thực sự có queue. Kiểm kết quả trả về của checkpoint thay vì suy từ việc gọi SQL thành công. Dùng query plan trên dữ liệu đại diện để xử lý quét bảng, N+1, phân trang và index thừa trước khi tăng pool. Không ép TRUNCATE sau từng lần ghi.
+
+### 11.6 Benchmark và bằng chứng đóng
+
+- Dùng profile tạm với bộ dữ liệu tái tạo được, ghi kích thước, phân bố hàng, số blob, dung lượng trống, OS, CPU, RAM, filesystem, build, phiên bản SQLite và PRAGMA đọc lại. Đo khởi động lạnh, trạng thái ổn định và tải kéo dài. Tách độ trễ provider khỏi quãng xử lý local.
+- Ma trận 1, 5, 10 và 20 agent trên cùng profile. Đo riêng cùng Core, nhiều workbench, hai profile độc lập. Trộn stream Chat, cập nhật task, duyệt quyền, đọc lịch sử, append artifact, ghi dataset, FTS, reader dài và export. Lặp ít nhất ba lần mỗi cấu hình trên cùng fixture, lưu số mẫu và biến động.
+- Báo p50/p95/p99 cho chờ ghi, commit, API, thời gian đến phản hồi UI đầu tiên, mở artifact và thao tác duyệt. Ghi throughput hoàn tất, RSS đỉnh, CPU, I/O, WAL đỉnh và thời gian hồi phục sau tải. Đối chiếu NORMAL và FULL với cùng dữ liệu. Chốt ngân sách độ trễ, bộ nhớ và thời gian phục hồi trên máy mục tiêu trước khi chọn phương án tối ưu.
+- Điều kiện bắt buộc cho mọi tải là không mất quyết định đã xác nhận trong mô hình lỗi cam kết, không lẫn profile, không phát lại hiệu ứng ngoài, không sai phiên bản và không mất payload đã ghim. Sau khi dừng tải, backlog phải tiêu hết hoặc có lý do chặn được hiển thị. Tách bài đo hiệu năng khỏi bài thử lỗi.
+- Dùng lại [test DB](../../platform/storage/src/connection/workbench_tests.rs), [CAS](../../platform/storage/src/artifacts/filesystem.rs), [dataset](../../platform/storage/src/artifacts/dataset_store_tests.rs), [Git Ship](../../platform/storage/src/repositories/git_ship.rs) và [daemon E2E](../../tests/e2e/tests/daemon_process_slice.rs). Build lại daemon cùng revision trước E2E. Lưu lệnh, kết quả, phiên bản runtime và giới hạn môi trường theo §5. Không đánh dấu hoàn tất chỉ vì có test trong source.
+
+### 11.7 Điều kiện thay đổi công nghệ và thứ tự giao
+
+| Phương án | Khi nào đánh giá | Bằng chứng trước quyết định |
+|---|---|---|
+| SQLite WAL local | Mặc định cho Desktop và Headless độc lập | Đạt kiểm tra độ bền, restore và tải mục tiêu. Ưu tiên sửa transaction dài, reader bị giữ, truy vấn và checkpoint. |
+| Phân tích DuckDB trên Parquet | Chỉ khi đọc tập lớn trong Research hoặc Quant gây áp lực đo được lên đường giao dịch | So với [columnar hiện có](../../platform/storage/src/artifacts/dataset_store.rs) trên cùng dữ liệu. Kiểm độ chính xác, thứ tự thời gian, provenance, RAM, chi phí đóng gói và thời gian đọc. Giữ khả năng mở dữ liệu cũ. Tham khảo [DuckDB Parquet](https://duckdb.org/docs/stable/data/parquet/overview). |
+| FTS5 và vector local | Khi tìm kiếm văn bản hoặc truy hồi ngữ nghĩa chưa đạt yêu cầu | Đo chất lượng nguồn được chọn, đúng version, độ trễ, kích thước và chi phí rebuild. Không đưa dữ liệu khác scope vào context. [SQLite FTS5](https://sqlite.org/fts5.html). |
+| PostgreSQL tự quản | Khi nhiều người hoặc nhiều daemon cần ghi chung, hoặc benchmark vẫn trượt ngân sách do tranh chấp writer sau tối ưu | Thử trên một miền có tải đại diện qua port hiện có. So cùng tải và mức bền, kiểm isolation, retry, phân quyền, vận hành, nâng cấp, [backup và restore](https://www.postgresql.org/docs/current/backup.html). [MVCC](https://www.postgresql.org/docs/current/mvcc-intro.html) vẫn cần kiểm xung đột nghiệp vụ. Không dùng file WAL trên ổ mạng làm database chia sẻ. |
+
+Nếu thử chuyển backend, dùng bản sao được phép, ánh xạ định danh và phiên bản, kiểm số hàng, digest, quyền và API tương đương. Giữ một nguồn ghi chính. Chuyển tại điểm ngừng ghi có kiểm chứng, giữ bản cũ chỉ đọc. Sau khi có ghi mới, phải đối soát phần chênh trước khi quay lại. Không tự đồng bộ dữ liệu local lên server.
+
+**Thứ tự phụ thuộc.** G0/G1 bắt đầu bằng kiểm kê, xác minh WAL, chặn prune sai và giữ dữ liệu khi migration lỗi. Tiếp theo hoàn thiện snapshot và restore cách ly. Ghép kiểm thử intent, CAS, receipt, Git và giao diện vào A–F. Lấy baseline trước tối ưu, chạy lại §11.6 sau mỗi thay đổi ảnh hưởng storage. Chỉ mở thử nghiệm engine khác khi có bằng chứng tương ứng trong bảng trên.

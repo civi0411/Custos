@@ -393,11 +393,22 @@ impl SovereignSpineRepository {
         }
         let pinned_hashes = collect_authoritative_cas_pins(&tx)?;
         let mut reclaimed = 0u64;
+        let mut retained = 0u64;
         for root in roots {
+            let root_budget = max_bytes.saturating_sub(retained);
             reclaimed = reclaimed.saturating_add(
                 crate::artifacts::FsArtifactStore::new(root.clone())
-                    .enforce_quota_bytes_preserving(max_bytes, &pinned_hashes)?,
+                    .enforce_quota_bytes_preserving(root_budget, &pinned_hashes)?,
             );
+            let root_used: u64 = std::fs::read_dir(root)
+                .into_iter()
+                .flatten()
+                .filter_map(Result::ok)
+                .filter_map(|e| e.metadata().ok())
+                .filter(|m| m.is_file())
+                .map(|m| m.len())
+                .sum();
+            retained = retained.saturating_add(root_used);
         }
         tx.commit().map_err(|error| {
             DomainError::Validation(format!("Failed committing CAS GC transaction: {error}"))
@@ -413,7 +424,9 @@ fn collect_authoritative_cas_pins(
         .prepare(
             "SELECT sha256 FROM cas_blobs WHERE pin_count > 0
              UNION SELECT content_hash FROM artifact_lineage WHERE length(content_hash) = 64
-             UNION SELECT sha256 FROM cas_publication_intents",
+             UNION SELECT sha256 FROM cas_publication_intents
+             UNION SELECT before_hash FROM session_file_snapshots WHERE length(before_hash) = 64
+             UNION SELECT after_hash FROM session_file_snapshots WHERE length(after_hash) = 64",
         )
         .map_err(|error| {
             DomainError::Validation(format!("Failed preparing authoritative CAS pins: {error}"))

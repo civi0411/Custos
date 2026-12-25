@@ -152,12 +152,21 @@ impl LocalApiDispatcher {
                 match tokio::task::spawn_blocking(move || {
                     let stats = store.maintenance().storage_stats()?;
                     let mut val = serde_json::to_value(stats).unwrap_or_default();
-                    let wb_total: u64 = ["coding", "research", "quant", "assistant"]
+                    let wb_total: u64 = ["coding", "research", "quant"]
                         .iter()
                         .map(|wb| store.db().workbench_storage_breakdown(wb).total_bytes)
                         .sum();
+                    let sqlite_runtime = store.db().lock().ok().and_then(|c| {
+                        custos_storage::connection::pragmas::sqlite_runtime_info(&c).ok()
+                    });
                     if let Some(obj) = val.as_object_mut() {
                         obj.insert("workbenches_bytes".into(), serde_json::json!(wb_total));
+                        if let Some(rt) = sqlite_runtime {
+                            obj.insert(
+                                "sqlite_runtime".into(),
+                                serde_json::to_value(rt).unwrap_or_default(),
+                            );
+                        }
                     }
                     Ok::<_, DomainError>(val)
                 })
@@ -172,17 +181,18 @@ impl LocalApiDispatcher {
                 let Some(store) = self.kernel.sqlite_store.clone() else {
                     return ApiResponse::error(req.id, "SqliteTaskStore not configured on daemon");
                 };
-                let opts: custos_storage::StoragePruneOptions = serde_json::from_value(req.params)
-                    .unwrap_or(custos_storage::StoragePruneOptions {
-                        prune_expired_commands: true,
-                        prune_outbox_messages: true,
-                        prune_terminal_tasks_older_than_days: None,
-                        prune_sessions_older_than_days: None,
-                        prune_telemetry_older_than_days: Some(14),
-                        vacuum: true,
-                    });
+                let opts: custos_storage::StoragePruneOptions =
+                    match serde_json::from_value(req.params) {
+                        Ok(parsed) => parsed,
+                        Err(e) => {
+                            return ApiResponse::error(
+                                req.id,
+                                format!("Invalid storage prune options: {e}"),
+                            );
+                        }
+                    };
                 match tokio::task::spawn_blocking(move || {
-                    for wb in ["coding", "research", "quant", "assistant"] {
+                    for wb in ["coding", "research", "quant"] {
                         store.db().checkpoint_workbench_sqlite(wb);
                     }
                     store.maintenance().prune_storage(&opts)
@@ -224,13 +234,91 @@ impl LocalApiDispatcher {
                         .join("backups")
                         .join(custos_contracts::new_id("snapshot")),
                 };
+                let include_cas = req
+                    .params
+                    .get("include_cas")
+                    .and_then(|v| v.as_bool())
+                    .unwrap_or(true);
+                let include_secrets = req
+                    .params
+                    .get("include_secrets")
+                    .and_then(|v| v.as_bool())
+                    .unwrap_or(false);
                 let _mutation_guard = self.env.candidate_mutation.lock().await;
-                match tokio::task::spawn_blocking(move || store.db().export_hot_backup(&dest_dir))
-                    .await
-                {
+                let res = tokio::task::spawn_blocking(move || {
+                    if include_cas {
+                        let mut cas_roots =
+                            vec![custos_protocol::profile::custos_home_dir().join("artifacts")];
+                        if let Some(pdir) = store
+                            .db()
+                            .database_path()
+                            .and_then(|p| p.parent().map(std::path::Path::to_path_buf))
+                        {
+                            for sub in ["artifacts", "cas"] {
+                                let d = pdir.join(sub);
+                                if d.exists() && !cas_roots.contains(&d) {
+                                    cas_roots.push(d);
+                                }
+                            }
+                        }
+                        store
+                            .db()
+                            .export_profile_snapshot(&dest_dir, &cas_roots, include_secrets)
+                    } else {
+                        store.db().export_hot_backup(&dest_dir)
+                    }
+                })
+                .await;
+                match res {
                     Ok(Ok(manifest)) => ApiResponse::success(req.id, manifest),
                     Ok(Err(e)) => ApiResponse::error(req.id, e.to_string()),
                     Err(e) => ApiResponse::error(req.id, format!("Backup export task failed: {e}")),
+                }
+            }
+            "v1.system.backup.restore" => {
+                let archive_dir = match req
+                    .params
+                    .get("archive_dir")
+                    .and_then(|v| v.as_str())
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                {
+                    Some(s) => std::path::PathBuf::from(s),
+                    None => return ApiResponse::error(req.id, "Missing archive_dir"),
+                };
+                let target_dir = match req
+                    .params
+                    .get("target_profile_dir")
+                    .and_then(|v| v.as_str())
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                {
+                    Some(s) => std::path::PathBuf::from(s),
+                    None => return ApiResponse::error(req.id, "Missing target_profile_dir"),
+                };
+                for p in [&archive_dir, &target_dir] {
+                    if p.components()
+                        .any(|c| matches!(c, std::path::Component::ParentDir))
+                    {
+                        return ApiResponse::error(
+                            req.id,
+                            "Invalid backup path: '..' parent traversal rejected",
+                        );
+                    }
+                }
+                match tokio::task::spawn_blocking(move || {
+                    custos_storage::connection::profile_backup::restore_profile_snapshot(
+                        &archive_dir,
+                        &target_dir,
+                    )
+                })
+                .await
+                {
+                    Ok(Ok(report)) => ApiResponse::success(req.id, report),
+                    Ok(Err(e)) => ApiResponse::error(req.id, e.to_string()),
+                    Err(e) => {
+                        ApiResponse::error(req.id, format!("Backup restore task failed: {e}"))
+                    }
                 }
             }
             "v1.system.caffeinate" => {

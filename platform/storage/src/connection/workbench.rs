@@ -237,8 +237,19 @@ impl DbConnection {
         self.workbench_storage_breakdown(workbench_id).total_bytes
     }
 
-    /// Runs WAL truncate checkpoint and incremental vacuum on an existing `wb_<id>.sqlite`
-    /// without ever creating a new file for uninstalled workbenches.
+    /// Runs a non-blocking PASSIVE WAL checkpoint on an already-locked connection and
+    /// returns `(busy, log_frames, checkpointed_frames)`.
+    pub fn checkpoint_connection(conn: &Connection) -> Result<(i64, i64, i64), DomainError> {
+        let _ = conn.execute_batch("PRAGMA incremental_vacuum(256); PRAGMA optimize;");
+        conn.query_row("PRAGMA wal_checkpoint(PASSIVE)", [], |r| {
+            Ok((r.get(0)?, r.get(1)?, r.get(2)?))
+        })
+        .map_err(|e| DomainError::Validation(format!("WAL checkpoint failed: {e}")))
+    }
+
+    /// Runs a PASSIVE WAL checkpoint and incremental vacuum on an existing `wb_<id>.sqlite`
+    /// without creating a new file for uninstalled workbenches. Returns `false` if missing,
+    /// SQL fails, or SQLite reports `busy != 0`.
     pub fn checkpoint_workbench_sqlite(&self, workbench_id: &str) -> bool {
         let Some(wb_path) = self.workbench_db_path(workbench_id) else {
             return false;
@@ -250,10 +261,7 @@ impl DbConnection {
             return false;
         };
         let _ = conn.busy_timeout(std::time::Duration::from_millis(2500));
-        conn.execute_batch(
-            "PRAGMA wal_checkpoint(PASSIVE); PRAGMA incremental_vacuum(256); PRAGMA optimize;",
-        )
-        .is_ok()
+        matches!(Self::checkpoint_connection(&conn), Ok((0, _, _)))
     }
 
     /// Deletes `wb_<id>.sqlite` (+ `-wal` / `-shm`) and isolated `workbenches/<id>/{datasets,indexes}`
@@ -294,6 +302,11 @@ impl DbConnection {
     /// Exports individual SQLite snapshots to a new directory while the daemon is running.
     /// The manifest lists the completed export. Databases may be captured at different times.
     pub fn export_hot_backup(&self, dest_dir: &Path) -> Result<serde_json::Value, DomainError> {
+        if self.is_memory() {
+            return Err(DomainError::Validation(
+                "Hot backup is not supported for in-memory databases".into(),
+            ));
+        }
         if let Some(parent) = dest_dir
             .parent()
             .filter(|path| !path.as_os_str().is_empty())

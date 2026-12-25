@@ -333,34 +333,36 @@ impl RunRepository {
     pub fn count_overview_stats(&self) -> Result<(usize, usize, usize, usize, usize), DomainError> {
         self.db.read(|conn| {
             let total_runs: usize = conn
-                .query_row("SELECT COUNT(*) FROM supervision_runs", [], |r| r.get(0))
+                .query_row("SELECT COUNT(*) FROM supervision_runs", [], |r| {
+                    r.get::<_, i64>(0).map(|n| n.max(0) as usize)
+                })
                 .unwrap_or(0);
             let active_runs: usize = conn
                 .query_row(
                     "SELECT COUNT(*) FROM supervision_runs WHERE status = 'running'",
                     [],
-                    |r| r.get(0),
+                    |r| r.get::<_, i64>(0).map(|n| n.max(0) as usize),
                 )
                 .unwrap_or(0);
             let failed_runs: usize = conn
                 .query_row(
                     "SELECT COUNT(*) FROM supervision_runs WHERE status = 'error'",
                     [],
-                    |r| r.get(0),
+                    |r| r.get::<_, i64>(0).map(|n| n.max(0) as usize),
                 )
                 .unwrap_or(0);
             let open_findings: usize = conn
                 .query_row(
                     "SELECT COUNT(*) FROM supervision_findings WHERE resolved_at_ms IS NULL",
                     [],
-                    |r| r.get(0),
+                    |r| r.get::<_, i64>(0).map(|n| n.max(0) as usize),
                 )
                 .unwrap_or(0);
             let critical_findings: usize = conn
                 .query_row(
                     "SELECT COUNT(*) FROM supervision_findings WHERE resolved_at_ms IS NULL AND severity = 'critical'",
                     [],
-                    |r| r.get(0),
+                    |r| r.get::<_, i64>(0).map(|n| n.max(0) as usize),
                 )
                 .unwrap_or(0);
 

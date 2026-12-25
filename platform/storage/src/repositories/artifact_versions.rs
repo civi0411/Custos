@@ -309,16 +309,15 @@ impl SovereignSpineRepository {
             values.iter().map(|v| v as &dyn rusqlite::ToSql).collect();
 
         // Unpin matching CAS & lineage entries first so reaper can reclaim orphaned CAS blobs.
-        let _ = conn.execute(
+        conn.execute(
             &format!(
                 "UPDATE cas_blobs SET pin_count = MAX(0, pin_count - 1) WHERE sha256 IN (
-                    SELECT cas_sha256 FROM artifact_lineage WHERE cas_sha256 IS NOT NULL AND artifact_path IN (
-                        SELECT artifact_path FROM artifact_versions WHERE {where_sql}
-                    )
+                    SELECT cas_sha256 FROM artifact_versions WHERE {where_sql} AND cas_sha256 IS NOT NULL
                 )"
             ),
             params_refs.as_slice(),
-        );
+        )
+        .map_err(|e| DomainError::Validation(format!("Failed unpinning CAS blobs: {e}")))?;
         let _ = conn.execute(
             &format!(
                 "DELETE FROM artifact_kv_state WHERE artifact_id IN (
