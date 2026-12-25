@@ -228,6 +228,55 @@ impl StandingGrant {
 /// Canonical alias matching AGENTS.md glossary.
 pub type Receipt = ExecutionReceipt;
 
+/// Compact bitmask for Continuity Grant capabilities (`u16`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct CapabilityMask(pub u16);
+
+impl CapabilityMask {
+    pub const READ_ONLY: Self = Self(1 << 0);
+    pub const COMMENT_AND_SUBTHREAD: Self = Self(1 << 1);
+    pub const PROPOSE_PATCH: Self = Self(1 << 2);
+    pub const APPROVE_PERMIT: Self = Self(1 << 3);
+
+    pub const fn contains(self, flag: Self) -> bool {
+        (self.0 & flag.0) == flag.0
+    }
+}
+
+/// Cryptographically signed remote Permit approval bound to host & frontier digest.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SignedPermitApproval {
+    #[serde(with = "serde_bytes")]
+    pub host_node_id: [u8; 32],
+    pub permit_id: PermitId,
+    #[serde(with = "serde_bytes")]
+    pub frontier_digest: [u8; 32],
+    #[serde(with = "serde_bytes")]
+    pub arguments_digest: [u8; 32],
+    pub approved_at_ms: i64,
+    pub expires_at_ms: i64,
+    #[serde(with = "serde_bytes")]
+    pub device_pubkey_ed25519: [u8; 32],
+    #[serde(with = "serde_bytes")]
+    pub signature_ed25519: [u8; 64],
+}
+
+impl SignedPermitApproval {
+    pub fn canonical_signing_bytes(&self) -> Vec<u8> {
+        let pid_bytes = self.permit_id.as_bytes();
+        let mut out = Vec::with_capacity(17 + 32 + 4 + pid_bytes.len() + 32 + 32 + 8 + 8);
+        out.extend_from_slice(b"custos-permit-v1:");
+        out.extend_from_slice(&self.host_node_id);
+        out.extend_from_slice(&(pid_bytes.len() as u32).to_le_bytes());
+        out.extend_from_slice(pid_bytes);
+        out.extend_from_slice(&self.frontier_digest);
+        out.extend_from_slice(&self.arguments_digest);
+        out.extend_from_slice(&self.approved_at_ms.to_le_bytes());
+        out.extend_from_slice(&self.expires_at_ms.to_le_bytes());
+        out
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -288,54 +337,5 @@ mod tests {
         grant2.revoke();
         assert!(!grant2.is_active(now));
         assert!(grant2.record_run().is_err());
-    }
-}
-
-/// Compact bitmask for Continuity Grant capabilities (`u16`).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
-pub struct CapabilityMask(pub u16);
-
-impl CapabilityMask {
-    pub const READ_ONLY: Self = Self(1 << 0);
-    pub const COMMENT_AND_SUBTHREAD: Self = Self(1 << 1);
-    pub const PROPOSE_PATCH: Self = Self(1 << 2);
-    pub const APPROVE_PERMIT: Self = Self(1 << 3);
-
-    pub const fn contains(self, flag: Self) -> bool {
-        (self.0 & flag.0) == flag.0
-    }
-}
-
-/// Cryptographically signed remote Permit approval bound to host & frontier digest.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct SignedPermitApproval {
-    #[serde(with = "serde_bytes")]
-    pub host_node_id: [u8; 32],
-    pub permit_id: PermitId,
-    #[serde(with = "serde_bytes")]
-    pub frontier_digest: [u8; 32],
-    #[serde(with = "serde_bytes")]
-    pub arguments_digest: [u8; 32],
-    pub approved_at_ms: i64,
-    pub expires_at_ms: i64,
-    #[serde(with = "serde_bytes")]
-    pub device_pubkey_ed25519: [u8; 32],
-    #[serde(with = "serde_bytes")]
-    pub signature_ed25519: [u8; 64],
-}
-
-impl SignedPermitApproval {
-    pub fn canonical_signing_bytes(&self) -> Vec<u8> {
-        let pid_bytes = self.permit_id.as_bytes();
-        let mut out = Vec::with_capacity(17 + 32 + 4 + pid_bytes.len() + 32 + 32 + 8 + 8);
-        out.extend_from_slice(b"custos-permit-v1:");
-        out.extend_from_slice(&self.host_node_id);
-        out.extend_from_slice(&(pid_bytes.len() as u32).to_le_bytes());
-        out.extend_from_slice(pid_bytes);
-        out.extend_from_slice(&self.frontier_digest);
-        out.extend_from_slice(&self.arguments_digest);
-        out.extend_from_slice(&self.approved_at_ms.to_le_bytes());
-        out.extend_from_slice(&self.expires_at_ms.to_le_bytes());
-        out
     }
 }

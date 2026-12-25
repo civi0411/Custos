@@ -92,12 +92,49 @@ impl ResearchRepository {
         Ok(())
     }
 
+    /// Adds `study_id` to pre-studies databases before indexing it (the schema script cannot: `CREATE TABLE IF NOT EXISTS` skips old tables).
+    fn ensure_study_scope(
+        conn: &rusqlite::Connection,
+        table: &str,
+        index: &str,
+    ) -> Result<(), DomainError> {
+        Self::ensure_column(conn, table, "study_id", "TEXT NOT NULL DEFAULT 'default'")?;
+        conn.execute_batch(&format!(
+            "CREATE INDEX IF NOT EXISTS {index} ON {table}(study_id);"
+        ))
+        .map_err(|e| DomainError::Validation(e.to_string()))
+    }
+
     pub fn ensure_tables(&self) -> Result<(), DomainError> {
         let conn = self.db.lock()?;
         conn.execute_batch(include_str!("../../migrations/research_schema.sql"))
             .map_err(|e| {
                 DomainError::Validation(format!("Failed to initialize research schema: {e}"))
             })?;
+        Self::ensure_study_scope(&conn, "research_sources", "idx_research_sources_study")?;
+        Self::ensure_study_scope(
+            &conn,
+            "research_passage_anchors",
+            "idx_research_anchors_study",
+        )?;
+        Self::ensure_study_scope(&conn, "research_claims", "idx_research_claims_study")?;
+        Self::ensure_study_scope(
+            &conn,
+            "research_claim_evidence_links",
+            "idx_research_evidence_study",
+        )?;
+        Self::ensure_study_scope(&conn, "research_experiment_runs", "idx_research_runs_study")?;
+        Self::ensure_study_scope(&conn, "research_recipes", "idx_research_recipes_study")?;
+        Self::ensure_study_scope(
+            &conn,
+            "research_execution_records",
+            "idx_research_exec_study",
+        )?;
+        Self::ensure_study_scope(
+            &conn,
+            "research_synthesis_proposals",
+            "idx_research_synthesis_study",
+        )?;
         Self::ensure_column(&conn, "research_execution_records", "record_json", "TEXT")?;
         Self::ensure_column(&conn, "research_sources", "workspace_id", "TEXT")?;
         Self::ensure_column(&conn, "research_sources", "full_text", "TEXT")?;

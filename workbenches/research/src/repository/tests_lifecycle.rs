@@ -214,3 +214,34 @@ fn test_research_repository_full_lifecycle() {
     assert_eq!(proposals.len(), 1);
     assert_eq!(proposals[0].id, proposal.id);
 }
+
+#[test]
+fn ensure_tables_upgrades_pre_studies_database() {
+    // Legacy DB = today's schema minus every `study_id` column and its index.
+    let legacy: String = include_str!("../../migrations/research_schema.sql")
+        .lines()
+        .filter(|l| !l.contains("study_id"))
+        .collect::<Vec<_>>()
+        .join("\n");
+    let db = DbConnection::open_in_memory().expect("open db");
+    {
+        let conn = db.lock().expect("lock");
+        conn.execute_batch(&legacy).expect("legacy schema");
+        conn.execute(
+            "INSERT INTO research_claims (id, statement, level, invariants_json, created_at) VALUES ('c1','s','L0','[]',0)",
+            [],
+        )
+        .expect("legacy row");
+    }
+    let repo = ResearchRepository::new(db.clone());
+    repo.ensure_tables().expect("idempotent");
+    let conn = db.lock().expect("lock");
+    let study: String = conn
+        .query_row(
+            "SELECT study_id FROM research_claims WHERE id='c1'",
+            [],
+            |r| r.get(0),
+        )
+        .expect("study_id backfilled");
+    assert_eq!(study, "default");
+}

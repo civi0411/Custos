@@ -162,33 +162,6 @@ pub struct ExecuteCellResult {
     pub device_id: Option<String>,
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn edit_invalidates_output_and_tracks_version() {
-        let mut cell = NotebookCell {
-            id: "cell_1".into(),
-            session_id: "sess_1".into(),
-            source: "x = 1".into(),
-            status: CellExecutionStatus::Success,
-            execution_count: Some(1),
-            stdout: Some("1".into()),
-            cell_version: Some(2),
-            ..Default::default()
-        };
-        assert!(!cell.invalidate_output_on_edit("x = 1", 10));
-        assert!(cell.invalidate_output_on_edit("x = 2", 20));
-        assert_eq!(cell.status, CellExecutionStatus::Idle);
-        assert_eq!(cell.execution_count, None);
-        assert_eq!(cell.stdout, None);
-        assert_eq!(cell.cell_version, Some(3));
-        assert!(cell.is_version_mismatch(Some(2)));
-        assert!(!cell.is_version_mismatch(Some(3)));
-    }
-}
-
 use crate::identity::error::DomainError;
 use async_trait::async_trait;
 use std::path::{Path, PathBuf};
@@ -297,4 +270,31 @@ pub trait NotebookStoragePort: Send + Sync {
         &self,
         state: &NotebookKernelState,
     ) -> Result<(), DomainError>;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn edit_invalidates_output_and_tracks_version() {
+        let mut cell = NotebookCell {
+            id: "cell_1".into(),
+            session_id: "sess_1".into(),
+            source: "x = 1".into(),
+            status: CellExecutionStatus::Success,
+            execution_count: Some(1),
+            stdout: Some("1".into()),
+            cell_version: Some(2),
+            ..Default::default()
+        };
+        assert!(!cell.invalidate_output_on_edit("x = 1", 10));
+        assert!(cell.invalidate_output_on_edit("x = 2", 20));
+        assert_eq!(cell.status, CellExecutionStatus::Idle);
+        assert_eq!(cell.execution_count, None);
+        assert_eq!(cell.stdout, None);
+        assert_eq!(cell.cell_version, Some(3));
+        assert!(cell.is_version_mismatch(Some(2)));
+        assert!(!cell.is_version_mismatch(Some(3)));
+    }
 }
