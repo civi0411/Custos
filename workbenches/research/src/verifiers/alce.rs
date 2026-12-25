@@ -305,8 +305,21 @@ mod tests {
         assert_eq!(assessment.status, AssessmentStatus::Passed);
         assert!(assessment.is_valid_and_fresh());
 
-        // Elevate claim in Domain OOP model
+        // Lexical overlap heuristic cites (L1Cited) without auto-elevating to L2Verified.
         assert!(claim.elevate_grounding(&assessment).is_ok());
+        assert_eq!(claim.level, crate::domain::claim::ClaimGroundingLevel::L1Cited);
+        assert!(!claim.is_verified_for_coding());
+
+        let semantic = ClaimAssessmentRecord::new(
+            &claim.id,
+            AssessmentStatus::Verified,
+            0.92,
+            "semantic_nli_verifier",
+            101,
+        )
+        .unwrap()
+        .with_passage(&anchor.id);
+        assert!(claim.elevate_grounding(&semantic).is_ok());
         assert!(claim.is_verified_for_coding());
     }
 }

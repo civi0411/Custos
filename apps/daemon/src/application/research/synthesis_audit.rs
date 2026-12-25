@@ -56,19 +56,30 @@ pub fn build_grounding_ledger_from_store(
 }
 
 pub async fn verify_report_with_updater(
-    _previous: Option<&str>,
+    previous: Option<&str>,
     candidate: &str,
     ledger: &custos_contracts::GroundingLedger,
 ) -> custos_engine::evidence::grounded_report::GroundedReportOutcome {
-    let violations = custos_contracts::KernelGroundingChecker::check(candidate, ledger);
-    if violations.is_empty() {
-        custos_engine::evidence::grounded_report::GroundedReportOutcome::Accepted {
-            body: candidate.to_string(),
-            corrected_once: false,
+    let mut attempt_idx = 0usize;
+    custos_engine::evidence::grounded_report::GroundedReportUpdater::update_with_one_retry(
+        previous,
+        ledger,
+        |_feedback| {
+            let text = if attempt_idx == 0 {
+                candidate.to_string()
+            } else {
+                previous.unwrap_or(candidate).to_string()
+            };
+            attempt_idx += 1;
+            async move { Ok(text) }
+        },
+    )
+    .await
+    .unwrap_or_else(|_| {
+        custos_engine::evidence::grounded_report::GroundedReportOutcome::Rejected {
+            violations: custos_contracts::KernelGroundingChecker::check(candidate, ledger),
         }
-    } else {
-        custos_engine::evidence::grounded_report::GroundedReportOutcome::Rejected { violations }
-    }
+    })
 }
 
 pub const OCR_MIN_INTERIOR_CHARS: usize = 16;

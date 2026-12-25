@@ -265,7 +265,7 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({
         role={tabs.length > 1 ? 'tabpanel' : 'region'}
         aria-label={tabs.length === 1 ? tabs[0].label : undefined}
         aria-labelledby={tabs.length > 1 ? `inspector-tab-${renderedTabId}` : undefined}
-        className={renderedTabId === 'stage' ? 'min-h-0 flex-1 overflow-hidden p-0 text-xs' : 'min-h-0 flex-1 overflow-y-auto p-2 text-xs'}
+        className="min-h-0 flex-1 overflow-y-auto p-2 text-xs"
       >
         <RightSidebarDockPanels
           tabId={renderedTabId}

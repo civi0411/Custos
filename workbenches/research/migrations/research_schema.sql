@@ -2,8 +2,22 @@
 --
 -- Replaces unverified JSONL files and mtime sniffing with a deterministic SQLite Authority Ledger.
 
+-- First-class Research Studies table (T3.6): replaces localStorage-only study lists.
+CREATE TABLE IF NOT EXISTS research_studies (
+    id TEXT PRIMARY KEY,
+    name TEXT NOT NULL,
+    root_path TEXT,
+    description TEXT,
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL
+);
+
+INSERT OR IGNORE INTO research_studies (id, name, created_at, updated_at)
+VALUES ('default', 'Default Study', strftime('%s', 'now'), strftime('%s', 'now'));
+
 CREATE TABLE IF NOT EXISTS research_sources (
     id TEXT PRIMARY KEY,
+    study_id TEXT NOT NULL DEFAULT 'default',
     source_type TEXT NOT NULL,
     title TEXT NOT NULL,
     doi TEXT,
@@ -19,9 +33,11 @@ CREATE TABLE IF NOT EXISTS research_sources (
 
 CREATE INDEX IF NOT EXISTS idx_research_sources_doi ON research_sources(doi);
 CREATE INDEX IF NOT EXISTS idx_research_sources_hash ON research_sources(content_hash);
+CREATE INDEX IF NOT EXISTS idx_research_sources_study ON research_sources(study_id);
 
 CREATE TABLE IF NOT EXISTS research_passage_anchors (
     id TEXT PRIMARY KEY,
+    study_id TEXT NOT NULL DEFAULT 'default',
     source_id TEXT NOT NULL REFERENCES research_sources(id) ON DELETE CASCADE,
     source_title TEXT,
     section_title TEXT,
@@ -34,9 +50,11 @@ CREATE TABLE IF NOT EXISTS research_passage_anchors (
 
 CREATE INDEX IF NOT EXISTS idx_research_anchors_source ON research_passage_anchors(source_id);
 CREATE INDEX IF NOT EXISTS idx_research_anchors_hash ON research_passage_anchors(passage_hash);
+CREATE INDEX IF NOT EXISTS idx_research_anchors_study ON research_passage_anchors(study_id);
 
 CREATE TABLE IF NOT EXISTS research_claims (
     id TEXT PRIMARY KEY,
+    study_id TEXT NOT NULL DEFAULT 'default',
     statement TEXT NOT NULL,
     level TEXT NOT NULL,
     confidence_score REAL NOT NULL DEFAULT 0.0,
@@ -46,9 +64,11 @@ CREATE TABLE IF NOT EXISTS research_claims (
 );
 
 CREATE INDEX IF NOT EXISTS idx_research_claims_level ON research_claims(level);
+CREATE INDEX IF NOT EXISTS idx_research_claims_study ON research_claims(study_id);
 
 CREATE TABLE IF NOT EXISTS research_claim_evidence_links (
     id TEXT PRIMARY KEY,
+    study_id TEXT NOT NULL DEFAULT 'default',
     claim_id TEXT NOT NULL REFERENCES research_claims(id) ON DELETE CASCADE,
     passage_anchor_id TEXT NOT NULL REFERENCES research_passage_anchors(id) ON DELETE CASCADE,
     relation TEXT NOT NULL,
@@ -58,9 +78,11 @@ CREATE TABLE IF NOT EXISTS research_claim_evidence_links (
 
 CREATE INDEX IF NOT EXISTS idx_research_evidence_claim ON research_claim_evidence_links(claim_id);
 CREATE INDEX IF NOT EXISTS idx_research_evidence_anchor ON research_claim_evidence_links(passage_anchor_id);
+CREATE INDEX IF NOT EXISTS idx_research_evidence_study ON research_claim_evidence_links(study_id);
 
 CREATE TABLE IF NOT EXISTS research_experiment_runs (
     run_id TEXT PRIMARY KEY,
+    study_id TEXT NOT NULL DEFAULT 'default',
     session_id TEXT NOT NULL,
     command TEXT NOT NULL,
     cwd TEXT NOT NULL,
@@ -79,6 +101,7 @@ CREATE TABLE IF NOT EXISTS research_experiment_runs (
 CREATE INDEX IF NOT EXISTS idx_research_runs_session ON research_experiment_runs(session_id);
 CREATE INDEX IF NOT EXISTS idx_research_runs_status ON research_experiment_runs(status);
 CREATE INDEX IF NOT EXISTS idx_research_runs_ts ON research_experiment_runs(ts);
+CREATE INDEX IF NOT EXISTS idx_research_runs_study ON research_experiment_runs(study_id);
 
 -- Migration 0018: Research Recipes and Execution Records
 --
@@ -87,6 +110,7 @@ CREATE INDEX IF NOT EXISTS idx_research_runs_ts ON research_experiment_runs(ts);
 
 CREATE TABLE IF NOT EXISTS research_recipes (
     id TEXT PRIMARY KEY,
+    study_id TEXT NOT NULL DEFAULT 'default',
     name TEXT NOT NULL,
     description TEXT,
     command TEXT NOT NULL,
@@ -98,9 +122,11 @@ CREATE TABLE IF NOT EXISTS research_recipes (
 
 CREATE INDEX IF NOT EXISTS idx_research_recipes_name ON research_recipes(name);
 CREATE INDEX IF NOT EXISTS idx_research_recipes_created ON research_recipes(created_at);
+CREATE INDEX IF NOT EXISTS idx_research_recipes_study ON research_recipes(study_id);
 
 CREATE TABLE IF NOT EXISTS research_execution_records (
     id TEXT PRIMARY KEY,
+    study_id TEXT NOT NULL DEFAULT 'default',
     recipe_id TEXT NOT NULL REFERENCES research_recipes(id) ON DELETE CASCADE,
     session_id TEXT,
     status TEXT NOT NULL,
@@ -116,9 +142,11 @@ CREATE TABLE IF NOT EXISTS research_execution_records (
 CREATE INDEX IF NOT EXISTS idx_research_exec_recipe ON research_execution_records(recipe_id);
 CREATE INDEX IF NOT EXISTS idx_research_exec_session ON research_execution_records(session_id);
 CREATE INDEX IF NOT EXISTS idx_research_exec_status ON research_execution_records(status);
+CREATE INDEX IF NOT EXISTS idx_research_exec_study ON research_execution_records(study_id);
 
 CREATE TABLE IF NOT EXISTS research_synthesis_proposals (
     id TEXT PRIMARY KEY,
+    study_id TEXT NOT NULL DEFAULT 'default',
     title TEXT NOT NULL,
     summary TEXT NOT NULL,
     claims_json TEXT NOT NULL DEFAULT '[]',
@@ -134,6 +162,7 @@ CREATE TABLE IF NOT EXISTS research_synthesis_proposals (
 
 CREATE INDEX IF NOT EXISTS idx_research_synthesis_status ON research_synthesis_proposals (status);
 CREATE INDEX IF NOT EXISTS idx_research_synthesis_created ON research_synthesis_proposals (created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_research_synthesis_study ON research_synthesis_proposals (study_id);
 
 -- Full-text BM25 index over research sources and passage anchors for hybrid FTS5 + CVI1 search.
 CREATE VIRTUAL TABLE IF NOT EXISTS research_passages_fts USING fts5(
