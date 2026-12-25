@@ -232,7 +232,26 @@ pub(crate) async fn reap_stale_runtime_storage(
             Ok(true) => {
                 let candidate_del = candidate.clone();
                 let removed = tokio::task::spawn_blocking(move || {
-                    std::fs::remove_dir_all(&candidate_del).is_ok()
+                    let parent_git_dir = std::fs::read_to_string(candidate_del.join(".git"))
+                        .ok()
+                        .and_then(|s| s.strip_prefix("gitdir:").map(|r| r.trim().to_string()))
+                        .map(std::path::PathBuf::from)
+                        .and_then(|gd| {
+                            gd.parent()
+                                .and_then(|p| p.parent())
+                                .map(std::path::Path::to_path_buf)
+                        });
+                    let ok = std::fs::remove_dir_all(&candidate_del).is_ok();
+                    if ok {
+                        if let Some(git_dir) = parent_git_dir {
+                            let _ = std::process::Command::new("git")
+                                .arg("--git-dir")
+                                .arg(git_dir)
+                                .args(["worktree", "prune"])
+                                .status();
+                        }
+                    }
+                    ok
                 })
                 .await
                 .unwrap_or(false);

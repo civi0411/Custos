@@ -1,6 +1,7 @@
 pub mod evaluator_registry;
 pub mod pool;
 pub mod pragmas;
+pub mod profile_backup;
 pub mod workbench;
 
 pub use pool::{PooledReader, ReaderPool, DEFAULT_POOL_MAX_SIZE};
@@ -134,8 +135,6 @@ impl DbConnection {
     where
         F: FnMut(SnapshotPublishStage) -> Result<(), DomainError>,
     {
-        use rusqlite::DatabaseName;
-
         let destination = destination.as_ref();
         if self.is_memory() {
             return Err(DomainError::Validation(
@@ -172,7 +171,7 @@ impl DbConnection {
         let backup_result = (|| {
             let writer = self.lock()?;
             writer
-                .backup(DatabaseName::Main, &temporary, None)
+                .backup(rusqlite::MAIN_DB, &temporary, None)
                 .map_err(|error| {
                     DomainError::Validation(format!(
                         "SQLite online backup to '{}' failed: {error}",

@@ -175,8 +175,10 @@ impl RunRepository {
     /// whether a recent window contains the complete history.
     pub fn count_runs(&self) -> Result<usize, DomainError> {
         self.db.read(|conn| {
-            conn.query_row("SELECT COUNT(*) FROM runs", [], |row| row.get(0))
-                .map_err(|e| DomainError::Validation(e.to_string()))
+            conn.query_row("SELECT COUNT(*) FROM runs", [], |row| {
+                row.get::<_, i64>(0).map(|n| n.max(0) as usize)
+            })
+            .map_err(|e| DomainError::Validation(e.to_string()))
         })
     }
 
@@ -360,7 +362,7 @@ impl RunRepository {
 
         Ok(Run {
             id: row.get(0)?,
-            state_version: row.get(9)?,
+            state_version: row.get::<_, i64>(9)?.max(0) as u64,
             task_id: row.get(1)?,
             workflow_revision: row.get(2)?,
             status: Self::parse_status(&status_str),

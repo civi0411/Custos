@@ -6,6 +6,10 @@ use serde::{Deserialize, Serialize};
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct StorageStats {
     pub db_bytes: u64,
+    #[serde(default)]
+    pub wal_bytes: u64,
+    #[serde(default)]
+    pub shm_bytes: u64,
     pub freelist_bytes: u64,
     pub page_size: u64,
     pub sessions: u64,
@@ -84,8 +88,16 @@ impl MaintenanceRepository {
             .unwrap_or(0)
             .max(0) as u64;
 
+        let (wal_bytes, shm_bytes) = self
+            .db
+            .database_path()
+            .map(|p| crate::connection::pragmas::db_sidecar_bytes(&p))
+            .unwrap_or((0, 0));
+
         Ok(StorageStats {
             db_bytes: page_count * page_size,
+            wal_bytes,
+            shm_bytes,
             freelist_bytes: freelist_count * page_size,
             page_size,
             sessions: count_tbl("SELECT COUNT(*) FROM sessions"),
@@ -218,37 +230,31 @@ impl MaintenanceRepository {
                         "DELETE FROM command_ledger WHERE state = 'completed' AND ((expires_at_ms IS NOT NULL AND expires_at_ms <= ?1) OR expires_at <= ?2)",
                         params![now_ms, now_iso],
                     )
-                    .unwrap_or(0);
+                    .map_err(|e| DomainError::Validation(format!("Failed pruning command_ledger: {e}")))?;
             }
 
             if opts.prune_outbox_messages {
+                let retention_days = opts.prune_telemetry_older_than_days.unwrap_or(30) as i64;
+                let cutoff_secs = (now - chrono::Duration::days(retention_days)).timestamp();
+                let cutoff_iso = (now - chrono::Duration::days(retention_days)).to_rfc3339();
                 let cutoff_30d_iso = (now - chrono::Duration::days(30)).to_rfc3339();
-                let mut legacy_msgs = conn
+                let legacy_msgs = conn
                     .execute(
-                        "DELETE FROM outbox_messages WHERE status NOT IN ('pending', 'approved', 'dispatching')",
-                        [],
+                        "DELETE FROM outbox_messages WHERE status NOT IN ('pending', 'approved', 'dispatching', 'uncertain') AND ((typeof(created_at) = 'integer' AND created_at <= ?1) OR (typeof(created_at) = 'text' AND created_at <= ?2))",
+                        params![cutoff_secs, cutoff_iso],
                     )
-                    .unwrap_or(0);
-                if let Some(days) = opts.prune_telemetry_older_than_days {
-                    let cutoff_secs = (now - chrono::Duration::days(days as i64)).timestamp();
-                    let cutoff_iso = (now - chrono::Duration::days(days as i64)).to_rfc3339();
-                    legacy_msgs += conn
-                        .execute(
-                            "DELETE FROM outbox_messages WHERE status NOT IN ('pending', 'approved', 'dispatching') AND ((typeof(created_at) = 'integer' AND created_at <= ?1) OR (typeof(created_at) = 'text' AND created_at <= ?2))",
-                            params![cutoff_secs, cutoff_iso],
-                        )
-                        .unwrap_or(0);
-                }
-                let _ = conn.execute(
+                    .map_err(|e| DomainError::Validation(format!("Failed pruning outbox_messages: {e}")))?;
+                conn.execute(
                     "DELETE FROM effect_attempts WHERE status IN ('succeeded', 'failed', 'receipted') AND ended_at IS NOT NULL AND ended_at <= ?1",
                     params![cutoff_30d_iso],
-                );
+                )
+                .map_err(|e| DomainError::Validation(format!("Failed pruning effect_attempts: {e}")))?;
                 let old_entries = conn
                     .execute(
                         "DELETE FROM outbox_entries WHERE status IN ('receipted', 'failed') AND created_at <= ?1",
                         params![cutoff_30d_iso],
                     )
-                    .unwrap_or(0);
+                    .map_err(|e| DomainError::Validation(format!("Failed pruning outbox_entries: {e}")))?;
                 report.outbox_messages_deleted = legacy_msgs + old_entries;
             }
 
@@ -347,8 +353,15 @@ impl MaintenanceRepository {
                 report.vacuumed = true;
             }
             let _ = conn.execute_batch(
-                "PRAGMA incremental_vacuum(256); PRAGMA wal_checkpoint(TRUNCATE); PRAGMA optimize; PRAGMA shrink_memory;",
+                "PRAGMA incremental_vacuum(256); PRAGMA optimize; PRAGMA shrink_memory;",
             );
+            let _ = conn.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |r| {
+                Ok((
+                    r.get::<_, i64>(0)?,
+                    r.get::<_, i64>(1)?,
+                    r.get::<_, i64>(2)?,
+                ))
+            });
         }
 
         report.bytes_after = self.storage_stats().map(|s| s.db_bytes).unwrap_or(0);
@@ -370,9 +383,17 @@ pub(crate) fn delete_session_rows_in_tx(
     ] {
         let _ = tx.execute(sql, params![session_id]);
     }
-    for tbl in "notebook_cells assistant_drafts notes session_journal session_messages promotions attachments session_file_snapshots conv_archive_turns".split_whitespace() {
+    for tbl in "notebook_cells assistant_drafts notes session_journal session_messages promotions attachments session_file_snapshots conv_archive_turns causal_blame_hunks agent_keepers artifact_versions".split_whitespace() {
         let _ = tx.execute(&format!("DELETE FROM {tbl} WHERE session_id = ?1"), params![session_id]);
     }
+    let _ = tx.execute(
+        "DELETE FROM review_subthreads WHERE parent_session_id = ?1",
+        params![session_id],
+    );
+    let _ = tx.execute(
+        "DELETE FROM external_import_marks WHERE custos_session_id = ?1",
+        params![session_id],
+    );
     tx.execute(
         "DELETE FROM sessions WHERE session_id = ?1",
         params![session_id],
@@ -437,13 +458,14 @@ fn delete_task_rows_in_tx(tx: &Connection, task_id: &str) -> Result<usize, Domai
     }
 
     let _ = tx.execute(
-        "DELETE FROM memory_facts_fts WHERE rowid IN (SELECT rowid FROM memory_facts WHERE task_id = ?1)",
+        "DELETE FROM memory_facts_fts WHERE id IN (SELECT id FROM memory_facts WHERE task_id = ?1)",
         params![task_id],
     );
-    let _ = tx.execute(
-        "UPDATE cas_blobs SET pin_count = MAX(0, pin_count - 1) WHERE sha256 IN (SELECT cas_sha256 FROM artifact_lineage WHERE cas_sha256 IS NOT NULL AND artifact_path IN (SELECT artifact_path FROM artifact_versions WHERE task_id = ?1))",
+    tx.execute(
+        "UPDATE cas_blobs SET pin_count = MAX(0, pin_count - 1) WHERE sha256 IN (SELECT cas_sha256 FROM artifact_versions WHERE task_id = ?1 AND cas_sha256 IS NOT NULL)",
         params![task_id],
-    );
+    )
+    .map_err(|e| DomainError::Validation(format!("Failed unpinning CAS blobs for task: {e}")))?;
     let _ = tx.execute(
         "DELETE FROM artifact_kv_state WHERE artifact_id IN (SELECT artifact_id FROM artifact_versions WHERE task_id = ?1)",
         params![task_id],
@@ -464,103 +486,5 @@ fn delete_task_rows_in_tx(tx: &Connection, task_id: &str) -> Result<usize, Domai
 }
 
 #[cfg(test)]
-mod tests {
-    use super::StoragePruneOptions;
-    use crate::SqliteTaskStore;
-    use custos_contracts::Task;
-
-    #[test]
-    fn maintenance_prunes_expired_commands_outbox_and_cascades_task_delete() {
-        let store = SqliteTaskStore::new_in_memory().unwrap();
-        let task = Task::new("t-clean-1".into(), "Cleanable Task".into());
-        store.tasks().save_task(&task).unwrap();
-        {
-            let conn = store.db.lock().unwrap();
-            conn.execute(
-                "INSERT INTO command_ledger (command_id, method, payload_digest, result_json, created_at, expires_at, state, expires_at_ms) VALUES ('c1', 'v1.system.metrics', 'd', '{}', '2020-01-01T00:00:00Z', '2020-01-02T00:00:00Z', 'completed', 1000)",
-                [],
-            ).unwrap();
-            conn.execute(
-                "INSERT INTO outbox_messages (id, topic, payload, status, created_at, retry_count) VALUES ('om_done', 'provider.models.probed', '{}', 'published', '2020-01-01T00:00:00Z', 0)",
-                [],
-            ).unwrap();
-            conn.execute(
-                "INSERT INTO outbox_messages (id, topic, payload, status, created_at, retry_count) VALUES ('om_pending', 'assistant.draft.saved', '{}', 'pending', '2020-01-01T00:00:00Z', 0)",
-                [],
-            ).unwrap();
-        }
-        let before = store.maintenance().storage_stats().unwrap();
-        assert_eq!(before.command_ledger_expired, 1);
-        assert_eq!(before.outbox_messages, 2);
-
-        let rep = store
-            .maintenance()
-            .prune_storage(&StoragePruneOptions {
-                prune_expired_commands: true,
-                prune_outbox_messages: true,
-                vacuum: true,
-                ..Default::default()
-            })
-            .unwrap();
-        assert_eq!(rep.commands_deleted, 1);
-        assert_eq!(rep.outbox_messages_deleted, 1);
-        assert_eq!(
-            store.maintenance().storage_stats().unwrap().outbox_messages,
-            1
-        );
-        assert!(rep.vacuumed);
-
-        assert!(store
-            .maintenance()
-            .delete_task_cascade("t-clean-1")
-            .unwrap());
-        assert!(store.tasks().get_task("t-clean-1").unwrap().is_none());
-    }
-
-    #[test]
-    fn maintenance_prunes_all_supervision_telemetry_tables_preserving_active_runs() {
-        let store = SqliteTaskStore::new_in_memory().unwrap();
-        {
-            let conn = store.db.lock().unwrap();
-            conn.execute(
-                "INSERT INTO supervision_logs (id, run_id, timestamp_ms, level, message, metadata_json) VALUES ('l1', 'r1', 1000, 'info', 'old', '{}')",
-                [],
-            ).unwrap();
-            conn.execute(
-                "INSERT INTO run_step_spans (id, run_id, kind, name, status, started_at_ms, metadata_json) VALUES ('s1', 'r1', 'step', 'old', 'success', 1000, '{}')",
-                [],
-            ).unwrap();
-            conn.execute(
-                "INSERT INTO supervision_errors (id, run_id, error_type, message, agent, signature_hash, timestamp_ms) VALUES ('e1', 'r1', 'err', 'boom', 'bot', 'sig', 1000)",
-                [],
-            ).unwrap();
-            conn.execute(
-                "INSERT INTO supervision_findings (id, run_id, kind, severity, message, created_at_ms) VALUES ('f1', 'r1', 'stall', 'warning', 'slow', 1000)",
-                [],
-            ).unwrap();
-            conn.execute(
-                "INSERT INTO supervision_runs (run_id, agent, status, started_at_ms, ended_at_ms, usage_measurement_json, updated_at_ms) VALUES ('r1', 'bot', 'success', 900, 1000, '{}', 1000)",
-                [],
-            ).unwrap();
-            conn.execute(
-                "INSERT INTO supervision_runs (run_id, agent, status, started_at_ms, ended_at_ms, usage_measurement_json, updated_at_ms) VALUES ('r_live', 'bot', 'running', 900, NULL, '{}', 1000)",
-                [],
-            ).unwrap();
-        }
-
-        let rep = store
-            .maintenance()
-            .prune_storage(&StoragePruneOptions {
-                prune_telemetry_older_than_days: Some(7),
-                ..Default::default()
-            })
-            .unwrap();
-        assert_eq!(rep.telemetry_deleted, 5);
-
-        let conn = store.db.lock().unwrap();
-        let remaining_runs: i64 = conn
-            .query_row("SELECT COUNT(*) FROM supervision_runs", [], |r| r.get(0))
-            .unwrap();
-        assert_eq!(remaining_runs, 1);
-    }
-}
+#[path = "maintenance_tests.rs"]
+mod tests;

@@ -387,16 +387,41 @@ export class SharedCapabilitiesClient {
 
   exportStorageBackup = (
     destinationDir?: string,
+    opts?: { include_cas?: boolean; include_secrets?: boolean },
   ): Promise<{
     format_version: number;
     created_at: string;
-    backup_dir: string;
-    files: Array<{ file: string; bytes: number; sha256: string }>;
+    sqlite_version?: string;
+    cas_included?: boolean;
+    datasets_included?: boolean;
+    secrets_excluded?: boolean;
+    entries?: Array<{ rel_path: string; role: string; size_bytes: number; sha256: string }>;
+    backup_dir?: string;
+    files?: Array<{ file: string; bytes: number; sha256: string }>;
   }> =>
-    this.transport.request(
-      'v1.system.backup.export',
-      destinationDir ? { destination_dir: destinationDir } : {},
-    );
+    this.transport.request('v1.system.backup.export', {
+      ...(destinationDir ? { destination_dir: destinationDir } : {}),
+      include_cas: opts?.include_cas ?? true,
+      include_secrets: opts?.include_secrets ?? false,
+    });
+
+  restoreStorageBackup = (
+    archiveDir: string,
+    targetProfileDir: string,
+  ): Promise<{
+    status: string;
+    target_profile_dir: string;
+    restored_entries: number;
+    sqlite_files: number;
+    cas_files: number;
+    dataset_files: number;
+    secrets_excluded: boolean;
+    requires_reauth: boolean;
+  }> =>
+    this.transport.request('v1.system.backup.restore', {
+      archive_dir: archiveDir,
+      target_profile_dir: targetProfileDir,
+    });
 
   // Consolidated Governance Snapshot (1 RPC replacing 10 parallel polling RPCs)
   getGovernanceSnapshot = (): Promise<GovernanceSnapshotResponse> =>

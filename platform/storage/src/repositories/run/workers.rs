@@ -157,7 +157,7 @@ impl RunRepository {
 
         Ok(WorkerRun {
             id: row.get(0)?,
-            state_version: row.get(10)?,
+            state_version: row.get::<_, i64>(10)?.max(0) as u64,
             run_id: row.get(1)?,
             task_id: row.get(2)?,
             worker_id: row.get(3)?,

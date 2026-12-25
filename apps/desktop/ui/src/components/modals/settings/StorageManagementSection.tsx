@@ -18,6 +18,13 @@ interface StorageStats {
   command_ledger: number;
   command_ledger_expired: number;
   outbox_messages: number;
+  supervision_logs?: number;
+  sqlite_runtime?: {
+    version: string;
+    source_id: string;
+    synchronous: number;
+    journal_mode: string;
+  };
 }
 
 interface StoragePruneOptions {
@@ -75,6 +82,8 @@ export const StorageManagementSection: React.FC = () => {
   const [busyAction, setBusyAction] = useState<string | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
+  const [restoreArchiveDir, setRestoreArchiveDir] = useState('');
+  const [restoreTargetDir, setRestoreTargetDir] = useState('');
 
   const loadStats = useCallback(async () => {
     setLoading(true);
@@ -204,13 +213,23 @@ export const StorageManagementSection: React.FC = () => {
       {stats ? (
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
           {[
-            { label: 'Core DB Size', value: formatBytes(stats.db_bytes), sub: `${formatBytes(stats.freelist_bytes)} reclaimable` },
             {
-              label: 'Workbenches + CAS',
-              value: quotaPolicyLoaded ? formatBytes((stats.workbenches_bytes ?? 0) + (quotaPolicy.cas_used_bytes ?? 0)) : '—',
-              sub: `WBs ${formatBytes(stats.workbenches_bytes ?? 0)} · CAS ${quotaPolicyLoaded ? formatBytes(quotaPolicy.cas_used_bytes ?? 0) : 'unknown'}`,
+              label: 'Core DB Size',
+              value: formatBytes(stats.db_bytes),
+              sub: stats.sqlite_runtime
+                ? `Engine ${stats.sqlite_runtime.version} · sync=${stats.sqlite_runtime.synchronous === 2 ? 'FULL' : stats.sqlite_runtime.synchronous}`
+                : `${formatBytes(stats.freelist_bytes)} reclaimable`,
             },
-            { label: 'Chats / Tasks', value: `${stats.sessions} / ${stats.tasks}`, sub: `${stats.runs} runs · ${stats.persona_items} team updates` },
+            {
+              label: 'CAS Artifacts',
+              value: quotaPolicyLoaded ? formatBytes(quotaPolicy.cas_used_bytes ?? 0) : '—',
+              sub: `Workbenches ${formatBytes(stats.workbenches_bytes ?? 0)}`,
+            },
+            {
+              label: 'Chats / Tasks',
+              value: `${stats.sessions} / ${stats.tasks}`,
+              sub: `${stats.runs} runs · ${stats.supervision_logs ?? 0} logs`,
+            },
             {
               label: 'Cache & Hibernation',
               value: `${stats.command_ledger + stats.outbox_messages}`,
@@ -331,37 +350,89 @@ export const StorageManagementSection: React.FC = () => {
       </div>
 
       <div className="space-y-2.5">
-        <div className="flex items-center justify-between gap-3 rounded-xl border border-[var(--color-border-muted)] bg-[var(--color-surface-1)] px-3.5 py-3">
-          <div className="min-w-0">
-            <div className="flex items-center gap-1.5 text-xs font-medium text-[var(--color-editor-fg)]">
-              <Download className="size-3.5 text-task-active" />
-              <span>Export Database Snapshots</span>
+        <div className="flex flex-col gap-2.5 rounded-xl border border-[var(--color-border-muted)] bg-[var(--color-surface-1)] px-3.5 py-3">
+          <div className="flex items-center justify-between gap-3">
+            <div className="min-w-0">
+              <div className="flex items-center gap-1.5 text-xs font-medium text-[var(--color-editor-fg)]">
+                <Download className="size-3.5 text-task-active" />
+                <span>Export Profile Snapshot (Portable)</span>
+              </div>
+              <p className="mt-0.5 text-[11px] text-[var(--color-fg-muted)]">
+                Includes Core DB, workbench DBs, CAS blobs, and immutable datasets with SHA-256 verification. Excludes plaintext secrets, vault keys, external Git repos, and localStorage.
+              </p>
             </div>
-            <p className="mt-0.5 text-[11px] text-[var(--color-fg-muted)]">
-              Exports Core and local workbench databases while Custos is running. Each database is captured separately.
-            </p>
+            <button
+              type="button"
+              disabled={Boolean(busyAction)}
+              onClick={() =>
+                void (async () => {
+                  setActionError(null);
+                  setBusyAction('backup');
+                  try {
+                    const snap = await daemonClient.shared.exportStorageBackup(undefined, { include_cas: true, include_secrets: false });
+                    const count = snap.entries?.length ?? snap.files?.length ?? 0;
+                    showToast?.(`Exported ${count} verified snapshot entries (secrets excluded).`);
+                  } catch (err) {
+                    const msg = err instanceof Error ? err.message : String(err);
+                    setActionError(`Backup export failed: ${msg}`);
+                    showToast?.(`Backup export failed: ${msg}`);
+                  } finally {
+                    setBusyAction(null);
+                  }
+                })()
+              }
+              className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-[var(--color-border-muted)] bg-[var(--color-surface-2)] px-3 py-1.5 text-[11px] font-medium text-[var(--color-editor-fg)] hover:bg-[var(--color-surface-3)] disabled:opacity-50 cursor-pointer"
+            >
+              {busyAction === 'backup' ? <Loader2 className="size-3.5 animate-spin" /> : <Download className="size-3.5" />}
+              <span>{busyAction === 'backup' ? 'Exporting…' : 'Export Snapshot'}</span>
+            </button>
           </div>
-          <button
-            type="button"
-            disabled={Boolean(busyAction)}
-            onClick={() =>
-              void (async () => {
-                setBusyAction('backup');
-                try {
-                  const snap = await daemonClient.shared.exportStorageBackup();
-                  showToast?.(`Exported ${snap.files.length} database snapshots to ${snap.backup_dir}`);
-                } catch (err) {
-                  showToast?.(`Backup export failed: ${err instanceof Error ? err.message : String(err)}`);
-                } finally {
-                  setBusyAction(null);
-                }
-              })()
-            }
-            className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-[var(--color-border-muted)] bg-[var(--color-surface-2)] px-3 py-1.5 text-[11px] font-medium text-[var(--color-editor-fg)] hover:bg-[var(--color-surface-3)] disabled:opacity-50 cursor-pointer"
-          >
-            {busyAction === 'backup' ? <Loader2 className="size-3.5 animate-spin" /> : <Download className="size-3.5" />}
-            <span>{busyAction === 'backup' ? 'Exporting…' : 'Export Snapshots'}</span>
-          </button>
+          <div className="flex flex-wrap items-center gap-2 border-t border-[var(--color-border-muted)]/60 pt-2">
+            <input
+              type="text"
+              value={restoreArchiveDir}
+              onChange={(e) => setRestoreArchiveDir(e.target.value)}
+              placeholder="Archive dir (with manifest.json)"
+              className="min-w-0 flex-1 rounded-md border border-[var(--color-border-muted)] bg-[var(--color-surface-2)] px-2 py-1 text-[11px] font-mono text-[var(--color-editor-fg)]"
+            />
+            <input
+              type="text"
+              value={restoreTargetDir}
+              onChange={(e) => setRestoreTargetDir(e.target.value)}
+              placeholder="New isolated target profile dir"
+              className="min-w-0 flex-1 rounded-md border border-[var(--color-border-muted)] bg-[var(--color-surface-2)] px-2 py-1 text-[11px] font-mono text-[var(--color-editor-fg)]"
+            />
+            <button
+              type="button"
+              disabled={Boolean(busyAction) || !restoreArchiveDir.trim() || !restoreTargetDir.trim()}
+              onClick={() =>
+                void (async () => {
+                  const ok = await confirmDialog({
+                    title: 'Restore Profile Snapshot?',
+                    message: `Verify and restore '${restoreArchiveDir.trim()}' into new isolated directory '${restoreTargetDir.trim()}'? Credentials must be reconnected after opening.`,
+                    confirmLabel: 'Restore Isolated',
+                  });
+                  if (!ok) return;
+                  setActionError(null);
+                  setBusyAction('restore');
+                  try {
+                    const rep = await daemonClient.shared.restoreStorageBackup(restoreArchiveDir.trim(), restoreTargetDir.trim());
+                    showToast?.(`Restored ${rep.restored_entries} entries (${rep.sqlite_files} DB, ${rep.cas_files} CAS, ${rep.dataset_files} dataset). Reconnect vault before use.`);
+                  } catch (err) {
+                    const msg = err instanceof Error ? err.message : String(err);
+                    setActionError(`Restore failed: ${msg}`);
+                    showToast?.(`Restore failed: ${msg}`);
+                  } finally {
+                    setBusyAction(null);
+                  }
+                })()
+              }
+              className="inline-flex shrink-0 items-center gap-1 rounded-md border border-[var(--color-border-muted)] bg-[var(--color-surface-2)] px-2.5 py-1 text-[11px] font-medium text-[var(--color-editor-fg)] hover:bg-[var(--color-surface-3)] disabled:opacity-50 cursor-pointer"
+            >
+              {busyAction === 'restore' && <Loader2 className="size-3 animate-spin" />}
+              <span>Restore</span>
+            </button>
+          </div>
         </div>
 
         <div className="flex items-center justify-between gap-3 rounded-xl border border-[var(--color-border-muted)] bg-[var(--color-surface-1)] px-3.5 py-3">
