@@ -19,14 +19,6 @@ pub enum FactorExpr {
     Ast(FactorAst),
 }
 
-fn extract_numbers(formula: &str) -> Vec<usize> {
-    formula
-        .split(|c: char| !c.is_ascii_digit())
-        .filter_map(|s| s.parse::<usize>().ok())
-        .filter(|&v| v > 0)
-        .collect()
-}
-
 impl FactorExpr {
     /// Parses a lookahead-checked formula string into a deterministic zero-I/O `FactorExpr`.
     pub fn parse(formula: &str) -> Result<Self, DomainError> {
@@ -59,48 +51,9 @@ impl FactorExpr {
             return Ok(Self::Ast(ast));
         }
 
-        let lower = trimmed.to_ascii_lowercase();
-        let nums = extract_numbers(&lower);
-        if lower.contains("rsi") {
-            Ok(Self::RsiMeanReversion {
-                period: nums.first().copied().unwrap_or(14).clamp(2, 100),
-            })
-        } else if lower.contains("zscore")
-            || lower.contains("mean_rev")
-            || lower.contains("reversion")
-        {
-            Ok(Self::MeanReversionZScore {
-                period: nums.first().copied().unwrap_or(20).clamp(3, 200),
-            })
-        } else if lower.contains("vol") && (lower.contains("mom") || lower.contains("volume")) {
-            Ok(Self::VolumeMomentum {
-                period: nums.first().copied().unwrap_or(10).clamp(2, 200),
-            })
-        } else if lower.contains("std") || lower.contains("volatility") || lower.contains("atr") {
-            Ok(Self::Volatility {
-                period: nums.first().copied().unwrap_or(10).clamp(3, 200),
-            })
-        } else if lower.contains("sma")
-            || lower.contains("ema")
-            || lower.contains("dual_ma")
-            || lower.contains("cross")
-        {
-            let fast = nums.first().copied().unwrap_or(5).clamp(2, 100);
-            let slow = nums
-                .get(1)
-                .copied()
-                .unwrap_or((fast * 3).max(fast + 2))
-                .clamp(fast + 1, 250);
-            Ok(Self::DualMaCrossover { fast, slow })
-        } else if lower.contains("momentum") || lower.contains("mom") {
-            Ok(Self::Momentum {
-                period: nums.first().copied().unwrap_or(5).clamp(1, 200),
-            })
-        } else {
-            Err(DomainError::Validation(format!(
-                "Unsupported or invalid factor expression: '{trimmed}'"
-            )))
-        }
+        Err(DomainError::Validation(format!(
+            "Invalid or unsupported factor expression syntax: '{trimmed}'"
+        )))
     }
 
     /// Evaluate the factor value at index `idx` using strictly `history[..=idx]`.
@@ -229,6 +182,8 @@ mod tests {
         assert!(FactorExpr::parse("close.shift(-1) / close").is_err());
         assert!(FactorExpr::parse("lead(close, 2)").is_err());
         assert!(FactorExpr::parse("totally_invalid_factor_xyz()").is_err());
+        assert!(FactorExpr::parse("rsi_broken(((").is_err());
+        assert!(FactorExpr::parse("sma(close, 5").is_err());
     }
 
     #[test]

@@ -139,8 +139,37 @@ impl PreTradeDecisionGate {
     ///
     /// Invariant 1: Risk-reducing exits (stop-loss, take-profit, close) ALWAYS bypass the gate immediately.
     /// Invariant 2: Emergency kill-switch rejects all non-exit orders instantly.
-    /// Invariant 3: Single-order and daily notional caps are strictly checked.
-    /// Invariant 4: Drawdown and consecutive loss streaks halt further entry exposure.
+    /// Invariant 3: Optional fat-finger price collar rejects extreme deviations from last verified close.
+    /// Invariant 4: Single-order and daily notional caps are strictly checked.
+    /// Invariant 5: Drawdown and consecutive loss streaks halt further entry exposure.
+    pub fn evaluate_with_reference_price(
+        &self,
+        ctx: &DecisionContext,
+        reference_price: Option<f64>,
+        max_deviation_pct: f64,
+    ) -> GateOutcome {
+        if !ctx.is_risk_reducing {
+            if let Some(ref_px) = reference_price {
+                if ref_px.is_finite() && ref_px > 0.0 && max_deviation_pct > 0.0 {
+                    let dev = (ctx.estimated_price - ref_px).abs() / ref_px;
+                    if dev > max_deviation_pct {
+                        return GateOutcome::Reject {
+                            breach_type: "FatFingerPriceCollar".into(),
+                            reason: format!(
+                                "Order price ({:.4}) deviates {:.2}% from verified close ({:.4}), exceeding {:.2}% collar",
+                                ctx.estimated_price,
+                                dev * 100.0,
+                                ref_px,
+                                max_deviation_pct * 100.0
+                            ),
+                        };
+                    }
+                }
+            }
+        }
+        self.evaluate(ctx)
+    }
+
     pub fn evaluate(&self, ctx: &DecisionContext) -> GateOutcome {
         // 1. Exit immunity: Exits never blocked
         if ctx.is_risk_reducing {
@@ -268,5 +297,20 @@ mod tests {
         let outcome = gate.evaluate(&ctx);
         assert!(outcome.is_allowed());
         assert!(matches!(outcome, GateOutcome::Pass { .. }));
+    }
+
+    #[test]
+    fn test_fat_finger_price_collar_rejects_bad_entry_but_allows_exit() {
+        let gate = PreTradeDecisionGate::default();
+        let entry = DecisionContext::new("SPY", OrderDirection::Buy, 1.0, 600.0).unwrap();
+        let rejected = gate.evaluate_with_reference_price(&entry, Some(450.0), 0.15);
+        assert!(!rejected.is_allowed());
+        assert!(
+            matches!(rejected, GateOutcome::Reject { breach_type, .. } if breach_type == "FatFingerPriceCollar")
+        );
+
+        let exit = entry.with_risk_state(0.0, 0, 0.0, true);
+        let allowed = gate.evaluate_with_reference_price(&exit, Some(450.0), 0.15);
+        assert!(allowed.is_allowed());
     }
 }

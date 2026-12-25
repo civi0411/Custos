@@ -361,7 +361,7 @@ async fn test_quant_productized_closed_loop_and_pack_disable_isolation() {
                 "strategy_id": "strat_prod_loop",
                 "symbol": "SPY",
                 "timeframe": "1d",
-                "formula": "dual_ma(5, 15)"
+                "formula": "sma(close, 5) > sma(close, 15)"
             }),
         )
         .await

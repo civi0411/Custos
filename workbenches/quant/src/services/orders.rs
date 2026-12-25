@@ -554,6 +554,9 @@ impl OrderExecutionService {
         req: KillSwitchRequest,
         quant_port: &dyn QuantPort,
     ) -> Result<serde_json::Value, DomainError> {
+        quant_port
+            .set_kill_switch_active(true, &req.reason, "operator_or_agent")
+            .await?;
         let all_orders = quant_port.list_order_tickets(None, None).await?;
 
         let mut cancelled_count = 0usize;

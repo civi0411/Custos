@@ -179,11 +179,8 @@ export function RiskAuditPane({ taskId, scopeKey, onEnsureTask, onShowToast, onA
           const minCols = Math.min(...returnRows.map((r) => r.length));
           const alignedCols = Math.min(minCols - (minCols % 2), 16);
           if (alignedCols >= 4) {
-            // Transpose to T_periods x N_strategies score matrix (even rows >= 4)
-            const matrix: number[][] = [];
-            for (let t = 0; t < alignedCols; t++) {
-              matrix.push(returnRows.map((row) => row[t]));
-            }
+            // calculate_pbo_cscv expects M strategy candidates (rows) x T sub-periods (columns).
+            const matrix: number[][] = returnRows.map((row) => row.slice(0, alignedCols));
             const pbo = await daemonClient.computeQuantPbo({
               score_matrix: matrix,
               max_combinations: 500,
