@@ -45,6 +45,8 @@ impl CallerScopePolicy {
                     | "v1.assistant.outbox.list"
                     | "v1.system.decide"
                     | "v1.skills.list"
+                    | "v1.review.blame.resolve"
+                    | "v1.experiment.failed.list"
                     | "v1.gateway.complete"
                     | "v1.models.catalog"
             ),

@@ -1,5 +1,22 @@
 use custos_contracts::DomainError;
 
+pub(crate) fn is_high_risk_write_path(raw: &str) -> bool {
+    let norm = raw.trim().replace('\\', "/").to_ascii_lowercase();
+    let trimmed = norm.trim_start_matches("./");
+    trimmed.starts_with(".git/hooks")
+        || trimmed == ".git/config"
+        || trimmed.contains("/.git/hooks")
+        || trimmed.ends_with("/.git/config")
+        || trimmed.starts_with(".vscode/")
+        || trimmed.contains("/.vscode/")
+        || trimmed.starts_with(".custos/")
+        || trimmed.contains("/.custos/")
+        || trimmed.starts_with("oos_vault/")
+        || trimmed == "oos_vault"
+        || trimmed.contains("/oos_vault/")
+        || trimmed.rsplit('/').next().is_some_and(|b| b == ".env" || b.starts_with(".env."))
+}
+
 pub(crate) fn is_known_workbench_tool(name: &str) -> bool {
     matches!(
         name,
@@ -97,11 +114,12 @@ pub(crate) fn parse_tool_with_registry(
                     .or_else(|| params.get("target_file"))
                     .and_then(|v| v.as_str())
                     .unwrap_or("workspace");
-                Ok((
-                    "write_file".to_string(),
-                    custos_contracts::RiskLevel::Medium,
-                    tgt.to_string(),
-                ))
+                let risk = if is_high_risk_write_path(tgt) {
+                    custos_contracts::RiskLevel::High
+                } else {
+                    custos_contracts::RiskLevel::Medium
+                };
+                Ok(("write_file".to_string(), risk, tgt.to_string()))
             }
             "edit_file" => {
                 let tgt = params
@@ -110,11 +128,12 @@ pub(crate) fn parse_tool_with_registry(
                     .or_else(|| params.get("target_file"))
                     .and_then(|v| v.as_str())
                     .unwrap_or("workspace");
-                Ok((
-                    "edit_file".to_string(),
-                    custos_contracts::RiskLevel::Medium,
-                    tgt.to_string(),
-                ))
+                let risk = if is_high_risk_write_path(tgt) {
+                    custos_contracts::RiskLevel::High
+                } else {
+                    custos_contracts::RiskLevel::Medium
+                };
+                Ok(("edit_file".to_string(), risk, tgt.to_string()))
             }
             "save_note"
             | "list_notes"
@@ -257,7 +276,13 @@ pub(crate) fn parse_tool_with_registry(
                         } else if domain_tool.starts_with("run_")
                             || domain_tool.starts_with("edit_")
                             || domain_tool.starts_with("schedule_")
-                            || domain_tool == "quant_factors_discover"
+                            || matches!(
+                                domain_tool,
+                                "quant_factors_discover"
+                                    | "quant_market_fetch_public"
+                                    | "quant_pit_universe_save"
+                                    | "quant_pit_fundamentals_save"
+                            )
                         {
                             custos_contracts::RiskLevel::Medium
                         } else {
@@ -313,5 +338,33 @@ mod tests {
         .unwrap();
         assert_eq!(name2, "custos_list_failed_attempts");
         assert_eq!(risk2, custos_contracts::RiskLevel::Low);
+    }
+
+    #[test]
+    fn high_risk_write_paths_require_high_risk_permit() {
+        for p in [
+            ".git/hooks/pre-commit",
+            "repo/.git/config",
+            ".vscode/tasks.json",
+            ".env",
+            ".env.local",
+            ".custos/manifest.toml",
+            "oos_vault/holdout.parquet",
+        ] {
+            let (_, risk, _) = DaemonGovernedToolExecutor::parse_tool_with_registry(
+                "write_file",
+                &serde_json::json!({ "path": p }),
+                None,
+            )
+            .unwrap();
+            assert_eq!(risk, custos_contracts::RiskLevel::High, "expected High for {p}");
+        }
+        let (_, risk_ok, _) = DaemonGovernedToolExecutor::parse_tool_with_registry(
+            "write_file",
+            &serde_json::json!({ "path": "src/main.rs" }),
+            None,
+        )
+        .unwrap();
+        assert_eq!(risk_ok, custos_contracts::RiskLevel::Medium);
     }
 }

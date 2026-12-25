@@ -246,6 +246,18 @@ impl ExecutionTargetPort for RentedGpuTargetAdapter {
             )));
         }
 
+        let is_safe_id = |s: &str| {
+            !s.is_empty()
+                && s.len() <= 128
+                && s.bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+        };
+        if !is_safe_id(&attempt.id) || !is_safe_id(&attempt.recipe_id) {
+            return Err(DomainError::Validation(format!(
+                "Unsafe remote execute-recipe identifier: attempt_id='{}', recipe_id='{}'",
+                attempt.id, attempt.recipe_id
+            )));
+        }
         let remote_cmd = format!(
             "custos-worker execute-recipe --attempt-id {} --recipe-id {}",
             attempt.id, attempt.recipe_id

@@ -73,18 +73,6 @@ impl AgentRuntimePort for GovernedAgentRuntime {
             worker_run.task_id, worker_run.worker_id
         ));
 
-        // Inject steering guidance if any
-        {
-            let mut steer_map = self.steer_messages.write().await;
-            if let Some(steer_notes) = steer_map.remove(&effective_run_id) {
-                prompt_content.push_str("\n--- Steering Guidance ---\n");
-                for note in steer_notes {
-                    prompt_content.push_str(&format!("- {}\n", note));
-                }
-                prompt_content.push('\n');
-            }
-        }
-
         for item in &context_pack.items {
             prompt_content.push_str(&format!(
                 "--- Source: {} ---\n{}\n\n",
@@ -125,6 +113,18 @@ impl AgentRuntimePort for GovernedAgentRuntime {
                 Err(err) => {
                     tracing::warn!(task_id = %worker_run.task_id, "Memory recall skipped: {err}");
                 }
+            }
+        }
+
+        // Inject dynamic steering guidance at the tail to preserve KV-cache prefix stability.
+        {
+            let mut steer_map = self.steer_messages.write().await;
+            if let Some(steer_notes) = steer_map.remove(&effective_run_id) {
+                prompt_content.push_str("\n--- Steering Guidance ---\n");
+                for note in steer_notes {
+                    prompt_content.push_str(&format!("- {}\n", note));
+                }
+                prompt_content.push('\n');
             }
         }
 
