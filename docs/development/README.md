@@ -1,5 +1,7 @@
 # Custos Developer Hub & Engineering Manual
 
+Bắt đầu triển khai và tra các gói công việc tại [Custos Master Plan](custos-master-plan.md).
+
 > **Master Specification:** [`../../Custos.md`](../../Custos.md) · **Docs Hub:** [`../README.md`](../README.md) · **Architecture:** [`../architecture/README.md`](../architecture/README.md) · **Reference:** [`../reference/README.md`](../reference/README.md)
 
 This directory is the practical engineering manual for contributors working across the Custos Rust workspace, Desktop Studio, Mobile Companion, and Website.
