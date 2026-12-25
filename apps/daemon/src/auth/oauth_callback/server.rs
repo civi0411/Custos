@@ -50,15 +50,10 @@ impl OAuthCallbackServer {
         let credentials = crate::credential_tests::fake_credentials(repo);
         #[cfg(not(test))]
         let credentials = {
-            let vault: Arc<dyn custos_engine::contracts::credentials::CredentialVault> =
-                if std::env::var("CUSTOS_VAULT_BACKEND").as_deref() == Ok("keyring") {
-                    Arc::new(custos_integrations::host::vault::KeyringCredentialVault)
-                } else {
-                    Arc::new(custos_integrations::host::vault::FileCredentialVault::new(
-                        custos_integrations::host::vault::FileCredentialVault::default_dir(),
-                    ))
-                };
-            Arc::new(crate::credentials::ProviderCredentials::new(repo, vault))
+            Arc::new(crate::credentials::ProviderCredentials::new(
+                repo,
+                crate::runtime::CustosRuntime::build_default_vault(),
+            ))
         };
         Self::with_credentials(credentials)
     }

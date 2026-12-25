@@ -19,10 +19,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         return worker_keeper::run_keeper(std::path::Path::new(dir));
     }
     if args.get(1).map(String::as_str) == Some("execute-recipe") {
-        let dir = args
-            .get(2)
-            .ok_or("Usage: custos-worker execute-recipe <run_dir>")?;
-        return worker_keeper::run_execute_recipe(std::path::Path::new(dir));
+        let dir = resolve_execute_recipe_dir(&args[2..])?;
+        return worker_keeper::run_execute_recipe(&dir);
     }
     let start = Instant::now();
     const MAX_WORKER_STDIN_BYTES: u64 = 16 * 1024 * 1024;
@@ -199,4 +197,90 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     io::stdout().write_all(&out)?;
     io::stdout().flush()?;
     Ok(())
+}
+
+fn is_safe_worker_id(raw: &str) -> bool {
+    !raw.is_empty()
+        && raw.len() <= 128
+        && raw
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+}
+
+fn resolve_execute_recipe_dir(args: &[String]) -> Result<std::path::PathBuf, String> {
+    if args.is_empty() {
+        return Err(
+            "Usage: custos-worker execute-recipe <run_dir> | --attempt-id <id> [--recipe-id <id>]"
+                .into(),
+        );
+    }
+    if !args[0].starts_with('-') {
+        return Ok(std::path::PathBuf::from(&args[0]));
+    }
+    let mut attempt_id: Option<&str> = None;
+    let mut i = 0;
+    while i < args.len() {
+        match args[i].as_str() {
+            "--run-dir" => {
+                let dir = args
+                    .get(i + 1)
+                    .ok_or_else(|| "Missing value for --run-dir".to_string())?;
+                return Ok(std::path::PathBuf::from(dir));
+            }
+            "--attempt-id" => {
+                let id = args
+                    .get(i + 1)
+                    .ok_or_else(|| "Missing value for --attempt-id".to_string())?;
+                if !is_safe_worker_id(id) {
+                    return Err(format!("Unsafe --attempt-id value: '{id}'"));
+                }
+                attempt_id = Some(id.as_str());
+                i += 2;
+            }
+            "--recipe-id" => {
+                let rid = args
+                    .get(i + 1)
+                    .ok_or_else(|| "Missing value for --recipe-id".to_string())?;
+                if !is_safe_worker_id(rid) {
+                    return Err(format!("Unsafe --recipe-id value: '{rid}'"));
+                }
+                i += 2;
+            }
+            other => {
+                return Err(format!(
+                    "Unknown execute-recipe flag '{other}' (expected <run_dir>, --run-dir, --attempt-id, --recipe-id)"
+                ));
+            }
+        }
+    }
+    let id = attempt_id.ok_or_else(|| "Missing --attempt-id or <run_dir>".to_string())?;
+    Ok(std::path::PathBuf::from("/tmp/custos/runs").join(id))
+}
+
+#[cfg(test)]
+mod worker_cli_tests {
+    use super::*;
+
+    #[test]
+    fn resolve_execute_recipe_dir_supports_positional_and_flags() {
+        assert_eq!(
+            resolve_execute_recipe_dir(&["/tmp/custom/r1".into()]).unwrap(),
+            std::path::PathBuf::from("/tmp/custom/r1")
+        );
+        assert_eq!(
+            resolve_execute_recipe_dir(&[
+                "--attempt-id".into(),
+                "att_123-abc".into(),
+                "--recipe-id".into(),
+                "rec_99".into(),
+            ])
+            .unwrap(),
+            std::path::PathBuf::from("/tmp/custos/runs/att_123-abc")
+        );
+        assert!(resolve_execute_recipe_dir(&[
+            "--attempt-id".into(),
+            "../evil;rm -rf /".into(),
+        ])
+        .is_err());
+    }
 }

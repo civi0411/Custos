@@ -10,6 +10,7 @@ use serde_json::{json, Value};
 
 pub mod commands;
 pub mod continuity;
+pub mod mcp_serve;
 pub mod sovereign;
 pub mod start;
 use commands::{
@@ -67,6 +68,8 @@ pub enum CliCommand {
         #[command(subcommand)]
         action: McpCommand,
     },
+    /// Run a pure-Rust stdio MCP server proxy backed by the running Custos daemon
+    McpServe,
     /// Assistant outbox approval and dispatch
     Outbox {
         #[command(subcommand)]
@@ -266,6 +269,10 @@ pub async fn execute_with_client(
         CliCommand::Browser { action } => execute_browser_command(client, action).await,
         CliCommand::Memory { action } => execute_memory_command(client, action).await,
         CliCommand::Mcp { action } => execute_mcp_command(client, action).await,
+        CliCommand::McpServe => {
+            mcp_serve::run_mcp_stdio(client).await?;
+            Ok(json!({ "status": "closed" }))
+        }
         CliCommand::Outbox { action } => execute_outbox_command(client, action).await,
         CliCommand::Automation { action } => execute_automation_command(client, action).await,
         CliCommand::Models { action } => execute_models_command(client, action).await,

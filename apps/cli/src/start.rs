@@ -35,7 +35,7 @@ pub async fn run_start_command(
         Ok(s) => s,
         Err(preset_err) => {
             let catalog_resp =
-                crate::send_rpc(client, "cli-harnesses-list", "v1.harnesses.list", json!({}))
+                crate::send_rpc(client, "cli-harnesses-list", "v1.harness.list", json!({}))
                     .await
                     .ok();
             let found = catalog_resp
@@ -80,8 +80,15 @@ pub async fn run_start_command(
         .ok_or_else(|| {
             "Failed to create a valid gateway key from custos-daemon; start custos-daemon or set CUSTOS_API_KEY".to_string()
         })?;
-    let gateway_url =
-        std::env::var("CUSTOS_HTTP_URL").unwrap_or_else(|_| "http://127.0.0.1:3000".to_string());
+    let gateway_url = std::env::var("CUSTOS_HTTP_URL")
+        .ok()
+        .filter(|s| !s.trim().is_empty())
+        .or_else(|| {
+            custos_sdk::profile::ProfileResolver::from_env()
+                .read_http_port()
+                .map(|port| format!("http://127.0.0.1:{port}"))
+        })
+        .unwrap_or_else(|| "http://127.0.0.1:3000".to_string());
     let plan = strategy.build_plan(
         &gateway_url,
         &api_key,

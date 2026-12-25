@@ -419,28 +419,26 @@ impl SovereignDeveloperAdapter {
             .map(|s| Duration::from_secs(s.clamp(1, 300)))
             .unwrap_or(self.default_timeout);
 
+        let denied_read_paths = super::default_developer_denied_read_paths(&self.workspace_root);
         let mut cmd = super::wrap_host_sandbox_command_with_spec(
             &super::HostSandboxSpec {
                 workspace_root: self.workspace_root.clone(),
                 writable_state_dirs: Vec::new(),
-                allow_network: true,
+                allow_network: false,
                 deny_keychain: true,
-                ..Default::default()
+                denied_read_paths,
             },
             "sh",
             &["-c".to_string(), command.to_string()],
         )?;
         cmd.current_dir(&self.workspace_root);
-        cmd.env("PATH", crate::host::hydrated_path_os());
-        for sensitive in [
-            "CUSTOS_IPC_TOKEN",
-            "OPENAI_API_KEY",
-            "ANTHROPIC_API_KEY",
-            "GEMINI_API_KEY",
-            "GOOGLE_API_KEY",
-        ] {
-            cmd.env_remove(sensitive);
+        cmd.env_clear();
+        for key in ["HOME", "TMPDIR", "LANG", "LC_ALL", "TERM"] {
+            if let Ok(val) = std::env::var(key) {
+                cmd.env(key, val);
+            }
         }
+        cmd.env("PATH", crate::host::hydrated_path_os());
         cmd.kill_on_drop(true);
         #[cfg(unix)]
         cmd.process_group(0);

@@ -389,9 +389,14 @@ fn inbound_mcp_tool_catalog() -> Vec<serde_json::Value> {
             serde_json::json!({ "type": "object", "properties": {} }),
         ),
         mcp_tool_with_schema(
-            "datasets_curate",
-            "Export CompletionGate-verified runs or candidate races to ShareGPT/DPO JSONL",
-            serde_json::json!({ "type": "object", "properties": { "workbench_id": { "type": "string" } } }),
+            "custos_blame_resolve",
+            "Resolve causal origin (prompt/claim/actor) for a file line",
+            serde_json::json!({ "type": "object", "properties": { "rel_path": { "type": "string" }, "line": { "type": "integer" } }, "required": ["rel_path"] }),
+        ),
+        mcp_tool_with_schema(
+            "custos_list_failed_attempts",
+            "List prior failed or abandoned experiment attempts (negative knowledge)",
+            serde_json::json!({ "type": "object", "properties": { "experiment_id": { "type": "string" } } }),
         ),
     ]
 }
@@ -419,7 +424,8 @@ fn map_mcp_tool_to_rpc(tool_name: &str) -> &'static str {
         "outbox_list" => "v1.assistant.outbox.list",
         "system_decide" => "v1.system.decide",
         "skills_list" => "v1.skills.list",
-        "datasets_curate" => "v1.datasets.curate_from_runs",
+        "custos_blame_resolve" => "v1.review.blame.resolve",
+        "custos_list_failed_attempts" => "v1.experiment.failed.list",
         _ => "v1.ping",
     }
 }
@@ -553,7 +559,8 @@ mod tests {
     #[test]
     fn mcp_tool_catalog_has_non_empty_parameter_schemas() {
         let tools = inbound_mcp_tool_catalog();
-        assert_eq!(tools.len(), 10);
+        assert_eq!(tools.len(), 11);
+        assert!(tools.iter().all(|t| t["name"] != "datasets_curate"));
         let race = tools
             .iter()
             .find(|t| t["name"] == "worktree_spawn_race")

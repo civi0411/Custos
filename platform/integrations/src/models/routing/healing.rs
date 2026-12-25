@@ -83,16 +83,61 @@ impl ModelPort for HealingModelProviderDecorator {
         tokio::spawn(async move {
             let mut accumulated_text = String::new();
             let mut saw_native_tool_call = false;
+            let mut buffering_markup = false;
+            let mut holdback = String::new();
+            let mut last_model_id: Option<String> = None;
+
+            const TAG_PREFIXES: &[&str] = &["<tool_call", "<function="];
+            let partial_prefix_len = |s: &str| -> usize {
+                let bytes = s.as_bytes();
+                let max_check = bytes.len().min(24);
+                for len in (1..=max_check).rev() {
+                    let tail = &bytes[bytes.len() - len..];
+                    if !s.is_char_boundary(bytes.len() - len) {
+                        continue;
+                    }
+                    if TAG_PREFIXES
+                        .iter()
+                        .any(|tag| tag.len() > len && tag.as_bytes()[..len] == *tail)
+                    {
+                        return len;
+                    }
+                }
+                0
+            };
 
             while let Some(event) = inner_rx.recv().await {
                 match event.event_type {
                     ProviderEventType::Chunk => {
+                        if let Some(ref mid) = event.model_id {
+                            last_model_id = Some(mid.clone());
+                        }
                         if let Some(ref text) = event.text {
                             if accumulated_text.len() + text.len() <= 512 * 1024 {
                                 accumulated_text.push_str(text);
                             }
+                            if !buffering_markup && !saw_native_tool_call {
+                                holdback.push_str(text);
+                                if TAG_PREFIXES.iter().any(|tag| holdback.contains(tag)) {
+                                    buffering_markup = true;
+                                    holdback.clear();
+                                    continue;
+                                }
+                                let keep = partial_prefix_len(&holdback);
+                                let flush_len = holdback.len() - keep;
+                                if flush_len > 0 {
+                                    let emit = holdback[..flush_len].to_string();
+                                    holdback.drain(..flush_len);
+                                    let mut out = event;
+                                    out.text = Some(emit);
+                                    if tx.send(out).await.is_err() {
+                                        return;
+                                    }
+                                }
+                                continue;
+                            }
                         }
-                        if tx.send(event).await.is_err() {
+                        if !buffering_markup && tx.send(event).await.is_err() {
                             return;
                         }
                     }
@@ -109,13 +154,23 @@ impl ModelPort for HealingModelProviderDecorator {
                         }
                     }
                     ProviderEventType::Completed => {
+                        if !holdback.is_empty() && !buffering_markup {
+                            let mut tail = ProviderEvent::chunk(
+                                req_id.clone(),
+                                std::mem::take(&mut holdback),
+                            );
+                            tail.model_id = last_model_id.clone().or_else(|| Some(model_id.clone()));
+                            if tx.send(tail).await.is_err() {
+                                return;
+                            }
+                        }
                         if !saw_native_tool_call {
                             let eval_text = if accumulated_text.is_empty() {
                                 event.text.as_deref().unwrap_or("")
                             } else {
                                 accumulated_text.as_str()
                             };
-                            let (healed, _) = heal_tool_calls_from_text(eval_text, &allowed);
+                            let (healed, cleaned) = heal_tool_calls_from_text(eval_text, &allowed);
                             if !healed.is_empty() {
                                 let mut tc_event = ProviderEvent::tool_call(req_id.clone(), healed);
                                 tc_event.model_id =
@@ -123,6 +178,11 @@ impl ModelPort for HealingModelProviderDecorator {
                                 if tx.send(tc_event).await.is_err() {
                                     return;
                                 }
+                            } else if buffering_markup && !cleaned.is_empty() {
+                                let mut flush = ProviderEvent::chunk(req_id.clone(), cleaned);
+                                flush.model_id =
+                                    event.model_id.clone().or_else(|| Some(model_id.clone()));
+                                let _ = tx.send(flush).await;
                             }
                         }
                         let _ = tx.send(event).await;

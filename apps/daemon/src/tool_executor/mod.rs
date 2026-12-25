@@ -7,6 +7,7 @@ mod gate;
 pub(crate) mod mcp_ranker;
 pub(crate) mod mcp_tool_search;
 mod parsing;
+mod path_policy;
 pub(crate) mod publish_artifact;
 mod workbench_dispatch;
 mod workbench_tools;

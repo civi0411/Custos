@@ -101,6 +101,21 @@ impl CustosRuntime {
         Self::bootstrap_with_store_and_model(store, model, credentials, Default::default())
     }
 
+    #[cfg(not(test))]
+    pub(crate) fn build_default_vault(
+    ) -> Arc<dyn custos_engine::contracts::credentials::CredentialVault> {
+        if std::env::var("CUSTOS_VAULT_BACKEND").as_deref() == Ok("file") {
+            tracing::warn!(
+                "CUSTOS_VAULT_BACKEND=file opted into plaintext-encoded local file vault; OS Keyring is recommended"
+            );
+            Arc::new(custos_integrations::host::vault::FileCredentialVault::new(
+                custos_integrations::host::vault::FileCredentialVault::default_dir(),
+            ))
+        } else {
+            Arc::new(custos_integrations::host::vault::KeyringCredentialVault)
+        }
+    }
+
     pub(crate) fn credential_service(
         store: &Arc<SqliteTaskStore>,
     ) -> Arc<crate::credentials::ProviderCredentials> {
@@ -111,15 +126,10 @@ impl CustosRuntime {
         }
         #[cfg(not(test))]
         {
-            let vault: Arc<dyn custos_engine::contracts::credentials::CredentialVault> =
-                if std::env::var("CUSTOS_VAULT_BACKEND").as_deref() == Ok("keyring") {
-                    Arc::new(custos_integrations::host::vault::KeyringCredentialVault)
-                } else {
-                    Arc::new(custos_integrations::host::vault::FileCredentialVault::new(
-                        custos_integrations::host::vault::FileCredentialVault::default_dir(),
-                    ))
-                };
-            Arc::new(crate::credentials::ProviderCredentials::new(repo, vault))
+            Arc::new(crate::credentials::ProviderCredentials::new(
+                repo,
+                Self::build_default_vault(),
+            ))
         }
     }
 
