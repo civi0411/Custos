@@ -82,14 +82,12 @@ impl QuantRepository {
                 "Failed to initialize quant study-family ledger schema: {e}"
             ))
         })?;
-        conn.execute_batch(include_str!(
-            "../../migrations/0047_quant_risk_state.sql"
-        ))
-        .map_err(|e| {
-            DomainError::Validation(format!(
-                "Failed to initialize quant risk state schema: {e}"
-            ))
-        })?;
+        conn.execute_batch(include_str!("../../migrations/0047_quant_risk_state.sql"))
+            .map_err(|e| {
+                DomainError::Validation(format!(
+                    "Failed to initialize quant risk state schema: {e}"
+                ))
+            })?;
         Ok(())
     }
 
