@@ -362,6 +362,8 @@ UI dùng **Copilot** (chat + Assistant) mặc định, cùng **Coding**, **Resea
 
 Packet UI hiện tại đã sửa DTO/param Local API chính, tách `taskId` khỏi UI session ID, đánh dấu fixture Demo, sửa trạng thái queue và nới Coding canvas. Đây là bước truth/contract cleanup; chưa bật handoff thật cho tới khi backend có binding/obligation/event contracts tương ứng.
 
+**Git và công bố kết quả.** Một workspace có thể làm việc local, dùng Git thuần hoặc chọn dịch vụ quản lý pull request theo từng repository. Bốn workbench chia sẻ cùng cơ chế chọn phiên bản, kiểm chứng và cấp quyền. Lịch sử nội bộ, bản Git được duyệt và trạng thái dịch vụ ngoài có thẩm quyền riêng. Mỗi bước commit, push, mở yêu cầu tích hợp, merge và phát hành cần đúng đích, quyền và biên nhận riêng theo [chương Git của Master Plan](docs/development/custos-master-plan.md#git-providers).
+
 Workspace chứa tài nguyên và Task; Task liên kết session và runs; pane là view không sở hữu state backend. Repo không bắt buộc cho Assistant. Research experiment cần environment/data/compute constraints, không chỉ Git worktree. Compare nhiều agent là một Task với candidate runs dùng chung baseline/criteria và total budget; lựa chọn candidate không tự cấp quyền merge.
 
 Conversation là lối vào bền vững nhưng không phải source of truth của công việc. Một session có thể bind nhiều Task bằng turn anchors; một Task đi qua nhiều session và workbench. Composer cho xem/chọn Task binding và execution context; Task có thật hiện anchor gọn, chat chưa bind không cần một status strip riêng. Đổi active Task chỉ định tuyến lượt tiếp theo, không viết lại provenance lượt cũ. Workbench layout là presentation state theo thiết bị/window: restore layout không tự resume run, spawn terminal/notebook hoặc retry effect. Chi tiết contract và acceptance journey nằm trong [workspace/UI spec](docs/architecture/agent-workspace-and-ui.md#42-continuity-model-không-mất-session-khi-đổi-miền).
@@ -1974,6 +1976,8 @@ $$\text{Query}(S, P, T) \implies \{F \in \text{Facts} \mid F.S = S \land F.P = P
 Nếu phát hiện một sự thật mới mâu thuẫn với sự thật cũ, hệ thống không xóa dữ liệu cũ mà thiết lập trường `valid_until` của sự thật cũ thành thời điểm hiện tại, tạo ra sự thật mới và trỏ `supersedes_fact_id` về sự thật cũ. Nhờ đó, lịch sử phát triển của dự án được bảo tồn nguyên vẹn.
 
 ## 9.5 Hợp Đồng Quyền Riêng Tư và Thu Hồi Dữ Liệu (Memory Privacy & Retention Contract)
+
+**Quyền chọn hạ tầng.** Cá nhân hoặc tổ chức quyết định độc lập host có quyền ghi, lưu trữ, sao lưu, đồng bộ, relay, runner và đích suy luận. Cho phép local, hạ tầng riêng, cloud được chọn và tổ hợp của chúng trong giới hạn dữ liệu bên dưới. Local hoạt động độc lập với tài khoản nhà cung cấp. Quyền sử dụng một dịch vụ không cấp quyền gửi dữ liệu sang dịch vụ khác. Khi thiếu khả năng bắt buộc, dừng đúng thao tác đó và giữ bản nháp. Mọi backend bổ sung phải qua kiểm tra tương thích, xuất và phục hồi trên host khác theo [Master Plan](docs/development/custos-master-plan.md).
 
 Custos tôn trọng tuyệt đối quyền riêng tư của lập trình viên thông qua hợp đồng phân loại dữ liệu nghiêm ngặt:
 
