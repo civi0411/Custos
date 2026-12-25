@@ -1,5 +1,6 @@
 mod pit_ledger;
 mod portfolio;
+mod risk_state;
 mod study_ledger;
 
 use crate::contracts::QuantPort;
@@ -81,6 +82,12 @@ impl QuantRepository {
                 "Failed to initialize quant study-family ledger schema: {e}"
             ))
         })?;
+        conn.execute_batch(include_str!("../../migrations/0047_quant_risk_state.sql"))
+            .map_err(|e| {
+                DomainError::Validation(format!(
+                    "Failed to initialize quant risk state schema: {e}"
+                ))
+            })?;
         Ok(())
     }
 
@@ -517,6 +524,19 @@ impl QuantPort for QuantRepository {
         snapshot: &crate::domain::FundamentalSnapshot,
     ) -> Result<(), DomainError> {
         QuantRepository::save_fundamental_snapshot(self, snapshot)
+    }
+
+    async fn is_kill_switch_active(&self) -> Result<bool, DomainError> {
+        Ok(self.get_kill_switch_record()?.active)
+    }
+
+    async fn set_kill_switch_active(
+        &self,
+        active: bool,
+        reason: &str,
+        triggered_by: &str,
+    ) -> Result<(), DomainError> {
+        self.set_kill_switch_record(active, reason, triggered_by)
     }
 }
 
