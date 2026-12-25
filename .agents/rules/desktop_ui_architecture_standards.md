@@ -53,20 +53,17 @@ Every directory exploration and navigation flow across the desktop app must stri
 
 ---
 
-### 3. Visual Aesthetics (Graphite on Paper / JetBlack Luxury)
+### 3. Visual Aesthetics (Warm Paper / Warm Obsidian — Dual-Mode Semantic Tokens)
 
-1. **Color Tokens**:
-   - Deep Canvas: `#0D0E11` or `#101113`.
-   - Sidebar & Cards: `#141518` or `#18181b`.
-   - Translucent Surfaces: `bg-white/[0.04]`, hover `bg-white/[0.08]`.
-   - Borders:
-     - Structural Dividers: `border-white/6`.
-     - Normal Card Borders: `border-white/10`.
-     - Focused / Active Card Borders: `border-white/14` to `border-white/20`.
-   - Typography Contrast:
-     - Primary Titles / Active Items: `text-white` or `text-white/90`.
-     - Secondary Labels: `text-white/60`.
-     - Annotations / Keyboard Shortcuts / Paths: `text-white/35` to `text-white/45`.
+> Authoritative token definitions live in `apps/desktop/ui/src/styles/theme.css`. Never hardcode dark-only utility classes (`bg-white/[0.04]`, `text-white/60`, `#0D0E11`) in production components because they break Light Mode (`Warm Paper`).
+
+1. **Semantic Color Tokens (`theme.css`):**
+   - **Canvas:** `bg-canvas` (`Warm Paper #faf9f6` Light · `Warm Obsidian #171716` Dark), `bg-canvas-subtle`, `bg-canvas-inset`.
+   - **Surfaces:** `bg-surface-0`, `bg-surface-1`, `bg-surface-2`, `bg-surface-3`, `bg-surface-overlay`.
+   - **Borders:** `border-border-subtle` (structural dividers), `border-border-default` (cards), `border-border-emphasis` (hover/active), `border-border-focus` (focus ring).
+   - **Typography Contrast:** `text-fg-editor` (primary), `text-fg-muted` (secondary), `text-fg-subtle` (annotations/shortcuts/paths), `text-on-accent` (emphasis buttons).
+   - **Workbench Accents:** `text-workbench-accent` (`--color-workbench-accent` scoped by `[data-workbench]`: **Copilot** Sky Blue · **Coding** Teal/Emerald · **Research** Violet · **Quant** Amber Gold).
+   - **State Semantics:** `text-task-active`, `text-task-blocked`, `text-task-done`, `text-task-failed`.
 
 2. **Typography Standards**:
    - UI chrome, headers, buttons, descriptions: Sans-serif (`Inter`, `font-sans`).
