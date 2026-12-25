@@ -88,6 +88,7 @@ impl CliHarness {
             cost_visibility: spec.cost,
             interactive_stdin: spec.uses_interactive_stdin(),
             sandbox_policy: if std::env::var("CUSTOS_CLI_SANDBOX").ok().as_deref() == Some("0") {
+                tracing::warn!(harness_id = %spec.id, "CUSTOS_CLI_SANDBOX=0 disables OS sandbox");
                 SandboxWrapPolicy::ExplicitUnsafeOptIn
             } else {
                 SandboxWrapPolicy::FailClosed

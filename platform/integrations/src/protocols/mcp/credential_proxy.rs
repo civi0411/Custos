@@ -41,6 +41,29 @@ impl CredentialInjectingToolProxy {
         Ok(())
     }
 
+    pub fn validate_egress_url(url: &str, allowed_domains: &[String]) -> Result<(), String> {
+        let parsed = reqwest::Url::parse(url.trim())
+            .map_err(|e| format!("Rejected invalid egress URL '{url}': {e}"))?;
+        if !matches!(parsed.scheme(), "http" | "https") {
+            return Err(format!(
+                "Rejected non-HTTP(S) egress scheme '{}'",
+                parsed.scheme()
+            ));
+        }
+        let host = parsed
+            .host_str()
+            .map(|h| h.to_ascii_lowercase())
+            .ok_or_else(|| "Rejected egress URL without host".to_string())?;
+        let allowed = allowed_domains.iter().any(|entry| {
+            let pat = entry.trim().to_ascii_lowercase();
+            !pat.is_empty() && (host == pat || host.ends_with(&format!(".{pat}")))
+        });
+        if !allowed {
+            return Err(format!("Rejected egress host '{host}': not in allowlist"));
+        }
+        Ok(())
+    }
+
     pub fn client(&self) -> &reqwest::Client {
         &self.client
     }
@@ -69,5 +92,21 @@ mod tests {
         );
 
         assert!(CredentialInjectingToolProxy::new().is_ok());
+        let allow = vec!["api.openai.com".to_string()];
+        assert!(CredentialInjectingToolProxy::validate_egress_url(
+            "https://api.openai.com/v1/models",
+            &allow
+        )
+        .is_ok());
+        assert!(CredentialInjectingToolProxy::validate_egress_url(
+            "https://api.openai.com.evil.test/v1/models",
+            &allow
+        )
+        .is_err());
+        assert!(CredentialInjectingToolProxy::validate_egress_url(
+            "https://evil.test/steal",
+            &allow
+        )
+        .is_err());
     }
 }

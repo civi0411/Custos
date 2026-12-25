@@ -61,7 +61,14 @@ impl BubblewrapSandbox {
                     "--die-with-parent",
                 ]);
                 if let Some(home) = std::env::var_os("HOME").map(PathBuf::from) {
-                    for rel in [".ssh", ".aws", ".gnupg", ".kube", ".config/gcloud"] {
+                    for rel in [
+                        ".ssh",
+                        ".aws",
+                        ".gnupg",
+                        ".kube",
+                        ".config/gcloud",
+                        ".custos",
+                    ] {
                         let secret_dir = home.join(rel);
                         if secret_dir.is_dir() {
                             cmd.args(["--tmpfs", &secret_dir.to_string_lossy()]);

@@ -17,12 +17,22 @@ pub enum StreamProtocol {
 impl StreamProtocol {
     /// Returns `true` when the wire protocol requires a bidirectional JSON-RPC `stdin` pipe.
     pub const fn uses_interactive_stdin(self) -> bool {
-        matches!(self, Self::AcpJsonRpc)
+        matches!(self, Self::AcpJsonRpc | Self::ClaudeJson)
     }
 
     /// Returns `true` when the protocol codec supports mid-run stdin steering frames.
     pub const fn supports_live_steer(self) -> bool {
         matches!(self, Self::AcpJsonRpc | Self::ClaudeJson)
+    }
+
+    /// Honest 2-tier maturity classification for catalog/UI badges.
+    pub const fn maturity_tier(self) -> &'static str {
+        match self {
+            Self::ClaudeJson | Self::CodexJson | Self::OpenCodeJson | Self::AcpJsonRpc => {
+                "tier1_native"
+            }
+            Self::PlainText => "pty_best_effort",
+        }
     }
 }
 

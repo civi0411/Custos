@@ -430,6 +430,10 @@ impl TaskRuntime {
                     break;
                 };
                 if round_tool_calls.is_empty() || round == MAX_TOOL_ROUNDS {
+                    if !round_tool_calls.is_empty() {
+                        run.metadata["round_limit_reached"] = serde_json::json!(true);
+                        run.metadata["status"] = serde_json::json!("round_limit_reached");
+                    }
                     break;
                 }
 

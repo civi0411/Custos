@@ -25,6 +25,41 @@ pub struct HostSandboxSpec {
     pub denied_read_paths: Vec<std::path::PathBuf>,
 }
 
+/// Default deny-read paths for developer bash execution (`oos_vault/`, `~/.custos`,
+/// browser profile dirs, and `~/Documents`).
+pub fn default_developer_denied_read_paths(
+    workspace_root: &std::path::Path,
+) -> Vec<std::path::PathBuf> {
+    let mut denied = vec![workspace_root.join("oos_vault")];
+    if let Some(home) = dirs::home_dir() {
+        for rel in [
+            ".custos",
+            "Documents",
+            "Library/Application Support/Google/Chrome",
+            "Library/Application Support/Firefox",
+            "Library/Application Support/Arc",
+            "Library/Safari",
+            ".config/google-chrome",
+            ".mozilla",
+        ] {
+            denied.push(home.join(rel));
+        }
+    }
+    denied
+}
+
+/// Emits both raw and canonicalized forms of a path so symlinked macOS prefixes
+/// (`/var -> /private/var`, `/tmp -> /private/tmp`) never bypass Seatbelt subpath rules.
+pub fn expand_raw_and_canonical(path: &std::path::Path) -> Vec<std::path::PathBuf> {
+    let mut out = vec![path.to_path_buf()];
+    if let Ok(canon) = std::fs::canonicalize(path) {
+        if canon != path {
+            out.push(canon);
+        }
+    }
+    out
+}
+
 /// Resolves validated relative `$HOME/<dir>` state paths (rejecting traversal or absolute paths).
 pub fn resolve_safe_home_state_dirs(rel_dirs: &[String]) -> Vec<std::path::PathBuf> {
     let Some(home) = dirs::home_dir() else {

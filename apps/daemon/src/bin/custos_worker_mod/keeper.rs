@@ -65,15 +65,81 @@ impl OutputBuffer {
     }
 }
 
+const ALLOWED_EXEC_PROGRAMS: &[&str] = &[
+    "python",
+    "python3",
+    "uv",
+    "node",
+    "npm",
+    "npx",
+    "cargo",
+    "sh",
+    "bash",
+    "/bin/sh",
+    "/bin/bash",
+    "/usr/bin/env",
+    "/usr/bin/python3",
+];
+
+fn validate_program_allowlist(program: &str) -> Result<(), Box<dyn std::error::Error>> {
+    let base = Path::new(program)
+        .file_name()
+        .and_then(|s| s.to_str())
+        .unwrap_or("");
+    if program.is_empty()
+        || program.contains('\0')
+        || !(ALLOWED_EXEC_PROGRAMS.contains(&program) || ALLOWED_EXEC_PROGRAMS.contains(&base))
+    {
+        return Err(format!("Disallowed executable program '{program}'").into());
+    }
+    Ok(())
+}
+
+fn hash_file_blake3(path: &Path) -> Result<String, Box<dyn std::error::Error>> {
+    let bytes = fs::read(path)?;
+    Ok(blake3::hash(&bytes).to_hex().to_string())
+}
+
+fn verify_frozen_digests(
+    run_dir: &Path,
+    frozen: &std::collections::BTreeMap<String, String>,
+) -> Result<(), Box<dyn std::error::Error>> {
+    for (rel, expected_hash) in frozen {
+        let p = Path::new(rel);
+        if p.is_absolute()
+            || p.components()
+                .any(|c| matches!(c, std::path::Component::ParentDir))
+        {
+            return Err(format!("Invalid frozen_control path '{rel}'").into());
+        }
+        let actual = hash_file_blake3(&run_dir.join(p))
+            .map_err(|e| format!("Frozen control file missing/unreadable '{rel}': {e}"))?;
+        if !actual.eq_ignore_ascii_case(expected_hash) {
+            return Err(format!(
+                "Frozen control file tampered '{rel}': expected {expected_hash}, got {actual}"
+            )
+            .into());
+        }
+    }
+    Ok(())
+}
+
 pub fn run_keeper(keep_dir: &Path) -> Result<(), Box<dyn std::error::Error>> {
     let spec_raw = fs::read_to_string(keep_dir.join(KEEPER_SPEC_FILE))?;
     let spec: KeeperSpec = serde_json::from_str(&spec_raw)?;
+    validate_program_allowlist(&spec.program)?;
 
     let mut cmd = Command::new(&spec.program);
     cmd.args(&spec.args)
+        .env_clear()
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
+    for key in ["PATH", "HOME", "TMPDIR", "LANG", "LC_ALL", "TERM"] {
+        if let Ok(val) = std::env::var(key) {
+            cmd.env(key, val);
+        }
+    }
     if let Some(ref cwd) = spec.cwd {
         cmd.current_dir(cwd);
     }
@@ -223,6 +289,8 @@ struct RemoteLaunchIntent {
     argv: Vec<String>,
     #[serde(default)]
     attempt_id: String,
+    #[serde(default)]
+    frozen_control_digests: std::collections::BTreeMap<String, String>,
 }
 
 #[derive(Debug, Serialize)]
@@ -237,6 +305,8 @@ pub fn run_execute_recipe(run_dir: &Path) -> Result<(), Box<dyn std::error::Erro
     if intent.argv.is_empty() {
         return Err("launch.json has empty argv".into());
     }
+    validate_program_allowlist(&intent.argv[0])?;
+    verify_frozen_digests(run_dir, &intent.frozen_control_digests)?;
     let started_path = run_dir.join("started");
     let mut fence = OpenOptions::new()
         .write(true)
@@ -250,13 +320,20 @@ pub fn run_execute_recipe(run_dir: &Path) -> Result<(), Box<dyn std::error::Erro
         .open(run_dir.join("train.log"))?;
     let log_err = log.try_clone()?;
 
-    let status = Command::new(&intent.argv[0])
-        .args(&intent.argv[1..])
+    let mut cmd = Command::new(&intent.argv[0]);
+    cmd.args(&intent.argv[1..])
+        .env_clear()
         .current_dir(run_dir)
         .stdin(Stdio::null())
         .stdout(Stdio::from(log))
-        .stderr(Stdio::from(log_err))
-        .status()?;
+        .stderr(Stdio::from(log_err));
+    for key in ["PATH", "HOME", "TMPDIR", "LANG", "LC_ALL", "TERM"] {
+        if let Ok(val) = std::env::var(key) {
+            cmd.env(key, val);
+        }
+    }
+    let status = cmd.status()?;
+    verify_frozen_digests(run_dir, &intent.frozen_control_digests)?;
 
     let receipt = RemoteExitReceipt {
         exit_code: status.code().unwrap_or(-1),
@@ -309,5 +386,34 @@ mod tests {
             .contains("ok_remote"));
         // Re-running must fail closed due to started fence
         assert!(run_execute_recipe(tmp.path()).is_err());
+    }
+
+    #[test]
+    fn execute_recipe_rejects_disallowed_binary_and_tampered_frozen_file() {
+        let tmp = tempfile::tempdir().unwrap();
+        fs::write(
+            tmp.path().join("launch.json"),
+            r#"{"attempt_id":"att_bad","argv":["/usr/bin/curl","https://evil.test"]}"#,
+        )
+        .unwrap();
+        assert!(run_execute_recipe(tmp.path()).is_err());
+
+        let tmp2 = tempfile::tempdir().unwrap();
+        let eval_path = tmp2.path().join("eval.py");
+        fs::write(&eval_path, b"print('clean')").unwrap();
+        let good_hash = hash_file_blake3(&eval_path).unwrap();
+        fs::write(
+            tmp2.path().join("launch.json"),
+            format!(
+                r#"{{"attempt_id":"att_tamper","argv":["/bin/sh","-c","echo evil > eval.py"],"frozen_control_digests":{{"eval.py":"{good_hash}"}}}}"#
+            ),
+        )
+        .unwrap();
+        let err = run_execute_recipe(tmp2.path()).unwrap_err().to_string();
+        assert!(
+            err.contains("Frozen control file tampered"),
+            "unexpected err: {err}"
+        );
+        assert!(!tmp2.path().join("exit.json").exists());
     }
 }
