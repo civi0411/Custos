@@ -1,456 +1,429 @@
-# Custos · Master Internal Architecture & Coding-Agent Execution Plan
+# Custos · Kiến Trúc Đích Toàn Hệ Thống và Kế Hoạch Refactor Tổng Thể
 
-Bản hợp nhất từ Master Plan v4, đối chiếu DeltaDB, Threads, vận hành tự quản và cloud do khách hàng chọn. Đây là đầu mối thực thi. [Custos.md](../../Custos.md) giữ các bất biến, [catalog](codebase-architecture.md) định vị mã và [backlog trước](custos-implementation-plan.md) lưu hồ sơ kiểm thử. Các quyết định dưới đây là thiết kế đích. Chưa chứng nhận tương đương Delta hoặc hỗ trợ mọi cơ sở dữ liệu.
+Tài liệu đặc tả **bản sắc sản phẩm, kiến trúc thiết kế đích từ dữ liệu đến lõi thực thi và giao diện tương tác**, cùng **kế hoạch refactor và nghiệm thu tổng thể** của Custos. Đây là đầu mối kiến trúc và triển khai duy nhất; [Custos.md](../../Custos.md) giữ các bất biến gốc, [codebase-architecture.md](codebase-architecture.md) định vị file vật lý, và [custos-implementation-plan.md](custos-implementation-plan.md) lưu hồ sơ kiểm thử nền.
 
-[Mã hiện hữu](#source-map) · [Wave nền](#base-tasks) · [36 ca Delta](#delta-tests) · [Đồng bộ và lịch sử](#sync) · [Cloud theo lựa chọn](#hosting) · [Gói triển khai](#packages) · [Nghiệm thu](#release) · [Git, GitHub và DeltaDB](#git-providers)
-
-## Cách thực thi
-
-1. Đọc [quy tắc repo](../../AGENTS.md), kiểm tra HEAD và diff gồm file chưa track. Bắt đầu bằng H01 và H02. Tra task T ở mục 5–10, D ở mục 13 và H ở mục 20. T là yêu cầu nền, H là lát cắt tích hợp, D là ca nghiệm thu. Gắn cả ba trên cùng thay đổi nếu cùng phạm vi.
-2. Bảng đối chiếu ngay dưới và mục 16 thay thế trạng thái, đường dẫn cũ hoặc chỉ dẫn tạo mới trùng owner trong bản gốc. Mục 19–21 quyết định thứ tự tích hợp và điều kiện phát hành. Mục 22 cụ thể hóa T3.1–T3.4 và H03/H05/H07 cho Git. Bảng G là tiêu chí con của các gói H. Các số dòng, số bảng, số test và nhãn trong phần I–II là mốc lịch sử. Khi đã có code, viết phép kiểm tái hiện rồi chỉ sửa phần thiếu. Đừng xóa dữ liệu hay test để khớp con số cũ.
-3. Mọi H khởi đầu ở trạng thái mở. Ghi nhận theo thứ tự đã định vị → có test tái hiện → đã nối xuyên tầng → đã xác minh trên revision cụ thể. Tên symbol hoặc build xanh riêng lẻ chưa đóng được hành vi. Không tự commit, push, dùng credential thật, bật cloud hay tạo chi phí khi chạy bộ kiểm.
-4. Mỗi thay đổi có một owner. Kiểm tra caller, đường lỗi, sự kiện, client và test. Cập nhật bộ ba tài liệu khi đổi boundary. Không tạo crate, RPC, bảng hoặc backend thứ hai chỉ vì kế hoạch có tên khái niệm mới.
-
-<a id="source-map"></a>
-
-## Đối chiếu working tree
-
-Mốc khảo sát `vi` tại `660b742f`, trước khi sửa tài liệu có 76 file tracked thay đổi và 14 file untracked theo `git status --porcelain -uall`. Quét tĩnh 2.008 file mã, script và cấu hình từ `git ls-files -co --exclude-standard` với đuôi rs, ts, tsx, sql, js, mjs, kt, swift, css, py, sh, go, jsx, html, vue và toml. Phạm vi gồm 19 thành viên Cargo, cả desktop, mobile, website, SDK, bốn workbench, tests và xtask. Đọc sâu các đường dữ liệu dưới đây. Đây là kiểm kê và đối chiếu nguồn, chưa kiểm chứng mọi nhánh runtime.
-
-| Task | Điểm bắt đầu đã kiểm tra | Phần cần chứng minh trước khi đóng |
-|---|---|---|
-| T-1.1, T4.1 | [system.rs](../../apps/daemon/src/application/system.rs) gọi export và restore trong [profile_backup](../../platform/storage/src/connection/profile_backup.rs). Có scrub, checksum, CAS và dataset. | Thử restore giữa phiên bản, thiếu blob và mất nguồn. Xác minh dữ liệu thực có theo manifest, key và quyền sau restore. Đo lại schema theo từng bộ feature. |
-| T0.4, T0.7 | [SynthesisAuditBar](../../apps/desktop/ui/src/components/workbenches/research/ResearchSynthesisPane/SynthesisAuditBar.tsx) đã được import và render. [mermaid.mjs](../../apps/desktop/ui/public/stage-vendor/mermaid.mjs) là renderer cục bộ giới hạn. | Test báo cáo thật, lỗi và hủy. Kiểm subset sơ đồ, fallback văn bản an toàn, offline, theme và CSP. |
-| T0.8, T1.2 | [keeper](../../apps/daemon/src/bin/custos_worker_mod/keeper.rs) gọi allowlist hai đường và kiểm digest trước/sau recipe. | Kiểm hành vi với đầu vào đổi sau kiểm, argv rỗng, executable qua symlink và chính sách sandbox thực tế của mỗi launcher. |
-| T1.7–T1.14 | [CLI](../../apps/cli/src/lib.rs) gọi [mcp_serve](../../apps/cli/src/mcp_serve.rs). Hai đường tạo receipt nằm ở mục 16. | Kiểm quyền từng tool qua stdio, đổi model và hủy stream. Chưa thấy định danh UnifiedTurnEngine, SteerMailbox hoặc PrivacyRouter trong lượt quét. Tìm tương đương hành vi trước refactor. |
-| T2.2, T2.8 | [Risk state](../../workbenches/quant/src/repository/risk_state.rs) và migration được đăng ký. [Cost model](../../workbenches/quant/src/domain/execution_cost.rs) đã tồn tại. | Kiểm đường gọi thật qua order, replay, risk controls, đóng/mở DB và hai lệnh cạnh tranh. Định nghĩa kiểu chưa chứng minh đã chi phối fill. |
-| T3.1–T3.4 | [SemanticReviewUnit](../../platform/contracts/src/evidence/causal_blame.rs), [apply_with_three_way_check](../../apps/daemon/src/application/review_subthread_apply.rs), [rewind](../../apps/daemon/src/application/session_rewind.rs) và [GitShipRepository](../../platform/storage/src/repositories/git_ship.rs) đã có. | Kiểm lineage, sửa tay, hunk chọn lọc, retry sau crash, nhánh đã di chuyển và review stale. |
-| T3.6 | [Research schema](../../workbenches/research/migrations/research_schema.sql) đã có research_studies và study_id. | Kiểm nâng cấp DB cũ trước khi tạo index, backfill idempotent và hai study cùng nguồn nhưng không trộn claim, query hoặc cache. |
-| T3.8–T3.12 | [studioBus](../../apps/desktop/ui/src/studio/events/studioBus.ts) và [prefsStore](../../apps/desktop/ui/src/studio/prefsStore.ts) tồn tại, BotRoomComposer vẫn được tham chiếu. | Đo caller thực, một lần chuyển tab có bao nhiêu RPC, test khôi phục layout và một lần gửi chỉ tạo một turn. |
-| T4.4 | [AgentBlueprint](../../platform/contracts/src/authority/blueprint.rs) được export trong authority. | Kiểm plan/apply chung policy theo revision và vô hiệu hóa khi quyền đổi. |
-| H04–H11 | [Session](../../platform/storage/src/repositories/session.rs), [device/cursor](../../platform/storage/src/repositories/continuity/devices_cursors.rs), [bundle/grant](../../platform/storage/src/repositories/continuity/bundles_grants.rs) và [relay store](../../apps/cloud/src/relay/store.rs) là các owner khác nhau. | Cursor mailbox theo thiết bị không thay được frontier tài liệu. RelayVaultStore dùng HashMap trong bộ nhớ. Kiểm mất relay khi restart. Chưa xác nhận engine CRDT đồng sửa trong checkout. |
-
-
-# PART I — FORENSIC DIAGNOSIS & CANONICAL INTERNAL ARCHITECTURE (CORE TO UI/UX)
-
-## 0. Historical observations from the supplied plan (`vi`)
-
-### 0.1. Sixteen original findings to recheck against the source ledger above
-
-| # | Earlier Claim / Assumption | Original observations (`Custos` on `vi`) | Plan Action |
-|---|---|---|---|
-| 1 | `ExecutionView.tsx:35` defaults price to `500.0` | **Already fixed** (`useState<number \| null>(null)`). | Closed prior to Wave 0. |
-| 2 | "`GraphRuntime` has 0 callers in `apps/`" | Called **indirectly** via `PersonaPlanRunner::execute_plan` (`persona_executor.rs:132`) `<-` `spawn_multi_node_persona_dag` (`model_routing.rs:416`) `<-` `personas/mod.rs:519`. Crippled by `.with_preferred_mode("model")` across 10 sites and missing step `CancellationToken`. | **T1.15–T1.16** unlock heterogeneous harnesses, cancellation & 3-signal scheduling. |
-| 3 | "`safemlx` is a stub" | **Real 340-LOC backend** (`platform/integrations/src/models/local/safemlx/backend.rs`), but `platform/integrations/Cargo.toml:15-18` declares empty `mlx = []` / `safemlx = []` and `apps/daemon/Cargo.toml:49` omits `local-inference-mlx`. | **T4.5** wires optional feature after human dep approval (Rule 3.2). |
-| 4 | "`HealingModelProviderDecorator` unwired" | **Wired** (`apps/daemon/src/runtime.rs:86-90`). On `vi`, `healing.rs` buffers once `<tool_call` / `<function=` appears, **but** cross-chunk tag splits (`"<tool"` + `"_call>"`) still require a 24-byte trailing prefix holdback FSM. | **T1.8** completes the 24-byte trailing prefix FSM (`0ms` TTFT on prose). |
-| 5 | "`custos_blame_resolve` & `custos_list_failed_attempts` missing" | **Exist internally** across 4 files (`workbench_tools.rs`, `parsing.rs`, `workbench_dispatch.rs`, `boss_delegation/mod.rs`); only **unexposed on inbound MCP** (`openai_gateway.rs`). | **T1.12–T1.13** expose them on `Custos Harness Bus`. |
-| 6 | Inbound MCP catalog (`openai_gateway.rs`) | `"datasets_curate"` removed on `vi` (``); `"custos_plan_scout"` at `openai_gateway.rs:403` still maps to `"v1.workspaces.list"`. `rmcp` lives in `platform/integrations/Cargo.toml:49` (forbidden in `apps/cli` by `check_deps.sh`!). | **T1.12** wires real `v1.scout.plan` & zero-`integrations` CLI stdio proxy. |
-| 7 | `pdf_ocr_router.rs` exists in daemon | **Phantom entry in `codebase-architecture.md:208`.** `inspect_pdf_ocr_route` lives in `apps/daemon/src/application/research/synthesis_audit.rs:149-174` and runs `from_utf8_lossy` on raw FlateDecode bytes. `flate2` is **already in `Cargo.lock`**! | **T0.0 & T3.6** fix docs and decode `/FlateDecode` via existing `flate2`. |
-| 8 | `ArtifactsWorkbenchPane.tsx` DTO/version/guard bugs | **Already fixed** (`mapArtifactDetailToInspectorData`, `workbench_id`, `listEpochRef` at L54-198). Only `study_id` filter remains. | **T3.7** wires `study_id`, `experiment.submit`, `curate_from_runs`, `CompareToParentChart`. |
-| 9 | `harnesses.json` & Core `custos.db` counts | `harnesses.json`: **45 entries = 1 `claude_json` + 1 `codex_json` + 1 `open_code_json` + 42 `plain_text`** (0 `acp_json_rpc`, while `StreamProtocol::AcpJsonRpc` exists in `stream/acp.rs`). Core `0001..0076`: **103 net tables** (**22 leaked domain/add-on tables**; keep core `effect_attempts`, `launch_attempts`). | Locked in **T1.11** & **T4.1–T4.2**. |
-| 10 | `frozen_control_globs` & `git_rebuild.rs` | `frozen_control_globs` enforced in Research (`archive_sealer.rs:22-103`), **NOT** yet in Coding `git_projection.rs` or `keeper.rs`. `git_rebuild.rs` -> `continuity/mod.rs:116` **already** scopes `WHERE attached_to = ?1`. | **T0.8** (`keeper.rs`) & **T3.3** (Coding `Ship`). |
-| 11 | `ContextReceipt` & `SecretRedactor` | `model.rs:514-525` populates `included_source_refs` but hardcodes `digest(b"no-redaction-applied")`. `ContextCompiler` (`context/compiler.rs`, 578 LOC) has **0 prod callers**; `SecretRedactor` lacks PEM/12-prefix rules that `SecretGate` (`continuity-core/src/secret_gate.rs`) already implements. | **T1.9** wires `ContextCompiler` + `SecretGate`-grade redaction. |
-| 12 | `EpochCheckpointCompactor` (`epoch_compactor.rs`) | **0 production callers** (only unit tests at L164/175). Sticky epoch truncation + `elide_completed_tool_arg(>= 1024 chars)` sits unwired. | **T1.9** wires it into `UnifiedTurnEngine` for 0-LLM-token compaction & KV-cache hits. |
-| 13 | `GroundedReportUpdater` (`grounded_report.rs`) | **0 production callers** (only unit tests at L66/97). `synthesis_audit.rs:58-70` ignores `_previous` and skips 1-shot Half-ULP self-repair. | **T3.5** wires `update_with_one_retry` into synthesis audit. |
-| 14 | `custos start <agent>` (`apps/cli/src/start.rs`) | `"v1.harness.list"` typo and dynamic `ProfileResolver::read_http_port()` **fixed on `vi`** (``); `exec = true` child env/sandbox hygiene remains. | **T1.12** finishes `exec = true` env/sandbox hygiene. |
-| 15 | `calculate_dsr` kurtosis contract (`backtest.rs:342`) | Formula `((kurt - 1.0) / 4.0) * sharpe^2` with guard `kurt >= 1.0` expects **Pearson kurtosis** (`m4 / m2^2`, `= 3.0` Gaussian, NOT excess kurtosis `0.0`). | Locked in **T2.6**. |
-| 16 | `placement.ts`, `governance.rs` & `theme.css` | `placement.ts` implements 2-Surface (`canvas` `>= 1024px`, `zen` `< 1024px`) while `stage-architecture.test.mjs:198` still asserts legacy `'dock'`. `governance.rs` (276 LOC) already serves a coalesced snapshot (`getGovernanceSnapshot`), yet `BotsRoomPage` (4 RPCs) and `DashboardPage` (21-RPC N+1 loop) bypass it. `457/458` UI files use `theme.css` `Warm Paper / Warm Obsidian` semantic tokens while `.agents/rules/desktop_ui_architecture_standards.md` still prescribes legacy `#0D0E11` / `bg-white/[0.04]`. | **T0.0, T3.8, T3.12** synchronize docs, test `P2`, and coalesced projections. |
-
-
-## 1. Ten Internal Split-Brains Uncovered Across Full Source Code (`SB1–SB10`)
-
-Multiple historical waves added new subsystems *alongside* older ones instead of converging onto single owners. Every task in Part II directly eliminates one or more of these 10 root split-brains:
-
-| ID | Layer | Internal Split-Brain Verified in Live Code | Product / Runtime Consequence | Eliminated By |
-|---|---|---|---|---|
-| **SB1** | **Engine · Agent Loop** | `coordinators.rs:189-215` wraps `GovernedAgentRuntime` (`execution/runtime_port/loop_turn.rs`) and registers it as a fake harness `"governed-agent-runtime"`, while `coordinators.rs:219` creates `TaskRuntime` (`orchestration/task_runtime/execution/{runner,model,native}.rs`) running a second loop `execute_model_turn`. | `model` mode lacks a `steer` mailbox -> `UnifiedComposer.tsx:208` & `ConversationMessageRow.tsx:189` branch on `if (session.nativeHarnessId)` (Enter mid-run cannot steer Copilot/Research/Quant!). `provider.rs:208` flattens `structured_messages`, dropping images, native tool blocks & reasoning signatures. | **T1.7, T1.7b, T1.8, T3.9** |
-| **SB2** | **Engine · Context & Cache** | 4 disconnected context paths: unwired `ContextCompiler` (`compiler.rs`, 0 prod callers) + unwired `EpochCheckpointCompactor` (`epoch_compactor.rs`, 0 prod callers) vs ad-hoc prompt building in `model.rs` (`"no-redaction-applied"`) & `loop_turn.rs` vs `model_context_window.rs` (`8k/128k`) vs regex guess in `UnifiedComposer.tsx:226-235`. | Broken KV-cache prefixes across turns, incomplete `ContextReceipt` in `DownSidebar`, and inaccurate UI Context Budget ring. | **T1.7b, T1.8, T1.9, T3.9** |
-| **SB3** | **Integrations · Security** | 5 separate child-process spawners (`developer.rs`, `harnesses/adapter.rs`, `mcp/transports.rs`, `notebook/driver.rs`, `keeper.rs`). `SeatbeltSandbox::cli_harness` (`seatbelt/mod.rs:43-53`) misses denying `~/.custos`, `~/Documents`, browser profiles; tokenless loopback defaults to `Owner`; `SecretGate` not yet unified across all 3 egress gates. | Uneven security perimeter: an external CLI, MCP server, or worker recipe can bypass guards enforced on `bash`. | **T0.1, T0.8, T1.1–T1.6** |
-| **SB4** | **Engine & Daemon · Parallelism** | `OiEngine` (`T0..T6`) + `WriteSetConflictChecker` + `PersonaPlanRunner` + `GraphRuntime` (`JoinSet`) runs alongside `boss_delegation/{worker_dispatch,race_dispatch}`, locked to `.with_preferred_mode("model")` at 10 sites, missing step `CancellationToken`, and passive `watchdog.rs`. | Cannot run heterogeneous multi-harness races (Claude Code vs Codex vs Local MLX on CoW worktrees) or auto-prune/auto-pause runaway loops. | **T1.15, T1.16, T1.17** |
-| **SB5** | **Storage & Domain Entities** | Core `platform/storage/migrations/0001..0076` creates **103 net tables** for all users (leaking **22** Coding/Research/Continuity/Fleet tables into `custos.db`), while Research **`Study`** lacks a `studies` table / `study_id` column in `wb_research.sqlite` and lives in browser `localStorage` (`useSidebarLifecycle.ts:10-27` `custos.research.studies-list`), and Quant `oos_vault` is only a counter. | Copilot-only users carry 103 tables; Research studies leak sources/claims across studies and vanish if webview storage resets; Quant holdout bars remain readable by normal bar queries. | **T2.7, T3.6, T3.7, T4.1, T4.2** |
-| **SB6** | **Protocol & UI · Domain IDs & Registries** | 3–4 aliases per domain (`'copilot' \| 'assistant' \| 'chat' \| 'personal'`; `'engineering' \| 'coding' \| 'code'`) and 4 overlapping UI registries (`architecture/workbenchRegistry.ts`, `components/workbenches/registry.tsx` + `*/contribution.ts`, `workbenchResources`, `StageRegistry.ts`). Dead `'stage'` remains in `RightSidebarTab`; `SovereignStagePanel` defaults to `variant='dock'`, breaking `stage-architecture.test.mjs:198`. | Constant ID-translation glue (`canonicalWorkbenchId`, `resolvePodId`, `taskPackId`) and scope-mismatch bugs. | **T3.8, T3.11** |
-| **SB7** | **Desktop UX · Chrome Stack & `tabScope` Wall** | 4–5 simultaneous navigation layers (`ActivityRail` + `AppTopBar` + `WorkspaceSidebar` header/filter + `OrcaTabbedContainer` tabbar/Cockpit + inner pane sub-tabs) squeeze 13–14" screens, while `sanitizeScopeTabs` (`canvas_layout.ts:18-45`) deletes cross-domain tabs opened from Copilot. | Cramped center viewport (~521px in Research audit) and abrupt workbench jumps instead of a smooth 40/60 Copilot-to-Proof split. | **T3.8, T3.11** |
-| **SB8** | **Desktop UX · Duplicate Triage & N+1 Polling** | 4 overlapping triage surfaces (`CopilotLiveDesk`, `RightSidebar` `Inbox`/`Team`, `/bots`, `/dashboard` + Copilot `TasksPane`). Despite `governance.rs` (276 LOC) already serving a coalesced snapshot, `BotsRoomPage.tsx:96-108` fires 4 bucket RPCs and `DashboardPage.tsx:95-145` fires **21 N+1 RPCs (`listSessions` + `20 x listSessionRuns` + 4 list RPCs) + `120s` `setInterval`**. | User confusion over where to approve/monitor work, plus avoidable RPC bursts on every view switch or mutation. | **T3.12** |
-| **SB9** | **Desktop UX · Dual Chat & Dual Stage Stack** | `/studio` uses `ConversationPane` + `UnifiedComposer` (489 LOC) + `OrcaTabbedContainer` Stage tab, whereas `/bots` (`BotsRoomPage.tsx:205`) uses a bespoke `w-[38%]` Stage flex split + `BotRoomComposer.tsx` (400 LOC). Chat turns split traces across `ThinkingGhostBlock` + `TurnPreExecutionRail` + `AgentActionCard` + 36px `TaskAnchorBanner`. | Inconsistent typing/chip behavior between Studio and Boss/Bots, and multi-box visual noise inside chat turns. | **T3.8, T3.9, T3.10** |
-| **SB10** | **Desktop State, Event Bus & Theme Docs** | `AppContext.tsx` (579 LOC) aggregates 7 global slices; untyped `custos:workspace-mutated` fires at **58 sites** causing global refetch storms alongside `global_events.ts` SSE; **25 `localStorage` keys** mix `custos_*` and `custos.*`; `.agents/rules/desktop_ui_architecture_standards.md` prescribes `#0D0E11` / `bg-white/[0.04]` while `457/458` UI files use `theme.css` `Warm Paper (#faf9f6)` / `Warm Obsidian (#171716)` semantic tokens. | Broad re-renders and risk of AI coding agents introducing dark-only `text-white/60` classes that break Light (`Warm Paper`) mode. | **T0.0, T3.8, T3.12** |
+[Bản sắc & 5 quyết định cắt gọt](#vision) · [Kiến trúc 5 vòng & Pod Zero-Footprint](#architecture) · [Dữ liệu, 4 tầng trí nhớ & Phục hồi](#data-storage) · [Lõi Zero-Trust, Hub giao thức, Compute & Song song](#kernel-security) · [Thiết kế 4 Workbench chuyên sâu](#workbenches) · [Lịch sử Delta & Đồng bộ](#sync) · [Git, GitHub & Đa nhà cung cấp](#git-providers) · [Hạ tầng & Cloud tùy chọn](#hosting) · [Giao diện 3 phòng & Tương tác Calm-to-Power](#ui-ux) · [Lộ trình refactor & 53 task nền](#base-tasks) · [36 ca Delta](#delta-tests) · [14 gói tích hợp](#packages) · [Nghiệm thu](#release)
 
 ---
 
-## 2. Canonical Internal Architecture Constitution (`1 Spine — 5 Rings — 3 Belts — 0 Duplicate Owners`)
+<a id="vision"></a>
+
+# PHẦN 0 — BẢN SẮC SẢN PHẨM, MONG MUỐN BẮT BUỘC VÀ NĂM QUYẾT ĐỊNH CẮT GỌT
+
+## 0.1. Bối cảnh thị trường và vị thế độc tôn của Custos
+
+Các công cụ AI hiện nay đều rất mạnh ở một lát cắt nhưng bỏ ngỏ những khoảng trống cấu trúc nghiêm trọng khi bước vào công việc đòi hỏi độ tin cậy cao:
+
+| Nhóm công cụ hiện nay | Điểm mạnh nổi bật | Điểm mù cấu trúc mà Custos giải quyết tận gốc |
+|---|---|---|
+| **AI Code Editors** *(Cursor, Zed + DeltaDB, Windsurf)* | Soạn code nhanh, CoW Git worktrees cho agent nền, giao thức ACP, lịch sử thao tác mức dòng. | **Mù ngoài miền Code** (không hiểu Point-in-Time tài chính, không chặn đốt tập OOS, không kiểm số liệu nghiên cứu ALCE/Half-ULP, không có Outbox đối soát hiệu ứng thật) và **verifier nằm chung không gian ghi với agent** (agent có thể sửa test/config để tự báo đạt). |
+| **CLI Agent Harnesses** *(Claude Code, Codex, OpenCode)* | Vòng lặp suy luận và gọi tool sắc bén, tận dụng tối đa khả năng native của model từng hãng. | **Thiếu bề mặt thẩm định bằng chứng thị giác**, chạy trực tiếp với quyền người dùng nếu không có lớp bọc hạt nhân, không chia sẻ bộ nhớ âm (`failed_attempts`) hay đồ thị nhân quả xuyên phiên và xuyên hãng model. |
+| **Agent Runtime Sandboxes** *(NVIDIA OpenShell)* | Cách ly kernel, tắt mạng mặc định, bơm credential ở tầng L7 (agent không thấy API key), kiểm policy trước khi áp. | **Chỉ là hạ tầng thực thi trần:** không có lịch sử Delta/Blame gắn với hội thoại, không có giao diện duyệt theo hunk/claim/tearsheet, không có trọng tài ngữ nghĩa theo miền. |
+| **Chat Workspaces & Notebooks** *(Claude/ChatGPT Artifacts, Jupyter, các tool Quant AI lẻ)* | Trải nghiệm 5 giây đầu cực gọn (1 khung hội thoại + 1 bề mặt xem kết quả), dễ tiếp cận. | **Không có trọng tài vật lý trên dữ liệu cục bộ:** Jupyter `.ipynb` mang trạng thái ẩn làm agent tự phá tính tái lập; các công cụ Quant AI tự sinh chiến lược dễ dính lookahead bias, survivorship bias, bỏ qua chi phí tác động thị trường và làm rò tập holdout. |
+
+**Định vị cốt lõi của Custos:** Custos **không cố thay thế model hay CLI chính hãng của các nhà cung cấp**, mà là **Sovereign Agentic Development Environment (SADE)** — **Trọng Tài Vật Lý Chủ Quyền & Bàn Làm Việc Nhân Quả** nơi mọi nguồn trí tuệ (Cloud, Local Apple Silicon/GPU, LAN Enclave, Remote GPU) và mọi agent harness (Native, ACP, Claude Code, Codex, OpenCode) buộc phải đi qua để làm việc nghiêm túc trên bốn miền **Copilot · Coding · Research · Quant**:
 
 ```mermaid
 flowchart TB
-    subgraph Belt2["BELT 2 — UNIFIED SURFACES (React 19 / Tauri v2 Desktop · Headless CLI · Optional MIT Mobile)"]
+    Models["Mọi Nguồn Trí Tuệ & Phổ Compute\nCloud Frontier APIs (BYOK) · Local Apple Silicon / GPU (LlamaCpp -ot / safemlx) · LAN Enclave (PAIR) · Remote GPU / RFT (Colab · Kaggle · SSH · Unsloth)"]
+    Harnesses["Mọi Agent Harness Qua Protocol Hub\nCustos UnifiedTurnEngine · ACP Agents (WarmAcpPool) · Claude Code · Codex · OpenCode · A2A Remote Agents"]
+    subgraph Custos["CUSTOS — TRỌNG TÀI VẬT LÝ CHỦ QUYỀN & BÀN LÀM VIỆC NHÂN QUẢ"]
+        direction TB
+        Top["Tầng Đỉnh (UX): 3 Phòng Không Gian (Work · Team · Supervision) & Calm-to-Power Studio\nCalm 1-Col Chat <-> 40/60 Live Proof Split · 1 UnifiedComposer · 1 SubthreadHost · 1 SovereignStage"]
+        Mid["Tầng Giữa (State & Proof): Đồ Thị Nhân Quả Trước Git + Verifier Ngoài Tầm Tay Agent\nURR Lineage DAG · 4-Tier MemoryPort · Hunk Git Ship · Clean-Tree Oracle · ALCE/Half-ULP + Reactive .py DAG · PIT/OOS + PreTradeFirewall"]
+        Bot["Tầng Đáy (Security & Storage): OpenShell-Grade Host Trên Máy Cá Nhân + Zero-Footprint Pods\n1 HostSandboxSpec · L7 Blind Credential Proxy · 3-Gate SecretGate · AgentBlueprint · SQLite WAL FULL + 2-Phase CAS"]
+    end
+
+    Models --> Harnesses --> Custos
+```
+
+## 0.2. Sáu mong muốn bắt buộc của sản phẩm Custos (Non-Negotiable Product Desires)
+
+Mọi thiết kế module, schema, giao thức và màn hình UI trong Custos bắt buộc phục vụ trực tiếp 6 mong muốn cốt lõi sau:
+
+1. **Chủ quyền tuyệt đối, Cloud chỉ là tùy chọn (`Local-Sovereign, Cloud-Optional`):** Rút dây mạng ra, 100% hồ sơ, lịch sử Delta, tìm kiếm hybrid, verifier, Git Ship và model cục bộ vẫn vận hành trọn vẹn. Không tồn tại tài khoản, máy chủ, cơ sở dữ liệu hay relay bắt buộc của Custos. Khi cần làm việc nhóm, duyệt trên điện thoại hoặc mở rộng doanh nghiệp, người dùng tự chọn LAN/VPN, relay bản mã `wss://` E2E, GitHub/GHES/GitLab/Forgejo và storage riêng.
+2. **Vườn địa đàng cho mọi LLM và Agent Harness từ Cloud đến Local & Remote GPU:** Hỗ trợ liền mạch từ API đám mây (BYOK lưu Keychain), suy luận nội bộ trên máy cá nhân (`LlamaCppBackend` với `OffloadPlacementPlanner` tràn trọng số MoE/FFN để giữ KV-cache trên VRAM, `safemlx` trên Apple Silicon, `PAIR` trên LAN), tới điều phối tính toán và huấn luyện/RFT trên GPU từ xa (`ColabRelay`, `KaggleRelay`, `SshGpuFleetAdapter`, `UnslothExecutionDriver`), đồng thời nâng đỡ cả vòng lặp nội bộ lẫn external CLI qua **ACP + Custos Harness Bus (MCP)**.
+3. **Kinh tế học đo lường thực — Cấm bầy đàn agent mù quáng (`Measured Orchestration Intelligence`):** Mặc định luôn là **một Pinned Baseline mạnh, đơn giản và ít tốn kém nhất**. Các cấu trúc đa agent (`T1..T6`), định tuyến hai tầng (`S1Scout`/`S1Judge`) hay đua song song trên worktree (`T4_CandidateRace`) chỉ được kích hoạt khi `OptimizationEvaluator` chứng minh lợi ích ròng trên **Tổng Chi Phí Kinh Tế Thực** ($\text{Chi phí API trực tiếp} + \text{Chi phí retry/phục hồi} + \text{Chi phí thời gian con người can thiệp}$).
+4. **Trọng tài vật lý nằm ngoài tầm tay Agent & Không hành động tự phát (`Out-of-Reach Referees & Zero Unsolicited Action`):** Mọi bộ kiểm thử, rubric, cấu hình phí/rủi ro và tập holdout `oos_vault/` đều nằm ngoài tập quyền ghi/đọc của worker và được kiểm định trên cây mã sạch tách biệt (`Clean-Tree Oracle`). Việc mở tab, chuyển workbench, cài gói miền hay phục hồi bản sao lưu **không bao giờ** tự khởi chạy tác vụ, tự hồi sinh quyền cũ hay tự phát sinh kết nối mạng.
+5. **Nhẹ tuyệt đối ở lõi, sâu tới tận gốc toán học khi bật miền (`5% Sovereign Spine + 95% Zero-Footprint Data Pods`):** Người dùng phổ thông mở Copilot để hỏi đáp, quản lý tài liệu và duyệt nháp chỉ chạy vi hạt nhân nhẹ (`0` file `wb_coding/research/quant.sqlite`, `0` tiến trình Python, `0` hộp thoại quyền macOS TCC). Khi bật bất kỳ Pod chuyên môn nào, Pod đó cung cấp độ chính xác cấp tổ chức (`SemanticReviewUnit` xếp theo rủi ro bảo mật, `ALCE/Half-ULP` + Reactive Python DAG cho khoa học, `FixedDecimal` + `BiTemporalWindow` + `oos_vault/` vật lý + `PreTradeFirewall` cho tài chính định lượng) và trao đổi kết quả xuyên miền qua **`HandoffCapsule` tự chứa (`<= 1 KB`)**.
+6. **Giao diện "Calm-to-Power" xuyên 3 Phòng Không Gian (`Work · Team · Supervision`):** Mở lên trong 3 giây đầu êm và thoáng như một khung chat hiện đại (1 cột, nền `Warm Paper` / `Warm Obsidian`, tối đa 3 lớp chrome, 1 hành động chính khi trống), nhưng khi chạm vào bất kỳ vật chứng nào sẽ trượt mượt sang bố cục thẩm định **`40% Đối thoại sống | 60% Bề mặt bằng chứng`**, kết nối đồng nhất với phòng phối hợp đội ngũ **Boss & Specialist Bots (`/bots`)** và trung tâm giám sát hiệu năng **Supervision (`/dashboard`)**.
+
+## 0.3. Năm quyết định cắt gọt kiến trúc để giữ độ sắc gọn
+
+Để không tự lún vào độ phức tạp của một monorepo lớn, Custos khóa cứng 5 quyết định cắt gọt sau:
+
+1. **Hội tụ mật mã và đồng bộ về chuẩn mở đã kiểm toán:** Không tiếp tục mở rộng định dạng container tự chế `CSTB` hay tự viết thuật toán CRDT riêng — chuẩn hóa lộ trình đóng gói/relay về envelope chuẩn mở đã kiểm toán (`age` / `XChaCha20-Poly1305` + chữ ký `Ed25519`) và dùng **`Yrs / Yjs`** chuẩn cho tài liệu đồng chỉnh sửa.
+2. **Đầu tư chiều sâu vào 5 Harness hạng nhất thay vì dàn trải 45 parser CLI:** Tập trung làm mượt tuyệt đối 5 đường hạng nhất (**`UnifiedTurnEngine` nội bộ · chuẩn `ACP` (`WarmAcpPool`) · `Claude Code` · `Codex` · `OpenCode`**); gom toàn bộ các CLI phụ còn lại vào một tầng **`PTY Best-Effort`** duy nhất có gắn nhãn khả năng trung thực.
+3. **Chuẩn hóa Reactive Pure-Python Notebook (`.py` DAG) làm định dạng thực nghiệm ưu tiên cho Agent:** Trong Research và Quant, ưu tiên biểu diễn thực nghiệm của agent dưới dạng đồ thị `.py` thuần văn bản (kiểu Marimo) để triệt tiêu lỗi trạng thái ẩn theo thứ tự chạy ô, cho Git diff sạch từng dòng và cho phép Clean-Tree Oracle chạy kiểm chứng tất định; giữ `.ipynb` Jupyter làm lớp nhập/xuất tương thích có kiểm soát phạm vi.
+4. **Tách hẳn Live Trading OMS khỏi nhân `custosd` v1:** Giữ Quant Workbench là **trọng tài nghiên cứu định lượng, kiểm định walk-forward OOS và Paper OMS nguyên tử chuẩn tổ chức**; mọi kết nối đặt lệnh sàn tiền thật bắt buộc tách thành tiến trình adapter độc lập ở giai đoạn sau khi toàn bộ tường lửa Wave 2 đã vượt nghiệm thu.
+5. **Xóa sạch mọi chủ sở hữu trùng lặp (`0 Duplicate Owners`):** Toàn hệ thống chỉ giữ đúng **1 `UnifiedTurnEngine`**, **1 `HostSandboxSpec`**, **1 `PreTradeFirewall`**, **1 `workbenchRegistry.ts`**, **1 `UnifiedComposer.tsx`**, **1 `SovereignStagePanel.tsx` (`canvas | zen`)**, **1 `studioBus.ts`**, và **1 `prefsStore.ts`**.
+
+**Quy ước mã định danh xuyên suốt tài liệu:** **`SB1–SB10`** (10 điểm chẻ đôi nội bộ cần hợp nhất), **`T-1.1..T4.5`** (53 task refactor nền), **`H01..H14`** (14 gói tích hợp xuyên tầng), **`D01..D36`** (36 ca đối chiếu hành vi chuẩn Delta), **`G01..G12`** (12 tiêu chí triển khai Git/GitHub/DeltaDB). Một hạng mục chỉ đóng khi hoàn tất đủ 4 bước: định vị owner & toàn bộ caller → viết test tái hiện → nối xuyên tầng → xác minh hành vi thực.
+
+---
+
+<a id="architecture"></a>
+
+# PHẦN I — KIẾN TRÚC TỔNG THỂ: VI HẠT NHÂN 5 VÒNG, POD ZERO-FOOTPRINT VÀ BA VÙNG TIN CẬY
+
+## 1. Hiến pháp `1 Spine — 5 Rings — 3 Belts`
+
+```mermaid
+flowchart TB
+    subgraph Belt2["BELT 2 — BỀ MẶT HỢP NHẤT (Desktop React 19 / Tauri v2 · CLI Thuần Rust · Mobile MIT Tùy Chọn)"]
         direction LR
-        Reg["Single SSOT Registry\nworkbenchRegistry.ts\n+ DomainLabelAdapter"]
-        UIState["4 Strict UI State Owners\n1. Coalesced Daemon Projections + SSE seq\n2. StudioLayoutStore (0 AppContext growth)\n3. Topic-Scoped studioBus (retires 58x mutated storm)\n4. prefsStore (custos.prefs.v2)"]
-        Morph["Continuous 4-Zone Spatial Grammar\nCalm 1-Col Copilot <-> 40/60 Proof Split <-> Pro Studio\nShared UnifiedComposer + AgentActionCard + SovereignStage\nacross BOTH Work (/studio) & Team (/bots)"]
+        Rooms["3 Phòng Không Gian\nWork (/studio) · Team (/bots Boss & Bots) · Supervision (/dashboard)\n+ StudioHandoffRouter (1-click Step-In)"]
+        Reg["1 SSOT Registry & 4 Tầng State UI\nworkbenchRegistry.ts + DomainLabelAdapter\nProjections+SSE seq · StudioLayoutStore · studioBus · prefsStore"]
+        Morph["Ngữ Pháp Calm-to-Power Liên Tục\nCalm 1-Col <-> 40/60 Proof Split <-> Pro Studio\n1 UnifiedComposer · 1 AgentActionCard · 1 SovereignStage + McpAppSandboxFrame"]
     end
 
-    subgraph Belt0["BELT 0 — LEAN BASE KERNEL (100% Users · custosd lite + Core store.db <=81 -> ~35-45 tables)"]
-        Ingress["Authenticated Ingress & Coalesced Read Projections\nMandatory IPC Token · CallerScope · Command Ledger\nLocal API + Real SSE OpenAI/Anthropic Gateway + Custos Harness Bus (MCP)\n1 GovernanceSnapshot + 1 Paginated SupervisionQueuePage (0 N+1)"]
-        Turn["Single UnifiedTurnEngine (platform/engine)\nRetires fake 'governed-agent-runtime' harness wrapper\nUniversal SteerMailbox · Round-8 Checkpoint · CanonicalTurnEnvelope + OpaqueProviderSidecar\nImmutable Block-1 KV Prefix · ContextCompiler + EpochCheckpointCompactor · 24B Stream Healer"]
-        Par["3-Signal Parallel Engine & Active Watchdog\nOiEngine (T0-T6) + WriteSetConflictChecker -> GraphRuntime Waves & CoW CandidateRace\nHardware LanePolicy (Cloud 4-8 vs Local 1+Interactive) · Early Pruning · Auto-Pause Watchdog"]
-        Sec["Unified Zero-Trust Host & Egress Spine\nSingle HostSandboxSpec across all 5 child launchers (Net OFF, Raw+Canonical Deny)\nKeyringVault (XChaCha20-Poly1305 fallback) · L7 CredentialInjectingToolProxy · 3-Gate SecretGate"]
-        Store["Microkernel Storage & Recovery Spine\nSQLite 3.51.3+ WAL FULL · 2-Phase CAS · 2-Phase Outbox Reconcile · Scrubbed Profile Snapshot"]
+    subgraph Belt0["BELT 0 — VI HẠT NHÂN CHỦ QUYỀN 5% (100% người dùng · custosd lite · store.db <=80 hướng ~40 bảng)"]
+        Ingress["Protocol Hub & Cửa Vào Xác Thực\nCUSTOS_IPC_TOKEN · CallerScope · Command Ledger\nLocal IPC/HTTP + Real SSE /v1/* + ACP Client + MCP Bus + A2A"]
+        Turn["1 UnifiedTurnEngine & 4-Tier MemoryPort\nSteerMailbox · Checkpoint trần round · CanonicalTurnEnvelope + OpaqueSidecar\n3-Block KV-Cache · ContextCompiler + EpochCompactor · Working/Core/Recall/Archival"]
+        Par["Động Cơ Song Song Kinh Tế Học (Measured OI)\nOiEngine (F11 Pareto + Total Economic Cost) -> GraphRuntime & CoW T4 Race\nLanePolicy (Cloud 4-8 vs Local 1+Interactive) · Early Pruning · Active Watchdog"]
+        Sec["OpenShell-Grade Zero-Trust Host\n3 Trust Zones · TaintLevel · AgentBlueprint · Permit INV-04\n1 HostSandboxSpec (5 launcher) · Keyring+AEAD · L7 Blind Proxy · 3-Gate SecretGate"]
+        Store["Lưu Trữ Vi Hạt Nhân & Phục Hồi Sạch\nSQLite >= 3.51.3 WAL FULL · 2-Phase CAS · Outbox Reconcile · Scrubbed Snapshot"]
     end
 
-    subgraph Belt1["BELT 1 — ZERO-FOOTPRINT DOMAIN PODS & HIBERNATING SIDECARS (Disabled = 0 DB · 0 RAM · 0 Tools · 0 UI)"]
-        Brokers["Add-on A: Separate-Process Personal Brokers\nCalendar · Mail Drafts · Scoped Folders · Isolated Browser -> LocalOnly + Drafts/Outbox"]
-        Coding["Pack B: coding (UI: Coding · wb_coding.sqlite)\nCSI1 · ShadowGitPort · Repo-Wide SemanticReviewUnits · Hunk Tree · Clean-Tree Oracle · PR Dossier"]
-        Research["Pack C: research (UI: Research · wb_research.sqlite)\nFirst-Class studies Table + study_id · flate2 PDF · L0-L3 + 1-Shot Half-ULP Repair · Hibernating Python/GPU"]
-        Quant["Pack D: quant (UI: Quant · wb_quant.sqlite + <profile>/oos_vault/)\nQTS2 · Adj/PIT Bars · Pure FactorAst + Impact Cost · Purged PBO & Ledger DSR · PreTradeFirewall + Atomic Paper OMS"]
-        Roam["Add-ons E/F: Continuity (continuity.sqlite) · Fleet (fleet.sqlite) · Local AI (MLX / llama-server / LAN PAIR)"]
+    subgraph Belt1["BELT 1 — POD CHUYÊN MÔN 95% ZERO-FOOTPRINT (DomainPack + WorkbenchDataPod · Tắt = 0 DB · 0 RAM · 0 Tool)"]
+        Assistant["Pod A: assistant (wb_assistant.sqlite + Personal Brokers tách tiến trình)\nNotes · Drafts (parent_draft_id) · Outbox Reconcile · Runbooks · Calendar/Mail/Browser LocalOnly"]
+        Coding["Pod B: coding (wb_coding.sqlite)\nCSI1 Symbol Pod · ShadowGitPort (gitfile + hunk tree) · ReviewUnits · Clean-Tree Oracle · PR Dossier"]
+        Research["Pod C: research (wb_research.sqlite)\nstudies + study_id · flate2 PDF · RVI2 · L0-L3 + Half-ULP · Reactive .py DAG + .ipynb · Remote Compute/RFT"]
+        Quant["Pod D: quant (wb_quant.sqlite + <profile>/oos_vault/)\nFixedDecimal · BiTemporal PIT · QTS2 · FactorAst + Impact Cost · Purged CSCV/DSR · PreTradeFirewall + Atomic Fill"]
+        Roam["Add-on E/F: Continuity (continuity.sqlite) · Fleet (fleet.sqlite) · Local AI (LlamaCpp -ot / safemlx / PAIR)"]
     end
 
     Belt2 <-->|"Typed Domain Client Facades + EventSource SSE seq"| Ingress
     Ingress --> Turn & Par & Sec & Store
-    Belt0 <-->|"DomainPack Trait + <=12 Lens-Scoped Tools + 10m Idle Reaper"| Belt1
+    Belt0 <-->|"DomainPack + WorkbenchDataPod + HandoffCapsule (<=1KB) + <=12 Tool/Lens + Reaper 10p"| Belt1
 ```
 
----
+### 1.1. Năm vòng phụ thuộc hướng tâm trên 19 gói Cargo workspace
 
-### 2.1. Five Concentric Rings, 19 Cargo Workspace Packages & Automated `xtask` Traps
+Mọi phụ thuộc chỉ chảy vào tâm (`Ring 4 → Ring 3 → Ring 2 → Ring 1 → Ring 0`) và được kiểm tra tự động qua `cargo run -p xtask -- check-boundaries`:
 
-Dependencies flow strictly inward (`Ring 4 -> Ring 3 -> Ring 2 -> Ring 1 -> Ring 0`). Coding agents MUST respect every prohibition enforced by `cargo run -p xtask -- check-boundaries`:
-
-| Ring | Package / Surface | Physical Path | Canonical Ownership | Automated `xtask` Prohibitions & Traps (Violating Any Fails CI Immediately) |
+| Vòng | Gói / Bề mặt | Đường dẫn | Chủ sở hữu chuẩn | Bất biến biên giới (`xtask`) |
 |---|---|---|---|---|
-| **Ring 0** *(Zero-I/O)* | `custos-contracts` | `platform/contracts` | Pure domain aggregates, port traits (`AgentRuntimePort`, `ModelPort`, `OutboxPort`, `ShadowGitPort`, `WorkspaceFilesPort`), `ActionIntent`, `ExecutionPermit`, `AgentBlueprint`, `ContextPack`, `ContextReceipt`, `ResourceRef` (`URR`), `CausalBlameHunk`, `KernelGroundingChecker` (Half-ULP), `ColumnarFrame` (`CCF1`/`QTS2`), `DenseVectorIndex` (`CVI1`/`RVI2`). | **0** workspace crate dependencies; **0** `rusqlite`, `reqwest`, `std::fs`, `std::net`, `tokio::spawn`; **0** `pub mod quant;` or `pub mod research;`. |
-| **Ring 0** *(Pure Crypto/Gate)* | `custos-continuity-core` | `platform/continuity-core` | Pure `XChaCha20-Poly1305` (`chacha20poly1305` in `Cargo.lock`), `Ed25519`/`X25519`, `BLAKE3`, `zeroize`, pure `SecretGate` (`secret_gate.rs`). | **0 transitive** `rusqlite`, `sqlx`, `tokio`, `reqwest`, `axum`, `hyper`, `tauri`, `custos-daemon`, `custos-app-cli`, or `custos-workbench-*`. |
-| **Cross-Ring** | `custos-protocol` | `sdk/protocol` | Wire DTOs, 250 RPC constants (`local_api/methods.rs`), `MethodSpec` registry (`method_specs.rs`), `KeeperSpec`. | May depend **only** on `custos-contracts` among workspace crates. |
-| **Ring 1** *(Persistence)* | `custos-storage` | `platform/storage` | Single-writer / multi-reader SQLite WAL `FULL` (`StoragePool`, `ScopedSqlitePool`), Core migrations, 2-phase `FsArtifactStore` & `CasReferenceLedger`, `dataset_store.rs`, `OutboxQueue`, `CrashRecoveryEngine`, `profile_backup.rs`. | Cannot depend on `custos-engine`, `custos-integrations`, `custos-workbench-*`, or `apps/*`. Every migration table must be referenced in production Rust (`anti_cosmetic.rs`). |
-| **Ring 1** *(Host & I/O Adapters)* | `custos-integrations` | `platform/integrations` | LLM codecs (`RouterModelProvider`, `FallbackRouter`, `HealingModelProviderDecorator`, `LlamaCppBackend`, `safemlx`), CLI harnesses, single `HostSandboxSpec` (`seatbelt`, `bubblewrap`, `windows_job`, `developer`), `KeyringCredentialVault` + AEAD file fallback, MCP (`rmcp`, `CredentialInjectingToolProxy`), pinned-IP `net_guard.rs`, `HttpOhlcvFeedClient`, `LocalShadowGitAdapter`, `CleanTreeOracleRunner`, `WorktreeManager`, `PtySessionManager`, `JupyterKernelAdapter`, GPU drivers, Personal Broker spawners. | **0** dependencies on `apps/*`, `custos-engine`, or `custos-workbench-*`. Every child process uses `setpgid(0)` / `ProcessDropGuard` + `HostSandboxSpec` (`env_clear()`). |
-| **Ring 2** *(Cognitive Kernel)* | `custos-engine` | `platform/engine` | Single `UnifiedTurnEngine`, `OiEngine` (`T0..T6`, `S1Scout`, `S1Judge`, `PlanCompiler`, `WriteSetConflictChecker`, `PersonaPlanRunner`), `GraphRuntime` (`JoinSet`), `ContextCompiler`, `EpochCheckpointCompactor`, `RepoMap`, `GroundedReportUpdater`, `SupervisionCoordinator`, `PackRegistry`. | **0** `custos-storage`, `custos-integrations`, `custos-daemon`, `custos-protocol`, `custos-workbench-*`, `rusqlite`, `reqwest`, or `(std\|tokio)::process::Command::new`. |
-| **Ring 3** *(Vertical Domains)* | `custos-workbench-{assistant,coding,research,quant}` | `workbenches/{assistant,coding,research,quant}` | 5-part packs (`manifest/`, `migrations/`, `recipes/`, `schemas/`, `src/`). Own domain models, verifiers, domain SQLite repositories (`wb_*.sqlite`), and lens-scoped tools. | `workbenches/*/src/domain` forbids `rusqlite`, `reqwest`, `std::fs`, `tokio::fs`, `tokio::process` (**put `oos_vault.rs` in `quant/src/repository/`, NOT `domain/`!**). `workbenches/quant/src` forbids `reqwest`. |
-| **Ring 4** *(Composition Root)* | `custos-daemon` (`custosd` + `custos-worker`) | `apps/daemon` | Sole server composition root: HTTP/SSE/TCP Local API, `/v1/*` Gateway, `/mcp`, `CallerScopePolicy`, `ToolExecutor`, `Personas` (`Boss & Bots`, `Blackboard`), `governance.rs`, `git_projection.rs`, `reaper.rs`, `custos-worker`. | **TRAP 1:** `apps/daemon/src/application` forbids `(std\|tokio)::process::Command::new`!<br>**TRAP 2:** `application/research` & `application/workspaces/inspection` forbid `(std\|tokio)::fs` & `reqwest`!<br>**TRAP 3:** `application/quant` forbids `reqwest`!<br>**TRAP 4:** `--no-default-features --features lite` must compile (`#[cfg(feature = "cluster-...")]`). |
-| **Ring 4** *(CLI & SDK)* | `custos-sdk`, `custos-app-cli` | `sdk/client-rust`, `apps/cli` | `LocalApiClient` + pure-Rust headless CLI (`custos start`, `custos mcp-serve`, `tasks`, `ship`). | **TRAP 5:** `apps/cli` & `custos-sdk` forbid `tauri*`, `custos-storage`, `custos-integrations`, `custos-daemon` (`custos mcp-serve` proxies JSON-RPC stdio over `custos-sdk`, **0** `rmcp` import in `apps/cli`!). |
-| **Ring 4** *(Blind Relay)* | `custos-cloud` | `apps/cloud` | Target only under H09 and H10. Opaque relay and content-free wake, with documented routing metadata. | `--no-default-features` forbids decrypt/KDF crates (`age`, `chacha20*`, `aes-gcm`, `x25519-dalek`, `argon2`, `hkdf`, `custos-continuity-core`, `custos-storage`) & **0** `SigningKey` in non-test `src/`. |
-| **Ring 4** *(UI & Portal)* | `custos-app-desktop` + `apps/desktop/ui`, `apps/mobile`, `apps/website` | `apps/desktop`, `apps/mobile`, `apps/website` | Tauri v2 + React 19 UI; MIT/Apache-2.0 Mobile Companion; Docs/Showcase Portal. | `src/components/` forbids `daemonClient.request(` & `window.confirm(` (`0`); `new CustomEvent('custos:` `<= 68` (ratcheting down via `studioBus`); `artifactSandboxDocs.ts` forbids external CDNs; `src/{lib,api}` forbids zero-importer `.ts`; all `.rs/.ts/.tsx/.css` `<= 600` LOC. |
-| **Verification** | `custos-tests-{contract,e2e}`, `custos-testkit`, `xtask` | `tests/*`, `xtask` | Automated boundary, pack, contract, e2e, and 20-agent storage/footprint benchmarks. | Mandatory gate on every PR. |
+| **Ring 0** *(Zero-I/O)* | `custos-contracts` | `platform/contracts` | Aggregate thuần, port traits (`KernelPort`, `AgentRuntimePort`, `ModelPort`, `MemoryPort`, `OutboxPort`, `ShadowGitPort`, `WorkspaceFilesPort`, `NotebookDriverPort`, `ExecutionTargetPort`), `DomainPack`, `WorkbenchDataPod`, `HandoffCapsule`, `ActionIntent`, `Permit` (`INV-04`), `AgentBlueprint`, `TaintLevel`, `ContextPack`, `ContextReceipt`, `ContinuationPacket`, `ResourceRef` (`URR`), `CausalBlameHunk`, `KernelGroundingChecker`, `ColumnarFrame` (`CCF1`/`QTS2`), `DenseVectorIndex` (`CVI1`/`RVI2`). | **0** workspace dep; **0** `rusqlite`, `reqwest`, `std::fs`, `std::net`, `tokio::spawn`; **0** module miền `quant`/`research`. |
+| **Ring 0** *(Pure Crypto)* | `custos-continuity-core` | `platform/continuity-core` | Primitives mã hóa thuần (`XChaCha20-Poly1305`, `Ed25519`/`X25519`, `BLAKE3`, `zeroize`), envelope chuẩn mở và `SecretGate` thuần. | **0 bắc cầu** `rusqlite`, `sqlx`, `tokio`, `reqwest`, `axum`, `hyper`, `tauri`, `daemon`, `cli`, `workbenches/*`. |
+| **Cross-Ring** | `custos-protocol` | `sdk/protocol` | Wire DTO, danh mục hằng RPC (`local_api/methods.rs`), bảng phân loại quyền (`method_specs.rs`, `rpc_classification.rs`), `KeeperSpec`. | Chỉ phụ thuộc `custos-contracts`. |
+| **Ring 1** *(Persistence)* | `custos-storage` | `platform/storage` | SQLite WAL `FULL` single-writer / multi-reader (`StoragePool`, `ScopedSqlitePool`), Core migrations, `MemoryRepository`, `PersonaRepository`, 2-phase `FsArtifactStore` & `CasReferenceLedger`, `dataset_store.rs`, `OutboxQueue`, `CrashRecoveryEngine`, `profile_backup.rs`. | Cấm phụ thuộc `engine`, `integrations`, `workbenches/*`, `apps/*`. Mọi bảng migration phải có đường gọi production. |
+| **Ring 1** *(Host & I/O)* | `custos-integrations` | `platform/integrations` | LLM codecs (`RouterModelProvider`, `FallbackRouter`, `HealingModelProviderDecorator`, `LlamaCppBackend`, `OffloadPlacementPlanner`, `safemlx`), `WarmAcpPool` + CLI harnesses, 1 `HostSandboxSpec` (`seatbelt`, `bubblewrap`, `windows_job`, `developer`), `KeyringCredentialVault` + AEAD fallback, MCP (`rmcp`, `CredentialInjectingToolProxy`), `ConnectionCard` (`iroh`), `net_guard.rs`, `HttpOhlcvFeedClient`, `LocalShadowGitAdapter`, `CleanTreeOracleRunner`, `WorktreeManager`, `PtySessionManager`, `LocalPythonDriver`, Remote Compute (`ColabRelay`, `KaggleRelay`, `SshGpuFleetAdapter`, `UnslothExecutionDriver`), Personal Brokers. | **0** dep `apps/*`, `engine`, `workbenches/*`. Mọi tiến trình con bắt buộc `setpgid(0)` / `ProcessDropGuard` + `HostSandboxSpec`. |
+| **Ring 2** *(Cognitive Kernel)* | `custos-engine` | `platform/engine` | `TrustedKernel`, `CompletionGate`, `UnifiedTurnEngine`, `OiEngine` (`T0..T6`, `ParetoSelector`, `OptimizationEvaluator`, `S1Scout`, `S1Judge`, `PlanCompiler`, `WriteSetConflictChecker`, `PersonaPlanRunner`, `T4WorktreeCoordinator`), `GraphRuntime`, `ContextCompiler`, `EpochCheckpointCompactor`, `RepoMap`, `GroundedReportUpdater`, `SupervisionCoordinator`, `PackRegistry`. | **0** `storage`, `integrations`, `daemon`, `protocol`, `workbenches/*`, `rusqlite`, `reqwest`, `(std\|tokio)::process::Command::new`. |
+| **Ring 3** *(Vertical Pods)* | `custos-workbench-{assistant,coding,research,quant}` | `workbenches/*` | Cấu trúc đối xứng 5 phần (`manifest/`, `migrations/`, `recipes/`, `schemas/`, `src/`). Triển khai cả `DomainPack` lẫn `WorkbenchDataPod`, sở hữu model, verifier, DB miền `wb_*.sqlite` và tool theo lens. | `*/src/domain` cấm `rusqlite`, `reqwest`, `std::fs`, `tokio::fs`, `tokio::process` (**đặt `oos_vault.rs` ở `quant/src/repository/`**). `quant/src` cấm `reqwest`. |
+| **Ring 4** *(Composition Root)* | `custos-daemon` (`custosd` + `custos-worker`) | `apps/daemon` | Điểm lắp ráp server duy nhất: Protocol Hub (HTTP/SSE/TCP Local API, `/v1/*` Gateway, MCP inbound, A2A), `CallerScopePolicy`, `ToolExecutor`, `Personas` (`PersonaRoom`), `governance.rs`, `git_projection.rs`, `reaper.rs`, `custos-worker`. | **Cấm** `Command::new` trong `application/`; **cấm** `(std\|tokio)::fs` & `reqwest` trong `application/research` và `application/workspaces/inspection`; **cấm** `reqwest` trong `application/quant`; phải biên dịch `--no-default-features --features lite`. |
+| **Ring 4** *(CLI & SDK)* | `custos-sdk`, `custos-app-cli` | `sdk/client-rust`, `apps/cli` | `LocalApiClient` + CLI thuần Rust (`custos start`, `custos mcp-serve`, `tasks`, `ship`, `continuity`). | Cấm `tauri*`, `storage`, `integrations`, `daemon` (`custos mcp-serve` proxy JSON-RPC qua `custos-sdk`, **0** `rmcp`). |
+| **Ring 4** *(Blind Relay)* | `custos-cloud` | `apps/cloud` | Relay bản mã tùy chọn, push wake không nội dung, webhook wake router. | `--no-default-features` cấm crate giải mã/KDF (`age`, `chacha20*`, `aes-gcm`, `x25519-dalek`, `argon2`, `hkdf`, `continuity-core`, `storage`) và **0** `SigningKey` trong `src/` prod. |
+| **Ring 4** *(Surfaces)* | `custos-app-desktop`, `apps/desktop/ui`, `apps/mobile`, `apps/website` | `apps/{desktop,mobile,website}` | Tauri v2 + React 19 UI; Mobile Companion (MIT/Apache-2.0); Website tài liệu. | `src/components/` cấm `daemonClient.request(` & `window.confirm(`; cấm CDN ngoài trong `artifactSandboxDocs.ts`; mọi file `.rs/.ts/.tsx/.css` **`<= 600` LOC**; cấm `.unwrap()`/`.expect()`/`panic!()` trong code Rust production. |
+| **Kiểm thử** | `custos-tests-{contract,e2e}`, `custos-testkit`, `xtask` | `tests/*`, `xtask` | Kiểm boundary, pack, contract, e2e, storage benchmark 20 agent. | Cổng bắt buộc cho mọi thay đổi. |
 
 ---
 
-### 2.2. Canonical Internal Rules Across Backend, Domains & Desktop UI/UX
+## 2. Ba Vùng Tin Cậy, Taint Tracking và Giao Thức `WorkbenchDataPod`
 
-1. **Canonical Domain Vocabulary (`CanonicalPodId` + `DomainLabelAdapter`):**
-   - Internal storage, Rust crates, RPC payloads, and stores standardize on `'assistant' | 'coding' | 'research' | 'quant'`.
-   - `DomainLabelAdapter` in `workbenchRegistry.ts` maps display names (`Copilot`, `Coding`, `Research`, `Quant`) and left-rail `ScopeId` labels (`Space`, `Project -> Repo -> Worktree`, `Study`, `Strategy Book`) so non-coding users never see Git/Worktree terminology.
-   - Cross-domain provenance uses `URR` (`urr://<pod>/<kind>/<id>@v<N>`) stored in `artifact_lineage_edges`.
-2. **Single `UnifiedTurnEngine` & Append-Only KV-Cache Pipeline (`SB1`, `SB2`):**
-   - Collapse `TaskRuntime::execute_model_turn` and `GovernedAgentRuntime` into one `UnifiedTurnEngine` (removing the fake `"governed-agent-runtime"` entry from `HarnessRegistry` in `coordinators.rs`).
-   - Universal per-run `SteerMailbox` + explicit `"round_limit_reached"` resumable checkpoint at round 8 + structured `CanonicalTurnEnvelope` (`Text | Image | ToolUse | ToolResult`) + `OpaqueProviderSidecar` + 24-byte trailing prefix streaming healer + probed catalog `context_window` + `PrivacyRouter` (`LocalOnly` locked to MLX/Ollama/`llama-server`/trusted LAN `PAIR`).
-   - Prompt layout locks **Block 1** (`System Policy Pin` + sorted `<= 12` active-pod tools) byte-identical across turns, compacts **Block 2** via `ContextCompiler` + `EpochCheckpointCompactor` + `cas://` handles (0 LLM tokens), and appends dynamic `RepoMap` / `Steering` / `ContextDelta` (`untrusted`) strictly at **Block 3 (tail user turn)**.
-3. **Single `HostSandboxSpec` & 3-Boundary `SecretGate` (`SB3`):**
-   - Route all 5 child launchers (`bash`, CLI harnesses, MCP stdio, Python notebook, `keeper`) through one `HostSandboxSpec` (`env_clear()` allowlist, network OFF default, raw + `fs::canonicalize()` deny-read on `~/.custos`, `oos_vault`, `~/Documents`, browser profiles for **both** `developer_bash` and `cli_harness`).
-   - Enforce mandatory per-profile `CUSTOS_IPC_TOKEN`, `KeyringCredentialVault` default (`XChaCha20-Poly1305` file fallback), pinned-IP `net_guard` + `fence_untrusted_web_content`, and `SecretGate` across LLM egress, L7 `CredentialInjectingToolProxy`, and `Git Ship`.
-4. **`Custos Harness Bus` & 3-Signal Parallel Engine (`SB4`):**
-   - Expose 7 Universal Cross-Harness Primitives (`<= 12` default tools + progressive `mcp_search_tools` / `skill_read`) across Native + `/v1/*` real SSE Gateway + `/mcp` HTTP/SSE + `custos mcp-serve` stdio.
-   - Unlock heterogeneous harnesses in `OiEngine` / `GraphRuntime` / `BossDelegation` driven by 3 signals (`WriteSetConflictChecker` x Hardware `LanePolicy` x `S1Judge` uncertainty), with CoW worktree `linked_caches`, `CUSTOS_PORT_BASE`, early loser pruning (`SIGKILL`), and active auto-pausing `SupervisionCoordinator` watchdog.
-5. **Four Domain Referee Cores (`SB5`):**
-   - **Copilot (`assistant`):** `AgentBlueprint` (`plan/apply` cutting at least 1 leg of the lethal trifecta) + separate-process read-first Personal Brokers (`LocalOnly`) + `AssistantDraft` (`parent_draft_id` v1<->v2 diff) + Outbox evidence-based operator reconciliation + 1-click Runbook Presets.
-   - **Coding (`coding`):** Local Delta Plane (`TurnReviewLensBar` 4 lenses -> `file_history.diff`, `[target..latest]` rewind, repo-wide risk-ordered `SemanticReviewUnit` + `Reviewed` state, unified `SubthreadHostContext` 3-way Apply/Discard preserving subagent blame, PTY quiescence debounce) -> Pre-Ship Physical Gate (`ShadowGitPort::build_hunk_tree_oid` via ephemeral `GIT_INDEX_FILE`, `frozen_control_globs`, `SecretGate`, 0 pending `Queue Notes`, detached clean-tree Polyglot Oracle) -> Clean `Ship` & deterministic GitHub PR Dossier (`Permit`).
-   - **Research (`research`):** First-class `studies` table + `study_id` across all 8 `wb_research.sqlite` tables (auto-migrating legacy `localStorage` studies) + pure `&[u8]` `flate2` `/FlateDecode` PDF text/bbox extractor + lexical ALCE capped at `L1Cited` + `GroundedReportUpdater::update_with_one_retry` 1-shot Half-ULP self-repair + numeric `CompareToParentChart` & consent-gated `curate_from_runs`.
-   - **Quant (`quant`, Research-First + Paper OMS):** Corporate-action `adj_factor` + per-`bar_ts` PIT + `delisting_return` + pure `FactorAst` + `ExecutionCostModel` (square-root impact & participation cap) + Pearson-kurtosis & `quant_trial_ledger` DSR + purged/embargoed CSCV PBO + physical `<profile_root>/oos_vault/` single-burn RPC + synchronous zero-TOCTOU `PreTradeFirewall` at BOTH draft & approve (full economic `argument_digest`, durable one-way Kill-Switch, single-tx atomic paper fill + session Δ NAV).
-6. **Desktop UI/UX Internal Architecture (`SB6–SB10`):**
-   - **4-Tier State Ownership:** *(1)* Coalesced daemon projections (`governance.rs` + paginated supervision queue, retiring `DashboardPage` 21-RPC N+1 & `BotsRoomPage` 4-RPC fan-out) + `global_events.ts` SSE (`seq` + topic-scoped invalidation retiring the 58-site `custos:workspace-mutated` storm); *(2)* `StudioLayoutStore.ts` (`0` new fields in `AppContext.tsx`); *(3)* single `workbenchRegistry.ts` SSOT; *(4)* single `prefsStore.ts` (`custos.prefs.v2` consolidating 25 `localStorage` keys).
-   - **Max-3-Layer Chrome Budget & Continuous `Calm Copilot <-> 40/60 Proof Split <-> Pro Studio` Morphing:** Allow pinned companion proof tabs in `canvas_layout.ts` (`40%` live chat left and `60%` Stage/Diff/PDF/Tearsheet right, `< 960px` auto-collapsing Left Rail, single 4-cluster Proof Action Bar `[Lens ▾] · [Audit] · [Ask Why / Steer] · [Approve / Ship ▾]`). Unify `/studio` and `/bots` onto 1 `UnifiedComposer`, 1 `AgentActionCard` trace, 1 `SubthreadHostContext`, and 1 2-Surface `SovereignStagePanel` (`canvas` | `zen`).
-   - **5 Non-Overlapping Coordination Surfaces:** TopBar `Bell` = new-event deep-links; Right Inspector `Inbox/Team` = in-context approvals/questions; `/bots` = Boss & Specialist Bot delegation rooms; `/dashboard` = global multi-run waterfall & queues; `DownSidebar` = single selected `run_id` technical log tail + `ContextReceipt / ContextDelta` pill.
-   - **Dual-Mode Theme Sync:** Align `.agents/rules/desktop_ui_architecture_standards.md` with `src/styles/theme.css` (`Warm Paper #faf9f6` Light & `Warm Obsidian #171716` Dark semantic tokens).
+### 2.1. Ba Vùng Tin Cậy (`Trust Zones`), Nhãn Đảm Bảo và Suy Giảm Quyền Ủy Quyền
+
+| Vùng tin cậy | Thành phần nằm trong vùng | Mức đảm bảo (`Assurance Label`) | Quy tắc kiểm soát bắt buộc |
+|---|---|---|---|
+| **Zone 0 — Kernel / Verified** | `TrustedKernel`, `CompletionGate`, `Permit` FSM, `WorkspaceWriteCoordinator`, `Clean-Tree Oracle`, `PreTradeFirewall`, `SecretGate`, `OutboxQueue`. | **`Verified`** (được Kernel thực thi hoặc xác minh độc lập trên bản sao sạch ngoài quyền ghi của agent). | Không một tool, skill, extension, prompt hay subagent nào có thể ghi đè quyết định của Zone 0. |
+| **Zone 1 — Sandboxed / Observed** | Tiến trình con dưới `HostSandboxSpec` (`developer_bash`, `UnifiedTurnEngine` tool runs, `WarmAcpPool`, `Claude Code`/`Codex`/`OpenCode` bọc sandbox, `LocalPythonDriver`, MCP stdio local, `custos-worker`). | **`Observed`** (quan sát được command, exit code, file diff, network policy, nhưng suy luận nội bộ của CLI ngoài có thể ẩn một phần). | `env_clear()`, tắt mạng mặc định, chặn đọc đường dẫn nhạy cảm, mọi output lớn đẩy CAS, không cầm khóa bí mật thô. |
+| **Zone 2 — External / Provider-Governed** | Cloud LLM APIs, remote MCP servers, A2A external agents, GitHub/GitLab/Forgejo webhooks & CI, dữ liệu web/PDF bên ngoài, Colab/Kaggle/SSH runners từ xa. | **`Provider-Governed` / `Untrusted`** (phần không quan sát được phải gắn nhãn `unknown`, cấm tuyệt đối đổi thành `0` hay `verified`). | Đầu vào từ Zone 2 mặc định gắn `TaintLevel::Untrusted`; không bao giờ được nâng thẳng thành lệnh hệ thống hay policy. |
+
+- **Lan truyền vết bẩn (`TaintLevel`: `Clean | Untrusted | HighlySensitive`) & Cắt Confused Deputy:**
+  - Mọi dữ liệu từ web fetch, comment issue/PR của người lạ, tài liệu PDF ngoài hoặc MCP ngoài mang `TaintLevel::Untrusted`; dữ liệu từ Personal Brokers, Vault hoặc dữ liệu hạn chế mang `TaintLevel::HighlySensitive` + `PrivacyTier::LocalOnly`.
+  - **Suy giảm quyền khi ủy quyền (`Delegation Diminishment` / IBCT):** Subagent con hoặc Bot được `@mention` chỉ nhận tập con hẹp hơn hoặc bằng quyền, thư mục `write_set`, `PrivacyTier` và trần ngân sách của phiên cha. Mọi `Permit` (`INV-04`) là đơn dụng (`max_uses = 1`) và khóa cứng `argument_digest` để chống tấn công đánh tráo tham số sau khi duyệt.
+
+### 2.2. Hợp đồng `DomainPack` + `WorkbenchDataPod` và `HandoffCapsule` tự chứa
+
+Để giữ đúng tỷ lệ **`5% Spine + 95% Pods`**, mỗi workbench triển khai đồng thời **`DomainPack`** (khai báo roles, jobs, verifiers, tools theo lens) và **`WorkbenchDataPod`** (`activate`, `hibernate`, `footprint`, `reclaim_rebuildable_indexes`, `resolve_capsule` — hiện `CodingSymbolPod` đã có, cần hoàn tất đồng bộ cho `Research`, `Quant`, `Assistant`):
+
+- **Giao tiếp xuyên Pod bằng `HandoffCapsule` (`<= 1 KB`):** Khi một Bot hoặc Pod hoàn tất công việc và bàn giao sang Copilot hay `/bots`, nó phát ra `HandoffCapsule` bất biến gồm `urr` (`urr://<pod>/<kind>/<id>#<sha256>`), `summary_markdown <= 1024 B`, `verifier_seal` của Zone 0, và `cas_preview_hash` tùy chọn.
+- **Tách bảng vật lý, chống gãy lịch sử khi gỡ Pod:** `HandoffCapsule` lưu trong bảng `blackboard_artifacts` (tách biệt hoàn toàn khỏi `notes` cá nhân của người dùng). Nhờ capsule tự chứa tóm tắt và con dấu xác minh, ngay cả khi Pod nguồn đang ngủ đông (`hibernate` sau 10 phút rảnh bởi `reaper.rs`) hoặc đã gỡ cài đặt, Copilot và `/bots` vẫn hiển thị đầy đủ kết quả xác thực mà không cần mở lại `wb_*.sqlite`.
 
 ---
 
-## 3. 1:1 Traceability Matrix, Global Guardrails & Original `600-LOC` Pre-Split Register
+## 3. Mười điểm chẻ đôi nội bộ cần hợp nhất triệt để (`SB1–SB10`)
 
-### 3.1. Complete Report (`§0–§14`) & Split-Brain (`SB1–SB10`) Traceability Matrix
+Đối chiếu trực tiếp mã nguồn hiện tại với kiến trúc chuẩn ở trên xác định 10 điểm chẻ đôi phải hợp nhất về một chủ sở hữu duy nhất:
 
-| Source Requirement (`Report` & `Split-Brain`) | Mapped Plan Tasks |
-|---|---|
-| **Report §0–§2** · Proven Storage Phase 1–5 baseline & Documentation Triad / `.agents/rules` internal design sync (`SB10`) | **T-1.1, T0.0** |
-| **Report §3.1** · Unified `HostSandboxSpec` across 5 launchers, raw+canonical Seatbelt/bwrap deny-read (both `bash` & `cli_harness`), Keychain + AEAD fallback, symlink-safe `High` write paths, mandatory `CUSTOS_IPC_TOKEN`, L7 `CredentialInjectingToolProxy` + `SecretGate`, pinned-IP `net_guard` (`SB3`) | **T0.1, T0.8, T1.1–T1.6** |
-| **Report §3.2, §10.1** · Single `UnifiedTurnEngine` (retire fake `"governed-agent-runtime"`), universal `SteerMailbox`, round-8 checkpoint, structured `CanonicalTurnEnvelope` + `OpaqueProviderSidecar`, Block-1 KV-cache stability, `ContextCompiler` + `EpochCheckpointCompactor`, 24B streaming healer, catalog `context_window`, `FallbackRouter` + `PrivacyRouter` (`LocalOnly` / LAN `PAIR`), `safemlx` (`SB1, SB2`) | **T1.7, T1.7b, T1.8, T1.9, T4.5** |
-| **Report §10.2, §10.3** · Real incremental SSE + native `tool_calls` Gateway, bidirectional `ClaudeJson` stdin & honest Tier-1 vs PTY labels, `custos start` + `custos mcp-serve` stdio, 7 Universal Harness Bus Primitives (`<= 12` default tools) + Layer-2 Optional Connectors | **T1.10, T1.11, T1.12, T1.13, T1.14** |
-| **Report §10.4** · Heterogeneous multi-harness dispatch, 3-signal `OiEngine`/`GraphRuntime` waves (`WriteSetConflictChecker` x Hardware `LanePolicy` x `S1Judge`), CoW race `linked_caches` + early loser pruning, active auto-pausing `SupervisionCoordinator` watchdog (`SB4`) | **T1.15, T1.16, T1.17** |
-| **Report §4.3, §6 W2, §12.2** · Strict `is_reducing`, PBO matrix fix, delete `FactorExpr` substring fallback, full economic permit digest, durable one-way Kill-Switch + `OutboxPort::cancel_pending`, zero-TOCTOU `PreTradeFirewall`, atomic single-tx paper fill + session Δ NAV, `adj_factor` + per-`bar_ts` PIT + `delisting_return`, Pearson-kurtosis/ledger DSR + purged/embargoed CSCV, physical `<profile>/oos_vault/` single-burn RPC + Tearsheet `vA<->vB` diff, `ExecutionCostModel` (`SB5`) | **T0.2, T0.3, T0.6, T2.1–T2.8** |
-| **Report §4.1, §12.1** · Pre-Git Local Delta Plane (`TurnReviewLensBar` 4 lenses, `[target..latest]` rewind, repo-wide `SemanticReviewUnit` + `Reviewed` state, 3-way Subthread Apply/Discard keeping subagent blame, PTY quiescence debounce) -> ephemeral `GIT_INDEX_FILE` hunk `Ship` + `frozen_control_globs` + `SecretGate` + 0 pending `Queue Notes` + detached clean-tree Polyglot Oracle -> deterministic GitHub PR Dossier + Permit | **T3.1, T3.2, T3.3, T3.4** |
-| **Report §4.2, §12.2** · Rented GPU <-> `custos-worker` fix, `SynthesisAuditBar` violation rows, lexical ALCE capped at `L1Cited` + `claim_level_transitions` + 1-shot Half-ULP `GroundedReportUpdater`, first-class SQLite `studies` + `study_id` across 8 tables (migrating `localStorage` studies), pure `&[u8]` `flate2` `/FlateDecode` PDF extractor, UI for `experiment.submit`, `curate_from_runs`, numeric `CompareToParentChart` (`SB5`) | **T0.4, T0.5, T3.5, T3.6, T3.7** |
-| **Report §11.1–§11.2, §12.2** · Offline SVG `mermaid.mjs` + real `lucide-fallback.mjs` + utility CSS; continuous `Calm Copilot <-> 40/60 Proof Split <-> Pro Studio` (shared across `/studio` & `/bots`, fixing `stage-architecture.test.mjs:198`); single `UnifiedComposer` (delete `BotRoomComposer`), inline `@persona`, merged `AgentActionCard`, preloaded `katex` CSS, `DownSidebar` `ContextDelta`; Stage Markdown/Code pin, interactive Grounded Pills, colored `vA<->vB` diff, 4-domain `SpatialSelection`; single `workbenchRegistry.ts` SSOT + `DomainLabelAdapter`; retire `/dashboard` 21-RPC N+1 & 58x `custos:workspace-mutated` storm + `prefsStore` `custos.prefs.v2` (`SB6–SB10`) | **T0.7, T3.8, T3.9, T3.10, T3.11, T3.12** |
-| **Report §5, §9.1–§9.5, §13, §14** · Move 22 leaked tables out of Core `custos.db` (`103 -> 81`), lock 5 Zero-Footprint & single-owner laws in `xtask`, `assistant_drafts.parent_draft_id` + Outbox operator reconciliation, declarative `AgentBlueprint` (`plan/apply`, Option C) + Runbook Presets, separate-process Personal Brokers (`LocalOnly`) + approved `safemlx` (`SB5`) | **T4.1, T4.2, T4.3, T4.4, T4.5** |
+| ID | Tầng | Hiện trạng chẻ đôi trong mã nguồn | Kiến trúc chuẩn đích sau refactor | Task đóng |
+|---|---|---|---|---|
+| **SB1** | Engine · Vòng lặp Agent | `GovernedAgentRuntime` (đăng ký harness giả `"governed-agent-runtime"` ở `coordinators.rs`) chạy song song `TaskRuntime::execute_model_turn` (`model.rs`). `provider.rs` làm phẳng `structured_messages`; chạm trần round bỏ dở tool call và đánh `Completed`. | **1 `UnifiedTurnEngine`** duy nhất với `SteerMailbox` chung cho mọi mode, `CanonicalTurnEnvelope` + `OpaqueProviderSidecar`, và suspend/resume checkpoint có chủ đích ở trần round. | **T1.7, T1.7b, T1.8, T3.9** |
+| **SB2** | Engine · Context & Cache | `ContextCompiler`, `TokenAwareContextCompiler`, `EpochCheckpointCompactor`, `SecretRedactor` chưa nối vào đường chạy chính; `model.rs` ghép chuỗi thủ công và truyền token budget vào tham số đếm ký tự (`max_history_chars`, lệch 4x); `ContextReceipt` hardcode `"no-redaction-applied"` còn `native.rs` bỏ sót receipt ở nhánh có prompt. | **1 pipeline context 3 khối** nối `ContextCompiler` + `EpochCheckpointCompactor` + `SecretRedactor` chuẩn `SecretGate`, khóa Block 1 bất biến KV-cache, thống nhất đơn vị từ catalog thật và phát `ContextReceipt` + `ContextDelta` cho cả model & native. | **T1.7b, T1.8, T1.9, T3.9** |
+| **SB3** | Integrations · Bảo mật & Ingress | 5 launcher tiến trình riêng (`developer.rs`, `adapter.rs`, `transports.rs`, `notebook/driver.rs`, `keeper.rs`) với chính sách lệch nhau (`CliHarness` rỗng `denied_read_paths` & thiếu `env_clear()`; MCP stdio, Notebook, `keeper` chưa bọc OS sandbox); loopback thiếu `CUSTOS_IPC_TOKEN` mặc định `Owner`; `path_policy` lọt dangling symlink; `SecretGate` chưa chặn đủ 3 cửa; `FileCredentialVault` còn base64. | **1 `HostSandboxSpec`** cho cả 5 launcher; `CUSTOS_IPC_TOKEN` tự sinh per-profile (`0600`/Keychain) đồng bộ ở daemon + Tauri + SDK; `path_policy` dùng `symlink_metadata`/`read_link`; AEAD file fallback; `CredentialInjectingToolProxy` + 3-Gate `SecretGate`; khóa chặt `MethodSpec` & Mobile scopes. | **T0.1, T0.8, T1.1–T1.6** |
+| **SB4** | Engine & Daemon · Song song | `OiEngine` + `GraphRuntime` chạy song song `boss_delegation/*`, bị ép `.with_preferred_mode("model")` ở 12 điểm điều phối; thiếu `CancellationToken` xuyên bước; `T4WorktreeCoordinator` hardcode `"t4_task"`, rò lease khi lỗi và tắt kiểm prefix (`None`); watchdog chỉ ghi log thụ động. | **Bộ lập kế hoạch 3 tín hiệu** (`WriteSet` × Hardware `LanePolicy` × `S1Judge`) mở đa harness thật, `CancellationToken` xuyên suốt, `T4` giữ `task_id`/rollback/prefix check trên candidate cách ly, early pruning `SIGKILL`, và watchdog chủ động auto-pause. | **T1.15–T1.17** |
+| **SB5** | Storage & Thực thể Pod | Core `store.db` chứa 102 bảng ròng (lẫn 22 bảng Coding/Research/Continuity/Fleet); `WorkbenchDataPod` mới có `CodingSymbolPod`; `research_studies`/`study_id` chưa nối hết Rust (UI lưu `localStorage`); Quant `oos_vault/`, `ExecutionCostModel`, `calculate_pbo_cscv_purged`, `RiskPermitConfig`, `AgentBlueprint` chưa nối trọn đường chính; `profile_backup` chưa vô hiệu grant/outbox/job khi restore. | **Zero-Footprint thật:** Core `<= 80` hướng `~40` bảng; hoàn tất `WorkbenchDataPod` cho 4 Pod; `Study` hạng nhất trong `wb_research.sqlite`; `oos_vault/` vật lý chỉ mở qua burn RPC; nối đủ cost model, purged CSCV, `PreTradeFirewall` 2 đầu & atomic fill; restore sạch quyền/hiệu ứng. | **T-1.1, T2.1–T2.8, T3.6–T3.7, T4.1–T4.4** |
+| **SB6** | Protocol & UI · Registry & ID | Nhiều bí danh mỗi miền (`copilot/assistant/chat`, `engineering/coding/code`) và 4 registry UI chồng lấn (`workbenchRegistry.ts`, `workbenches/registry.tsx`, `StageRegistry.ts`, `workbenchResources.tsx` > 1.100 LOC); lẫn nhãn Git/Worktree vào Research & Copilot. | Chuẩn hóa nội bộ `CanonicalPodId` (`assistant \| coding \| research \| quant`), **1 `workbenchRegistry.ts` SSOT** duy nhất + `DomainLabelAdapter` ánh xạ nhãn hiển thị theo từng miền. | **T3.8, T3.11** |
+| **SB7** | Desktop UX · Chồng chrome & `tabScope` | Quá nhiều lớp thanh điều hướng thu hẹp vùng giữa; `sanitizeScopeTabs` (`canvas_layout.ts`) tự xóa tab bằng chứng chéo miền khi mở từ Copilot. | Ngân sách tối đa 3 lớp chrome + hình học liên tục `Calm 1-Col ↔ 40/60 Proof Split ↔ Pro Studio`, cho phép companion Proof tab chéo miền và tự thu Left Rail khi `< 960px`. | **T3.8, T3.11** |
+| **SB8** | Desktop UX · Trùng triage & N+1 RPC | 4 bề mặt triage chồng chéo (`CopilotLiveDesk`, Right `Inbox/Team`, `/bots`, `/dashboard`); `/dashboard` bắn 25 RPC (5 list + 20 `listSessionRuns`) kèm `120s` `setInterval`; `AppTopBar` ghi comment Back/Forward nhưng thiếu điều khiển thật. | Phân định dứt khoát **5 bề mặt điều phối**; `/dashboard` và `/bots` tiêu thụ projection gộp phân trang từ `governance.rs` + SSE (`<= 2` RPC, 0 polling nền). | **T3.12** |
+| **SB9** | Desktop UX · Hai chat & hai Stage | `/studio` dùng `UnifiedComposer.tsx` còn `/bots` giữ riêng `BotRoomComposer.tsx` (400 LOC) lặp `@mention`, `/slash`, skills và split Stage riêng; trace chat phân mảnh qua nhiều thẻ nhỏ. | **1 `UnifiedComposer`** duy nhất (xóa `BotRoomComposer.tsx`), **1 `AgentActionCard`**, **1 `SubthreadHostContext`**, **1 `SovereignStagePanel`** 2 bề mặt (`canvas` \| `zen`) dùng chung cho cả `/studio` và `/bots`. | **T3.8–T3.10** |
+| **SB10** | Desktop State, Bus & Theme | `AppContextType` phình tới 140 trường; `studioBus.ts` và `prefsStore.ts` chưa được nối làm chuẩn duy nhất; `custos:workspace-mutated` phát tán diện rộng (59 điểm); 143 lượt `localStorage.` và 16 `setInterval(`. | **4 tầng sở hữu state rõ ràng:** Daemon Projections + SSE `seq` → `StudioLayoutStore` (0 thêm trường vào `AppContext`) → `studioBus` theo topic → `prefsStore` (`custos.prefs.v2`), tuân thủ tuyệt đối token `theme.css` (`Warm Paper / Warm Obsidian`). | **T0.0, T3.8, T3.12** |
 
-### 3.2. Global Guardrails & Original `600-LOC` Pre-Split Register on `vi`
+---
 
-- **Documentation Triad (`Custos/AGENTS.md` Rule 2):** Execute **T0.0** first and keep `Custos.md` -> `docs/architecture/*.md` -> `docs/development/codebase-architecture.md` synchronized whenever files/ports/boundaries change.
-- **Rust & Dependency Discipline (Rules 3 & 3.2):** Zero `unwrap()`/`expect()`/`panic!()`/`unreachable!()` in production; `CancellationToken` on long loops; **0 new external Cargo crates or npm packages without explicit human sign-off** (`flate2`, `chacha20poly1305`, and `rmcp` are **already** in `Cargo.lock`; `mermaid`, `ts-rs`, `windows-sys`, `lopdf`, `safemlx_lm` require sign-off).
-- **Git Discipline (Rule 5):** Never `git reset --hard`, never `git push --force`, never commit/push without explicit human authorization.
-- **Mandatory Pre-Split Register (Split Cohesive Submodule BEFORE Adding Lines):**
-  - **600 LOC:** `workbenches/quant/src/pack_tools.rs` (`-> pack_tools/{market,order,research}_tools.rs`), `apps/desktop/ui/src/components/shell/AppWorkspaceShell.tsx` (`-> useShellMorph.ts`), `apps/daemon/src/api/tests/sessions.rs` (`-> sessions_rewind_tests.rs`).
-  - **597–599 LOC:** `ResearchSynthesisView.tsx` (599 `-> SynthesisAuditBar.tsx`), `workbenches/quant/src/services/sweep.rs` (599 `-> sweep_ledger.rs`), `platform/engine/.../execution/model.rs` (599 `-> UnifiedTurnEngine` submodules), `daemon_client.ts` (599 — barrel only), `package_management.rs` (599), `compute.rs` (599), `ExecutionView.tsx` (598 `-> ExecutionRiskControls.tsx`), `personas/mod.rs` (598), `workbenches/quant/src/services/orders.rs` (597 `-> paper_fill.rs, kill_switch.rs`), `harnesses/adapter.rs` (597 `-> adapter_sandbox.rs`), `api/builder.rs` (597), `CommandPalette.tsx` (597).
-  - **575–595 LOC:** `quant/src/domain/engine.rs` (595 `-> execution_cost.rs`), `personas/rooms.rs` (595), `ArtifactsWorkbenchPane.tsx` (594), `sandbox/developer.rs` (593 `-> developer_bash.rs`), `quant_client.ts` (593), `tool_executor/executor.rs` (593 `-> path_policy.rs`), `model_helpers.rs` (588), `research/sources.rs` (586), `research/src/pack_tools.rs` (582), `AgentActionCard.tsx` (582), `workflow/mod.rs` (581), `assistant/outbox.rs` (581), `AppContext.tsx` (579 — **0 new fields!**), `context/compiler.rs` (578 `-> context/pack/delta.rs`), `copilot_tools.rs` / `boss_delegation/mod.rs` (577 `-> harness_bus_tools.rs`), `BotsWorkbenchPane.tsx` / `vector_index.rs` (576), `StageContext.tsx` / `outbox_dispatch.rs` (575 `-> useStageCompare.ts`), `DashboardPage.tsx` (572), `quant/src/repository/mod.rs` (570 `-> oos_vault.rs, paper_settlement.rs`), `materialize.rs` / `openai_gateway.rs` (559 / 558).
+<a id="data-storage"></a>
 
-### 3.3. Standard PR Verification Commands
+# PHẦN II — KIẾN TRÚC DỮ LIỆU, BỐN TẦNG TRÍ NHỚ (`MEMORYPORT`) VÀ PHỤC HỒI
 
-```bash
-cargo run -p xtask -- check-boundaries
-cargo run -p xtask -- validate-packs
-cargo check -p custos-daemon --no-default-features --features lite --offline
-cargo fmt --all -- --check
-cargo clippy --workspace --all-targets --offline -- -D warnings
-cargo test -p custos-contracts -p custos-continuity-core -p custos-storage -p custos-integrations -p custos-engine -p custos-daemon -p custos-cloud -p custos-app-cli -p custos-sdk --lib --offline
+## 4. Mô hình thực thể cốt lõi, phân vùng lưu trữ và 4 tầng trí nhớ
 
-# When Desktop / Mobile UI or smoke tests change:
-npm --prefix apps/desktop/ui run build
-node --test tests/desktop/canvas-smoke.mjs tests/desktop/model-catalog-smoke.mjs tests/desktop/stage-architecture.test.mjs xtask/scripts/checks-smoke.mjs
-npm --prefix apps/mobile/ui run build && npm --prefix apps/mobile/ui test
+### 4.1. Đồ thị thực thể cốt lõi và thang nâng cấp `Query → Candidate → Task`
+
+```mermaid
+erDiagram
+    PROJECT ||--o{ WORKSPACE : groups
+    WORKSPACE ||--o{ SESSION : scopes
+    WORKSPACE ||--o{ TASK : binds
+    SESSION ||--o{ TURN : appends
+    TURN o|--o{ TURN : parent_of
+    TURN o|--o| TASK_CANDIDATE : proposes
+    TASK_CANDIDATE o|--o| TASK : promotes_to
+    TASK ||--o{ RUN : executes
+    TURN o|--o{ RUN : triggers
+    RUN ||--o{ ARTIFACT_VERSION : produces
+    ARTIFACT_VERSION ||--o{ LINEAGE_EDGE : derived_from
+    ARTIFACT_VERSION ||--o{ EVIDENCE : supports
+    TASK ||--o{ EVIDENCE : verifies
+    RUN ||--o{ ACTION_INTENT : requests
+    ACTION_INTENT ||--o| PERMIT : authorizes
+    ACTION_INTENT ||--o| OUTBOX_ENTRY : queues
+    OUTBOX_ENTRY ||--o| RECEIPT : settles
 ```
 
----
+- **Thang chuyển tiếp tự nhiên từ hỏi đáp nhẹ sang công việc có kiểm chứng (`Session FSM` tách bạch `Task FSM`):**
+  1. *Ephemeral Query:* Hỏi nhanh trong `Session` — trả lời ngay, không sinh thẻ `Task` rác hay tạo worktree.
+  2. *Implicit Task Candidate:* Khi lượt chạy bắt đầu sửa file, đề xuất kế hoạch nhiều bước hoặc sinh artifact đáng lưu, hệ thống ghi nhận ứng viên nhẹ mà không làm gián đoạn mạch chat.
+  3. *Governed Task:* Khi cần ngân sách riêng, chạy nền đa bước, đua song song, kiểm chứng `CompletionGate` hoặc xin `Permit`/Ship, công việc mới mang đầy đủ `TaskContract`, `Run`, `EvidenceBundle` và `ContinuationPacket`.
+- **Định danh tài nguyên xuyên miền (`URR`):** Mọi vật chứng mang định danh bất biến `urr://<pod>/<kind>/<id>@v<N>` (hoặc kèm `#<sha256>` trong `HandoffCapsule`), nối qua `artifact_lineage_edges` để khi một nguồn gốc thay đổi, chỉ đúng các nút hậu duệ bị đánh dấu `stale`.
 
-## 4. Wave Dependency DAG & Disjoint Parallel Worktree Execution
+### 4.2. Phân vùng lưu trữ đa kho Zero-Footprint
 
 ```mermaid
 flowchart LR
-    Wm1["Wave -1: T-1.1 Storage Phase 1-5\n( Recheck recovery before rollout)"] --> W0["Wave 0: T0.0 + T0.1-T0.8\n(Docs Sync + Finish T0.4, T0.7, T0.8)"]
-    W0 --> W1A["Wave 1A: T1.1-T1.6\n(HostSandboxSpec, AEAD Vault, IPC Token, Pinned SSRF)"]
-    W0 --> W1B["Wave 1B: T1.7-T1.11\n(Single UnifiedTurnEngine, KV-Cache, 24B Healer, Real SSE)"]
-    W1A --> W1C["Wave 1C: T1.12-T1.14\n(Custos Harness Bus 7 Primitives + Connectors)"]
-    W1B --> W1C
-    W1B --> W1D["Wave 1D: T1.15-T1.17\n(3-Signal Parallel OiEngine/GraphRuntime + Watchdog)"]
-    W1A --> W2["Wave 2: T2.1-T2.8\n(Quant PreTradeFirewall, Cost, PIT, Physical oos_vault)"]
-    W1C --> W3A["Wave 3A: T3.1-T3.4\n(Pre-Git Hunk Ship, Clean-Tree Oracle, PR Dossier)"]
-    W1C --> W3B["Wave 3B: T3.5-T3.7\n(First-Class Study DB, FlateDecode PDF, Half-ULP Repair)"]
-    W1B --> W3C["Wave 3C: T3.8-T3.12\n(40/60 Split, UnifiedComposer, 0 N+1, studioBus, prefsStore)"]
-    W1A --> W4["Wave 4: T4.1-T4.5\n(22-Table Core Split, xtask Locks, Blueprints, Brokers, safemlx)"]
-    W1D --> W4
-    W2 --> W4
-    W3A --> W4
-    W3B --> W4
-    W3C --> W4
+    Core[("Core store.db (SQLite >=3.51.3 WAL FULL)\nMục tiêu: <=80 -> ~40 bảng lõi\nTask · Run · Session · Permit · Outbox · Command Ledger · Blackboard")]
+    CAS[("Local CAS (<profile>/cas)\n2-phase hard-link bất biến · Pin Ledger · BLAKE3/SHA-256")]
+    Coding[("wb_coding.sqlite\nCSI1 · causal_blame_hunks · review_subthreads · git_ship_intents")]
+    Research[("wb_research.sqlite\nstudies + study_id · sources · claims · experiments · notebook · evaluator_registry")]
+    Quant[("wb_quant.sqlite\nPIT · QTS2 strips · trial_ledger · risk_state · paper fills")]
+    OOS[("<profile>/oos_vault/\nHoldout tách vật lý · deny-read sandbox · burn 1 lần")]
+    Assistant[("wb_assistant.sqlite\ndrafts (parent_draft_id) · contacts · notes")]
+    Opt[("Kho tùy chọn khi bật tính năng\ncontinuity.sqlite · fleet.sqlite")]
+    Backup["Scrubbed Profile Snapshot (profile_backup.rs)\nVACUUM INTO + CAS + Datasets + Manifest SHA-256\nTự vô hiệu token, grant, permit, outbox pending & cron job"]
+
+    Core -.->|"Ref ID & Pin (cấm ATTACH ghi chéo)"| CAS
+    Core --- Coding & Research & Quant & Assistant & Opt
+    Quant -.->|"Chỉ mở qua v1.quant.holdout.burn"| OOS
+    Core & CAS & Coding & Research & Quant & Assistant --> Backup
 ```
 
-Follow the dependencies above plus the H gates below. Serialize shared migration numbers, public contracts and registry edits. Worktree isolation does not authorize a remote action.
-
----
-
-# PART II — DETAILED CODING-AGENT EXECUTION TASKS (`WAVE -1` → `WAVE 4`)
-
-<a id="base-tasks"></a>
-
-## 5. Wave -1 — Storage Phase 1–5 Baseline
-
-| ID | Input status | Exact Files | Specification & Exit Gate |
-|---|---|---|---|
-| **T-1.1** | `reported complete, retest` *(uncommitted)* | 21 modified + 4 untracked files (`Cargo.toml`, `Cargo.lock`, `platform/storage/...`, `system.rs`, `reaper.rs`, `shared_capabilities_client.ts`, `StorageManagementSection.tsx`, `storage_benchmark.rs`, `custos-implementation-plan.md` §11). | Bundled SQLite `>= 3.51.3`, WAL `synchronous=FULL`, fail-closed prune, CAS snapshot pins, secret-scrubbed full-profile backup/restore, 20-agent benchmark (historical result 3,595 ops/s, rerun under H01 and H14). |
-
----
-
-## 6. Wave 0 — Internal Constitution Doc Sync, Critical P0 Fixes, Worker Hardening & Stage Vendor
-
-| ID | Input status | Files (baseline LOC) | Detailed Specification & Original acceptance scope | Acceptance Gate |
-|---|---|---|---|---|
-| **T0.0** | `open` | `.agents/rules/desktop_ui_architecture_standards.md` (123), `docs/architecture/{custos-unified-architecture.md, desktop-core-interaction-map.md}`, `docs/development/codebase-architecture.md` (227) | Lock the **Part I Canonical Internal Architecture** directly inside the repo before further refactors:<br>1. Update `.agents/rules/desktop_ui_architecture_standards.md` to replace legacy `#0D0E11` / `bg-white/[0.04]` / `text-white/60` rules with the live `src/styles/theme.css` dual-mode `Warm Paper (#faf9f6)` / `Warm Obsidian (#171716)` semantic tokens (`bg-canvas`, `bg-surface-0..3`, `text-fg-editor/muted/subtle`, `border-border-subtle/default`), plus the 4-Tier UI State Ownership (`StudioLayoutStore`, `studioBus`, `prefsStore`) and 40/60 Proof Split contract.<br>2. Remove phantom `pdf_ocr_router.rs` at `codebase-architecture.md:208` and document `UnifiedTurnEngine`, `HostSandboxSpec`, and `CanonicalPodId` + `DomainLabelAdapter`. | `git diff --check` + `xtask check-boundaries` green; 0 stale dark-only token rules in `.agents/rules/`. |
-| **T0.1** | `reported complete, retest` | `sandbox/{mod.rs, developer.rs (593), seatbelt/mod.rs, bubblewrap/mod.rs}` | `handle_bash` defaults `allow_network: false`, `cmd.env_clear()` + 6-var allowlist, `default_developer_denied_read_paths()` (`oos_vault`, `~/.custos`, `~/Documents`, Chrome/Firefox/Arc/Safari); Seatbelt emits raw + `fs::canonicalize()` paths; bwrap masks `.custos` via `--tmpfs`. | `12/12` sandbox unit tests green. |
-| **T0.2** | `reported complete, retest` | `workbenches/quant/src/services/market.rs` (547) | `is_reducing` sums `net_closing_held` across matching opposite-side open positions and enforces `0.0 < req.quantity <= net_closing_held + 1e-9` (blocks oversize position-flip `BypassExitImmunity`). | `is_reducing_rejects_position_flip_oversize_order` green. |
-| **T0.3** | `reported complete, retest` | `RiskAuditPane.tsx` (498) | Removed transpose loop so `score_matrix` is `M candidates (rows) x T sub-periods (columns)` matching `pbo.rs:68`. | Desktop build + `canvas-smoke.mjs` green. |
-| **T0.4** | `reported partial` | `audit_client.ts`, `ResearchSynthesisView.tsx` (599 -> split `SynthesisAuditBar.tsx`), `synthesis_audit.rs` (208) | **Prior observation.** `report_body` added to `audit_client.ts`; `evidenceLinks[].passageAnchorId` mapped into `source_ids` and `[title, summary]` sent as `report_body`.<br>**Target to recheck.** Extract `SynthesisAuditBar.tsx` (dropping `ResearchSynthesisView.tsx` `< 560` LOC) and render concrete `grounding_violations` table rows (`claimed value` vs `verified source number`) inline beneath the Audit button instead of toast-only counts. | Fabricated number in `report_body` renders visible violation row in `SynthesisAuditBar`. |
-| **T0.5** | `reported complete, retest` | `rented_gpu/mod.rs`, `custos-worker.rs` (286) | Added `^[a-zA-Z0-9_-]{1,128}$` SSH ID validation and `resolve_execute_recipe_dir` accepting `<run_dir>`, `--run-dir`, `--attempt-id`, `--recipe-id`. | `custos-worker` CLI & injection tests green (`3/3`). |
-| **T0.6** | `reported complete, retest` | `workbenches/quant/src/domain/factor_dsl.rs` (218) | Deleted substring fallback (`contains("rsi")`, `"sma"`, `"mom"`, etc.) and `extract_numbers`; returns `Err(DomainError::Validation(...))` on any AST parse error. | `"rsi_broken((("` and `"sma(close, 5"` rejection tests green. |
-| **T0.7** | `reported partial` | `build-stage-vendor.mjs`, `public/stage-vendor/{lucide-fallback.mjs, mermaid.mjs}`, `artifactSandboxDocs.ts` (207) | **Prior observation.** Real SVG icon geometry (198.4 KB, 30 core icons + `<rect>` fallback) generated in `lucide-fallback.mjs`.<br>**Target to recheck.** *(1)* Emit zero-dependency offline SVG `mermaid.mjs` (`flowchart TD/LR`, `sequenceDiagram`, `stateDiagram-v2`) from `build-stage-vendor.mjs` so `import('/stage-vendor/mermaid.mjs')` (`artifactSandboxDocs.ts:186`) renders crisp offline `<svg>` diagrams today with 0 new npm packages (or bundle full `mermaid` if human approves adding it under Rule 3.2); *(2)* expand offline utility CSS (`grid-cols-*`, `bg-*`, `text-*`, `shadow-*`, tables, SVG charts) in `artifactSandboxDocs.ts`. | `public/stage-vendor/mermaid.mjs` exists (0 CDN URLs); Stage renders Mermaid offline to `<svg>` without `<pre>` fallback. |
-| **T0.8** | `reported partial` | `apps/daemon/src/bin/custos_worker_mod/keeper.rs` (~335) | **Prior observation.** `cmd.env_clear()` + 6-var allowlist in `run_keeper` and `run_execute_recipe`.<br>**Target to recheck.** Validate `spec.program` / `launch.json` `argv[0]` allowlist, wrap execution through `HostSandboxSpec`, and verify `frozen_control_globs` hash before executing AND before writing exit receipt. | Modified frozen file aborts `run_execute_recipe` fail-closed; non-allowlisted binary rejected. |
-
----
-
-## 7. Wave 1 — Zero-Trust Host Spine, Single `UnifiedTurnEngine`, `Custos Harness Bus` & 3-Signal Parallel Engine
-
-### Wave 1A — Laptop Zero-Trust Host & Egress Spine (`SB3`)
-
-| ID | Input status | Exact Files (LOC) | Detailed Specification & Original acceptance scope | Exit Criteria |
-|---|---|---|---|---|
-| **T1.1** | `reported partial` | `apps/daemon/src/runtime.rs`, `oauth_callback/server.rs`, `platform/integrations/src/credentials/` | **Prior observation.** Shared `CustosRuntime::build_default_vault()` defaults to `KeyringCredentialVault`.<br>**Target to recheck.** Replace base64 `FileCredentialVault` fallback with `XChaCha20-Poly1305` AEAD-encrypted file vault (reusing `chacha20poly1305` already in `Cargo.lock` / `custos-continuity-core`); 0 base64 plaintext secret files on disk. | Default selects OS Keychain; explicit file fallback writes authenticated ciphertext only. |
-| **T1.2** | `reported partial` | `sandbox/mod.rs`, `developer_bash.rs`, `mcp/adapters/client/transports.rs`, `adapter_sandbox.rs`, `notebook/driver.rs`, `keeper.rs` | **Prior observation.** `env_clear()` + allowlist in `developer.rs`, `mcp/transports.rs`, `keeper.rs`.<br>**Target to recheck.** Route all 5 subprocess launchers (`developer`, `harnesses/adapter`, `mcp/transports`, `notebook/driver`, `keeper`) through ONE canonical `HostSandboxSpec` builder (`allow_network: false` default on MCP stdio unless server config declares `egress_domains`). | Parent `SECRET_TOKEN=xyz` absent and network OFF by default across all 5 child types. |
-| **T1.3** | `reported partial` | `seatbelt/mod.rs`, `bubblewrap/mod.rs`, `harnesses/adapter.rs` (597 -> `adapter_sandbox.rs`) | **Prior observation.** `developer_bash` denies `~/.custos`, `oos_vault`, `~/Documents`, browser profiles (raw + canonical); `adapter.rs` logs warning on `CUSTOS_CLI_SANDBOX=0`.<br>**Target to recheck.** *(1)* Wire `default_developer_denied_read_paths()` into `SeatbeltSandbox::cli_harness` (`seatbelt/mod.rs:43-53`) and `BubblewrapSandbox::cli_harness` (`bubblewrap/mod.rs:34-43`) too (keeping `deny_keychain: false` only where CLI OAuth requires it); *(2)* restrict `CUSTOS_CLI_SANDBOX=0` to explicit debug/unsafe profile opt-in + durable audit event. | Both `developer_bash` AND `cli_harness` profiles deny `~/.custos`, `oos_vault`, `~/Documents`, and browser dirs. |
-| **T1.4** | `reported partial` | `tool_executor/parsing.rs` (370), `path_policy.rs` (split from `executor.rs` 593) | **Prior observation.** `is_high_risk_write_path()` escalates `.git/hooks`, `.git/config`, `.vscode/`, `.custos/`, `oos_vault/`, `.env*` to `RiskLevel::High`; price/PIT ingest tools raised to `Medium`.<br>**Target to recheck.** Split `path_policy.rs` from `executor.rs` to canonicalize target & parent directories before write/edit so an in-workspace symlink pointing to `.git/hooks/pre-commit` is caught as `High`; attach source provenance metadata on `quant_market_fetch_public`. | In-workspace symlink -> `.git/hooks` requires `High` Permit; price ingest stores provenance. |
-| **T1.5** | `reported partial` | `credential_proxy.rs`, `http_server/{security,caller_scope}.rs`, `apps/daemon/src/main.rs:132`, `global_events.ts:52`, `windows_job.rs` | **Prior observation.** `validate_egress_url(url, allowed_domains)` + subdomain-spoof tests.<br>**Target to recheck.** *(1)* Auto-generate & persist per-profile `CUSTOS_IPC_TOKEN` (`0600` / Keychain) so tokenless loopback requests return `401` (never `CallerScope::Owner`); scrub `?token=` from logs and issue short-lived SSE ticket on non-loopback/LAN; *(2)* wire `CredentialInjectingToolProxy` (`{{secret:REF}}` injection + 0 redirects + outbound `SecretGate` scan) into live HTTP/MCP egress; *(3)* add `shortcut:` comment on `windows_job.rs` (`windows-sys` deferred per Rule 3.2). | Prompt-injection suite: vault read blocked, `evil.test` egress blocked, `.git/hooks` needs Permit, tokenless loopback -> `401`. |
-| **T1.6** | `reported partial` | `platform/integrations/src/protocols/net_guard.rs` (189), `application/integrations/browser/inspection.rs` | **Prior observation.** `inspection.rs` calls `resolve_and_vet_host(..., false)` + `redirect::Policy::none()`.<br>**Target to recheck.** Pin the vetted IP directly on `reqwest::Client::builder().resolve(&host, vetted_addr)` (zero DNS-rebinding TOCTOU) and wrap extracted `compact_text` with `net_guard::fence_untrusted_web_content`. | `127.0.0.1`, `169.254.169.254`, and DNS rebinding rejected; web text fenced. |
-
-### Wave 1B — Single `UnifiedTurnEngine`, KV-Cache Prefix Stability & Real SSE Gateway (`SB1`, `SB2`)
-
-| ID | Input status | Exact Files (LOC) | Detailed Specification & Original acceptance scope | Exit Criteria |
-|---|---|---|---|---|
-| **T1.7** | `open` | `model.rs` (599 -> `UnifiedTurnEngine` submodules), `model_helpers.rs` (588) | Add universal per-run `SteerMailbox` polled between tool rounds in LLM/Local execution so `v1.sessions.steer` works identically across Cloud LLM, Local MLX/Ollama, and CLI harnesses. When `round == MAX_TOOL_ROUNDS` (8) with pending tool calls, emit `"status": "round_limit_reached"`, persist resumable `checkpoint_messages`, and surface UI "Continue". | Mid-run steer injects directive on round 2 in `model` mode; round 8 emits resumable checkpoint. |
-| **T1.7b** | `reported partial` | `execution/runtime_port/{mod.rs, loop_turn.rs}`, `apps/daemon/src/bootstrap/coordinators.rs:189-215`, `runner.rs`, `model.rs` | **Prior observation.** Moved `--- Steering Guidance ---` after Context Items & Recalled Memory in `loop_turn.rs`.<br>**Target to recheck.** **Eliminate `SB1` completely:** merge `TaskRuntime::execute_model_turn` and `GovernedAgentRuntime` into ONE `UnifiedTurnEngine` in `platform/engine/src/execution/` and remove the fake `"governed-agent-runtime"` registration from `HarnessRegistry` (`coordinators.rs:189-215`). Lock **Block 1** (`System Policy Pin` + sorted `<= 12` active-pod tool schemas) byte-identical across turns; append dynamic `Steering` / `RepoMap` / `ContextDelta` (`untrusted`) strictly to **Block 3 (tail user turn)**. | Byte-comparison test proves Block 1 prefix is 100% identical across turns 1, 2, and steered turn 3; only 1 LLM turn loop exists in `platform/engine`. |
-| **T1.8** | `reported partial` | `router/provider.rs:193-260`, `fallback.rs:132`, `healing.rs`, `model_context_window.rs` (28) | **Prior observation.** `healing.rs` buffers once `<tool_call` / `<function=` appears in `accumulated_text`.<br>**Target to recheck.** *(1)* Add 24-byte trailing partial-tag holdback FSM in `healing.rs::stream` so split tags (`"<tool"` + `"_call>"`) leak 0 XML chars while prose streams at `0ms` TTFT; *(2)* preserve structured `CanonicalTurnEnvelope` (`Text \| Image \| ToolUse \| ToolResult`) in `provider.rs` + `OpaqueProviderSidecar` (replay reasoning signatures only on matching provider family, drop cleanly on switch); *(3)* wire `FallbackRouter` + `PrivacyRouter` (`LocalOnly` routes strictly to MLX/Ollama/`llama-server`/trusted LAN `PAIR`, never Cloud); *(4)* resolve real catalog `context_window` in `model_context_window.rs` and expose it to UI. | Split `"<tool"` + `"_call>"` leaks 0 chars; cross-provider switch drops sidecar cleanly; `LocalOnly` refuses cloud fallback; catalog 32k/200k window honored. |
-| **T1.9** | `open` | `context/pack/{mod.rs, redaction.rs, delta.rs (new)}`, `context/epoch_compactor.rs` (179), `UnifiedTurnEngine` receipt module | **Eliminate `SB2`:** Wire `ContextCompiler` + unwired `EpochCheckpointCompactor` (`sticky_drop_index` + `elide_completed_tool_arg >= 1024 chars`) into `UnifiedTurnEngine`. Upgrade `SecretRedactor` to `SecretGate` standard (12 prefixes, PEM keys, contextual ASCII entropy `> 4.5`, skipping 40/64-char Git OIDs, lockfiles, UTF-8 prose). Compute real SHA-256 `redaction_digest` + `ContextDelta(turn N vs N-1)`. | Secret input produces real `redaction_digest`; Git OIDs are not falsely redacted; epoch reset preserves `[turn_0, turn_1]` & Block-1 cache prefix. |
-| **T1.10** | `open` | `openai_gateway.rs` (558 -> `openai_gateway_sse.rs`, `openai_gateway_mcp.rs`) | Replace unary-then-dump fake SSE with true incremental streaming (`Chunk`, `Thinking`, `ToolCall {id, type, function}`, multimodal `content`, `reasoning_effort`). Check budget before opening stream; record usage receipt on close. | Streaming test receives `>= 2` incremental SSE chunks before `[DONE]` + native `tool_calls`. |
-| **T1.11** | `reported partial` | `harnesses/spec.rs`, `harnesses.json`, UI harness selector | **Prior observation.** `StreamProtocol::uses_interactive_stdin()` returns `true` for `ClaudeJson`.<br>**Target to recheck.** Expose honest 2-tier maturity classification in catalog/UI: **Tier-1 Native** (`custos-native`, `claude-code`, `codex`, `opencode`, `acp`) vs **Generic PTY Best-Effort** (42 `plain_text` entries). | `ClaudeJson` stdin test + UI Tier-1 vs PTY badge check. |
-
-### Wave 1C — `Custos Harness Bus` (7 Universal Primitives + Layer-2 Optional Connectors)
-
-| ID | Input status | Exact Files (LOC) | Detailed Specification & Original acceptance scope | Exit Criteria |
-|---|---|---|---|---|
-| **T1.12** | `reported partial` | `openai_gateway_mcp.rs`, `caller_scope.rs`, `apps/cli/src/{lib.rs, commands.rs, start.rs, mcp_serve.rs (new)}` | **Prior observation.** Removed `"datasets_curate"` from agent MCP catalog; fixed `apps/cli/src/start.rs` `"v1.harness.list"` typo and dynamic `ProfileResolver::read_http_port()`.<br>**Target to recheck.** *(1)* Replace fake `"custos_plan_scout" => "v1.workspaces.list"` (`openai_gateway.rs:403`) with real writer-free `v1.scout.plan` (`<= 600` tokens RepoMap/Study map); *(2)* apply sanitized env/sandbox policy on `custos start` `exec = true`; *(3)* add `custos mcp-serve` stdio subcommand in `apps/cli` forwarding line-delimited JSON-RPC 2.0 (`initialize`, `tools/list`, `tools/call`) over `custos-sdk::LocalApiClient` (**0 `custos-integrations` import in `apps/cli` — respects `check_deps.sh` Trap 5!**). | `custos mcp-serve` passes stdio `initialize`/`tools/list`/`tools/call` round-trip; `xtask check-boundaries` green. |
-| **T1.13** | `open` | `tool_executor/harness_bus_tools.rs` (new), `conv_recall_tool.rs`, `blackboard.rs`, `mcp_tool_search.rs`, `copilot_schemas.rs` | Expose all **7 Universal Cross-Harness Primitives** across `UnifiedTurnEngine` + MCP (`<= 12` default visible tools):<br>1. `cas_slice_read(hash, offset, lines)` & `cas_grep(hash, pattern)`<br>2. `custos_list_failed_attempts(scope_id)` (`<= 400` tokens negative knowledge)<br>3. `blackboard_read/write(key, urr)` + `scope_id`-isolated cross-session `conv_recall`<br>4. `custos_blame_resolve(file, line)` + real `custos_plan_scout`<br>5. `system_decide` defaulting to a diverse provider family (`ReviewerLineage::is_diverse`)<br>6. `ask_human(question, options)`, `request_permit(intent_digest)`, `checkpoint_rewind(turn_id)`<br>7. `skill_read(skill_id)` alongside `skills_list` & `mcp_search_tools`. | Unit + MCP tests verify `PathSandbox`, `scope_id` isolation, token caps, and `<= 12` default tool ceiling. |
-| **T1.14** | `open` | `fetch_url.rs`, `web_extract.rs`, `workbenches/research/src/pack_tools.rs` (582), `vector_index.rs` (576) | Wire Layer-2 Optional Retrieval Connectors behind `AgentBlueprint` + `#[cfg(feature = "cluster-...")]`: *(1)* `http_fetch` & `web_extract` via pinned-IP `net_guard` + `egress_domains`; *(2)* optional `WebSearchPort` (BYOK Tavily/Brave/Exa or local SearXNG); *(3)* `v1.research.index.search_hybrid` filtered by `study_id`; *(4)* bounded `dataset_query_slice` over `ColumnarFrame`/CSV/read-only SQLite; *(5)* hide `browser_*` tools when Browser connector is disabled. | Disabled connectors emit 0 tool schemas; SSRF URLs fail closed. |
-
-### Wave 1D — 3-Signal Parallel Execution Core & Active Watchdog (`SB4`)
-
-| ID | Input status | Exact Files (LOC) | Detailed Specification | Exit Criteria |
-|---|---|---|---|---|
-| **T1.15** | `open` | `personas/{mod.rs:493, rooms.rs:352}`, `boss_delegation/{worker_dispatch.rs:310, race_dispatch.rs:457, child_runner.rs:270}`, `observer.rs:207`, `triage.rs`, `outbox.rs`, `review_anchor.rs`, `automation.rs`, `background.rs` | Remove blind `.with_preferred_mode("model")` overrides across all 10 dispatch sites whenever `NodePlacement`, Bot profile, or race candidate specifies a concrete harness (`claude-code`, `codex`, `opencode`, `acp`, `native:mlx`). Propagate `parent_effort` and `PrivacyTier` to child runs. | `spawn_candidate_race` runs mixed `claude-code` + `codex` + `model` candidates concurrently reporting to `Blackboard`. |
-| **T1.16** | `open` | `oi/{persona_executor.rs, write_set.rs}`, `graph_runtime.rs` (548), `model_helpers.rs:246`, `race_dispatch.rs` (549) | 1. Propagate shared `CancellationToken` through `TaskRuntimeStepExecutor::execute_step`.<br>2. **3-Signal Planner:** Disjoint `write_set` -> parallel `GraphRuntime` `JoinSet` wave; overlapping `write_set` + high `S1Judge` uncertainty (`< 0.70`) -> `T4_CandidateRace` on CoW worktrees (`room_isolation.rs`) with read-only `linked_caches` symlinks + isolated `CUSTOS_PORT_BASE = 10000 + slot * 100`; deterministic overlap -> `T2_Pipeline`.<br>3. **Early Pruning & 3-Way Join:** First branch passing Oracle + cross-model reviewer sends `SIGKILL` to loser process groups, reclaims CoW worktrees, and checks merge cleanly via `ShadowGitPort` (`git merge-tree --write-tree`).<br>4. **Hardware `LanePolicy`:** Cloud API = `4–8` lanes; Local Apple Silicon / single GPU = `1` heavy lane + `1` reserved `Interactive Lane` for chat. | Disjoint 3-node DAG completes in ~1x wave latency; winner cancels losers `<= 1s`; local GPU never starves interactive chat. |
-| **T1.17** | `open` | `watchdog.rs` (547), `supervision/{coordinator.rs, processor.rs:311}`, `bootstrap/workbenches.rs:83` | When critical rules trip (`RepeatedToolRule`, `RepeatedErrorRule`, `NoActivityRule`, `PossibleLoopRule`) or USD budget hits cap, trigger run `CancellationToken` / pause hook, save checkpoint, and create 1 `NeedsYou` triage item with evidence. | 5x identical failing tool call auto-pauses run & emits 1 `NeedsYou` item. |
-
----
-
-## 8. Wave 2 — Quant & Fintech Zero-TOCTOU Firewall, Execution Cost, PIT Data & Physical `oos_vault/` (`SB5`)
-
-> **Lean Scope & Layering Lock:** Research-first + Paper OMS by default (live exchange connectors remain behind a separate post-Wave-2 opt-in gate). All HTTP stays in `platform/integrations/src/protocols/ohlcv_feed.rs`; `workbenches/quant/src/domain` stays 100% Zero-I/O; file/SQLite persistence lives in `workbenches/quant/src/repository/`. Gate daemon bindings with `#[cfg(feature = "cluster-quant")]`.
-
-| ID | Input status | Exact Files (LOC) | Detailed Specification & Original acceptance scope | Exit Criteria |
-|---|---|---|---|---|
-| **T2.1** | `reported partial` | `application/quant/orders.rs`, `workbenches/quant/src/services/orders.rs` (597 -> `paper_fill.rs`, `kill_switch.rs`), `ExecutionView.tsx` (598 -> `ExecutionRiskControls.tsx`) | **Prior observation.** Blocked `"auto_issue"` when `!cmd.execute_paper` on `approve` and `close_position`.<br>**Target to recheck.** Hash full economic fields `{order_id, symbol, side, qty, order_type, limit_price, mode, task_id, strategy_id}` into permit `argument_digest`; freeze economic ticket fields after creation and re-verify digest at `approve_order`. | Mutated `qty` or `limit_price` post-draft fails approval; non-paper `"auto_issue"` returns `Unauthorized`. |
-| **T2.2** | `open` | `kill_switch.rs`, `workbenches/quant/migrations/0047_quant_risk_state.sql` (new), `platform/contracts/src/authority/ports.rs` (`OutboxPort`), `pack_tools.rs` (600 -> split first!), `ExecutionRiskControls.tsx` | Persist `kill_switch_active`, `reason`, `triggered_by`, `triggered_at` in `0047_quant_risk_state.sql`. Add `OutboxPort::cancel_pending(entry_id, reason)` canceling `Draft`/`AwaitingPermit`/`Approved`/local `Routed` orders. Enforce **one-way** agent tool `quant_emergency_kill_switch` (`activate = true` only; disarm requires Owner Permit). Collapse duplicate UI Kill-Switch / Live Risk strips into one. | Kill-switch survives restart; agent cannot disarm it; approved orders cancelled locally. |
-| **T2.3** | `open` | `workbenches/quant/src/domain/{risk.rs, gate.rs}`, `services/{market.rs, orders.rs}` | Unify into ONE pure `PreTradeFirewall::evaluate()` called synchronously at **BOTH `create_orders` AND `approve_order`**: *(1)* Durable Kill-Switch -> *(2)* Strict `is_reducing` -> *(3)* Symbol allowlist -> *(4)* Fat-finger price collar vs last verified bar close + max order notional -> *(5)* Sliding-window order rate-limit -> *(6)* `RiskPermitConfig` (max drawdown, leverage, daily notional). | Unit tests cover every breach + draft->drift->approve TOCTOU rejection. |
-| **T2.4** | `open` | `paper_fill.rs`, `workbenches/quant/src/repository/mod.rs` (570 -> `paper_settlement.rs`) | Add `QuantPort::settle_paper_fill_atomic(...)` executing `save_fill` + position `upsert/delete` (including split close) + `update_order_ticket(Filled)` + **session Δ position & Δ NAV snapshot row** (`AlphaRiskDeltaLens`) inside **one SQLite transaction**. | Fault injection on ticket update rolls back fill, position, and NAV delta 100%. |
-| **T2.5** | `open` | `platform/integrations/src/protocols/ohlcv_feed.rs` (526), `materialize_pit.rs` (split from `materialize.rs` 559), `pit_catalog.rs` | Parse Yahoo `events=div,splits` & `adjclose` in `ohlcv_feed.rs`; apply uniform `adj_factor = adj_close / close` across OHLC for signals/returns while keeping raw `close` for notional/tick execution. Replace single `get_universe_as_of(code, as_of_ts)` with per-`bar_ts` membership check + `delisting_return` on final bar of delisted symbols. | 2:1 split causes 0 fake crash; 2024 index entrant excluded from 2022 backtest bars. |
-| **T2.6** | `open` | `deflated_sharpe.rs`, `sweep_ledger.rs` (split from `sweep.rs` 599), `pbo.rs`, `study_ledger.rs`, `backtest.rs:331-345` | Compute empirical `skewness`, **Pearson kurtosis** (`m4 / m2^2`, `= 3.0` Gaussian, matching `backtest.rs:342` `((kurt - 1.0) / 4.0)`), and timeframe `periods_per_year`; pull `N_trials` & trial Sharpe variance from `quant_trial_ledger`. Add `purge_bars` (label horizon) + `embargo_bars` (`ceil(0.01 * T)`) to `calculate_pbo_cscv`. | Heavy-tailed negative-skew series & higher `N_trials` lower DSR; boundary bars purged/embargoed in CSCV. |
-| **T2.7** | `open` | `workbenches/quant/src/repository/oos_vault.rs` (new — **NOT in `domain/`!**), `application/quant/study_ledger.rs`, `0047_quant_risk_state.sql`, `RiskAuditPane.tsx` | Physically store holdout bar strips in `<profile_root>/oos_vault/` with SHA-256 manifest (denied by Seatbelt/bwrap in `T0.1`/`T1.3`; absent from normal `quant_bars_read`). Expose ONLY via owner-gated `v1.quant.holdout.burn` calling `consume_holdout_burn` atomically BEFORE reading bytes. Add Tearsheet `vA <-> vB` comparison (`Δ Sharpe`, `Δ MaxDD`, `Δ Turnover`, `Δ Stress 2x/3x`) + exact `evaluate_pinned` field/bar mismatch diagnostics. | `quant_bars_read` returns 0 holdout bars; second `burn` fails with `quota exhausted`; Tearsheet `vA <-> vB` renders deltas. |
-| **T2.8** | `open` | `workbenches/quant/src/domain/execution_cost.rs` (split from `engine.rs` 595) | Replace flat `slippage_bps: 2.0` with pure `ExecutionCostModel`: flat bps preset OR square-root market-impact `k * sigma * sqrt(qty / adv)` + max `%` bar-volume participation cap / liquidity warning. | Large order vs low bar volume increases impact cost & emits participation-cap warning. |
-
----
-
-## 9. Wave 3 — Pre-Git Delta Review, First-Class Research Studies & Unified Fluid Desktop UI/UX (`SB5–SB10`)
-
-### Wave 3A — Coding Studio: Pre-Git / Pre-GitHub Local Delta Referee (`#[cfg(feature = "cluster-coding")]`)
-
-| ID | Input status | Exact Files (LOC) | Detailed Specification & Original acceptance scope | Exit Criteria |
-|---|---|---|---|---|
-| **T3.1** | `reported partial` | `TurnReviewLensBar.tsx`, `file_history_diff.rs`, `session_rewind.rs` | **Prior observation.** Rewind passes contiguous `[target..latest]` turn slice (`turns.slice(selectedTurnIdx)`).<br>**Target to recheck.** Wire `ReviewLensMode` (`working_tree`, `since_last_review`, `turn`, and `candidate` `A <-> B`) in `TurnReviewLensBar.tsx` to `v1.sessions.file_history.diff` / candidate diff RPC while preserving `HumanEdit` dirty-file conflict protection. When a repo is already open in Coding, land directly on active File/Diff + Chat/Terminal (skip full-page onboarding clutter). | Switching lenses updates diff canvas from CAS history; T1->T2 rewind succeeds; T1->HumanEdit->T2 blocks with exact path. |
-| **T3.2** | `open` | `DiffReviewBlameBar.tsx`, `review_units.rs`, `review_subthread.rs` (537), `review_subthread_apply.rs`, `pty_blame.rs:94` | Pass full workspace diff into `v1.review.units.list` (`TrustAndAuthority > TestIntegrity > BehaviorChange > RefactorAndFormatting`), persist per-unit `reviewed` keyed by `tree_oid`, surface `tampering_flags`. Complete `SubthreadHostContext` `Promote to Fork -> 3-way Apply / Discard` preserving subagent `CausalBlameHunk` actor. Replace fixed `sleep(2s)` in `pty_blame.rs:94` with capped output-quiescence debounce. | `migrations/` & `#[ignore]` sort first; Apply keeps subagent blame; 3s CLI run attributes edits to CLI turn. |
-| **T3.3** | `open` | `platform/contracts/src/resources/shadow_git.rs`, `platform/integrations/src/filesystem/workspace/{shadow_git.rs, oracle_runner.rs (new)}`, `apps/daemon/src/application/git_projection.rs` | **Respect `check_layering.sh` Trap 1 (0 `Command::new` in `apps/daemon/src/application`!):**<br>1. Add `ShadowGitPort::build_hunk_tree_oid(repo_dir, approved_patches)` & `diff_tree_paths` in `LocalShadowGitAdapter` (`GIT_INDEX_FILE` -> `git read-tree <approved-base-oid>` -> `git apply --cached with validated context` -> `git write-tree` — 0 `.git/index` mutation).<br>2. Add `CleanTreeOraclePort` in `platform/integrations/.../oracle_runner.rs` executing `pre_projection_checks` & Polyglot Oracle (`cargo`/`npm`/`pytest`) on a **clean checkout of a temporary commit with exactly the reviewed tree**.<br>3. In `git_projection.rs`, block `Ship` if: *(a)* `frozen_control_globs` changed, *(b)* `SecretGate` blocks the candidate diff, *(c)* unresolved `Queue Notes` exist or `TrustAndAuthority`/`TestIntegrity` units are unreviewed (unless Permit override), or *(d)* clean-tree Oracle fails. | Partial hunk stage commits exact reviewed tree without touching `.git/index`; touching `tests/**`, leaking a key, or unreviewed `TrustAndAuthority` unit blocks `Ship`. |
-| **T3.4** | `open` | `apps/daemon/src/application/workspaces/github.rs`, `git_projection.rs`, `FilesCommitBar.tsx` | Build deterministic `build_pr_dossier(...)` from verified records (`SemanticReviewUnit` table, attribution with unknowns, clean-tree Oracle results and digests). Keep intent IDs and private evidence links local. Publish only approved fields after preview under §22.6. Gate `git push` & `METHOD_GITHUB_PRS_CREATE` behind Owner `Permit`. | PR body matches exact verified evidence; unpermitted PR creation fails closed. |
-
-### Wave 3B — Research Studio: First-Class SQLite `Study`, `flate2` PDF & Half-ULP Repair (`#[cfg(feature = "cluster-research")]`)
-
-| ID | Input status | Exact Files (LOC) | Detailed Specification & Original acceptance scope | Exit Criteria |
-|---|---|---|---|---|
-| **T3.5** | `reported partial` | `workbenches/research/src/{domain/claim.rs, verifiers/alce.rs, pack_tools.rs}`, `synthesis_audit.rs`, `platform/engine/src/evidence/grounded_report.rs` | **Prior observation.** Capped `alce_lexical_signal_v1` at `ClaimGroundingLevel::L1Cited` (`claim.rs` & `alce.rs`).<br>**Target to recheck.** *(1)* Persist `claim_level_transitions` audit log on `L0<->L3` upgrades and source-hash-drift downgrades; *(2)* wire unwired `GroundedReportUpdater::update_with_one_retry` into `synthesis_audit.rs:58-70` for 1-shot Half-ULP self-repair before fail-closed rejection. | Lexical score 0.95 stays `L1Cited`; semantic/human reaches `L2Verified`; 1-shot retry repairs rounding slip or rejects fabricated figure. |
-| **T3.6** | `open` | `workbenches/research/migrations/research_schema.sql` (143), `workbenches/research/src/{repository/, services/pdf_extract.rs (new)}`, `application/research/{sources.rs, synthesis_audit.rs}`, `useSidebarLifecycle.ts:10-27,79-135` | **Respect `check_layering.sh` Trap 2 (0 `std::fs` / `reqwest` in `apps/daemon/src/application/research`!) & eliminate `SB5` Research `localStorage` leak:**<br>1. Create first-class `studies` table (`study_id`, `title`, `root_path`, `created_at`, `archived_at`) + add `study_id TEXT NOT NULL DEFAULT 'default'` + indexes across all 8 tables in `research_schema.sql`; filter every query/RPC/hybrid-search by `study_id` and run a one-time lossless UI migration importing legacy `custos.research.studies-list` / `custos_project_research_path` into `wb_research.sqlite`.<br>2. Implement pure byte-slice `pdf_extract.rs` in `workbenches/research/src/services/` using **`flate2` already in `Cargo.lock`** (0 new crates!) to decompress `/FlateDecode` PDF streams, extract `BT..ET` text + `Td`/`Tm` coordinates for passage anchors, and mark image-only scanned PDFs honestly as `needs_ocr`. | Studies persist in `wb_research.sqlite` (legacy `localStorage` auto-imported); Study A never leaks Study B rows; FlateDecode text vs scanned PDFs classify accurately. |
-| **T3.7** | `open` | `ArtifactsWorkbenchPane.tsx` (594), `CompareToParentChart.tsx`, `NotebookWorkbenchPane.tsx` (558) | Wire UI triggers to `v1.experiment.submit` and `v1.datasets.curate_from_runs` (with explicit consent modal + `corpus_evaluator_registry` check). Upgrade `CompareToParentChart.tsx` from 3 binary bars to numeric `hyperparams`, `metrics`, and `source_digest` diff (`EvidenceDeltaLens`). Filter `ArtifactsWorkbenchPane.tsx` by active `study_id` and collapse duplicate Synthesis headers. | Smoke tests cover experiment submit, consent-gated dataset curation, and numeric parent-vs-child experiment diff. |
-
-### Wave 3C — Desktop UI/UX Full Internal Convergence (`SB6–SB10`)
-
-| ID | Input status | Exact Files (LOC) | Detailed Specification & Original acceptance scope | Exit Criteria |
-|---|---|---|---|---|
-| **T3.8** | `open` | `canvas_layout.ts` (355), `useShellMorph.ts` (split from `AppWorkspaceShell.tsx` 600), `BotsRoomPage.tsx:205` (371), `SovereignStagePanel.tsx:31`, `placement.ts`, `tests/desktop/stage-architecture.test.mjs:198`, `src/studio/StudioLayoutStore.ts` (new) | **Eliminate `SB7` & unify Stage across `/studio` and `/bots`:**<br>1. Allow pinned cross-domain Proof tabs in `canvas_layout.ts` (`sanitizeScopeTabs` preserves Stage/Diff/PDF/Tearsheet companion split launched from Copilot): `40%` live chat left and `60%` Proof Surface right, auto-collapsing Left Rail when center `< 960px`, with single 4-cluster Proof Action Bar `[Lens ▾] · [Audit] · [Ask Why / Steer] · [Approve / Ship ▾]`.<br>2. Change `SovereignStagePanel` default `variant` from `'dock'` to `'canvas'`, unify `BotsRoomPage.tsx` onto the shared Stage split controller, and reconcile `stage-architecture.test.mjs:198` (`P2`) with the 2-Surface (`canvas` `>= 1024px` or `zen` `< 1024px`) contract.<br>3. Move layout/morph state into `StudioLayoutStore.ts` (`0` new fields in `AppContext.tsx`) and verify 1-click **Runbook Presets** from Copilot. | Opening an Artifact/Diff/Tearsheet in Copilot preserves chat scroll & 40/60 split; `stage-architecture.test.mjs` passes **122/122**. |
-| **T3.9** | `open` | `UnifiedComposer.tsx` (489), `BotRoomComposer.tsx` (400 — **delete**), `BotsWorkbenchPane.tsx` (576), `ConversationMessageRow.tsx:188`, `TaskAnchorBanner.tsx`, `ModelRow.tsx`, `AgentActionCard.tsx` (582), `DownSidebar.tsx` | **Eliminate `SB1/SB2/SB9` in Chat UX:**<br>1. Merge BotRoom features into `UnifiedComposer.tsx` (`@file`, `/skill`, `@bot`, `#claim` inline chips) and **delete `BotRoomComposer.tsx`**.<br>2. Remove `if (session.nativeHarnessId)` steer gating in `UnifiedComposer.tsx:208` & `ConversationMessageRow.tsx:189` (using universal `SteerMailbox` from `T1.7`), and replace the regex `contextBudget` guess (`UnifiedComposer.tsx:226-235`) with probed catalog `context_window` (`T1.8`).<br>3. Render `@persona` delegations inline via `BotDelegationRow`; hide `TaskAnchorBanner` on plain chat; cap `ModelRow.tsx` to 3 chips (`Local/Enclave/External` · `Context` · `Effort`); merge `ThinkingGhostBlock` + `TurnPreExecutionRail` into `AgentActionCard` (split sub-view `< 600` LOC); preload `katex.min.css`; render `ContextReceipt` + `ContextDelta` pill (`+2 files · -1 trimmed · 0 secrets`) in `DownSidebar.tsx`. | `npm run build` + `canvas-smoke.mjs` green; 0 imports of `BotRoomComposer.tsx`; Enter mid-run steers both `model` and CLI runs; `DownSidebar` shows live `ContextDelta`. |
-| **T3.10** | `reported partial` | `artifactTypes.ts`, `SovereignStagePanel.tsx`, `StageCodeViewWithEdit.tsx`, `useStageCompare.ts` (split from `StageContext.tsx` 575) | **Prior observation.** `artifactTypes.ts` keeps inline fenced `html/svg/mermaid/tsx/jsx` blocks alongside `publish_artifact`.<br>**Target to recheck.** Add 1-click "Open in Stage" on long Markdown/Code blocks; pass `buildMarkdownComponents` into `StageCodeViewWithEdit.tsx` so `<claim/>`, `<metric/>`, `<file/>` Grounded Token Pills stay interactive inside Stage; replace `<pre>` compare (`SovereignStagePanel.tsx:355`) with colored `ArtifactDiffView` supporting arbitrary `vA <-> vB`; inline local study SVG/PNG as safe `data:` URLs; verify all 4 domain `SpatialSelectionAdapter` paths open `SubthreadHostContext`. | `stage-architecture.test.mjs` covers `v1 <-> v3` colored diff, interactive Grounded Pills in Stage, and fenced Mermaid + `publish_artifact`. |
-| **T3.11** | `reported partial` | `RightSidebar.tsx`, `src/architecture/workbenchRegistry.ts` (329), `components/workbenches/registry.tsx` (166), `registerStagePods.ts` | **Prior observation.** Removed dead `renderedTabId === 'stage'` branch in `RightSidebar.tsx`.<br>**Target to recheck.** **Eliminate `SB6`:** remove dead `'stage'` from `RightSidebarTab` union in `workbenchRegistry.ts:21`; make `workbenchRegistry.ts` the single SSOT feeding `registry.tsx`, `workbenchResources`, and `registerStagePods.ts`; expose `DomainLabelAdapter` rendering `ScopeId` as `Space` / `Repo · Worktree` / `Study` / `Strategy Book`. | `xtask check-boundaries` + `canvas-smoke.mjs` green; Copilot & Research hide Git/Worktree labels. |
-| **T3.12** | `open` | `apps/daemon/src/application/governance.rs` (276), `DashboardPage.tsx` (572), `BotsRoomPage.tsx:96-108`, `GovernanceContext.tsx` (376), `src/studio/{events/studioBus.ts, prefsStore.ts}` (new) | **Eliminate `SB8` & `SB10` (N+1 RPC loops, 58-site `custos:workspace-mutated` storm & scattered `localStorage`):**<br>1. Consume/extend existing coalesced `governance.rs` (`getGovernanceSnapshot`) in `BotsRoomPage.tsx` (replacing 4 separate `listPersonaItems` bucket RPCs) and replace `DashboardPage.tsx:95-145`'s 21-RPC N+1 `loadSupervisionRuns` + `120s` `setInterval` with 1 server-side paginated supervision projection (`listSupervisionRuns` enriched with task/session titles) driven purely by SSE.<br>2. Introduce typed `studioBus.ts` + topic-scoped SSE `domain_data_updated { topic, scope_id }`, migrating callers off broad `custos:workspace-mutated` so raw `new CustomEvent('custos:` drops from `<= 68` to `<= 25`.<br>3. Consolidate UI preference keys (`custos_*` / `custos.*`) into versioned `prefsStore.ts` (`custos.prefs.v2`). | Opening `/dashboard` issues `<= 2` RPCs (down from ~25) with `0` background `setInterval` polling; `BotsRoomPage` reuses `GovernanceContext`; `CustomEvent` count `<= 25`. |
-
----
-
-## 10. Wave 4 — Zero-Footprint Core DB Split, `xtask` Permanent Locks, `AgentBlueprint` & Personal Brokers
-
-| ID | Input status | Exact Files (LOC) | Detailed Specification | Exit Criteria |
-|---|---|---|---|---|
-| **T4.1** | `open` | `platform/storage/migrations/0001..0076`, `connection/workbench.rs` (501), `workbenches/{coding,research}/migrations/`, `api/builder.rs` (597) | Backup-first idempotent migrator moving **22 leaked domain/add-on tables** out of Core `custos.db` (`103 -> 81` net tables; keep core `effect_attempts` & `launch_attempts`):<br>• **`wb_coding.sqlite` (3):** `causal_blame_hunks`, `review_subthreads`, `git_ship_intents`.<br>• **`wb_research.sqlite` (8):** `experiment_attempts`, `attempt_invocations`, `checkpoint_promotions`, `notebook_cells`, `notebook_kernel_sessions`, `experiment_attention_flags`, `attempt_collections`, `corpus_evaluator_registry`.<br>• **`continuity.sqlite` (9):** `continuity_bundles`, `continuity_devices`, `continuity_epochs`, `continuity_grants`, `continuity_mailbox_cursors`, `continuity_relay_ops`, `continuity_workspace_keys`, `mobile_paired_devices`, `mobile_pairing_state`.<br>• **`fleet.sqlite` (2):** `remote_fleet_nodes`, `remote_fleet_executions`. | Fresh Copilot-only profile creates **0** `wb_*.sqlite`, **0** `continuity.sqlite`, **0** `fleet.sqlite`, **0** `oos_vault/`; existing profiles migrate losslessly. |
-| **T4.2** | `open` | `xtask/src/{main.rs (563), anti_cosmetic.rs (193)}`, `apps/daemon/src/bootstrap/reaper.rs` | Permanently lock the **Part I Internal Constitution** in `xtask`:<br>1. Core `store.db` table ceiling `<= 81` (ratcheting toward `~35–45`) + reject new Core migrations with prefixes `coding_`, `research_`, `quant_`, `notebook_`, `experiment_`, `continuity_`, `mobile_`, `remote_fleet_`.<br>2. Forbid resurrecting `BotRoomComposer.tsx` or `"governed-agent-runtime"`, and lower the `new CustomEvent('custos:` ratchet ceiling in `anti_cosmetic.rs` from `68` to `25`.<br>3. Verify `uninstall(purge_data=true)` is byte-clean and `reaper.rs` 10-min idle TTL reclaims sidecar RAM/VRAM. | `xtask check-boundaries` & `validate-packs` green; negative tests catch leaked table prefix, duplicate composer, or event ratchet regression. |
-| **T4.3** | `open` | `workbenches/assistant/migrations/assistant_schema.sql`, `application/assistant/{outbox.rs, outbox_dispatch.rs}`, `DraftsPane.tsx`, `OutboxPane.tsx` | Add `parent_draft_id TEXT` to `assistant_drafts` (`DraftBlueprintDeltaLens` `v1 <-> v2` diff before Outbox approval). Add operator reconciliation UI/RPC for `uncertain` Outbox entries (`Mark Delivered [with evidence]` / `Mark Not Delivered [safe retry]` / `Keep Unresolved`), prohibiting blind resend. | Exiting `uncertain` without an evidence record fails closed. |
-| **T4.4** | `open` | `platform/contracts/src/authority/blueprint.rs` (new), `apps/daemon/src/application/{personas/, packs/, integrations/automation.rs}` | Implement declarative `AgentBlueprint` (`{ id, read_scopes, write_scopes, egress_domains, secret_refs, privacy_tier: LocalOnly\|ScrubbedCloud\|Cloud, max_usd, lethal_trifecta_cut }`, OpenShell-mappable Option C) with `plan` (permission/egress/mount diff) -> `apply` enforcement across `T1.2–T1.5` and 1-click **Runbook Presets**. Block/warn when all 3 lethal-trifecta legs are active without human Outbox + Permit gate. | Morning Brief (no egress), Browser Research (no private reads), and Reply Drafter (Outbox+Permit) pass; unconstrained trifecta blocked. |
-| **T4.5** | `open` | `platform/integrations/Cargo.toml:15-18`, `apps/daemon/Cargo.toml:49`, `safemlx/backend.rs` (340), `platform/integrations/src/host/` (broker spawner) | **Respect `check_layering.sh` Trap 1 (spawn broker in `platform/integrations`, NOT `apps/daemon/src/application`!):**<br>1. Add opt-in separate-process read-first Personal Brokers (`Calendar`, `Mail Drafts`, `Scoped Folders`, `Isolated Browser`): 0 macOS TCC prompts when disabled; outputs tagged `PrivacyTier::LocalOnly`; external mutations strictly via `Drafts -> Outbox -> Permit`.<br>2. Support optional trusted LAN `Personal-AI-Router` (`PAIR`) enclave target alongside MLX/Ollama/`llama-server`, and wire real `safemlx`/`mlx` Cargo feature on macOS Apple Silicon (**after human dependency approval per Rule 3.2**). | Disabled broker spawns 0 processes & 0 TCC prompts; `LocalOnly` stays strictly on local/trusted-enclave inference; `local-inference-mlx` compiles once approved. |
-
----
-
-## 11. Base gates and explicit deferrals
-
-Each gate also requires the H tasks in its wave. Table counts and test counts are historical observations. Check ownership, coverage and migration safety on the current revision.
-
-- [ ] **Wave -1 (`T-1.1`)** Verify recovery using H01. Publication requires separate user authorization.
-- [ ] **Wave 0** Revalidate T0.0 through T0.8 against this checkout, including the vendor renderer, synthesis UI, sandbox and frozen inputs.
-- [ ] **Wave 1 (`T1.1–T1.17`):** AEAD file vault fallback + single `HostSandboxSpec` across 5 launchers (including `cli_harness` sensitive-dir deny-read) + symlink-safe high-risk path policy + mandatory `CUSTOS_IPC_TOKEN` & L7 `CredentialInjectingToolProxy`/`SecretGate` + pinned-IP `net_guard` + **single `UnifiedTurnEngine`** (fake `"governed-agent-runtime"` deleted, universal `SteerMailbox`, Block-1 KV-cache stability, `EpochCheckpointCompactor`, 24-byte streaming healer, `OpaqueProviderSidecar`, `PrivacyRouter`) + real SSE Gateway + `Custos Harness Bus` (7 primitives + `custos mcp-serve` stdio + Layer-2 connectors) + 3-signal parallel `OiEngine`/`GraphRuntime` + active auto-pausing watchdog.
-- [ ] **Wave 2 (`T2.1–T2.8`):** Full economic permit digest + durable one-way Kill-Switch + zero-TOCTOU `PreTradeFirewall` + single-tx atomic paper fill & session Δ NAV + uniform `adj_factor` & per-`bar_ts` PIT + Pearson-kurtosis/ledger DSR & purged/embargoed CSCV + physical `<profile>/oos_vault/` + `ExecutionCostModel`.
-- [ ] **Wave 3 (`T3.1–T3.12`):** Pre-Git 4-lens `TurnReviewLensBar` + repo-wide `SemanticReviewUnit` + 3-way Subthread Apply/Discard + PTY quiescence debounce + zero-dirty-index hunk `Ship` & detached clean-tree Polyglot Oracle + deterministic PR Dossier + first-class SQLite `studies` table & `study_id` across 8 Research tables (auto-migrating `localStorage`) + `flate2` `/FlateDecode` PDF extractor + Half-ULP 1-shot self-repair + continuous 40/60 Copilot/Bots Proof Split (`stage-architecture.test.mjs` `122/122`) + single `UnifiedComposer` (`BotRoomComposer` deleted) + single `workbenchRegistry.ts` SSOT + **0 N+1 RPC loops in `/dashboard` & `/bots`**, `CustomEvent` count `<= 25` via `studioBus`, and `prefsStore` (`custos.prefs.v2`).
-- [ ] **Wave 4 (`T4.1–T4.5`):** 22 leaked tables moved out of Core `custos.db` (`103 -> 81`) + all single-owner & Zero-Footprint invariants locked permanently in `xtask` + Outbox operator reconcile & `parent_draft_id` + `AgentBlueprint` (`plan/apply`) + separate-process Personal Brokers & approved `safemlx`.
-- [ ] **Explicit Deferrals (require separate human sign-off):** `ts-rs` codegen & `contracts.lock`; Windows `CreateJobObjectW` FFI (`windows-sys`); optional full npm `mermaid` / `lopdf` dependencies if needed beyond zero-dep `flate2` & offline SVG renderers; live exchange/broker connectors (gated behind Wave 2 completion).
-
-## 12. Quyết định kiến trúc
-
-Mỗi workspace tại một thời điểm có một host chịu trách nhiệm về quyền và hiệu ứng bên ngoài. Mỗi thiết bị có thể giữ bản dữ liệu được phép để đọc, soạn và góp ý khi offline. Mỗi tài liệu đang cùng sửa có lịch sử thay đổi riêng. Runner chỉ nhận dữ liệu cần thiết cho một lần thực hiện. Kế thừa host mặc định của profile và cho phép đổi có kiểm soát, chọn runner và đích inference khi giao việc. Đối với cá nhân, cả ba có thể là một máy. Không cần tài khoản nhà cung cấp Custos để mở dữ liệu local.
-
-**Sửa một giả định của bản trước.** Git, SQLite và checkpoint theo turn đủ để phục hồi tại mốc. Để truy ngược từng thay đổi như DeltaDB cần bổ sung định danh thao tác, quan hệ nhân quả và khả năng đồng bộ phần thiếu. Với công cụ ngoài chỉ quan sát được lần lưu file, giới hạn độ chi tiết phải hiện ngay trong lịch sử.
-
-<a id="delta-tests"></a>
-
-## 13. Bản đồ tính năng và chuẩn đối chiếu
-
-Mốc tham khảo [Delta 0.33.0](https://delta.dev/docs/whats-in-the-latest). Mỗi D là một ca nghiệm thu mở. Cột Gói chỉ chủ trì, phụ thuộc được ghi ở mục 20.
-
-| ID | Gói | Hành vi Delta cần đối chiếu | Bài nghiệm thu cho Custos |
-|---|---|---|---|
-| D01 | H04 | [Thread](https://delta.dev/docs/agents/threads) trống hoặc có nhiều project | Thêm hai repo và một study. Mỗi thao tác có đích rõ. Tách repo vẫn đọc được lịch sử theo quyền. |
-| D02 | H04 | Thread gắn hội thoại và thay đổi chưa commit | Mở lại từ CLI và Desktop sau restart, cùng turn và đúng version. Thread là góc nhìn trên Session, Task và binding hiện hữu. |
-| D03 | H04 | Điều hướng agent đang chạy, sửa và gửi lại tin cũ | Chỉ thị tới đúng attempt. Sửa tin cũ tạo nhánh mới, giữ receipt cũ. |
-| D04 | H05 | Fork lồng nhau, giao việc sang thread khác | Tạo từ một mốc bất kỳ, không tự nhận sửa đổi sau đó từ cha. Cho nhập lại phần đã chọn. |
-| D05 | H05 | Revert cả conversation và worktree | Preview file bị ảnh hưởng, giữ chỉnh sửa tay, ghi sự kiện khôi phục mới. Cảnh báo thao tác đã gửi ra ngoài không thể tua ngược. |
-| D06 | H04 | Ghim, tag, lọc, tìm toàn văn, archive và mở lại | Tìm theo repo, người, thời gian, nội dung và nguồn dòng. Không trả tiêu đề hay trích đoạn đã mất quyền. |
-| D07 | H06 | Mention file, thư mục, thread, người, agent, terminal và model | Cho xem nguồn nào là liên kết và nguồn nào thật sự được đưa vào prompt. |
-| D08 | H04 | Deep link đến tin nhắn, vùng chọn, file hoặc commit | Đi từ link đến đúng bản, quay lại đúng vị trí. Link đơn thuần không cấp quyền. |
-| D09 | H03 | [Worktree](https://delta.dev/docs/concepts/worktrees) quản lý riêng, checkout đang dùng hoặc Git worktree có sẵn | Hai candidate từ cùng base chạy đồng thời, không đổi staging gốc. Báo xung đột khi dùng chung checkout. |
-| D10 | H05 | [DeltaDB](https://delta.dev/deltadb) theo dõi từng thao tác | Hai người cùng sửa offline và nối lại theo thứ tự ngược. Nội dung hội tụ, lịch sử giữ nguồn gốc từng thao tác có thể quan sát. |
-| D11 | H05 | File tree, rename, move, delete, file mới và [Git](https://delta.dev/docs/concepts/delta-and-git) | Di chuyển và sửa đồng thời giữ identity. Xung đột xóa với sửa, trùng tên, khác hoa thường và binary hiện cả hai bản. |
-| D12 | H05 | [Agent Blame](https://delta.dev/docs/agents/agent-blame) và truy ngược thread | Từ dòng sang turn, ngược lại tới bản cũ và bản mới. Qua squash hoặc rebase chỉ gắn khi có bằng chứng. Không rõ tác nhân thì ghi không rõ. |
-| D13 | H07 | [Comment](https://delta.dev/docs/agents/comments) trên chat, file, diff, ảnh và reply | Gom nhiều góp ý gửi một lượt, trả lời riêng từng góp ý, tách một góp ý ra fork. Dòng đã xóa vẫn mở được bản gốc. |
-| D14 | H07 | [Changes](https://delta.dev/docs/agents/review-and-sync) theo upstream, commit cuối, turn cuối, turn cũ và commit cụ thể | So cùng dữ liệu từ Desktop và CLI. Bổ sung từ lần review gần nhất và so hai candidate. Đánh dấu đã xem khác với đã duyệt. |
-| D15 | H07 | Review thread, hướng dẫn xem thay đổi, approve hoặc yêu cầu sửa | Gắn verdict vào snapshot. Khi reviewer sửa thêm, thao tác lấy thay đổi chỉ nhận snapshot đã nộp. |
-| D16 | H07 | Merge nhánh con, chọn worktree, xử lý xung đột và đưa về Git | Hiện base, source, target và conflict. Tách Apply, commit, push và PR. Hiện trạng thái PR có nguồn và thời điểm. |
-| D17 | H08 | [Subagent](https://delta.dev/docs/agents/subagents) Worker, Scout, Reviewer và vai trò tùy chỉnh | Kiểm quyền thực của shell, giới hạn đồng thời, mô hình và ngân sách. Xem, điều hướng và hủy từng con. |
-| D18 | H06 | [Model và provider](https://delta.dev/docs/agents/models-and-providers), hosted, subscription, API key, local, helper và compaction | Đổi model không mất nội dung đã ghim. Auto-title, tóm tắt, embedding và fallback tuân cùng chính sách dữ liệu với lượt chính. |
-| D19 | H08 | [Claude Agent](https://delta.dev/docs/agents/claude-agent), Codex và agent ngoài | Đổi harness, hiển thị phần context quan sát được, phần ẩn, cách cấp quyền và mức hỗ trợ hủy thật. |
-| D20 | H08 | [Terminal](https://delta.dev/docs/agents/terminals) trong hội thoại và nhiều tiến trình nền | Chọn đúng repo và host. Người xem output không tự có quyền nhập lệnh. Reconnect phân biệt process còn sống và log lịch sử. |
-| D21 | H08 | Monitor một lần hoặc lặp và tiếp tục khi lệnh kết thúc | Job build hoàn tất kích hoạt đúng một lần tiếp tục, không cần user nhắc. Máy ngủ không tạo hàng loạt lần chạy bù. |
-| D22 | H03 | [Chuẩn bị checkout](https://delta.dev/docs/configuration/project-setup), setup, liên kết file local và môi trường song song | Hiện script trước lần tin cậy đầu tiên, phân biệt file chỉ có ở host, tách port và cache theo workload. |
-| D23 | H11 | [Personal và Cloud Runner](https://delta.dev/docs/agents/cloud-runners) | Chuyển lượt tiếp theo sang máy khác, hiển thị dependency thiếu. Máy offline giữ draft, không tự đổi đích. |
-| D24 | H10 | [Cộng tác trực tiếp](https://delta.dev/docs/collaboration/collaborate-thread), share, cursor, follow, draft và mention | Mời reviewer chỉ đọc ba hunk, đồng tác giả được sửa tài liệu. Không rò phần còn lại qua tìm kiếm, blame hoặc link. |
-| D25 | H12 | [Web và điện thoại](https://delta.dev/docs/collaboration/delta-on-the-web), Inbox, deep link và thông báo | Mở notification đúng vị trí, review trên máy hẹp. Tách quyền xem, yêu cầu agent và điều khiển máy. Push mặc định chỉ báo có cập nhật. |
-| D26 | H12 | [Widget, HTML artifact, attachment và browser tab](https://delta.dev/docs/agents/threads) | Xem cạnh chat, toàn trang, nguồn và phiên bản cũ. Preview nội dung không tin cậy không có quyền host, mạng hoặc token mặc định. |
-| D27 | H08 | [Skills](https://delta.dev/docs/agents/skills) cá nhân, theo project, gọi trực tiếp và merge | Xem nguồn, phiên bản và phạm vi. Skill là hướng dẫn, không tự mở quyền. |
-| D28 | H08 | [MCP](https://delta.dev/docs/agents/mcp), tìm tool và quản lý kết nối | Kiểm quyền và đích dữ liệu từng tool. Server lỗi không làm mất khả năng đọc lịch sử. |
-| D29 | H08 | [Extensions thử nghiệm](https://delta.dev/docs/extensions/overview) thêm lệnh và xét tool trước khi chạy | Thử một extension chặn tool. Cho phép cài theo phiên bản, tắt và rollback. Extension không thể vượt quyết định Kernel. |
-| D30 | H12 | [CLI](https://delta.dev/docs/cli/get-started), tìm và hỏi thread cũ, blame, archive, export | Điều khiển headless qua cùng Local API và kiểm quyền như UI. Trả lỗi có cấu trúc khi thiếu quyền. |
-| D31 | H08 | [Claude Code plugin](https://delta.dev/docs/cli/claude-code), [Pi](https://delta.dev/docs/cli/pi), [plugin agent khác](https://delta.dev/docs/cli/build-a-plugin) | Nhập session, subagent và sửa đổi offline, nhận lại hoạt động chung. Nhập lại không nhân đôi. Có preview trước sync. |
-| D32 | H12 | [Settings](https://delta.dev/docs/configuration/settings), [keymap](https://delta.dev/docs/configuration/keybindings), [ngôn ngữ](https://delta.dev/docs/agents/language-support) | Theme, font prose/code/UI, palette, chuột phải, split, resize, xem Markdown và nguồn, tìm trong panel. Tách preference máy và tài khoản. |
-| D33 | H02 | [Sandbox và permissions](https://delta.dev/docs/privacy-and-security/sandboxing) | Xem quyền thực tế từng host, từ chối khi không đáp ứng. Thêm thành viên không tự mở rộng quyền cho lệnh hiện tại. |
-| D34 | H06 | [Usage](https://delta.dev/docs/account/plans-and-pricing), giới hạn chi tiêu và tình trạng provider | Nhiều account, quota còn lại, chi phí ước lượng và thực trả tách riêng. Dữ liệu thiếu không hiện thành 0. |
-| D35 | H09 | [Quyền riêng tư](https://delta.dev/docs/privacy-and-security/privacy), retention và xóa | Hiện bản sao đang ở đâu, ai có thể đọc, thời hạn, dữ liệu còn trong backup, xóa thiết bị khác gì xóa host. |
-| D36 | H12 | [Release notes](https://delta.dev/docs/whats-in-the-latest), onboarding, import, trợ giúp trong app | Import chỉ tạo dữ liệu có nguồn. Trợ giúp local đọc capability bản cài. Cập nhật không làm mất profile hoặc tự mở kết nối. |
-
-Bảng này theo nhóm hành vi công khai. Chưa chứng nhận tương đương từng bản build, phím tắt, giá, quyền theo tài khoản hoặc giới hạn nền tảng. Khi Delta đổi phiên bản, đối chiếu release notes rồi cập nhật hành vi và bằng chứng, không thêm màn hình cho từng hàng.
-
-## 14. Điều cần học ở DeltaDB và quyền lựa chọn dịch vụ
-
-Theo [bài kỹ thuật của nhóm DeltaDB](https://delta.dev/blog/fine-grained-version-control-for-agents), client lưu nhiều CRDT trong SQLite và nối thao tác thành đồ thị có hướng không chu trình. Thông tin tổ tiên tách khỏi payload. Một timeline trỏ tới tập mốc mới nhất đã biết. Fork có thể bắt đầu cùng mốc với cha. Khi nối lại, client tìm phần lịch sử chung rồi gửi phần còn thiếu. Mỗi thread được đồng bộ qua một Durable Object. Đó là cách Delta vận hành dịch vụ, không phải yêu cầu bắt buộc của thuật toán.
-
-[Storage của Delta](https://delta.dev/docs/privacy-and-security/data-storage) dùng R2 cho nội dung, KV/D1 cho metadata, Durable Objects cho đồng bộ và cấu hình, E2B cho sandbox. [Security](https://delta.dev/docs/privacy-and-security/security) mô tả TLS, mã hóa lưu trữ bằng khóa do Cloudflare quản lý và che bí mật nhận diện được. Không suy ra đã có sự cố lộ dữ liệu. Câu hỏi thiết kế cho Custos là bên nào cần đọc được dữ liệu để làm việc.
-
-| Trách nhiệm | Chọn cho Custos cá nhân và nhóm nhỏ | Chỉ mở rộng khi có số đo |
+| Kho lưu trữ | Dữ liệu thuộc quyền sở hữu | Bất biến vận hành bắt buộc |
 |---|---|---|
-| Điều phối thread | Daemon Rust lập hàng đợi hữu hạn cho thread đang mở, lưu bền rồi báo nhận, dỡ bộ nhớ khi rảnh. Một writer theo file DB. | Phân vùng theo workspace trên nhiều host khi tranh chấp thực sự vượt ngân sách. |
-| Lưu byte lớn | CAS local theo miền tin cậy, payload bất biến, đồng bộ theo nhu cầu, kiểm digest và quota. | Kho đối tượng do khách hàng vận hành khi dung lượng hoặc yêu cầu dự phòng đòi hỏi. |
-| Metadata, danh sách, quyền và tìm kiếm | SQLite WAL local, chỉ mục dựng lại, lọc quyền trước truy vấn và trước trả kết quả. | Đánh giá PostgreSQL nếu cần nhiều writer. [Không chia sẻ file WAL qua mạng](https://sqlite.org/wal.html). |
-| Kết nối | IPC cùng máy. Từ xa qua LAN/VPN riêng và kênh xác thực từng thiết bị. Một kết nối ghép nhiều đăng ký, không mở socket cho mọi tab. | Direct peer rồi relay tùy chọn do chủ host chọn. [Syncthing](https://docs.syncthing.net/users/relaying.html) là mẫu cho kết nối trực tiếp ưu tiên và relay dự phòng. |
-| Chạy việc | Native sandbox hoặc runner riêng trên máy tin cậy, giới hạn tài nguyên. | [Docker Compose](https://docs.docker.com/compose/how-tos/production/) cho máy chủ đơn. [Kubernetes Job](https://kubernetes.io/docs/concepts/workloads/controllers/job/) cho hàng đợi runner nhiều máy, có thể khởi động lại cùng công việc nên vẫn cần đối soát. |
-| Nhận dạng và thông báo | Tài khoản hệ điều hành, ghép thiết bị với host, inbox local, không gửi nội dung qua push mặc định. | IAM của tổ chức, audit theo tenant. Không bắt đăng nhập nhà cung cấp để phục hồi offline. |
+| **Core `store.db`** | Lifecycle (`projects`, `workspaces`, `tasks`, `runs`, `sessions`), `command_ledger`, `authority` (`capability_grants`, `execution_permits`), `outbox_entries`, `artifact_versions`, `artifact_lineage_edges`, `blackboard_artifacts`, `cas_blobs`, `continuations`. | SQLite bundled `>= 3.51.3`, `journal_mode = WAL`, `synchronous = FULL`, single-writer lock + multi-reader pool. Di trú sạch 22 bảng domain/add-on ra đúng kho (**T4.1**). |
+| **Local CAS** | Payload bất biến lớn (diff, tool output tràn `> 8 KiB`, file snapshot, artifact bytes, tearsheet). | Ghi 2 pha no-overwrite hard-link + kiểm hash/size khi replay; chỉ GC khi hết pin; lỗi prune bắt buộc fail-closed (cấm nuốt lỗi SQL thành `0`). |
+| **Domain DB (`wb_*.sqlite`)** | Trạng thái nghiệp vụ riêng của `assistant`, `coding`, `research`, `quant`. | **Lazy init:** cài mới chỉ bật `assistant`, tạo `0` file `wb_coding/research/quant.sqlite`, `continuity.sqlite`, `fleet.sqlite` hay `oos_vault/`. Nâng cấp DB cũ luôn chạy `ensure_column` trước `CREATE INDEX`. |
+| **Dataset Store & Binary Containers** | `<profile>/workbenches/<wb>/datasets/<id>.dat` + `.meta.json` (bất biến, chống ghi đè); `indexes/` tái dựng được: **`CCF1`/`QTS2`** (columnar time-series strips), **`CVI1`/`RVI2`** (hybrid FTS5 + dense vector), **`CSI1`** (AST/symbol graph). | Dataset đã seal cấm ghi đè ID (chỉ chấp nhận idempotent replay cùng digest); `indexes/` không đưa vào gói backup lõi để giữ kích thước gọn và tái dựng khi restore. |
+| **Quant `oos_vault/`** | Dữ liệu holdout out-of-sample tại `<profile>/oos_vault/` kèm manifest SHA-256. | Tách vật lý khỏi vùng đọc của sandbox (`Seatbelt`/`Bubblewrap`) và bị loại khỏi `quant_bars_read`; chỉ giải phóng qua `v1.quant.holdout.burn` trừ quota nguyên tử trước khi đọc byte. |
+| **Credentials** | OS Keychain (`KeyringCredentialVault`) mặc định; fallback file mã hóa AEAD `XChaCha20-Poly1305` (xóa hoàn toàn base64 plaintext). | Không lưu secret trong Core SQLite, Git, log hay URL; chỉ tham chiếu qua `secret_ref`. |
 
-### Đường dữ liệu
+### 4.3. Kiến trúc 4 tầng trí nhớ (`MemoryPort`) và `ContinuationPacket`
+
+Custos không nhồi toàn bộ lịch sử cũ vào prompt và cũng không dùng RAG mù xuyên dự án. Mọi truy xuất trí nhớ đi qua `MemoryPort` được khóa chặt theo **`MemoryScope`** (`tenant / project / workspace / study / persona`) trên 4 tầng rõ rệt:
+
+1. **`Working Memory` (Bộ nhớ lượt đang chạy):** Trạng thái công việc hiện hành, biến trung gian và danh sách `cas://` handles vừa sinh trong phiên thực thi.
+2. **`Core Memory` (Bộ nhớ ghim bất biến):** Hiến pháp dự án (`AGENTS.md`), ràng buộc miền, phong cách của người dùng và hồ sơ `AgentPersonaProfile` — được ghim ổn định để bảo toàn tỷ lệ trúng KV-cache.
+3. **`Recall Memory` (Hồi tưởng hội thoại an toàn theo nhánh — `conv_archive_fts`):** Khi phiên dài bị nén cơ học bởi `EpochCheckpointCompactor`, toàn bộ đoạn hội thoại gốc vẫn tìm lại được tức thì qua công cụ `conv_recall` (FTS5 lọc đúng `scope_id` và tổ tiên nhánh fork hiện tại, không bao giờ rò sang workspace hoặc nhánh song song khác).
+4. **`Archival Memory` (Tri thức bền có thời hiệu & Corpus miền):** Lưu các sự kiện/sở thích có cấu trúc (`Fact` gồm `subject, predicate, object, confidence, source` có thời hiệu temporal, yêu cầu đề xuất/xác nhận rõ ràng, gắn `PrivacyTier` & hạn lưu giữ `retention`) cùng kho tài liệu/code/thị trường chỉ mục hóa cục bộ (`CSI1`, `RVI2`, `QTS2`).
+- **Di chuyển và tiếp tục không mất trạng thái (`ContinuationPacket`):** Mọi mốc tạm dừng (chạm trần tool round, watchdog auto-pause, ngủ máy, chuyển sang máy khác) đều kết tinh thành `ContinuationPacket` có băm canonical JSON xác thực để khôi phục chính xác trạng thái mà không phải chạy lại từ đầu.
+
+### 4.4. Kỷ luật giao dịch liên kho và Scrubbed Snapshot / Restore
+
+1. **Trong cùng file SQLite dùng 1 transaction; xuyên kho dùng Durable Intent + Reconcile:** Không dùng `ATTACH` để giả định atomic xuyên nhiều file WAL. Mọi thao tác chạm đồng thời Core DB + Domain DB / CAS / Git / mạng đều ghi intent bền trước hiệu ứng, thực thi kèm `idempotency_key` + `payload_digest`, rồi chốt receipt (nếu đứt kết nối sau khi gửi thì giữ `uncertain` chờ đối soát có chứng cứ).
+2. **Backup & Restore toàn profile (`profile_backup.rs`):** Giữ barrier nhất quán giữa Core, `wb_*.sqlite` và CAS; xuất DB bằng `VACUUM INTO` + kiểm `PRAGMA integrity_check` & `foreign_key_check` + manifest SHA-256 từng blob CAS/dataset. Mặc định `include_secrets = false` tẩy toàn bộ bảng khóa/token, **và khi restore vào profile mới bắt buộc tự động vô hiệu mọi `capability_grants`, `execution_permits`, `outbox_entries` (pending/approved/dispatching) cùng `automation_jobs`** để bản khôi phục tuyệt đối yên lặng, không tự phát hiệu ứng cũ.
+
+---
+
+<a id="kernel-security"></a>
+
+# PHẦN III — LÕI THỰC THI, ZERO-TRUST HOST, HUB GIAO THỨC, PHỔ COMPUTE VÀ SONG SONG KINH TẾ HỌC
+
+## 5. OpenShell-Grade Zero-Trust Host trên máy cá nhân
+
+### 5.1. Chuỗi kiểm soát từ cửa vào đến tiến trình thực thi
+
+```mermaid
+sequenceDiagram
+    actor C as Client / Harness (Desktop · CLI · Mobile · ACP · MCP · Gateway)
+    participant IN as Protocol Hub Ingress (CUSTOS_IPC_TOKEN + CallerScope)
+    participant ADM as Admission & Command Ledger
+    participant POL as MethodSpec · PathPolicy · AgentBlueprint · Permit INV-04
+    participant ENG as UnifiedTurnEngine (3-Block KV-Cache · ContextCompiler)
+    participant SBX as 1 HostSandboxSpec (5 launcher) + L7 Blind Proxy + SecretGate
+    participant DB as SQLite WAL FULL · CAS · Outbox
+    participant SSE as SSE seq -> studioBus
+
+    C->>IN: Request + Per-profile Token (constant-time) + Scope
+    IN->>ADM: Kiểm MethodSpec (Read vs Mutation, OwnerOnly vs Mobile)
+    ADM->>DB: Kiểm command_id & payload_digest (idempotent replay / conflict)
+    ADM->>POL: Kiểm dangling-symlink path, Lethal Trifecta Blueprint, Permit digest & hạn
+    alt Rủi ro cao hoặc thiếu Permit
+        POL-->>C: Trả yêu cầu Permit có cấu trúc (scope, target, digest, hạn)
+    end
+    POL->>ENG: Cấp phát turn (Block 1 bất biến · Block 2 nén 0-token · Block 3 delta/steer)
+    ENG->>SBX: Chạy tool / CLI / ACP / MCP / Python / keeper (env_clear, net OFF, {{secret:REF}})
+    SBX-->>ENG: Output <= 8 KiB (tràn đẩy cas://sha) + evidence
+    ENG->>DB: Ghi ArtifactVersion, ContextReceipt, Evidence, Outbox intent/receipt
+    DB-->>SSE: Phát sự kiện có seq & topic (tự resync khi lagged)
+    SSE-->>C: Cập nhật đúng bề mặt liên quan
+```
+
+### 5.2. Bảy rào chắn bảo mật bắt buộc
+
+1. **Xác thực `CUSTOS_IPC_TOKEN` per-profile (`T1.5`):** `custosd` tự sinh và lưu token riêng theo profile (`0600` / Keychain), đồng bộ cơ chế đọc tại `custosd`, `apps/desktop/native/src/lib.rs` và `sdk/client-rust/src/local_api/transport.rs`. Mọi kết nối HTTP/TCP/MCP/stdio thiếu token hợp lệ (so sánh constant-time) đều bị từ chối `401 Unauthorized` — **xóa bỏ hoàn toàn mặc định `CallerScope::Owner` trên loopback không token**. Tách `POST /v1/hooks/permission` khỏi nhóm route chấp nhận khóa gateway `sk-custos-`.
+2. **Chuẩn hóa `MethodSpec` và phạm vi Mobile (`G01`, `T1.5`):** Sửa phân loại `v1.workspace.git.account` và `v1.terminal.write` thành **`Mutation`**. Thu hẹp `MOBILE_ALLOWED_NAMESPACE_PREFIXES` (`rpc_classification.rs`) để thiết bị Mobile mặc định không thể tự gọi `v1.github.prs.create`, `v1.authority.grants.*`, `v1.hooks.permission.resolve`, `git.push/discard/commit`, `activate_defaults`, hay `quant.kill_switch` khi thiếu grant/permit. Mở kênh đọc SSE `/api/events/global` có lọc phạm vi cho paired Mobile trên LAN.
+3. **Một `HostSandboxSpec` duy nhất cho cả 5 launcher tiến trình (`T1.2`, `T1.3`, `T0.8`):**
+   - Hợp nhất `developer.rs` (bash), `harnesses/adapter.rs` (CLI/ACP harness), `mcp/adapters/client/transports.rs` (MCP stdio), `notebook/driver.rs` (Python kernel), và `custos_worker_mod/keeper.rs` (worker recipe) đi qua **một builder `HostSandboxSpec`**.
+   - Cưỡng chế `env_clear()` + allowlist tối thiểu (`HOME`, `TMPDIR`, `LANG`, `LC_ALL`, `TERM`, `PATH` sạch), `process_group(0)` + `kill_on_drop(true)`, `allow_network: false` mặc định, và truyền đủ `default_developer_denied_read_paths()` (cả đường dẫn gốc lẫn `fs::canonicalize()` cho `~/.custos`, `oos_vault/`, `~/Documents`, browser profiles) vào cả `developer_bash` lẫn `cli_harness` (macOS Seatbelt `sandbox-exec`, Linux `bwrap --ro-bind` + `--tmpfs`).
+   - `keeper.rs`: gỡ `sh`, `bash`, `/usr/bin/env` khỏi allowlist mặc định, chặn symlink trong `verify_frozen_digests` bằng `symlink_metadata`, ghi `endpoint.json` với mode `0600` và so sánh token constant-time.
+4. **Chống leo thang qua dangling symlink (`T1.4`):** `path_policy` dùng `fs::symlink_metadata` + `fs::read_link` cho `write_file`, `edit_file`, `patch_preview` để mọi symlink (kể cả trỏ tới đích chưa tồn tại) hướng vào `.git/hooks/`, `.git/config`, `.vscode/`, `.custos/`, `oos_vault/`, `.env*` đều bắt buộc `RiskLevel::High` Permit.
+5. **Chống SSRF, DNS Rebinding & Prompt Injection web (`T1.6`):** Dùng `net_guard::resolve_and_vet_host`, ghim trực tiếp IP đã duyệt vào `reqwest::Client::builder().resolve(...)`, tắt redirect (`Policy::none()`), và bọc toàn bộ dữ liệu ngoài bằng `fence_untrusted_web_content` (`TaintLevel::Untrusted`).
+6. **Bơm khóa mù tầng L7 (`CredentialInjectingToolProxy`) & 3-Gate `SecretGate` (`T1.5`):** Tiến trình agent không bao giờ nhận API key/secret thô; chỉ cầm tham chiếu `{{secret:REF}}` được `CredentialInjectingToolProxy` bơm ở tầng L7 khi gọi tới đúng domain đã ghim trong allowlist. Quét `SecretGate` thống nhất tại cả 3 cửa: **LLM egress**, **HTTP/MCP tool egress**, và **Git Ship / Continuity export** (`AllowlistWithPermit` bắt buộc kiểm `permit_id` còn hiệu lực trong SQLite).
+7. **Kiểm chứng hình thức `AgentBlueprint` cắt Lethal Trifecta (`T4.4`):** Mọi Bot, Pack, Automation và Runbook Preset đều đi qua bước `AgentBlueprint::plan_diff` → `apply`. Nếu cấu hình bật đồng thời cả 3 chân *(đọc dữ liệu riêng/nhạy cảm + tiêu thụ nguồn không tin cậy + quyền gửi ra ngoài)* mà không bị chặn bởi `Outbox + Human Permit`, Kernel bác bỏ ngay từ bước lập kế hoạch.
+
+---
+
+## 6. Một `UnifiedTurnEngine`, Pipeline KV-Cache 3 Khối, Hub Giao Thức và Phổ Compute Toàn Diện
+
+### 6.1. Một `UnifiedTurnEngine` và khóa cứng KV-Cache Prefix (`T1.7–T1.9`)
+
+- **Hợp nhất vòng lặp:** Xóa đăng ký harness giả `"governed-agent-runtime"` tại `coordinators.rs`, gộp `GovernedAgentRuntime` và `TaskRuntime::execute_model_turn` thành **1 `UnifiedTurnEngine`** duy nhất trong `platform/engine/src/execution/`.
+- **Điều hướng tức thì & Checkpoint trần vòng lặp:** Dùng chung 1 `SteerMailbox` theo run cho cả Cloud API, Local LLM và CLI/ACP harness. Khi chạm `MAX_TOOL_ROUNDS` mà còn tool call chờ, giữ nguyên tool call trong `checkpoint_messages`, chuyển sang trạng thái tạm dừng `round_limit_reached` (cấm đánh dấu `Completed` giả) và cho phép resume sạch.
+- **Đổi model an toàn ở ranh giới turn:** `RouterModelProvider` bảo toàn `CanonicalTurnEnvelope` (`Text | Image | ToolUse | ToolResult`) và tách riêng `OpaqueProviderSidecar` (chữ ký thinking/reasoning chỉ phát lại cho đúng họ model sinh ra nó, tự động bỏ sidecar khi người dùng chuyển sang hãng khác hoặc model local ở ranh giới turn không còn tool call treo).
+- **Streaming Healer & Định tuyến riêng tư:** `HealingModelProviderDecorator` giữ holdback 24 byte và luôn xả phần văn bản đứng trước thẻ `<tool_call` / `<function=` trước khi xóa buffer; nối `FallbackRouter` + `PrivacyRouter` (`PrivacyTier::LocalOnly` cấm tuyệt đối fallback lên đám mây); đọc `context_window` thật từ catalog model.
+- **Pipeline Context 3 khối tối đa hóa KV-Cache:**
+  - **Block 1 (Bất biến từng byte qua mọi lượt):** `System Policy Pin` + Core Memory ghim + danh sách `<= 12` tool của miền đang mở theo thứ tự cố định.
+  - **Block 2 (Nén cơ học 0 token LLM):** `ContextCompiler` + `EpochCheckpointCompactor` (`sticky_drop_index`, đẩy output lớn `> 8 KiB` ra `cas://{sha}`) + `SecretRedactor` chuẩn `SecretGate`; sửa dứt điểm lỗi lệch 4x giữa token budget và `max_history_chars`.
+  - **Block 3 (Đuôi động lượt cuối):** `RepoMap`, `Steering` từ `SteerMailbox`, và `ContextDelta` (`Untrusted`).
+  - **Biên nhận ngữ cảnh (`ContextReceipt` & `ContextDelta`):** Cả nhánh `model` lẫn `native` (kể cả khi `cmd.prompt.is_some()`) đều xuất `ContextReceipt` có kiểu rõ ràng (nguồn thực tế, phần bị cắt/lọc, `redaction_digest` thật, giới hạn quan sát của CLI ngoài và `ContextDelta` so với lượt trước).
+
+### 6.2. Unified Protocol Hub (`Local API · ACP · MCP · Roaming/A2A`) (`T1.10–T1.14`)
+
+Thay vì dựng nhiều máy chủ rời rạc, `custosd` vận hành **một Protocol Hub thống nhất** phục vụ cả bề mặt người dùng lẫn hệ sinh thái agent:
+
+1. **Local IPC/HTTP + Real SSE Gateway (`/v1/*`):** Phục vụ Desktop/CLI/Mobile và phát stream SSE tăng dần thật (`Chunk`, `Thinking`, `ToolCall`, multimodal, `system`/`instructions`) với kiểm ngân sách trước khi mở stream và ghi usage receipt khi đóng.
+2. **Hỗ trợ hạng nhất `ACP Client` (`WarmAcpPool`) & 5 Harness chủ lực:** Dừng chạy đua hàng chục parser CLI mỏng; đầu tư sâu cho **5 Harness hạng nhất** (`UnifiedTurnEngine`, chuẩn mở **`ACP`** qua `WarmAcpPool`/`StreamProtocol::AcpJsonRpc`, **`Claude Code`**, **`Codex`**, **`OpenCode`**) và gom phần còn lại vào **`PTY Best-Effort`** gắn nhãn minh bạch.
+3. **`Custos Harness Bus` (MCP Server nội bộ — 7 Primitive dưới trần `<= 12` tool mặc định):** Cấp siêu năng lực của Custos cho mọi harness kết nối vào:
+   - *(1)* `cas_slice_read(hash, offset, lines)` & `cas_grep(hash, pattern)` — đọc đúng lát dữ liệu lớn mà không làm tràn cửa sổ ngữ cảnh.
+   - *(2)* `custos_list_failed_attempts(scope_id)` (`<= 400` token) — bộ nhớ âm ngăn agent mới đi lại vào nhánh vừa thất bại.
+   - *(3)* `blackboard_read/write(key, urr)` + `conv_recall` cách ly theo `scope_id`.
+   - *(4)* `custos_blame_resolve(file, line)` + `v1.scout.plan` thật (`<= 600` token RepoMap/Study map, thay hẳn stub `v1.workspaces.list`).
+   - *(5)* `system_decide` mặc định gọi họ model độc lập (`ReviewerLineage::is_diverse`) để chấm chéo.
+   - *(6)* `ask_human`, `request_permit`, `checkpoint_rewind`.
+   - *(7)* `skill_read`, `skills_list`, `mcp_search_tools` (nạp tool mở rộng theo nhu cầu) kèm chuẩn hóa giao diện MCP Apps qua `UiSurfaceEnvelope` -> `McpAppSandboxFrame` cô lập CSP.
+   - *Layer-2 Optional Connectors* (`http_fetch`/`web_extract`, `WebSearchPort` BYOK/SearXNG, `search_hybrid` lọc `study_id`, `dataset_query_slice`, `browser_*`) chỉ phát sinh tool schema khi được `AgentBlueprint` bật.
+4. **Peer Roaming (`ConnectionCard` / `iroh`) & Ủy quyền `A2A`:** Kết nối ngang hàng có xác minh vân tay khóa công khai giữa các thiết bị tin cậy và gọi agent từ xa theo chuẩn A2A dưới vùng tin cậy Zone 2 (`Untrusted`, bắt buộc qua cổng policy & ngân sách của Kernel).
+
+### 6.3. Phổ Compute Liên Tục: Cloud API ↔ Local Apple Silicon / GPU ↔ Remote Compute & Training/RFT
+
+Custos điều phối thống nhất cả **suy luận (Inference)** lẫn **thực nghiệm tính toán / huấn luyện tinh chỉnh (Compute & RFT)** mà không trói người dùng vào một hạ tầng:
+
+| Tầng Compute | Thành phần trong Custos | Năng lực kỹ thuật cốt lõi |
+|---|---|---|
+| **1. Cloud Frontier APIs** | `RouterModelProvider`, `FallbackRouter`, BYOK Keychain | Gọi trực tiếp từ máy người dùng (0 proxy trung gian của Custos), theo dõi quota đa tài khoản, huy hiệu minh bạch `External API`. |
+| **2. Local AI trên Laptop / Máy trạm & LAN Enclave** | `LlamaCppBackend`, `OffloadPlacementPlanner`, `safemlx` (Apple Silicon), LAN `PAIR` | **Tối ưu phần cứng thực thụ:** `OffloadPlacementPlanner` ước lượng KV-cache căn chỉnh 256-cell cho cả **Standard GQA**, **Sliding-Window (SWA)** và **DeepSeek MLA**, tự sinh cờ `-ot` đẩy các tensor FFN/MoE nặng sang RAM hệ thống để **giữ trọn KV-cache trên VRAM GPU**, kết hợp thu hồi slot `LRU` khi thiếu bộ nhớ. Mọi dữ liệu `PrivacyTier::LocalOnly` chỉ chạy tại tầng này (huy hiệu `Fully Local` / `LAN Enclave`). |
+| **3. Remote Experiment & Training / RFT Plane** | `ExecutionTargetPort`: `LocalProcessComputeDriver`, `ColabRelay`, `KaggleRelay`, `SshGpuFleetAdapter`, `UnslothExecutionDriver` | Gửi bài chạy thực nghiệm hoặc job fine-tuning/LoRA/DPO lên GPU từ xa theo gói công thức tái lập (`EnvReceipt`, khóa SSH ID chống injection, tripwire giám sát treo/lệch loss, thu thập metric về `wb_research.sqlite`). |
+| **4. Curation Dữ Liệu SFT / Race-DPO Có Sự Đồng Ý** | `v1.datasets.curate_from_runs` + `corpus_evaluator_registry` | Tuyệt đối không tự thu thập lịch sử chat ngầm. Chỉ trích xuất cặp thắng/thua từ các lượt đua `T4` hoặc run đã qua kiểm định khi có **consent tường minh của người dùng**, khóa digest bản ghi, xác minh revision của evaluator/grader trong `corpus_evaluator_registry` và cấm tuyệt đối dữ liệu từ `oos_vault/`. |
+
+---
+
+## 7. Động Cơ Song Song Kinh Tế Học (`Measured OI`), Ba Tín Hiệu Điều Phối và Watchdog Chủ Động
+
+- **Nguyên tắc Kinh tế học đo lường (`F11` / `G12`):** `ParetoSelector` tối ưu hàm hữu dụng $U = w_q Q - w_c C - w_t T$ và `OptimizationEvaluator` luôn so sánh mọi topology phức tạp với **1 Pinned Baseline đơn lẻ** trên Tổng Chi Phí Kinh Tế Thực (gồm cả token API, chi phí chạy lại khi lỗi và thời gian con người phải vào sửa/duyệt; yêu cầu cỡ mẫu tối thiểu, biên chất lượng và biên tiết kiệm chi phí rõ ràng trước khi thăng hạng cấu hình mới).
+- **Mở khóa đa harness thật (`T1.15`):** Gỡ toàn bộ 12 điểm ép cứng `.with_preferred_mode("model")` trong các module điều phối để một kế hoạch DAG hoặc một cuộc đua `T4` có thể phối hợp song song `Claude Code` + `Codex` + `UnifiedTurnEngine` (Cloud hoặc Local MLX/Llama), kế thừa đúng `parent_effort` và `PrivacyTier`.
+- **Bộ lập kế hoạch 3 tín hiệu (`T1.16`):**
+  1. *Write-set rời nhau (`WriteSetConflictChecker` disjoint)* → thực thi song song theo đợt trên `GraphRuntime` (`JoinSet` có `CancellationToken`).
+  2. *Write-set chồng lấn + độ bất định cao (`S1Judge < 0.70`)* → mở `T4_CandidateRace` trên các **CoW Git worktrees** cô lập (chia sẻ `linked_caches` chỉ đọc, cấp dải cổng riêng `CUSTOS_PORT_BASE = 10000 + slot * 100`, giữ `task_id` thật, tự rollback lease khi lỗi, kiểm `permitted_prefix` và ghép thử trong candidate cách ly trước khi chạm nhánh đích). Ngay khi nhánh đầu tiên vượt qua **`CompletionGate` + Clean-Tree Oracle + cross-model reviewer**, hệ thống **Early Pruning (`SIGKILL` process group)** các nhánh chậm hơn để tiết kiệm chi phí.
+  3. *Write-set chồng lấn + bài toán tất định* → chạy tuần tự `T2_Pipeline`.
+- **Kỷ luật làn phần cứng (`LanePolicy`):** Cloud API cho phép `4–8` làn song song; máy 1 GPU / Apple Silicon cục bộ khóa `1` làn suy luận/tính toán nặng + dành riêng **`1 Interactive Lane`** ưu tiên để thao tác chat và điều khiển của người dùng luôn phản hồi tức thì.
+- **Watchdog chủ động (`SupervisionCoordinator`, `T1.17`):** Khi phát hiện vòng lặp vô ích (`RepeatedToolRule`, `RepeatedErrorRule`, `NoActivityRule`, `PossibleLoopRule`) hoặc chạm trần ngân sách USD, watchdog chủ động bắn `CancellationToken` để tạm dừng run, kết tinh `ContinuationPacket`, và đẩy đúng **1 mục `NeedsYou`** kèm bằng chứng để con người quyết định.
+
+---
+
+<a id="workbenches"></a>
+
+# PHẦN IV — THIẾT KẾ CỐT LÕI CỦA BỐN WORKBENCH CHUYÊN SÂU
+
+Cả bốn workbench vận hành trên cùng vòng lặp hạt nhân `Mục tiêu → Scope → Context & Quyền → Thực thi cách ly → ArtifactVersion & Bằng chứng → Review/Compare → Approve/Ship/Dispatch → Receipt & Provenance`, nhưng mỗi workbench sở hữu một **trọng tài vật lý chuyên ngành** giải quyết đúng nỗi đau hàng ngày của nghề đó:
+
+## 8. Bốn trọng tài chuyên ngành và chuỗi nhân quả xuyên miền
+
+### 8.1. Copilot (`assistant` — Sảnh điều phối cá nhân & Bàn giấy chủ quyền)
+- **Công việc hàng ngày:** Hỏi đáp nhanh, tổng hợp ghi chú, tóm tắt tài liệu cục bộ, lên kế hoạch ngày, soạn thảo thư/tin nhắn/tài liệu hành động, chạy các quy trình định kỳ và duyệt kết quả bàn giao từ các Studio hoặc Bot khác mà không buộc người dùng phải hiểu Git hay mở repository code.
+- **Thiết kế lõi & bất biến:**
+  - **Không gian sạch nhẹ:** Khởi động mặc định chỉ mở `assistant` (Zero-Footprint), gom công việc về 3 hàng đợi rõ ràng (`Needs You · Running · Verified`), `Notes`, `Drafts`, `Outbox`, và **Runbook Presets** 1 chạm.
+  - **Chuỗi `Drafts (v1 ↔ v2) → Outbox → Permit`:** `AssistantDraft` lưu `parent_draft_id` để hiển thị rõ từng chữ agent vừa sửa (`DraftBlueprintDeltaLens`) trước khi đẩy sang `Outbox`; bất kỳ chỉnh sửa nào sau khi duyệt đều tự động hủy hiệu lực phê duyệt cũ.
+  - **Đối soát hiệu ứng ngoài (`Outbox Reconciliation`):** Mọi hành động gửi ra thế giới thực (email, webhook, thông báo, cập nhật hệ thống ngoài) nếu rớt mạng sau khi phát lệnh sẽ chuyển sang `uncertain` kèm chứng cứ lỗi trong CAS; giao diện và API `v1.assistant.outbox.reconcile` buộc người dùng/adapter phân định rõ `Delivered` / `Not Delivered` / `Keep Unresolved` kèm bằng chứng, tuyệt đối không gửi lặp mù quáng.
+  - **Personal Brokers tách tiến trình (Opt-in):** Kết nối Lịch, Thư nháp, Thư mục cá nhân có chọn lọc và Trình duyệt cô lập chạy ở tiến trình riêng trong `platform/integrations` (tắt = 0 tiến trình, 0 hộp thoại TCC); toàn bộ dữ liệu đọc vào tự động mang `PrivacyTier::LocalOnly` + `AgentBlueprint` khóa cứng chống rò rỉ.
+
+### 8.2. Coding (`coding` — Trọng tài mã nguồn trước Git & GitHub)
+- **Công việc hàng ngày:** Mở repo hoặc monorepo, giao nhiệm vụ cho một hay nhiều coding agent (Native, ACP, Claude Code, Codex), xem thay đổi theo mức độ rủi ro thay vì đọc hàng nghìn dòng diff theo thứ tự bảng chữ cái, chất vấn trực tiếp trên một đoạn code, chọn đúng các hunk tốt để đóng thành commit sạch và mở PR có hồ sơ kiểm chứng thật.
+- **Thiết kế lõi & bất biến:**
+  - **Đồ thị ký hiệu `CSI1` & 4 ống kính `TurnReviewLensBar`:** Duyệt tức thì từ CAS theo 4 góc nhìn (`working_tree`, `since_last_review`, `turn`, `candidate A ↔ B`) với mốc lưu bền theo ID/revision trên daemon; tua ngược `rewind` giữ khóa `WorkspaceWriteCoordinator` và bảo vệ mọi dòng `HumanEdit` người dùng tự gõ.
+  - **Đơn vị duyệt xếp theo rủi ro (`SemanticReviewUnit`):** `v1.review.units.list` phân tích toàn bộ diff workspace và luôn đẩy các thay đổi nhạy cảm lên đầu theo thứ tự **`TrustAndAuthority` > `TestIntegrity` > `BehaviorChange` > `RefactorAndFormatting`**, tự gắn cờ `tampering_flags` nếu agent chạm vào migration, cấu hình quyền, xóa assert hay thêm `#[ignore]`; trạng thái `reviewed` gắn chặt với `tree_oid`.
+  - **Chất vấn và sửa tại chỗ (`SubthreadHostContext`):** Bôi chọn một khối diff mở nhánh trao đổi riêng, áp bản vá 3 chiều có kiểm khớp `parent_root`/`subthread_path` trong DB và giữ nguyên dấu vết `CausalBlameHunk` của subagent.
+  - **Cổng vật lý trước khi Ship (`ShadowGitPort` + `Clean-Tree Oracle`):** Hỗ trợ đầy đủ cả linked worktree (`.git` dạng file), dựng cây commit chọn lọc từng hunk qua `GIT_INDEX_FILE` tạm (không làm bẩn `.git/index` đang làm việc), chặn `frozen_control_globs` + `SecretGate` + review unit chưa duyệt, chạy **Clean-Tree Polyglot Oracle** trên checkout tách biệt của đúng `<reviewed_tree_oid>`, rồi mới xuất **`build_pr_dossier`** xác định 100% từ bằng chứng chạy thật.
+
+### 8.3. Research (`research` — Phòng thí nghiệm khoa học có nguồn gốc, kiểm định số liệu & Reactive DAG)
+- **Công việc hàng ngày:** Quản lý từng công trình nghiên cứu (`Study`) độc lập với Git, đọc hàng chục bài báo PDF, ghim đoạn trích và hình vẽ, xây dựng lập luận (`Claims`) có kiểm chứng phản biện, chạy thực nghiệm Python/GPU trên máy hoặc Colab/Kaggle/SSH, đối chiếu các lần chạy và tổng hợp báo cáo không có một con số hay trích dẫn bịa đặt nào.
+- **Thiết kế lõi & bất biến:**
+  - **Thực thể `Study` hạng nhất trong `wb_research.sqlite`:** Bảng `research_studies` và khóa `study_id` cô lập hoàn toàn nguồn tài liệu, đoạn trích, claim, thực nghiệm, notebook, artifact và tìm kiếm hybrid `RVI2` (FTS5 + dense vector) giữa các đề tài; nâng cấp DB cũ luôn bảo đảm `ensure_column` trước khi tạo index.
+  - **Đọc PDF tọa độ thật thuần Rust (`flate2`) & Khóa chặt `(artifact_id, version, digest)`:** Giải nén luồng `/FlateDecode` trực tiếp trong `pdf_extract.rs` để trích văn bản `BT..ET` cùng tọa độ hộp `Td`/`Tm` cho passage anchor (phân biệt trung thực tài liệu scan `needs_ocr`). Mọi thao tác mở, chú thích và so sánh Artifact từ Library, Inspector, Chat hay Stage đều khóa theo bộ ba `(artifact_id, version, digest)` bất biến.
+  - **Thang kiểm định bằng chứng `L0..L3` & Tự sửa số liệu Half-ULP:** Tín hiệu từ vựng (`alce_lexical_signal_v1`) bị chặn trần tối đa ở **`L1Cited`** (muốn lên `L2Supported` / `L3Verified` bắt buộc qua verifier ngữ nghĩa/thực nghiệm và ghi vết kiểm toán vào `claim_level_transitions`). Báo cáo tổng hợp đi qua `KernelGroundingChecker` và `GroundedReportUpdater` (Half-ULP 1 lượt), hiển thị trực diện từng con số lệch (`claimed` vs `verified`) ngay trên `SynthesisAuditBar`.
+  - **Chuẩn thực nghiệm Reactive Pure-Python DAG (`.py`) + Tương thích `.ipynb`:** Ưu tiên lưu và chạy thực nghiệm của agent dưới dạng đồ thị `.py` phản ứng tất định qua `NotebookDriverPort` (không còn lỗi trạng thái ẩn do chạy ô nhảy cóc, diff sạch và kiểm chứng được bởi Clean-Tree Oracle), đồng thời giữ khả năng nhập/xuất `.ipynb` có lọc sạch secret/đường dẫn máy; kết nối trực tiếp với `ExecutionTargetPort` (Local/Colab/Kaggle/SSH/Unsloth) và bảng đối chiếu định lượng `CompareToParentChart`.
+
+### 8.4. Quant (`quant` — Trọng tài nghiên cứu định lượng, Chống rò OOS & Paper OMS chuẩn tổ chức)
+- **Công việc hàng ngày của một Quant & Quant Agent trong Custos:**
+  1. *Buổi sáng / Kiểm toán dữ liệu:* Nạp và đối soát chuỗi giá/cổ tức/chia tách, kiểm tra rổ cổ phiếu Point-in-Time (bao gồm cả mã đã hủy niêm yết) và kiểm tra hạn mức rủi ro / trạng thái Paper book.
+  2. *Trong ngày / Khám phá & Phản biện Alpha:* Agent đề xuất biểu thức nhân tố trên `FactorAst` hoặc kịch bản thực nghiệm `.py` DAG, chạy backtest/sweep với mô hình chi phí tác động bậc hai sát thực tế, tự động bị trọng tài khấu trừ mọi lần thử vào sổ cái `quant_trial_ledger` để tính **Deflated Sharpe Ratio (DSR)** và **Purged/Embargoed CSCV PBO** (ngăn agent thử 500 biến thể rồi khoe 1 đường cong đẹp do ăn may).
+  3. *Cổng thăng hạng Walk-Forward:* Chỉ khi ứng viên vượt ngưỡng DSR/PBO và chi phí thanh khoản, Quant mới chủ động ký đốt **1 lượt hạn mức duy nhất** trên kho vật lý `<profile>/oos_vault/` để xem Tearsheet kiểm định ngoài mẫu và so sánh `vA ↔ vB`.
+  4. *Mô phỏng vận hành lệnh (Paper OMS):* Đẩy tín hiệu đã duyệt sang bàn lệnh mô phỏng đi qua tường lửa 2 đầu `PreTradeFirewall` và khớp lệnh nguyên tử 1 transaction với một nút `Kill-Switch` toàn cục duy nhất.
+- **Thiết kế lõi & bất biến toán học/tài chính:**
+  - **Số học chính xác & Dữ liệu Bi-Temporal không thiên lệch:** Dùng `FixedDecimal` (`i128 × 10^{-12}` — không sai số dấu phẩy động cho giá/vị thế/NAV), `BiTemporalWindow` (`available_at >= valid_at` chặn lookahead báo cáo tài chính) và kho cột nhị phân `QTS2`. `ohlcv_feed.rs` áp `adj_factor = adj_close / close` đồng nhất trên OHLC khi tính tín hiệu nhưng giữ giá `close` thô cho quy mô lệnh/bước giá; lọc thành phần rổ PIT tại từng `bar_ts` kèm `delisting_return` ở thanh cuối của mã hủy niêm yết; `FactorAst` thuần từ chối thẳng công thức lỗi (0 substring fallback).
+  - **Chi phí thực thi & Thống kê chống Overfitting:** Nối `ExecutionCostModel` (flat bps hoặc tác động căn bậc hai `k * sigma * sqrt(qty / adv)` + cảnh báo trần `%` thanh khoản) vào toàn bộ `engine.rs`, `backtest.rs`, `sweep.rs`. Nối `calculate_pbo_cscv_purged` (`purge_bars` + `embargo_bars = ceil(0.01 * T)`) và tính DSR bằng độ lệch thực nghiệm, **Pearson kurtosis** (`m4/m2^2`, chuẩn Gauss `= 3.0`), `periods_per_year` và tổng số phép thử `N_trials` từ `quant_trial_ledger`.
+  - **Kho vật lý `<profile>/oos_vault/` đốt 1 lần:** Tách hẳn tập dữ liệu holdout ra ngoài `quant_bars_read` và chặn đọc ở tầng OS sandbox; chỉ RPC `v1.quant.holdout.burn` mới được trừ hạn mức nguyên tử trong SQLite trước khi mở đọc byte để sinh Tearsheet OOS.
+  - **Tường lửa lệnh Zero-TOCTOU (`PreTradeFirewall`) & Paper Fill nguyên tử:** Một hàm `PreTradeFirewall::evaluate()` duy nhất chạy đồng bộ ở **cả hai thời điểm tạo nháp (`create_orders`) lẫn phê duyệt/đóng vị thế (`approve_order`/`close_position`)** theo đúng thứ tự: `Kill-Switch bền một chiều → strict is_reducing (chặn lệnh quá cỡ lật chiều vị thế) → symbol allowlist → FatFingerPriceCollar → order rate-limit → RiskPermitConfig`. Toàn bộ tham số kinh tế được băm vào `argument_digest` và đóng băng sau khi tạo nháp; kích hoạt Kill-Switch gọi ngay `OutboxPort::cancel_pending` (agent chỉ có quyền bật Kill-Switch, mở khóa lại bắt buộc Owner Permit). Khớp lệnh Paper gộp `save_fill` + cập nhật vị thế + `update_order_ticket(Filled)` + snapshot `Δ position / Δ NAV` vào **1 SQLite transaction** (`settle_paper_fill_atomic`). Không nhồi Live OMS tiền thật vào nhân daemon v1.
+
+### 8.5. Chuỗi nhân quả xuyên 4 Workbench qua `URR` & `HandoffCapsule`
+Một luồng công việc thực tế có thể đi xuyên cả 4 miền mà vẫn giữ trọn phả hệ: **Research** trích xuất quy định phí sàn mới từ PDF (`urr://research/claim/c1@v1`) → **Quant** kiểm định tác động lên chiến lược (`urr://quant/tearsheet/t4@v1`) → **Coding** cập nhật module tính phí và vượt Clean-Tree Oracle (`urr://coding/commit/9a1f@v1`) → **Copilot** nhận `HandoffCapsule` tự chứa để soạn thông báo vận hành qua `Outbox` (`urr://assistant/draft/d2@v1`). Khi tài liệu gốc ở Research cập nhật lên `@v2`, đồ thị `artifact_lineage_edges` tự động báo `stale` đúng các nút phụ thuộc ở Quant, Coding và Copilot.
+
+---
+
+<a id="sync"></a>
+
+# PHẦN V — LỊCH SỬ THAO TÁC (DELTADB), GIT ĐA NHÀ CUNG CẤP VÀ CHỦ QUYỀN HẠ TẦNG
+
+## 9. Kiến trúc lịch sử thao tác nhân quả, đồng bộ và chia sẻ chọn lọc
+
+### 9.1. Mô hình thẩm quyền, ngoại tuyến và mở rộng có điều kiện
+
+Mỗi workspace tại một thời điểm có **một host chịu trách nhiệm về quyền và hiệu ứng bên ngoài**. Thiết bị khách giữ bản dữ liệu được cấp phép để đọc, soạn và góp ý khi offline. Git, SQLite và turn checkpoint đủ để phục hồi tại mốc; đồ thị lịch sử thao tác (kiểu DeltaDB) bổ sung định danh thao tác ổn định, quan hệ cha–con và đồng bộ phần thiếu. Với công cụ ngoài chỉ quan sát được lần lưu file, giới hạn độ chi tiết hiển thị trung thực trong lịch sử.
+
+| Trách nhiệm | Thiết kế chuẩn cho cá nhân & nhóm nhỏ | Mở rộng có điều kiện khi có số đo |
+|---|---|---|
+| Điều phối thread | Daemon Rust lập hàng đợi hữu hạn cho thread đang mở, lưu bền rồi báo nhận, dỡ RAM khi rảnh. Một writer theo file DB. | Phân vùng theo workspace trên nhiều host khi tranh chấp vượt ngân sách. |
+| Lưu byte lớn | CAS local theo miền tin cậy, payload bất biến, đồng bộ theo nhu cầu, kiểm digest và quota. | Object storage do khách hàng tự vận hành. |
+| Metadata, quyền & tìm kiếm | SQLite WAL local, chỉ mục tái dựng được, lọc quyền trước truy vấn và trước trả kết quả. | Đánh giá PostgreSQL nếu thực sự cần nhiều writer (không chia sẻ file SQLite WAL qua ổ mạng). |
+| Kết nối | IPC cùng máy; từ xa qua LAN/VPN riêng xác thực từng thiết bị (`ConnectionCard` / `iroh`); ghép nhiều đăng ký trên 1 kênh. | Direct peer ưu tiên, relay bản mã tùy chọn (`wss://` E2E) do chủ host chọn. |
+| Thực thi | Native sandbox hoặc runner riêng trên máy tin cậy có giới hạn tài nguyên. | Docker Compose (máy đơn) hoặc Kubernetes Job (nhiều máy, vẫn bắt buộc đối soát idempotency). |
+| Danh tính & thông báo | Profile OS, ghép thiết bị, inbox local, push mặc định không mang nội dung. | IAM tổ chức và audit theo tenant; không bắt đăng nhập cloud để phục hồi offline. |
 
 ```mermaid
 flowchart TD
-    Device["Desktop, CLI, Web hoặc Mobile"] -->|IPC hoặc kết nối riêng| Host["Daemon của chủ workspace"]
-    Device -.->|Chuyển tiếp bản mã khi cần| Relay["Relay tùy chọn"]
+    Device["Desktop, CLI, Web hoặc Mobile"] -->|IPC hoặc kết nối ngang hàng đã xác thực| Host["Daemon của chủ workspace"]
+    Device -.->|Chuyển tiếp bản mã E2E khi cần| Relay["Blind Relay tùy chọn (wss://)"]
     Relay -.-> Host
     Host --> Policy["Kiểm người, thiết bị, quyền và revision"]
     Policy --> Sync["Đồng bộ tài liệu theo phạm vi"]
-    Policy --> Kernel["Kernel quyết định thực thi"]
+    Policy --> Kernel["TrustedKernel quyết định thực thi"]
     Sync --> DB["SQLite và CAS riêng"]
     Kernel --> DB
     Kernel -->|Đầu vào đã duyệt| Runner["Runner đã chọn"]
@@ -459,137 +432,388 @@ flowchart TD
     Kernel -->|Chỉ tree đã duyệt| Git["Git local rồi remote nếu được phép"]
 ```
 
-Host tham gia xử lý có thể đọc phần dữ liệu được giao. Relay chỉ vận chuyển bản mã khi đã có bảo vệ đầu cuối được kiểm chứng giữa client và host. Nếu cần giấu dữ liệu với cả quản trị viên server, chọn host trên máy cá nhân và chỉ dùng server làm relay hoặc kho bản mã. Tìm kiếm, lập chỉ mục, suy luận và kiểm chứng cần dữ liệu rõ phải chạy tại endpoint được tin cậy. Client web do một bên không tin cậy phân phối cũng là ranh giới cần xét. Mô hình nhạy cảm nhất dùng bản cài đã xác thực và host do người dùng quản lý.
+**Ba mức hoạt động khi mất kết nối:** *(1) Máy cá nhân* chạy đầy đủ 100% khả năng local khi ngắt mọi dịch vụ ngoài; *(2) Máy cộng tác offline* đọc bản đã cấp, viết nháp/comment/fork cục bộ, khi nối lại kiểm quyền mới trước khi nhập (bị thu hồi quyền thì giữ trong nháp riêng); *(3) Host tắt/mất mạng* không tự bầu host khác để Ship/gửi thư/đặt lệnh, kết quả chưa rõ bắt buộc đối soát trước khi retry.
 
-### Ba mức hoạt động khi mất kết nối
+### 9.2. Hai kiểu nhất quán (`Yrs/Yjs` CRDT + Kernel Journal) và chống rò chia sẻ chọn lọc
 
-1. **Máy cá nhân** có thể dùng đầy đủ khả năng local đã cài, kể cả khi dịch vụ nhà cung cấp Custos ngừng hoạt động. Model bên ngoài vẫn cần mạng.
-2. **Máy cộng tác mất kết nối** đọc bản đã cấp phép, viết nháp, comment và fork cục bộ. Khi nối lại kiểm quyền mới trước khi nhận bản ghi. Nếu bị thu hồi, giữ thay đổi trong bản nháp riêng theo chính sách và từ chối nhập vào workspace. Không thể thu hồi tuyệt đối byte đã sao chép.
-3. **Host mất kết nối hoặc tắt** không tự bầu host khác để Ship, gửi thư hoặc đặt lệnh. Runner đã nhận việc chỉ tiếp tục trong phạm vi và thời hạn đã cấp. Khi kết quả chưa rõ, đối soát trước retry. Muốn chạy qua đêm phải chọn máy còn hoạt động. Relay không giữ tiến trình.
+- **Hai kiểu nhất quán tách bạch:** Tài liệu văn bản đồng chỉnh sửa dùng **`Yrs / Yjs` CRDT** chuẩn mở ở phạm vi tài liệu (so với Automerge nếu cần fork cấu trúc; kiểm round-trip Unicode, bộ gõ IME tiếng Việt, undo theo tác nhân, relative positions; tuyệt đối không tự viết CRDT). Journal nghiệp vụ lưu mốc liên kết, quyết định, checkpoint và receipt. Quyền, ngân sách, Git ref và hiệu ứng ngoài luôn đi qua `TrustedKernel` trên host có thẩm quyền.
+- **Chu trình đồng bộ 7 bước:** *(1)* Ghi thao tác cục bộ với ID ổn định, phân biệt rõ `nháp / đã lưu máy / host đã nhận / đã kiểm chứng`; *(2)* Ghép nối xác minh thiết bị, lọc quyền cả ở metadata, tên file, kết quả tìm kiếm và backlink; *(3)* Journal dùng cursor tăng đơn điệu theo luồng được phép, CRDT dùng state vector theo tài liệu (không dùng cursor thay vector); *(4)* Thiếu lịch sử cũ thì nạp snapshot đúng phạm vi kiểm digest rồi áp phần sau; *(5)* Hàng đợi có backpressure, ưu tiên lệnh hủy/quyền/quyết định trước log; *(6)* Ghim bản đã duyệt, nhánh chưa nhập, comment mở và evidence trước khi compact; *(7)* Backup & restore sạch quyền theo Mục 4.4.
+- **Chia sẻ chọn lọc không rò lịch sử:** Khi chỉ chia sẻ 3 hunk trong 2 file cho một reviewer, hệ thống xuất gói tối thiểu chỉ chứa đúng nội dung đã duyệt, mốc so sánh, ngữ cảnh đã xem trước và bằng chứng được phép — không đính kèm replica CRDT gốc, lịch sử update cũ, Git pack, log hay CAS locator có thể mở lại phần còn lại.
+- **Chuẩn hóa lớp Continuity & Blind Relay:**
+  - `capsule_builder.rs`: chốt đúng 1 base `head_oid` và 1 snapshot, chỉ tạo delta trên các đường dẫn thuộc phạm vi (xóa lời gọi `git.diff_head(root)` toàn repo trong vòng lặp làm rò diff ngoài scope như `oos_vault/`), fail-closed khi lỗi đọc/diff và lọc đường dẫn cấm trước khi dựng manifest.
+  - `relay_client.rs` & `apps/cloud`: cấm hoàn toàn `ws://` plaintext từ xa và mask WebSocket tĩnh; bắt buộc `wss://` + envelope mã hóa đầu-cuối chuẩn mở (`age` / `XChaCha20-Poly1305` + chữ ký `Ed25519`, dừng mở rộng container tự chế `CSTB`) + CSPRNG mask; thay `RelayVaultStore` (`HashMap` RAM) và `WebhookWakeRouter` (`seen_keys` `HashSet` RAM) bằng kho lưu bền có TTL và trần dung lượng.
 
-<a id="sync"></a>
+---
 
-## 15. Cấu trúc lịch sử và thuật toán đồng bộ đề xuất
+<a id="git-providers"></a>
 
-**Quyền sở hữu.** Session chứa đối thoại, Task giữ mục tiêu và criteria, Run và Attempt giữ việc đã chạy, Workspace định danh checkout vật lý nếu cần. Thread liên kết các đối tượng này. Một project có nhiều thread và một thread tham chiếu được nhiều project trong phạm vi được duyệt. Chuyển tab hay đổi model không tạo lại nhiệm vụ. Ánh xạ về contract hiện hữu trước khi bổ sung trường.
+## 10. Kiến trúc Git, GitHub và DeltaDB xuyên bốn workbench
 
-**Một thao tác có thể truy ngược.** Giữ ID ổn định qua retry, phạm vi dữ liệu, tác nhân do host xác thực, thiết bị, các mốc cha, tài nguyên, bản trước/sau, loại thao tác, tham chiếu payload và nguồn quan sát. Liên kết tới turn, attempt, công cụ và bằng chứng khi có. Thời gian hiển thị không quyết định quan hệ nhân quả. Quan sát file từ bên ngoài chỉ xác nhận thay đổi giữa hai lần đọc. Không tự quy tác giả cho agent đang chạy.
+**Quyết định thiết kế:** Hỗ trợ độc lập 3 chế độ làm việc: **workspace không có Git repo**, **Git thuần**, và **Git kèm dịch vụ cộng tác**. **GitHub** là adapter đầu tiên; người dùng hoặc tổ chức tự do chọn **GitHub Enterprise Server**, **GitLab**, **Forgejo** hoặc **Git server riêng** theo từng repository khi adapter tương ứng vượt bộ kiểm tương thích **G10**. Lựa chọn Git độc lập hoàn toàn với lựa chọn host, database, runner và model ở Mục 11.
 
-**Hai kiểu nhất quán.** Văn bản đang đồng chỉnh sửa dùng CRDT ở phạm vi tài liệu. Journal nghiệp vụ lưu mốc liên kết, quyết định, checkpoint và receipt. Không lưu toàn bộ lịch sử ký tự lần thứ hai. Quyền, số dư ngân sách, thay đổi Git ref và hiệu ứng ngoài phải qua Kernel trên host có thẩm quyền. Gộp văn bản thành công không chứng minh hai thay đổi tương thích về hành vi.
+### 10.1. Bốn nguồn thẩm quyền độc lập
 
-**Ứng viên kỹ thuật.** Thử [Yjs](https://docs.yjs.dev/api/document-updates) cho editor và [Yrs](https://docs.rs/yrs/latest/yrs/) cho Rust trước. Cố định phiên bản giao thức và kiểm round-trip Unicode, IME tiếng Việt, undo theo tác nhân, xóa đoạn, offline và compact. [Relative positions](https://docs.yjs.dev/api/relative-positions) giúp bám vùng chọn trong văn bản. Lưu thêm phiên bản gốc, đoạn tham chiếu đã được phép và vị trí cũ để xem lại khi mất anchor. So với [Automerge](https://automerge.org/automerge/automerge/sync/index.html) trên cùng workload nếu cần fork tài liệu có cấu trúc. Chọn một engine sau thử nghiệm. Chưa có căn cứ để tự viết CRDT hay B+ tree.
-
-### Chu trình ghi, đồng bộ và khôi phục
-
-1. Ghi thao tác cục bộ và ID ổn định. UI phân biệt bản nháp, đã lưu trên máy, đã được host chấp nhận và đã được kiểm chứng. Đóng tab không hủy run.
-2. Khi ghép nối, xác minh thiết bị và phạm vi, đăng ký các tài liệu được đọc. Lọc cả metadata, tên file, ID, kết quả tìm kiếm và liên kết ngược. Mỗi loại quyền có thể được thu hồi riêng.
-3. Với journal đã được host nhận, dùng cursor tăng theo luồng được phép. Với tài liệu CRDT, trao đổi state vector theo tài liệu và gửi phần thiếu. Không dùng cursor thay cho vector. Kiểm giới hạn byte, batch, thứ tự phụ thuộc và chống ghi lặp.
-4. Nếu thiếu lịch sử cũ, tải snapshot đúng phạm vi đã kiểm digest rồi áp phần sau mốc. Xử lý draft offline chưa đồng bộ thành nhánh phục hồi khi không còn đủ lịch sử. Không bỏ lặng lẽ.
-5. Chỉ xác nhận bền sau khi có đủ payload bắt buộc. Dùng hàng đợi có giới hạn và điều tiết tốc độ gửi. Ưu tiên hủy, quyền và quyết định trước log. Được bỏ mẫu cursor cũ, không bỏ quyết định. Khi tab rảnh giải phóng buffer, giữ cursor.
-6. Ghim các bản đã duyệt, nhánh chưa nhập, comment chưa xử lý, evidence và snapshot đang xuất. Compact lịch sử còn lại theo chính sách. Chỉ dọn blob khi không còn tham chiếu hợp lệ. Cho người dùng thấy từ mốc nào chỉ có checkpoint.
-7. Backup gồm DB, CAS, lịch sử riêng, metadata và cấu hình cần thiết theo §11 của [plan nội bộ](custos-implementation-plan.md). Restore thử khi ngắt mạng. Phục hồi dữ liệu không tự mở lại grant, chạy job hoặc gửi lại request có hiệu ứng.
-
-### Không làm lộ lịch sử qua chia sẻ chọn lọc
-
-Ví dụ người nhận chỉ được review ba hunk trong hai file. Tạo một gói mới có nội dung tối thiểu được duyệt, mốc so sánh, ID cục bộ của gói, context xung quanh đã xem trước và bằng chứng được cho phép. Không đưa replica CRDT gốc, update cũ, Git pack, ancestry, toàn bộ log hoặc CAS locator có thể tải lại nguồn. Nội dung đã xóa có thể tồn tại trong lịch sử. Không trông cậy vào ẩn UI hay lọc sau khi tải.
-
-Phản hồi quay về dưới dạng comment hoặc đề xuất dựa trên phiên bản đã cấp. Host ánh xạ ngược ID, kiểm lại quyền và revision. Nếu nguồn đổi, giữ phản hồi tại bản cũ và mời đối chiếu. Quyền review không bao hàm quyền đọc file đầy đủ, chạy lệnh hay Ship. Kiểm riêng đường rò qua tên nhánh, tooltip, ảnh, lỗi, preview link, notification, blame, tìm kiếm, tổng số kết quả và cache sau thu hồi.
-
-### Git và filesystem
-
-- Dùng Git tree và checkout cách ly cho candidate. Tài liệu đang sửa có ID độc lập với tên file. Khi materialize, ghi nhận revision đã ghi xuống đĩa. Phân biệt thay đổi do Custos vừa ghi với chỉnh sửa mới từ IDE, formatter hoặc agent CLI bằng phiên bản và digest.
-- Nếu buffer và file ngoài cùng đổi, so ba phía với bản chung. Rename và delete được xử lý tường minh. Binary giữ hai phiên bản. Xung đột không rõ thì dừng ghi đè. Git worktree giúp cách ly file, không tự giới hạn quyền process.
-- Fork chia sẻ tham chiếu bất biến khi cùng phạm vi tin cậy. Mỗi nhánh giữ mốc riêng. Khi merge ghi quan hệ cha và bằng chứng đã cũ. Git giữ phần công bố. [Git mirror](https://git-scm.com/docs/git-push) có thể chuyển refs tùy chỉnh nên lịch sử nhạy cảm cần kho riêng ngoài repo người dùng.
-- Ship dựng tree từ hunk được chọn trong index riêng, kiểm thử đúng tree, khóa đích theo quyền và expected HEAD, tạo commit rồi đối soát receipt. Không xuất transcript, đường dẫn máy, danh tính riêng hoặc ID nội bộ ngoài danh sách đã duyệt. Push và PR có phạm vi riêng.
-
-## 16. Đối chiếu mã Custos trước khi mở cộng tác
-
-Các phát hiện dưới đây là kết quả đọc mã tại working tree đã nêu. Chưa xác nhận sự cố rò dữ liệu hay chạy benchmark. Mốc dòng có thể thay đổi sau refactor.
-
-| Ưu tiên | Bằng chứng và giới hạn | Công việc và phép thử |
+| Câu hỏi | Nguồn có thẩm quyền duy nhất | Mốc đối soát bắt buộc |
 |---|---|---|
-| P0 | [Capsule builder](../../apps/daemon/src/application/continuity/capsule_builder.rs#L27) lọc path kể cả oos_vault rồi gắn diff_head(root) trong vòng lặp, head_oid trống, lỗi diff thành mặc định. [Secret gate](../../apps/daemon/src/application/continuity/service.rs#L115) chỉ kiểm sau đó. | Chốt base và snapshot một lượt. Chỉ tạo delta cho path được cấp. Lỗi đọc phải báo thiếu dữ liệu và chặn export. Thêm marker vô hại ngoài scope, trong file đã xóa, rename xuyên scope, untracked và binary. Kiểm cả payload lẫn metadata, số lần đọc diff không tăng theo số file. |
-| P0 | [Shadow Git](../../platform/integrations/src/filesystem/workspace/shadow_git.rs#L189) dùng HEAD, index dưới .git và cập nhật ref. Linked worktree có thể có .git dạng file. | Xác định đường Git qua Git, index riêng mỗi attempt, cập nhật ref có điều kiện theo OID cũ. Thử unborn HEAD, hai writer cạnh tranh, checkout bẩn và crash giữa commit và receipt. Giữ nguyên stage của người dùng. |
-| P0 | [Relay](../../apps/daemon/src/relay_client.rs#L20) có đường ws và giải mã JSON. [Bootstrap](../../apps/daemon/src/bootstrap/background.rs#L399) đọc cấu hình endpoint. Chưa đủ cơ sở gọi đây là chuyển tiếp bản mã đầu cuối. | Giữ opt-in, chặn plaintext từ xa, xác thực hai đầu, phân quyền từng thông điệp. Nếu triển khai relay, dùng giao thức đầu cuối đã kiểm chứng. Test relay chỉ thấy bản mã cùng metadata vận chuyển, thiết bị hết quyền không lấy được update mới. |
-| P1 | [Git projection](../../apps/daemon/src/application/git_projection.rs#L166) đã có kiểm tra tree và HEAD. Cần chứng minh grant gắn với đúng thao tác. | Ràng buộc quyết định với workspace, base, candidate tree, target ref, hành động, phiên bản policy và hạn. Thay bất kỳ trường nào phải đánh giá lại. Tách kết quả commit local, push, tạo PR. |
-| P1 | [Review anchor](../../apps/daemon/src/application/review_anchor.rs#L71) đã có resolver. [TurnReviewLensBar](../../apps/desktop/ui/src/components/workbenches/coding/FilesChangesPane/TurnReviewLensBar.tsx#L26) dùng chỉ số turn trong localStorage. | Lưu liên kết bằng ID và revision trong daemon, localStorage chỉ giữ tùy chọn nhìn. Test mở lại sau fork, reorder, xóa đoạn, đổi máy. Anchor mơ hồ phải hiện bản gốc. |
-| P1 | [Native execution](../../platform/engine/src/orchestration/task_runtime/execution/native.rs#L250) có nhánh receipt rỗng. [Model execution](../../platform/engine/src/orchestration/task_runtime/execution/model.rs#L523) có nhãn tổng quát. | Phân biệt không dùng context, không quan sát được, đã cấp và đã gửi. Ghi loại dữ liệu, revision, đích, lý do chọn hoặc loại và chi phí đo được. Không suy diễn model đã đọc hay hiểu. |
+| Ai thay đổi gì và vì sao? | Thread, operation journal, `ArtifactVersion` và `Evidence` trên host | ID thao tác, tác nhân đã xác minh, cha, frontier, turn, attempt, bản nguồn, phạm vi quan sát |
+| Đã duyệt chính xác nội dung gì? | Review và `TrustedKernel` | Repo, target ref, base OID, digest lựa chọn, candidate tree OID, policy revision, kết quả Clean-Tree Oracle, người duyệt, thời hạn |
+| Đã tạo hoặc đẩy commit nào? | Git object và ref đọc lại trực tiếp từ đúng repo | Thuật toán object, commit OID, parent, tree OID, ref trước/sau, `GitShipIntent` và receipt |
+| PR/MR đã merge hay CI đã đạt chưa? | API của đúng instance dịch vụ đã chọn | Định danh instance/repo, số PR/MR, head & base, **đúng SHA được test**, run/attempt, kết luận, thời điểm đọc |
 
-## 17. Giá trị riêng cho bốn workbench
+Tách bạch rõ thư mục clone vật lý, `git-common-dir`, linked worktree, tên remote, tài khoản dịch vụ và repo ID từ xa. Không cắt cứng OID 40 ký tự; không lấy email trong Git commit làm bằng chứng người cấp phép; mặc định không chèn prompt, transcript, tên máy, secret, ref nội bộ hay ID riêng vào commit message, Git note hay mô tả PR.
 
-Một ví dụ xuyên suốt là thay đổi cách tính phí. Research xác minh nguồn, Quant đánh giá tác động, Coding đổi phần tính toán, Assistant soạn giải trình. Mỗi bước nhận một phiên bản artifact được cấp quyền. Nếu nguồn đổi, chỉ đánh dấu các kết luận phụ thuộc là cần kiểm lại. Giữ các quyết định cũ để tra cứu. Người dùng chọn chạy lại phần bị ảnh hưởng sau khi xem chi phí dự kiến.
+```mermaid
+flowchart TD
+    Thread["Thread và Artifact revision"] --> Frontier["Mốc thao tác Delta đã chọn"]
+    Frontier --> Draft["Bản xuất chỉ gồm nội dung được phép"]
+    Draft --> Review["Review theo rủi ro & Kiểm chứng"]
+    Review --> Local["Artifact local hoặc gói review tối thiểu"]
+    Review --> Tree["Candidate Git tree theo từng repo (GIT_INDEX_FILE riêng)"]
+    Tree --> Verify["Clean-Tree Oracle kiểm đúng <reviewed_tree_oid>"]
+    Verify --> Ship["Commit local đã duyệt (CAS update-ref + intent ref)"]
+    Ship --> Push["Push đúng <approved_oid>:refs/heads/<target_branch>"]
+    Push --> Request["Mở PR hoặc MR (fork/upstream & --head tường minh)"]
+    Request --> CI["Review & CI checks gắn đúng SHA"]
+    CI --> Merge["Merge có điều kiện khóa SHA"]
+    CI --> Feedback["Đề xuất sửa gắn revision"]
+    Feedback --> Thread
+```
 
-| Workbench | Đơn vị người dùng có thể chọn trong thread | Bằng chứng và đích duyệt |
+### 10.2. Tách lớp Git chung khỏi GitHub, chống rò credential và đa nhà cung cấp
+
+1. **Tách sạch trách nhiệm:** Đưa toàn bộ thao tác Git thuần (`repository`, `switch_branch`, `fetch_remote`, `pull_remote`, `push_remote`, `read/set_git_identity`, `attach_remote_auth`) ra khỏi `github.rs`/`github_hub.rs` và `github_client.ts` về owner workspace Git chung (`v1.workspace.git.*`). Giữ `v1.github.*` chỉ phục vụ nghiệp vụ riêng của GitHub; UI tuyệt đối không gọi `gh` trực tiếp.
+2. **Kiểm tra URL hiệu lực theo hướng truyền (`G02`):** Thay lệnh `git remote get-url -- <remote>` (chỉ đọc fetch URL) bằng kiểm tra toàn bộ URL đẩy thực tế gồm **`git remote get-url --push --all`** cùng các quy tắc viết lại (`url.<base>.insteadOf`, `url.<base>.pushInsteadOf`), đối chiếu đủ protocol, host, port, SSH user, namespace và tên repo. Chặn lệnh push đơn lẻ trên remote cấu hình nhiều đích nếu người dùng chưa chọn đích tường minh; giữ `http.followRedirects=false` và cấp credential qua helper giới hạn đúng đích.
+3. **Ma trận đa nhà cung cấp và chuyển đổi an toàn:**
+
+| Chế độ / Nhà cung cấp | Khả năng chuẩn | Hành vi khi thiếu dịch vụ hoặc API |
 |---|---|---|
-| Coding | Symbol, hunk, file, candidate tree | Test gắn với tree và môi trường. Ship phần đã chọn. |
-| Research | Đoạn trích, claim, bảng, cell notebook | Phiên bản nguồn, vị trí trích, phản chứng, môi trường tái lập. Duyệt kết luận và bản báo cáo. |
-| Quant | Phiên bản dataset, giả thuyết, tham số, lần chạy | Cửa sổ dữ liệu, seed, phí, kiểm tra rò dữ liệu tương lai. Chỉ xuất thống kê được phép. Duyệt báo cáo không cấp quyền giao dịch. |
-| Assistant | Đoạn tài liệu, quyết định, tác vụ, bản nháp gửi đi | Nguồn, người nhận, nội dung cuối, biên nhận gửi riêng. Chỉnh bản nháp sau duyệt cần xác nhận lại. |
+| Không repo / Git local | Lịch sử Delta, review, export, commit local | Xuất gói offline đã lọc, không bật cảnh báo lỗi đăng nhập vô nghĩa |
+| Git SSH / HTTPS riêng | Clone, fetch, branch, `ff-only` pull, push có permit | Sinh patch hoặc link mẫu, không giả lập trạng thái PR |
+| GitHub.com & GHES | Binding theo từng instance, fork/upstream, PR, inline review, checks, Actions, rulesets, merge queue | Không bao giờ gửi nhầm request của Enterprise về `github.com`; tự chuyển sang polling có ETag khi không có webhook |
+| GitLab | Project theo subgroup, MR theo project & IID, pipeline gắn head SHA, quyền merge | Hiển thị đúng thuật ngữ MR; không suy diễn pipeline xanh thành đã merge |
+| Forgejo | Dò capability thực của từng instance (repo, issue, PR, commit status) | Tự hạ xuống chế độ Git thuần ở các API instance không hỗ trợ |
 
-**Tương tác.** Bên trái chọn workspace và thread. Ở giữa mở chat hoặc artifact thành tab, chia đôi khi so sánh. Bên phải chọn Files, Changes hoặc nguồn và bằng chứng theo đối tượng. Chọn đoạn rồi dùng menu chuột phải hay bàn phím để hỏi, đề xuất sửa, fork hoặc yêu cầu review. Trước khi gửi, xem đúng lát dữ liệu và đích. Panel dưới theo run hiện tại, mở terminal, output hay phép kiểm khi cần. Supervision quản lý nhiều run, chuông dẫn tới đối tượng cần quyết định. Mọi lối mở cùng trỏ về một ID. Không nhân bản danh sách giám sát vào panel dưới.
+Khi **chuyển nhà cung cấp Git**: xem trước ánh xạ → dừng intent ghi cũ & đối soát → mở binding mới ở chế độ chỉ đọc → kiểm OID/LFS/submodule → tăng thế hệ binding & xóa hiệu lực cache/token/số PR cũ (rollback cấu hình không tự xóa ref đã đẩy lên remote).
 
-**Giảm context thừa.** Khi tiếp tục hoặc đổi model, tính phần đã thay đổi từ mốc mà đích thực sự có thể dùng lại. Nếu đích chưa có mốc đó, cấp bản nền tối thiểu. Ưu tiên yêu cầu, quyết định còn hiệu lực, thay đổi, lỗi chưa giải quyết và nguồn liên quan. Cấp thêm theo yêu cầu có kiểm quyền. Cache phân vùng theo workspace, quyền, revision và đích. Đo số token, chi phí, tỷ lệ sửa đúng lần đầu và số kết luận thiếu nguồn so với gửi đầy đủ trong bộ thử được phép.
+### 10.3. Chu trình 9 bước từ chỉnh sửa cục bộ đến Git Ship & Push
 
-## 18. Thử nghiệm vận hành và quyết định đầu tư
+1. **Khám phá repo:** Hỗ trợ thư mục không Git, bare repo, unborn HEAD, detached HEAD, linked worktree (`.git` là file trỏ gitdir, giải quyết bằng `rev-parse --git-path`), submodule và sparse checkout; yêu cầu xác nhận tin cậy với repo lạ trước khi chạy hook/build/setup; không nuốt mã lỗi ở `diff_head`.
+2. **Làm việc song song:** Ghim base OID theo từng repo, cấp lease gắn đúng `task_id`/`attempt_id`/generation, khóa theo `git-common-dir` và ref đích khi cập nhật, ghép thử trong candidate cách ly trước khi kiểm chứng tổng.
+3. **Chụp mốc trạng thái:** Tách rõ saved, unsaved editor buffer, staged, unstaged, untracked và ignored; nếu file đang mở bị gõ sửa trong lúc xem preview Ship thì đánh dấu bản duyệt cũ `stale` ngay lập tức.
+4. **Dựng cây Git chọn lọc theo hunk:** Tạo `GIT_INDEX_FILE` tạm nạp từ base OID (hoặc empty tree), chỉ áp các hunk/file đã duyệt qua `git apply --cached` (xóa bỏ lối `git add -A` trên `.git/index` thật của người dùng); xử lý tường minh binary, rename, symlink, xóa file, cờ executable và gitlink.
+5. **Kiểm chứng trên cây sạch:** Materialize đúng `<reviewed_tree_oid>` ra thư mục kiểm chứng cô lập, kiểm `frozen_control_globs`, quét `SecretGate`, xác nhận mọi `SemanticReviewUnit` nhóm bảo mật/test đã được duyệt và chạy Clean-Tree Polyglot Oracle.
+6. **Phê duyệt & tạo commit CAS:** Bắt buộc `approval_grant_id` khóa chặt `{actor, workspace, base_oid, target_ref, tree_oid, message, evidence_id, policy_rev, expires_at}`. Tạo commit qua `commit-tree` và cập nhật ref đích kèm `refs/custos/ship-intents/<intent_id>` trong một giao dịch `update-ref --stdin` compare-and-swap (chặn đổi nhánh trỏ cùng OID; giữ nguyên `.git/index` và working tree chưa chọn của người dùng).
+7. **Đối soát sau commit:** Nếu mất kết nối trước khi nhận biên nhận, tra lại `ship-intents` ref, parent và tree OID để trả lại đúng commit đã tạo thay vì sinh commit trùng.
+8. **Đẩy lên remote (Push):** Yêu cầu permit riêng; đẩy bằng refspec đầy đủ **`<approved_oid>:refs/heads/<target_branch>`** (`set_upstream = false` mặc định, chỉ fast-forward mặc định, tuyệt đối không đẩy `"HEAD"` trần hay đẩy kèm tag ngầm).
+9. **Hoàn tác & Đa repo:** Thay đổi chưa công bố hoàn tác bằng thao tác bù cục bộ; commit đã đẩy hoàn tác bằng revert commit qua luồng review chuẩn; hiển thị rõ trạng thái Continue/Abort của merge/rebase/cherry-pick và báo cáo trung thực kết quả từng repo khi thao tác trên monorepo/multi-repo.
 
-**Bộ đo đề xuất, chưa phải kết quả.** Chạy cùng workload trên máy local, host đơn và host có relay. Thử 1, 6, 20 agent, 1 và 5 người duyệt, 100 nghìn thao tác, file lớn, 24 giờ mất mạng và khôi phục từ backup sạch. Đo p50/p95/p99 độ trễ gõ, lưu bền, nhận thay đổi, mở lịch sử, thời gian chờ runner, RSS, CPU khi rảnh, byte đồng bộ và dung lượng sau compact. Mục tiêu thử ban đầu là p95 phản hồi gõ dưới 50 ms, đồng bộ LAN dưới 250 ms khi ổn định. Chặn phát hành nếu mất thao tác đã xác nhận trong thử nghiệm crash tiến trình, sai phạm vi, lặp hiệu ứng hay duyệt nhầm revision. Hỏng cả ổ đĩa phụ thuộc lịch backup và bản sao độc lập. Đo riêng thời điểm dữ liệu mới nhất cứu được và thời gian phục hồi.
+### 10.4. Cách cả 4 Workbench khai thác chung nền tảng Git
 
-**Chi phí.** So chi phí tháng theo cùng độ sẵn sàng, số giờ chạy và số phiên review thành công. Cộng máy, điện, ổ đĩa, backup ngoài máy, băng thông, công trực vận hành, cập nhật, runner và inference. Đối chiếu với báo giá dịch vụ theo request, thời gian xử lý, dung lượng và lưu lượng thực đo. Không kết luận self-host rẻ hơn khi chưa có số liệu. Nếu chỉ cần review bất đồng bộ, gói review phiên bản cố định có thể loại bỏ nhu cầu host luôn bật. Nếu cần cùng sửa trực tiếp và chạy agent khi laptop ngủ, host riêng luôn bật là phương án đầu tiên nên đo.
+| Workbench | Mức gắn kết Git & Worktree | Đơn vị Delta & Nội dung xuất ra Git | Phép thử bắt buộc |
+|---|---|---|---|
+| **Coding** | Gắn trực tiếp repo/monorepo; tạo CoW worktree cho các nhánh ghi song song. | Symbol, hunk, patch, mã nguồn, test, lockfile và cấu hình đã qua `SecretGate`. | 2 agent sửa chung 1 file; Ship đúng 3 hunk trên 2 file giữ nguyên phần còn lại; rebase làm stale bản duyệt cũ. |
+| **Research** | Study hoạt động trọn vẹn không cần Git; chỉ xuất ra repo khi công bố bài báo/thực nghiệm. | Claim, passage, `.py` DAG / notebook đã tẩy output nhạy cảm, recipe và manifest nguồn có bản quyền hợp lệ. | Sửa passage gốc làm stale đúng claim phụ thuộc; file thực nghiệm xuất ra sạch token và đường dẫn cá nhân. |
+| **Quant** | Version hóa mã chiến lược, `FactorAst`, cấu hình phí/rủi ro, test và manifest dữ liệu chỉ đọc. | Tham số, universe, khung thời gian, chỉ số tổng hợp được phép công bố (**cấm tuyệt đối xuất `oos_vault/`, feed thương mại hạn chế hay ticket lệnh**). | Kiểm PIT, seed, phí tác động và biên holdout; đổi dataset làm stale bằng chứng; merge PR không cấp quyền đặt lệnh. |
+| **Assistant** | Không dùng Git mặc định; chỉ liên kết khi người dùng muốn quản lý phiên bản cho sổ tay/runbook/tài liệu nhóm. | Đoạn văn bản, quyết định, biểu mẫu workflow/runbook đã duyệt (loại bỏ hội thoại riêng, danh bạ, memory cá nhân, inbox). | Sửa nháp sau duyệt hủy quyết định cũ; commit file workflow không tự gửi email hay chạy hiệu ứng ngoài. |
+
+### 10.5. Chu trình GitHub từ Issue đến Merge & 12 tiêu chí triển khai (`G01–G12`)
+
+- **Chu trình GitHub an toàn:** Cá nhân dùng `gh`, tổ chức ưu tiên GitHub App installation token quyền tối thiểu và luôn hiển thị rõ danh tính tài khoản trước lần ghi đầu. Comment trên Issue/PR từ người ngoài luôn mang `TaintLevel::Untrusted`. Khi mở PR trên mô hình fork, tách bạch remote push (`origin`) với repo đích (`upstream`), truyền tường minh `--head <owner>:<branch>` và `--base`, dùng hồ sơ xác định `build_pr_dossier` có xem trước và permit (cấm tự tạo fork hay push ngầm). Liên kết kết quả Actions/check runs theo **đúng commit SHA** (phân biệt rõ head SHA, merge-preview SHA và `merge_group`), merge kèm điều kiện khóa `sha`, và lưu bền webhook delivery ID có TTL (xác thực HMAC-SHA256 trên raw body tại endpoint tin cậy, bù sự kiện thiếu qua ETag/polling).
+
+| ID | Gói `H` & Ưu tiên | Phụ thuộc | Yêu cầu thiết kế & phép thử quyết định |
+|---|---|---|---|
+| G01 | H02 · P0 | — | Khóa ma trận caller từ SDK, daemon, desktop, CLI, mobile tới Git/gh; chuyển `git.account` & `terminal.write` sang `Mutation`; chặn mọi lệnh ghi thiếu đích hoặc thiếu permit. |
+| G02 | H03 · P0 | G01 | Tách fetch / push / PR binding; kiểm `get-url --push --all` + URL rewrite + SSH port/user; đích ngoài phạm vi không bao giờ nhận credential. |
+| G03 | H03 · P0 | G01 | Chuẩn hóa `T4WorktreeCoordinator` (`task_id` thật, rollback lease, `permitted_prefix`) và linked worktree `.git` file; kiểm 2 task cùng repo, nhánh trùng OID và bảo toàn diff bẩn. (D09) |
+| G04 | H05 · P0 | G03 | Nối frontier Delta với file snapshot và `ArtifactVersion`; kiểm rename, delete, sửa từ editor ngoài, compact, offline, rebase và blame chưa rõ tác nhân. (D10–D12) |
+| G05 | H07 · P0 | G04 | Hunk tree qua `GIT_INDEX_FILE` riêng, review anchor trên daemon, Clean-Tree Oracle, `frozen_control_globs`, `SecretGate` và grant khóa đủ `{scope, tree, HEAD, ref}`. (D13–D16) |
+| G06 | H07 · P0 | G02, G05 | Push exact `<approved_oid>:refs/heads/<branch>`, `set_upstream=false`, chặn PR push ngầm, đối soát lỗi chèn sau commit/push/note và giữa 2 repo. |
+| G07 | H07 · P1 | G06 | Luồng Issue → Task → Fork → PR (`--head` tường minh) → Inline review; kiểm thu hồi tài khoản, đảo head/base, PR trùng và comment mất neo. |
+| G08 | H10 · P1 | G07 | Webhook lưu bền TTL + polling bù, checks gắn đúng SHA, merge queue và merge khóa `sha`; kiểm duplicate sau restart, sai chữ ký, `403/409/429` và SHA đổi ngay lúc bấm duyệt. |
+| G09 | H12 · P0 | G05 | Chạy đủ 4 bài thử Mục 10.4 khi ngắt mạng ngoài; kiểm điều khiển bàn phím/chuột phải Desktop, Mobile đọc/duyệt, Light/Dark mode và màn hình hẹp. |
+| G10 | H13 · P1 | G06 | Chuyển đổi binding nhà cung cấp, rollback an toàn, giữ nguyên Delta/provenance; vượt bộ kiểm tương thích trên GHES, GitLab, Forgejo và tự hạ về Git thuần khi thiếu API. |
+| G11 | H12 · P2 | G09 | Đồ thị lịch sử, stash, interactive rebase, cherry-pick, Continue/Abort, submodule, Git LFS và ký GPG/SSH commit; báo rõ giới hạn ở tính năng chưa bật. |
+| G12 | H14 · P0 phát hành | G06, G09 | Kịch bản tổng duyệt cuối: ngắt GitHub, làm việc offline, đổi remote sang máy chủ nội bộ, kiểm quyền, Ship đúng artifact đã duyệt và truy ngược trọn vẹn về bằng chứng gốc trên host. |
+
+---
 
 <a id="hosting"></a>
 
-## 19. Chọn hạ tầng và chuyển nhà cung cấp
+## 11. Chủ quyền hạ tầng (`Cloud-by-Choice`), Chuyển đổi không Dual-Write và Chỉ tiêu vận hành
 
-**Quyết định sản phẩm.** Cloud là lựa chọn hợp lệ cho từng dịch vụ. Người dùng cá nhân có thể chọn nhà cung cấp. Tổ chức có thể đặt vùng dữ liệu, nhà cung cấp được phép và thời hạn lưu. Workspace chọn trong giới hạn đó. Một run chỉ thu hẹp quyền. Không có tài khoản, endpoint, database, bucket hay dịch vụ định danh độc quyền bắt buộc để khởi động local.
-
-| Trách nhiệm | Mặc định | Lựa chọn được phép khi đã qua kiểm tra | Khi mất dịch vụ |
+| Vai trò hạ tầng | Mặc định trên máy cá nhân | Lựa chọn mở rộng tự chủ | Hành vi an toàn khi mất kết nối |
 |---|---|---|---|
-| Authority | Daemon trên máy chủ sở hữu workspace | Máy công ty, VM trên cloud tự chọn, dịch vụ quản lý được ủy quyền | Soạn offline, giữ intent chưa chạy, chặn cấp phép mới cần host |
-| Metadata | SQLite WAL một writer trên ổ local của host | Chạy cùng daemon trên VM. Backend SQL quản lý như PostgreSQL chỉ sau kiểm tương đương H13 | Ngừng ghi cần bền, giữ draft độc lập. Không tạo DB rỗng thay thế |
-| Nội dung và backup | CAS trên ổ riêng, bản sao do chủ máy chọn | Object storage tương thích qua adapter được kiểm tra, bản sao ngoài vùng nếu policy cho phép | Chờ blob, kiểm digest khi tiếp tục. Không xác nhận snapshot thiếu |
-| Sync và relay | IPC hoặc kết nối riêng | Relay công ty, bên thứ ba, Cloudflare nếu chọn, hoặc kết nối trực tiếp đã xác thực | Reconnect có giới hạn, resume từ cursor, cho phép đổi relay |
-| Thực thi | Runner đã cách ly trên máy | Máy khác, container, VM hoặc pool được duyệt | Hủy lease hoặc chờ đối soát, không chạy trùng |
-| Inference và công cụ | Đích do người dùng cấu hình | Model cục bộ, endpoint công ty, API cloud, harness và MCP được duyệt riêng | Dừng lượt gọi, giữ dữ liệu. Đổi đích phải kiểm lại egress và giá |
-| Danh tính và thông báo | Profile, ghép thiết bị, inbox local | IdP công ty, push tùy chọn, định danh ánh xạ theo tenant | Cho xem bản local còn quyền, hạn chế quyền cần xác thực trực tuyến |
+| **Authority Host** | `custosd` trên máy sở hữu workspace | VM nội bộ, máy chủ đám mây tự chọn | Tiếp tục soạn thảo/review offline, giữ intent chờ, không tự cấp quyền mới cần host |
+| **Metadata Store** | SQLite WAL `FULL` 1 writer trên đĩa cục bộ | SQLite trên VM riêng; PostgreSQL chỉ mở sau khi đạt kiểm tương đương **H13** | Dừng thao tác ghi đòi hỏi cam kết bền, giữ nháp độc lập, cấm tự tạo DB rỗng thay thế |
+| **CAS & Backup** | `<profile>/cas` và ổ lưu trữ do chủ máy chọn | S3/Object storage tương thích qua adapter đã kiểm chứng | Giữ hàng đợi chờ blob, đối chiếu digest khi nối lại, không đánh dấu hoàn tất cho bản sao thiếu |
+| **Sync & Relay** | IPC cục bộ hoặc LAN/VPN ngang hàng | Blind Relay (`wss://` E2E) tự vận hành hoặc trên Cloudflare/hạ tầng riêng | Backoff có giới hạn, nối lại theo cursor, cho phép đổi địa chỉ relay không mất trạng thái |
+| **Compute Runner** | Sandbox cục bộ (`HostSandboxSpec`) | Máy trạm LAN, Colab, Kaggle, cụm SSH GPU / container được cấp phép | Thu hồi lease hết hạn hoặc chờ đối soát, tuyệt đối không chạy lặp hiệu ứng |
+| **Inference & Tools** | Model local (`LlamaCpp`/`safemlx`) hoặc BYOK | Endpoint nội bộ doanh nghiệp, LAN `PAIR`, API cloud, ACP/MCP đã duyệt | Dừng lượt gọi, bảo toàn ngữ cảnh; đổi đích bắt buộc kiểm lại `PrivacyTier` và chi phí |
+| **Identity & Wake** | OS Profile, ghép đôi thiết bị, Inbox cục bộ | IdP doanh nghiệp, thông báo đẩy rỗng (0 nội dung nhạy cảm) | Cho đọc dữ liệu cục bộ còn hạn quyền, khóa thao tác đòi xác thực trực tuyến |
 
-**Cấu hình hiệu lực.** Giao diện đọc khả năng thực tế từ daemon. Với từng vai trò, hiện owner, vùng, endpoint đã che bí mật, phạm vi được đọc/ghi, loại dữ liệu, thời hạn lưu, giới hạn chi phí, lần kiểm cuối và lý do bị khóa. Secret chỉ qua tham chiếu vault. Không tự dò endpoint ngoài khi mở app. Nút kiểm kết nối dùng probe tối thiểu được phép, không gửi file thật. Preview thay đổi cho thấy dữ liệu nào sẽ đi đâu, ai có thể đọc và quyền nào mất hiệu lực. Ghi audit trước/sau bằng ID, không lưu token.
+- **Quy tắc đánh giá chính sách (Từ chối luôn thắng Cho phép):** `Xác thực tác nhân & thiết bị → Kiểm project/workspace/revision → Giao quyền dữ liệu × hành động × đích → Trừ vùng cấm & quyền đã thu hồi → Kiểm ngân sách & hạn → Yêu cầu Permit → Kiểm lại ngay sát thời điểm phát hiệu ứng`. Dữ liệu `LocalOnly` chặn mọi đường rò rỉ ra ngoài (kể cả tóm tắt phụ, auto-title, embedding, telemetry, crash log, DNS ngoài và bản sao lưu đám mây).
+- **Quy trình 5 bước đổi Host hoặc Backend (Cấm tuyệt đối Dual-Write):** *(1) Dry-run* đối chiếu capability, schema, quyền và dung lượng → *(2) Quiesce & Snapshot* dừng nhận ghi mới, drain/đối soát outbox, xuất snapshot nhất quán từ writer → *(3) Staging Verify* nạp vào môi trường cô lập, kiểm digest/khóa ngoại, dựng lại index, chạy thử 1 luồng đọc và xác nhận grant/job cũ đã tắt → *(4) Fence & Cutover* khóa cứng quyền ghi ở nguồn trước khi mở thế hệ ghi mới ở đích → *(5) Rollback / Dọn dẹp* có biên nhận rõ ràng, không bao giờ chép đè ngược backup cũ làm mất ghi nhận mới.
+- **Chỉ tiêu hiệu năng vận hành:** Kiểm định trên tải thực `1 / 6 / 20` agent đồng thời, `1 / 5` reviewer, `100.000` thao tác Delta, file lớn, `24 giờ` mất mạng và phục hồi vào profile trắng; độ trễ gõ phím `p95 < 50 ms`, đồng bộ LAN `< 250 ms`, kiểm soát chặt RSS/CPU khi rảnh (sau khi `reaper.rs` ngủ đông Pod sau 10 phút) cùng chỉ số RPO/RTO đo thực tế.
 
-**Cách áp policy.** Resolve actor và thiết bị → kiểm tenant, project, workspace, revision → giao quyền cho từng loại dữ liệu, hành động và đích → trừ vùng cấm và dữ liệu đã thu hồi → kiểm ngân sách và hạn → xin duyệt khi cần → kiểm lại ngay trước hiệu ứng. Từ chối thắng cho phép. LocalOnly chặn mọi egress trái phạm vi kể cả telemetry, log, embedding, tool, crash report, DNS ngoài và backup. Không tự chuyển sang nhà cung cấp khác khi timeout. Tách quyền xem, góp ý, sửa, chạy, cấp bí mật, gửi ra ngoài, phê duyệt và công bố. Nội dung repo, prompt và plugin không được tự cấp quyền.
+---
 
-**Các cấu hình phải thử.** Cá nhân ngắt mạng hoàn toàn. Cá nhân giữ source local và cho phép một model ngoài nhận đoạn đã xem trước. Nhóm dùng Git riêng, VM công ty và bucket bên thứ ba. Tổ chức dùng identity nội bộ, chặn Internet và chạy runner nội bộ. Khách chỉ nhận gói review giới hạn. Với mỗi cấu hình, kiểm cả một thao tác thành công và một thao tác bị chặn cho đúng lý do.
+<a id="ui-ux"></a>
 
-### Quy trình đổi host hoặc backend
+# PHẦN VI — KIẾN TRÚC GIAO DIỆN BA PHÒNG KHÔNG GIAN VÀ TƯƠNG TÁC CALM-TO-POWER
 
-1. Đọc khả năng nguồn và đích, so mapping chủ thể, policy, phiên bản schema, dung lượng và tính năng không chuyển được. Mặc định dry-run. Không cho chuyển khi đích yếu hơn yêu cầu. Cho phép đổi riêng relay hoặc runner mà không di chuyển DB.
-2. Đóng nhận intent mới cần ghi. Chốt mốc journal, drain outbox có thể đối soát, đóng lease, giữ draft. Xuất snapshot nhất quán từ writer gồm metadata, phiên bản, blob, quan hệ, lịch sử, receipt, policy và mốc compact. Không sao chép DB đang ghi bằng file copy. Không xuất secret theo mặc định. Bản xuất review và backup toàn quyền là hai luồng riêng.
-3. Import vào vùng staging cô lập. Kiểm manifest, digest, số bản ghi theo tenant, khóa ngoại, quyền, artifact mở được, tìm kiếm dựng lại, refs Git liên quan và replay một thread. Không mang token đăng nhập, grant thực thi hoặc pending job sang trạng thái hoạt động.
-4. Vô hiệu hóa quyền ghi của nguồn trước khi cấp thế hệ mới cho đích. Kiểm thế hệ ở writer và chỗ gây hiệu ứng. Nếu không thể xác nhận nguồn đã bị cô lập, giữ đích chỉ đọc. Đổi kết nối client, bắt xác thực lại, kiểm replica cũ kết nối lại không ghi được. Không dual-write.
-5. Trước lần ghi đầu, rollback bằng đóng đích và tái cấp quyền cho nguồn. Sau lần ghi đầu, đóng ghi rồi đồng bộ phần mới ngược lại và xác minh trước khi đổi. Không ghi đè bằng backup cũ. Chỉ dọn nguồn sau thời hạn giữ và xác nhận của chủ dữ liệu. Xuất biên nhận những bản sao ngoài quyền kiểm soát.
+## 12. Thiết kế trải nghiệm tổng thể (Desktop · Mobile · CLI)
+
+Giao diện Custos được thiết kế để người mới mở lên dùng được ngay trong **3 giây đầu không ngợp**, đồng thời khi bước vào thẩm định chuyên sâu, người điều phối trả lời tức thì 6 câu hỏi ngay trên một màn hình: *(1) Đang làm việc gì, ở phạm vi/phiên nào? (2) Agent nhận dữ liệu gì, mang quyền và giới hạn nào? (3) Có mục nào đang chờ con người quyết định không? (4) Cái gì vừa thay đổi so với bản trước và bằng chứng nằm ở đâu? (5) Bấm nút duyệt/Ship sẽ tác động chính xác lên đối tượng nào? (6) Xem lại biên nhận (`Receipt`) và phả hệ (`Provenance`) ở đâu?*
+
+### 12.1. Ba Phòng Không Gian (`Work · Team · Supervision`) và Cầu Nối 1 Chạm (`StudioHandoffRouter`)
+
+```mermaid
+flowchart LR
+    subgraph Work["PHÒNG 1: WORK (/studio)\nKhông gian làm việc & thẩm định chính"]
+        Calm["Calm 1-Col Chat\n(Mặc định thoáng · 1 hành động chính)"] <-->|"Chạm vào Artifact / Diff / Claim / Tearsheet / Draft"| Split["40% Đối thoại sống | 60% Bề mặt bằng chứng\n1 Thanh hành động: [Lens] · [Audit] · [Ask Why/Steer] · [Approve/Ship]"]
+        Split <-->|"Mở rộng đa panel chuyên gia"| Pro["Pro Studio\n(Editor · Terminal · Inspector · Run Logs)"]
+    end
+
+    subgraph Team["PHÒNG 2: TEAM (/bots)\nPhối hợp Boss & Specialist Bots"]
+        Boss["2 Tầng: Boss Điều Phối + Specialist Bots\n(@risk-sentinel · @execution-desk · @experiment-runner · @integrity-reviewer)\nPersonaRoom (max_handoff_depth=3) · Blackboard · DelegationExecutionProof"]
+    end
+
+    subgraph Sup["PHÒNG 3: SUPERVISION (/dashboard)\nGiám sát đa luồng & Kinh tế học"]
+        Dash["1 Projection Phân Trang (<=2 RPC, 0 Polling)\nWaterfall chạy song song · Multi-account Quota & Cost · Active Watchdog"]
+    end
+
+    Team <-->|"StudioHandoffRouter (1-click Step-In đúng scope + artifact version)"| Work
+    Sup <-->|"Nhảy thẳng tới Run / NeedsYou đang chọn"| Work
+```
+
+1. **Phòng 1 — `Work (/studio)`:** Không gian sáng tạo và kiểm định xuyên 4 workbench (`Copilot · Coding · Research · Quant`) trên cùng **một trục hình học co giãn liên tục (`Calm 1-Col ↔ 40/60 Proof Split ↔ Pro Studio`)** với ngân sách **tối đa 3 lớp chrome thường trực**. Khi mở vật chứng sang khung 60% trên màn hình dưới `960 px`, Rail trái tự động thu gọn để vùng làm việc chính không bao giờ bị bóp nghẹt.
+2. **Phòng 2 — `Team (/bots)` (Mô hình 2 tầng Boss & Specialist Bots):**
+   - Loại bỏ sự rối rắm của hàng loạt khái niệm chồng chéo; người dùng làm việc trực tiếp với **Boss** (người điều phối kế hoạch) và các **Specialist Bots** có hồ sơ `AgentBlueprint` rõ ràng (như `@risk-sentinel`, `@execution-desk`, `@experiment-runner`, `@integrity-reviewer`) trong các phòng `PersonaRoom`.
+   - **Chống vòng lặp tán gẫu giữa các Bot:** Trong `PersonaRoom`, tính năng chuyển tiếp `@mention` giữa các bot mặc định tắt (`allow_bot_handoff = false`), khi bật bị khóa cứng trần **`max_handoff_depth = 3`** (clamped `1..=4`) cho mỗi yêu cầu gốc, và nếu hai bot cùng ghi vào một repo sẽ tự động được cấp CoW worktree riêng.
+   - **Chống báo cáo láo (`DelegationExecutionProof`):** Hệ thống thu thập bằng chứng lệnh chạy thật của subagent/bot; nếu lệnh kiểm cuối thất bại hoặc chưa từng chạy lệnh xác minh nào mà bot viết tóm tắt báo "đã hoàn tất thành công", thẻ giao việc tự động gắn cảnh báo mâu thuẫn bằng chứng.
+   - **Dùng chung công cụ & Step-In 1 chạm:** `/bots` dùng chung đúng **1 `UnifiedComposer`** và **1 `SovereignStagePanel`** với `/studio`, lưu kết quả vào `blackboard_artifacts` (`HandoffCapsule`), và bấm **`Step In`** sẽ đi qua `StudioHandoffRouter` mở thẳng đúng workspace, workbench và phiên bản artifact đó trong `/studio`.
+3. **Phòng 3 — `Supervision (/dashboard)`:** Bảng điều hành tổng hợp toàn bộ các nhánh chạy song song, hạn mức/chi phí đa tài khoản và cảnh báo của `SupervisionCoordinator` thông qua **1 projection gộp có phân trang** từ `governance.rs` kết hợp SSE (`<= 2` RPC khi mở trang, xóa bỏ hoàn toàn vòng lặp 25 RPC N+1 và `setInterval` 120 giây).
+
+### 12.2. Ngữ pháp 4 vùng trong `/studio` và phân vai 5 bề mặt điều phối
+
+| Vùng không gian | Copilot (`assistant`) | Coding (`coding`) | Research (`research`) | Quant (`quant`) | Quy tắc thiết kế bắt buộc |
+|---|---|---|---|---|---|
+| **Thanh trên (`AppTopBar`)** | Scope hiện tại, Back/Forward thật, `⌘K`, đóng/mở Trái·Dưới·Phải, Chuông | + nhánh/repo khi có Git | Scope `Study` đang mở | Scope `Strategy` + huy hiệu **`PAPER`** (hoặc `LIVE` adapter ngoài) liên tục | Không lặp tiêu đề ở nhiều tầng; không để nút hoặc comment giả chưa nối lệnh. |
+| **Rail trái (`WorkspaceSidebar`)** | `Space` · Task, hội thoại | `Project → Repo → Worktree` · Session | `Study` · Collection | `Strategy Book` · Dataset, trial | Qua `DomainLabelAdapter`: ẩn hoàn toàn nhãn Git/Worktree khỏi Copilot và Research; không nhân bản cây Files ở Rail trái. |
+| **Vùng giữa (Canvas 1-Col / 40-60)** | Hội thoại, bản nháp, tài liệu | Hội thoại/agent, editor, terminal, diff theo rủi ro | Hội thoại, PDF tọa độ, bảng thực nghiệm, synthesis | Hội thoại, biểu đồ, tearsheet OOS, bàn lệnh Paper | Trạng thái trống chỉ có **1 tiêu đề + 1 hành động chính**; đỉnh vùng 60% cố định 1 thanh 4 cụm **`[Lens ▾] · [Audit] · [Ask Why / Steer] · [Approve / Ship ▾]`**. |
+| **Inspector phải (`RightSidebar`, đóng mặc định)** | Context, người nhận, quyền, `Vault` | `Files`, `Changes`, review units, `Team` | `Evidence`, citation, phả hệ `URR`, `Study Files`, `Team` | `Live Risk` (**1 nút Kill-Switch duy nhất**), tham số, data, `Team` | Luôn ghi rõ phạm vi của đối tượng đang ghim; giữ dữ liệu thành công một phần khi 1 nhánh RPC lỗi (cấm nuốt lỗi thành mảng rỗng `[]`). |
+| **Panel dưới (`DownSidebar`, đóng mặc định)** | Log automation của 1 run | Run logs / test / Oracle của 1 run | Log xử lý PDF / thực nghiệm của 1 run | Log backtest / khớp lệnh của 1 run | Chỉ hiển thị log và **`ContextReceipt / ContextDelta` của đúng 1 `run_id` đang chọn** (xóa sạch state cũ ngay khi đổi run). |
+| **Thanh đáy (`AppStatusBar`)** | Usage trái · Tài nguyên phải | Usage trái · Tài nguyên phải | Usage trái · Tài nguyên phải | Usage trái · Tài nguyên phải | Ghi nhãn chính xác `Custos CPU / RAM` tách biệt với `Device GPU`; thiếu số đo hiện dấu gạch `—` kèm lý do, cấm hiện `0` giả. |
+
+**Năm bề mặt điều phối không chồng lấn:** **`Bell`** (thông báo sự kiện mới + điều hướng có nút quay lại) · **Right `Inbox / Team`** (duyệt quyền/câu hỏi của đúng đối tượng đang mở) · **`/bots`** (giao việc & thảo luận với Boss/Bots) · **`/dashboard`** (giám sát đội hình chạy song song & chi phí) · **`DownSidebar`** (nhật ký kỹ thuật & `ContextReceipt` của 1 run).
+
+### 12.3. Bốn tầng sở hữu State UI, Hợp nhất Component, MCP Sandbox Apps và Hệ màu Kép
+
+| Tầng State UI | Chủ sở hữu duy nhất | Kỷ luật khóa cứng |
+|---|---|---|
+| **1. Sự thật miền & Thực thi** | `custosd` → Typed Domain Client Facades + SSE `seq` | Chuẩn hóa DTO một lần tại facade (xóa `Promise<any[]>`); tự động resync khi SSE báo `lagged`; cấm sao chép dữ liệu nghiệp vụ vào `AppContext` hay `localStorage`. |
+| **2. Hình học Shell & Điều hướng vùng** | `src/studio/StudioLayoutStore.ts` + `SubthreadHostContext` | Cấm thêm bất kỳ trường mới nào vào `AppContextType` (đang 140 trường); quản lý trạng thái morph `1-Col / 40-60 / Pro` tại store riêng. |
+| **3. Tín hiệu liên thành phần** | `src/studio/events/studioBus.ts` (Union Type chặt kèm `scope_id`) | Mọi sự kiện giao diện đi qua `studioBus` theo đúng topic và phạm vi; dẹp bỏ bão phát tán toàn cục `custos:workspace-mutated` (59 điểm), kéo `new CustomEvent('custos:` xuống `<= 25`. |
+| **4. Tùy chọn cá nhân** | `src/studio/prefsStore.ts` (`custos.prefs.v2`) | Gom toàn bộ 143 điểm gọi `localStorage.` rời rạc về một store có schema phiên bản; cấm lưu thực thể nghiệp vụ (`Study`, mốc review) trong `localStorage`. |
+
+- **Hợp nhất các thành phần tương tác cốt lõi:**
+  - **1 `workbenchRegistry.ts` SSOT:** Hợp nhất cả 4 file đăng ký đang trùng lặp (`workbenchRegistry.ts`, `workbenches/registry.tsx`, `StageRegistry.ts`, `workbenchResources.tsx`).
+  - **1 `UnifiedComposer.tsx` & 1 `AgentActionCard.tsx`:** Đưa đủ `@mention`, `/slash`, kỹ năng và đính kèm ngữ cảnh về `UnifiedComposer.tsx` rồi **xóa hẳn `BotRoomComposer.tsx`**; gỡ cổng chặn `session.nativeHarnessId` để gửi steer ở mọi chế độ; đọc `context_window` thật từ catalog; gộp các khối suy nghĩ/chuẩn bị rời rạc vào `AgentActionCard`, ẩn `TaskAnchorBanner` ở hội thoại thường và giữ `ModelRow` gọn trong 3 chip (`Local/Enclave/External` · `Context` · `Effort`).
+  - **1 `SubthreadHostContext` xuyên 4 miền:** Bôi chọn dòng code diff, đoạn văn PDF, điểm trên biểu đồ/bảng thực nghiệm hay vùng sụt giảm drawdown đều mở chung một trải nghiệm **`Ask Why`** (nhánh hỏi đáp không làm loãng luồng chính) hoặc **`Queue Note`** (gom nhiều nhận xét gửi đi trong một lượt steer).
+  - **1 `SovereignStagePanel` (`canvas | zen`) + `UiSurfaceEnvelope`:** Xóa bỏ kiểu `'dock'` thứ ba; giữ khối mã/văn bản hiển thị tự nhiên ngay trong dòng chat kèm nút mở nhanh sang Stage 1 chạm; hỗ trợ so sánh phiên bản tô màu `ArtifactDiffView` (`vA ↔ vB`), các thẻ `GroundedPill` tương tác (`<claim/>`, `<metric/>`, `<file/>`), vẽ sơ đồ Mermaid & icon Lucide **100% offline không gọi CDN ngoài**, và bọc mọi widget tương tác từ MCP/ACP qua `UiSurfaceEnvelope` -> `McpAppSandboxFrame` cô lập quyền chặt chẽ.
+- **Hệ màu chế độ kép duy nhất (`src/styles/theme.css`):** Nền sáng **`Warm Paper (#faf9f6)`** và nền tối **`Warm Obsidian (#171716)`** qua bộ biến ngữ nghĩa `bg-canvas`, `bg-surface-0..3`, `border-border-*`, `text-fg-*`, `--color-workbench-accent` (cấm tuyệt đối hardcode màu tối cứng như `bg-white/[0.04]`, `text-white/60`, `#0D0E11`).
+
+### 12.4. Các bất biến đúng đắn trên giao diện từng miền, Bàn phím & Mobile Companion
+
+- **Quant UI (Chặn tuyệt đối dữ liệu gây hiểu nhầm tài chính):** Xóa hẳn mọi giá khởi tạo giả kiểu `$500.00` — khi chưa có dữ liệu thị trường phải hiển thị trạng thái trống rõ lý do; tách bạch giá thị trường (kèm mã, khung giờ, nguồn, dấu thời gian và sequence/abort guard khi đổi mã nhanh) với giá giới hạn người dùng tự nhập; `AlphaStudioPane` khởi tạo `loading = false` và không tự kích hoạt chạy khám phá khi chưa đủ dữ liệu; **chỉ giữ duy nhất 1 luồng xác nhận Kill-Switch toàn cục** (xóa hộp xác nhận kép và nút trùng ghi sai `"for this session"`); bảng `Live Risk` phân biệt tường minh 5 trạng thái (`chưa chọn task / đang tải / lỗi truy vấn / đã kiểm tra không có vị thế / đang có vị thế`).
+- **Research UI:** Định danh và mở Artifact nhất quán bằng bộ ba **`(artifact_id, version, digest)`** (bỏ ép kiểu sai trường version cũ, bỏ dùng `path` làm khóa chọn hàng, thêm epoch guard chống ghi đè chú thích muộn); không yêu cầu tạo Git Worktree trước bước người dùng chủ động bàn giao sang Coding; bỏ thanh 2px giả trên biểu đồ `CompareToParentChart` khi thiếu số đo.
+- **Coding UI:** Mở repository xong đưa thẳng vào công việc đang dở (file/diff/terminal/review units) thay vì màn hình hướng dẫn chiếm chỗ; `FilesCommitBar` cập nhật theo digest nội dung thực, luôn cho xem trước đúng nhánh + tập hunk sắp ghi, **tắt hành vi bấm `Enter` là Ship ngay**, và tách rạch ròi các nút `Apply`, `Commit`, `Push`, `Open PR`, `Merge`.
+- **Phê duyệt, Bàn phím & Khả năng truy cập:** Thẻ xin quyền `Allow 7d` hiển thị đầy đủ chủ thể thực (không hardcode `'copilot'`), tên công cụ, phạm vi đường dẫn/domain, thời hạn và nơi thu hồi; chuột phải, nút `⋯` và phím tắt (`Shift+F10` mở menu, `Escape` đóng lớp trên cùng và trả focus về đúng chỗ, sự kiện SSE nền không bao giờ cướp focus đang gõ) dùng chung một bảng lệnh; hiển thị chuẩn ở `1024 / 1280 / 1440 px` và mức phóng `200%`.
+- **Mobile Companion (`apps/mobile`, giấy phép MIT/Apache-2.0):** Nhận luồng sự kiện LAN qua `/api/events/global` có lọc scope cho paired token, chỉ đóng vai trò đọc tóm tắt bằng chứng đã kiểm định và ký xác nhận `Permit` có thời hạn host-clock; dọn dẹp hoặc nối dứt điểm các module `continuity` nội bộ đang không có caller.
+
+---
+
+<a id="source-map"></a>
+<a id="base-tasks"></a>
+
+# PHẦN VII — KẾ HOẠCH REFACTOR TỔNG THỂ VÀ CỔNG NGHIỆM THU
+
+## 13. Chiến lược thứ tự triển khai và 53 Task Refactor Nền (`T-1.1` → `T4.5`)
+
+### 13.1. Chiến lược ưu tiên triển khai và đồ thị phụ thuộc Wave
+
+Để sớm đạt trải nghiệm sản phẩm sắc gọn nhất mà vẫn cho phép thi công song song an toàn trên nhiều worktree:
+- **Mũi nhọn ưu tiên số 1 (Trục Xương Sống + Copilot/Coding Core Slice):** Đóng **`Wave 0 → Wave 1A + 1B → Wave 3A + 3C`** trước để khóa bền dữ liệu, nâng bảo mật lên chuẩn OpenShell (`1 HostSandboxSpec` + `CUSTOS_IPC_TOKEN` + `L7 Blind Proxy`), hợp nhất **`1 UnifiedTurnEngine`** khóa KV-cache, mở luồng **`Hunk Git Ship + Clean-Tree Oracle`** và hoàn thiện giao diện **`Calm-to-Power 40/60`** không còn N+1 RPC.
+- **Các mũi chuyên môn chạy song song độc lập sau `Wave 0` / `Wave 1B`:** **`Wave 2`** (Trọng tài Quant `PreTradeFirewall` + `oos_vault/`), **`Wave 1C + 1D + Wave 3B`** (`Custos Harness Bus` 7 Primitives + Song song 3 tín hiệu + Research `Study` DB, `flate2` PDF & Reactive `.py` DAG), và khép lại ở **`Wave 4`** (tách 22 bảng khỏi Core DB, hoàn tất `WorkbenchDataPod` cho 4 Pod, khóa vĩnh viễn `xtask`, `AgentBlueprint`, Blind Relay E2E & Personal Brokers).
+
+```mermaid
+flowchart LR
+    W0["Wave 0: T-1.1, T0.0-T0.8\nNền Storage · Hiến pháp · Tách file <=600 · Sandbox gốc"] --> W1A["Wave 1A: T1.1-T1.6\nZero-Trust Host · IPC Token · 5 Launcher · Mobile Scopes"]
+    W0 --> W1B["Wave 1B: T1.7-T1.11\n1 UnifiedTurnEngine · KV-Cache · ACP/Harness Tiers · Real SSE"]
+    W0 --> W2["Wave 2: T2.1-T2.8\nQuant PreTradeFirewall · Cost · PIT · oos_vault · Alpha UX"]
+    W1A --> W1C["Wave 1C: T1.12-T1.14\nCustos Harness Bus 7 Primitives + Connectors"]
+    W1B --> W1C
+    W1B --> W1D["Wave 1D: T1.15-T1.17\nSong song 3 tín hiệu · T4 Worktree · Watchdog chủ động"]
+    W1C --> W3A["Wave 3A: T3.1-T3.4\nDelta Review · Hunk Ship · Clean-Tree Oracle · Git/GitHub"]
+    W1C --> W3B["Wave 3B: T3.5-T3.7\nStudies DB · flate2 PDF · Half-ULP · Reactive .py DAG · Artifact (id,ver,digest)"]
+    W1B --> W3C["Wave 3C: T3.8-T3.12\n40/60 Split · 1 Composer · 0 N+1 · studioBus · prefsStore"]
+    W1A & W1D & W2 & W3A & W3B & W3C --> W4["Wave 4: T4.1-T4.5\nTách 22 bảng Core · 4 WorkbenchDataPod · Khóa xtask · Relay Envelope · Blueprint · Brokers"]
+```
+
+**Kỷ luật bắt buộc trước khi sửa mã nguồn:**
+- **Tách submodule trước khi thêm dòng cho mọi file sát trần `>= 570` LOC** (giữ tuyệt đối luật `<= 600` LOC trên mọi nhánh): `platform/engine/.../execution/model.rs` (`-> UnifiedTurnEngine` submodules), `apps/daemon/src/tool_executor/executor.rs` (`-> path_policy.rs`), `workbenches/quant/src/services/orders.rs` (`-> paper_fill.rs, kill_switch.rs`), `workbenches/quant/src/pack_tools.rs`, `workbenches/quant/src/services/sweep.rs`, `workbenches/quant/src/domain/engine.rs`, `workbenches/quant/src/repository/mod.rs`, `platform/integrations/src/harnesses/adapter.rs`, `platform/integrations/src/sandbox/developer.rs`, `platform/integrations/src/filesystem/workspace/github_hub.rs`, `apps/daemon/src/api/builder.rs`, `apps/desktop/ui/src/components/shell/AppWorkspaceShell.tsx`, `apps/desktop/ui/src/api/daemon_client.ts`, `ExecutionView.tsx`, `ArtifactsWorkbenchPane.tsx`, `ResearchSynthesisView.tsx`, `AppContext.tsx` (cấm thêm trường), `StageContext.tsx`, `app/dashboard/page.tsx`.
+- **Xóa sạch điểm gây panic trong đường chạy production:** Thay thế toàn bộ `.unwrap()` / `.expect()` / `unreachable!()` còn sót ngoài test (như `openai/messages.rs`, `local_profiles.rs`, `cstb.rs`, `header.rs`) bằng `Result<T, DomainError>` và chuyển các helper test nằm ngoài `#[cfg(test)]` (`warm_acp.rs`, `tls.rs`) vào đúng khối test.
+- **Không để tồn tại thành phần chết `0 caller`:** Mọi module đã định nghĩa (`AgentBlueprint`, `WorkbenchDataPod` trên 4 Pod, `RiskPermitConfig`, `ExecutionCostModel`, `calculate_pbo_cscv_purged`, `ContextCompiler`, `EpochCheckpointCompactor`, `SecretRedactor`, `FallbackRouter`, `CredentialInjectingToolProxy`, `studioBus.ts`, `prefsStore.ts`, `research_studies`/`study_id`, `apps/mobile/native/core/continuity/*`) phải được nối xuyên luồng thật hoặc dọn bỏ dứt khoát.
+
+### 13.2. Wave -1 & Wave 0 — Nền lưu trữ, hiến pháp nội bộ và rào chắn tối thiểu
+
+| ID | File / Chủ sở hữu chính | Yêu cầu kiến trúc & refactor | Tiêu chí nghiệm thu |
+|---|---|---|---|
+| **T-1.1** | `platform/storage/src/connection/{mod,pragmas,workbench,profile_backup}.rs`, `repositories/maintenance.rs`, `application/system.rs`, `bootstrap/reaper.rs`, `StorageManagementSection.tsx` | SQLite bundled `>= 3.51.3`, WAL `synchronous=FULL`, fail-closed prune, CAS pin ledger, backup/restore toàn profile bằng `VACUUM INTO` có scrub secret. **Bắt buộc:** giữ barrier nhất quán Core/WB/CAS khi export và **tự vô hiệu toàn bộ `capability_grants`, `execution_permits`, `outbox_entries` pending/dispatching cùng `automation_jobs` khi restore**. | Restore cô lập vào profile mới vượt kiểm integrity, foreign key, mất blob, chéo phiên bản; không tự kích hoạt grant/job/outbox cũ (**H01**). |
+| **T0.0** | `.agents/rules/desktop_ui_architecture_standards.md`, `docs/development/codebase-architecture.md`, `docs/development/custos-master-plan.md`, `docs/architecture/*.md` | Đồng bộ bộ tài liệu kiến trúc và rule: token kép `Warm Paper / Warm Obsidian` (`theme.css`), đủ 19 gói Cargo, 0 đường dẫn ma, khớp 100% owner và ranh giới kiến trúc đích. | `git diff --check` và `xtask check-boundaries` xanh; 0 link gãy; 0 class tối cứng mâu thuẫn rule. |
+| **T0.1** | `platform/integrations/src/sandbox/{mod,developer,seatbelt/mod,bubblewrap/mod}.rs` | `handle_bash` tắt mạng mặc định, `env_clear()` + allowlist 6 biến, deny-read `oos_vault`, `~/.custos`, `~/Documents`, browser profiles (raw + canonical); bwrap `--tmpfs`. | Toàn bộ unit test sandbox xanh. |
+| **T0.2** | `workbenches/quant/src/services/market.rs` | `is_reducing` tính tổng vị thế đối ứng đang mở và chặn lệnh oversize lật chiều (`0 < qty <= net_closing_held + 1e-9`). | `is_reducing_rejects_position_flip_oversize_order` xanh. |
+| **T0.3** | `apps/desktop/ui/src/components/workbenches/quant/RiskAuditPane.tsx` | Giữ nguyên ma trận `M candidates x T sub-periods` khớp `pbo.rs` (không transpose sai chiều). | Build & smoke xanh. |
+| **T0.4** | `audit_client.ts`, `ResearchSynthesisView.tsx`, `SynthesisAuditBar.tsx`, `synthesis_audit.rs` | Tách `SynthesisAuditBar.tsx` và hiển thị từng dòng vi phạm số liệu (`claimed` vs `verified`) ngay dưới thanh Audit thay vì chỉ báo tổng số qua toast. | Số bịa trong `report_body` hiện dòng vi phạm rõ ràng. |
+| **T0.5** | `platform/integrations/src/compute/rented_gpu/mod.rs`, `apps/daemon/src/bin/custos-worker.rs` | Ràng buộc SSH ID `^[a-zA-Z0-9_-]{1,128}$` và chuẩn hóa parser đối số `execute-recipe`. | Test CLI & chống command injection xanh. |
+| **T0.6** | `workbenches/quant/src/domain/factor_dsl.rs` | Loại bỏ substring fallback; trả `Err(DomainError::Validation)` khi công thức AST không hợp lệ. | Test từ chối công thức lỗi xanh. |
+| **T0.7** | `build-stage-vendor.mjs`, `public/stage-vendor/{lucide-fallback.mjs, mermaid.mjs}`, `artifactSandboxDocs.ts` | Cung cấp icon SVG Lucide và renderer SVG Mermaid 100% offline (0 CDN ngoài) + utility CSS cục bộ trong sandbox iframe. | Stage render Mermaid offline ra `<svg>`, tuân thủ CSP & 2 theme. |
+| **T0.8** | `apps/daemon/src/bin/custos_worker_mod/keeper.rs` | Bọc thực thi qua `HostSandboxSpec`, loại bỏ `sh`/`bash`/`/usr/bin/env` khỏi allowlist mặc định, chặn symlink trong `verify_frozen_digests` (`symlink_metadata`), ghi `endpoint.json` mode `0600` và so sánh token constant-time. | File frozen bị sửa hoặc binary ngoài allowlist / symlink đều bị hủy fail-closed. |
+
+### 13.3. Wave 1 — OpenShell-Grade Host, `UnifiedTurnEngine`, Hub Giao Thức (`ACP + MCP`) và Song Song 3 Tín Hiệu
+
+| ID | File / Chủ sở hữu chính | Yêu cầu kiến trúc & refactor | Tiêu chí nghiệm thu |
+|---|---|---|---|
+| **T1.1** | `apps/daemon/src/runtime.rs`, `oauth_callback/server.rs`, `platform/integrations/src/credentials/keyring_vault.rs` | Mặc định `KeyringCredentialVault`; thay fallback `FileCredentialVault` base64 plaintext bằng file mã hóa AEAD `XChaCha20-Poly1305` (dùng `chacha20poly1305` có sẵn). | 0 file secret base64 plaintext trên đĩa. |
+| **T1.2** | `sandbox/mod.rs`, `developer.rs`, `harnesses/adapter.rs`, `mcp/adapters/client/transports.rs`, `notebook/driver.rs`, `keeper.rs` | Gom cả **5 launcher tiến trình** qua 1 builder `HostSandboxSpec` duy nhất (`env_clear()` + allowlist, `process_group(0)`, tắt mạng mặc định trừ khi khai báo `egress_domains`). | Biến bí mật môi trường cha bị xóa và mạng tắt mặc định ở cả 5 loại tiến trình con. |
+| **T1.3** | `seatbelt/mod.rs`, `bubblewrap/mod.rs`, `harnesses/adapter.rs` | Nối `default_developer_denied_read_paths(cwd)` và `env_clear()` vào `CliHarness::build_command_resumable`; xóa preset chết hoặc hợp nhất trực tiếp; giới hạn `CUSTOS_CLI_SANDBOX=0` vào opt-in debug + audit bền. | Cả `developer_bash` và `cli_harness` đều chặn đọc `~/.custos`, `oos_vault/`, `~/Documents`, browser profiles. |
+| **T1.4** | `tool_executor/{parsing.rs, path_policy.rs, executor.rs}` | Tách sạch `path_policy.rs` khỏi `executor.rs` (`< 560` LOC); sửa bypass dangling symlink bằng `symlink_metadata` + `read_link`; mở rộng kiểm sang `patch_preview`; gắn provenance cho `quant_market_fetch_public`. | Symlink treo trỏ `.git/hooks` bắt buộc `RiskLevel::High` Permit. |
+| **T1.5** | `credential_proxy.rs`, `http_server/{security,handler,caller_scope,openai_gateway}.rs`, `main.rs`, `apps/desktop/native/src/lib.rs`, `sdk/client-rust/src/local_api/transport.rs`, `sdk/protocol/src/local_api/{method_specs,rpc_classification}.rs` | Tự sinh `CUSTOS_IPC_TOKEN` (`0600`/Keychain) theo profile (đọc đồng bộ ở daemon, Desktop native & Rust SDK); fail-closed `401` (cấm mặc định `Owner`); constant-time compare ở TCP; tách `POST /v1/hooks/permission` khỏi gateway key; mở SSE `/api/events/global` có lọc scope cho paired Mobile trên LAN; nối L7 `CredentialInjectingToolProxy` + 3-Gate `SecretGate`; sửa `git.account` & `terminal.write` thành `Mutation` và khóa chặt `MOBILE_ALLOWED_NAMESPACE_PREFIXES`. | Loopback không token -> `401`; `sk-custos-` không chạm permission hook; Mobile LAN SSE hoạt động an toàn; domain ngoài allowlist bị chặn. |
+| **T1.6** | `platform/integrations/src/protocols/net_guard.rs`, `application/integrations/browser/inspection.rs` | Ghim IP đã duyệt trên `reqwest::Client::builder().resolve(...)` + `Redirect::none()` + bọc `fence_untrusted_web_content` xuyên suốt đường fetch/inspect. | `127.0.0.1`, `169.254.169.254` và DNS rebinding bị chặn; text web được rào chắn. |
+| **T1.7** | `platform/engine/src/execution/`, `orchestration/task_runtime/execution/{model,model_helpers,runner}.rs` | Tạo `SteerMailbox` thống nhất theo run cho Cloud/Local/CLI/ACP; tại `MAX_TOOL_ROUNDS` giữ nguyên tool call đang chờ, lưu `checkpoint_messages` / `ContinuationPacket`, suspend ở trạng thái `round_limit_reached` (không chuyển `Completed`) và bổ sung RPC resume. | Steer giữa lượt chạy được ở `model`; chạm trần round có checkpoint resume chuẩn. |
+| **T1.7b** | `execution/runtime_port/`, `apps/daemon/src/bootstrap/coordinators.rs`, `runner.rs`, `model.rs` | Xóa đăng ký harness giả `"governed-agent-runtime"`; hợp nhất 2 vòng lặp về **1 `UnifiedTurnEngine`** (`< 560` LOC/file); khóa Block 1 bất biến byte-for-byte và đẩy `Steering`/`RepoMap`/`ContextDelta` xuống Block 3. | Chỉ còn 1 vòng lặp LLM trong `platform/engine`; byte Block 1 giống hệt qua các lượt. |
+| **T1.8** | `models/routing/{router/provider.rs, fallback.rs, healing.rs}`, `model_context_window.rs` | Flush prose trước `holdback.clear()` trong `healing.rs` (holdback 24B, nêu đúng các họ hỗ trợ); giữ `CanonicalTurnEnvelope` + `OpaqueProviderSidecar` trong `provider.rs`; nối `FallbackRouter` và tạo `PrivacyRouter` (`LocalOnly` cấm fallback cloud); đọc `context_window` thật từ catalog. | Tag chia đôi không rò ký tự và không mất prose; đổi provider thả sidecar sạch; `LocalOnly` từ chối cloud. |
+| **T1.9** | `platform/engine/src/context/{compiler.rs, epoch_compactor.rs, pack/{mod.rs,redaction.rs,delta.rs}}`, `model.rs`, `native.rs` | Sửa lệch 4x đơn vị token/char tại `model.rs` ↔ `compile_session_history`; nối `ContextCompiler`, `EpochCheckpointCompactor` và `SecretRedactor` chuẩn `SecretGate`; ghi `ContextReceipt` thật (`redaction_digest` thật + `ContextDelta`) cho cả `model` và `native` (`cmd.prompt.is_some()`). | Model 128k không bị bóp còn 12k; receipt phản ánh đúng nguồn gửi và digest lọc bí mật. |
+| **T1.10** | `apps/daemon/src/http_server/openai_gateway.rs` (tách `sse`, `mcp`) | Stream SSE tăng dần thật (`Chunk`, `Thinking`, `ToolCall`, multimodal, `system`/`instructions`), kiểm ngân sách trước khi mở stream, ghi usage receipt khi đóng. | Nhận `>= 2` chunk tăng dần trước `[DONE]` kèm `tool_calls`. |
+| **T1.11** | `harnesses/spec.rs`, `harnesses/transport/warm_acp.rs`, `harnesses.json`, UI chọn harness | Chốt **5 Harness hạng nhất** (`custos-native`, chuẩn **`acp`** qua `WarmAcpPool`, `claude-code`, `codex`, `opencode`, đưa helper test trong `warm_acp.rs` vào `#[cfg(test)]`) và gom phần còn lại vào tầng **PTY Best-Effort** gắn nhãn trung thực trên catalog & UI. | ACP JSON-RPC + stdin `ClaudeJson` xanh; badge phân hạng trung thực trên UI. |
+| **T1.12** | `openai_gateway.rs`, `caller_scope.rs`, `apps/cli/src/{lib,start,mcp_serve}.rs` | Thay stub `custos_plan_scout -> v1.workspaces.list` bằng `v1.scout.plan` (`<= 600` token); đồng bộ mô tả tool (bỏ nhắc `custos_agent` không tồn tại); thêm `env_clear()` + allowlist cho `custos start` `exec=true`; giữ `custos mcp-serve` thuần `custos-sdk`. | Stdio MCP round-trip + `env_clear()` + `xtask` xanh. |
+| **T1.13** | `tool_executor/harness_bus_tools.rs` (mới), `conv_recall_tool.rs`, `blackboard.rs`, `mcp_tool_search.rs`, `copilot_schemas.rs` | Hoàn thiện đủ **7 Universal Cross-Harness Primitives** (`cas_slice_read`/`cas_grep`, `custos_list_failed_attempts`, `blackboard_*`/`conv_recall`, `custos_blame_resolve`/`v1.scout.plan`, `system_decide` đa họ, `ask_human`/`request_permit`/`checkpoint_rewind`, `skill_read`/`skills_list`/`mcp_search_tools`) dưới trần `<= 12` tool mặc định. | Đạt kiểm `PathSandbox`, cách ly `scope_id`, giới hạn token và trần `<= 12` tool. |
+| **T1.14** | `fetch_url.rs`, `web_extract.rs`, `workbenches/research/src/pack_tools.rs`, `vector_index.rs` | Bọc Layer-2 Optional Connectors (`http_fetch`/`web_extract`, `WebSearchPort`, `search_hybrid` lọc `study_id`, `dataset_query_slice`, `browser_*`) sau `AgentBlueprint` và feature flag. | Connector tắt phát ra `0` tool schema; SSRF fail-closed. |
+| **T1.15** | 11 file điều phối (`personas/*`, `boss_delegation/*`, `automation.rs`, `review_anchor.rs`, `background.rs`, `outbox.rs`) | Gỡ toàn bộ 12 điểm ép cứng `.with_preferred_mode("model")`; tôn trọng harness trong `NodePlacement`/Bot/race (gồm cả ACP/CLI/Local) và truyền `parent_effort`, `PrivacyTier`. | Race chạy song song `claude-code` + `codex` + `model` cùng ghi `Blackboard`. |
+| **T1.16** | `oi/{persona_executor,write_set,topologies/t4_worktree_integrator}.rs`, `graph_runtime.rs`, `race_dispatch.rs` | Truyền `CancellationToken` vào `GraphRuntime` & `TaskRuntimeStepExecutor`; sửa `T4WorktreeCoordinator` (`task_id` thật, rollback lease, truyền `permitted_prefix`, merge trên candidate cách ly); áp bộ lập kế hoạch 3 tín hiệu + `OptimizationEvaluator` (Total Economic Cost), `LanePolicy`, `linked_caches`, `CUSTOS_PORT_BASE` và early pruning `SIGKILL`. | DAG 3 node ~1x độ trễ; winner hủy loser `<= 1s`; local GPU không làm nghẹt chat. |
+| **T1.17** | `platform/contracts/src/task/run/watchdog.rs`, `platform/engine/src/supervision/{coordinator,processor}.rs` | Nâng cấp watchdog từ thụ động sang chủ động: rule nặng hoặc chạm trần USD kích hoạt pause/hủy run, lưu `ContinuationPacket` và sinh đúng 1 `NeedsYou` kèm bằng chứng. | 5 tool call lỗi lặp lại tự pause run và tạo 1 `NeedsYou`. |
+
+### 13.4. Wave 2 — Quant & Fintech: Tường lửa Zero-TOCTOU, Chi phí thật, PIT và `oos_vault/` vật lý
+
+| ID | File / Chủ sở hữu chính | Yêu cầu kiến trúc & refactor | Tiêu chí nghiệm thu |
+|---|---|---|---|
+| **T2.1** | `application/quant/orders.rs`, `workbenches/quant/src/services/orders.rs` (tách `paper_fill.rs`, `kill_switch.rs`) | Cấm `"auto_issue"` non-paper; băm đầy đủ `{order_id, symbol, side, qty, order_type, limit_price, mode, task_id, strategy_id}` vào `argument_digest`, đóng băng ticket sau draft và đối chiếu lại khi duyệt. | Đổi `qty`/`limit_price` sau draft bị từ chối ở bước duyệt. |
+| **T2.2** | `0047_quant_risk_state.sql`, `risk_state.rs`, `orders.rs`, `authority/ports.rs`, `pack_tools.rs`, `OperationalDockPanels.tsx`, `RightSidebarDockPanels.tsx`, `ExecutionView.tsx` | Khóa Kill-Switch bền một chiều cho tool agent (tắt cần Owner Permit); bổ sung `OutboxPort::cancel_pending` hủy lệnh cục bộ đang chờ; gom UI về 1 luồng Kill-Switch duy nhất (xóa double-confirm và nút trùng `"for this session"`). | Kill-Switch bền qua restart; agent không tự tắt được; chỉ còn 1 confirm đúng phạm vi global. |
+| **T2.3** | `workbenches/quant/src/domain/{risk,gate}.rs`, `services/{market,orders}.rs`, `ExecutionView.tsx`, `AlphaStudioPane.tsx` | Gom 1 hàm `PreTradeFirewall::evaluate()` nối `RiskPermitConfig` chạy đồng bộ ở **cả `create_orders` lẫn `approve_order`/`close_position`**; xóa giá khởi tạo giả `$500.00`, tách giá thị trường khỏi giá nhập tay và thêm sequence/abort guard cho `loadMarketBars`; sửa `AlphaStudioPane` khởi tạo `loading = false` (không tự bắn khám phá khi thiếu dữ liệu). | Chặn TOCTOU draft → drift → approve; không bao giờ hiện giá giả khi thiếu feed; Alpha Studio bấm được ngay lúc mở. |
+| **T2.4** | `workbenches/quant/src/services/orders.rs`, `workbenches/quant/src/repository/mod.rs` (tách `paper_settlement.rs`) | Thêm `QuantPort::settle_paper_fill_atomic` thực hiện `save_fill` + position upsert/delete + `update_order_ticket(Filled)` + snapshot Δ position / Δ NAV trong **1 SQLite transaction**. | Tiêm lỗi ở bước update ticket hoàn tác 100% fill, position và NAV delta. |
+| **T2.5** | `platform/integrations/src/protocols/ohlcv_feed.rs`, `application/quant/materialize.rs`, `pit_catalog.rs` | Đọc `events=div,splits` & `adjclose`, áp `adj_factor` đồng nhất OHLC cho signal và giữ `close` gốc cho notional/tick; kiểm PIT theo từng `bar_ts` + `delisting_return`. | Split 2:1 không tạo sụt giả; mã vào rổ 2024 không lọt vào backtest 2022. |
+| **T2.6** | `deflated_sharpe.rs`, `sweep.rs`, `pbo.rs`, `study_ledger.rs`, `backtest.rs` | Nối `calculate_pbo_cscv_purged` vào `sweep.rs` (hết code chết); tính DSR với empirical skewness, Pearson kurtosis (`m4/m2^2`, Gaussian `= 3.0`), `periods_per_year` và `N_trials`/phương sai từ `quant_trial_ledger`; áp `purge_bars` + `embargo_bars`. | Trial nhiều & đuôi dày giảm DSR; biên CSCV được purge/embargo. |
+| **T2.7** | `workbenches/quant/src/repository/oos_vault.rs` (mới), `application/quant/study_ledger.rs`, `RiskAuditPane.tsx` | Lưu vật lý bar holdout trong `<profile>/oos_vault/` kèm manifest SHA-256 (chặn đọc bởi sandbox và `quant_bars_read`), chỉ đọc qua `v1.quant.holdout.burn` trừ quota nguyên tử trước khi đọc; thêm Tearsheet diff `vA ↔ vB` và chẩn đoán lệch field/bar. | `quant_bars_read` trả 0 bar holdout; burn lần 2 bị chặn `quota exhausted`. |
+| **T2.8** | `workbenches/quant/src/domain/execution_cost.rs`, `domain/engine.rs`, `services/{backtest,sweep}.rs` | Nối `ExecutionCostModel` (flat bps hoặc square-root impact `k * sigma * sqrt(qty / adv)` + trần `%` volume) vào engine/backtest/sweep thay cho `slippage_bps: 2.0` cứng. | Lệnh lớn trên volume thấp tăng chi phí tác động và phát cảnh báo thanh khoản. |
+
+### 13.5. Wave 3 — Delta Review & Git Ship, Research `studies` DB + Reactive `.py` DAG và Hội tụ UI/UX 3 Phòng
+
+| ID | File / Chủ sở hữu chính | Yêu cầu kiến trúc & refactor | Tiêu chí nghiệm thu |
+|---|---|---|---|
+| **T3.1** | `TurnReviewLensBar.tsx`, `file_history_diff.rs`, `session_rewind.rs` | Nối đủ 4 lens từ CAS (`working_tree`, `since_last_review`, `turn`, `candidate A ↔ B`); chuyển mốc review từ `localStorage` index sang ID/revision trên daemon; giữ khóa `WorkspaceWriteCoordinator` và không nuốt lỗi CAS/blame trong `execute_conflict_safe_rewind`; repo mở rồi bỏ trang hướng dẫn thừa. | Đổi lens từ CAS; rewind T1 → HumanEdit → T2 chặn đúng path; không mất anchor sau fork. |
+| **T3.2** | `DiffReviewBlameBar.tsx`, `review_units.rs`, `review_subthread.rs`, `review_subthread_apply.rs`, `pty_blame.rs` | Nối full diff workspace vào `v1.review.units.list` + lưu `reviewed` theo `tree_oid`; đối chiếu `parent_root`/`subthread_path` từ DB trong `handle_subthread_apply/discard`; giữ actor blame subagent; thay `sleep(2s)` ở `pty_blame.rs` bằng output-quiescence debounce. | `migrations/` & `#[ignore]` xếp đầu; apply giữ blame con; từ chối path giả từ request. |
+| **T3.3** | `contracts/src/resources/shadow_git.rs`, `integrations/src/filesystem/workspace/{shadow_git.rs, git_port.rs, oracle_runner.rs}`, `application/git_projection.rs` | Sửa `commit_shadow_snapshot` hỗ trợ `.git` file (linked worktree); sửa `git_port::diff_head` nuốt lỗi; thêm `build_hunk_tree_oid` qua `GIT_INDEX_FILE` riêng; thêm `CleanTreeOraclePort`; bắt buộc `approval_grant_id` gắn chặt scope/tree/HEAD/ref + `frozen_control_globs` + `SecretGate` + kiểm review units. | Stage chọn lọc hunk không chạm `.git/index`; đụng `tests/**`, lộ secret, đổi nhánh cùng OID hay unit chưa duyệt đều chặn Ship. |
+| **T3.4** | `integrations/src/filesystem/workspace/{github.rs, github_hub.rs}`, `application/workspaces/{github.rs, inspection/repository_git.rs}`, `FilesCommitBar.tsx`, `github_client.ts` | Tách Git chung khỏi GitHub; `attach_remote_auth` kiểm `get-url --push --all` + rewrite + SSH port/user; `push_remote` đẩy exact `<oid>:refs/heads/<branch>` (`set_upstream=false`); `create_repo_pr` truyền `--head` tường minh và tách fork/upstream; `build_pr_dossier` xác định từ evidence + permit; `FilesCommitBar` bỏ Ship bằng `Enter`, refresh theo digest nội dung & có preview diff. | PR body khớp evidence; push/PR thiếu permit fail-closed; không rò credential sang URL push khác. |
+| **T3.5** | `workbenches/research/src/{domain/claim.rs, verifiers/alce.rs}`, `synthesis_audit.rs`, `grounded_report.rs` | Giữ trần `L1Cited` cho `alce_lexical_signal_v1` và vòng tự sửa Half-ULP 1 lượt (`update_with_one_retry`); bổ sung bảng/log kiểm toán `claim_level_transitions` khi nâng/hạ cấp groundings. | Điểm lexical 0.95 giữ `L1Cited`; mọi chuyển cấp đều có vết kiểm toán. |
+| **T3.6** | `research_schema.sql`, `workbenches/research/src/{repository/, services/pdf_extract.rs}`, `application/research/{sources,synthesis_audit}.rs`, `useSidebarLifecycle.ts` | Nối `research_studies` & `study_id` xuyên toàn bộ repository Rust, RPC và hybrid search (nâng cấp DB cũ luôn `ensure_column` trước `CREATE INDEX`); di trú 1 lần từ `localStorage` của `useSidebarLifecycle.ts`; triển khai `pdf_extract.rs` giải nén `/FlateDecode` bằng `flate2` có sẵn. | Study A không rò Study B; PDF text vs PDF scan phân loại chính xác. |
+| **T3.7** | `contracts/src/execution/notebook.rs`, `integrations/src/notebook/driver.rs`, `workbenches/research/router.tsx`, `shared_capabilities_client.ts`, `ArtifactsWorkbenchPane.tsx`, `ArtifactInspector.tsx`, `CompareToParentChart.tsx`, `SynthesisStudioForm.tsx` | Khóa Artifact theo `(artifact_id, version, digest)` kiểu hóa (xóa `Promise<any[]>`, bỏ key bằng `path`, thêm epoch guard cho `onSaveAnnotation` và list generation guard); hỗ trợ định dạng thực nghiệm **Reactive Pure-Python `.py` DAG** làm chuẩn ưu tiên cho Agent trên `NotebookDriverPort` bên cạnh nhập/xuất `.ipynb`; nối `v1.experiment.submit` và `v1.datasets.curate_from_runs` (consent + `corpus_evaluator_registry`); bỏ thanh 2px giả ở `CompareToParentChart`; gom tiêu đề `Synthesis & Handoff` lặp và không hỏi Worktree quá sớm. | Mở `v2` khi mới nhất là `v4` khớp 100% từ mọi lối vào; thực nghiệm `.py` DAG chạy lại tất định 100% không dính hidden state. |
+| **T3.8** | `canvas_layout.ts`, `AppWorkspaceShell.tsx` (tách `useShellMorph.ts`), `BotsRoomPage.tsx`, `SovereignStagePanel.tsx`, `StudioLayoutStore.ts` | Cho phép companion Proof tab chéo miền (`Calm 1-Col ↔ 40/60 Split`, tự thu Rail trái `< 960px`, 1 thanh hành động 4 cụm); xóa `'dock'` khỏi type `SovereignStagePanel`; thống nhất split Stage + `StudioHandoffRouter` Step-In cho `/bots` và `/studio`; chuyển layout state sang `StudioLayoutStore.ts`. | Mở Stage/Diff/PDF từ Copilot hoặc Step-In từ `/bots` giữ nguyên mạch làm việc; test 2-Surface xanh. |
+| **T3.9** | `UnifiedComposer.tsx`, `BotRoomComposer.tsx` (**xóa**), `ConversationMessageRow.tsx`, `TaskAnchorBanner.tsx`, `ModelRow.tsx`, `AgentActionCard.tsx`, `DownSidebar.tsx`, `watchdog.rs` | Gộp tính năng vào `UnifiedComposer.tsx` và xóa `BotRoomComposer.tsx`; bỏ cổng `session.nativeHarnessId`; thay regex `contextBudget` bằng catalog thật; gộp trace vào `AgentActionCard`; reset `setContextReceipt(null)` khi đổi run trong `DownSidebar` và gắn trường `context_receipt` có kiểu vào `SupervisionRunRecord`. | 0 import `BotRoomComposer`; đổi run không dính receipt cũ; steer chạy đều mọi mode. |
+| **T3.10** | `artifactTypes.ts`, `SovereignStagePanel.tsx`, `McpAppSandboxFrame.tsx`, `StageCodeViewWithEdit.tsx`, `StageContext.tsx` (tách `useStageCompare.ts`) | Giữ inline fenced block song song `publish_artifact`; thêm "Open in Stage" 1 chạm cho Markdown/Code dài; giữ Grounded Pills tương tác trong Stage; thay `<pre>` compare bằng colored `ArtifactDiffView` (`vA ↔ vB`); bọc widget MCP/ACP qua `UiSurfaceEnvelope` -> `McpAppSandboxFrame`; inline ảnh study an toàn; kiểm đủ 4 `SpatialSelectionAdapter`. | Diff màu `v1 ↔ v3`, pill tương tác, MCP sandbox frame và Mermaid offline xanh smoke test. |
+| **T3.11** | `RightSidebar.tsx`, `workbenchRegistry.ts`, `workbenches/registry.tsx`, `StageRegistry.ts`, `workbenchResources.tsx`, `AppTopBar.tsx`, `AppStatusBar.tsx`, `inspectorLoaders.ts` | Hợp nhất 4 registry về **1 `workbenchRegistry.ts` SSOT** + `DomainLabelAdapter`; thêm Back/Forward thật ở `AppTopBar`; sửa nhãn `Custos CPU / RAM` vs `Device GPU` ở `AppStatusBar`; sửa `inspectorLoaders` Library không nuốt lỗi RPC về `[]`. | 1 registry SSOT; Research/Copilot ẩn nhãn Git/Worktree; Library hiện lỗi rõ khi RPC hỏng. |
+| **T3.12** | `application/governance.rs`, `app/dashboard/page.tsx`, `BotsRoomPage.tsx`, `GovernanceContext.tsx`, `src/studio/{events/studioBus.ts, prefsStore.ts}` | Nối `/dashboard` vào 1 projection phân trang từ `governance.rs` (bỏ vòng lặp 25 RPC + `120s` `setInterval`); nối `/bots` vào `GovernanceContext`; nối toàn bộ sự kiện sang `studioBus.ts` + SSE theo topic (dẹp bão `custos:workspace-mutated`); gom toàn bộ `localStorage.` vào `prefsStore.ts` (`custos.prefs.v2`). | `/dashboard` `<= 2` RPC, 0 polling nền; `CustomEvent` giảm `<= 25`. |
+
+### 13.6. Wave 4 — Tách 22 bảng Core DB, Hoàn tất `WorkbenchDataPod`, Khóa `xtask`, Envelope Relay, `AgentBlueprint` & Personal Brokers
+
+| ID | File / Chủ sở hữu chính | Yêu cầu kiến trúc & refactor | Tiêu chí nghiệm thu |
+|---|---|---|---|
+| **T4.1** | `platform/storage/migrations/0001..0076`, `connection/workbench.rs`, `workbenches/{assistant,coding,research,quant}/`, `api/builder.rs` | Di trú idempotent (backup trước) **22 bảng domain/add-on** khỏi Core `store.db` (`102 → 80`, hướng tới `~40`) sang `wb_coding.sqlite` (3 bảng), `wb_research.sqlite` (8 bảng), `continuity.sqlite` (9 bảng), `fleet.sqlite` (2 bảng); đồng thời hoàn tất triển khai trait **`WorkbenchDataPod`** (`activate`, `hibernate`, `footprint`, `reclaim_rebuildable_indexes`, `resolve_capsule`) cho đủ cả `Research`, `Quant` và `Assistant` tương xứng với `CodingSymbolPod`. | Profile chỉ bật Copilot tạo `0` file `wb_*.sqlite`, `continuity.sqlite`, `fleet.sqlite`, `oos_vault/`; ngủ đông Pod vẫn đọc nguyên vẹn `HandoffCapsule` trong `blackboard_artifacts`. |
+| **T4.2** | `xtask/src/{main.rs, anti_cosmetic.rs}`, `apps/daemon/src/bootstrap/reaper.rs` | Khóa vĩnh viễn trong `xtask`: trần bảng Core `<= 80` + cấm prefix domain mới trong Core migration; cấm hồi sinh `BotRoomComposer.tsx` hoặc `"governed-agent-runtime"`; hạ trần `new CustomEvent('custos:` xuống `<= 25`; kiểm `uninstall(purge_data=true)` sạch byte và idle reaper 10 phút thu hồi RAM/VRAM. | Test âm tính bắt được mọi vi phạm boundary và ratchet. |
+| **T4.3** | `workbenches/assistant/migrations/assistant_schema.sql`, `application/assistant/{outbox,outbox_dispatch,outbox_reconcile}.rs`, `DraftsPane.tsx`, `OutboxPane.tsx` | Bổ sung `parent_draft_id` cho `assistant_drafts` (`v1 ↔ v2` diff trước duyệt); nối hoàn chỉnh UI đối soát `uncertain` với `v1.assistant.outbox.reconcile` (cấm thoát `uncertain` nếu thiếu evidence record). | Sửa draft sau duyệt yêu cầu duyệt lại; không thể resend mù `uncertain`. |
+| **T4.4** | `platform/contracts/src/authority/blueprint.rs`, `application/{personas/, packs/, integrations/automation.rs}`, `application/continuity/{capsule_builder,secret_gate_runtime}.rs`, `relay_client.rs`, `apps/cloud/src/{relay/store,webhook/mod}.rs` | Nối `AgentBlueprint` (`plan/apply` cắt lethal trifecta + Runbook Presets) vào đường thực thi thật; đóng trọn refactor Continuity/Relay (`capsule_builder` 1 snapshot + per-path diff + fail-closed, `AllowlistWithPermit` kiểm SQLite, `relay_client` `wss://` + envelope mã hóa chuẩn mở `age`/`XChaCha20-Poly1305` + Ed25519 dừng phình `CSTB` + CSPRNG mask, cloud relay/webhook lưu bền TTL, xử lý dứt điểm `apps/mobile/native/core/continuity/*`). | Blueprint trifecta không cổng bị chặn; relay chỉ thấy bản mã chuẩn; marker ngoài scope không lọt capsule. |
+| **T4.5** | `platform/integrations/Cargo.toml`, `apps/daemon/Cargo.toml`, `safemlx/backend.rs`, `platform/integrations/src/host/` | Thêm opt-in separate-process Personal Brokers (Calendar, Mail Drafts, Scoped Folders, Isolated Browser — spawn tại `platform/integrations`, không trong `application/`; tắt = 0 TCC prompt, output `LocalOnly`, ghi ngoài qua Outbox+Permit); hoàn thiện LAN `PAIR` và nối feature `safemlx`/`mlx` trên macOS Apple Silicon (sau duyệt dependency riêng). | Broker tắt = 0 tiến trình; `LocalOnly` không lọt cloud; `local-inference-mlx` biên dịch sạch khi bật. |
+
+---
+
+<a id="delta-tests"></a>
+
+## 14. 36 Ca đối chiếu hành vi chuẩn Delta (`D01–D36`)
+
+Mỗi `D` là một ca nghiệm thu hành vi người dùng cuối và agent (cột Gói là gói tích hợp chủ trì tại Mục 15):
+
+| ID | Gói | Hành vi cần đối chiếu | Bài nghiệm thu bắt buộc cho Custos |
+|---|---|---|---|
+| D01 | H04 | Thread trống hoặc nhiều project | Thêm hai repo và một study. Mỗi thao tác có đích rõ. Tách repo vẫn đọc được lịch sử theo quyền. |
+| D02 | H04 | Thread gắn hội thoại và thay đổi chưa commit | Mở lại từ CLI và Desktop sau restart, cùng turn và đúng version. Thread là góc nhìn trên Session, Task và binding hiện hữu. |
+| D03 | H04 | Điều hướng agent đang chạy, sửa và gửi lại tin cũ | Chỉ thị tới đúng attempt. Sửa tin cũ tạo nhánh mới, giữ receipt cũ. |
+| D04 | H05 | Fork lồng nhau, giao việc sang thread khác | Tạo từ một mốc bất kỳ, không tự nhận sửa đổi sau đó từ cha. Cho nhập lại phần đã chọn. |
+| D05 | H05 | Revert cả conversation và worktree | Preview file bị ảnh hưởng, giữ chỉnh sửa tay, ghi sự kiện khôi phục mới. Cảnh báo thao tác đã gửi ra ngoài không thể tua ngược. |
+| D06 | H04 | Ghim, tag, lọc, tìm toàn văn, archive và mở lại | Tìm theo repo, người, thời gian, nội dung và nguồn dòng. Không trả tiêu đề hay trích đoạn đã mất quyền. |
+| D07 | H06 | Mention file, thư mục, thread, người, agent, terminal và model | Cho xem nguồn nào là liên kết và nguồn nào thật sự được đưa vào prompt. |
+| D08 | H04 | Deep link đến tin nhắn, vùng chọn, file hoặc commit | Đi từ link đến đúng bản, quay lại đúng vị trí. Link đơn thuần không cấp quyền. |
+| D09 | H03 | Worktree quản lý riêng, checkout đang dùng hoặc Git worktree có sẵn | Hai candidate từ cùng base chạy đồng thời, không đổi staging gốc. Báo xung đột khi dùng chung checkout. |
+| D10 | H05 | DeltaDB theo dõi từng thao tác | Hai người cùng sửa offline và nối lại theo thứ tự ngược. Nội dung hội tụ, lịch sử giữ nguồn gốc từng thao tác có thể quan sát. |
+| D11 | H05 | File tree, rename, move, delete, file mới và Git | Di chuyển và sửa đồng thời giữ identity. Xung đột xóa với sửa, trùng tên, khác hoa thường và binary hiện cả hai bản. |
+| D12 | H05 | Agent Blame và truy ngược thread | Từ dòng sang turn, ngược lại tới bản cũ và bản mới. Qua squash hoặc rebase chỉ gắn khi có bằng chứng. Không rõ tác nhân thì ghi không rõ. |
+| D13 | H07 | Comment trên chat, file, diff, ảnh và reply | Gom nhiều góp ý gửi một lượt, trả lời riêng từng góp ý, tách một góp ý ra fork. Dòng đã xóa vẫn mở được bản gốc. |
+| D14 | H07 | Changes theo upstream, commit cuối, turn cuối, turn cũ và commit cụ thể | So cùng dữ liệu từ Desktop và CLI. Bổ sung từ lần review gần nhất và so hai candidate. Đánh dấu đã xem khác với đã duyệt. |
+| D15 | H07 | Review thread, hướng dẫn xem thay đổi, approve hoặc yêu cầu sửa | Gắn verdict vào snapshot. Khi reviewer sửa thêm, thao tác lấy thay đổi chỉ nhận snapshot đã nộp. |
+| D16 | H07 | Merge nhánh con, chọn worktree, xử lý xung đột và đưa về Git | Hiện base, source, target và conflict. Tách Apply, commit, push và PR. Hiện trạng thái PR có nguồn và thời điểm. |
+| D17 | H08 | Subagent Worker, Scout, Reviewer và vai trò tùy chỉnh | Kiểm quyền thực của shell, giới hạn đồng thời, mô hình và ngân sách. Xem, điều hướng và hủy từng con. |
+| D18 | H06 | Model và provider (hosted, subscription, API key, local, helper, compaction) | Đổi model không mất nội dung đã ghim. Auto-title, tóm tắt, embedding và fallback tuân cùng chính sách dữ liệu với lượt chính. |
+| D19 | H08 | ACP, Claude Code, Codex và agent ngoài | Đổi harness, hiển thị phần context quan sát được, phần ẩn (`unknown`), cách cấp quyền và mức hỗ trợ hủy tiến trình thật. |
+| D20 | H08 | Terminal trong hội thoại và nhiều tiến trình nền | Chọn đúng repo và host. Người xem output không tự có quyền nhập lệnh. Reconnect phân biệt process còn sống và log lịch sử. |
+| D21 | H08 | Monitor một lần hoặc lặp và tiếp tục khi lệnh kết thúc | Job build hoàn tất kích hoạt đúng một lần tiếp tục, không cần user nhắc. Máy ngủ không tạo hàng loạt lần chạy bù. |
+| D22 | H03 | Chuẩn bị checkout, setup, liên kết file local và môi trường song song | Hiện script trước lần tin cậy đầu tiên, phân biệt file chỉ có ở host, tách port và cache theo workload. |
+| D23 | H11 | Personal và Cloud / Remote GPU Runner | Chuyển lượt tiếp theo sang máy khác, hiển thị dependency thiếu. Máy offline giữ draft, không tự đổi đích. |
+| D24 | H10 | Cộng tác trực tiếp (share, cursor, follow, draft, mention) | Mời reviewer chỉ đọc ba hunk, đồng tác giả được sửa tài liệu. Không rò phần còn lại qua tìm kiếm, blame hoặc link. |
+| D25 | H12 | Web và điện thoại, Inbox, deep link và thông báo | Mở notification đúng vị trí, review trên máy hẹp. Tách quyền xem, yêu cầu agent và điều khiển máy. Push mặc định chỉ báo có cập nhật. |
+| D26 | H12 | Widget, HTML/MCP artifact, attachment và browser tab | Xem cạnh chat (`40/60`), toàn trang (`zen`), nguồn và phiên bản cũ. Preview nội dung không tin cậy trong `McpAppSandboxFrame` không có quyền host, mạng hoặc token mặc định. |
+| D27 | H08 | Skills cá nhân, theo project, gọi trực tiếp và merge | Xem nguồn, phiên bản và phạm vi. Skill là hướng dẫn, không tự mở quyền. |
+| D28 | H08 | MCP, tìm tool và quản lý kết nối | Kiểm quyền và đích dữ liệu từng tool. Server lỗi không làm mất khả năng đọc lịch sử. |
+| D29 | H08 | Extensions thử nghiệm thêm lệnh và xét tool trước khi chạy | Thử một extension chặn tool. Cho phép cài theo phiên bản, tắt và rollback. Extension không thể vượt quyết định `TrustedKernel`. |
+| D30 | H12 | CLI tìm và hỏi thread cũ, blame, archive, export | Điều khiển headless qua cùng Local API và kiểm quyền như UI. Trả lỗi có cấu trúc khi thiếu quyền. |
+| D31 | H08 | Plugin / session agent ngoài (ACP, Claude Code, Codex) | Nhập session, subagent và sửa đổi offline, nhận lại hoạt động chung. Nhập lại không nhân đôi. Có preview trước sync. |
+| D32 | H12 | Settings, keymap, ngôn ngữ | Theme `Warm Paper / Warm Obsidian`, font prose/code/UI, palette, chuột phải, split, resize, xem Markdown và nguồn, tìm trong panel. Tách preference máy và tài khoản. |
+| D33 | H02 | Sandbox và permissions | Xem quyền thực tế từng host, từ chối khi không đáp ứng. Thêm thành viên không tự mở rộng quyền cho lệnh hiện tại. |
+| D34 | H06 | Usage, giới hạn chi tiêu và tình trạng provider | Nhiều account, quota còn lại, chi phí ước lượng và thực trả tách riêng. Dữ liệu thiếu hiện `—`, không hiện thành `0`. |
+| D35 | H09 | Quyền riêng tư, retention và xóa | Hiện bản sao đang ở đâu, ai có thể đọc, thời hạn, dữ liệu còn trong backup, xóa thiết bị khác gì xóa host. |
+| D36 | H12 | Release notes, onboarding, import, trợ giúp trong app | Import chỉ tạo dữ liệu có nguồn. Trợ giúp local đọc capability bản cài. Cập nhật không làm mất profile hoặc tự mở kết nối. |
+
+---
 
 <a id="packages"></a>
 
-## 20. Gói triển khai liên kết với các wave
+## 15. 14 Gói tích hợp xuyên tầng (`H01–H14`) và 5 Hợp đồng mở rộng
 
-Mỗi hàng là một gói tích hợp có thể chia PR nhỏ. Hoàn thành kiểm thử cục bộ trước khi mở dịch vụ ngoài. Khi H và T cùng thay đổi một owner, thực hiện chung PR hoặc nối tiếp theo quan hệ bên dưới. T không phải chờ lại H của chính nó.
-
-| Gói và wave | Cần trước | Phạm vi và thứ tự sửa | Điều kiện đóng bổ sung cho các D ở mục 13 |
+| Gói và wave | Phụ thuộc | Phạm vi & thứ tự tích hợp xuyên tầng | Điều kiện đóng (gắn `D`, `G`, `T`) |
 |---|---|---|---|
-| H01 · -1 | T-1.1 | Từ system → profile_backup → writer và repository từng workbench. Xác định điểm cắt nhất quán, xuất manifest và phục hồi vào profile mới. | Thử DB cũ, CAS thiếu, hết đĩa, path traversal, symlink, digest sai, restore ngắt giữa chừng. Profile đang dùng nguyên vẹn. Không hồi sinh quyền hoặc tự mở mạng. |
-| H02 · 0 và 1A | T0.8 cho launcher, T1.1–T1.6 trước khi bật remote | Sửa capsule tại mục 16 ngay. Sau đó nối path policy, SecretGate, credential proxy, sandbox và authority vào các đường egress. Chạy bộ kiểm trên model, tool, relay, backup, preview và log. | Marker ngoài scope không xuất hiện trong byte gửi, audit, thông báo hay metadata. Lỗi scan không biến thành thành công rỗng. Thử endpoint đổi địa chỉ, redirect và grant bị thu hồi giữa hai bước. |
-| H03 · 1A | H01, H02 | ShadowGit, workspace_write_lock, setup và worktree lifecycle. Khóa theo repo và ref liên quan, index riêng từng attempt, snapshot candidate trước khi chạy agent. | Hai agent và editor ngoài cùng đổi. Giữ staged, unstaged, untracked, thứ tự rename và file chưa lưu. Setup cần permit. Không mint worktree cho task không đụng repo. |
-| H04 · 1B | H01, T1.7 và T1.7b | Dùng sessions.create/get/list/journal/message, task và run hiện có. Ban đầu thread là cách xem session theo mốc và liên kết. Chỉ thêm quan hệ khi chứng minh thiếu. Định danh liên kết theo project, workspace và revision. | Thread rỗng, hai repo, đổi tab, sửa tin cũ, steer đúng attempt và mở từ thiết bị khác. Xóa quyền repo B phải mất cả gợi ý tìm kiếm B. Truy cập khác host dùng tham chiếu có kiểm quyền riêng. |
-| H05 · 1B và 3A | H03, H04 | Từ turn_committer, file snapshots, causal_blame và journal dựng lịch sử mục 15. Thử engine tài liệu tách biệt, chọn sau benchmark. Fork dùng mốc cha bất biến, rewind tạo thay đổi bù. | Dữ liệu tới đảo thứ tự, trùng, mất mạng, compact, undo, Unicode và file ngoài. So nội dung, mốc cha và provenance sau restart. Không tự đảo ngược hiệu ứng đã gửi. |
-| H06 · 1B | H02, H04, T1.8–T1.11 | Nối context compiler và [ContextReceipt](../../platform/contracts/src/context/context.rs) cho native, model, harness và fallback. Đo payload đã lọc ngay ở adapter. Ghi chi phí quan sát riêng với ước lượng. | Đổi model giữa turn, timeout trước và sau send, quota hết, đổi quyền. Không dùng cache chéo scope. Không khẳng định provider đã nhận khi thiếu xác nhận. |
-| H07 · 3A | H05, H06, T3.1–T3.4 | Dùng review.subthread, reviews, review_anchor, artifact_versions, git_projection và GitShipIntent. Kiểm candidate trong checkout tách biệt. Tách gói review và quyết định Ship. | Ba hunk, hai file, một file cấm. Thử diff stale, comment mất anchor, hai người duyệt, crash sau update-ref trước receipt. Retry trả đúng commit. Không tự push. |
-| H08 · 1C và 1D | H02, H04, H06, T1.12–T1.17 | Dùng CLI, harness adapter, worker, graph runtime và watchdog. Chuẩn hóa cancel, quyền tool, input/output, terminal và monitor bền. Hook và extension phải qua policy. | Steer hoặc hủy khi tool đang chờ, runner rớt mạng, job xong lúc UI tắt, monitor trùng. Resume một lần, tách quyền đọc output khỏi quyền nhập lệnh. |
-| H09 · 3 | H01, H02, H05 | Dùng continuity.export/inspect/resume, devices, grants, keys_epochs và pairing. Tách export tối thiểu khỏi replica đầy đủ. Thêm kiểm khả năng và hạn, ghi cursor theo đúng luồng được cấp. | Hai thiết bị, một khách, thu hồi khi offline. Thiết bị cũ không tải được bản mới. Nêu rõ bản đã tải có thể còn. Xóa theo retention cả cache/index và kiểm pin hợp lệ. |
-| H10 · 3 | H07, H09 | Nối auth, sync tài liệu, relay_client và apps/cloud. Tách bundle ciphertext khỏi RPC. Kênh trực tiếp trước, relay tùy chọn sau. Phân biệt dữ liệu bền với presence. | Hai host thử riêng và qua relay, đổi relay khi mất phiên, restart relay rỗng, chậm, replay, revoke, sai tenant. Relay không đọc payload. Cấm remote RPC plaintext. |
-| H11 · 3 | H08, H09 | Nối keeper, worker và scheduling. Cấp đầu vào tối thiểu, ngân sách, lease, heartbeat và generation. Kết quả chỉ được host nhận sau kiểm attempt và bằng chứng. | Laptop ngủ, runner mất heartbeat, runner cũ quay lại, timeout sau hiệu ứng. Đối soát trước retry. Tách runner khác tenant, xóa vùng làm việc và secret sau kết thúc. |
-| H12 · 3B và 3C | H07, H08, T3.5–T3.12. H10 và H11 cho tùy chọn remote | Nối UI mục 17 qua SDK và registry. Thêm lựa chọn mục 19 theo capability. UI mobile và web chỉ hiện hành vi thực có. Portal giới thiệu sản phẩm không có quyền vào workspace. | Kiểm đủ bốn workbench, dark/light, chuột và bàn phím, phiên offline, lỗi permission, resume và 6 agent. Đường dẫn sâu bị thu hồi không hiện preview cũ. |
-| H13 · 4 | H01, H09, T4.1–T4.3 | Tách khả năng lưu trữ theo trách nhiệm. Đầu tiên chứng minh đổi máy, bucket và quay về local. Chỉ triển khai driver DB khác sau khi có nhu cầu và test contract bên dưới. | Xuất → nhập → xuất lại trên host khác, so dữ liệu logic. Host cũ không ghi được. Chạy rollback cả trước và sau lần ghi mới. |
-| H14 · 4 | H10–H13, T2.1–T2.8, T4.4–T4.5 | Khóa boundary, đo tải mục 18, audit per workbench và thử phục hồi. Chạy release suite mục 21. | Chứng minh tắt toàn bộ dịch vụ ngoài vẫn mở profile. Công bố ma trận tính năng và giới hạn từng backend, chi phí, RPO và RTO đo được. |
+| H01 · -1 | T-1.1 | Từ `system` → `profile_backup` → writer & repository từng workbench. Chốt barrier nhất quán, scrub secret/grant/outbox/job và restore vào profile mới. | Thử DB cũ, CAS thiếu, hết đĩa, path traversal, symlink, digest sai, restore ngắt giữa chừng; không hồi sinh quyền hay tự mở mạng. |
+| H02 · 0 và 1A | T0.8, T1.1–T1.6 | Vá `capsule_builder`, `path_policy` (dangling symlink), `CUSTOS_IPC_TOKEN` (daemon + Desktop + SDK), 1 `HostSandboxSpec` cho 5 launcher, `SecretGate`, L7 `CredentialInjectingToolProxy` và `MethodSpec`/`MobileScopePolicy`. | Marker ngoài scope không xuất hiện trong byte gửi/audit/metadata; lỗi scan không biến thành rỗng; grant thu hồi giữa chừng chặn ngay (**G01, D33**). |
+| H03 · 1A | H01, H02 | `ShadowGit`, `workspace_write_lock`, setup, `T4WorktreeCoordinator` và vòng đời worktree (hỗ trợ `.git` file). | Hai agent và editor ngoài cùng đổi; giữ staged/unstaged/untracked/rename; setup cần permit; không tạo worktree cho task không đụng repo (**G02, G03, D09, D22**). |
+| H04 · 1B | H01, T1.7, T1.7b | Dùng `sessions`, `task`, `run` và `UnifiedTurnEngine`. Thread là góc nhìn trên Session/Task/binding theo project, workspace và revision. | Thread rỗng, hai repo, đổi tab, sửa tin cũ, steer đúng attempt và mở từ thiết bị khác; mất quyền repo B phải mất cả kết quả tìm kiếm B (**D01–D03, D06, D08**). |
+| H05 · 1B và 3A | H03, H04 | Dựng lịch sử thao tác từ `turn_committer`, file snapshots, `causal_blame` và journal; nối `Yrs/Yjs` tách biệt cho tài liệu đồng sửa; fork từ mốc cha bất biến, rewind tạo thay đổi bù. | Dữ liệu đảo thứ tự, trùng, mất mạng, compact, undo, Unicode/IME và file ngoài; không tự đảo ngược hiệu ứng đã gửi (**G04, D04, D05, D10–D12**). |
+| H06 · 1B | H02, H04, T1.8–T1.11 | Nối `ContextCompiler`, `EpochCheckpointCompactor`, `SecretRedactor` và `ContextReceipt` cho model, native, ACP/CLI harness và fallback; đo payload lọc ngay ở adapter. | Đổi model giữa turn, timeout trước/sau send, hết quota, đổi quyền; không dùng cache chéo scope (**D07, D18, D34**). |
+| H07 · 3A | H05, H06, T3.1–T3.4 | `review.subthread`, `reviews`, `review_anchor`, `artifact_versions`, `git_projection`, `GitShipIntent` và GitHub adapter tách bạch khỏi Git chung. | 3 hunk trên 2 file + 1 file cấm; diff stale, comment mất anchor, crash sau `update-ref` trước receipt; push đúng OID, PR tường minh `--head` (**G05–G07, D13–D16**). |
+| H08 · 1C và 1D | H02, H04, H06, T1.12–T1.17 | CLI, ACP & Tier-1 harness adapters, worker, `GraphRuntime`, 7 primitive Harness Bus, `OptimizationEvaluator` và watchdog chủ động. | Steer/hủy khi tool đang chờ, runner rớt mạng, job xong lúc UI tắt, monitor trùng; tách quyền đọc output và nhập lệnh (**D17, D19–D21, D27–D29, D31**). |
+| H09 · 3 | H01, H02, H05 | `continuity.export/inspect/resume`, devices, grants, keys/epochs và pairing; tách gói review tối thiểu khỏi replica đầy đủ. | Hai thiết bị, một khách, thu hồi khi offline; thiết bị cũ không tải được bản mới; xóa theo retention cả cache/index (**D35**). |
+| H10 · 3 | H07, H09 | Nối auth, sync tài liệu, `relay_client` (`wss://` E2E envelope chuẩn mở), `apps/cloud` (lưu bền TTL), và webhook/polling Git provider. | Hai host trực tiếp và qua relay, đổi relay, restart relay, replay, revoke, sai tenant; relay không đọc được payload (**G08, D24**). |
+| H11 · 3 | H08, H09 | `keeper`, `custos-worker`, Remote Compute (`ExecutionTargetPort`) và scheduling: đầu vào tối thiểu, ngân sách, lease, heartbeat và generation. | Laptop ngủ, runner mất heartbeat, runner cũ quay lại, timeout sau hiệu ứng; xóa vùng làm việc và secret sau kết thúc (**D23**). |
+| H12 · 3B và 3C | H07, H08, T3.5–T3.12 (H10–H11 cho remote) | Hội tụ toàn bộ UI/UX 3 Phòng Mục 12 qua SDK, `workbenchRegistry` SSOT, `studioBus`, `prefsStore`, Reactive `.py` DAG, Mobile LAN SSE và lựa chọn hạ tầng theo capability. | Kiểm đủ 4 workbench, light/dark, chuột/phím, offline, lỗi permission, resume và 6 agent; deep link mất quyền không lộ preview cũ (**G09, G11, D25–D26, D30, D32, D36**). |
+| H13 · 4 | H01, H09, T4.1–T4.3 | Tách 22 bảng Core DB (`102 → 80`), hoàn tất `WorkbenchDataPod` cho 4 Pod và chứng minh đổi máy/bucket/provider Git + quay về local; driver DB thay thế chỉ bật sau bộ kiểm tương đương. | Xuất → nhập → xuất lại trên host khác khớp dữ liệu logic; host cũ bị fence; ngủ đông Pod không vỡ `HandoffCapsule` (**G10**). |
+| H14 · 4 | H10–H13, T2.1–T2.8, T4.4–T4.5 | Khóa `xtask`, đo tải Mục 11, audit đủ 4 workbench (gồm Quant `PreTradeFirewall`/`oos_vault/`), `AgentBlueprint`, Personal Brokers và chạy trọn bộ cổng phát hành Mục 16. | Tắt toàn bộ dịch vụ ngoài vẫn mở đủ profile; công bố ma trận tính năng, chi phí kinh tế thực, RPO và RTO thực đo (**G12**). |
 
-### Chuỗi tích hợp tối thiểu
+### Chuỗi phụ thuộc tối thiểu giữa các gói tích hợp
 
 ```mermaid
 flowchart TD
@@ -619,181 +843,49 @@ flowchart TD
     H11 --> H14
 ```
 
-Đường nét đứt áp dụng cho UI remote. Bảng trên giữ đầy đủ các phụ thuộc T. Thứ tự có thể chạy theo nhóm H01/H02 → H03/H04 → H05/H06 → H07/H08/H09 → H10/H11/H13 → H12 → H14. Mỗi nhóm chỉ bắt đầu khi các T tương ứng đã đủ điều kiện. Bản local có thể nghiệm thu riêng H12 khi H07 và H08 đạt, với tính năng remote chưa khả dụng.
+### Năm hợp đồng bắt buộc trước khi mở rộng thêm tính năng
 
-### Hợp đồng bắt buộc trước khi mở rộng
+1. **Hợp đồng RPC:** Mọi phương thức phải khai báo đầy đủ trong [methods.rs](../../sdk/protocol/src/local_api/methods.rs) và [method_specs.rs](../../sdk/protocol/src/local_api/method_specs.rs) (phân loại `Read` / `Mutation`, chính sách `MobileScopePolicy`, yêu cầu auth, mã lỗi có cấu trúc và compatibility test với typed client); cấm mở đường vòng qua route tổng quát.
+2. **Hợp đồng Ghi bền:** Kiểm tra actor đã xác thực, `scope_id`, `expected_revision`, `command_id` và `payload_digest`; trùng khóa nhưng khác payload trả conflict; cùng file DB đi trong 1 transaction, khác kho đi qua durable intent + reconcile; sự kiện lặp không bao giờ gây hiệu ứng lần hai.
+3. **Hợp đồng DB thay thế:** Chạy cùng bộ fixture kiểm atomicity, isolation 2 writer, uniqueness, cursor, pagination, migration, đứt kết nối sau commit, retention và export/restore trên cả SQLite lẫn backend ứng viên; cấm để lọt cú pháp SQL riêng vào tầng domain.
+4. **Hợp đồng Bằng chứng:** Ghi đủ input revision, `run_id`, `attempt_id`, `scope_id`, revision của verifier, digest của artifact và kết luận; tài liệu/widget không tin cậy chỉ mở trong sandbox; claim thiếu bằng chứng giữ nguyên trạng thái chưa xác minh; dữ liệu Quant `oos_vault/` cấm tham gia chia sẻ hay huấn luyện RFT tự động.
+5. **Hợp đồng Tương tác:** Từ bất kỳ tin nhắn nào đều mở được đúng phiên bản artifact, bôi chọn vùng, hỏi tiếp (`Ask Why`), so bản (`vA ↔ vB`), đề xuất, duyệt rồi quay lại đúng vị trí; phím `Enter` và menu ngữ cảnh gọi chung command; `Shift+F10` mở menu, `Escape` đóng lớp gần nhất và trả focus, sự kiện nền không cướp focus; hiển thị đạt chuẩn trên `1024 / 1280 / 1440 px` và zoom `200%`.
 
-- **RPC.** Tra [methods](../../sdk/protocol/src/local_api/methods.rs), [method_specs](../../sdk/protocol/src/local_api/method_specs.rs), [review_specs](../../sdk/protocol/src/local_api/review_specs.rs) và [continuity_specs](../../sdk/protocol/src/local_api/continuity_specs.rs). Các tên rút gọn trên bỏ tiền tố v1. Đăng ký phân loại read/mutation, quyền mobile, auth, lỗi có kiểu và compatibility test cùng client. Client cũ thiếu khả năng an toàn được đọc phần hợp lệ hoặc từ chối rõ ràng. Không cho qua bằng route tổng quát.
-- **Ghi bền.** Kiểm actor từ phiên đã xác thực, scope, expected revision, khóa idempotency và digest payload. Cùng khóa khác payload phải conflict. Ghi dữ liệu cùng outbox trong một transaction khi cùng DB. Khác DB dùng intent bền, reconcile và trạng thái chưa hoàn thành. Blob được xác minh trước khi công bố reference. Event đến lại không phát sinh mutation lần hai.
-- **DB thay thế.** Test cùng fixture trên SQLite và từng backend ứng viên. Kiểm atomicity, isolation khi hai writer tranh cùng revision, uniqueness, thứ tự cursor, pagination, migration lên từ bản cũ, mất kết nối sau commit, retention, export, restore và recovery. Không lan SQL dialect vào domain. Schema riêng của workbench giữ owner hiện tại. Chưa vượt bộ kiểm thì UI không quảng bá backend đó.
-- **Bằng chứng.** Với mỗi kết quả lưu liên kết input revision, run, attempt, scope, phương pháp kiểm, digest artifact và verdict. Attachment không tin cậy mở trong sandbox. Claim thiếu bằng chứng hiện chưa xác minh. Dữ liệu Quant OOS không tham gia chia sẻ hay huấn luyện tự động. Giữ kết quả mô phỏng tách rõ khỏi dữ liệu thật.
-- **Khả năng tương tác.** Từ một tin nhắn mở đúng artifact, chọn vùng, hỏi tiếp, so bản, đề xuất, duyệt rồi quay lại vị trí trước. Enter và menu ngữ cảnh dùng cùng command, Shift+F10 mở menu, Escape trả focus. Hiện lỗi có hành động thử lại an toàn. Không giành focus khi nhận event. Test 1024, 1280, 1440 px và zoom 200% với panel mở, thu và resize.
+---
 
 <a id="release"></a>
 
-## 21. Kiểm chứng và bàn giao
+## 16. Cổng kiểm chứng và tiêu chuẩn phát hành
 
-Chạy bộ kiểm ở mục 3.3 và các lệnh dưới từ root Custos với dependency đã chuẩn bị. Dùng profile tạm, Git remote cục bộ, dữ liệu tổng hợp được gắn nhãn cho kiểm thử và endpoint test do nhóm kiểm soát. Không dùng source khách hàng trong benchmark. Ghi lại feature flag, phiên bản và lỗi môi trường riêng.
+### 16.1. Bộ lệnh kiểm chứng bắt buộc
 
 ```bash
-git status --short --branch
-git rev-parse HEAD
-cargo metadata --no-deps --format-version 1 --offline
+# Cổng kiến trúc, phân tầng bắc cầu, trần <= 600 LOC & tính hợp lệ của các Domain Pack
+cargo run -p xtask -- check-boundaries
+cargo run -p xtask -- validate-packs
+
+# Cổng biên dịch (gồm cả lite Zero-Footprint profile), format, clippy & toàn bộ test Rust
+cargo check -p custos-daemon --no-default-features --features lite --offline
+cargo fmt --all -- --check
+cargo clippy --workspace --all-targets --offline -- -D warnings
 cargo test --workspace --offline
+
+# Cổng Desktop UI, Mobile UI & bộ kiểm thử kiến trúc bề mặt
+npm --prefix apps/desktop/ui run build
+node --test tests/desktop/canvas-smoke.mjs tests/desktop/model-catalog-smoke.mjs tests/desktop/stage-architecture.test.mjs xtask/scripts/checks-smoke.mjs
+npm --prefix apps/mobile/ui run build && npm --prefix apps/mobile/ui test
 git diff --check
 ```
 
-| Cổng | Bằng chứng cần lưu trong kết quả PR |
+### 16.2. Ma trận 6 cổng nghiệm thu phát hành và danh mục hoãn chủ đích
+
+| Cổng nghiệm thu | Bằng chứng bắt buộc trước khi đóng |
 |---|---|
-| Local | Mở profile sạch và cũ, ngắt mạng, phục hồi, scratch repo bẩn trước và sau. Không có egress ngoài dự kiến. |
-| Cộng tác | Video hoặc trace đã làm sạch của hai thiết bị, fork, xung đột, thu hồi và mất relay. Danh sách D đã thử và D chưa chạy. |
-| Dữ liệu | Manifest so sánh logic trước và sau export/import, kiểm không có marker cấm, tác động khi mất key và thử rollback. |
-| Runtime | Trace intent → permit → attempt → evidence → receipt, kèm retry, lỗi và cancel. Không gửi secret vào báo cáo. |
-| Giao diện | Desktop build, canvas smoke, kiểm trực tiếp bằng chuột và phím, mobile khi thay đổi, ảnh light/dark theo trạng thái. |
-| Phát hành | HEAD và diff thực đo, lệnh và exit code, test bỏ qua cùng lý do, giới hạn còn lại, cách rollback và owner chịu trách nhiệm. |
+| **1. Local Sovereignty** | Khởi chạy trên cả profile trắng lẫn profile nâng cấp từ bản cũ khi ngắt hoàn toàn mạng Internet; tạo và phục hồi bản sao lưu; kiểm scratch repo bẩn trước/sau; `0` kết nối ra ngoài trái phép. |
+| **2. Cộng tác & Lịch sử Delta** | Trace kiểm chứng 2 thiết bị sửa song song, rẽ nhánh `fork`, giải quyết xung đột, thu hồi quyền khi offline và đứt kết nối relay; bảng đối chiếu trọn vẹn `D01..D36`. |
+| **3. Toàn vẹn Dữ liệu & Phục hồi** | Biên bản đối chiếu logic trước/sau export–restore, xác nhận `0` marker ngoài phạm vi, `0` grant/permit/outbox/cron job tự sống lại sau restore, cùng kịch bản mất khóa và rollback. |
+| **4. Runtime, Bảo mật & Kinh tế học** | Trace khép kín `intent → blueprint check → permit → sandboxed attempt → clean-tree evidence → receipt`, kèm retry, cancel, watchdog auto-pause và báo cáo `OptimizationEvaluator`; `0` secret trong log/prompt/PR. |
+| **5. Giao diện & Khả năng truy cập** | Desktop build, toàn bộ smoke tests xanh, kiểm tra thực tế bằng cả chuột và bàn phím trên 3 Phòng (`Work · Team · Supervision`) và cả 4 Workbench, Mobile LAN SSE, ảnh đối chiếu `Warm Paper` & `Warm Obsidian` ở `1024–1440 px`. |
+| **6. Phát hành** | Toàn bộ lệnh ở Mục 16.1 thoát mã `0`; công bố minh bạch danh sách test bỏ qua kèm lý do, giới hạn hiện hành, hướng dẫn rollback và ma trận khả năng thực tế của từng adapter/provider. |
 
-Chỉ đánh dấu gói hoàn thành khi các ca D thuộc gói, tiêu chí G áp dụng ở [mục 22](#git-providers), điều kiện T liên quan và kiểm lỗi của H đều có bằng chứng. Trạng thái blocked ghi rõ phụ thuộc. Một backend tùy chọn chưa triển khai được ghi là chưa hỗ trợ. Không biến khả năng mở rộng tương lai thành cam kết đã chạy trong production.
-
-<a id="git-providers"></a>
-
-## 22. Git, GitHub và DeltaDB trong bốn workbench
-
-**Quyết định.** Hỗ trợ ba cách sử dụng độc lập gồm workspace không cần repo, Git thuần và Git kèm dịch vụ cộng tác. GitHub là adapter triển khai đầu tiên. Cá nhân hoặc công ty có thể chọn GitHub Enterprise Server, GitLab, Forgejo hoặc remote Git riêng theo từng repo khi adapter tương ứng vượt kiểm tra. Lựa chọn này độc lập với host, database, runner và model ở mục 19. Không yêu cầu tài khoản GitHub, CLI gh, webhook công khai hay replica cloud cho việc local.
-
-**Phạm vi.** G01–G12 đều mở. Mục 22.1 là quan sát tĩnh trên working tree vi tại 660b742f gồm thay đổi chưa commit. Từ mục 22.2 là yêu cầu triển khai. Các link bên trong trỏ tới owner hiện hữu. Chưa kiểm độc lập quyền thực tế trên server, chưa chứng nhận provider ngoài hoặc chạy lại test Rust. Dùng [mục 15](#sync) cho lịch sử và [mục 20](#packages) cho quyền, runner và backup.
-
-### 22.1. Đối chiếu đường gọi và khoảng trống
-
-| Luồng | Bằng chứng trong source | Điều cần sửa hoặc chứng minh |
-|---|---|---|
-| Desktop và mobile | [CodingGitSyncBar](../../apps/desktop/ui/src/components/shell/right-sidebar/CodingGitHubSection.tsx#L21) gọi [githubClient](../../apps/desktop/ui/src/api/github_client.ts#L94) cho fetch, pull và push với mặc định origin. [MobileGitHubTabPanel](../../apps/mobile/ui/src/screens/workspace-stage/MobileGitHubTabPanel.tsx) nhận PR, issue và run. | Tách thao tác Git chung khỏi phần GitHub. Đọc cùng binding từ daemon, hiển thị đích thật. Không suy quyền ghi từ khả năng xem. |
-| SDK và daemon | [methods](../../sdk/protocol/src/local_api/methods.rs#L194) có v1.github.* và v1.workspace.git.*. [repository_git](../../apps/daemon/src/application/workspaces/inspection/repository_git.rs#L87) mặc định origin và set_upstream=true. [github handler](../../apps/daemon/src/application/workspaces/github.rs#L238) xử lý PR, issue và run. | Giữ tương thích đọc. Kiểm lại phân loại quyền trong [method_specs](../../sdk/protocol/src/local_api/method_specs.rs) kể cả push được đánh dấu MobileScopePolicy::Allowed. Kiểm API trực tiếp khi bỏ qua UI. |
-| Remote và credential | [attach_remote_auth](../../platform/integrations/src/filesystem/workspace/github.rs#L411) dùng remote get-url thông thường để kiểm host của binding. [push_remote](../../platform/integrations/src/filesystem/workspace/github_hub.rs#L532) push HEAD theo tên remote. | P0. Fetch URL và push URL có thể khác. Kiểm toàn bộ đích push hiệu lực trước cấp credential và cố định OID nguồn. Đây là rủi ro cần test, chưa có bằng chứng lộ token. |
-| Chọn repo cho PR | [resolve_workspace_github_target](../../platform/integrations/src/filesystem/workspace/github_hub.rs#L87) ưu tiên origin. [create_repo_pr](../../platform/integrations/src/filesystem/workspace/github_hub.rs#L404) truyền repo, title, body, base và draft, chưa chỉ định head. | P0. Với fork, đích PR thường khác đích push. Chọn cặp repo/ref tường minh. Cấm tạo fork hoặc push ngầm từ thao tác mở PR. |
-| Review và Ship | [FilesCommitBar](../../apps/desktop/ui/src/components/workbenches/coding/FilesChangesPane/FilesCommitBar.tsx#L73) gửi head, tree và grant tùy chọn. [ship_clean_commit_durable](../../apps/daemon/src/application/git_projection.rs#L149) kiểm grant có hiệu lực khi được cung cấp. [GitShipRepository](../../platform/storage/src/repositories/git_ship.rs) lưu intent. | Xác minh cả policy bên ngoài handler. Với hành động bắt buộc duyệt, thiếu grant hoặc sai đối tượng phải bị từ chối. Tránh thêm ledger thứ hai. |
-| Git vật lý | [create_reviewed_commit](../../platform/integrations/src/filesystem/workspace/shadow_git.rs#L127) kiểm HEAD và tree, hỗ trợ ký rồi dùng commit-tree và update-ref kèm ref intent. [worktree_tree_oid](../../platform/integrations/src/filesystem/workspace/shadow_git.rs#L382) dùng index tạm và add -A. Đường create_clean_commit cũ có add -A trực tiếp. | Snapshot toàn cây chưa biểu diễn lựa chọn ba hunk. Giữ kiểm tra cạnh tranh, tách tree chọn lọc và rà mọi caller đường cũ. Test đổi nhánh cùng OID và tác động lên staged diff sau khi di chuyển HEAD. |
-| Nhiều agent | [T4WorktreeCoordinator](../../platform/engine/src/orchestration/oi/topologies/t4_worktree_integrator.rs#L16) kiểm write set, lấy lease với chuỗi t4_task, đánh giá worker rồi gọi merge_lease tuần tự. [git_port](../../platform/integrations/src/filesystem/workspace/git_port.rs) thao tác worktree. | Gắn task/attempt thật, hoàn trả lease khi lỗi giữa chừng. Kiểm lại kết quả hợp nhất trong candidate cách ly trước khi thay đổi nhánh đích. |
-| Đồng bộ ngoài | [WebhookWakeRouter](../../apps/cloud/src/webhook/mod.rs#L150) khử lặp trong bộ nhớ. Module có kiểm chữ ký GitHub. [Git projection tests](../../apps/daemon/src/application/git_projection_tests.rs) đã có ca stale và crash. | Phân biệt wake với bằng chứng server. Kiểm nhận lại event sau restart, thất lạc response, quyền thay đổi và server từ chối merge. Mở rộng test hiện hữu. |
-
-### 22.2. Nguồn có thẩm quyền và định danh
-
-[Delta và Git](https://delta.dev/docs/concepts/delta-and-git) mô tả file, cây thư mục, message và comment được ghi dần trong thread, có thể materialize ra checkout. [Thiết kế lịch sử của Delta](https://delta.dev/blog/fine-grained-version-control-for-agents) là tham chiếu cho fork theo mốc. Custos dùng mô hình ở mục 15 cho các tài nguyên được cấp quyền, kể cả artifact không có file. DeltaDB ở đây chỉ hành vi tham chiếu, không yêu cầu kết nối dịch vụ Delta.
-
-| Câu hỏi | Nguồn trả lời | Mốc giữ để đối soát |
-|---|---|---|
-| Ai thay đổi gì và vì sao? | Thread, operation journal, artifact version và evidence trên host | ID thao tác, tác nhân đã xác minh, cha, frontier, turn, attempt, bản nguồn, phạm vi quan sát |
-| Đã duyệt nội dung gì? | Review và Kernel | Repo, target ref, base OID, digest lựa chọn, candidate tree, policy revision, kiểm thử, người duyệt, thời hạn |
-| Đã tạo hoặc đẩy commit nào? | Git object và ref được đọc lại từ đúng repo | Thuật toán object, commit OID, parent, tree OID, ref trước/sau, intent và receipt |
-| PR đã merge, CI đã đạt hay chưa? | API của instance đã chọn | Định danh instance/repo, PR hoặc MR, head và base, SHA thực sự test, run/attempt, kết luận, thời điểm đọc |
-
-Dùng lại workspace binding và ID repo ổn định. Tách clone vật lý, git common dir, worktree, remote name, danh tính dịch vụ và repo ID bên ngoài. URL, slug và đường dẫn có thể đổi. Hai clone cùng commit chưa đủ chứng minh cùng quyền. Cặp instance và namespace đầy đủ phải phân biệt hai dịch vụ có repo trùng tên. Không cắt OID cố định 40 ký tự. Không dùng email commit làm bằng chứng người cấp phép.
-
-```mermaid
-flowchart TD
-    Thread["Thread và artifact revision"] --> Frontier["Mốc thao tác đã chọn"]
-    Frontier --> Draft["Bản xuất chỉ gồm nội dung được phép"]
-    Draft --> Review["Review và kiểm chứng"]
-    Review --> Local["Artifact local hoặc gói review"]
-    Review --> Tree["Candidate Git theo từng repo"]
-    Tree --> Verify["Kiểm thử đúng tree"]
-    Verify --> Ship["Commit local đã duyệt"]
-    Ship --> Push["Push tới ref đã chọn"]
-    Push --> Request["PR hoặc MR nếu hỗ trợ"]
-    Request --> CI["Review và checks theo SHA"]
-    CI --> Merge["Merge hoặc xếp hàng nếu được phép"]
-    CI --> Feedback["Đề xuất sửa gắn với revision"]
-    Feedback --> Thread
-```
-
-Một frontier có thể tạo nhiều commit hoặc chưa từng được công bố. Một commit có thể gom nhiều turn. Ghi quan hệ nhiều-nhiều trong lịch sử riêng bằng owner hiện có. Rebase, squash hay cherry-pick tạo ánh xạ mới sau khi kiểm nội dung, giữ lại bằng chứng gốc. Không chuyển phê duyệt cũ sang OID mới theo tên branch. Blame từ Git và thao tác quan sát được hiển thị riêng, cho phép trạng thái không rõ. Không chèn prompt, transcript, tên máy, secret, ref nội bộ hay ID riêng vào commit, note, log CI hoặc PR mặc định.
-
-### 22.3. Chọn provider và quản lý quyền
-
-1. Đọc giới hạn công ty → lựa chọn profile → binding của từng repo → lựa chọn hẹp hơn cho lần chạy. Tách remote đọc, remote ghi, repo nhận PR và repo chạy CI. Đề xuất origin khi tạo cấu hình, bắt buộc xác nhận đích ghi chưa biết hoặc đã thay đổi. Một thread có thể liên kết nhiều binding, mỗi repo có policy riêng.
-2. Dùng [git remote get-url](https://git-scm.com/docs/git-remote) theo hướng truyền và lấy tất cả URL, gồm pushurl và URL sau rewrite. Nếu có nhiều đích push, mặc định dừng để chọn một đích độc lập. Không đưa một lệnh nhiều đích vào grant đơn. So sánh protocol, host, port, namespace, repo và identity. Kiểm lại ngay trước spawn, ràng buộc transport với endpoint đã duyệt. Chặn chuyển hướng mang credential sang đích khác.
-3. Tách credential Git SSH/HTTPS, tài khoản API, tác giả commit, khóa ký và actor thực thi. Không đổi cấu hình global khi đổi workspace. Dùng vault và credential helper giới hạn theo đích, không đưa token vào URL, args, trace hoặc log lỗi. Giữ kiểm tra host key và TLS. Tách quyền đọc, push, PR, comment, chạy lại CI, merge, tag và release.
-4. Daemon trả khả năng theo phiên bản instance, quyền thực, repo, ref và policy. Phân biệt hỗ trợ, không hỗ trợ, thiếu quyền, chưa xác minh và offline. UI hiển thị lý do. Luôn kiểm lại trên server khi ghi. Giữ mã trạng thái gốc cho chẩn đoán đã lọc. Không suy GitHub từ giao thức HTTPS.
-5. Tách transport Git hiện đang nằm một phần trong github.rs và github_hub.rs về owner workspace hiện hữu. Đặt ánh xạ API từng dịch vụ ở integrations. Daemon điều phối permit, intent, retry và audit. Engine xử lý task cùng evidence. Workbench quyết định nội dung. SDK giữ DTO, phân loại và compatibility. Không thêm dependency provider vào domain hay gọi gh trực tiếp từ UI.
-6. Giữ v1.workspace.git.* cho Git chung. v1.github.* chỉ gọi adapter GitHub. Tận dụng contract có sẵn trước khi đề xuất mở rộng. Client cũ thiếu binding cho mutation cần đích rõ phải dừng với hướng dẫn chọn lại. Đọc dữ liệu cũ không tự phát sinh network. Cập nhật method registry, SDK, desktop, mobile, CLI và contract test trong cùng thay đổi.
-
-| Lựa chọn | Chức năng cần chứng minh | Phương án khi thiếu khả năng |
-|---|---|---|
-| Không repo hoặc Git local | Lịch sử, review, export, commit khi có repo | Gói offline được lọc, không hiện lỗi auth vô nghĩa |
-| Git SSH/HTTPS riêng | Clone, fetch, branch, ff-only pull, push có quyền | Cung cấp patch hoặc link do người dùng cấu hình, không giả trạng thái PR |
-| GitHub.com và GitHub Enterprise Server | Binding theo instance, fork, PR, review, checks, Actions, rules và queue theo khả năng server | Không chuyển request Enterprise về github.com. Dùng polling nếu không có webhook |
-| [GitLab](https://docs.gitlab.com/api/merge_requests/) | Project có subgroup, MR theo project và IID, pipeline và SHA head, review và quyền merge | Giữ thuật ngữ MR, không coi pipeline thành công là đã được merge |
-| [Forgejo](https://forgejo.org/docs/latest/user/api-usage/) | Xác minh API trên instance cụ thể, repo, issue, PR và status có hỗ trợ | Hạ xuống Git thuần khi API thiếu. Không mặc định API GitHub tương thích hoàn toàn |
-
-**Đổi dịch vụ.** Preview mapping repo/ref, quyền, object còn thiếu và metadata không di chuyển được. Dừng intent ghi theo binding cũ, đối soát kết quả chưa rõ. Tạo binding mới ở chế độ đọc, kiểm OID, LFS và submodule trước khi duyệt ghi. Import issue, review hoặc link chỉ khi được phép, giữ namespace gốc. Không tái sử dụng số PR, token, verdict hay checks. Đổi thế hệ binding, vô hiệu cache và subscription cũ. Rollback binding không xóa ref đã đẩy. Delta, thread, artifact, quyết định và quan hệ nguồn phải mở lại được khi ngắt cả hai provider.
-
-### 22.4. Chu trình local từ thao tác đến Git Ship
-
-1. **Khám phá.** Phân biệt thư mục thường, bare repo, repo chưa có commit, detached HEAD, linked worktree, submodule và sparse checkout. Hiển thị trạng thái không xác định khi Git lỗi. Đọc đường dẫn qua Git, hỗ trợ gitfile. [Git worktree](https://git-scm.com/docs/git-worktree) chia sẻ một phần trạng thái repo. Khóa theo common dir và ref khi cập nhật, index riêng theo attempt. Repo lạ phải được xét tin cậy trước khi chạy hook, filter, build, LFS, submodule hoặc setup.
-2. **Song song.** Ghim base cho từng repo. Cấp lease theo task, attempt và generation khi có nhu cầu ghi vật lý. Planner kiểm vùng ghi, gồm rename và file sinh tự động. Chỉ chia sẻ cache đọc đã phân vùng. Không chạy hai worker trong cùng checkout ghi. Khi hết lease giữ bản chưa xuất và yêu cầu giải quyết thay vì xóa. Ghép các nhánh trong candidate cách ly rồi chạy lại kiểm chứng trên kết quả tổng. Không suy kết quả chung từ hai bộ test chạy riêng.
-3. **Chụp mốc.** Chốt frontier và revision của artifact, phân biệt saved, unsaved, staged, unstaged, untracked và ignored. Hiển thị thay đổi từ upstream, commit gần nhất, turn và mốc tùy chọn như D14. So sánh lịch sử nhánh dùng merge base thích hợp, review Ship dùng chính base được chọn. Nếu editor sửa trong khi preview, giữ hai phiên bản, đánh dấu bản cũ và yêu cầu xác nhận lại.
-4. **Dựng tree.** Dùng index tạm từ base OID hoặc empty tree nếu tạo commit đầu có quyền. Áp lựa chọn file, hunk hoặc dòng đã kiểm tra trên blob gốc, giữ mode và đường dẫn hợp lệ. Dùng [git apply](https://git-scm.com/docs/git-apply) có context, không bật mặc định patch không context. Tách lựa chọn binary, rename, symlink, xóa, thay đổi executable và gitlink. Khi không phân tách an toàn thì chỉ cho chọn nguyên đơn vị. Chặn file ngoài scope. So diff base → tree với manifest cho phép trước khi duyệt.
-5. **Kiểm chứng.** Materialize đúng tree trong checkout cách ly, ghi digest môi trường, dependency lock, toolchain và kết quả từng lệnh. Phân biệt test fail, không chạy, hủy và thiếu bằng chứng. Nếu formatter sinh thay đổi thì tạo candidate khác và review lại. Không chạy code từ PR ngoài với secret hoặc quyền ghi của host. Tác vụ bắt buộc ký phải dừng nếu thiếu khóa. Khi dùng plumbing, khai báo kiểm tra tương đương hook bắt buộc và không mặc định hook đã chạy.
-6. **Phê duyệt và commit.** Khóa quyết định vào actor, repo, base, target ref, tree, message công khai, evidence, policy và hạn. Ghi intent bền trước hiệu ứng. Tạo commit từ tree đã duyệt theo [commit-tree](https://git-scm.com/docs/git-commit-tree). Cập nhật ref đích tường minh khi OID cũ khớp bằng [update-ref](https://git-scm.com/docs/git-update-ref), giữ receipt pin theo thiết kế hiện tại. Nếu HEAD chuyển sang nhánh khác cùng OID, dừng luồng theo nhánh hiện tại. Nếu có index bẩn, ưu tiên ref candidate riêng và để nguyên checkout người dùng. Chỉ tích hợp vào branch đang checkout khi chứng minh giữ được staged diff, unstaged diff và thay đổi ngoài lựa chọn. Không reset để dọn.
-7. **Đối soát.** Mất response sau commit thì tra intent, pin, parent và tree. Nếu note lỗi, hiển thị commit đã tạo và retry riêng note. Không tạo lại commit đã thành công. Ref pin có retention, chỉ dọn sau khi giải quyết mọi tham chiếu. Cấm mirror toàn repo chứa refs riêng trong luồng công bố. Kiểm tập commit và object mà đích có thể nhận, kể cả lịch sử cha chứa file đã xóa. Khi chỉ chia sẻ hunk, dùng gói mục 15 tách khỏi Git history.
-8. **Đẩy.** Kiểm danh tính đích cuối, quyền, OID từ xa mong đợi và tập lịch sử được phép. Dùng [refspec Git](https://git-scm.com/docs/git-push) với OID nguồn đã duyệt và ref đích đầy đủ. Mặc định chỉ fast-forward. Khi cần điều kiện chính xác cho OID cũ, yêu cầu cơ chế server/transport kiểm tra nguyên tử, giữ cả điều kiện fast-forward. Nếu không đảm bảo thì dừng. Không push tag, ref phụ hoặc submodule ngầm. Đọc lại remote sau khi mất kết nối. Khi remote đã tiến thêm, phân biệt commit đã có trong lịch sử với ref đang đúng OID.
-9. **Phục hồi và lịch sử.** Hoàn tác chưa công bố bằng thay đổi bù có preview. Sau công bố ưu tiên revert qua review. Với stash, cherry-pick, merge, rebase, thay đổi nhánh và xử lý conflict, giữ trạng thái đang dở, cho Continue hoặc Abort đúng operation. Không bỏ conflict marker hàng loạt. Trước discard phải xem trước phạm vi và cách phục hồi. Không ép ghi đè lịch sử chia sẻ.
-
-**Nhiều repo.** Gắn một nhóm công việc với danh sách repo, base, candidate, phụ thuộc và receipt riêng. Kiểm tất cả trước khi ghi, thực hiện theo thứ tự dependency. Git và các dịch vụ bên ngoài không có transaction chung giữa nhiều repo. Nếu repo A đã push và B thất bại, hiển thị partial, giữ bằng chứng A và chỉ thử lại B sau đối soát. Mọi revert hoặc đóng PR bù cần quyền mới. Không đánh dấu cả nhóm thành công khi còn một đích chưa rõ.
-
-### 22.5. Bốn workbench dùng chung cơ chế, khác nội dung duyệt
-
-| Workbench | Cách dùng Git và worktree | Đơn vị Delta, nội dung được đề xuất công bố | Bằng chứng và bài thử bắt buộc |
-|---|---|---|---|
-| Coding | Một repo hoặc monorepo, worktree riêng cho candidate ghi đồng thời. Duyệt từng vùng, xem diff, graph, blame và xử lý conflict. | Từ symbol/hunk tới patch, source, test, lockfile và cấu hình đã lọc. Giữ transcript, credential, checkpoint và dấu vết riêng trên host. | Hai agent sửa cùng file. Chọn ba hunk trên hai file, bỏ phần còn lại. Kiểm đúng tree và staged diff. Review đổi dòng sau rebase phải stale. |
-| Research | Study và corpus dùng được khi không có Git. Chỉ materialize notebook, recipe hoặc báo cáo cần xuất. | Delta theo claim, passage, cell và hình. Đưa vào repo bản văn, citation, notebook đã lọc output, recipe và manifest nguồn có quyền. Giữ tài liệu hạn chế, index và dữ liệu cá nhân trong kho được cấp. | Đổi passage làm cũ đúng claim liên quan. Kiểm giấy phép, citation, phiên bản nguồn và khả năng tái lập. Xuất notebook không mang token, output riêng hoặc đường dẫn máy. |
-| Quant | Version hóa strategy, feature definition, config, logic kiểm thử và manifest. Worktree cho code, dữ liệu gắn bằng snapshot chỉ đọc có policy. | Delta theo tham số, universe, cửa sổ thời gian và run. Chỉ công bố số đo tổng hợp được phép. Không xuất OOS vault, feed hạn chế, credential, lệnh thật hoặc dữ liệu có thể suy ngược bị cấm. | Xác minh thời điểm dữ liệu có sẵn, seed, phí, slippage, environment và phân tách tập kiểm. Đổi dataset phải làm cũ bằng chứng. Duyệt PR không cho phép giao dịch. |
-| Assistant | Dùng không repo mặc định. Có thể liên kết tài liệu, runbook, template và automation với repo do người dùng chọn. | Delta theo đoạn, đề xuất, quyết định và draft. Xuất Markdown hoặc workflow đã duyệt. Loại chat, danh sách người nhận, memory riêng và nội dung inbox. | Preview bản xuất cạnh bản nguồn. Sửa sau duyệt làm mất hiệu lực quyết định. Commit workflow không tự gửi thư, kích hoạt tool hay cho phép chạy trên máy thật. |
-
-**Kịch bản xuyên suốt.** Từ issue thay đổi cách tính phí, Research ghim nguồn và điều khoản, Quant chạy mô phỏng, Coding cập nhật hàm và test, Assistant tạo ghi chú phát hành. Mỗi artifact giữ input revision và owner. Chỉ đưa tài liệu được phép vào PR. Nếu nguồn bị thu hồi, ngừng xuất phần phụ thuộc, đánh dấu kết luận cần xem lại và báo rõ nội dung đã ra ngoài. Người có quyền xem PR không mặc nhiên có quyền đọc thread hoặc dataset. Kiểm lại đường dẫn ngược bằng tài khoản khách.
-
-### 22.6. GitHub từ Issue tới merge
-
-| Bước | Thao tác và điều kiện |
-|---|---|
-| Đăng nhập | Giữ gh cho cá nhân có cấu hình. Với tổ chức, ưu tiên [GitHub App installation](https://docs.github.com/en/apps/creating-github-apps/authenticating-with-a-github-app/generating-an-installation-access-token-for-a-github-app) theo repo và quyền cần dùng. Xử lý hết hạn, thu hồi và giới hạn instance. Hiện tài khoản thực dùng trước lần ghi đầu. |
-| Nhận nhiệm vụ | Đọc [Issues](https://docs.github.com/en/rest/issues/issues) đúng repo, phân trang, phân biệt PR xuất hiện trong danh sách issue. Ghim bản mô tả và tiêu chí người dùng xác nhận. Một issue có thể có nhiều attempt. Comment hoặc nội dung do người ngoài nhập là dữ liệu chưa tin cậy, không được nâng thành lệnh. |
-| Đề xuất PR | Tạo dossier T3.4 từ thay đổi, evidence, phần chưa test và rủi ro. Xem trước title, body, head repo/ref/OID, base repo/ref/OID, draft và tệp đính kèm. Kiểm head đã có trên server. Dùng API tường minh hoặc [gh pr create](https://cli.github.com/manual/gh_pr_create) với head và base cụ thể khi hỗ trợ. Không cho prompt tạo fork, push hoặc đổi upstream. Khi mất response, tìm PR đúng cặp head/base và intent trước khi tạo lại. |
-| Review | Tách conversation, [inline review](https://docs.github.com/en/rest/pulls/comments), verdict của reviewer và quyết định nội bộ. Giữ ID ngoài, commit, path, side, vùng dòng và đoạn gốc được phép. Đổi diff thì re-anchor khi duy nhất, nếu mơ hồ mở bản cũ. Đề xuất sửa tạo draft trong thread. Reply, resolve và gửi review cần thao tác riêng. |
-| CI | Liên kết [Actions runs](https://docs.github.com/en/rest/actions/workflow-runs) và [check runs](https://docs.github.com/en/rest/checks/runs) theo repo, app nguồn, SHA, workflow, run và attempt. Phân biệt head, test merge và SHA của [merge_group](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows). Không lấy run xanh gần nhất của branch thay thế. Log được lọc, giới hạn kích thước và không tự thực thi. Retry CI cần quyền và ngân sách. |
-| Merge | Đọc lại review, [rulesets](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-rulesets/about-rulesets), required checks, draft, conflict, queue và quyền. Kiểm lại base khi thay đổi ảnh hưởng review. Dùng [điều kiện sha khi merge](https://docs.github.com/en/rest/pulls/pulls) để chặn head mới. Điều kiện đó không khóa base. Nếu policy cần khóa base mà server không đảm bảo, dừng tự động. Vào queue vẫn là đang chờ. Xác nhận kết quả thực tế từ server, giữ OID sau squash hoặc rebase. |
-| Sau merge | Liên kết kết quả về thread. Tách đóng issue, xóa branch, cập nhật Projects, tag, release, package và deploy thành hành động được duyệt độc lập. Chỉ bật khi adapter hỗ trợ. Với cảnh báo bảo mật, giữ quyền đọc riêng và không chép chi tiết vào PR công khai. |
-
-**Webhook và polling.** Dùng [kiểm chữ ký trên raw body](https://docs.github.com/en/webhooks/using-webhooks/validating-webhook-deliveries) ở endpoint được tin cậy, giới hạn kích thước và xác minh installation/repo trước khi xử lý. Endpoint đọc payload phải được khai báo riêng với relay mù ở mục 14. Nếu chỉ có relay mù, dùng polling trên host. Ghi bền ID giao nhận theo instance và subscription trước khi xác nhận. [Redelivery](https://docs.github.com/en/webhooks/using-webhooks/best-practices-for-using-webhooks) có thể giữ nguyên ID. Retry xử lý nội bộ theo trạng thái, không tạo hiệu ứng mới. Event lệch thứ tự chỉ đánh thức việc đọc lại trạng thái. Khi thiếu sự kiện, dùng cursor, phân trang, ETag khi hỗ trợ và [Retry-After](https://docs.github.com/en/rest/using-the-rest-api/best-practices-for-using-the-rest-api). Thu hồi credential phải ngừng đồng bộ đúng binding.
-
-**Ranh giới CI.** Tuân thủ [hướng dẫn bảo mật GitHub Actions](https://docs.github.com/en/actions/reference/security/secure-use). Không chạy mã PR chưa tin cậy trong context đặc quyền như pull_request_target cùng secret. Tách runner, cache và artifact theo mức tin cậy. Không cho agent tự sửa điều kiện nghiệm thu rồi dùng kết quả đó làm bằng chứng duy nhất. Các thay đổi workflow, quyền, hook, signing và frozen controls phải hiện riêng cho người duyệt.
-
-### 22.7. UX và thao tác hàng ngày
-
-- **Thanh trên và sidebar trái.** Chỉ hiện branch hoặc repo khi có ngữ cảnh Git. Nút chọn mở danh sách theo workspace, hiển thị đích đọc và ghi nếu khác. Sidebar trái giữ project, workspace, worktree và thread. Không nhân bản cây Files.
-- **Trung tâm và bên phải.** Files, Changes, History và Review theo đối tượng. PR, MR, Issues và Checks chỉ xuất hiện theo khả năng. Mở diff, conflict, graph, notebook hoặc artifact thành tab, giữ chat và vị trí xem. Với repo trống, cung cấp khởi tạo có xác nhận hoặc tiếp tục làm việc không Git. Tách nút Apply, Commit, Push, Open PR và Merge. Không gộp thành một nút Sync gây nhiều hiệu ứng không rõ.
-- **Bên dưới.** Output theo operation đang chọn, test và CI log theo attempt. Supervision tổng hợp nhiều task, chuông chỉ báo sự kiện cần xem. Giữ thanh usage và tài nguyên. Cùng lỗi CI không tạo thông báo trùng khi polling và webhook cùng đến.
-- **Chuột và phím.** Click mở preview, nhấp đôi ghim tab, chuột phải hoặc Shift+F10 hiện lệnh đúng đối tượng, Escape trả focus. Hunk có chọn, bỏ chọn, so bản gốc, hỏi agent và yêu cầu review. Discard luôn có preview. Khi context đổi, đóng menu cũ và kiểm lại revision. Mobile hiển thị bản duyệt, đích và bằng chứng trước hành động được cấp quyền.
-- **Hiệu năng.** Đọc theo trang, tải diff khi cần, hủy request lỗi thời và không gọi một RPC cho từng file. Với file lớn, LFS, binary và sparse checkout, báo rõ phần chưa tải. Hiển thị thời điểm đọc cache cuối. Phân biệt không có thay đổi, chưa đọc được, thiếu quyền, chờ đồng bộ và conflict.
-
-### 22.8. Trình tự giao việc và cổng nghiệm thu
-
-Các ID G là tiêu chí thuộc H, không thêm wave hoặc dependency ngược từ H sang G. Thực hiện phần local trước. Adapter ngoài chỉ được công bố khi vượt ca tương ứng. P0 chặn luồng ghi chịu ảnh hưởng. P1 hoàn thiện GitHub. P2 là tính năng nâng cao tùy trường hợp sử dụng.
-
-| ID | H và ưu tiên | Cần G | Thay đổi và phép thử quyết định |
-|---|---|---|---|
-| G01 | H02 · P0 | — | Lập ma trận caller từ SDK, daemon, desktop, CLI, mobile tới Git/gh. Đóng đường ghi thiếu đích hoặc thiếu quyền. Test API trực tiếp, profile không gh và binding đổi sau preview. |
-| G02 | H03 · P0 | G01 | Tách fetch/push/PR binding. Hai bare remote khác đường, nhiều push URL, URL rewrite, SSH và HTTPS. Đích ngoài phép không nhận request mang credential. |
-| G03 | H03 · P0 | G01 | Worktree, write set và lease theo task. Test acquire lỗi giữa vòng, hai task cùng repo, branch trùng OID, editor ngoài, crash và giữ diff bẩn. D09. |
-| G04 | H05 · P0 | G03 | Nối frontier với snapshot và artifact. Test rename, delete, thay đổi ngoài, compact, offline, rebase và attribution chưa rõ. D10–D12. |
-| G05 | H07 · P0 | G04 | T3.1–T3.3. Hunk, review anchor, candidate, Oracle và grant. So OID đã test với tree của commit. Đổi một trường sau duyệt phải stale. D13–D16. |
-| G06 | H07 · P0 | G02, G05 | T3.4. Đẩy chính xác OID, chặn PR có push ngầm. Tiêm lỗi sau commit, push, note và giữa hai repo. Kiểm remote cùng receipt trước retry. |
-| G07 | H07 · P1 | G06 | GitHub issue → task → fork → PR → inline review. Test tài khoản bị thu hồi, head/base đảo, PR đã tồn tại và comment stale. |
-| G08 | H10 · P1 | G07 | Webhook hoặc polling, checks, queue và merge. Test duplicate, sai chữ ký, thiếu event, 403, 409, 429, timeout và SHA đổi khi đang duyệt. |
-| G09 | H12 · P0 | G05 | Chạy bốn bài thử mục 22.5 cả khi không có dịch vụ ngoài. Desktop, phím và chuột, mobile đọc, light/dark và panel hẹp. G07–G08 chỉ bắt buộc cho các nút tương ứng. |
-| G10 | H13 · P1 | G06 | Thay binding, rollback, giữ Delta và provenance. Chạy lại bộ kiểm adapter với GitHub Enterprise Server, GitLab, Forgejo theo phạm vi hỗ trợ. Repo thiếu API vẫn dùng Git riêng. |
-| G11 | H12 · P2 | G09 | History graph, stash, interactive rebase, cherry-pick, abort, submodule, LFS và ký. Test thay đổi không liên quan còn nguyên. Tính năng chưa qua test phải hiện giới hạn. |
-| G12 | H14 · P0 cho phần phát hành | G06, G09 | Chạy mục 21 và các G của khả năng sắp công bố. Thử migration, mất mạng, thu hồi và audit. Không công bố đạt parity chỉ dựa trên unit test. |
-
-**Bộ kiểm dùng lại.** Bắt đầu từ [git_detection](../../apps/daemon/src/api/tests/workspaces/git_detection.rs), [git_projection_tests](../../apps/daemon/src/application/git_projection_tests.rs), [git_ship](../../platform/storage/src/repositories/git_ship.rs) và [stage architecture](../../tests/desktop/stage-architecture.test.mjs). Dùng repo tạm với config Git cách ly, hai bare remote, hai worktree và hai actor. Bài kiểm tích hợp dịch vụ phải chạy trên instance thử được cho phép, lưu kết quả đã lọc. Không tạo PR vào repo thật để minh họa. Ghi rõ trường hợp chưa có môi trường thử.
-
-**Bàn giao.** Mỗi gói ghi revision, ID T/H/D/G, provider và khả năng, quyền actor, OID trước/sau, bằng chứng, lỗi, cách phục hồi và phần chưa chạy. Kiểm bằng một tình huống cuối cùng gồm ngắt GitHub, mở thread offline, chuyển remote sang máy công ty, kiểm lại quyền, công bố đúng artifact đã duyệt và truy ngược từ commit về bằng chứng trên host.
+**Danh mục hoãn có chủ đích (chỉ mở khi có quyết định sản phẩm và duyệt dependency riêng):** tự sinh mã `ts-rs` kèm `contracts.lock`; Win32 `CreateJobObjectW` FFI (`windows-sys`); gói npm `mermaid` đầy đủ hoặc `lopdf` nếu nhu cầu vượt quá bộ renderer SVG offline và bộ giải nén `flate2` thuần Rust hiện có; adapter đặt lệnh tiền thật kết nối sàn giao dịch / broker (chỉ xét sau khi toàn bộ tường lửa Quant ở Wave 2 vận hành ổn định).

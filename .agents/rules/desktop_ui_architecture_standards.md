@@ -35,15 +35,15 @@ Every directory exploration and navigation flow across the desktop app must stri
 
 2. **Tier 2 — Workspace / Repository:**
    - Represents a physical Git repository within the project (`Custos`, `opencode`, `agentgateway`, etc.).
-   - Visual hierarchy: Indented with subtle tree branch guide (`border-l border-white/8`).
+   - Visual hierarchy: Indented with subtle tree branch guide (`border-l border-border-subtle`).
    - Elements: `FolderGit2` icon (or GitHub repo avatar), repository name (medium weight), worktree count pill (`(2)`), and hover `+` button to spawn a new isolated worktree.
 
 3. **Tier 3 — Worktree (Physical Execution & Checkout Unit):**
    - Represents the concrete checkout directory where code runs, agents edit files, and terminals execute.
    - **Classification**:
-     - Main checkout must display the compact `primary` chip (`text-[9px] font-mono border border-white/12 bg-white/[0.04] px-1`).
+     - Main checkout must display the compact `primary` chip (`text-[9px] font-mono border border-border-default bg-surface-1 text-fg-muted px-1`).
      - Task/secondary worktrees display the `GitBranch` icon.
-   - **Active State Card**: Highlighted container (`rounded-xl bg-white/[0.08] border border-white/14 shadow-sm`) with a crisp white `Check` icon.
+   - **Active State Card**: Highlighted container (`rounded-xl bg-surface-2 border border-border-emphasis shadow-sm`) with a crisp `text-fg-editor` `Check` icon.
    - **Standard Status Indicators**:
      - 🟢 **Emerald (`bg-emerald-400`)**: Clean, ready, fully in-sync with Git index.
      - 🟡 **Amber (`bg-amber-400`)**: Dirty, contains uncommitted modified/untracked files (`*12 files`).
