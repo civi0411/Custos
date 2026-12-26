@@ -45,7 +45,7 @@ export function AlphaStudioPane({ taskId, scopeKey, onEnsureTask, onShowToast, o
   const [timeframe, setTimeframe] = useState<string>(selection.timeframe || '1d');
   const [customFormula, setCustomFormula] = useState<string>('');
   const [candidates, setCandidates] = useState<AlphaCandidate[]>([]);
-  const [loading, setLoading] = useState<boolean>(true);
+  const [loading, setLoading] = useState<boolean>(false);
   const [fetchingBars, setFetchingBars] = useState<boolean>(false);
   const [importingCsv, setImportingCsv] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
