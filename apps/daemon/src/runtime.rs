@@ -106,7 +106,7 @@ impl CustosRuntime {
     ) -> Arc<dyn custos_engine::contracts::credentials::CredentialVault> {
         if std::env::var("CUSTOS_VAULT_BACKEND").as_deref() == Ok("file") {
             tracing::warn!(
-                "CUSTOS_VAULT_BACKEND=file opted into plaintext-encoded local file vault; OS Keyring is recommended"
+                "CUSTOS_VAULT_BACKEND=file opted into AEAD-encrypted (XChaCha20-Poly1305) local file vault; OS Keyring is recommended"
             );
             Arc::new(custos_integrations::host::vault::FileCredentialVault::new(
                 custos_integrations::host::vault::FileCredentialVault::default_dir(),

@@ -203,6 +203,54 @@ fn write_private_file(path: &std::path::Path, data: &[u8]) -> Result<(), Error> 
     file.write_all(data).map_err(|_| Error::Unavailable)
 }
 
+fn aead_key_path(base_dir: &std::path::Path) -> PathBuf {
+    base_dir.join(".vault.key")
+}
+
+/// Loads or creates a 32-byte random symmetric key (`0600`) for encrypting file-vault entries.
+fn load_or_create_vault_key(base_dir: &std::path::Path) -> Result<[u8; 32], Error> {
+    use rand::RngCore;
+    let key_path = aead_key_path(base_dir);
+    if key_path.exists() {
+        let raw = fs::read(&key_path).map_err(|_| Error::Unavailable)?;
+        let key: [u8; 32] = raw.try_into().map_err(|_| Error::Corrupt)?;
+        return Ok(key);
+    }
+    let mut key = [0u8; 32];
+    rand::thread_rng().fill_bytes(&mut key);
+    write_private_file(&key_path, &key)?;
+    Ok(key)
+}
+
+fn encrypt_vault_bytes(key: &[u8; 32], plaintext: &[u8]) -> Result<Vec<u8>, Error> {
+    use chacha20poly1305::aead::{Aead, KeyInit};
+    use chacha20poly1305::{XChaCha20Poly1305, XNonce};
+    use rand::RngCore;
+    let cipher = XChaCha20Poly1305::new(key.into());
+    let mut nonce_bytes = [0u8; 24];
+    rand::thread_rng().fill_bytes(&mut nonce_bytes);
+    let ct = cipher
+        .encrypt(XNonce::from_slice(&nonce_bytes), plaintext)
+        .map_err(|_| Error::Unavailable)?;
+    let mut out = Vec::with_capacity(4 + 24 + ct.len());
+    out.extend_from_slice(b"CVA1");
+    out.extend_from_slice(&nonce_bytes);
+    out.extend_from_slice(&ct);
+    Ok(out)
+}
+
+fn decrypt_vault_bytes(key: &[u8; 32], blob: &[u8]) -> Result<Vec<u8>, Error> {
+    use chacha20poly1305::aead::{Aead, KeyInit};
+    use chacha20poly1305::{XChaCha20Poly1305, XNonce};
+    if blob.len() < 4 + 24 + 16 || &blob[..4] != b"CVA1" {
+        return Err(Error::Corrupt);
+    }
+    let cipher = XChaCha20Poly1305::new(key.into());
+    cipher
+        .decrypt(XNonce::from_slice(&blob[4..28]), &blob[28..])
+        .map_err(|_| Error::Corrupt)
+}
+
 impl CredentialVault for FileCredentialVault {
     fn write(&self, location: &CredentialLocation, secret: &[u8]) -> Result<(), Error> {
         if secret.is_empty() || secret.len() > MAX_CREDENTIAL_BYTES {
@@ -212,7 +260,9 @@ impl CredentialVault for FileCredentialVault {
         if manifest_path.exists() {
             return Err(Error::SaveFailed);
         }
-        let encoded = STANDARD.encode(secret);
+        let key = load_or_create_vault_key(&self.base_dir)?;
+        let ciphertext = encrypt_vault_bytes(&key, secret)?;
+        let encoded = STANDARD.encode(&ciphertext);
         for (index, chunk) in encoded
             .as_bytes()
             .chunks(CREDENTIAL_SEGMENT_SIZE)
@@ -223,11 +273,11 @@ impl CredentialVault for FileCredentialVault {
             write_private_file(&part_path, value.as_bytes())?;
         }
         let manifest = Manifest {
-            version: 1,
+            version: 2,
             vault: location.vault_id.clone(),
             account: format!("{:x}", Sha256::digest(location.account_id.as_bytes())),
             generation: location.generation.clone(),
-            parts: credential_part_count(secret.len()),
+            parts: encoded.len().div_ceil(CREDENTIAL_SEGMENT_SIZE),
             length: secret.len(),
             digest: format!("{:x}", Sha256::digest(secret)),
         };
@@ -246,13 +296,14 @@ impl CredentialVault for FileCredentialVault {
             return Err(Error::Corrupt);
         }
         let manifest: Manifest = serde_json::from_str(&json).map_err(|_| Error::Corrupt)?;
-        if manifest.version != 1
+        if !matches!(manifest.version, 1 | 2)
             || manifest.vault != location.vault_id
             || manifest.generation != location.generation
             || manifest.account != format!("{:x}", Sha256::digest(location.account_id.as_bytes()))
             || manifest.length == 0
             || manifest.length > MAX_CREDENTIAL_BYTES
-            || manifest.parts != credential_part_count(manifest.length)
+            || (manifest.version == 1 && manifest.parts != credential_part_count(manifest.length))
+            || (manifest.version == 2 && manifest.parts == 0)
         {
             return Err(Error::Corrupt);
         }
@@ -268,7 +319,13 @@ impl CredentialVault for FileCredentialVault {
             }
             encoded.push_str(&part);
         }
-        let bytes = STANDARD.decode(encoded).map_err(|_| Error::Corrupt)?;
+        let raw_bytes = STANDARD.decode(encoded).map_err(|_| Error::Corrupt)?;
+        let bytes = if manifest.version == 2 {
+            let key = load_or_create_vault_key(&self.base_dir)?;
+            decrypt_vault_bytes(&key, &raw_bytes)?
+        } else {
+            raw_bytes
+        };
         if bytes.len() != manifest.length
             || format!("{:x}", Sha256::digest(&bytes)) != manifest.digest
         {
@@ -331,5 +388,36 @@ mod tests {
             .delete(&location, credential_part_count(bytes.len()))
             .unwrap();
         assert!(KeyringCredentialVault.read(&location).unwrap().is_none());
+    }
+
+    #[test]
+    fn file_vault_encrypts_with_xchacha20_poly1305_and_detects_tamper() {
+        let tmp = tempfile::tempdir().unwrap();
+        let vault = FileCredentialVault::new(tmp.path().to_path_buf());
+        let location = CredentialLocation {
+            vault_id: "test-aead".into(),
+            account_id: "acct-1".into(),
+            generation: "gen-1".into(),
+        };
+        let secret = b"super-secret-api-key-value-12345";
+        vault.write(&location, secret).unwrap();
+
+        let part0 = fs::read_to_string(vault.entry_path(&location, "0").unwrap()).unwrap();
+        let raw_part = STANDARD.decode(part0).unwrap();
+        assert!(raw_part.starts_with(b"CVA1"));
+        assert!(!String::from_utf8_lossy(&raw_part).contains("super-secret"));
+
+        assert_eq!(vault.read(&location).unwrap().unwrap(), secret);
+
+        // Tamper ciphertext and verify fail-closed Corrupt error
+        let mut tampered = raw_part;
+        let last = tampered.len() - 1;
+        tampered[last] ^= 0xff;
+        write_private_file(
+            &vault.entry_path(&location, "0").unwrap(),
+            STANDARD.encode(&tampered).as_bytes(),
+        )
+        .unwrap();
+        assert!(matches!(vault.read(&location), Err(Error::Corrupt)));
     }
 }
