@@ -9,7 +9,10 @@ use std::path::{Component, Path, PathBuf};
 
 /// Resolves `raw_target` relative to `workspace_root`, following symlinks (including
 /// dangling symlinks via `symlink_metadata` + `read_link`) with bounded hop depth.
-pub(super) fn resolve_symlink_safe_path(workspace_root: Option<&Path>, raw_target: &str) -> PathBuf {
+pub(super) fn resolve_symlink_safe_path(
+    workspace_root: Option<&Path>,
+    raw_target: &str,
+) -> PathBuf {
     let raw = Path::new(raw_target);
     let mut current = if raw.is_absolute() {
         raw.to_path_buf()
@@ -130,6 +133,30 @@ pub(super) async fn resolve_and_escalate_write_risk(
         }
     }
     escalate_write_risk_with_symlinks(ws_root.as_deref(), action_name, raw_target, base_risk)
+}
+
+pub(super) fn is_read_only_actor(actor: &str) -> bool {
+    actor.starts_with("look_around:")
+        || actor.starts_with("subthread:")
+        || actor.starts_with("review_subthread_readonly")
+}
+
+pub(super) async fn resolve_for_executor(
+    exec: &super::executor::DaemonGovernedToolExecutor,
+    run_id: &str,
+    action_name: &str,
+    raw_target: &str,
+    base_risk: RiskLevel,
+) -> RiskLevel {
+    resolve_and_escalate_write_risk(
+        exec.sqlite_store.as_ref(),
+        exec.workspace_coordinator.as_ref(),
+        run_id,
+        action_name,
+        raw_target,
+        base_risk,
+    )
+    .await
 }
 
 #[cfg(test)]
