@@ -38,7 +38,7 @@ async fn test_generic_cli_profile_and_assurance_invariants() {
     assert_eq!(profile.tool_mediation, ToolMediationLevel::ProviderGoverned);
     assert!(!profile.is_custos_governed());
     assert!(profile.supports_cancel);
-    assert!(!profile.supports_steer);
+    assert!(profile.supports_steer);
     assert_eq!(profile.cost_visibility, CostVisibility::Estimated);
 
     let codex = CliHarness::codex(&temp_dir);

@@ -253,8 +253,8 @@ pub const METHOD_SPECS: &[MethodSpec] = &[
     MethodSpec::read("v1.workspace.diff.file", MobileScopePolicy::Allowed),
     MethodSpec::read("v1.workspace.git.repository", MobileScopePolicy::Allowed),
     MethodSpec::mutation("v1.workspace.git.fetch", false, MobileScopePolicy::Allowed),
-    MethodSpec::mutation("v1.workspace.git.pull", false, MobileScopePolicy::Allowed),
-    MethodSpec::mutation("v1.workspace.git.push", false, MobileScopePolicy::Allowed),
+    MethodSpec::mutation("v1.workspace.git.pull", false, MobileScopePolicy::OwnerOnly),
+    MethodSpec::mutation("v1.workspace.git.push", false, MobileScopePolicy::OwnerOnly),
     MethodSpec::read("v1.workspace.git.account", MobileScopePolicy::Allowed),
     MethodSpec::read("v1.workspace.git.github", MobileScopePolicy::Allowed),
     MethodSpec::mutation("v1.workspace.git.stage", false, MobileScopePolicy::Allowed),
@@ -266,20 +266,28 @@ pub const METHOD_SPECS: &[MethodSpec] = &[
     MethodSpec::mutation(
         "v1.workspace.git.discard",
         false,
-        MobileScopePolicy::Allowed,
+        MobileScopePolicy::OwnerOnly,
     ),
-    MethodSpec::mutation("v1.workspace.git.commit", false, MobileScopePolicy::Allowed),
+    MethodSpec::mutation(
+        "v1.workspace.git.commit",
+        false,
+        MobileScopePolicy::OwnerOnly,
+    ),
     // GitHub integration
     MethodSpec::read("v1.github.overview", MobileScopePolicy::Allowed),
     MethodSpec::read("v1.github.accounts", MobileScopePolicy::Allowed),
     MethodSpec::read("v1.github.auth_status", MobileScopePolicy::Allowed),
     MethodSpec::read("v1.github.viewer", MobileScopePolicy::Allowed),
     MethodSpec::read("v1.github.repos.list", MobileScopePolicy::Allowed),
-    MethodSpec::mutation("v1.github.repos.clone", false, MobileScopePolicy::Allowed),
+    MethodSpec::mutation(
+        "v1.github.repos.clone",
+        false,
+        MobileScopePolicy::OwnerOnly,
+    ),
     MethodSpec::mutation(
         "v1.github.activate_defaults",
         false,
-        MobileScopePolicy::Allowed,
+        MobileScopePolicy::OwnerOnly,
     ),
     // System, settings, providers, harnesses, models & OI
     MethodSpec::read("v1.system.metrics", MobileScopePolicy::Allowed),
@@ -462,12 +470,16 @@ mod tests {
         assert!(!mobile_allows_rpc("v1.providers.save"));
         assert!(!mobile_allows_rpc("v1.providers.delete"));
         assert!(mobile_allows_rpc("v1.harnesses.list"));
-        assert!(mobile_allows_rpc("v1.workspace.git.discard"));
+        assert!(!mobile_allows_rpc("v1.workspace.git.discard"));
+        assert!(!mobile_allows_rpc("v1.workspace.git.push"));
+        assert!(!mobile_allows_rpc("v1.workspace.git.commit"));
+        assert!(!mobile_allows_rpc("v1.workspace.git.pull"));
+        assert!(!mobile_allows_rpc("v1.github.activate_defaults"));
         assert!(mobile_allows_rpc("v1.system.metrics"));
         assert!(mobile_allows_rpc("v1.system.telemetry"));
         assert!(mobile_allows_rpc("v1.system.storage.prune"));
         assert!(mobile_allows_rpc("v1.workspace.files.search"));
-        assert!(mobile_allows_rpc("v1.github.repos.clone"));
+        assert!(!mobile_allows_rpc("v1.github.repos.clone"));
         assert!(mobile_allows_rpc("v1.packages.list_inventory"));
         assert!(mobile_allows_rpc("v1.local_models.list"));
         assert!(mobile_allows_rpc("v1.local_models.hardware"));

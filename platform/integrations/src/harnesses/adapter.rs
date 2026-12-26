@@ -294,7 +294,7 @@ impl CliHarness {
                     writable_state_dirs: self.state_dirs.clone(),
                     allow_network: true,
                     deny_keychain: false,
-                    ..Default::default()
+                    denied_read_paths: crate::sandbox::default_developer_denied_read_paths(cwd),
                 },
                 &bin_str,
                 &args,
@@ -305,6 +305,7 @@ impl CliHarness {
                 c
             }
         };
+        crate::sandbox::apply_cli_sandbox_env(&mut cmd);
         cmd.current_dir(cwd);
         cmd.env("PATH", crate::host::with_cli_runtime_on_path(&resolved_bin));
         cmd.env("NO_COLOR", "1");

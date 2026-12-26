@@ -66,9 +66,26 @@ impl OutputBuffer {
 }
 
 const ALLOWED_EXEC_PROGRAMS: &[&str] = &[
-    "python", "python3", "uv", "node", "npm", "npx", "cargo", "sh", "bash", "/bin/sh", "/bin/bash",
-    "/usr/bin/env", "/usr/bin/python3",
+    "python",
+    "python3",
+    "uv",
+    "node",
+    "npm",
+    "npx",
+    "cargo",
+    "/usr/bin/python3",
 ];
+
+fn constant_time_eq(a: &[u8], b: &[u8]) -> bool {
+    if a.len() != b.len() {
+        return false;
+    }
+    let mut diff = 0u8;
+    for (&x, &y) in a.iter().zip(b.iter()) {
+        diff |= x ^ y;
+    }
+    diff == 0
+}
 
 fn validate_program_allowlist(program: &str) -> Result<(), Box<dyn std::error::Error>> {
     let base = Path::new(program)
@@ -101,7 +118,13 @@ fn verify_frozen_digests(
         {
             return Err(format!("Invalid frozen_control path '{rel}'").into());
         }
-        let actual = hash_file_blake3(&run_dir.join(p))
+        let full = run_dir.join(p);
+        let meta = fs::symlink_metadata(&full)
+            .map_err(|e| format!("Frozen control file missing/unreadable '{rel}': {e}"))?;
+        if meta.file_type().is_symlink() || !meta.is_file() {
+            return Err(format!("Frozen control path must be a regular file '{rel}'").into());
+        }
+        let actual = hash_file_blake3(&full)
             .map_err(|e| format!("Frozen control file missing/unreadable '{rel}': {e}"))?;
         if !actual.eq_ignore_ascii_case(expected_hash) {
             return Err(format!(
@@ -150,10 +173,16 @@ pub fn run_keeper(keep_dir: &Path) -> Result<(), Box<dyn std::error::Error>> {
         process_start_time: Some(chrono::Utc::now().timestamp()),
         uds_path: None,
     };
-    fs::write(
-        keep_dir.join(KEEPER_ENDPOINT_FILE),
-        serde_json::to_vec_pretty(&endpoint)?,
-    )?;
+    let endpoint_path = keep_dir.join(KEEPER_ENDPOINT_FILE);
+    let endpoint_bytes = serde_json::to_vec_pretty(&endpoint)?;
+    let mut ep_opts = OpenOptions::new();
+    ep_opts.write(true).create(true).truncate(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        ep_opts.mode(0o600);
+    }
+    ep_opts.open(&endpoint_path)?.write_all(&endpoint_bytes)?;
 
     let buf = Arc::new(Mutex::new(OutputBuffer::new(spec.retain)));
     if let Some(mut out) = child_stdout.take() {
@@ -213,7 +242,7 @@ pub fn run_keeper(keep_dir: &Path) -> Result<(), Box<dyn std::error::Error>> {
         let Ok(hello) = serde_json::from_slice::<KeeperHello>(&body) else {
             continue;
         };
-        if hello.token != spec.token {
+        if !constant_time_eq(hello.token.as_bytes(), spec.token.as_bytes()) {
             let _ = write_keeper_frame(
                 &mut writer,
                 frame_kind::REFUSED,
@@ -364,7 +393,7 @@ mod tests {
         let tmp = tempfile::tempdir().unwrap();
         fs::write(
             tmp.path().join("launch.json"),
-            r#"{"attempt_id":"att_r1","argv":["/bin/sh","-c","echo ok_remote"]}"#,
+            r#"{"attempt_id":"att_r1","argv":["python3","-c","print('ok_remote')"]}"#,
         )
         .unwrap();
         run_execute_recipe(tmp.path()).unwrap();
@@ -382,7 +411,7 @@ mod tests {
         let tmp = tempfile::tempdir().unwrap();
         fs::write(
             tmp.path().join("launch.json"),
-            r#"{"attempt_id":"att_bad","argv":["/usr/bin/curl","https://evil.test"]}"#,
+            r#"{"attempt_id":"att_bad","argv":["/bin/sh","-c","echo nope"]}"#,
         )
         .unwrap();
         assert!(run_execute_recipe(tmp.path()).is_err());
@@ -394,7 +423,7 @@ mod tests {
         fs::write(
             tmp2.path().join("launch.json"),
             format!(
-                r#"{{"attempt_id":"att_tamper","argv":["/bin/sh","-c","echo evil > eval.py"],"frozen_control_digests":{{"eval.py":"{good_hash}"}}}}"#
+                r#"{{"attempt_id":"att_tamper","argv":["python3","-c","open('eval.py','w').write('evil')"],"frozen_control_digests":{{"eval.py":"{good_hash}"}}}}"#
             ),
         )
         .unwrap();
