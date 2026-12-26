@@ -102,6 +102,30 @@ pub fn wrap_host_sandbox_command(
     )
 }
 
+/// Strips inherited parent environment secrets while preserving minimal POSIX/XDG keys
+/// needed by sandboxed CLI harnesses.
+pub fn apply_cli_sandbox_env(cmd: &mut tokio::process::Command) {
+    cmd.env_clear();
+    for key in [
+        "HOME",
+        "USER",
+        "LOGNAME",
+        "TMPDIR",
+        "LANG",
+        "LC_ALL",
+        "TERM",
+        "SHELL",
+        "XDG_CONFIG_HOME",
+        "XDG_DATA_HOME",
+        "XDG_STATE_HOME",
+        "SSL_CERT_FILE",
+    ] {
+        if let Ok(val) = std::env::var(key) {
+            cmd.env(key, val);
+        }
+    }
+}
+
 pub fn wrap_host_sandbox_command_with_spec(
     spec: &HostSandboxSpec,
     program: &str,
