@@ -175,9 +175,8 @@ impl custos_engine::agent::runtime_port::GovernedToolExecutor for DaemonGoverned
         let (name, params) = super::mcp_tool_search::unwrap_mcp_call_tool(raw_name, raw_params)?;
         let (action_name, risk_level, target) =
             Self::parse_tool_with_registry(name, params, self.pack_registry.as_deref())?;
-        let risk_level = super::path_policy::resolve_and_escalate_write_risk(
-            self.sqlite_store.as_ref(),
-            self.workspace_coordinator.as_ref(),
+        let risk_level = super::path_policy::resolve_for_executor(
+            self,
             &ctx.run_id,
             &action_name,
             &target,
@@ -194,10 +193,7 @@ impl custos_engine::agent::runtime_port::GovernedToolExecutor for DaemonGoverned
             .await?;
 
         // Mechanical read-only enforcement for LookAround patrol runs and virtual_peek subthreads.
-        if ctx.actor.starts_with("look_around:")
-            || ctx.actor.starts_with("subthread:")
-            || ctx.actor.starts_with("review_subthread_readonly")
-        {
+        if super::path_policy::is_read_only_actor(&ctx.actor) {
             let (cap, effective_look_risk) = match action_name.as_str() {
                 "read_file" | "list_dir" | "grep_search" => ("fs_read".to_string(), risk_level),
                 "list_notes"
