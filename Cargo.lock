@@ -1646,6 +1646,7 @@ dependencies = [
  "async-trait",
  "base64 0.21.7",
  "bytes",
+ "chacha20poly1305",
  "chrono",
  "config",
  "custos-contracts",

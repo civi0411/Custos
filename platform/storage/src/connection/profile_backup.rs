@@ -198,6 +198,39 @@ pub fn scrub_portable_secrets(snapshot_db_path: &Path) -> Result<Vec<String>, Do
     Ok(scrubbed)
 }
 
+/// Disables live authority grants, unconsumed permits, in-flight outbox entries, and enabled
+/// automation jobs on a **restored snapshot copy** so restore never auto-replays side effects.
+fn quiesce_restored_authority(restored_core_db: &Path) -> Result<Vec<String>, DomainError> {
+    let conn = Connection::open_with_flags(restored_core_db, OpenFlags::SQLITE_OPEN_READ_WRITE)
+        .map_err(|e| {
+            DomainError::Validation(format!("Failed opening restored DB to quiesce: {e}"))
+        })?;
+    let mut quiesced = Vec::new();
+    for (table, sql) in [
+        (
+            "capability_grants",
+            "UPDATE capability_grants SET revoked_at = COALESCE(revoked_at, datetime('now')) WHERE revoked_at IS NULL",
+        ),
+        (
+            "execution_permits",
+            "UPDATE execution_permits SET status = 'revoked' WHERE status IN ('pending', 'approved')",
+        ),
+        (
+            "outbox_entries",
+            "UPDATE outbox_entries SET status = 'cancelled' WHERE status IN ('pending', 'approved', 'dispatching')",
+        ),
+        (
+            "automation_jobs",
+            "UPDATE automation_jobs SET enabled = 0 WHERE enabled != 0",
+        ),
+    ] {
+        if table_exists(&conn, table) && conn.execute(sql, []).is_ok() {
+            quiesced.push(table.to_string());
+        }
+    }
+    Ok(quiesced)
+}
+
 fn validate_relative_path(raw: &str) -> Result<PathBuf, DomainError> {
     let p = Path::new(raw);
     if raw.is_empty() || p.is_absolute() {
@@ -492,6 +525,9 @@ pub fn restore_profile_snapshot(
                 });
             }
             if entry.rel_path.ends_with(".db") || entry.rel_path.ends_with(".sqlite") {
+                if entry.rel_path == "custos.db" {
+                    let _ = quiesce_restored_authority(&dst)?;
+                }
                 verify_sqlite_snapshot(&dst)?;
                 sqlite_files += 1;
             } else if entry.rel_path.starts_with("cas/") {
