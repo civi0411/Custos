@@ -92,8 +92,36 @@ impl ResearchRepository {
         Ok(())
     }
 
+    fn ensure_study_scope(conn: &rusqlite::Connection) -> Result<(), DomainError> {
+        let legacy_tables = [
+            "research_sources",
+            "research_passage_anchors",
+            "research_claims",
+            "research_claim_evidence_links",
+            "research_experiment_runs",
+            "research_recipes",
+            "research_execution_records",
+            "research_artifacts",
+        ];
+        for table in legacy_tables {
+            let exists: bool = conn
+                .query_row(
+                    "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?1)",
+                    [table],
+                    |row| row.get(0),
+                )
+                .map_err(|e| DomainError::Validation(e.to_string()))?;
+            if exists {
+                Self::ensure_column(conn, table, "study_id", "TEXT NOT NULL DEFAULT 'default'")?;
+            }
+        }
+        Ok(())
+    }
+
     pub fn ensure_tables(&self) -> Result<(), DomainError> {
         let conn = self.db.lock()?;
+        // Ensure legacy pre-studies tables have `study_id` before schema CREATE INDEX runs.
+        Self::ensure_study_scope(&conn)?;
         conn.execute_batch(include_str!("../../migrations/research_schema.sql"))
             .map_err(|e| {
                 DomainError::Validation(format!("Failed to initialize research schema: {e}"))
@@ -152,5 +180,37 @@ mod constructor_tests {
             "read-only schema initialization must fail closed"
         );
         let _ = std::fs::remove_file(path);
+    }
+
+    #[test]
+    fn ensure_tables_upgrades_pre_studies_database() {
+        let db = DbConnection::open_in_memory().unwrap();
+        {
+            let conn = db.lock().unwrap();
+            conn.execute_batch(
+                "CREATE TABLE research_sources (
+                    id TEXT PRIMARY KEY,
+                    source_type TEXT NOT NULL,
+                    title TEXT NOT NULL,
+                    doi TEXT,
+                    authors_json TEXT NOT NULL,
+                    year INTEGER,
+                    content_hash TEXT NOT NULL,
+                    local_path TEXT,
+                    verified INTEGER NOT NULL DEFAULT 0,
+                    abstract_text TEXT,
+                    created_at INTEGER NOT NULL
+                );",
+            )
+            .unwrap();
+        }
+        let repo = ResearchRepository::try_new(db).expect("legacy upgrade must succeed");
+        let conn = repo.db.lock().unwrap();
+        let study_id: String = conn
+            .query_row("SELECT id FROM research_studies WHERE id = 'default'", [], |r| {
+                r.get(0)
+            })
+            .unwrap();
+        assert_eq!(study_id, "default");
     }
 }
