@@ -7,14 +7,11 @@
 use custos_contracts::RiskLevel;
 use std::path::{Component, Path, PathBuf};
 
-/// Resolves `raw_target` relative to `workspace_root`, following symlinks on the
-/// deepest existing ancestor while preserving missing trailing path components.
-pub(super) fn resolve_symlink_safe_path(
-    workspace_root: Option<&Path>,
-    raw_target: &str,
-) -> PathBuf {
+/// Resolves `raw_target` relative to `workspace_root`, following symlinks (including
+/// dangling symlinks via `symlink_metadata` + `read_link`) with bounded hop depth.
+pub(super) fn resolve_symlink_safe_path(workspace_root: Option<&Path>, raw_target: &str) -> PathBuf {
     let raw = Path::new(raw_target);
-    let joined = if raw.is_absolute() {
+    let mut current = if raw.is_absolute() {
         raw.to_path_buf()
     } else if let Some(root) = workspace_root {
         root.join(raw)
@@ -22,14 +19,33 @@ pub(super) fn resolve_symlink_safe_path(
         raw.to_path_buf()
     };
 
-    if let Ok(canon) = std::fs::canonicalize(&joined) {
-        return canon;
+    for _ in 0..16 {
+        if let Ok(canon) = std::fs::canonicalize(&current) {
+            return canon;
+        }
+        // Follow dangling symlinks so links pointing at non-existent `.git/hooks/*` stay caught.
+        let Ok(meta) = std::fs::symlink_metadata(&current) else {
+            break;
+        };
+        if !meta.file_type().is_symlink() {
+            break;
+        }
+        let Ok(link_target) = std::fs::read_link(&current) else {
+            break;
+        };
+        current = if link_target.is_absolute() {
+            link_target
+        } else if let Some(parent) = current.parent() {
+            parent.join(link_target)
+        } else {
+            link_target
+        };
     }
 
     // Walk upward until an existing ancestor can be canonicalized, then re-append tail.
     let mut tail: Vec<std::ffi::OsString> = Vec::new();
-    let mut cursor = joined.as_path();
-    while !cursor.exists() {
+    let mut cursor = current.as_path();
+    while std::fs::symlink_metadata(cursor).is_err() {
         match cursor.file_name() {
             Some(name) => tail.push(name.to_os_string()),
             None => break,
@@ -49,15 +65,15 @@ pub(super) fn resolve_symlink_safe_path(
     resolved
 }
 
-/// Escalates write/edit risk to `RiskLevel::High` if the symlink-resolved path hits
-/// any high-risk config, hook, secret, or holdout location.
+/// Escalates write/edit/patch_preview risk to `RiskLevel::High` if the symlink-resolved
+/// path hits any high-risk config, hook, secret, or holdout location.
 pub(super) fn escalate_write_risk_with_symlinks(
     workspace_root: Option<&Path>,
     action_name: &str,
     raw_target: &str,
     base_risk: RiskLevel,
 ) -> RiskLevel {
-    if !matches!(action_name, "write_file" | "edit_file") {
+    if !matches!(action_name, "write_file" | "edit_file" | "patch_preview") {
         return base_risk;
     }
     let resolved = resolve_symlink_safe_path(workspace_root, raw_target);
@@ -80,7 +96,7 @@ pub(super) async fn resolve_and_escalate_write_risk(
     raw_target: &str,
     base_risk: RiskLevel,
 ) -> RiskLevel {
-    if !matches!(action_name, "write_file" | "edit_file") {
+    if !matches!(action_name, "write_file" | "edit_file" | "patch_preview") {
         return base_risk;
     }
     let mut ws_root: Option<PathBuf> = None;
@@ -147,5 +163,30 @@ mod tests {
             RiskLevel::Medium,
         );
         assert_eq!(safe, RiskLevel::Medium);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn dangling_symlink_to_git_hooks_escalates_write_and_patch_preview_to_high() {
+        let tmp = tempfile::tempdir().unwrap();
+        let hooks = tmp.path().join(".git/hooks");
+        std::fs::create_dir_all(&hooks).unwrap();
+        let non_existent = hooks.join("post-checkout");
+
+        let link = tmp.path().join("dangling_note.txt");
+        std::os::unix::fs::symlink(&non_existent, &link).unwrap();
+
+        for action in ["write_file", "edit_file", "patch_preview"] {
+            assert_eq!(
+                escalate_write_risk_with_symlinks(
+                    Some(tmp.path()),
+                    action,
+                    "dangling_note.txt",
+                    RiskLevel::Medium,
+                ),
+                RiskLevel::High,
+                "expected High for dangling symlink on {action}"
+            );
+        }
     }
 }
