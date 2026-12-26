@@ -118,7 +118,19 @@ impl ModelPort for HealingModelProviderDecorator {
                             }
                             if !buffering_markup && !saw_native_tool_call {
                                 holdback.push_str(text);
-                                if TAG_PREFIXES.iter().any(|tag| holdback.contains(tag)) {
+                                if let Some(tag_pos) = TAG_PREFIXES
+                                    .iter()
+                                    .filter_map(|tag| holdback.find(tag))
+                                    .min()
+                                {
+                                    if tag_pos > 0 {
+                                        let prose = holdback[..tag_pos].to_string();
+                                        let mut out = event;
+                                        out.text = Some(prose);
+                                        if tx.send(out).await.is_err() {
+                                            return;
+                                        }
+                                    }
                                     buffering_markup = true;
                                     holdback.clear();
                                     continue;
