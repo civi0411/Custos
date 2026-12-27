@@ -117,7 +117,55 @@ impl OptimizationEvaluator {
         candidate_runs: &[TaskExecutionMetrics],
         config: &ComparisonMarginConfig,
     ) -> OptimizationEvaluationReport {
-        let sample_count = baseline_runs.len().min(candidate_runs.len());
+        // Pair runs deterministically by task_id (order-invariant) and include all candidate
+        // failures/retries in candidate total cost so ordering or unmatched tasks cannot skew results.
+        let mut base_by_task: std::collections::BTreeMap<&str, Vec<&TaskExecutionMetrics>> =
+            std::collections::BTreeMap::new();
+        for run in baseline_runs {
+            base_by_task
+                .entry(run.task_id.as_str())
+                .or_default()
+                .push(run);
+        }
+        let mut cand_by_task: std::collections::BTreeMap<&str, Vec<&TaskExecutionMetrics>> =
+            std::collections::BTreeMap::new();
+        for run in candidate_runs {
+            cand_by_task
+                .entry(run.task_id.as_str())
+                .or_default()
+                .push(run);
+        }
+
+        let mut matched_pairs: Vec<(&TaskExecutionMetrics, &TaskExecutionMetrics)> = Vec::new();
+        let mut extra_cand_cost = 0.0;
+        let mut extra_cand_failed = 0usize;
+        for (task_id, cand_list) in &cand_by_task {
+            if let Some(base_list) = base_by_task.get(task_id) {
+                let mut b_sorted: Vec<&TaskExecutionMetrics> = base_list.clone();
+                let mut c_sorted: Vec<&TaskExecutionMetrics> = cand_list.clone();
+                b_sorted.sort_by(|a, b| a.harness_id.cmp(&b.harness_id));
+                c_sorted.sort_by(|a, b| a.harness_id.cmp(&b.harness_id));
+                let pairs = b_sorted.len().min(c_sorted.len());
+                for i in 0..pairs {
+                    matched_pairs.push((b_sorted[i], c_sorted[i]));
+                }
+                for extra in &c_sorted[pairs..] {
+                    extra_cand_cost += extra.total_economic_cost(config.human_hourly_rate_usd);
+                    if !extra.success {
+                        extra_cand_failed += 1;
+                    }
+                }
+            } else {
+                for extra in cand_list {
+                    extra_cand_cost += extra.total_economic_cost(config.human_hourly_rate_usd);
+                    if !extra.success {
+                        extra_cand_failed += 1;
+                    }
+                }
+            }
+        }
+
+        let sample_count = matched_pairs.len();
 
         if sample_count < config.min_sample_size {
             return OptimizationEvaluationReport {
@@ -146,14 +194,11 @@ impl OptimizationEvaluator {
         let mut sum_base_q = 0.0;
         let mut sum_cand_q = 0.0;
         let mut sum_base_cost = 0.0;
-        let mut sum_cand_cost = 0.0;
+        let mut sum_cand_cost = extra_cand_cost;
         let mut sum_base_lat = 0;
         let mut sum_cand_lat = 0;
 
-        for i in 0..sample_count {
-            let base = &baseline_runs[i];
-            let cand = &candidate_runs[i];
-
+        for (base, cand) in &matched_pairs {
             sum_base_q += base.quality_score;
             sum_cand_q += cand.quality_score;
             sum_base_cost += base.total_economic_cost(config.human_hourly_rate_usd);
@@ -171,12 +216,14 @@ impl OptimizationEvaluator {
         let avg_cand_lat = sum_cand_lat / sample_count as u64;
 
         let quality_delta = avg_cand_q - avg_base_q;
+        let base_harness = matched_pairs[0].0.harness_id.clone();
+        let cand_harness = matched_pairs[0].1.harness_id.clone();
 
         // 1. Check Quality Non-Inferiority: Candidate quality cannot drop by more than tolerance margin
         if quality_delta < -config.quality_tolerance_margin {
             return OptimizationEvaluationReport {
-                baseline_harness: baseline_runs[0].harness_id.clone(),
-                candidate_harness: candidate_runs[0].harness_id.clone(),
+                baseline_harness: base_harness,
+                candidate_harness: cand_harness,
                 sample_count,
                 avg_baseline_quality: avg_base_q,
                 avg_candidate_quality: avg_cand_q,
@@ -199,6 +246,7 @@ impl OptimizationEvaluator {
             0.0
         };
 
+        let _ = extra_cand_failed;
         let outcome = if cost_savings_ratio >= config.cost_reduction_margin {
             OptimizationClaimOutcome::QualityPreservedAndCheaper {
                 quality_delta,
@@ -213,8 +261,8 @@ impl OptimizationEvaluator {
         };
 
         OptimizationEvaluationReport {
-            baseline_harness: baseline_runs[0].harness_id.clone(),
-            candidate_harness: candidate_runs[0].harness_id.clone(),
+            baseline_harness: base_harness,
+            candidate_harness: cand_harness,
             sample_count,
             avg_baseline_quality: avg_base_q,
             avg_candidate_quality: avg_cand_q,
@@ -331,5 +379,41 @@ mod tests {
             OptimizationClaimOutcome::QualityPreservedAndCheaper { .. }
         ));
         assert!(report.outcome.is_admissible_optimization());
+    }
+
+    #[test]
+    fn test_rejects_mismatched_tasks_and_is_order_invariant_on_extra_failures() {
+        let base = vec![
+            make_run("t1", "baseline", 1.0, 1.0, 0),
+            make_run("t2", "baseline", 1.0, 1.0, 0),
+            make_run("t3", "baseline", 1.0, 1.0, 0),
+        ];
+        let mismatched = vec![
+            make_run("x1", "cand", 1.0, 0.5, 0),
+            make_run("x2", "cand", 1.0, 0.5, 0),
+            make_run("x3", "cand", 1.0, 0.5, 0),
+        ];
+        let cfg = ComparisonMarginConfig::default();
+        let mismatch_report = OptimizationEvaluator::evaluate(&base, &mismatched, &cfg);
+        assert!(matches!(
+            mismatch_report.outcome,
+            OptimizationClaimOutcome::Inconclusive { .. }
+        ));
+
+        let extra_fail = make_run("t_fail", "cand", 0.0, 100.0, 0);
+        let mut cand_a = vec![
+            make_run("t1", "cand", 1.0, 0.5, 0),
+            make_run("t2", "cand", 1.0, 0.5, 0),
+            make_run("t3", "cand", 1.0, 0.5, 0),
+        ];
+        let mut cand_b = vec![extra_fail.clone()];
+        cand_b.extend(cand_a.clone());
+        cand_a.push(extra_fail);
+
+        let r_a = OptimizationEvaluator::evaluate(&base, &cand_a, &cfg);
+        let r_b = OptimizationEvaluator::evaluate(&base, &cand_b, &cfg);
+        assert!(!r_a.outcome.is_admissible_optimization());
+        assert_eq!(r_a.outcome, r_b.outcome);
+        assert_eq!(r_a.avg_candidate_total_cost, r_b.avg_candidate_total_cost);
     }
 }
