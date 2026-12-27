@@ -75,7 +75,9 @@ export const AlphaSweepPanel: React.FC<AlphaSweepPanelProps> = ({
       setSweepRes(res);
       agentMutationStore.clearMutation('quant', 'strategies');
       onShowToast?.(
-        `Sweep complete: validation SR ${res.best_oos_sharpe.toFixed(2)} · holdout not evaluated · PBO ${(res.pbo.probability * 100).toFixed(1)}% · DSR ${res.deflated_sharpe.toFixed(2)}`,
+        `Sweep complete: validation SR ${res.best_oos_sharpe.toFixed(2)} · holdout not evaluated · PBO ${
+          res.pbo.available ? `${(res.pbo.probability * 100).toFixed(1)}%` : `N/A (${res.pbo.status})`
+        } · DSR ${res.deflated_sharpe.toFixed(2)}`,
       );
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
@@ -151,7 +153,11 @@ export const AlphaSweepPanel: React.FC<AlphaSweepPanelProps> = ({
                 buildBossRoomRoute({
                   personaId: 'risk-sentinel',
                   prompt: `Audit walk-forward PBO & 3x transaction cost stress for ${symbol} (${timeframe})${
-                    sweepRes ? ` — validation SR=${sweepRes.best_oos_sharpe.toFixed(2)}, holdout not evaluated, PBO=${(sweepRes.pbo.probability * 100).toFixed(1)}%` : ''
+                    sweepRes
+                      ? ` — candidateRev=${sweepRes.candidate_revision}, datasetRev=${sweepRes.dataset_revision}, splitRev=${sweepRes.split_revision}, validation SR=${sweepRes.best_oos_sharpe.toFixed(2)}, holdout not evaluated, PBO=${
+                          sweepRes.pbo.available ? `${(sweepRes.pbo.probability * 100).toFixed(1)}%` : `N/A (${sweepRes.pbo.status})`
+                        }`
+                      : ''
                   }. Formula: ${stripParamComments(formula) || 'dual_ma grid'}`,
                 }),
               )
@@ -264,8 +270,10 @@ export const AlphaSweepPanel: React.FC<AlphaSweepPanelProps> = ({
               <strong className="text-fg-editor">{sweepRes.best_formula}</strong>
             </span>
             <div className="flex items-center gap-2">
-              <span className={sweepRes.pbo.is_overfitted ? 'text-task-failed font-bold' : 'text-task-active font-bold'}>
-                PBO {(sweepRes.pbo.probability * 100).toFixed(1)}%
+              <span className={!sweepRes.pbo.available ? 'text-fg-muted font-bold' : sweepRes.pbo.is_overfitted ? 'text-task-failed font-bold' : 'text-task-active font-bold'}>
+                {sweepRes.pbo.available
+                  ? `PBO ${(sweepRes.pbo.probability * 100).toFixed(1)}%`
+                  : `PBO N/A (${sweepRes.pbo.status})`}
               </span>
               <span className="text-task-done">DSR {sweepRes.deflated_sharpe.toFixed(2)}</span>
             </div>
@@ -284,7 +292,7 @@ export const AlphaSweepPanel: React.FC<AlphaSweepPanelProps> = ({
                 </tr>
               </thead>
               <tbody className="divide-y divide-border-subtle/50">
-                {sweepRes.candidates.slice(0, 8).map((c) => {
+                {sweepRes.candidates.map((c) => {
                   const s2 = c.cost_stress.find((x) => Math.abs(x.multiplier - 2) < 0.1);
                   const s3 = c.cost_stress.find((x) => Math.abs(x.multiplier - 3) < 0.1);
                   return (

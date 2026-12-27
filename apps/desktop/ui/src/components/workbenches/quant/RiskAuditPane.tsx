@@ -159,7 +159,7 @@ export function RiskAuditPane({ taskId, scopeKey, onEnsureTask, onShowToast, onA
         const list = await daemonClient.listQuantStrategies();
         const strategies = list?.strategies ?? [];
         const sheets = await Promise.all(
-          strategies.slice(0, 8).map((s) =>
+          strategies.slice(0, 16).map((s) =>
             daemonClient.getQuantTearsheet(s.id, effectiveTaskId).catch(() => null)
           )
         );
@@ -319,7 +319,7 @@ export function RiskAuditPane({ taskId, scopeKey, onEnsureTask, onShowToast, onA
               onNavigate={onOpenTab}
               onShowToast={onShowToast}
               delegatePersonaId="risk-sentinel"
-              pinSummary={gateResult ? { kind: 'test_verdict', title: `Risk Verdict · ${selection.strategyId || selection.symbol || 'Quant'}`, content: `Gate: ${gateResult.outcome.status} (${gateResult.outcome.details.reason})\nCSCV PBO: ${pboResult ? `${(pboResult.probability * 100).toFixed(1)}% (${pboResult.status})` : pboNotice || 'N/A'}\nNet PnL: ${reviewReport ? `$${reviewReport.net_pnl.toFixed(2)} (${reviewReport.total_trades} trades)` : 'N/A'}` } : undefined}
+              pinSummary={gateResult ? { kind: 'test_verdict', title: `Risk Verdict · ${selection.strategyId || selection.symbol || 'Quant'}`, content: `Gate: ${gateResult.outcome.status} (${gateResult.outcome.details.reason})\nCSCV PBO: ${pboResult ? (pboResult.available ? `${(pboResult.probability * 100).toFixed(1)}% (${pboResult.status}, ${pboResult.samples} splits)` : `N/A (${pboResult.status}, ${pboResult.samples} splits)`) : pboNotice || 'N/A'}\nNet PnL: ${reviewReport ? `$${reviewReport.net_pnl.toFixed(2)} (${reviewReport.total_trades} trades)` : 'N/A'}` } : undefined}
               jobActions={[
                 {
                   jobId: 'quant__risk_audit',
@@ -347,7 +347,7 @@ export function RiskAuditPane({ taskId, scopeKey, onEnsureTask, onShowToast, onA
                 {
                   id: 'repair-overfit',
                   label: gateResult && !gateResult.is_allowed ? 'Resolve Gate Breach' : 'Mitigate Overfitting Risk',
-                  prompt: `Review risk audit for ${selection.strategyId || 'active strategy'} (${selection.symbol || 'SPY'}):\n- Pre-Trade Gate: ${gateResult ? `${gateResult.outcome.status} (${gateResult.outcome.details.reason})` : 'N/A'}\n- CSCV PBO: ${pboResult ? `${(pboResult.probability * 100).toFixed(1)}% (${pboResult.status})` : pboNotice || 'N/A'}\nSuggest concrete parameter regularization, position sizing limits, or formula changes.`,
+                  prompt: `Review risk audit for ${selection.strategyId || 'active strategy'} (${selection.symbol || 'SPY'}):\n- Pre-Trade Gate: ${gateResult ? `${gateResult.outcome.status} (${gateResult.outcome.details.reason})` : 'N/A'}\n- CSCV PBO: ${pboResult ? (pboResult.available ? `${(pboResult.probability * 100).toFixed(1)}% (${pboResult.status}, ${pboResult.samples} splits)` : `N/A (${pboResult.status}, ${pboResult.samples} splits)`) : pboNotice || 'N/A'}\nSuggest concrete parameter regularization, position sizing limits, or formula changes.`,
                 },
               ]}
             />
@@ -396,19 +396,30 @@ export function RiskAuditPane({ taskId, scopeKey, onEnsureTask, onShowToast, onA
                 {pboResult && (
                   <span
                     className={`text-xs font-mono font-bold px-2 py-0.5 rounded ${
-                      pboResult.is_overfitted
-                        ? 'bg-task-failed/15 text-task-failed'
-                        : 'bg-task-active/15 text-task-active'
+                      !pboResult.available
+                        ? 'bg-surface-2 text-fg-muted'
+                        : pboResult.is_overfitted
+                          ? 'bg-task-failed/15 text-task-failed'
+                          : 'bg-task-active/15 text-task-active'
                     }`}
                   >
-                    PBO {(pboResult.probability * 100).toFixed(1)}% ({pboResult.samples} splits)
+                    {pboResult.available
+                      ? `PBO ${(pboResult.probability * 100).toFixed(1)}% (${pboResult.samples} splits)`
+                      : `PBO N/A (${pboResult.status}, ${pboResult.samples} splits)`}
                   </span>
                 )}
               </div>
               {pboResult ? (
                 <p className="text-xs text-[var(--color-fg-muted)]">
-                  Status: <strong className="text-[var(--color-fg)]">{pboResult.status}</strong> · Median Logit:{' '}
-                  <span className="font-mono">{pboResult.median_logit.toFixed(3)}</span>
+                  Status: <strong className="text-[var(--color-fg)]">{pboResult.status}</strong>
+                  {pboResult.available ? (
+                    <>
+                      {' '}· Median Logit:{' '}
+                      <span className="font-mono">{pboResult.median_logit.toFixed(3)}</span>
+                    </>
+                  ) : (
+                    ' · Insufficient aligned candidates/splits to compute PBO.'
+                  )}
                 </p>
               ) : (
                 <p className="text-xs text-[var(--color-fg-muted)]">{pboNotice}</p>
