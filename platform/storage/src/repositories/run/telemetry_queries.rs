@@ -75,6 +75,37 @@ impl RunRepository {
         })
     }
 
+    /// Resolves the workspace bound to `session_id` directly from SQLite without a
+    /// recent-run window cap so older active sessions never drift back to `global`.
+    pub fn get_workspace_id_for_session(
+        &self,
+        session_id: &str,
+    ) -> Result<Option<String>, DomainError> {
+        self.db.read(|conn| {
+            conn.query_row(
+                "SELECT COALESCE(
+                    NULLIF(CASE WHEN json_valid(r.metadata_json) THEN json_extract(r.metadata_json, '$.workspace_id') END, ''),
+                    NULLIF(CASE WHEN json_valid(t.metadata) THEN json_extract(t.metadata, '$.workspace_id') END, '')
+                 ) AS ws_id
+                 FROM runs AS r
+                 JOIN tasks AS t ON t.id = r.task_id
+                 WHERE json_valid(r.metadata_json)
+                   AND json_extract(r.metadata_json, '$.session_id') = ?1
+                   AND COALESCE(
+                       NULLIF(CASE WHEN json_valid(r.metadata_json) THEN json_extract(r.metadata_json, '$.workspace_id') END, ''),
+                       NULLIF(CASE WHEN json_valid(t.metadata) THEN json_extract(t.metadata, '$.workspace_id') END, '')
+                   ) IS NOT NULL
+                 ORDER BY r.started_at DESC
+                 LIMIT 1",
+                params![session_id],
+                |row| row.get::<_, Option<String>>(0),
+            )
+            .optional()
+            .map(|ws| ws.flatten())
+            .map_err(|error| DomainError::Validation(error.to_string()))
+        })
+    }
+
     pub fn get_telemetry_run_record(
         &self,
         run_id: &str,

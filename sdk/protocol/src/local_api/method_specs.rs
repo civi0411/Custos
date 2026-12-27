@@ -279,11 +279,7 @@ pub const METHOD_SPECS: &[MethodSpec] = &[
     MethodSpec::read("v1.github.auth_status", MobileScopePolicy::Allowed),
     MethodSpec::read("v1.github.viewer", MobileScopePolicy::Allowed),
     MethodSpec::read("v1.github.repos.list", MobileScopePolicy::Allowed),
-    MethodSpec::mutation(
-        "v1.github.repos.clone",
-        false,
-        MobileScopePolicy::OwnerOnly,
-    ),
+    MethodSpec::mutation("v1.github.repos.clone", false, MobileScopePolicy::OwnerOnly),
     MethodSpec::mutation(
         "v1.github.activate_defaults",
         false,

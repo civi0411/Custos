@@ -14,23 +14,42 @@ impl ContinuationRepository {
 
     pub fn save_continuation(&self, packet: &ContinuationPacket) -> Result<(), DomainError> {
         let conn = self.db.lock()?;
-        conn.execute(
-            "INSERT INTO continuation_packets (task_id, from_span, to_span, provider, model, task_summary, current_state, integrity_hash, created_at)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
-            params![
-                packet.task_id,
-                packet.from_span as i64,
-                packet.to_span as i64,
-                packet.provider,
-                packet.model,
-                packet.task_summary,
-                packet.current_state.to_string(),
-                packet.integrity_hash,
-                packet.created_at.to_rfc3339(),
-            ],
-        )
-        .map_err(|e| DomainError::Validation(e.to_string()))?;
-        Ok(())
+        let inserted = conn
+            .execute(
+                "INSERT INTO continuation_packets (task_id, from_span, to_span, provider, model, task_summary, current_state, integrity_hash, created_at)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)
+                 ON CONFLICT(task_id, to_span) DO NOTHING",
+                params![
+                    packet.task_id,
+                    packet.from_span as i64,
+                    packet.to_span as i64,
+                    packet.provider,
+                    packet.model,
+                    packet.task_summary,
+                    packet.current_state.to_string(),
+                    packet.integrity_hash,
+                    packet.created_at.to_rfc3339(),
+                ],
+            )
+            .map_err(|e| DomainError::Validation(e.to_string()))?;
+        if inserted == 1 {
+            return Ok(());
+        }
+        let existing_hash: String = conn
+            .query_row(
+                "SELECT integrity_hash FROM continuation_packets WHERE task_id = ?1 AND to_span = ?2",
+                params![packet.task_id, packet.to_span as i64],
+                |r| r.get(0),
+            )
+            .map_err(|e| DomainError::Validation(e.to_string()))?;
+        if existing_hash == packet.integrity_hash {
+            Ok(())
+        } else {
+            Err(DomainError::Conflict(format!(
+                "Continuation checkpoint conflict for task '{}' at to_span={}: existing integrity hash differs",
+                packet.task_id, packet.to_span
+            )))
+        }
     }
 
     pub fn get_latest_continuation(

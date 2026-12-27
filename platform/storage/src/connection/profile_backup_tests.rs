@@ -92,3 +92,23 @@ fn restore_rejects_corrupt_blob_and_leaves_no_partial_target() {
         "failed restore must clean up partial target directory"
     );
 }
+
+#[test]
+fn restore_rejects_unsupported_format_version() {
+    let tmp = tempfile::tempdir().unwrap();
+    let profile_dir = tmp.path().join("src");
+    fs::create_dir_all(&profile_dir).unwrap();
+    let store = SqliteTaskStore::new(profile_dir.join("custos.db").to_str().unwrap()).unwrap();
+    let archive_dir = tmp.path().join("archive");
+    let mut manifest = store
+        .db()
+        .export_profile_snapshot(&archive_dir, &[], false)
+        .unwrap();
+    manifest["format_version"] = 999.into();
+    fs::write(archive_dir.join("manifest.json"), manifest.to_string()).unwrap();
+
+    let target = tmp.path().join("restored_future");
+    let err = restore_profile_snapshot(&archive_dir, &target).unwrap_err();
+    assert!(err.to_string().contains("format_version"));
+    assert!(!target.exists());
+}
