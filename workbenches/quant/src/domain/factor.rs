@@ -186,18 +186,34 @@ impl BenjaminiHochberg {
 }
 
 /// Compute Spearman Rank Correlation (Information Coefficient) between factor values and forward returns.
+/// Uses average ranks for tied values and rejects non-finite or constant inputs (returning 0.0).
 pub fn compute_rank_ic(factor_values: &[f64], forward_returns: &[f64]) -> f64 {
     let n = factor_values.len();
     if n < 3 || n != forward_returns.len() {
         return 0.0;
     }
+    if factor_values.iter().any(|v| !v.is_finite())
+        || forward_returns.iter().any(|v| !v.is_finite())
+    {
+        return 0.0;
+    }
 
     fn to_ranks(v: &[f64]) -> Vec<f64> {
         let mut indexed: Vec<(usize, f64)> = v.iter().copied().enumerate().collect();
-        indexed.sort_by(|a, b| a.1.partial_cmp(&b.1).unwrap_or(std::cmp::Ordering::Equal));
+        indexed.sort_by(|a, b| a.1.total_cmp(&b.1));
         let mut ranks = vec![0.0; v.len()];
-        for (rank, &(idx, _)) in indexed.iter().enumerate() {
-            ranks[idx] = (rank + 1) as f64;
+        let mut i = 0;
+        while i < indexed.len() {
+            let mut j = i + 1;
+            while j < indexed.len() && indexed[j].1 == indexed[i].1 {
+                j += 1;
+            }
+            // Average 1-based rank across ties [i..j).
+            let avg_rank = (i + 1 + j) as f64 / 2.0;
+            for item in &indexed[i..j] {
+                ranks[item.0] = avg_rank;
+            }
+            i = j;
         }
         ranks
     }
@@ -225,5 +241,26 @@ pub fn compute_rank_ic(factor_values: &[f64], forward_returns: &[f64]) -> f64 {
         cov / denom
     } else {
         0.0
+    }
+}
+
+#[cfg(test)]
+mod rank_ic_tests {
+    use super::*;
+
+    #[test]
+    fn rank_ic_handles_constant_ties_and_non_finite_values() {
+        assert_eq!(
+            compute_rank_ic(&[1.0, 1.0, 1.0, 1.0], &[1.0, 2.0, 3.0, 4.0]),
+            0.0
+        );
+        assert_eq!(
+            compute_rank_ic(&[1.0, 2.0, 3.0, 4.0], &[4.0, 3.0, 2.0, 1.0]),
+            -1.0
+        );
+        assert_eq!(
+            compute_rank_ic(&[1.0, f64::NAN, 3.0], &[1.0, 2.0, 3.0]),
+            0.0
+        );
     }
 }

@@ -182,18 +182,25 @@ impl DomainPack for QuantPack {
             .await
             .map(|list| list.into_iter().filter(|o| o.permit_id.is_none()).count())
             .unwrap_or(0);
-        let latest = strategies.first().map(|s| {
-            format!(
-                "{} ({}, sharpe={:.2})",
-                s.name,
-                s.symbol,
-                s.latest_sharpe.unwrap_or(0.0)
-            )
-        });
+        // Scope active strategy to the task's positions/orders when available instead of
+        // blindly picking the most recently updated strategy across all tasks.
+        let task_strategy_id = positions
+            .first()
+            .map(|p| p.strategy_id.as_str())
+            .filter(|id| !id.is_empty());
+        let active = task_strategy_id
+            .and_then(|sid| strategies.iter().find(|s| s.id == sid))
+            .map(|s| {
+                let sharpe = s
+                    .latest_sharpe
+                    .map(|v| format!("{v:.2}"))
+                    .unwrap_or_else(|| "N/A".to_string());
+                format!("{} ({}, sharpe={})", s.name, s.symbol, sharpe)
+            });
         let summary = format!(
-            "[Quant Domain Context] strategies={} latest={} | open_positions={} | awaiting_permit_orders={}",
+            "[Quant Domain Context] strategies={} active_for_task={} | open_positions={} | awaiting_permit_orders={}",
             strategies.len(),
-            latest.unwrap_or_else(|| "none".to_string()),
+            active.unwrap_or_else(|| "none".to_string()),
             positions.len(),
             draft_orders,
         );

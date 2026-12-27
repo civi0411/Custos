@@ -545,7 +545,7 @@ mod risk_gate_tests {
 
     #[test]
     fn is_reducing_rejects_position_flip_oversize_order() {
-        let positions = vec![QuantPositionRecord {
+        let positions = [QuantPositionRecord {
             id: "pos-1".into(),
             task_id: "task-1".into(),
             strategy_id: "strategy-1".into(),
