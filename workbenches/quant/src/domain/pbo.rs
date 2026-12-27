@@ -128,8 +128,8 @@ pub fn calculate_pbo_cscv_purged(
         }
         let mut is_excluded_test = vec![false; min_periods];
         if purge_periods > 0 || embargo_periods > 0 {
-            for t in 0..min_periods {
-                if !is_train[t] {
+            for (t, &trained) in is_train.iter().enumerate().take(min_periods) {
+                if !trained {
                     continue;
                 }
                 let start = t.saturating_sub(purge_periods);
