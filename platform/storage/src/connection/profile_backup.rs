@@ -479,6 +479,12 @@ pub fn restore_profile_snapshot(
     })?;
     let manifest: ProfileBackupManifest = serde_json::from_slice(&raw)
         .map_err(|e| DomainError::Validation(format!("Invalid backup manifest JSON: {e}")))?;
+    if manifest.format_version == 0 || manifest.format_version > PROFILE_BACKUP_FORMAT_VERSION {
+        return Err(DomainError::Validation(format!(
+            "Unsupported backup manifest format_version {} (max supported: {})",
+            manifest.format_version, PROFILE_BACKUP_FORMAT_VERSION
+        )));
+    }
     if target_profile_dir.exists() {
         let non_empty = fs::read_dir(target_profile_dir)
             .map_err(|e| DomainError::Validation(e.to_string()))?

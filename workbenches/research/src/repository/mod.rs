@@ -207,9 +207,11 @@ mod constructor_tests {
         let repo = ResearchRepository::try_new(db).expect("legacy upgrade must succeed");
         let conn = repo.db.lock().unwrap();
         let study_id: String = conn
-            .query_row("SELECT id FROM research_studies WHERE id = 'default'", [], |r| {
-                r.get(0)
-            })
+            .query_row(
+                "SELECT id FROM research_studies WHERE id = 'default'",
+                [],
+                |r| r.get(0),
+            )
             .unwrap();
         assert_eq!(study_id, "default");
     }
