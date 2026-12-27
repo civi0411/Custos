@@ -81,23 +81,19 @@ impl ActsForTrustGuard {
                 .collect()
         };
 
-        let effective_max_risk = match profile.autonomy_level {
-            custos_contracts::oi::AutonomyLevel::L2Collaborator => {
-                if risk_rank(profile.acts_for.max_autonomous_risk) < risk_rank(RiskLevel::High) {
-                    RiskLevel::High
-                } else {
-                    profile.acts_for.max_autonomous_risk
-                }
-            }
-            custos_contracts::oi::AutonomyLevel::L3Consultant => {
-                if risk_rank(profile.acts_for.max_autonomous_risk) < risk_rank(RiskLevel::Medium) {
-                    RiskLevel::Medium
-                } else {
-                    profile.acts_for.max_autonomous_risk
-                }
-            }
-            custos_contracts::oi::AutonomyLevel::L4Approver => profile.acts_for.max_autonomous_risk,
+        // Enforce the stricter (lower) of configured max_autonomous_risk and autonomy ceiling,
+        // matching DaemonGovernedToolExecutor::authorize.
+        let autonomy_ceiling = match profile.autonomy_level {
+            custos_contracts::oi::AutonomyLevel::L2Collaborator => RiskLevel::High,
+            custos_contracts::oi::AutonomyLevel::L3Consultant => RiskLevel::Medium,
+            custos_contracts::oi::AutonomyLevel::L4Approver => RiskLevel::Low,
         };
+        let effective_max_risk =
+            if risk_rank(profile.acts_for.max_autonomous_risk) < risk_rank(autonomy_ceiling) {
+                profile.acts_for.max_autonomous_risk
+            } else {
+                autonomy_ceiling
+            };
         let gate_mutations = profile.acts_for.require_biometric_for_mutations
             && profile.autonomy_level == custos_contracts::oi::AutonomyLevel::L4Approver;
         let requires_biometric_approval = risk_rank(requested_risk) > risk_rank(effective_max_risk)
@@ -323,5 +319,34 @@ mod tests {
         .await
         .unwrap_err();
         assert!(matches!(wrong_wb, DomainError::Unauthorized(_)));
+    }
+
+    #[tokio::test]
+    async fn autonomy_ceiling_never_expands_configured_max_autonomous_risk() {
+        let oi = OiEngine::new();
+        let snapshot = DecisionSnapshot::new("task-risk");
+        for level in [
+            custos_contracts::oi::AutonomyLevel::L2Collaborator,
+            custos_contracts::oi::AutonomyLevel::L3Consultant,
+            custos_contracts::oi::AutonomyLevel::L4Approver,
+        ] {
+            let mut profile = sample_profile(WhoCanAskPolicy::OwnerOnly);
+            profile.autonomy_level = level;
+            profile.acts_for.max_autonomous_risk = RiskLevel::Low;
+            let (_p, auth) = PersonaDispatcher::plan_for_persona(
+                &profile,
+                &owner_caller(),
+                &WorkbenchId::new(WorkbenchId::CODING),
+                RiskLevel::Medium,
+                &snapshot,
+                &oi,
+            )
+            .await
+            .unwrap();
+            assert!(
+                auth.requires_biometric_approval,
+                "expected approval required for {level:?} when configured=Low and requested=Medium"
+            );
+        }
     }
 }

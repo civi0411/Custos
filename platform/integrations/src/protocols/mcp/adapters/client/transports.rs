@@ -26,7 +26,15 @@ impl StdioProcess {
     ) -> Result<Self> {
         let mut cmd = Command::new(command);
         cmd.args(args).env_clear().kill_on_drop(true);
-        for key in ["HOME", "TMPDIR", "LANG", "LC_ALL", "TERM", "USERPROFILE", "SYSTEMROOT"] {
+        for key in [
+            "HOME",
+            "TMPDIR",
+            "LANG",
+            "LC_ALL",
+            "TERM",
+            "USERPROFILE",
+            "SYSTEMROOT",
+        ] {
             if let Ok(val) = std::env::var(key) {
                 cmd.env(key, val);
             }
@@ -106,6 +114,18 @@ impl StdioProcess {
                     if v.get("id").and_then(|id| id.as_u64()) == Some(1) {
                         if let Some(err) = v.get("error") {
                             anyhow::bail!("MCP initialize error: {:?}", err);
+                        }
+                        let protocol_version = v
+                            .get("result")
+                            .and_then(|r| r.get("protocolVersion"))
+                            .and_then(|pv| pv.as_str())
+                            .unwrap_or("");
+                        const SUPPORTED_MCP_VERSIONS: &[&str] =
+                            &["2024-11-05", "2025-03-26", "2025-06-18", "2025-11-25"];
+                        if !SUPPORTED_MCP_VERSIONS.contains(&protocol_version) {
+                            anyhow::bail!(
+                                "Unsupported or missing MCP protocolVersion: '{protocol_version}'"
+                            );
                         }
                         return Ok(());
                     }

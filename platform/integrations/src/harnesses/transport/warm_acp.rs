@@ -127,7 +127,18 @@ impl WarmAcpPool {
         })
         .to_string();
         send_line(&stdin_tx, &init_frame).await?;
-        let _ = wait_rpc_result(&mut reader, "custos_init", Duration::from_secs(10)).await?;
+        let init_res = wait_rpc_result(&mut reader, "custos_init", Duration::from_secs(10)).await?;
+        let proto_ver = init_res
+            .get("protocolVersion")
+            .and_then(Value::as_u64)
+            .ok_or_else(|| {
+                DomainError::Validation("ACP initialize missing protocolVersion".into())
+            })?;
+        if proto_ver != 1 {
+            return Err(DomainError::Validation(format!(
+                "Unsupported ACP protocolVersion: {proto_ver} (supported: 1)"
+            )));
+        }
 
         // 2. `session/load` (resume) or `session/new`
         let session_id = if let Some(sid) = resume_session_id {
@@ -153,8 +164,12 @@ impl WarmAcpPool {
             let res = wait_rpc_result(&mut reader, "custos_sess", Duration::from_secs(10)).await?;
             res.get("sessionId")
                 .and_then(Value::as_str)
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
                 .map(str::to_string)
-                .unwrap_or_else(|| custos_contracts::new_id("acp_sess"))
+                .ok_or_else(|| {
+                    DomainError::Validation("ACP session/new response missing sessionId".into())
+                })?
         };
 
         Ok(WarmAcpSlot {

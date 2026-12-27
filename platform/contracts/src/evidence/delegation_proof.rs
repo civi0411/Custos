@@ -47,11 +47,24 @@ pub struct DelegationExecutionProof {
 impl DelegationExecutionProof {
     /// Checks whether a Bot's prose summary contradicts verified kernel execution facts.
     pub fn evaluate_contradiction(&mut self, claimed_summary: &str) {
-        let lower = claimed_summary.to_ascii_lowercase();
-        let claims_tests_passed = lower.contains("all tests pass")
-            || lower.contains("tests passed")
-            || lower.contains("build succeeded")
-            || lower.contains("passed cleanly");
+        let lower = claimed_summary.to_lowercase();
+        let negated_test_claim = lower.contains("no tests pass")
+            || lower.contains("zero tests pass")
+            || lower.contains("0 tests pass")
+            || lower.contains("none of the tests pass")
+            || lower.contains("không có kiểm thử nào đạt")
+            || lower.contains("không kiểm thử nào đạt");
+        let claims_tests_passed = !negated_test_claim
+            && (lower.contains("all tests pass")
+                || lower.contains("tests passed")
+                || lower.contains("build succeeded")
+                || lower.contains("compilation successful")
+                || lower.contains("compiled successfully")
+                || lower.contains("passed cleanly")
+                || lower.contains("tất cả kiểm thử đã đạt")
+                || lower.contains("kiểm thử đã đạt")
+                || lower.contains("build thành công")
+                || lower.contains("biên dịch thành công"));
 
         if let Some(ref cmd) = self.last_command {
             if cmd.exit_code != 0 && claims_tests_passed {
@@ -155,5 +168,34 @@ mod tests {
         };
         proof.evaluate_contradiction("Passed cleanly across sweep candidates.");
         assert_eq!(proof.contradiction_warning, None);
+    }
+
+    #[test]
+    fn ignores_negated_claims_and_detects_vietnamese_and_compilation_claims() {
+        let mut neg = DelegationExecutionProof {
+            child_run_id: "run_neg".into(),
+            ..Default::default()
+        };
+        neg.evaluate_contradiction("No tests passed.");
+        assert_eq!(neg.contradiction_warning, None);
+
+        let mut vi = DelegationExecutionProof {
+            child_run_id: "run_vi".into(),
+            verifier_receipts: vec![VerifierReceiptSummary {
+                verifier_id: "ci".into(),
+                passed: false,
+                artifact_hash: None,
+            }],
+            ..Default::default()
+        };
+        vi.evaluate_contradiction("Tất cả kiểm thử đã đạt");
+        assert!(vi.contradiction_warning.is_some());
+
+        let mut comp = DelegationExecutionProof {
+            child_run_id: "run_comp".into(),
+            ..Default::default()
+        };
+        comp.evaluate_contradiction("Compilation successful");
+        assert!(comp.contradiction_warning.is_some());
     }
 }
