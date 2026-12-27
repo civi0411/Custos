@@ -1,5 +1,9 @@
 # Custos Architecture Index — 10 Core Areas
 
+[Kiến trúc chốt của bốn workbench, Boss, Bot, SuperAgent và Delta](sade-platform-decisions.md).
+
+[Điều phối nhiều harness, kiểm chứng kết quả và thiết kế song song theo từng workbench](parallel-agent-workbenches.md).
+
 > **Master Specification:** [`../../Custos.md`](../../Custos.md) · **Docs Hub:** [`../README.md`](../README.md) · **Developer Guide:** [`../development/README.md`](../development/README.md) · **Reference:** [`../reference/README.md`](../reference/README.md)
 
 [Kiến trúc hợp nhất Custos SADE](custos-unified-architecture.md) tổng hợp sơ đồ từ Kernel đến Studio, hiện trạng triển khai và thứ tự refactor.

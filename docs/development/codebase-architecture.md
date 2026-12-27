@@ -1,5 +1,9 @@
 # Monorepo Topology, Crate Boundaries & Physical Codebase Catalog
 
+[Điều phối nhiều harness, kiểm chứng kết quả và thiết kế song song theo từng workbench](../architecture/parallel-agent-workbenches.md).
+
+[Đối chiếu source, đường thực thi và kiểm thử kiến trúc](custos-source-audit-and-refactor.md)
+
 [Bản đồ owner Git và GitHub](custos-master-plan.md#git-providers) nối SDK, daemon, workspace integrations, Git Ship, storage, webhook và UI.
 
 Đối chiếu các owner đang có với lịch sử thao tác, thread, relay và host tại [Custos Master Plan](custos-master-plan.md).
