@@ -35,7 +35,8 @@ export function buildBossRoomRoute(target: BossRoomTarget = {}): string {
     params.set('workspace', target.workspaceId);
   }
   if (target.prompt && target.prompt.trim()) {
-    params.set('prompt', target.prompt.trim().slice(0, 1200));
+    // shortcut: URL query cap 4000 UTF-16 chars; pass artifact/run IDs for full payloads.
+    params.set('prompt', target.prompt.trim().slice(0, 4000));
   }
   const qs = params.toString();
   return qs ? `/bots?${qs}` : '/bots';
