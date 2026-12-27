@@ -1,5 +1,7 @@
 # Custos Developer Hub & Engineering Manual
 
+[Đối chiếu source, đường thực thi và kiểm thử kiến trúc](custos-source-audit-and-refactor.md)
+
 Bắt đầu triển khai và tra các gói công việc tại [Custos Master Plan](custos-master-plan.md).
 
 > **Master Specification:** [`../../Custos.md`](../../Custos.md) · **Docs Hub:** [`../README.md`](../README.md) · **Architecture:** [`../architecture/README.md`](../architecture/README.md) · **Reference:** [`../reference/README.md`](../reference/README.md)
