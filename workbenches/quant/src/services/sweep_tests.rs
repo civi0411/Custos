@@ -48,6 +48,47 @@ fn sweep_computes_walk_forward_pbo_and_cost_stress() {
 }
 
 #[test]
+fn sweep_rejects_fifteen_bars_without_panic_and_rejects_unsorted_timestamps() {
+    let mk_bars = |n: i64| -> Vec<OhlcvBar> {
+        (0..n)
+            .map(|i| {
+                let p = 100.0 + i as f64 * 0.5;
+                OhlcvBar::new(1_700_000_000 + i * 86_400, p, p + 1.0, p - 1.0, p, 1_000.0)
+            })
+            .collect()
+    };
+    let req = RunStrategySweepRequest {
+        strategy_id: "bounds-15".into(),
+        symbol: "AAPL".into(),
+        timeframe: "1d".into(),
+        formulas: Vec::new(),
+        fast_periods: vec![3],
+        slow_periods: vec![6],
+        slippage_bps: 2.0,
+        commission: 0.0005,
+        leverage: 1.0,
+        initial_capital: 100_000.0,
+        target_weight: 1.0,
+        walk_forward_split: 0.7,
+        cost_multipliers: vec![1.0],
+        expected_candidate_revision: None,
+        expected_dataset_revision: None,
+        expected_split_revision: None,
+        train_end_idx: None,
+        validation_end_idx: None,
+    };
+    assert!(SweepService::run_sweep_on_bars(req.clone(), &mk_bars(15)).is_err());
+
+    let mut unsorted = mk_bars(20);
+    unsorted.swap(4, 5);
+    assert!(SweepService::run_sweep_on_bars(req.clone(), &unsorted).is_err());
+
+    let mut dup = mk_bars(20);
+    dup[5].timestamp = dup[4].timestamp;
+    assert!(SweepService::run_sweep_on_bars(req, &dup).is_err());
+}
+
+#[test]
 fn holdout_values_cannot_change_sweep_selection_or_validation_metrics() {
     let bars: Vec<OhlcvBar> = (0..48)
         .map(|i| {

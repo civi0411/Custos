@@ -14,11 +14,8 @@ use crate::{FormulaStrategyRule, QuantPort};
 use custos_contracts::DomainError;
 use serde::{Deserialize, Serialize};
 
-const MAX_SWEEP_CANDIDATES: usize = 16;
-const MAX_SWEEP_PERIOD_VALUES: usize = 64;
-const MAX_COST_STRESS_MULTIPLIERS: usize = 16;
-const MAX_SWEEP_FORMULA_BYTES: usize = 4 * 1024;
-const MAX_COST_STRESS_MULTIPLIER: f64 = 100.0;
+#[path = "sweep_validation.rs"]
+mod sweep_validation;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct CostStressPoint {
@@ -155,142 +152,35 @@ fn build_candidates(req: &RunStrategySweepRequest) -> Vec<CandidateSpec> {
     specs
 }
 
-fn validate_sweep_request(req: &RunStrategySweepRequest) -> Result<(), DomainError> {
-    if req.symbol.trim().is_empty() {
-        return Err(DomainError::Validation(
-            "Missing or empty 'symbol' parameter".into(),
-        ));
-    }
-    if req.formulas.len() > MAX_SWEEP_CANDIDATES {
-        return Err(DomainError::Validation(format!(
-            "Strategy sweep accepts at most {MAX_SWEEP_CANDIDATES} formulas; received {}",
-            req.formulas.len()
-        )));
-    }
-    if req
-        .formulas
-        .iter()
-        .any(|formula| formula.len() > MAX_SWEEP_FORMULA_BYTES)
-    {
-        return Err(DomainError::Validation(format!(
-            "Strategy sweep formulas must be at most {MAX_SWEEP_FORMULA_BYTES} bytes"
-        )));
-    }
-    let formula_count = req
-        .formulas
-        .iter()
-        .filter(|formula| !formula.trim().is_empty())
-        .count();
-    if req.fast_periods.len() > MAX_SWEEP_PERIOD_VALUES
-        || req.slow_periods.len() > MAX_SWEEP_PERIOD_VALUES
-    {
-        return Err(DomainError::Validation(format!(
-            "Strategy sweep accepts at most {MAX_SWEEP_PERIOD_VALUES} values per period list"
-        )));
-    }
-    for (name, values) in [
-        ("fast_periods", req.fast_periods.as_slice()),
-        ("slow_periods", req.slow_periods.as_slice()),
-    ] {
-        let unique: std::collections::HashSet<_> = values.iter().collect();
-        if unique.len() != values.len() {
-            return Err(DomainError::Validation(format!(
-                "{name} must not contain duplicate period values"
-            )));
-        }
-        if values.contains(&0) {
-            return Err(DomainError::Validation(format!(
-                "{name} values must be greater than zero"
-            )));
-        }
-    }
-    if req.cost_multipliers.len() > MAX_COST_STRESS_MULTIPLIERS {
-        return Err(DomainError::Validation(format!(
-            "Strategy sweep accepts at most {MAX_COST_STRESS_MULTIPLIERS} cost-stress multipliers"
-        )));
-    }
-    if !req.walk_forward_split.is_finite() || !(0.5..=0.7).contains(&req.walk_forward_split) {
-        return Err(DomainError::Validation(
-            "walk_forward_split must be finite and between 0.5 and 0.7".into(),
-        ));
-    }
-    if !req.initial_capital.is_finite() || req.initial_capital <= 0.0 {
-        return Err(DomainError::Validation(
-            "initial_capital must be finite and greater than zero".into(),
-        ));
-    }
-    if !req.leverage.is_finite() || req.leverage <= 0.0 {
-        return Err(DomainError::Validation(
-            "leverage must be finite and greater than zero".into(),
-        ));
-    }
-    if !req.target_weight.is_finite() {
-        return Err(DomainError::Validation(
-            "target_weight must be finite".into(),
-        ));
-    }
-    if !req.commission.is_finite() || req.commission < 0.0 {
-        return Err(DomainError::Validation(
-            "commission must be finite and non-negative".into(),
-        ));
-    }
-    if !req.slippage_bps.is_finite() || req.slippage_bps < 0.0 {
-        return Err(DomainError::Validation(
-            "slippage_bps must be finite and non-negative".into(),
-        ));
-    }
-    if req.cost_multipliers.iter().any(|multiplier| {
-        !multiplier.is_finite() || *multiplier < 0.0 || *multiplier > MAX_COST_STRESS_MULTIPLIER
-    }) {
-        return Err(DomainError::Validation(format!(
-            "cost_multipliers must be finite values between 0 and {MAX_COST_STRESS_MULTIPLIER}"
-        )));
-    }
-    if formula_count == 0 {
-        let fasts = if req.fast_periods.is_empty() {
-            &[5, 10, 15][..]
-        } else {
-            req.fast_periods.as_slice()
-        };
-        let slows = if req.slow_periods.is_empty() {
-            &[20, 40, 60][..]
-        } else {
-            req.slow_periods.as_slice()
-        };
-        let candidate_count = fasts
-            .iter()
-            .flat_map(|fast| slows.iter().map(move |slow| (fast, slow)))
-            .filter(|(fast, slow)| fast < slow)
-            .count();
-        if candidate_count > MAX_SWEEP_CANDIDATES {
-            return Err(DomainError::Validation(format!(
-                "Strategy sweep grid expands to {candidate_count} candidates; maximum is {MAX_SWEEP_CANDIDATES}"
-            )));
-        }
-    }
-    Ok(())
-}
+use sweep_validation::{validate_sweep_request, MAX_SWEEP_CANDIDATES};
 
 fn compute_sweep_revisions(
     req: &RunStrategySweepRequest,
     bars: &[OhlcvBar],
 ) -> Result<(usize, usize, String, String, String), DomainError> {
-    if bars.len() < 15 {
+    if bars.len() < 16 {
         return Err(DomainError::Validation(format!(
-            "Insufficient real market bars for '{}' ({}): need at least 15 bars for train, validation, and holdout windows, found {}",
+            "Need >= 16 bars for '{}' ({}), found {}",
             req.symbol,
             req.timeframe,
             bars.len()
         )));
     }
+    if bars.windows(2).any(|w| w[1].timestamp <= w[0].timestamp) {
+        return Err(DomainError::Validation(format!(
+            "Bars for '{}' ({}) must have strictly increasing timestamps",
+            req.symbol, req.timeframe
+        )));
+    }
     let split = req.walk_forward_split.clamp(0.5, 0.7);
     let explicit_bounds = match (req.train_end_idx, req.validation_end_idx) {
         (Some(t), Some(v)) => {
+            let err = format!(
+                "Invalid explicit split bounds ({t}, {v}, bars={})",
+                bars.len()
+            );
             if t < 6 || v < t + 5 || v >= bars.len() {
-                return Err(DomainError::Validation(format!(
-                    "Invalid explicit split bounds (train_end_idx={t}, validation_end_idx={v}, bars={}): require train_end_idx >= 6, validation_end_idx >= train_end_idx + 5, and validation_end_idx < bars.len()",
-                    bars.len()
-                )));
+                return Err(DomainError::Validation(err));
             }
             Some((t, v))
         }
