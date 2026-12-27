@@ -115,6 +115,18 @@ impl StdioProcess {
                         if let Some(err) = v.get("error") {
                             anyhow::bail!("MCP initialize error: {:?}", err);
                         }
+                        let protocol_version = v
+                            .get("result")
+                            .and_then(|r| r.get("protocolVersion"))
+                            .and_then(|pv| pv.as_str())
+                            .unwrap_or("");
+                        const SUPPORTED_MCP_VERSIONS: &[&str] =
+                            &["2024-11-05", "2025-03-26", "2025-06-18", "2025-11-25"];
+                        if !SUPPORTED_MCP_VERSIONS.contains(&protocol_version) {
+                            anyhow::bail!(
+                                "Unsupported or missing MCP protocolVersion: '{protocol_version}'"
+                            );
+                        }
                         return Ok(());
                     }
                 }
