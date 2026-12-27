@@ -40,12 +40,16 @@ impl custos_workbench_assistant::AssistantDomainPort for DaemonAssistantDomainAd
                     .count()
             })
             .unwrap_or(0);
-        let recent_note_titles = self
-            .store
-            .shared_capabilities()
-            .list_notes(None)
-            .map(|notes| notes.into_iter().take(3).map(|n| n.title).collect())
-            .unwrap_or_default();
+        // Never leak unrelated global note titles into a session/task summary.
+        let recent_note_titles = if !task_id.trim().is_empty() {
+            self.store
+                .shared_capabilities()
+                .list_notes(Some(task_id))
+                .map(|notes| notes.into_iter().take(3).map(|n| n.title).collect())
+                .unwrap_or_default()
+        } else {
+            Vec::new()
+        };
         Ok(custos_workbench_assistant::AssistantContextSummary {
             drafts_count: drafts.len(),
             pending_outbox_count: pending_outbox,
@@ -209,17 +213,13 @@ impl DaemonCodingInsightAdapter {
         let Some(ref coord) = self.workspace else {
             return Ok((None, 0, Vec::new()));
         };
-        let ws = if let Some(wid) = workspace_id.filter(|s| !s.trim().is_empty()) {
-            coord
-                .get_workspace(&custos_contracts::WorkspaceId(wid.to_string()))
-                .await?
-        } else {
-            coord
-                .list_workspaces()
-                .await?
-                .into_iter()
-                .find(|w| w.is_ready())
+        // Fail closed when workspace_id is missing instead of guessing the first ready repo.
+        let Some(wid) = workspace_id.filter(|s| !s.trim().is_empty()) else {
+            return Ok((None, 0, Vec::new()));
         };
+        let ws = coord
+            .get_workspace(&custos_contracts::WorkspaceId(wid.to_string()))
+            .await?;
         let Some(ws) = ws else {
             return Ok((None, 0, Vec::new()));
         };

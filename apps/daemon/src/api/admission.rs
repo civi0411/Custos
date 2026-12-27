@@ -71,24 +71,11 @@ fn workspace_scope(
         .and_then(serde_json::Value::as_str)
         .filter(|id| !id.trim().is_empty())
     {
-        if let Some(workspace_id) =
-            store
-                .runs()
-                .list_recent_runs_bounded(50)
-                .ok()
-                .and_then(|runs| {
-                    runs.into_iter().find_map(|r| {
-                        (r.metadata.get("session_id").and_then(|v| v.as_str()) == Some(session_id))
-                            .then(|| {
-                                r.metadata
-                                    .get("workspace_id")
-                                    .and_then(|v| v.as_str())
-                                    .map(str::to_string)
-                            })
-                            .flatten()
-                            .filter(|id| !id.trim().is_empty())
-                    })
-                })
+        if let Some(workspace_id) = store
+            .runs()
+            .get_workspace_id_for_session(session_id)
+            .map_err(|error| format!("Could not resolve session workspace scope: {error}"))?
+            .filter(|id| !id.trim().is_empty())
         {
             return Ok(workspace_id);
         }

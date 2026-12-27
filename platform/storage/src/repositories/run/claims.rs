@@ -89,22 +89,25 @@ impl RunRepository {
         .map_err(|e| DomainError::Validation(e.to_string()))?;
 
         if affected == 0 {
-            let existing: Option<String> = conn
+            let existing: Option<(String, Option<String>)> = conn
                 .query_row(
-                    "SELECT status FROM dispatch_claims WHERE id = ?1",
+                    "SELECT status, worker_run_id FROM dispatch_claims WHERE id = ?1",
                     params![claim.id],
-                    |row| row.get(0),
+                    |row| Ok((row.get(0)?, row.get(1)?)),
                 )
                 .optional()
                 .map_err(|e| DomainError::Validation(e.to_string()))?;
 
-            if let Some(current_status) = existing {
-                if current_status == claim.status.to_string() {
+            if let Some((current_status, current_worker_run_id)) = existing {
+                if current_status == claim.status.to_string()
+                    && (claim.status != ClaimStatus::Dispatched
+                        || current_worker_run_id == claim.worker_run_id)
+                {
                     return Ok(());
                 }
                 return Err(DomainError::Conflict(format!(
-                    "DispatchClaim '{}' CAS conflict: cannot transition from status '{}' to '{}'",
-                    claim.id, current_status, claim.status
+                    "DispatchClaim '{}' CAS conflict: current status='{}' worker_run_id={:?}, requested status='{}' worker_run_id={:?}",
+                    claim.id, current_status, current_worker_run_id, claim.status, claim.worker_run_id
                 )));
             } else {
                 return Err(DomainError::NotFound {
@@ -234,5 +237,42 @@ impl RunRepository {
             released_at,
             worker_run_id: row.get(9)?,
         })
+    }
+}
+
+#[cfg(test)]
+mod cas_race_tests {
+    use super::*;
+    use crate::SqliteTaskStore;
+
+    #[test]
+    fn update_claim_rejects_second_dispatcher_with_different_worker_run_id() {
+        let store = SqliteTaskStore::new_in_memory().unwrap();
+        store
+            .tasks()
+            .save_task(&custos_contracts::Task::new("job".into(), "Job".into()))
+            .unwrap();
+        let mut a = DispatchClaim::new("job", "owner", 1).with_node_id("node");
+        store.runs().claim_ready(&a).unwrap();
+        let mut b = a.clone();
+
+        a.mark_dispatched("w1").unwrap();
+        b.mark_dispatched("w2").unwrap();
+        assert!(store.runs().update_claim(&a).is_ok());
+        assert!(store.runs().update_claim(&a).is_ok()); // same worker_run_id is idempotent
+        assert!(matches!(
+            store.runs().update_claim(&b),
+            Err(DomainError::Conflict(_))
+        ));
+        assert_eq!(
+            store
+                .runs()
+                .get_claim(&a.id)
+                .unwrap()
+                .unwrap()
+                .worker_run_id
+                .as_deref(),
+            Some("w1")
+        );
     }
 }
