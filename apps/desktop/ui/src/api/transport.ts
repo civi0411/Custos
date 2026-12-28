@@ -130,6 +130,7 @@ export const RETRY_SAFE_SUFFIXES: readonly string[] = [
 
 export const isReadMethod = (method: string): boolean => {
   const m = method.toLowerCase();
+  if (m === 'v1.quant.sweep.evaluate') return false;
   return READ_EXACT_METHODS.includes(m) || READ_SUFFIXES.some((suffix) => m.endsWith(suffix));
 };
 
