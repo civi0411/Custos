@@ -428,7 +428,10 @@ mod tests {
         )
         .unwrap();
         let err = run_execute_recipe(tmp2.path()).unwrap_err().to_string();
-        assert!(err.contains("Frozen control file tampered"), "unexpected err: {err}");
+        assert!(
+            err.contains("Frozen control file tampered"),
+            "unexpected err: {err}"
+        );
         assert!(!tmp2.path().join("exit.json").exists());
     }
 }

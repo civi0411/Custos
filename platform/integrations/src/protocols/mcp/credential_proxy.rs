@@ -45,7 +45,10 @@ impl CredentialInjectingToolProxy {
         let parsed = reqwest::Url::parse(url.trim())
             .map_err(|e| format!("Rejected invalid egress URL '{url}': {e}"))?;
         if !matches!(parsed.scheme(), "http" | "https") {
-            return Err(format!("Rejected non-HTTP(S) egress scheme '{}'", parsed.scheme()));
+            return Err(format!(
+                "Rejected non-HTTP(S) egress scheme '{}'",
+                parsed.scheme()
+            ));
         }
         let host = parsed
             .host_str()

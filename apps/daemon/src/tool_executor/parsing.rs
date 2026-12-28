@@ -14,7 +14,10 @@ pub(crate) fn is_high_risk_write_path(raw: &str) -> bool {
         || trimmed.starts_with("oos_vault/")
         || trimmed == "oos_vault"
         || trimmed.contains("/oos_vault/")
-        || trimmed.rsplit('/').next().is_some_and(|b| b == ".env" || b.starts_with(".env."))
+        || trimmed
+            .rsplit('/')
+            .next()
+            .is_some_and(|b| b == ".env" || b.starts_with(".env."))
 }
 
 pub(crate) fn is_known_workbench_tool(name: &str) -> bool {
@@ -357,7 +360,11 @@ mod tests {
                 None,
             )
             .unwrap();
-            assert_eq!(risk, custos_contracts::RiskLevel::High, "expected High for {p}");
+            assert_eq!(
+                risk,
+                custos_contracts::RiskLevel::High,
+                "expected High for {p}"
+            );
         }
         let (_, risk_ok, _) = DaemonGovernedToolExecutor::parse_tool_with_registry(
             "write_file",

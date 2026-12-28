@@ -87,7 +87,10 @@ pub async fn handle_jsonrpc_line(client: &LocalApiClient, line: &str) -> Option<
         "tools/list" => Ok(json!({ "tools": mcp_tool_catalog() })),
         "tools/call" => {
             let tool = params.get("name").and_then(Value::as_str).unwrap_or("");
-            let args = params.get("arguments").cloned().unwrap_or_else(|| json!({}));
+            let args = params
+                .get("arguments")
+                .cloned()
+                .unwrap_or_else(|| json!({}));
             match map_tool_to_rpc(tool) {
                 Some(rpc_method) => {
                     let api_req = ApiRequest::new("mcp-stdio", rpc_method, args);
@@ -115,9 +118,9 @@ pub async fn handle_jsonrpc_line(client: &LocalApiClient, line: &str) -> Option<
     let resp_id = id.unwrap_or(Value::Null);
     match result {
         Ok(val) => Some(json!({ "jsonrpc": "2.0", "id": resp_id, "result": val })),
-        Err((code, msg)) => {
-            Some(json!({ "jsonrpc": "2.0", "id": resp_id, "error": { "code": code, "message": msg } }))
-        }
+        Err((code, msg)) => Some(
+            json!({ "jsonrpc": "2.0", "id": resp_id, "error": { "code": code, "message": msg } }),
+        ),
     }
 }
 
@@ -133,7 +136,8 @@ pub async fn run_mcp_stdio(client: &LocalApiClient) -> Result<(), String> {
         if let Some(resp) = handle_jsonrpc_line(client, &line).await {
             let encoded = serde_json::to_string(&resp).map_err(|e| e.to_string())?;
             writeln!(out, "{encoded}").map_err(|e| format!("stdout write error: {e}"))?;
-            out.flush().map_err(|e| format!("stdout flush error: {e}"))?;
+            out.flush()
+                .map_err(|e| format!("stdout flush error: {e}"))?;
         }
     }
     Ok(())

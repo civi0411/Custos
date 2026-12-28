@@ -430,7 +430,10 @@ impl TaskRuntime {
                     break;
                 };
                 if round_tool_calls.is_empty() || round == MAX_TOOL_ROUNDS {
-                    if !round_tool_calls.is_empty() { run.metadata["round_limit_reached"] = serde_json::json!(true); run.metadata["status"] = serde_json::json!("round_limit_reached"); }
+                    if !round_tool_calls.is_empty() {
+                        run.metadata["round_limit_reached"] = serde_json::json!(true);
+                        run.metadata["status"] = serde_json::json!("round_limit_reached");
+                    }
                     break;
                 }
 
@@ -565,23 +568,15 @@ impl TaskRuntime {
             )
             .with_usage(usage.input_tokens, usage.output_tokens, None);
 
-            observer.emit(
-                "usage",
-                serde_json::json!({
-                    "input_tokens": resp.input_tokens,
-                    "output_tokens": resp.output_tokens,
-                    "cached_read_tokens": usage.cached_read_tokens,
-                    "cache_write_tokens": usage.cache_write_tokens,
-                    "total_tokens": resp.total_tokens,
-                }),
-            );
-            run.metadata["usage"] = serde_json::json!({
+            let usage_json = serde_json::json!({
                 "input_tokens": resp.input_tokens,
                 "output_tokens": resp.output_tokens,
                 "cached_read_tokens": usage.cached_read_tokens,
                 "cache_write_tokens": usage.cache_write_tokens,
                 "total_tokens": resp.total_tokens,
             });
+            observer.emit("usage", usage_json.clone());
+            run.metadata["usage"] = usage_json;
             run.metadata["cached_read_tokens"] =
                 serde_json::json!(usage.cached_read_tokens.unwrap_or(0));
             run.metadata["cache_write_tokens"] =

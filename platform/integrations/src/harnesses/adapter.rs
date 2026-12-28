@@ -90,7 +90,9 @@ impl CliHarness {
             sandbox_policy: if std::env::var("CUSTOS_CLI_SANDBOX").ok().as_deref() == Some("0") {
                 tracing::warn!(harness_id = %spec.id, "CUSTOS_CLI_SANDBOX=0 disables OS sandbox");
                 SandboxWrapPolicy::ExplicitUnsafeOptIn
-            } else { SandboxWrapPolicy::FailClosed },
+            } else {
+                SandboxWrapPolicy::FailClosed
+            },
             warm_pool: WarmAcpPool::new(),
             #[cfg(any(test, feature = "test-support"))]
             mock_state: MockHarnessState::new(),

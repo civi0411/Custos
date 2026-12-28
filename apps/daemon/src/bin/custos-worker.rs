@@ -277,10 +277,9 @@ mod worker_cli_tests {
             .unwrap(),
             std::path::PathBuf::from("/tmp/custos/runs/att_123-abc")
         );
-        assert!(resolve_execute_recipe_dir(&[
-            "--attempt-id".into(),
-            "../evil;rm -rf /".into(),
-        ])
-        .is_err());
+        assert!(
+            resolve_execute_recipe_dir(&["--attempt-id".into(), "../evil;rm -rf /".into(),])
+                .is_err()
+        );
     }
 }

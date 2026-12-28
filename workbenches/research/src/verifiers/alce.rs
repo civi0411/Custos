@@ -307,7 +307,10 @@ mod tests {
 
         // Lexical overlap heuristic cites (L1Cited) without auto-elevating to L2Verified.
         assert!(claim.elevate_grounding(&assessment).is_ok());
-        assert_eq!(claim.level, crate::domain::claim::ClaimGroundingLevel::L1Cited);
+        assert_eq!(
+            claim.level,
+            crate::domain::claim::ClaimGroundingLevel::L1Cited
+        );
         assert!(!claim.is_verified_for_coding());
 
         let semantic = ClaimAssessmentRecord::new(

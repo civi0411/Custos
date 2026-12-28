@@ -134,23 +134,24 @@ impl LocalApiDispatcher {
             };
             let host = parsed_url.host_str().unwrap_or("");
             let port = parsed_url.port_or_known_default().unwrap_or(80);
-            let vetted_addrs = match custos_integrations::protocols::net_guard::resolve_and_vet_host(
-                host,
-                port,
-                custos_integrations::protocols::net_guard::NetGuardPolicy {
-                    allow_localhost: false,
-                },
-            )
-            .await
-            {
-                Ok(addrs) => addrs,
-                Err(err) => {
-                    return ApiResponse::error(
-                        req.id,
-                        format!("Browser fallback fetch blocked by SSRF guard: {err}"),
-                    );
-                }
-            };
+            let vetted_addrs =
+                match custos_integrations::protocols::net_guard::resolve_and_vet_host(
+                    host,
+                    port,
+                    custos_integrations::protocols::net_guard::NetGuardPolicy {
+                        allow_localhost: false,
+                    },
+                )
+                .await
+                {
+                    Ok(addrs) => addrs,
+                    Err(err) => {
+                        return ApiResponse::error(
+                            req.id,
+                            format!("Browser fallback fetch blocked by SSRF guard: {err}"),
+                        );
+                    }
+                };
             let client = reqwest::Client::builder()
                 .resolve(host, vetted_addrs[0])
                 .redirect(reqwest::redirect::Policy::none())
@@ -222,10 +223,11 @@ impl LocalApiDispatcher {
                         }
                     }
                     let compact_text = plain_text.split_whitespace().collect::<Vec<_>>().join(" ");
-                    let fenced_text = custos_integrations::protocols::net_guard::fence_untrusted_web_content(
-                        &compact_text,
-                        4000,
-                    );
+                    let fenced_text =
+                        custos_integrations::protocols::net_guard::fence_untrusted_web_content(
+                            &compact_text,
+                            4000,
+                        );
                     let final_title = extracted_title.unwrap_or_else(|| tab.url.clone());
                     tab.title = final_title.clone();
 
