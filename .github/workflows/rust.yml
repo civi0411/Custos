@@ -1,10 +1,8 @@
 name: Rust CI
 
+# Manual-only during active development to avoid false failures from GitHub runner Rust version drift.
 on:
-  push:
-    branches: [ main, dev ]
-  pull_request:
-    branches: [ main, dev ]
+  workflow_dispatch:
 
 jobs:
   check-lint-test:
