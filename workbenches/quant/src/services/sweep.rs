@@ -414,16 +414,40 @@ impl SweepService {
             });
         }
 
-        let pbo = calculate_pbo_cscv(&pbo_matrix, 500)?;
-        let best = results
-            .iter()
-            .max_by(|a, b| {
-                a.out_of_sample_sharpe
-                    .partial_cmp(&b.out_of_sample_sharpe)
-                    .unwrap_or(std::cmp::Ordering::Equal)
-            })
-            .cloned()
-            .ok_or_else(|| DomainError::Validation("Empty sweep output".into()))?;
+        let mut pbo = calculate_pbo_cscv(&pbo_matrix, 500)?;
+        let any_traded = results.iter().any(|c| c.trades_count > 0);
+        if !any_traded {
+            pbo = crate::domain::pbo::PboResult {
+                available: false,
+                probability: 0.0,
+                samples: 0,
+                median_logit: 0.0,
+                logits: Vec::new(),
+                is_overfitted: false,
+                status: "insufficient_trades".into(),
+            };
+        }
+        let best = if any_traded {
+            results
+                .iter()
+                .filter(|c| c.trades_count > 0)
+                .max_by(|a, b| a.out_of_sample_sharpe.total_cmp(&b.out_of_sample_sharpe))
+                .cloned()
+                .ok_or_else(|| DomainError::Validation("Empty sweep output".into()))?
+        } else {
+            SweepCandidateResult {
+                label: "none (insufficient_trades)".into(),
+                formula: String::new(),
+                in_sample_sharpe: 0.0,
+                out_of_sample_sharpe: 0.0,
+                holdout_sharpe: None,
+                full_sharpe: 0.0,
+                total_return: 0.0,
+                max_drawdown: 0.0,
+                trades_count: 0,
+                cost_stress: Vec::new(),
+            }
+        };
         let n = results.len().max(1) as f64;
         let mean_sr = results.iter().map(|c| c.full_sharpe).sum::<f64>() / n;
         let var_sr = if results.len() > 1 {
@@ -435,14 +459,18 @@ impl SweepService {
         } else {
             0.25
         };
-        let dsr = calculate_dsr(
-            best.out_of_sample_sharpe / 252.0_f64.sqrt(),
-            results.len().max(1),
-            validation_bars.len(),
-            0.0,
-            3.0,
-            (var_sr / 252.0).max(1e-6),
-        );
+        let dsr = if any_traded {
+            calculate_dsr(
+                best.out_of_sample_sharpe / 252.0_f64.sqrt(),
+                results.len().max(1),
+                validation_bars.len(),
+                0.0,
+                3.0,
+                (var_sr / 252.0).max(1e-6),
+            )
+        } else {
+            0.0
+        };
 
         Ok(StrategySweepResult {
             dataset_revision,

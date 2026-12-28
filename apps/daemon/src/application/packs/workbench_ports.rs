@@ -40,13 +40,47 @@ impl custos_workbench_assistant::AssistantDomainPort for DaemonAssistantDomainAd
                     .count()
             })
             .unwrap_or(0);
-        // Never leak unrelated global note titles into a session/task summary.
+        // Resolve session_id for the task (notes are indexed by session_id, never task_id).
         let recent_note_titles = if !task_id.trim().is_empty() {
-            self.store
-                .shared_capabilities()
-                .list_notes(Some(task_id))
-                .map(|notes| notes.into_iter().take(3).map(|n| n.title).collect())
-                .unwrap_or_default()
+            let resolved_session = self
+                .store
+                .runs()
+                .list_runs_for_task(task_id)
+                .ok()
+                .and_then(|runs| {
+                    runs.into_iter().rev().find_map(|r| {
+                        r.metadata
+                            .get("session_id")
+                            .and_then(|v| v.as_str())
+                            .map(str::trim)
+                            .filter(|s| !s.is_empty())
+                            .map(str::to_string)
+                    })
+                })
+                .or_else(|| {
+                    self.store
+                        .tasks()
+                        .get_task(task_id)
+                        .ok()
+                        .flatten()
+                        .and_then(|t| {
+                            t.metadata
+                                .get("session_id")
+                                .and_then(|v| v.as_str())
+                                .map(str::trim)
+                                .filter(|s| !s.is_empty())
+                                .map(str::to_string)
+                        })
+                });
+            match resolved_session {
+                Some(sid) => self
+                    .store
+                    .shared_capabilities()
+                    .list_notes(Some(&sid))
+                    .map(|notes| notes.into_iter().take(3).map(|n| n.title).collect())
+                    .unwrap_or_default(),
+                None => Vec::new(),
+            }
         } else {
             Vec::new()
         };

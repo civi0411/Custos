@@ -288,7 +288,14 @@ impl RunCompletionHook for DaemonRunCompletionHook {
                     if let Some(st) = next {
                         task.status = st;
                         task.updated_at = Utc::now();
-                        let _ = self.store.tasks().save_task(&task);
+                        if let Err(err) = self.store.tasks().save_task(&task) {
+                            tracing::warn!(
+                                task_id = %task.id,
+                                status = %st,
+                                error = %err,
+                                "Skipped stale or failed task status update in observer"
+                            );
+                        }
                     }
                 }
             }

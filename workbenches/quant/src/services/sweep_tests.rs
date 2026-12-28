@@ -2,20 +2,22 @@ use super::*;
 
 #[test]
 fn sweep_computes_walk_forward_pbo_and_cost_stress() {
-    let bars: Vec<OhlcvBar> = (0..48)
-        .map(|i| {
-            let base = 100.0 + (i as f64) * 0.4 + ((i as f64) * 0.35).sin() * 2.5;
-            OhlcvBar::new(
-                1_700_000_000 + i * 86_400,
-                base - 0.5,
-                base + 1.2,
-                base - 1.0,
-                base,
-                1_000.0,
-            )
-        })
-        .collect();
-    let req = RunStrategySweepRequest {
+    let mk_bars = |n: i64| -> Vec<OhlcvBar> {
+        (0..n)
+            .map(|i| {
+                let base = 100.0 + (i as f64) * 0.4 + ((i as f64) * 0.35).sin() * 2.5;
+                OhlcvBar::new(
+                    1_700_000_000 + i * 86_400,
+                    base - 0.5,
+                    base + 1.2,
+                    base - 1.0,
+                    base,
+                    1_000.0,
+                )
+            })
+            .collect()
+    };
+    let mk_req = || RunStrategySweepRequest {
         strategy_id: "strat_test".into(),
         symbol: "AAPL".into(),
         timeframe: "1d".into(),
@@ -35,7 +37,18 @@ fn sweep_computes_walk_forward_pbo_and_cost_stress() {
         train_end_idx: None,
         validation_end_idx: None,
     };
-    let out = SweepService::run_sweep_on_bars(req, &bars).expect("sweep passes");
+
+    // Short 48-bar fixture produces 0 validation fills -> must not crown a winner or fake PBO=100%.
+    let short_out = SweepService::run_sweep_on_bars(mk_req(), &mk_bars(48)).expect("sweep passes");
+    assert_eq!(short_out.candidates.len(), 4);
+    assert!(!short_out.pbo.available);
+    assert_eq!(short_out.pbo.status, "insufficient_trades");
+    assert!(short_out
+        .best_candidate_label
+        .contains("insufficient_trades"));
+
+    // Sufficient 800-bar fixture trades across validation -> PBO and DSR are computed normally.
+    let out = SweepService::run_sweep_on_bars(mk_req(), &mk_bars(800)).expect("sweep passes");
     assert_eq!(out.candidates.len(), 4);
     assert_eq!(out.candidates[0].cost_stress.len(), 3);
     assert!(out.best_holdout_sharpe.is_none());
@@ -43,6 +56,7 @@ fn sweep_computes_walk_forward_pbo_and_cost_stress() {
         .candidates
         .iter()
         .all(|candidate| candidate.holdout_sharpe.is_none()));
+    assert!(out.candidates.iter().any(|c| c.trades_count > 0));
     assert!(out.pbo.available);
     assert!(out.deflated_sharpe.is_finite());
 }
