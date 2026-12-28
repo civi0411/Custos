@@ -15,6 +15,7 @@ import {
 } from './quantParamParser';
 
 export interface AlphaSweepPanelProps {
+  strategyId?: string;
   symbol: string;
   timeframe: string;
   formula: string;
@@ -24,6 +25,7 @@ export interface AlphaSweepPanelProps {
 }
 
 export const AlphaSweepPanel: React.FC<AlphaSweepPanelProps> = ({
+  strategyId,
   symbol,
   timeframe,
   formula,
@@ -58,7 +60,9 @@ export const AlphaSweepPanel: React.FC<AlphaSweepPanelProps> = ({
       const formulas = baseClean ? [baseClean] : undefined;
       const tEnd = trainEndIdx.trim() ? Number(trainEndIdx) : undefined;
       const vEnd = validationEndIdx.trim() ? Number(validationEndIdx) : undefined;
+      const resolvedStrategyId = strategyId?.trim() || `${symbol.trim().toUpperCase()}_${timeframe}_draft`;
       const sweepParams: RunStrategySweepParams = {
+        strategy_id: resolvedStrategyId,
         symbol: symbol.trim().toUpperCase(),
         timeframe,
         formulas,

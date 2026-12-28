@@ -539,6 +539,7 @@ export function AlphaStudioPane({ taskId, scopeKey, onEnsureTask, onShowToast, o
                 />
 
                 <AlphaSweepPanel
+                  strategyId={selection.strategyId || activeCandidate.id}
                   symbol={symbol}
                   timeframe={timeframe}
                   formula={customFormula || activeCandidate.formula}
