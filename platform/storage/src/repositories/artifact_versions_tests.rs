@@ -159,6 +159,60 @@ fn append_artifact_version_allocates_immutable_version_and_lineage_atomically() 
 }
 
 #[test]
+fn scoped_list_and_room_delete_preserve_peer_versions_kv_and_monotonic_version_numbers() {
+    let store = SqliteTaskStore::new_in_memory().unwrap();
+    let spine = store.sovereign_spine();
+    let h1 = "1".repeat(64);
+    let h2 = "2".repeat(64);
+    let h3 = "3".repeat(64);
+
+    let mut r1 = sample_record("shared-id", 0, "ws_s0", &h1);
+    r1.room_id = Some("room_x".into());
+    let (v1, _) = spine.append_artifact_version(r1).unwrap();
+    assert_eq!(v1.version, 1);
+
+    let mut r2 = sample_record("shared-id", 0, "ws_s0", &h2);
+    r2.room_id = Some("room_y".into());
+    let (v2, _) = spine.append_artifact_version(r2).unwrap();
+    assert_eq!(v2.version, 2);
+
+    spine.set_artifact_kv("shared-id", "flag", "1").unwrap();
+
+    let x_list = spine
+        .list_artifact_versions_scoped(&ArtifactScopeFilter {
+            workspace_id: Some("ws_s0".into()),
+            room_id: Some("room_x".into()),
+            ..Default::default()
+        })
+        .unwrap();
+    assert_eq!(x_list.len(), 1);
+    assert_eq!(x_list[0].version, 1);
+
+    assert_eq!(
+        spine
+            .delete_artifacts_by_scope(None, None, Some("room_y"))
+            .unwrap(),
+        1
+    );
+    assert_eq!(
+        spine.get_artifact_kv("shared-id", "flag").unwrap(),
+        Some("1".into())
+    );
+    let surviving_lineage = store
+        .shared_capabilities()
+        .list_artifact_lineage(&v1.artifact_path)
+        .unwrap();
+    assert_eq!(surviving_lineage.len(), 1);
+    assert_eq!(surviving_lineage[0].version, 1);
+
+    // Purged version 2 must never be reused.
+    let mut r3 = sample_record("shared-id", 0, "ws_s0", &h3);
+    r3.room_id = Some("room_z".into());
+    let (v3, _) = spine.append_artifact_version(r3).unwrap();
+    assert_eq!(v3.version, 3);
+}
+
+#[test]
 fn prepared_artifact_append_fences_stale_head_and_consumes_cas_intent_atomically() {
     let store = SqliteTaskStore::new_in_memory().unwrap();
     let spine = store.sovereign_spine();

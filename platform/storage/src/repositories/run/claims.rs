@@ -55,21 +55,35 @@ impl RunRepository {
                     claim.worker_run_id,
                 ],
             ),
-            ClaimStatus::Released => conn.execute(
-                "UPDATE dispatch_claims SET
-                    status = ?2,
-                    dispatched_at = ?3,
-                    released_at = ?4,
-                    worker_run_id = ?5
-                 WHERE id = ?1 AND status IN ('pending', 'dispatched')",
-                params![
-                    claim.id,
-                    claim.status.to_string(),
-                    claim.dispatched_at.map(|dt| dt.to_rfc3339()),
-                    claim.released_at.map(|dt| dt.to_rfc3339()),
-                    claim.worker_run_id,
-                ],
-            ),
+            ClaimStatus::Released => match claim.worker_run_id.as_deref() {
+                None => conn.execute(
+                    "UPDATE dispatch_claims SET
+                        status = ?2,
+                        dispatched_at = ?3,
+                        released_at = ?4
+                     WHERE id = ?1 AND status = 'pending' AND worker_run_id IS NULL",
+                    params![
+                        claim.id,
+                        claim.status.to_string(),
+                        claim.dispatched_at.map(|dt| dt.to_rfc3339()),
+                        claim.released_at.map(|dt| dt.to_rfc3339()),
+                    ],
+                ),
+                Some(worker_id) => conn.execute(
+                    "UPDATE dispatch_claims SET
+                        status = ?2,
+                        dispatched_at = ?3,
+                        released_at = ?4
+                     WHERE id = ?1 AND status = 'dispatched' AND worker_run_id = ?5",
+                    params![
+                        claim.id,
+                        claim.status.to_string(),
+                        claim.dispatched_at.map(|dt| dt.to_rfc3339()),
+                        claim.released_at.map(|dt| dt.to_rfc3339()),
+                        worker_id,
+                    ],
+                ),
+            },
             _ => conn.execute(
                 "UPDATE dispatch_claims SET
                     status = ?2,
@@ -99,10 +113,17 @@ impl RunRepository {
                 .map_err(|e| DomainError::Validation(e.to_string()))?;
 
             if let Some((current_status, current_worker_run_id)) = existing {
-                if current_status == claim.status.to_string()
-                    && (claim.status != ClaimStatus::Dispatched
-                        || current_worker_run_id == claim.worker_run_id)
-                {
+                let idempotent_dispatched = claim.status == ClaimStatus::Dispatched
+                    && current_status == "dispatched"
+                    && current_worker_run_id == claim.worker_run_id;
+                let idempotent_released = claim.status == ClaimStatus::Released
+                    && current_status == "released"
+                    && current_worker_run_id == claim.worker_run_id;
+                let idempotent_other = !matches!(
+                    claim.status,
+                    ClaimStatus::Dispatched | ClaimStatus::Released
+                ) && current_status == claim.status.to_string();
+                if idempotent_dispatched || idempotent_released || idempotent_other {
                     return Ok(());
                 }
                 return Err(DomainError::Conflict(format!(
@@ -274,5 +295,23 @@ mod cas_race_tests {
                 .as_deref(),
             Some("w1")
         );
+
+        // Stale dispatcher holding Pending snapshot (worker_run_id = None) must not release w1.
+        let mut stale = store.runs().get_claim(&a.id).unwrap().unwrap();
+        stale.status = ClaimStatus::Pending;
+        stale.worker_run_id = None;
+        stale.release().unwrap();
+        assert!(matches!(
+            store.runs().update_claim(&stale),
+            Err(DomainError::Conflict(_))
+        ));
+        let still_active = store.runs().get_claim(&a.id).unwrap().unwrap();
+        assert_eq!(still_active.status, ClaimStatus::Dispatched);
+        assert_eq!(still_active.worker_run_id.as_deref(), Some("w1"));
+
+        // Owner worker w1 can release its own dispatched claim idempotently.
+        a.release().unwrap();
+        assert!(store.runs().update_claim(&a).is_ok());
+        assert!(store.runs().update_claim(&a).is_ok());
     }
 }

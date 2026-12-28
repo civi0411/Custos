@@ -225,12 +225,14 @@ impl MaintenanceRepository {
             let now_iso = now.to_rfc3339();
 
             if opts.prune_expired_commands {
+                // Keep a payload-free tombstone so delayed retries past TTL cannot re-enter as New.
                 report.commands_deleted = conn
                     .execute(
-                        "DELETE FROM command_ledger WHERE state = 'completed' AND ((expires_at_ms IS NOT NULL AND expires_at_ms <= ?1) OR expires_at <= ?2)",
+                        "UPDATE command_ledger SET state = 'expired', result_json = ''
+                         WHERE state = 'completed' AND ((expires_at_ms IS NOT NULL AND expires_at_ms <= ?1) OR expires_at <= ?2)",
                         params![now_ms, now_iso],
                     )
-                    .map_err(|e| DomainError::Validation(format!("Failed pruning command_ledger: {e}")))?;
+                    .map_err(|e| DomainError::Validation(format!("Failed tombstoning expired command_ledger rows: {e}")))?;
             }
 
             if opts.prune_outbox_messages {

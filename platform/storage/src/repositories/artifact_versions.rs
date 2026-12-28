@@ -227,11 +227,14 @@ impl SovereignSpineRepository {
     ) -> Result<Vec<ArtifactVersionRecord>, DomainError> {
         let reader = self.db.reader()?;
         let mut clauses: Vec<String> = Vec::new();
+        let mut sub_clauses: Vec<String> = Vec::new();
         let mut values: Vec<SqlValue> = Vec::new();
         let mut bind = |col: &str, val: Option<&str>| {
             if let Some(v) = val.map(str::trim).filter(|s| !s.is_empty()) {
                 values.push(SqlValue::Text(v.to_string()));
-                clauses.push(format!("v.{col} = ?{}", values.len()));
+                let idx = values.len();
+                clauses.push(format!("v.{col} = ?{idx}"));
+                sub_clauses.push(format!("{col} = ?{idx}"));
             }
         };
         bind("workbench_id", filter.workbench_id.as_deref());
@@ -244,6 +247,11 @@ impl SovereignSpineRepository {
             String::new()
         } else {
             format!("WHERE {}", clauses.join(" AND "))
+        };
+        let sub_where_sql = if sub_clauses.is_empty() {
+            String::new()
+        } else {
+            format!("WHERE {}", sub_clauses.join(" AND "))
         };
         let limit = if filter.limit == 0 {
             50
@@ -258,6 +266,7 @@ impl SovereignSpineRepository {
              INNER JOIN (
                 SELECT artifact_id, MAX(version) AS max_v
                 FROM artifact_versions
+                {sub_where_sql}
                 GROUP BY artifact_id
              ) latest ON v.artifact_id = latest.artifact_id AND v.version = latest.max_v
              {where_sql}
@@ -304,53 +313,105 @@ impl SovereignSpineRepository {
             return Ok(0);
         }
         let where_sql = clauses.join(" OR ");
-        let conn = self.db.lock()?;
+        let mut conn = self.db.lock()?;
+        let tx = conn
+            .transaction()
+            .map_err(|e| DomainError::Validation(e.to_string()))?;
         let params_refs: Vec<&dyn rusqlite::ToSql> =
             values.iter().map(|v| v as &dyn rusqlite::ToSql).collect();
+        let now = chrono::Utc::now().timestamp();
 
-        // Unpin matching CAS & lineage entries first so reaper can reclaim orphaned CAS blobs.
-        conn.execute(
+        // Persist monotonic high-watermarks before removing rows so purged version numbers are never reused.
+        tx.execute(
             &format!(
-                "UPDATE cas_blobs SET pin_count = MAX(0, pin_count - 1) WHERE sha256 IN (
+                "INSERT INTO artifact_version_high_watermarks (artifact_id, max_version, updated_at)
+                 SELECT artifact_id, MAX(version), ?{}
+                 FROM artifact_versions WHERE {where_sql}
+                 GROUP BY artifact_id
+                 ON CONFLICT(artifact_id) DO UPDATE SET
+                    max_version = MAX(artifact_version_high_watermarks.max_version, excluded.max_version),
+                    updated_at = excluded.updated_at",
+                values.len() + 1
+            ),
+            rusqlite::params_from_iter(params_refs.iter().copied().chain([&now as &dyn rusqlite::ToSql])),
+        )
+        .map_err(|e| DomainError::Validation(format!("Failed updating artifact watermark: {e}")))?;
+
+        // Track affected artifact IDs before deletion so shared KV/edges survive when peer versions exist.
+        let affected_ids: Vec<String> = {
+            let mut stmt = tx
+                .prepare(&format!(
+                    "SELECT DISTINCT artifact_id FROM artifact_versions WHERE {where_sql}"
+                ))
+                .map_err(|e| DomainError::Validation(e.to_string()))?;
+            let rows = stmt
+                .query_map(params_refs.as_slice(), |r| r.get::<_, String>(0))
+                .map_err(|e| DomainError::Validation(e.to_string()))?;
+            rows.collect::<Result<Vec<_>, _>>()
+                .map_err(|e| DomainError::Validation(e.to_string()))?
+        };
+
+        // Unpin matching CAS blobs (one decrement per deleted version row referencing the hash).
+        tx.execute(
+            &format!(
+                "UPDATE cas_blobs SET pin_count = MAX(0, pin_count - COALESCE((
+                    SELECT COUNT(*) FROM artifact_versions v
+                    WHERE ({where_sql}) AND v.cas_sha256 = cas_blobs.sha256
+                ), 0))
+                WHERE sha256 IN (
                     SELECT cas_sha256 FROM artifact_versions WHERE {where_sql} AND cas_sha256 IS NOT NULL
                 )"
             ),
             params_refs.as_slice(),
         )
         .map_err(|e| DomainError::Validation(format!("Failed unpinning CAS blobs: {e}")))?;
-        let _ = conn.execute(
+
+        // Delete only the lineage nodes matching the removed (artifact_path, version) rows.
+        tx.execute(
             &format!(
-                "DELETE FROM artifact_kv_state WHERE artifact_id IN (
-                    SELECT artifact_id FROM artifact_versions WHERE {where_sql}
+                "DELETE FROM artifact_lineage WHERE EXISTS (
+                    SELECT 1 FROM artifact_versions v
+                    WHERE ({where_sql})
+                      AND artifact_lineage.artifact_path = v.artifact_path
+                      AND artifact_lineage.version = v.version
                 )"
             ),
             params_refs.as_slice(),
-        );
-        let _ = conn.execute(
-            &format!(
-                "DELETE FROM artifact_lineage_edges WHERE EXISTS (
-                    SELECT 1 FROM artifact_versions v WHERE {where_sql}
-                    AND (
-                        artifact_lineage_edges.child_urr LIKE '%/artifact/' || v.artifact_id || '#%'
-                        OR artifact_lineage_edges.parent_urr LIKE '%/artifact/' || v.artifact_id || '#%'
-                    )
-                )"
-            ),
-            params_refs.as_slice(),
-        );
-        let _ = conn.execute(
-            &format!(
-                "DELETE FROM artifact_lineage WHERE artifact_path IN (
-                    SELECT artifact_path FROM artifact_versions WHERE {where_sql}
-                )"
-            ),
-            params_refs.as_slice(),
-        );
-        let removed = conn
+        )
+        .map_err(|e| DomainError::Validation(format!("Failed deleting artifact lineage: {e}")))?;
+
+        let removed = tx
             .execute(
                 &format!("DELETE FROM artifact_versions WHERE {where_sql}"),
                 params_refs.as_slice(),
             )
+            .map_err(|e| DomainError::Validation(e.to_string()))?;
+
+        // Only remove shared KV and lineage edges once zero surviving versions remain for an artifact_id.
+        for aid in affected_ids {
+            let remaining: i64 = tx
+                .query_row(
+                    "SELECT COUNT(*) FROM artifact_versions WHERE artifact_id = ?1",
+                    params![aid],
+                    |r| r.get(0),
+                )
+                .map_err(|e| DomainError::Validation(e.to_string()))?;
+            if remaining == 0 {
+                tx.execute(
+                    "DELETE FROM artifact_kv_state WHERE artifact_id = ?1",
+                    params![aid],
+                )
+                .map_err(|e| DomainError::Validation(e.to_string()))?;
+                tx.execute(
+                    "DELETE FROM artifact_lineage_edges
+                     WHERE child_urr LIKE '%/artifact/' || ?1 || '#%'
+                        OR parent_urr LIKE '%/artifact/' || ?1 || '#%'",
+                    params![aid],
+                )
+                .map_err(|e| DomainError::Validation(e.to_string()))?;
+            }
+        }
+        tx.commit()
             .map_err(|e| DomainError::Validation(e.to_string()))?;
         Ok(removed)
     }

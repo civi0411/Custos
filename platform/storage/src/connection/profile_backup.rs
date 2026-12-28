@@ -485,6 +485,12 @@ pub fn restore_profile_snapshot(
             manifest.format_version, PROFILE_BACKUP_FORMAT_VERSION
         )));
     }
+    if manifest.format_version >= 2 && !manifest.entries.iter().any(|e| e.rel_path == "custos.db") {
+        return Err(DomainError::Validation(
+            "Incomplete backup manifest: format_version 2 requires core SQLite database 'custos.db'"
+                .into(),
+        ));
+    }
     if target_profile_dir.exists() {
         let non_empty = fs::read_dir(target_profile_dir)
             .map_err(|e| DomainError::Validation(e.to_string()))?
