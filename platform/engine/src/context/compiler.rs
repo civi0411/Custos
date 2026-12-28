@@ -86,8 +86,16 @@ pub fn compile_session_history(
         }
     } else {
         let mut running = total_chars;
+        // Reserve deterministic carried-forward headroom upfront so byte 0 stays KV-cache stable
+        // and the compiled history never exceeds max_history_chars.
+        let cf_cap = if max_history_chars >= 256 {
+            (max_history_chars / 6).min(1_024)
+        } else {
+            0
+        };
+        let turn_budget = max_history_chars.saturating_sub(cf_cap);
         let mut start_idx = 0usize;
-        while start_idx < rev_turns.len() && running > max_history_chars {
+        while start_idx < rev_turns.len() && running > turn_budget {
             running = running.saturating_sub(rev_turns[start_idx].2);
             start_idx += 1;
         }
@@ -128,7 +136,8 @@ pub fn compile_session_history(
                     omitted_entry_ids.push(eid);
                 }
             }
-            if effective_start > 0 && max_history_chars >= 256 {
+            let cf_budget = cf_cap;
+            if effective_start > 0 && cf_budget > 0 {
                 let dropped_epochs: Vec<crate::context::epoch_compactor::EpochTurn> = rev_turns
                     [..effective_start]
                     .iter()
@@ -153,8 +162,14 @@ pub fn compile_session_history(
                 if let Some(cf) =
                     crate::context::epoch_compactor::build_carried_forward_block(&dropped_epochs)
                 {
-                    history.push_str(&cf);
-                    history.push_str("\n[Earlier turns archived in FTS5 — call search_conversation to recall exact details]\n");
+                    let marker = "\n[Earlier turns archived in FTS5 — call search_conversation to recall exact details]\n";
+                    let block = format!("{cf}{marker}");
+                    if block.chars().count() <= cf_budget {
+                        history.push_str(&block);
+                    } else {
+                        let clipped: String = block.chars().take(cf_budget).collect();
+                        history.push_str(&clipped);
+                    }
                 }
             }
             for (id, text, _) in &rev_turns[effective_start..] {
@@ -463,14 +478,14 @@ mod tests {
             occurred_at: "2026-10-11T00:00:00Z".into(),
         };
 
-        // Compute exact 12-turn character budget so turns 0..12 fit, and turn 13..=20
-        // advance start_idx 1..=8, all anchoring at epoch_start = 8 (entry_id = 9).
-        let max_chars = 6 * "User: turn-payload-00-fixed-width\n".len()
-            + 6 * "Assistant: turn-payload-01-fixed-width\n".len();
+        // Compute exact 12-turn character budget plus deterministic 1/6 carried-forward
+        // reserve (`turn_budget = 526 - 87 = 439 >= 438`). Starting at 15 turns (`545 > 526`)
+        // forces eviction with start_idx=3..=8 all anchoring at epoch_start = 8 (entry_id = 9).
+        let max_chars = 526;
         let mut journal: Vec<SessionJournalEntry> =
-            (0..13).map(|i| make_entry((i + 1) as i64, i)).collect();
+            (0..15).map(|i| make_entry((i + 1) as i64, i)).collect();
 
-        let first_evicted = compile_session_history(&journal, "next-q-13", max_chars);
+        let first_evicted = compile_session_history(&journal, "next-q-15", max_chars);
         assert_eq!(first_evicted.included_entry_ids.first().copied(), Some(9));
         let prefix_end = first_evicted
             .prompt
@@ -478,7 +493,7 @@ mod tests {
             .expect("history block present");
         let baseline_prefix = first_evicted.prompt[..prefix_end].to_string();
 
-        for step in 13..20 {
+        for step in 15..20 {
             journal.push(make_entry((step + 1) as i64, step));
             let compiled =
                 compile_session_history(&journal, &format!("next-q-{}", step + 1), max_chars);

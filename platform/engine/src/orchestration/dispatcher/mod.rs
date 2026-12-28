@@ -224,10 +224,32 @@ impl WorkflowDispatcher {
 
         claim.release()?;
 
-        // Propagate store error: if persistence fails, in-memory active state remains untouched.
-        // Storage I/O is performed WITHOUT holding the in-memory write lock.
+        // Propagate store error: refresh in-memory cache from authoritative store row on conflict/failure.
         if let Some(ref store) = self.run_store {
-            store.update_claim(&claim).await?;
+            if let Err(err) = store.update_claim(&claim).await {
+                if let Ok(latest) = store.get_claim(claim_id).await {
+                    let key = Self::index_key(&claim.task_id, claim.node_id.as_deref());
+                    let mut state = self.state.write().await;
+                    match latest {
+                        Some(fresh)
+                            if matches!(
+                                fresh.status,
+                                ClaimStatus::Pending | ClaimStatus::Dispatched
+                            ) =>
+                        {
+                            state.active_index.insert(key, fresh.id.clone());
+                            state.claims.insert(fresh.id.clone(), fresh);
+                        }
+                        _ => {
+                            if state.active_index.get(&key).map(String::as_str) == Some(claim_id) {
+                                state.active_index.remove(&key);
+                            }
+                            state.claims.remove(claim_id);
+                        }
+                    }
+                }
+                return Err(err);
+            }
         }
 
         let key = Self::index_key(&claim.task_id, claim.node_id.as_deref());
@@ -278,10 +300,32 @@ impl WorkflowDispatcher {
 
         claim.mark_dispatched(worker_run_id)?;
 
-        // Propagate store error: if persistence fails, in-memory state remains untouched.
-        // Storage I/O is performed WITHOUT holding the in-memory write lock.
+        // Propagate store error: refresh in-memory cache from authoritative store row on conflict/failure.
         if let Some(ref store) = self.run_store {
-            store.update_claim(&claim).await?;
+            if let Err(err) = store.update_claim(&claim).await {
+                if let Ok(latest) = store.get_claim(claim_id).await {
+                    let key = Self::index_key(&claim.task_id, claim.node_id.as_deref());
+                    let mut state = self.state.write().await;
+                    match latest {
+                        Some(fresh)
+                            if matches!(
+                                fresh.status,
+                                ClaimStatus::Pending | ClaimStatus::Dispatched
+                            ) =>
+                        {
+                            state.active_index.insert(key, fresh.id.clone());
+                            state.claims.insert(fresh.id.clone(), fresh);
+                        }
+                        _ => {
+                            if state.active_index.get(&key).map(String::as_str) == Some(claim_id) {
+                                state.active_index.remove(&key);
+                            }
+                            state.claims.remove(claim_id);
+                        }
+                    }
+                }
+                return Err(err);
+            }
         }
 
         let mut state = self.state.write().await;

@@ -196,15 +196,20 @@ impl T5LeadWorkerCoordinator {
 
         let fragment = worker_results
             .iter()
+            .filter(|r| r.status == custos_contracts::oi::WorkerStatus::Sufficient)
             .enumerate()
             .map(|(i, r)| format!("[W{}] {}", i + 1, r.payload))
             .collect::<Vec<_>>()
             .join(" | ");
+        let mut end = fragment.len().min(300);
+        while !fragment.is_char_boundary(end) {
+            end = end.saturating_sub(1);
+        }
 
         let payload = format!(
             "[T5 Lead-Worker] task={task_id} workers={} synthesis={}",
             worker_results.len(),
-            &fragment[..fragment.len().min(300)]
+            &fragment[..end]
         );
 
         Ok(T5SynthesisResult {

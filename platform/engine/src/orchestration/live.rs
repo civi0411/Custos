@@ -143,13 +143,33 @@ impl LiveRuns {
                 .get("id")
                 .and_then(|v| v.as_str())
                 .map(str::to_string);
-            if let Some(id_str) = id {
+            if let Some(id_str) = id.as_deref() {
                 p.snapshot
                     .ui_surfaces
-                    .retain(|s| s.get("id").and_then(|v| v.as_str()) != Some(id_str.as_str()));
+                    .retain(|s| s.get("id").and_then(|v| v.as_str()) != Some(id_str));
             }
-            p.snapshot.ui_surfaces.push(payload.clone());
-            if p.snapshot.ui_surfaces.len() > 32 {
+            let payload_bytes = serde_json::to_string(&payload)
+                .map(|s| s.len())
+                .unwrap_or(0);
+            let entry = if payload_bytes > MAX_BYTES / 2 {
+                serde_json::json!({
+                    "id": id.unwrap_or_default(),
+                    "truncated": true,
+                    "bytes": payload_bytes,
+                })
+            } else {
+                payload.clone()
+            };
+            p.snapshot.ui_surfaces.push(entry);
+            while p.snapshot.ui_surfaces.len() > 32
+                || serde_json::to_string(&p.snapshot.ui_surfaces)
+                    .map(|s| s.len())
+                    .unwrap_or(0)
+                    > MAX_BYTES
+            {
+                if p.snapshot.ui_surfaces.len() <= 1 {
+                    break;
+                }
                 p.snapshot.ui_surfaces.remove(0);
             }
         }
@@ -158,6 +178,9 @@ impl LiveRuns {
                 if p.snapshot.text.len().saturating_add(text.len()) <= MAX_BYTES {
                     p.snapshot.text.push_str(text);
                 } else {
+                    p.snapshot.status = "failed".into();
+                    p.snapshot.error = Some("Live output exceeded 2 MiB byte limit".into());
+                    p.snapshot.cursor += 1;
                     p.cancel.cancel();
                     return;
                 }

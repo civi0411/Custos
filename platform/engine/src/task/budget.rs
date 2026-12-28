@@ -7,17 +7,24 @@ use custos_contracts::{new_id, Budget, DomainError, Headroom, ReservationToken};
 use std::collections::HashMap;
 use std::sync::{Arc, RwLock};
 
+#[derive(Debug)]
+struct BudgetState {
+    budget: Budget,
+    active_reservations: HashMap<String, ReservationToken>,
+}
+
 #[derive(Debug, Clone)]
 pub struct BudgetGovernor {
-    budget: Arc<RwLock<Budget>>,
-    active_reservations: Arc<RwLock<HashMap<String, ReservationToken>>>,
+    state: Arc<RwLock<BudgetState>>,
 }
 
 impl BudgetGovernor {
     pub fn new(budget: Budget) -> Self {
         Self {
-            budget: Arc::new(RwLock::new(budget)),
-            active_reservations: Arc::new(RwLock::new(HashMap::new())),
+            state: Arc::new(RwLock::new(BudgetState {
+                budget,
+                active_reservations: HashMap::new(),
+            })),
         }
     }
 
@@ -28,8 +35,8 @@ impl BudgetGovernor {
         spans: u32,
         tokens: u64,
     ) -> Result<ReservationToken, DomainError> {
-        let mut budget_guard = self.budget.write().unwrap_or_else(|e| e.into_inner());
-        budget_guard.reserve(spans, tokens)?;
+        let mut state = self.state.write().unwrap_or_else(|e| e.into_inner());
+        state.budget.reserve(spans, tokens)?;
 
         let token = ReservationToken {
             token_id: new_id("rsrv"),
@@ -37,77 +44,80 @@ impl BudgetGovernor {
             reserved_spans: spans,
             reserved_tokens: tokens,
         };
-
-        let mut res_guard = self
+        state
             .active_reservations
-            .write()
-            .unwrap_or_else(|e| e.into_inner());
-        res_guard.insert(token.token_id.clone(), token.clone());
+            .insert(token.token_id.clone(), token.clone());
 
         Ok(token)
     }
 
-    /// Settles the actual consumption after receiving ExecutionReceipt.
+    /// Settles the actual consumption atomically against the caller's own reservation.
+    /// Keeps the reservation token intact if validation fails so callers can still refund.
     pub fn settle(
         &self,
         token_id: &str,
         actual_spans: u32,
         actual_tokens: u64,
     ) -> Result<(), DomainError> {
-        let mut res_guard = self
-            .active_reservations
-            .write()
-            .unwrap_or_else(|e| e.into_inner());
-        let token = res_guard
-            .remove(token_id)
-            .ok_or_else(|| DomainError::NotFound {
-                kind: "ReservationToken".into(),
-                id: token_id.into(),
-            })?;
+        let mut state = self.state.write().unwrap_or_else(|e| e.into_inner());
+        let token =
+            state
+                .active_reservations
+                .get(token_id)
+                .ok_or_else(|| DomainError::NotFound {
+                    kind: "ReservationToken".into(),
+                    id: token_id.into(),
+                })?;
 
-        let mut budget_guard = self.budget.write().unwrap_or_else(|e| e.into_inner());
-        // Settle reservation against actuals
-        budget_guard.settle(actual_spans, actual_tokens)?;
-
-        // If reserved amount exceeded actual, refund remaining difference
-        let span_diff = token.reserved_spans.saturating_sub(actual_spans);
-        let token_diff = token.reserved_tokens.saturating_sub(actual_tokens);
-        if span_diff > 0 || token_diff > 0 {
-            budget_guard.refund(span_diff, token_diff)?;
+        if actual_spans > token.reserved_spans || actual_tokens > token.reserved_tokens {
+            return Err(DomainError::InvariantViolation(format!(
+                "Cannot settle {actual_spans} spans and {actual_tokens} tokens from reservation '{}' of {} spans and {} tokens",
+                token_id, token.reserved_spans, token.reserved_tokens
+            )));
         }
 
+        let mut next_budget = state.budget.clone();
+        next_budget.settle(actual_spans, actual_tokens)?;
+        let span_diff = token.reserved_spans - actual_spans;
+        let token_diff = token.reserved_tokens - actual_tokens;
+        if span_diff > 0 || token_diff > 0 {
+            next_budget.refund(span_diff, token_diff)?;
+        }
+
+        state.budget = next_budget;
+        state.active_reservations.remove(token_id);
         Ok(())
     }
 
-    /// Refunds the entire reservation upon action cancellation or dispatch failure.
+    /// Refunds the entire reservation atomically upon cancellation or dispatch failure.
     pub fn refund(&self, token_id: &str) -> Result<(), DomainError> {
-        let mut res_guard = self
-            .active_reservations
-            .write()
-            .unwrap_or_else(|e| e.into_inner());
-        let token = res_guard
-            .remove(token_id)
-            .ok_or_else(|| DomainError::NotFound {
-                kind: "ReservationToken".into(),
-                id: token_id.into(),
-            })?;
+        let mut state = self.state.write().unwrap_or_else(|e| e.into_inner());
+        let token =
+            state
+                .active_reservations
+                .get(token_id)
+                .ok_or_else(|| DomainError::NotFound {
+                    kind: "ReservationToken".into(),
+                    id: token_id.into(),
+                })?;
 
-        let mut budget_guard = self.budget.write().unwrap_or_else(|e| e.into_inner());
-        budget_guard.refund(token.reserved_spans, token.reserved_tokens)?;
-
+        let mut next_budget = state.budget.clone();
+        next_budget.refund(token.reserved_spans, token.reserved_tokens)?;
+        state.budget = next_budget;
+        state.active_reservations.remove(token_id);
         Ok(())
     }
 
     /// Provides abstract headroom signal (Abundant, Constrained, Critical) without leaking raw counters (Anti-Gaming).
     pub fn headroom(&self) -> Headroom {
-        let budget_guard = self.budget.read().unwrap_or_else(|e| e.into_inner());
-        budget_guard.headroom()
+        let state = self.state.read().unwrap_or_else(|e| e.into_inner());
+        state.budget.headroom()
     }
 
     /// Returns a snapshot of the current budget metrics.
     pub fn snapshot(&self) -> Budget {
-        let budget_guard = self.budget.read().unwrap_or_else(|e| e.into_inner());
-        budget_guard.clone()
+        let state = self.state.read().unwrap_or_else(|e| e.into_inner());
+        state.budget.clone()
     }
 }
 
@@ -141,5 +151,35 @@ mod tests {
         let snap2 = governor.snapshot();
         assert_eq!(snap2.reserved_tokens, 0);
         assert_eq!(governor.headroom(), Headroom::Abundant);
+    }
+
+    #[test]
+    fn failed_settle_preserves_token_and_never_consumes_peer_reservation() {
+        let governor = BudgetGovernor::new(Budget::new(10, 1000, 100));
+        let solo = governor.reserve("solo", 1, 100).expect("reserve solo");
+        assert!(matches!(
+            governor.settle(&solo.token_id, 1, 1500),
+            Err(DomainError::InvariantViolation(_))
+        ));
+        assert_eq!(governor.snapshot().reserved_tokens, 100);
+        governor
+            .refund(&solo.token_id)
+            .expect("refund still works after failed settle");
+        assert_eq!(governor.snapshot().reserved_tokens, 0);
+
+        let a = governor.reserve("A", 1, 100).expect("reserve A");
+        let b = governor.reserve("B", 1, 300).expect("reserve B");
+        assert!(matches!(
+            governor.settle(&a.token_id, 1, 250),
+            Err(DomainError::InvariantViolation(_))
+        ));
+        assert_eq!(governor.snapshot().reserved_tokens, 400);
+        governor.refund(&a.token_id).expect("refund A");
+        governor.refund(&b.token_id).expect("refund B full 300");
+        assert_eq!(governor.snapshot().reserved_tokens, 0);
+        assert!(matches!(
+            governor.refund(&b.token_id),
+            Err(DomainError::NotFound { .. })
+        ));
     }
 }

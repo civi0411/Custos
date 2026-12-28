@@ -226,8 +226,9 @@ impl WorkloadAdmissionPort for WorkloadAdmissionCoordinator {
         let lane = request.effective_lane();
         let policy = self.resolve_policy(&request.owner_id).await;
 
-        let mut devs = self.devices.write().await;
+        // Lock order matches sweep_orphaned_leases & release_lease (leases -> devs) to avoid deadlock.
         let mut leases = self.leases.write().await;
+        let mut devs = self.devices.write().await;
 
         // 1. Lane concurrency quota check & arbitration
         let current_lane_count = leases
@@ -374,8 +375,9 @@ impl WorkloadAdmissionPort for WorkloadAdmissionCoordinator {
                 });
             }
             if committed_mb.saturating_add(req_mb) > slot.device.total_memory_mb {
+                slot.queue.push_back(request.clone());
                 return Ok(WorkloadAdmissionVerdict::Queued {
-                    queue_position: slot.queue.len() + 1,
+                    queue_position: slot.queue.len(),
                     reason: format!(
                         "Cumulative memory demand ({} + {} MB) exceeds device capacity ({} MB)",
                         committed_mb, req_mb, slot.device.total_memory_mb
@@ -438,7 +440,7 @@ impl WorkloadAdmissionPort for WorkloadAdmissionCoordinator {
             }
             slot.active_shared_leases.remove(lease_id);
             slot.lease_memory_mb.remove(lease_id);
-            let _ = slot.queue.pop_front();
+            // Keep queued requests intact until an explicit wakeup/drain loop consumes them.
         }
 
         Ok(())
