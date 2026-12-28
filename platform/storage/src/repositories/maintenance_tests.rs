@@ -55,6 +55,21 @@ fn maintenance_prunes_expired_commands_outbox_and_cascades_task_delete() {
         })
         .unwrap();
     assert_eq!(rep.commands_deleted, 1);
+    assert_eq!(
+        store
+            .maintenance()
+            .storage_stats()
+            .unwrap()
+            .command_ledger_expired,
+        0
+    );
+    assert!(matches!(
+        store
+            .command_ledger()
+            .admit("c1", "v1.system.metrics", "d", None, 2_000, 1_000)
+            .unwrap(),
+        custos_contracts::CommandAdmission::Conflict(msg) if msg.contains("expired")
+    ));
     // Only om_done_old is pruned; fresh published, uncertain, and pending must survive.
     assert_eq!(rep.outbox_messages_deleted, 1);
     assert_eq!(

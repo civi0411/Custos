@@ -112,3 +112,39 @@ fn restore_rejects_unsupported_format_version() {
     assert!(err.to_string().contains("format_version"));
     assert!(!target.exists());
 }
+
+#[test]
+fn restore_rejects_v2_manifest_missing_core_sqlite_database() {
+    let tmp = tempfile::tempdir().unwrap();
+    let profile_dir = tmp.path().join("src");
+    fs::create_dir_all(&profile_dir).unwrap();
+    let store = SqliteTaskStore::new(profile_dir.join("custos.db").to_str().unwrap()).unwrap();
+    let cas_root = profile_dir.join("artifacts");
+    fs::create_dir_all(&cas_root).unwrap();
+    fs::write(cas_root.join("dummy"), b"cas").unwrap();
+    let archive_dir = tmp.path().join("archive");
+    let mut manifest = store
+        .db()
+        .export_profile_snapshot(&archive_dir, &[cas_root], false)
+        .unwrap();
+
+    // Drop custos.db from entries while leaving format_version=2 and any CAS entry intact.
+    manifest["entries"]
+        .as_array_mut()
+        .unwrap()
+        .retain(|e| e["rel_path"] != "custos.db");
+    fs::write(archive_dir.join("manifest.json"), manifest.to_string()).unwrap();
+
+    let target = tmp.path().join("restored_missing_core");
+    let err = restore_profile_snapshot(&archive_dir, &target).unwrap_err();
+    assert!(err.to_string().contains("custos.db"));
+    assert!(!target.exists());
+
+    // Empty entries list with current format_version must also fail closed.
+    manifest["entries"] = serde_json::json!([]);
+    fs::write(archive_dir.join("manifest.json"), manifest.to_string()).unwrap();
+    let target_empty = tmp.path().join("restored_empty_entries");
+    let err_empty = restore_profile_snapshot(&archive_dir, &target_empty).unwrap_err();
+    assert!(err_empty.to_string().contains("custos.db"));
+    assert!(!target_empty.exists());
+}

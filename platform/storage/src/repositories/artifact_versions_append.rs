@@ -241,6 +241,9 @@ impl SovereignSpineRepository {
                     UNION ALL
                     SELECT version, content_hash
                     FROM artifact_lineage WHERE artifact_path = ?2
+                    UNION ALL
+                    SELECT max_version AS version, '' AS content_hash
+                    FROM artifact_version_high_watermarks WHERE artifact_id = ?1
                 ) ORDER BY version DESC LIMIT 1",
                 params![rec.artifact_id, rec.artifact_path],
                 |row| Ok((row.get(0)?, row.get(1)?)),
@@ -267,7 +270,20 @@ impl SovereignSpineRepository {
                 "Artifact version counter is exhausted".into(),
             ));
         }
+        let parent_hash = previous
+            .as_ref()
+            .map(|(_, hash)| hash.clone())
+            .filter(|h| !h.is_empty());
         insert_artifact_version_row(&tx, &rec)?;
+        tx.execute(
+            "INSERT INTO artifact_version_high_watermarks (artifact_id, max_version, updated_at)
+             VALUES (?1, ?2, ?3)
+             ON CONFLICT(artifact_id) DO UPDATE SET
+                max_version = MAX(artifact_version_high_watermarks.max_version, excluded.max_version),
+                updated_at = excluded.updated_at",
+            params![rec.artifact_id, rec.version as i64, rec.created_at],
+        )
+        .map_err(|e| DomainError::Validation(format!("Failed recording artifact watermark: {e}")))?;
         let node_id = format!("{}_{}", rec.artifact_path, rec.version);
         tx.execute(
             "INSERT INTO artifact_lineage (
@@ -280,7 +296,7 @@ impl SovereignSpineRepository {
                 rec.version as i64,
                 rec.cas_sha256,
                 rec.run_id,
-                previous.as_ref().map(|(_, hash)| hash),
+                parent_hash,
                 rec.created_at,
             ],
         )

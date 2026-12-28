@@ -80,6 +80,12 @@ impl CommandLedgerRepository {
                 )));
             }
 
+            if state == "expired" {
+                return Ok(CommandAdmission::Conflict(format!(
+                    "Command ID '{command_id}' has expired"
+                )));
+            }
+
             if let Some(exp) = exp_ms {
                 if exp > 0 && exp <= now_ms {
                     return Ok(CommandAdmission::Conflict(format!(
