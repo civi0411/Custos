@@ -162,10 +162,25 @@ pub fn calculate_pbo_cscv_purged(
         }
         let _ = test_len;
 
-        // Find the in-sample (train) winning candidate (non-finite scores never win)
+        // Skip degenerate splits where all candidates tie identically (e.g., 0 fills across board).
         let clean = |s: f64| if s.is_finite() { s } else { f64::NEG_INFINITY };
+        let first_test = clean(test_scores[0]);
+        let has_test_dispersion = test_scores
+            .iter()
+            .skip(1)
+            .any(|&s| (clean(s) - first_test).abs() > 1e-12);
+        let first_train = clean(train_scores[0]);
+        let has_train_dispersion = train_scores
+            .iter()
+            .skip(1)
+            .any(|&s| (clean(s) - first_train).abs() > 1e-12);
+        if !has_train_dispersion || !has_test_dispersion {
+            continue;
+        }
+
+        // Find the in-sample (train) winning candidate (non-finite scores never win)
         let mut is_winner = 0;
-        let mut best_train_score = clean(train_scores[0]);
+        let mut best_train_score = first_train;
         for (i, &score) in train_scores.iter().enumerate().skip(1) {
             let s = clean(score);
             if s > best_train_score {
@@ -174,16 +189,21 @@ pub fn calculate_pbo_cscv_purged(
             }
         }
 
-        // Calculate rank of the IS winner in out-of-sample (test) scores
+        // Average 1-based rank of the IS winner in out-of-sample (test) scores (tie-safe).
         let winner_test_score = clean(test_scores[is_winner]);
-        let mut rank = 1;
-        for (i, &score) in test_scores.iter().enumerate() {
-            if i != is_winner && clean(score) < winner_test_score {
-                rank += 1;
+        let mut strictly_worse = 0usize;
+        let mut tied = 0usize;
+        for &score in &test_scores {
+            let s = clean(score);
+            if (s - winner_test_score).abs() <= 1e-12 {
+                tied += 1;
+            } else if s < winner_test_score {
+                strictly_worse += 1;
             }
         }
+        let rank = strictly_worse as f64 + (tied as f64 + 1.0) / 2.0;
 
-        let percentile = (rank as f64 / (num_candidates as f64 + 1.0)).clamp(1e-6, 1.0 - 1e-6);
+        let percentile = (rank / (num_candidates as f64 + 1.0)).clamp(1e-6, 1.0 - 1e-6);
         let logit = (percentile / (1.0 - percentile)).ln();
         logits.push(logit);
     }
@@ -196,7 +216,7 @@ pub fn calculate_pbo_cscv_purged(
             median_logit: 0.0,
             logits: Vec::new(),
             is_overfitted: false,
-            status: "empty_logits".into(),
+            status: "zero_dispersion".into(),
         });
     }
 

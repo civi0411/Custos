@@ -103,6 +103,18 @@ impl QuantRepository {
         let tx = conn
             .transaction()
             .map_err(|e| DomainError::Validation(e.to_string()))?;
+        let trials_count: i64 = tx
+            .query_row(
+                "SELECT COUNT(*) FROM quant_trial_ledger WHERE family_id = ?1",
+                params![fid],
+                |r| r.get(0),
+            )
+            .map_err(|e| DomainError::Validation(format!("Count family trials failed: {e}")))?;
+        if trials_count < 1 {
+            return Err(DomainError::Conflict(format!(
+                "Cannot burn holdout for study family '{fid}' before recording at least one trial"
+            )));
+        }
         let updated = tx
             .execute(
                 "UPDATE quant_study_families
@@ -129,6 +141,20 @@ impl QuantRepository {
                     id: fid.to_string(),
                 }),
             };
+        }
+        let existing_burn: Option<String> = tx
+            .query_row(
+                "SELECT family_id FROM quant_holdout_burns
+                 WHERE dataset_revision = ?1 AND split_revision = ?2 LIMIT 1",
+                params![dataset_revision.trim(), split_revision.trim()],
+                |r| r.get(0),
+            )
+            .optional()
+            .map_err(|e| DomainError::Validation(format!("Check holdout reuse failed: {e}")))?;
+        if let Some(prev_family) = existing_burn {
+            return Err(DomainError::Conflict(format!(
+                "Holdout dataset/split already burned under study family '{prev_family}'"
+            )));
         }
         tx.execute(
             "INSERT INTO quant_holdout_burns (
@@ -173,5 +199,20 @@ mod tests {
             .consume_holdout_burn("b2", "fam-momentum", "c2", "d1", "s1", "human")
             .unwrap_err();
         assert!(second.to_string().contains("quota exhausted"));
+
+        // Zero-trial family must fail closed.
+        repo.ensure_study_family("fam-empty", 1).unwrap();
+        let no_trial = repo
+            .consume_holdout_burn("b3", "fam-empty", "c3", "d2", "s2", "human")
+            .unwrap_err();
+        assert!(no_trial.to_string().contains("at least one trial"));
+
+        // Renaming family_id must not bypass an already-burned (dataset, split) holdout.
+        repo.record_family_trial("t3", "fam-renamed", "c4", "d1", "s1", 1.1)
+            .unwrap();
+        let bypassed = repo
+            .consume_holdout_burn("b4", "fam-renamed", "c4", "d1", "s1", "human")
+            .unwrap_err();
+        assert!(bypassed.to_string().contains("already burned"));
     }
 }

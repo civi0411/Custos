@@ -480,7 +480,9 @@ impl LocalApiDispatcher {
             task.metadata["oi_explain"] = ex.clone();
         }
         task.metadata["dual_ledger"] = dual_ledger.clone();
-        let _ = store.tasks().save_task(&task);
+        if let Err(err) = store.tasks().save_task(&task) {
+            return ApiResponse::error(req.id, format!("Failed saving task '{}': {err}", task.id));
+        }
 
         let dm_seq = store.personas().next_room_sequence_sync(&dm_room_id).ok();
         let mut run_id: Option<String> = None;
