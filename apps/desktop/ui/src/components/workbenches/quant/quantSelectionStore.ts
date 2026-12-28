@@ -47,9 +47,11 @@ export const quantSelectionStore = {
     states.set(scopeKey, next);
     if (scopeKey !== 'global') {
       const globalCurr = this.getSnapshot('global');
+      // Never leak a scoped strategy's gate verdict onto global state (prevents A -> B bleed).
+      const { gatePassed: _scopedGate, ...globalSafePatch } = patch;
       states.set('global', {
         ...globalCurr,
-        ...patch,
+        ...globalSafePatch,
         revision: bumpRevision ? globalCurr.revision + 1 : globalCurr.revision,
       });
     }
