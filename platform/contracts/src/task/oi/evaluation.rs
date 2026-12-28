@@ -143,8 +143,28 @@ impl OptimizationEvaluator {
             if let Some(base_list) = base_by_task.get(task_id) {
                 let mut b_sorted: Vec<&TaskExecutionMetrics> = base_list.clone();
                 let mut c_sorted: Vec<&TaskExecutionMetrics> = cand_list.clone();
-                b_sorted.sort_by(|a, b| a.harness_id.cmp(&b.harness_id));
-                c_sorted.sort_by(|a, b| a.harness_id.cmp(&b.harness_id));
+                b_sorted.sort_by(|a, b| {
+                    b.success
+                        .cmp(&a.success)
+                        .then_with(|| a.harness_id.cmp(&b.harness_id))
+                        .then_with(|| b.quality_score.total_cmp(&a.quality_score))
+                        .then_with(|| {
+                            a.total_economic_cost(config.human_hourly_rate_usd)
+                                .total_cmp(&b.total_economic_cost(config.human_hourly_rate_usd))
+                        })
+                        .then_with(|| a.latency_ms.cmp(&b.latency_ms))
+                });
+                c_sorted.sort_by(|a, b| {
+                    b.success
+                        .cmp(&a.success)
+                        .then_with(|| a.harness_id.cmp(&b.harness_id))
+                        .then_with(|| b.quality_score.total_cmp(&a.quality_score))
+                        .then_with(|| {
+                            a.total_economic_cost(config.human_hourly_rate_usd)
+                                .total_cmp(&b.total_economic_cost(config.human_hourly_rate_usd))
+                        })
+                        .then_with(|| a.latency_ms.cmp(&b.latency_ms))
+                });
                 let pairs = b_sorted.len().min(c_sorted.len());
                 for i in 0..pairs {
                     matched_pairs.push((b_sorted[i], c_sorted[i]));
@@ -199,8 +219,16 @@ impl OptimizationEvaluator {
         let mut sum_cand_lat = 0;
 
         for (base, cand) in &matched_pairs {
-            sum_base_q += base.quality_score;
-            sum_cand_q += cand.quality_score;
+            sum_base_q += if base.success {
+                base.quality_score
+            } else {
+                0.0
+            };
+            sum_cand_q += if cand.success {
+                cand.quality_score
+            } else {
+                0.0
+            };
             sum_base_cost += base.total_economic_cost(config.human_hourly_rate_usd);
             sum_cand_cost += cand.total_economic_cost(config.human_hourly_rate_usd);
             sum_base_lat += base.latency_ms;

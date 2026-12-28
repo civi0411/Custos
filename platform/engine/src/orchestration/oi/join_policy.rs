@@ -50,13 +50,11 @@ impl JoinEvaluator {
         let mut total_tokens = 0u64;
         let mut total_cost = 0.0f32;
         let mut payloads = Vec::new();
-        let mut sufficient_count = 0usize;
 
         for r in results {
             total_tokens += r.tokens_used;
             total_cost += r.cost_usd;
             if r.status == WorkerStatus::Sufficient {
-                sufficient_count += 1;
                 payloads.push(r.payload.clone());
             }
         }
@@ -81,7 +79,24 @@ impl JoinEvaluator {
             }
 
             JoinPolicy::CoverageThreshold { threshold } => {
-                let ratio = sufficient_count as f64 / results.len() as f64;
+                // Deduplicate by packet_id so retrying the same worker cannot inflate coverage.
+                let mut by_packet: std::collections::BTreeMap<&str, WorkerStatus> =
+                    std::collections::BTreeMap::new();
+                for r in results {
+                    by_packet
+                        .entry(r.packet_id.as_str())
+                        .and_modify(|st| {
+                            if r.status == WorkerStatus::Sufficient {
+                                *st = WorkerStatus::Sufficient;
+                            }
+                        })
+                        .or_insert_with(|| r.status.clone());
+                }
+                let unique_sufficient = by_packet
+                    .values()
+                    .filter(|st| **st == WorkerStatus::Sufficient)
+                    .count();
+                let ratio = unique_sufficient as f64 / by_packet.len().max(1) as f64;
                 if ratio >= *threshold {
                     JoinEvaluation::Approved {
                         merged_payload: payloads.join("\n---\n"),
@@ -101,11 +116,11 @@ impl JoinEvaluator {
 
             JoinPolicy::IntegrationOracle => {
                 for r in results {
-                    if r.status == WorkerStatus::Failed || r.status == WorkerStatus::Cancelled {
+                    if r.status != WorkerStatus::Sufficient {
                         return JoinEvaluation::Rejected {
                             reason: format!(
-                                "Integration oracle rejected due to failed worker packet '{}'",
-                                r.packet_id
+                                "Integration oracle rejected due to non-sufficient worker packet '{}' ({:?})",
+                                r.packet_id, r.status
                             ),
                         };
                     }
@@ -181,5 +196,36 @@ mod tests {
 
         let eval = JoinEvaluator::evaluate(&policy, &[r1, r2, r3, r4]);
         assert!(matches!(eval, JoinEvaluation::Approved { .. }));
+    }
+
+    #[test]
+    fn duplicate_retries_do_not_inflate_coverage_and_oracle_rejects_partial_or_abstain() {
+        let dup_policy = JoinPolicy::CoverageThreshold { threshold: 0.75 };
+        let dup_results = vec![
+            WorkerResult::success("A", "ok"),
+            WorkerResult::success("A", "ok"),
+            WorkerResult::success("A", "ok"),
+            WorkerResult::abstain("B", "timeout"),
+        ];
+        assert!(matches!(
+            JoinEvaluator::evaluate(&dup_policy, &dup_results),
+            JoinEvaluation::Rejected { .. }
+        ));
+
+        let partial = WorkerResult {
+            status: WorkerStatus::Partial,
+            ..WorkerResult::abstain("p1", "")
+        };
+        assert!(matches!(
+            JoinEvaluator::evaluate(&JoinPolicy::IntegrationOracle, &[partial]),
+            JoinEvaluation::Rejected { .. }
+        ));
+        assert!(matches!(
+            JoinEvaluator::evaluate(
+                &JoinPolicy::IntegrationOracle,
+                &[WorkerResult::abstain("p2", "")]
+            ),
+            JoinEvaluation::Rejected { .. }
+        ));
     }
 }

@@ -76,6 +76,20 @@ impl CompletionGate {
             }
         }
 
+        // Jobs declaring required_verifiers in metadata must carry a TaskContract (fail closed).
+        if task.contract.is_none()
+            && task
+                .metadata
+                .get("required_verifiers")
+                .and_then(|v| v.as_array())
+                .is_some_and(|arr| !arr.is_empty())
+        {
+            return Err(DomainError::InvariantViolation(format!(
+                "Proof-closure violation: Task {} declares required_verifiers in metadata but has no TaskContract",
+                task.id
+            )));
+        }
+
         if let Some(ref contract) = task.contract {
             let required_evidence: Vec<_> = contract
                 .evidence_requirements
@@ -83,29 +97,66 @@ impl CompletionGate {
                 .filter(|req| req.required)
                 .collect();
 
-            if !required_evidence.is_empty() {
-                let mut missing = Vec::new();
-                for req in required_evidence {
-                    let satisfied = claims.iter().any(|claim| {
-                        // Strict Invariant: Claim must be bound to this exact task (F01 fix)
-                        if claim.task_id != task.id {
-                            return false;
-                        }
+            let claim_matches_base = |claim: &VerificationClaim| -> bool {
+                if claim.task_id != task.id || !claim.passed || claim.status != EvidenceStatus::Pass
+                {
+                    return false;
+                }
+                if let Some(expected_ver) = expected_source_version {
+                    match &claim.source_version {
+                        Some(claim_ver) if claim_ver == expected_ver => {}
+                        _ => return false,
+                    }
+                }
+                true
+            };
 
-                        // Strict Invariant INV-02: Must be passed and actively in Pass status (never Stale)
-                        if !claim.passed || claim.status != EvidenceStatus::Pass {
-                            return false;
-                        }
-
-                        // Version matching invariant
-                        if let Some(expected_ver) = expected_source_version {
-                            match &claim.source_version {
-                                Some(claim_ver) if claim_ver == expected_ver => {}
-                                _ => return false,
+            // Enforce every criterion obligation in active_contract_revision individually
+            // so passing criterion A cannot mask a missing criterion B of the same EvidenceKind.
+            let mut missing = Vec::new();
+            if let Some(ref rev) = task.active_contract_revision {
+                if !rev.criteria.is_empty() {
+                    for crit in &rev.criteria {
+                        let crit_reqs: Vec<_> = crit
+                            .required_evidence
+                            .iter()
+                            .filter(|req| req.required)
+                            .collect();
+                        if crit_reqs.is_empty() {
+                            let ok = claims.iter().any(|claim| {
+                                claim_matches_base(claim) && claim.criterion_id == crit.criterion_id
+                            });
+                            if !ok {
+                                missing.push(format!("criterion '{}'", crit.criterion_id));
+                            }
+                        } else {
+                            for req in crit_reqs {
+                                let ok = claims.iter().any(|claim| {
+                                    claim_matches_base(claim)
+                                        && claim.criterion_id == crit.criterion_id
+                                        && Self::is_verifier_compatible_with_kind(
+                                            &req.kind,
+                                            &claim.verifier_id,
+                                        )
+                                });
+                                if !ok {
+                                    missing.push(format!(
+                                        "criterion '{}':{:?}",
+                                        crit.criterion_id, req.kind
+                                    ));
+                                }
                             }
                         }
+                    }
+                }
+            }
 
-                        // Criterion matching invariant: if criteria are defined, claim must match a defined criterion
+            if !required_evidence.is_empty() {
+                for req in required_evidence {
+                    let satisfied = claims.iter().any(|claim| {
+                        if !claim_matches_base(claim) {
+                            return false;
+                        }
                         if let Some(ref rev) = task.active_contract_revision {
                             if !rev.criteria.is_empty()
                                 && !rev
@@ -116,7 +167,6 @@ impl CompletionGate {
                                 return false;
                             }
                         }
-
                         Self::is_verifier_compatible_with_kind(&req.kind, &claim.verifier_id)
                     });
 
@@ -124,14 +174,14 @@ impl CompletionGate {
                         missing.push(format!("{:?}", req.kind));
                     }
                 }
+            }
 
-                if !missing.is_empty() {
-                    return Err(DomainError::InvariantViolation(format!(
-                        "Proof-closure violation: Task {} requires verified evidence for: [{}] (Invariant I2: Evidence Binding)",
-                        task.id,
-                        missing.join(", ")
-                    )));
-                }
+            if !missing.is_empty() {
+                return Err(DomainError::InvariantViolation(format!(
+                    "Proof-closure violation: Task {} requires verified evidence for: [{}] (Invariant I2: Evidence Binding)",
+                    task.id,
+                    missing.join(", ")
+                )));
             }
         }
 
@@ -455,5 +505,81 @@ mod tests {
         .with_criterion("crit_unit_tests");
 
         assert!(CompletionGate::can_complete_with_evidence(&task, &[valid_crit_claim]).is_ok());
+    }
+
+    #[test]
+    fn two_criteria_same_kind_require_both_criteria_and_metadata_verifiers_need_contract() {
+        use chrono::Utc;
+        use custos_contracts::{CriterionSpec, TaskContractRevision};
+
+        let mut task = Task::new("task_two".into(), "Two criteria".into());
+        task.status = TaskStatus::Running;
+        task.contract = Some(TaskContract {
+            pack_id: "coding".into(),
+            name: "Verify".into(),
+            description: "Both A and B required".into(),
+            required_capabilities: vec![],
+            evidence_requirements: vec![ContractEvidence {
+                kind: EvidenceKind::TestResult,
+                required: true,
+            }],
+        });
+        task.active_contract_revision = Some(TaskContractRevision {
+            revision: 1,
+            pack_id: "coding".into(),
+            name: "Verify".into(),
+            description: "Both A and B required".into(),
+            required_capabilities: vec![],
+            criteria: vec![
+                CriterionSpec {
+                    criterion_id: "A".into(),
+                    pack: "coding".into(),
+                    rubric: "Unit".into(),
+                    required_evidence: vec![ContractEvidence {
+                        kind: EvidenceKind::TestResult,
+                        required: true,
+                    }],
+                },
+                CriterionSpec {
+                    criterion_id: "B".into(),
+                    pack: "coding".into(),
+                    rubric: "Integration".into(),
+                    required_evidence: vec![ContractEvidence {
+                        kind: EvidenceKind::TestResult,
+                        required: true,
+                    }],
+                },
+            ],
+            evidence_requirements: vec![ContractEvidence {
+                kind: EvidenceKind::TestResult,
+                required: true,
+            }],
+            created_at: Utc::now(),
+        });
+
+        let claim_a = VerificationClaim::new(
+            "task_two".into(),
+            "A ok".into(),
+            "command_exit_code".into(),
+            true,
+            serde_json::json!({"exit_code": 0}),
+        )
+        .with_criterion("A");
+        let claim_b = VerificationClaim::new(
+            "task_two".into(),
+            "B ok".into(),
+            "command_exit_code".into(),
+            true,
+            serde_json::json!({"exit_code": 0}),
+        )
+        .with_criterion("B");
+
+        assert!(CompletionGate::can_complete_with_evidence(&task, &[claim_a.clone()]).is_err());
+        assert!(CompletionGate::can_complete_with_evidence(&task, &[claim_a, claim_b]).is_ok());
+
+        let mut no_contract_job = Task::new("job_meta".into(), "Job".into());
+        no_contract_job.status = TaskStatus::Running;
+        no_contract_job.metadata = serde_json::json!({ "required_verifiers": ["test_result"] });
+        assert!(CompletionGate::can_complete_with_evidence(&no_contract_job, &[]).is_err());
     }
 }

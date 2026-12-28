@@ -229,8 +229,10 @@ impl TaskRuntime {
         }
 
         if let Err(e) = self.dispatcher.mark_dispatched(&claim.id, &wrun.id).await {
-            if let Err(rel_err) = self.dispatcher.release_claim(&claim.id).await {
-                tracing::error!(claim_id = %claim.id, error = %rel_err, "Failed to release claim after mark_dispatched error");
+            if !matches!(e, DomainError::Conflict(_)) {
+                if let Err(rel_err) = self.dispatcher.release_claim(&claim.id).await {
+                    tracing::error!(claim_id = %claim.id, error = %rel_err, "Failed to release claim after mark_dispatched error");
+                }
             }
             return Err(e);
         }
