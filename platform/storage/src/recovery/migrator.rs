@@ -1,16 +1,16 @@
 use rusqlite::{Connection, Result};
 
-pub const CURRENT_SCHEMA_VERSION: i32 = 77;
+pub const CURRENT_SCHEMA_VERSION: i32 = 78;
 
 pub fn run_migrations(conn: &Connection) -> Result<()> {
     let user_version: i32 = conn.query_row("PRAGMA user_version;", [], |row| row.get(0))?;
     if user_version == CURRENT_SCHEMA_VERSION {
         let sanity_tables: i64 = conn.query_row(
-            "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name IN ('tasks', 'persona_rooms', 'blackboard_artifacts', 'artifact_versions', 'artifact_kv_state', 'git_ship_intents', 'artifact_publication_receipts')",
+            "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name IN ('tasks', 'persona_rooms', 'blackboard_artifacts', 'artifact_versions', 'artifact_kv_state', 'git_ship_intents', 'artifact_publication_receipts', 'artifact_version_high_watermarks')",
             [],
             |row| row.get(0),
         )?;
-        if sanity_tables == 7 {
+        if sanity_tables == 8 {
             return Ok(());
         }
     }
@@ -479,7 +479,45 @@ pub fn run_migrations(conn: &Connection) -> Result<()> {
             "../../migrations/0076_corpus_evaluator_registry.sql"
         ))?;
     }
-    conn.execute_batch("PRAGMA user_version = 77;")?;
+    let task_cols: Vec<String> = conn
+        .prepare("PRAGMA table_info(tasks)")?
+        .query_map([], |row| row.get(1))?
+        .collect::<Result<Vec<_>, _>>()?;
+    if !task_cols.is_empty() {
+        for (col, ddl) in [
+            (
+                "state_version",
+                "ALTER TABLE tasks ADD COLUMN state_version INTEGER NOT NULL DEFAULT 0;",
+            ),
+            (
+                "active_revision_json",
+                "ALTER TABLE tasks ADD COLUMN active_revision_json TEXT;",
+            ),
+            (
+                "revision_history_json",
+                "ALTER TABLE tasks ADD COLUMN revision_history_json TEXT NOT NULL DEFAULT '[]';",
+            ),
+            (
+                "active_contract_revision_json",
+                "ALTER TABLE tasks ADD COLUMN active_contract_revision_json TEXT;",
+            ),
+        ] {
+            if !task_cols.iter().any(|c| c == col) {
+                conn.execute_batch(ddl)?;
+            }
+        }
+    }
+    let has_artifact_watermarks: bool = conn.query_row(
+        "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'artifact_version_high_watermarks')",
+        [],
+        |row| row.get(0),
+    )?;
+    if user_version < 78 || !has_artifact_watermarks {
+        conn.execute_batch(include_str!(
+            "../../migrations/0077_s0_durability_integrity.sql"
+        ))?;
+    }
+    conn.execute_batch("PRAGMA user_version = 78;")?;
     Ok(())
 }
 
