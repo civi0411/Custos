@@ -137,7 +137,10 @@ pub fn init_coordinators_and_api(
     live_runs: custos_engine::workflow::live::LiveRuns,
     supervision: Arc<custos_engine::workflow::SupervisionCoordinator>,
 ) -> Result<CoordinatorServices, DomainError> {
-    let lease_manager = Arc::new(WorkspaceLeaseManager::new(workspace_root.to_path_buf()));
+    let lease_manager = Arc::new(WorkspaceLeaseManager::with_git_port(
+        workspace_root.to_path_buf(),
+        Arc::new(custos_integrations::filesystem::workspace::LocalRepositoryGitAdapter::new()),
+    ));
     let workspace_provider = Arc::new(LocalWorkspaceProvider::new());
     let workspace_coordinator =
         Arc::new(WorkspaceCoordinator::new(store.clone(), workspace_provider));
