@@ -15,6 +15,7 @@ import { BotsStarterGrid } from './BotsStarterGrid';
 import { buildProposalBotProfile, buildTemplateBotProfile, mapAskOiExplain } from './botsProfileHelpers';
 
 import { emitAppEvent } from '@/lib/appEvents';
+import { peekBossHandoff } from '@/architecture/bossNavigation';
 export function BotsWorkbenchPane({
   targetUrl,
   onShowToast,
@@ -59,9 +60,10 @@ export function BotsWorkbenchPane({
   const { urlWorkspaceId, urlPrompt, urlEdit } = useMemo(() => {
     if (!targetUrl || !targetUrl.includes('?')) return { urlWorkspaceId: null, urlPrompt: null, urlEdit: false };
     const params = new URLSearchParams(targetUrl.slice(targetUrl.indexOf('?') + 1));
+    const handoffId = params.get('handoff');
     return {
       urlWorkspaceId: params.get('workspace') || null,
-      urlPrompt: params.get('prompt') || null,
+      urlPrompt: (handoffId ? peekBossHandoff(handoffId) : undefined) || params.get('prompt') || null,
       urlEdit: params.get('edit') === '1',
     };
   }, [targetUrl]);
