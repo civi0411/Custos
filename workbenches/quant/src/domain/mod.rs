@@ -9,6 +9,7 @@
 pub mod backtest;
 pub mod contracts;
 pub mod engine;
+pub mod engine_types;
 pub mod execution_cost;
 pub mod factor;
 pub mod factor_ast;
@@ -69,8 +70,8 @@ pub use pit_catalog::{
     UniverseSnapshot,
 };
 pub use portal::{
-    compute_wilder_atr_slice, compute_wilder_rsi_slice, BarTimeframe, BollingerBandsResult,
-    MacdResult, NativeDataPortal,
+    compute_wilder_atr_slice, compute_wilder_rsi_slice, infer_periods_per_year, BarTimeframe,
+    BollingerBandsResult, MacdResult, NativeDataPortal,
 };
 pub use price_level_index::{OrderedPriceLevelIndex, PriceLevelKind, PriceLevelTrigger};
 pub use qts2::{
@@ -287,11 +288,11 @@ mod tests {
     fn test_spearman_rank_correlation_ic() {
         let x = vec![1.0, 2.0, 3.0, 4.0, 5.0];
         let y = vec![2.0, 4.0, 6.0, 8.0, 10.0];
-        let perfect_ic = compute_rank_ic(&x, &y);
+        let perfect_ic = compute_rank_ic(&x, &y).expect("defined IC");
         assert!((perfect_ic - 1.0).abs() < 1e-4);
 
         let y_inv = vec![10.0, 8.0, 6.0, 4.0, 2.0];
-        let neg_ic = compute_rank_ic(&x, &y_inv);
+        let neg_ic = compute_rank_ic(&x, &y_inv).expect("defined IC");
         assert!((neg_ic - (-1.0)).abs() < 1e-4);
     }
 
@@ -495,5 +496,74 @@ mod tests {
         assert!(atr > 0.0);
         let vwap = portal.calculate_vwap(18000, 5).expect("vwap calculated");
         assert!(vwap > 90.0 && vwap < 120.0);
+    }
+
+    #[test]
+    fn infer_periods_per_year_matches_equity_crypto_intraday_and_weekly() {
+        let mk = |count: i64, step_secs: i64| -> Vec<OhlcvBar> {
+            (0..count)
+                .map(|i| {
+                    OhlcvBar::new(
+                        1_700_000_000 + i * step_secs,
+                        100.0,
+                        101.0,
+                        99.0,
+                        100.0,
+                        1.0,
+                    )
+                })
+                .collect()
+        };
+        let crypto_daily = infer_periods_per_year(&mk(365, 86_400), Some("1d"));
+        assert!(
+            (360.0..=370.0).contains(&crypto_daily),
+            "got {crypto_daily}"
+        );
+
+        let equity_daily: Vec<OhlcvBar> = (0..252)
+            .map(|i| {
+                let day = (i / 5) * 7 + (i % 5);
+                OhlcvBar::new(1_700_000_000 + day * 86_400, 100.0, 101.0, 99.0, 100.0, 1.0)
+            })
+            .collect();
+        let eq_ppy = infer_periods_per_year(&equity_daily, Some("1d"));
+        assert!((245.0..=270.0).contains(&eq_ppy), "got {eq_ppy}");
+
+        let hourly = infer_periods_per_year(&mk(500, 3_600), Some("1h"));
+        assert!((8_500.0..=9_000.0).contains(&hourly), "got {hourly}");
+
+        let weekly = infer_periods_per_year(&mk(52, 604_800), Some("1w"));
+        assert!((50.0..=55.0).contains(&weekly), "got {weekly}");
+    }
+
+    #[test]
+    fn run_detailed_with_warmup_primes_rule_without_trading_on_warmup_bars() {
+        let bars: Vec<OhlcvBar> = (0..30)
+            .map(|i| {
+                let px = 100.0 + i as f64;
+                OhlcvBar::new(
+                    1_700_000_000 + i * 86_400,
+                    px,
+                    px + 1.0,
+                    px - 1.0,
+                    px,
+                    100.0,
+                )
+            })
+            .collect();
+        let out = NativeBacktestEngine::run_detailed_with_warmup(
+            "warmup_test",
+            "AAPL",
+            &bars,
+            20,
+            &BacktestConfig::default(),
+            Box::new(DualMovingAverageRule::new(3, 8, 1.0)),
+            1,
+        )
+        .expect("warmup backtest succeeds");
+        assert_eq!(out.tearsheet.bar_count, 10);
+        assert!(!out.fills.is_empty());
+        assert_eq!(out.fills[0].timestamp, bars[20].timestamp);
+        assert!(out.fills.iter().all(|f| f.timestamp >= bars[20].timestamp));
     }
 }

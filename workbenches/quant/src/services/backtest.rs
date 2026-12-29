@@ -112,13 +112,14 @@ impl BacktestService {
             } else {
                 1.0
             };
+            let ppy = crate::domain::infer_periods_per_year(&[], Some(&req.timeframe));
             let dsr = calculate_dsr(
-                req.annualized_sharpe / 252.0_f64.sqrt(),
+                req.annualized_sharpe / ppy.sqrt(),
                 req.trials_count,
                 req.sample_length,
                 req.skewness,
                 req.kurtosis,
-                ann_var / 252.0,
+                ann_var / ppy,
             );
 
             let s = BacktestTearsheet::new(

@@ -15,17 +15,13 @@ pub struct MarketService;
 fn compute_factor_stats(f_vals: &[f64], f_fwd: &[f64], window: usize) -> (f64, f64, f64, f64) {
     let min_len = f_vals.len().min(f_fwd.len());
     if min_len < window || window < 3 {
-        let ic = compute_rank_ic(&f_vals[..min_len], &f_fwd[..min_len]);
+        let ic = compute_rank_ic(&f_vals[..min_len], &f_fwd[..min_len]).unwrap_or(0.0);
         return (ic, 0.0, 0.0, 1.0);
     }
 
-    let mut rolling_ics = Vec::new();
-    for i in 0..=(min_len - window) {
-        rolling_ics.push(compute_rank_ic(
-            &f_vals[i..i + window],
-            &f_fwd[i..i + window],
-        ));
-    }
+    let rolling_ics: Vec<f64> = (0..=(min_len - window))
+        .filter_map(|i| compute_rank_ic(&f_vals[i..i + window], &f_fwd[i..i + window]))
+        .collect();
     if rolling_ics.is_empty() {
         return (0.0, 0.0, 0.0, 1.0);
     }

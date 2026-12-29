@@ -38,8 +38,13 @@ fn sweep_computes_walk_forward_pbo_and_cost_stress() {
         validation_end_idx: None,
     };
 
-    // Short 48-bar fixture produces 0 validation fills -> must not crown a winner or fake PBO=100%.
-    let short_out = SweepService::run_sweep_on_bars(mk_req(), &mk_bars(48)).expect("sweep passes");
+    // Unwarmed 48-bar fixture whose slow period (50) exceeds pre-holdout bars produces 0 fills
+    // -> must not crown a winner or fake PBO=100%.
+    let mut no_trade_req = mk_req();
+    no_trade_req.fast_periods = vec![20, 25];
+    no_trade_req.slow_periods = vec![50, 60];
+    let short_out =
+        SweepService::run_sweep_on_bars(no_trade_req, &mk_bars(48)).expect("sweep passes");
     assert_eq!(short_out.candidates.len(), 4);
     assert!(!short_out.pbo.available);
     assert_eq!(short_out.pbo.status, "insufficient_trades");
