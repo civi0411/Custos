@@ -95,11 +95,16 @@ impl LocalApiDispatcher {
                         .get("set_upstream")
                         .and_then(|v| v.as_bool())
                         .unwrap_or(true);
+                    let expected_oid = req
+                        .params
+                        .get("expected_oid")
+                        .and_then(|v| v.as_str());
                     custos_integrations::github_hub::push_remote(
                         path,
                         gh.as_deref(),
                         remote,
                         set_upstream,
+                        expected_oid,
                     )
                     .await
                 }
