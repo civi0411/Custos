@@ -75,6 +75,34 @@ impl BarTimeframe {
     }
 }
 
+/// Infer annualized bar frequency from observed timestamps (falling back to timeframe hint or 252.0).
+pub fn infer_periods_per_year(bars: &[OhlcvBar], timeframe_hint: Option<&str>) -> f64 {
+    const YEAR_SECS: f64 = 365.25 * 86_400.0;
+    if bars.len() >= 10 {
+        let span = (bars[bars.len() - 1].timestamp - bars[0].timestamp) as f64;
+        if span >= 14.0 * 86_400.0 && span.is_finite() {
+            return (((bars.len() - 1) as f64) * YEAR_SECS / span).clamp(1.0, 525_960.0);
+        }
+    }
+    let mut deltas: Vec<i64> = bars
+        .windows(2)
+        .map(|w| w[1].timestamp - w[0].timestamp)
+        .filter(|&d| d > 0)
+        .collect();
+    if !deltas.is_empty() {
+        deltas.sort_unstable();
+        let med = deltas[deltas.len() / 2] as f64;
+        if (80_000.0..=95_000.0).contains(&med) {
+            return 252.0;
+        }
+        return (YEAR_SECS / med).clamp(1.0, 525_960.0);
+    }
+    timeframe_hint
+        .and_then(|tf| BarTimeframe::from_str_loose(tf).ok())
+        .map(|tf| (YEAR_SECS / tf.duration_seconds() as f64).clamp(1.0, 525_960.0))
+        .unwrap_or(252.0)
+}
+
 /// Zero-allocation Point-in-Time Data Portal over contiguous memory slices.
 #[derive(Debug, Clone, Copy)]
 pub struct NativeDataPortal<'a> {

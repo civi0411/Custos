@@ -334,6 +334,7 @@ impl SweepService {
         let (validation_idx, holdout_idx, candidate_revision, dataset_revision, split_revision) =
             compute_sweep_revisions(&req, bars)?;
         let is_bars = &bars[..validation_idx];
+        let pre_holdout_bars = &bars[..holdout_idx];
         let validation_bars = &bars[validation_idx..holdout_idx];
 
         let multipliers = if req.cost_multipliers.is_empty() {
@@ -361,10 +362,11 @@ impl SweepService {
                 spec.build_rule(req.target_weight)?,
                 candidates_spec.len(),
             )?;
-            let validation_out = NativeBacktestEngine::run_detailed(
+            let validation_out = NativeBacktestEngine::run_detailed_with_warmup(
                 &req.strategy_id,
                 &req.symbol,
-                validation_bars,
+                pre_holdout_bars,
+                validation_idx,
                 &base_cfg,
                 spec.build_rule(req.target_weight)?,
                 candidates_spec.len(),
@@ -382,10 +384,11 @@ impl SweepService {
                     leverage: req.leverage,
                     protection: None,
                 };
-                let stress_out = NativeBacktestEngine::run_detailed(
+                let stress_out = NativeBacktestEngine::run_detailed_with_warmup(
                     &req.strategy_id,
                     &req.symbol,
-                    validation_bars,
+                    pre_holdout_bars,
+                    validation_idx,
                     &stress_cfg,
                     spec.build_rule(req.target_weight)?,
                     candidates_spec.len(),
@@ -459,14 +462,15 @@ impl SweepService {
         } else {
             0.25
         };
+        let ppy = crate::domain::infer_periods_per_year(validation_bars, Some(&req.timeframe));
         let dsr = if any_traded {
             calculate_dsr(
-                best.out_of_sample_sharpe / 252.0_f64.sqrt(),
+                best.out_of_sample_sharpe / ppy.sqrt(),
                 results.len().max(1),
                 validation_bars.len(),
                 0.0,
                 3.0,
-                (var_sr / 252.0).max(1e-6),
+                (var_sr / ppy).max(1e-6),
             )
         } else {
             0.0

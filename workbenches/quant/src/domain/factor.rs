@@ -186,16 +186,16 @@ impl BenjaminiHochberg {
 }
 
 /// Compute Spearman Rank Correlation (Information Coefficient) between factor values and forward returns.
-/// Uses average ranks for tied values and rejects non-finite or constant inputs (returning 0.0).
-pub fn compute_rank_ic(factor_values: &[f64], forward_returns: &[f64]) -> f64 {
+/// Uses average ranks for tied values and returns `None` for short, non-finite, or constant/zero-variance inputs.
+pub fn compute_rank_ic(factor_values: &[f64], forward_returns: &[f64]) -> Option<f64> {
     let n = factor_values.len();
     if n < 3 || n != forward_returns.len() {
-        return 0.0;
+        return None;
     }
     if factor_values.iter().any(|v| !v.is_finite())
         || forward_returns.iter().any(|v| !v.is_finite())
     {
-        return 0.0;
+        return None;
     }
 
     fn to_ranks(v: &[f64]) -> Vec<f64> {
@@ -237,11 +237,7 @@ pub fn compute_rank_ic(factor_values: &[f64], forward_returns: &[f64]) -> f64 {
     }
 
     let denom = (var_x * var_y).sqrt();
-    if denom > 1e-12 {
-        cov / denom
-    } else {
-        0.0
-    }
+    (denom > 1e-12).then(|| cov / denom)
 }
 
 #[cfg(test)]
@@ -252,15 +248,15 @@ mod rank_ic_tests {
     fn rank_ic_handles_constant_ties_and_non_finite_values() {
         assert_eq!(
             compute_rank_ic(&[1.0, 1.0, 1.0, 1.0], &[1.0, 2.0, 3.0, 4.0]),
-            0.0
+            None
         );
         assert_eq!(
             compute_rank_ic(&[1.0, 2.0, 3.0, 4.0], &[4.0, 3.0, 2.0, 1.0]),
-            -1.0
+            Some(-1.0)
         );
         assert_eq!(
             compute_rank_ic(&[1.0, f64::NAN, 3.0], &[1.0, 2.0, 3.0]),
-            0.0
+            None
         );
     }
 }

@@ -7,113 +7,14 @@
 use super::backtest::{BacktestTearsheet, EquityPoint, MonthlyReturn};
 use super::order::OrderDirection;
 use super::review::{CloseReason, TradeFillRecord};
-use super::risk::ProtectionSpec;
 use chrono::{DateTime, Datelike};
 use custos_contracts::DomainError;
-use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
-#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
-pub struct OhlcvBar {
-    pub timestamp: i64,
-    pub open: f64,
-    pub high: f64,
-    pub low: f64,
-    pub close: f64,
-    pub volume: f64,
-}
-
-impl OhlcvBar {
-    pub fn new(timestamp: i64, open: f64, high: f64, low: f64, close: f64, volume: f64) -> Self {
-        Self {
-            timestamp,
-            open,
-            high,
-            low,
-            close,
-            volume,
-        }
-    }
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct BacktestConfig {
-    pub initial_capital: f64,
-    pub commission_rate: f64,
-    pub slippage_bps: f64,
-    pub leverage: f64,
-    pub protection: Option<ProtectionSpec>,
-}
-
-impl Default for BacktestConfig {
-    fn default() -> Self {
-        Self {
-            initial_capital: 100_000.0,
-            commission_rate: 0.0005, // 5 bps
-            slippage_bps: 2.0,       // 2 bps
-            leverage: 1.0,
-            protection: None,
-        }
-    }
-}
-
-#[derive(Debug, Clone, PartialEq)]
-pub enum SignalAction {
-    Hold,
-    TargetPercent(f64),
-    ClosePosition,
-}
-
-pub trait StrategyRule: Send + Sync {
-    fn on_bar(&mut self, bar_idx: usize, history: &[OhlcvBar]) -> SignalAction;
-}
-
-/// Canonical Dual Moving Average trend-following strategy rule
-#[derive(Debug, Clone)]
-pub struct DualMovingAverageRule {
-    pub fast_period: usize,
-    pub slow_period: usize,
-    pub target_pct: f64,
-}
-
-impl DualMovingAverageRule {
-    pub fn new(fast_period: usize, slow_period: usize, target_pct: f64) -> Self {
-        Self {
-            fast_period: fast_period.max(1),
-            slow_period: slow_period.max(fast_period + 1),
-            target_pct: target_pct.clamp(0.0, 1.0),
-        }
-    }
-}
-
-impl StrategyRule for DualMovingAverageRule {
-    fn on_bar(&mut self, bar_idx: usize, history: &[OhlcvBar]) -> SignalAction {
-        if bar_idx < self.slow_period {
-            return SignalAction::Hold;
-        }
-
-        let fast_slice = &history[bar_idx + 1 - self.fast_period..=bar_idx];
-        let slow_slice = &history[bar_idx + 1 - self.slow_period..=bar_idx];
-
-        let fast_sma: f64 =
-            fast_slice.iter().map(|b| b.close).sum::<f64>() / self.fast_period as f64;
-        let slow_sma: f64 =
-            slow_slice.iter().map(|b| b.close).sum::<f64>() / self.slow_period as f64;
-
-        if fast_sma > slow_sma {
-            SignalAction::TargetPercent(self.target_pct)
-        } else {
-            SignalAction::TargetPercent(0.0)
-        }
-    }
-}
-
-#[derive(Debug, Clone)]
-pub struct BacktestSimulationOutput {
-    pub tearsheet: BacktestTearsheet,
-    pub fills: Vec<TradeFillRecord>,
-    pub period_returns: Vec<f64>,
-}
+pub use super::engine_types::{
+    BacktestConfig, BacktestSimulationOutput, DualMovingAverageRule, OhlcvBar, SignalAction,
+    StrategyRule,
+};
 
 pub struct NativeBacktestEngine;
 
@@ -134,14 +35,29 @@ impl NativeBacktestEngine {
         symbol: &str,
         bars: &[OhlcvBar],
         config: &BacktestConfig,
+        rule: Box<dyn StrategyRule>,
+        trials_count: usize,
+    ) -> Result<BacktestSimulationOutput, DomainError> {
+        Self::run_detailed_with_warmup(strategy_id, symbol, bars, 0, config, rule, trials_count)
+    }
+
+    /// Like [`Self::run_detailed`], but warms up `rule.on_bar` on `bars[..eval_start_idx]`
+    /// without executing trades or recording returns until `eval_start_idx`.
+    pub fn run_detailed_with_warmup(
+        strategy_id: &str,
+        symbol: &str,
+        bars: &[OhlcvBar],
+        eval_start_idx: usize,
+        config: &BacktestConfig,
         mut rule: Box<dyn StrategyRule>,
         trials_count: usize,
     ) -> Result<BacktestSimulationOutput, DomainError> {
-        if bars.len() < 5 {
+        if eval_start_idx >= bars.len() || bars[eval_start_idx..].len() < 5 {
             return Err(DomainError::Validation(
                 "Insufficient bar history for backtest simulation (minimum 5 bars required)".into(),
             ));
         }
+        let eval_bars = &bars[eval_start_idx..];
         if !config.initial_capital.is_finite()
             || config.initial_capital <= 0.0
             || !config.commission_rate.is_finite()
@@ -178,8 +94,8 @@ impl NativeBacktestEngine {
         let mut peak_equity = config.initial_capital;
         let mut max_drawdown = 0.0_f64;
         let mut prev_equity = config.initial_capital;
-        let mut period_returns = Vec::with_capacity(bars.len());
-        let mut equity_curve = Vec::with_capacity(bars.len());
+        let mut period_returns = Vec::with_capacity(eval_bars.len());
+        let mut equity_curve = Vec::with_capacity(eval_bars.len());
         let mut fills: Vec<TradeFillRecord> = Vec::new();
         let mut monthly_bounds: BTreeMap<(i32, u32), (f64, f64)> = BTreeMap::new();
 
@@ -192,6 +108,10 @@ impl NativeBacktestEngine {
         let mut fill_seq = 0usize;
 
         for (i, bar) in bars.iter().enumerate() {
+            if i < eval_start_idx {
+                pending_action = rule.on_bar(i, &bars[..=i]);
+                continue;
+            }
             // 1. Execute signal decided at previous bar's close on THIS bar's open (zero lookahead)
             if i > 0 {
                 let open_px = if bar.open > 0.0 { bar.open } else { bar.close };
@@ -471,7 +391,7 @@ impl NativeBacktestEngine {
             };
             max_drawdown = max_drawdown.max(dd);
 
-            if i > 0 {
+            if i > eval_start_idx {
                 let period_ret = if prev_equity > 0.0 {
                     (current_equity - prev_equity) / prev_equity
                 } else {
@@ -510,9 +430,10 @@ impl NativeBacktestEngine {
         } else {
             0.0
         };
+        let periods_per_year = super::portal::infer_periods_per_year(eval_bars, None);
         let std_ret = var_ret.sqrt();
         let annualized_sharpe = if std_ret > 1e-8 {
-            (mean_ret / std_ret) * (252.0_f64).sqrt()
+            (mean_ret / std_ret) * periods_per_year.sqrt()
         } else {
             0.0
         };
@@ -542,7 +463,6 @@ impl NativeBacktestEngine {
             })
             .collect();
 
-        let periods_per_year = 252.0_f64;
         let dsr = super::backtest::calculate_dsr(
             annualized_sharpe / periods_per_year.sqrt(),
             trials_count.max(1),
@@ -551,7 +471,7 @@ impl NativeBacktestEngine {
             3.0,
             1.0 / periods_per_year,
         );
-        let bench_rets: Vec<f64> = bars
+        let bench_rets: Vec<f64> = eval_bars
             .windows(2)
             .map(|w| {
                 if w[0].close > 0.0 {
@@ -561,8 +481,11 @@ impl NativeBacktestEngine {
                 }
             })
             .collect();
-        let inst =
-            super::metrics::compute_institutional_suite(&period_returns, Some(&bench_rets), 252.0);
+        let inst = super::metrics::compute_institutional_suite(
+            &period_returns,
+            Some(&bench_rets),
+            periods_per_year,
+        );
         let tearsheet = BacktestTearsheet::new(
             strategy_id,
             annualized_sharpe,
@@ -571,7 +494,7 @@ impl NativeBacktestEngine {
         )?
         .with_deflated_sharpe(dsr)
         .with_extended_metrics(
-            std_ret * 252.0_f64.sqrt(),
+            std_ret * periods_per_year.sqrt(),
             win_rate,
             profit_factor,
             trades_count as f64,
@@ -580,9 +503,9 @@ impl NativeBacktestEngine {
         .with_institutional_suite(&inst)
         .with_provenance(
             true,
-            bars.first().map(|b| b.timestamp),
-            bars.last().map(|b| b.timestamp),
-            bars.len(),
+            eval_bars.first().map(|b| b.timestamp),
+            eval_bars.last().map(|b| b.timestamp),
+            eval_bars.len(),
             equity_curve,
         );
 
