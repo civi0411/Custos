@@ -4,6 +4,7 @@ import { Activity, ShieldCheck, Sparkles } from 'lucide-react';
 import { daemonClient } from '@/api/daemon_client';
 import {
   buildBossRoomRoute,
+  consumeBossHandoff,
   parseBossRoomSearch,
   toBotsPaneUrl,
   type BossRoomTarget,
@@ -233,8 +234,9 @@ export const BotsRoomPage: React.FC = () => {
               })
             }
             onConsumeUrlPrompt={() => {
-              if (activeTarget.prompt) {
-                navigate(buildBossRoomRoute({ ...activeTarget, prompt: undefined }), { replace: true });
+              if (activeTarget.prompt || activeTarget.handoffId) {
+                consumeBossHandoff(activeTarget.handoffId);
+                navigate(buildBossRoomRoute({ ...activeTarget, prompt: undefined, handoffId: undefined }), { replace: true });
               }
             }}
             onOpenWorkspaceInStudio={handleOpenWorkspaceInStudio}

@@ -10,8 +10,36 @@ export interface BossRoomTarget {
   workspaceId?: string;
   assignModel?: string;
   prompt?: string;
+  handoffId?: string;
   createNew?: boolean;
   edit?: boolean;
+}
+
+const MAX_BOSS_HANDOFFS = 32;
+const URL_PROMPT_INLINE_LIMIT = 512;
+const bossHandoffs = new Map<string, string>();
+let handoffSeq = 0;
+
+export function stashBossHandoff(prompt: string): string {
+  const id = `bh_${Date.now().toString(36)}_${++handoffSeq}`;
+  bossHandoffs.set(id, prompt);
+  while (bossHandoffs.size > MAX_BOSS_HANDOFFS) {
+    const oldest = bossHandoffs.keys().next().value;
+    if (oldest) bossHandoffs.delete(oldest);
+    else break;
+  }
+  return id;
+}
+
+export function peekBossHandoff(id?: string | null): string | undefined {
+  return id ? bossHandoffs.get(id) : undefined;
+}
+
+export function consumeBossHandoff(id?: string | null): string | undefined {
+  if (!id) return undefined;
+  const value = bossHandoffs.get(id);
+  bossHandoffs.delete(id);
+  return value;
 }
 
 export function buildBossRoomRoute(target: BossRoomTarget = {}): string {
@@ -34,9 +62,15 @@ export function buildBossRoomRoute(target: BossRoomTarget = {}): string {
   if (target.workspaceId) {
     params.set('workspace', target.workspaceId);
   }
-  if (target.prompt && target.prompt.trim()) {
-    // shortcut: URL query cap 4000 UTF-16 chars; pass artifact/run IDs for full payloads.
-    params.set('prompt', target.prompt.trim().slice(0, 4000));
+  const trimmedPrompt = target.prompt?.trim();
+  if (target.handoffId) {
+    params.set('handoff', target.handoffId);
+  } else if (trimmedPrompt) {
+    if (trimmedPrompt.length > URL_PROMPT_INLINE_LIMIT) {
+      params.set('handoff', stashBossHandoff(trimmedPrompt));
+    } else {
+      params.set('prompt', trimmedPrompt);
+    }
   }
   const qs = params.toString();
   return qs ? `/bots?${qs}` : '/bots';
@@ -44,13 +78,15 @@ export function buildBossRoomRoute(target: BossRoomTarget = {}): string {
 
 export function parseBossRoomSearch(search: string): BossRoomTarget {
   const params = new URLSearchParams(search.startsWith('?') ? search.slice(1) : search);
+  const handoffId = params.get('handoff') || undefined;
   return {
     personaId: params.get('persona') || undefined,
     threadId: params.get('thread') || undefined,
     roomId: params.get('room') || undefined,
     workspaceId: params.get('workspace') || undefined,
     assignModel: params.get('assignModel') || undefined,
-    prompt: params.get('prompt') || undefined,
+    handoffId,
+    prompt: (handoffId ? peekBossHandoff(handoffId) : undefined) || params.get('prompt') || undefined,
     createNew: params.get('new') === '1',
     edit: params.get('edit') === '1',
   };
