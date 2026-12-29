@@ -73,6 +73,30 @@ impl ResearchRepository {
         Self::save_source_conn(&conn, src)
     }
 
+    pub fn save_source_in_study(
+        &self,
+        src: &SourceRecord,
+        study_id: &str,
+    ) -> Result<(), DomainError> {
+        let study_id = study_id.trim();
+        if study_id.is_empty() {
+            return Err(DomainError::Validation("study_id cannot be empty".into()));
+        }
+        let mut conn = self.db.lock()?;
+        let tx = conn
+            .transaction()
+            .map_err(|e| DomainError::Validation(e.to_string()))?;
+        Self::save_source_conn(&tx, src)?;
+        tx.execute(
+            "UPDATE research_sources SET study_id = ?1 WHERE id = ?2",
+            params![study_id, src.id],
+        )
+        .map_err(|e| DomainError::Validation(e.to_string()))?;
+        tx.commit()
+            .map_err(|e| DomainError::Validation(e.to_string()))?;
+        Ok(())
+    }
+
     pub fn ingest_source_and_claim_atomic(
         &self,
         src: &SourceRecord,
@@ -145,6 +169,35 @@ impl ResearchRepository {
             res.push(r.map_err(|e| DomainError::Validation(e.to_string()))?);
         }
         Ok(res)
+    }
+
+    pub fn list_sources_for_study(&self, study_id: &str) -> Result<Vec<SourceRecord>, DomainError> {
+        let conn = self.db.lock()?;
+        let mut stmt = conn
+            .prepare(
+                "SELECT id, source_type, title, doi, authors_json, year, content_hash, local_path, verified, abstract_text, full_text, created_at
+                 FROM research_sources WHERE study_id = ?1 ORDER BY created_at DESC",
+            )
+            .map_err(|e| DomainError::Validation(e.to_string()))?;
+        let rows = stmt
+            .query_map(params![study_id.trim()], Self::row_to_source)
+            .map_err(|e| DomainError::Validation(e.to_string()))?;
+        rows.collect::<Result<Vec<_>, _>>()
+            .map_err(|e| DomainError::Validation(e.to_string()))
+    }
+
+    pub fn count_sources(&self, study_id: Option<&str>) -> Result<usize, DomainError> {
+        let conn = self.db.lock()?;
+        let count: i64 = match study_id.map(str::trim).filter(|s| !s.is_empty()) {
+            Some(sid) => conn.query_row(
+                "SELECT COUNT(*) FROM research_sources WHERE study_id = ?1",
+                params![sid],
+                |r| r.get(0),
+            ),
+            None => conn.query_row("SELECT COUNT(*) FROM research_sources", [], |r| r.get(0)),
+        }
+        .map_err(|e| DomainError::Validation(e.to_string()))?;
+        Ok(count.max(0) as usize)
     }
 
     // Passage Anchors

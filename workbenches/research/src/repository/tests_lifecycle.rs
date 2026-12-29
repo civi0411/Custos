@@ -214,3 +214,37 @@ fn test_research_repository_full_lifecycle() {
     assert_eq!(proposals.len(), 1);
     assert_eq!(proposals[0].id, proposal.id);
 }
+
+#[test]
+fn study_scoped_sources_isolate_studies_and_count_without_full_text_scan() {
+    let db = DbConnection::open_in_memory().expect("open db");
+    let repo = ResearchRepository::new(db);
+    let make_src = |id: &str, title: &str| SourceRecord {
+        id: id.into(),
+        source_type: "paper".into(),
+        title: title.into(),
+        doi: None,
+        authors: Vec::new(),
+        year: Some(2025),
+        content_hash: format!("hash_{id}"),
+        local_path: None,
+        verified: false,
+        abstract_text: None,
+        full_text: Some("long body text".into()),
+        created_at: 1_700_000_000,
+    };
+
+    repo.save_source_in_study(&make_src("src_a", "Study A Paper"), "study_a")
+        .expect("save A");
+    repo.save_source_in_study(&make_src("src_b", "Study B Paper"), "study_b")
+        .expect("save B");
+
+    let study_a = repo.list_sources_for_study("study_a").expect("list A");
+    let study_b = repo.list_sources_for_study("study_b").expect("list B");
+    assert_eq!(study_a.len(), 1);
+    assert_eq!(study_a[0].id, "src_a");
+    assert_eq!(study_b.len(), 1);
+    assert_eq!(study_b[0].id, "src_b");
+    assert_eq!(repo.count_sources(Some("study_a")).expect("count A"), 1);
+    assert_eq!(repo.count_sources(None).expect("count all"), 2);
+}
