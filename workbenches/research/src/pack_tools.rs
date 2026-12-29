@@ -24,7 +24,12 @@ pub(crate) fn tool_declarations() -> Vec<serde_json::Value> {
             "function": {
                 "name": "research_list_sources",
                 "description": "List persisted literature sources in the isolated Research database (wb_research.sqlite).",
-                "parameters": { "type": "object", "properties": {} }
+                "parameters": {
+                    "type": "object",
+                    "properties": {
+                        "study_id": { "type": "string", "description": "Optional study ID to scope sources to a single study" }
+                    }
+                }
             }
         }),
         serde_json::json!({
@@ -153,7 +158,16 @@ pub(crate) async fn execute_tool(
         }
         "research_list_sources" => {
             let repo = require_repo()?;
-            Ok(serde_json::json!({ "sources": repo.list_sources()? }))
+            let sources = match params
+                .get("study_id")
+                .and_then(|v| v.as_str())
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+            {
+                Some(sid) => repo.list_sources_for_study(sid)?,
+                None => repo.list_sources()?,
+            };
+            Ok(serde_json::json!({ "sources": sources }))
         }
         "research_save_source" => {
             let repo = require_repo()?;

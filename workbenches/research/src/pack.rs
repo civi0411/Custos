@@ -40,6 +40,9 @@ pub fn get_descriptor() -> ResearchPackDescriptor {
 
 pub trait ResearchPort: Send + Sync {
     fn list_sources(&self) -> Result<Vec<crate::SourceRecord>, DomainError>;
+    fn count_sources(&self) -> Result<usize, DomainError> {
+        Ok(self.list_sources()?.len())
+    }
     fn list_claims(&self) -> Result<Vec<crate::ResearchClaim>, DomainError>;
     fn as_repository(&self) -> Option<&crate::ResearchRepository>;
 }
@@ -47,6 +50,10 @@ pub trait ResearchPort: Send + Sync {
 impl ResearchPort for crate::ResearchRepository {
     fn list_sources(&self) -> Result<Vec<crate::SourceRecord>, DomainError> {
         crate::ResearchRepository::list_sources(self)
+    }
+
+    fn count_sources(&self) -> Result<usize, DomainError> {
+        crate::ResearchRepository::count_sources(self, None)
     }
 
     fn list_claims(&self) -> Result<Vec<crate::ResearchClaim>, DomainError> {
@@ -161,7 +168,7 @@ impl DomainPack for ResearchPack {
         _task_id: &str,
     ) -> Option<String> {
         let repo = self.repo.as_deref()?;
-        let sources = repo.list_sources().unwrap_or_default();
+        let sources_count = repo.count_sources().unwrap_or(0);
         let claims = repo.list_claims().unwrap_or_default();
         let (mut l0, mut l1, mut l2, mut l3) = (0usize, 0usize, 0usize, 0usize);
         for c in &claims {
@@ -174,7 +181,7 @@ impl DomainPack for ResearchPack {
         }
         let summary = format!(
             "[Research Domain Context] sources={} | claims={} (L0={}, L1={}, L2={}, L3={})",
-            sources.len(),
+            sources_count,
             claims.len(),
             l0,
             l1,
