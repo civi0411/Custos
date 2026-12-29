@@ -87,32 +87,40 @@ impl AssistantRepository {
         let tx = conn
             .transaction()
             .map_err(|error| DomainError::Validation(error.to_string()))?;
-        tx.execute(
-            "INSERT INTO assistant_drafts (id, task_id, session_id, title, kind, content, recipient, status, payload_lock, created_at, updated_at)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)
-             ON CONFLICT(id) DO UPDATE SET
-                title = excluded.title,
-                kind = excluded.kind,
-                content = excluded.content,
-                recipient = excluded.recipient,
-                status = excluded.status,
-                payload_lock = excluded.payload_lock,
-                updated_at = excluded.updated_at",
-            params![
-                draft.id,
-                draft.task_id,
-                draft.session_id,
-                draft.title,
-                draft.kind,
-                draft.content,
-                draft.recipient,
-                draft.status,
-                draft.payload_lock,
-                draft.created_at,
-                draft.updated_at,
-            ],
-        )
-        .map_err(|e| DomainError::Validation(format!("Failed to save draft: {}", e)))?;
+        let affected = tx
+            .execute(
+                "INSERT INTO assistant_drafts (id, task_id, session_id, title, kind, content, recipient, status, payload_lock, created_at, updated_at)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)
+                 ON CONFLICT(id) DO UPDATE SET
+                    title = excluded.title,
+                    kind = excluded.kind,
+                    content = excluded.content,
+                    recipient = excluded.recipient,
+                    status = excluded.status,
+                    payload_lock = excluded.payload_lock,
+                    updated_at = excluded.updated_at
+                 WHERE excluded.updated_at >= assistant_drafts.updated_at",
+                params![
+                    draft.id,
+                    draft.task_id,
+                    draft.session_id,
+                    draft.title,
+                    draft.kind,
+                    draft.content,
+                    draft.recipient,
+                    draft.status,
+                    draft.payload_lock,
+                    draft.created_at,
+                    draft.updated_at,
+                ],
+            )
+            .map_err(|e| DomainError::Validation(format!("Failed to save draft: {}", e)))?;
+        if affected == 0 {
+            return Err(DomainError::Conflict(format!(
+                "Stale draft write rejected for '{}' (updated_at '{}')",
+                draft.id, draft.updated_at
+            )));
+        }
         tx.execute(
             "INSERT INTO outbox_messages (id, topic, payload, created_at) VALUES (?1, ?2, ?3, ?4)",
             params![
@@ -291,5 +299,43 @@ mod constructor_tests {
             "read-only schema initialization must fail closed"
         );
         let _ = std::fs::remove_file(path);
+    }
+
+    #[test]
+    fn save_draft_sync_rejects_stale_updated_at_without_emitting_outbox_event() {
+        let repo = AssistantRepository::try_new(DbConnection::open_in_memory().unwrap()).unwrap();
+        let fresh = AssistantDraft {
+            id: "draft-cas-1".into(),
+            task_id: None,
+            session_id: Some("sess-1".into()),
+            title: "Fresh".into(),
+            kind: "email".into(),
+            content: "fresh body".into(),
+            recipient: None,
+            status: "draft".into(),
+            payload_lock: None,
+            created_at: "2026-01-01T00:00:00Z".into(),
+            updated_at: "2026-01-01T00:00:03Z".into(),
+        };
+        repo.save_draft_sync(&fresh).unwrap();
+
+        let mut stale = fresh.clone();
+        stale.content = "stale body".into();
+        stale.updated_at = "2026-01-01T00:00:02Z".into();
+        assert!(matches!(
+            repo.save_draft_sync(&stale),
+            Err(DomainError::Conflict(_))
+        ));
+        assert_eq!(
+            repo.get_draft_sync("draft-cas-1").unwrap().unwrap().content,
+            "fresh body"
+        );
+        let outbox_count: i64 = repo
+            .db
+            .lock()
+            .unwrap()
+            .query_row("SELECT COUNT(*) FROM outbox_messages", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(outbox_count, 1);
     }
 }
