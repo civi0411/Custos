@@ -255,7 +255,11 @@ pub const METHOD_SPECS: &[MethodSpec] = &[
     MethodSpec::mutation("v1.workspace.git.fetch", false, MobileScopePolicy::Allowed),
     MethodSpec::mutation("v1.workspace.git.pull", false, MobileScopePolicy::OwnerOnly),
     MethodSpec::mutation("v1.workspace.git.push", false, MobileScopePolicy::OwnerOnly),
-    MethodSpec::read("v1.workspace.git.account", MobileScopePolicy::Allowed),
+    MethodSpec::mutation(
+        "v1.workspace.git.account",
+        false,
+        MobileScopePolicy::OwnerOnly,
+    ),
     MethodSpec::read("v1.workspace.git.github", MobileScopePolicy::Allowed),
     MethodSpec::mutation("v1.workspace.git.stage", false, MobileScopePolicy::Allowed),
     MethodSpec::mutation(
@@ -447,6 +451,12 @@ mod tests {
             RpcAccessKind::Mutation
         );
         assert!(!mobile_allows_rpc("v1.quant.sweep.evaluate"));
+        assert_eq!(
+            classify_rpc_access("v1.workspace.git.account"),
+            RpcAccessKind::Mutation
+        );
+        assert!(!mobile_allows_rpc("v1.workspace.git.account"));
+        assert!(!is_retry_safe_rpc("v1.workspace.git.account"));
         assert!(!is_retry_safe_rpc("v1.workspace.files.delete"));
     }
 
