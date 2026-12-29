@@ -278,34 +278,56 @@ impl LocalApiDispatcher {
             }
             "v1.sessions.metrics" | "v1.session.metrics" => {
                 let session_opt = req.params.get("session_id").and_then(|v| v.as_str());
-                let all_runs = if let Some(sqlite) = self.kernel.sqlite_store.clone() {
-                    let sid_owned = session_opt.map(str::to_string);
-                    match tokio::task::spawn_blocking(move || match sid_owned {
-                        Some(sid) => sqlite.runs().list_runs_for_session(&sid),
-                        None => sqlite.runs().list_recent_runs_bounded(5_000),
-                    })
-                    .await
-                    {
-                        Ok(Ok(runs)) => runs,
-                        Ok(Err(e)) => return ApiResponse::error(req.id, e.to_string()),
-                        Err(e) => return ApiResponse::error(req.id, e.to_string()),
-                    }
-                } else if let Some(store) = &self.kernel.usage_runs {
-                    let tasks = match self.kernel.task_service.list_tasks().await {
-                        Ok(tasks) => tasks,
-                        Err(e) => return ApiResponse::error(req.id, e.to_string()),
-                    };
-                    let mut acc = Vec::new();
-                    for task in tasks {
-                        match store.list_runs_for_task(&task.id).await {
-                            Ok(task_runs) => acc.extend(task_runs),
+                let scoped = session_opt.is_some_and(|s| !s.is_empty());
+                let run_rows: Vec<(String, String, serde_json::Value)> =
+                    if let Some(sqlite) = self.kernel.sqlite_store.clone() {
+                        let sid_owned = session_opt.filter(|s| !s.is_empty()).map(str::to_string);
+                        match tokio::task::spawn_blocking(move || match sid_owned {
+                            Some(sid) => sqlite.runs().list_runs_for_session(&sid).map(|runs| {
+                                runs.into_iter()
+                                    .map(|r| (r.task_id, r.status.to_string(), r.metadata))
+                                    .collect::<Vec<_>>()
+                            }),
+                            // Unbounded global metrics scan so historical runs > 5,000 never skew active/token totals.
+                            None => sqlite
+                                .runs()
+                                .list_all_run_status_and_metadata()
+                                .map(|rows| {
+                                    rows.into_iter()
+                                        .map(|(status, meta_json)| {
+                                            let meta = serde_json::from_str(&meta_json)
+                                                .unwrap_or_else(|_| serde_json::json!({}));
+                                            (String::new(), status, meta)
+                                        })
+                                        .collect::<Vec<_>>()
+                                }),
+                        })
+                        .await
+                        {
+                            Ok(Ok(rows)) => rows,
+                            Ok(Err(e)) => return ApiResponse::error(req.id, e.to_string()),
                             Err(e) => return ApiResponse::error(req.id, e.to_string()),
                         }
-                    }
-                    acc
-                } else {
-                    return ApiResponse::error(req.id, "Run store unavailable");
-                };
+                    } else if let Some(store) = &self.kernel.usage_runs {
+                        let tasks = match self.kernel.task_service.list_tasks().await {
+                            Ok(tasks) => tasks,
+                            Err(e) => return ApiResponse::error(req.id, e.to_string()),
+                        };
+                        let mut acc = Vec::new();
+                        for task in tasks {
+                            match store.list_runs_for_task(&task.id).await {
+                                Ok(task_runs) => acc.extend(
+                                    task_runs
+                                        .into_iter()
+                                        .map(|r| (r.task_id, r.status.to_string(), r.metadata)),
+                                ),
+                                Err(e) => return ApiResponse::error(req.id, e.to_string()),
+                            }
+                        }
+                        acc
+                    } else {
+                        return ApiResponse::error(req.id, "Run store unavailable");
+                    };
                 let mut tokens_in: u64 = 0;
                 let mut tokens_out: u64 = 0;
                 let mut total_tokens: u64 = 0;
@@ -316,23 +338,29 @@ impl LocalApiDispatcher {
                 let mut matching_task_ids: std::collections::HashSet<String> =
                     std::collections::HashSet::new();
 
-                for run in all_runs {
+                for (task_id, status_str, metadata) in run_rows {
                     let matches_session = match session_opt {
                         Some(s) if !s.is_empty() => {
-                            run.metadata.get("session_id").and_then(|v| v.as_str()) == Some(s)
+                            metadata.get("session_id").and_then(|v| v.as_str()) == Some(s)
                         }
                         _ => true,
                     };
                     if !matches_session {
                         continue;
                     }
-                    matching_task_ids.insert(run.task_id.clone());
+                    if scoped {
+                        matching_task_ids.insert(task_id);
+                    }
 
-                    if !run.status.is_terminal() {
+                    let is_terminal = matches!(
+                        status_str.to_ascii_lowercase().as_str(),
+                        "completed" | "succeeded" | "failed" | "cancelled"
+                    );
+                    if !is_terminal {
                         active_runs += 1;
                     }
 
-                    if let Some(usage) = run.metadata.get("usage") {
+                    if let Some(usage) = metadata.get("usage") {
                         let input_tokens = usage.get("input_tokens").and_then(|v| v.as_u64());
                         let output_tokens = usage.get("output_tokens").and_then(|v| v.as_u64());
                         let reported_total = usage.get("total_tokens").and_then(|v| v.as_u64());
@@ -350,10 +378,9 @@ impl LocalApiDispatcher {
                         }
 
                         if let (Some(input), Some(output)) = (input_tokens, output_tokens) {
-                            let model_id = run
-                                .metadata
+                            let model_id = metadata
                                 .get("model_id")
-                                .or_else(|| run.metadata.get("requested_model"))
+                                .or_else(|| metadata.get("requested_model"))
                                 .and_then(|value| value.as_str());
                             let price = model_id
                                 .and_then(custos_integrations::catalog::lookup_model_pricing);
@@ -368,10 +395,7 @@ impl LocalApiDispatcher {
                         } else {
                             cost_is_known = false;
                         }
-                    } else if run
-                        .metadata
-                        .get("actual_mode")
-                        .and_then(|value| value.as_str())
+                    } else if metadata.get("actual_mode").and_then(|value| value.as_str())
                         == Some("model")
                     {
                         total_tokens_are_known = false;
@@ -379,7 +403,6 @@ impl LocalApiDispatcher {
                     }
                 }
 
-                let scoped = session_opt.is_some_and(|s| !s.is_empty());
                 let hook_pending = self
                     .kernel
                     .hook_channel
