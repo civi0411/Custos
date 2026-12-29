@@ -529,24 +529,31 @@ pub async fn pull_remote(
     Ok(repo)
 }
 
+pub(super) async fn text_pub(path: &Path, args: &[&str]) -> Result<String, DomainError> {
+    text(path, args).await
+}
+
 pub async fn push_remote(
     path: &Path,
     gh: Option<&Path>,
     remote: &str,
     set_upstream: bool,
+    expected_oid: Option<&str>,
 ) -> Result<Value, DomainError> {
     validate_root(path).await?;
     let names = text(path, &["remote"]).await?;
     if remote.starts_with('-') || !names.lines().any(|name| name == remote) {
         return Err(error("Select an existing remote"));
     }
+    let refspec = super::github_refs::resolve_push_refspec(path, expected_oid).await?;
     let mut command = git_command(path, &[]);
     attach_remote_auth(&mut command, path, gh, remote).await?;
-    if set_upstream {
-        command.args(["push", "--set-upstream", "--", remote, "HEAD"]);
+    let args = if set_upstream {
+        vec!["push", "--set-upstream", "--", remote, refspec.as_str()]
     } else {
-        command.args(["push", "--", remote, "HEAD"]);
-    }
+        vec!["push", "--", remote, refspec.as_str()]
+    };
+    command.args(args);
     let (success, stdout, stderr) = execute_with_timeout(&mut command, 30).await?;
     if !success {
         let msg = String::from_utf8_lossy(&stderr).trim().to_string();

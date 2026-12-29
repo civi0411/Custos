@@ -522,3 +522,29 @@ impl ShadowGitPort for LocalShadowGitAdapter {
         Ok(matched)
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn diff_names_head_includes_untracked_and_excludes_ignored() {
+        let dir =
+            std::env::temp_dir().join(format!("custos-shadow-git-names-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        LocalShadowGitAdapter::init_test_repo(&dir).unwrap();
+        std::fs::write(dir.join(".gitignore"), "ignored.log\n").unwrap();
+        std::fs::write(dir.join("tracked.txt"), "v1\n").unwrap();
+        LocalShadowGitAdapter::run(&dir, &["add", "-A"]).unwrap();
+        LocalShadowGitAdapter::run(&dir, &["commit", "-m", "init"]).unwrap();
+
+        std::fs::write(dir.join("tracked.txt"), "v2\n").unwrap();
+        std::fs::write(dir.join("new.txt"), "fresh\n").unwrap();
+        std::fs::write(dir.join("ignored.log"), "skip\n").unwrap();
+
+        let names = LocalShadowGitAdapter::new().diff_names_head(&dir).unwrap();
+        assert_eq!(names, vec!["new.txt", "tracked.txt"]);
+
+        let _ = std::fs::remove_dir_all(dir);
+    }
+}
