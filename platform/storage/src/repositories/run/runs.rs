@@ -147,6 +147,25 @@ impl RunRepository {
         Ok(runs)
     }
 
+    /// Returns `(status, metadata_json)` across all runs with zero row-cap truncation
+    /// so global supervision metrics stay accurate beyond 1,000+ historical runs.
+    pub fn list_all_run_status_and_metadata(&self) -> Result<Vec<(String, String)>, DomainError> {
+        let conn = self.db.reader()?;
+        let mut stmt = conn
+            .prepare("SELECT status, metadata_json FROM runs")
+            .map_err(|e| DomainError::Validation(e.to_string()))?;
+        let rows = stmt
+            .query_map([], |row| {
+                Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+            })
+            .map_err(|e| DomainError::Validation(e.to_string()))?;
+        let mut out = Vec::new();
+        for r in rows {
+            out.push(r.map_err(|e| DomainError::Validation(e.to_string()))?);
+        }
+        Ok(out)
+    }
+
     pub fn list_recent_runs_bounded(
         &self,
         limit: usize,

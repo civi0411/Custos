@@ -65,9 +65,9 @@ impl LocalApiDispatcher {
                     .fleet_automation()
                     .list_headless_jobs()
                     .unwrap_or_default();
-                let runs = store
+                let run_rows = store
                     .runs()
-                    .list_recent_runs_bounded(1_000)
+                    .list_all_run_status_and_metadata()
                     .unwrap_or_default();
                 (
                     escalations,
@@ -76,7 +76,7 @@ impl LocalApiDispatcher {
                     persona_list,
                     room_list,
                     jobs,
-                    runs,
+                    run_rows,
                 )
             })
             .await
@@ -98,12 +98,14 @@ impl LocalApiDispatcher {
                 .unwrap_or_default(),
                 None => Vec::new(),
             };
-            let mut runs = Vec::new();
+            let mut run_rows = Vec::new();
             if let Some(ref run_port) = self.kernel.usage_runs {
                 if let Ok(tasks) = self.kernel.task_service.list_tasks().await {
                     for task in tasks {
                         if let Ok(t_runs) = run_port.list_runs_for_task(&task.id).await {
-                            runs.extend(t_runs);
+                            for run in t_runs {
+                                run_rows.push((run.status.to_string(), run.metadata.to_string()));
+                            }
                         }
                     }
                 }
@@ -115,7 +117,7 @@ impl LocalApiDispatcher {
                 Vec::new(),
                 Vec::new(),
                 jobs,
-                runs,
+                run_rows,
             )
         };
 
@@ -210,7 +212,10 @@ impl LocalApiDispatcher {
     }
 }
 
-fn compute_global_metrics_json(runs: &[Run], pending_approvals: u64) -> serde_json::Value {
+fn compute_global_metrics_json(
+    runs: &[(String, String)],
+    pending_approvals: u64,
+) -> serde_json::Value {
     let mut tokens_in: u64 = 0;
     let mut tokens_out: u64 = 0;
     let mut total_tokens: u64 = 0;
@@ -219,11 +224,17 @@ fn compute_global_metrics_json(runs: &[Run], pending_approvals: u64) -> serde_js
     let mut cost_is_known = true;
     let mut active_runs: u64 = 0;
 
-    for run in runs {
-        if !run.status.is_terminal() {
+    for (status_str, meta_json) in runs {
+        let is_terminal = matches!(
+            status_str.to_ascii_lowercase().as_str(),
+            "completed" | "succeeded" | "failed" | "cancelled"
+        );
+        if !is_terminal {
             active_runs += 1;
         }
-        if let Some(usage) = run.metadata.get("usage") {
+        let metadata: serde_json::Value =
+            serde_json::from_str(meta_json).unwrap_or_else(|_| serde_json::json!({}));
+        if let Some(usage) = metadata.get("usage") {
             let input_tokens = usage.get("input_tokens").and_then(|v| v.as_u64());
             let output_tokens = usage.get("output_tokens").and_then(|v| v.as_u64());
             let reported_total = usage.get("total_tokens").and_then(|v| v.as_u64());
@@ -240,10 +251,9 @@ fn compute_global_metrics_json(runs: &[Run], pending_approvals: u64) -> serde_js
                 total_tokens_are_known = false;
             }
             if let (Some(i), Some(o)) = (input_tokens, output_tokens) {
-                let model_id = run
-                    .metadata
+                let model_id = metadata
                     .get("model_id")
-                    .or_else(|| run.metadata.get("requested_model"))
+                    .or_else(|| metadata.get("requested_model"))
                     .and_then(|v| v.as_str());
                 if let Some(price) =
                     model_id.and_then(custos_integrations::catalog::lookup_model_pricing)
@@ -257,7 +267,7 @@ fn compute_global_metrics_json(runs: &[Run], pending_approvals: u64) -> serde_js
             } else {
                 cost_is_known = false;
             }
-        } else if run.metadata.get("actual_mode").and_then(|v| v.as_str()) == Some("model") {
+        } else if metadata.get("actual_mode").and_then(|v| v.as_str()) == Some("model") {
             total_tokens_are_known = false;
             cost_is_known = false;
         }
