@@ -191,13 +191,17 @@ impl ShadowGitPort for LocalShadowGitAdapter {
     }
 
     fn diff_names_head(&self, repo_dir: &Path) -> Result<Vec<String>, DomainError> {
-        let raw = Self::run(repo_dir, &["diff", "--name-only", "HEAD"])?;
-        Ok(raw
-            .lines()
-            .map(str::trim)
-            .filter(|l| !l.is_empty())
-            .map(str::to_string)
-            .collect())
+        let mut names = std::collections::BTreeSet::new();
+        let tracked = Self::run(repo_dir, &["diff", "--name-only", "HEAD"])?;
+        for line in tracked.lines().map(str::trim).filter(|l| !l.is_empty()) {
+            names.insert(line.to_string());
+        }
+        // Include untracked non-ignored files so newly created agent files are never missed.
+        let untracked = Self::run(repo_dir, &["ls-files", "--others", "--exclude-standard"])?;
+        for line in untracked.lines().map(str::trim).filter(|l| !l.is_empty()) {
+            names.insert(line.to_string());
+        }
+        Ok(names.into_iter().collect())
     }
 
     fn show_file_at(&self, repo_dir: &Path, rev_and_path: &str) -> Result<String, DomainError> {
